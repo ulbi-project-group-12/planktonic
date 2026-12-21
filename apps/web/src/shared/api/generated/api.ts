@@ -512,6 +512,13 @@ import type {
   MessagesUpdateBody,
   MobileConfigResponse,
   NativeTokenPair,
+  NotificationLevelGet400,
+  NotificationLevelGet401,
+  NotificationLevelGet404,
+  NotificationLevelResponse,
+  NotificationLevelSet400,
+  NotificationLevelSet401,
+  NotificationLevelSet404,
   NotificationList200,
   NotificationList400,
   NotificationList401,
@@ -646,6 +653,7 @@ import type {
   SearchMessages401,
   SearchMessages404,
   SearchMessagesParams,
+  SetNotificationLevelRequest,
   StandupGetRun400,
   StandupGetRun401,
   StandupGetRun404,
@@ -14423,6 +14431,261 @@ export function useNotificationList<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getNotificationLevelGetUrl = (channelId: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/notification-level`;
+};
+
+/**
+ * @summary Read the notification level of a channel for the current user
+ */
+export const notificationLevelGet = async (
+  channelId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<NotificationLevelResponse> => {
+  return apiFetch<NotificationLevelResponse>(getNotificationLevelGetUrl(channelId), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getNotificationLevelGetQueryKey = (channelId: string) => {
+  return [`/api/channels/${channelId}/notification-level`] as const;
+};
+
+export const getNotificationLevelGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof notificationLevelGet>>,
+  TError = ErrorType<NotificationLevelGet400 | NotificationLevelGet401 | NotificationLevelGet404>,
+>(
+  channelId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof notificationLevelGet>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getNotificationLevelGetQueryKey(channelId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof notificationLevelGet>>> = ({ signal }) =>
+    notificationLevelGet(channelId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: channelId !== null && channelId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof notificationLevelGet>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type NotificationLevelGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof notificationLevelGet>>
+>;
+export type NotificationLevelGetQueryError = ErrorType<
+  NotificationLevelGet400 | NotificationLevelGet401 | NotificationLevelGet404
+>;
+
+/** @summary Read the notification level of a channel for the current user */
+export function useNotificationLevelGet<
+  TData = Awaited<ReturnType<typeof notificationLevelGet>>,
+  TError = ErrorType<NotificationLevelGet400 | NotificationLevelGet401 | NotificationLevelGet404>,
+>(
+  channelId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof notificationLevelGet>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof notificationLevelGet>>,
+          TError,
+          Awaited<ReturnType<typeof notificationLevelGet>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Read the notification level of a channel for the current user */
+export function useNotificationLevelGet<
+  TData = Awaited<ReturnType<typeof notificationLevelGet>>,
+  TError = ErrorType<NotificationLevelGet400 | NotificationLevelGet401 | NotificationLevelGet404>,
+>(
+  channelId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof notificationLevelGet>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof notificationLevelGet>>,
+          TError,
+          Awaited<ReturnType<typeof notificationLevelGet>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Read the notification level of a channel for the current user */
+export function useNotificationLevelGet<
+  TData = Awaited<ReturnType<typeof notificationLevelGet>>,
+  TError = ErrorType<NotificationLevelGet400 | NotificationLevelGet401 | NotificationLevelGet404>,
+>(
+  channelId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof notificationLevelGet>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Read the notification level of a channel for the current user */
+export function useNotificationLevelGet<
+  TData = Awaited<ReturnType<typeof notificationLevelGet>>,
+  TError = ErrorType<NotificationLevelGet400 | NotificationLevelGet401 | NotificationLevelGet404>,
+>(
+  channelId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof notificationLevelGet>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getNotificationLevelGetQueryOptions(channelId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getNotificationLevelSetUrl = (channelId: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/notification-level`;
+};
+
+/**
+ * `ALL`: mentions and thread digests; `MENTIONS`: mentions only; `NONE`: no notifications from this channel. Applies to notifications made from now on; unread counters do not change.
+ * @summary Set the notification level of a channel for the current user
+ */
+export const notificationLevelSet = async (
+  channelId: string,
+  setNotificationLevelRequest: SetNotificationLevelRequest,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<NotificationLevelResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<NotificationLevelResponse>(getNotificationLevelSetUrl(channelId), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(setNotificationLevelRequest),
+  });
+};
+
+export const getNotificationLevelSetMutationKey = () => ['notificationLevelSet'] as const;
+
+export const getNotificationLevelSetMutationOptions = <
+  TError = ErrorType<NotificationLevelSet400 | NotificationLevelSet401 | NotificationLevelSet404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof notificationLevelSet>>,
+    TError,
+    NotificationLevelSetMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof notificationLevelSet>>,
+  TError,
+  NotificationLevelSetMutationVariables,
+  TContext
+> => {
+  const mutationKey = getNotificationLevelSetMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof notificationLevelSet>>,
+    NotificationLevelSetMutationVariables
+  > = (props) => {
+    const { channelId, data } = props ?? {};
+
+    return notificationLevelSet(channelId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type NotificationLevelSetMutationResult = NonNullable<
+  Awaited<ReturnType<typeof notificationLevelSet>>
+>;
+export type NotificationLevelSetMutationBody = SetNotificationLevelRequest;
+export type NotificationLevelSetMutationError = ErrorType<
+  NotificationLevelSet400 | NotificationLevelSet401 | NotificationLevelSet404
+>;
+export type NotificationLevelSetMutationVariables = {
+  channelId: string;
+  data: SetNotificationLevelRequest;
+};
+
+/**
+ * `ALL`: mentions and thread digests; `MENTIONS`: mentions only; `NONE`: no notifications from this channel. Applies to notifications made from now on; unread counters do not change.
+ * @summary Set the notification level of a channel for the current user
+ */
+export const useNotificationLevelSet = <
+  TError = ErrorType<NotificationLevelSet400 | NotificationLevelSet401 | NotificationLevelSet404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof notificationLevelSet>>,
+      TError,
+      NotificationLevelSetMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof notificationLevelSet>>,
+  TError,
+  NotificationLevelSetMutationVariables,
+  TContext
+> => {
+  return useMutation(getNotificationLevelSetMutationOptions(options), queryClient);
+};
 
 export const getPinsListUrl = (channelId: string) => {
   return `/api/channels/${encodeURIComponent(String(channelId))}/pins`;
