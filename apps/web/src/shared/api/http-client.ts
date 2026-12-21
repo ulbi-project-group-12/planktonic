@@ -204,13 +204,12 @@ export async function apiFetch<T>(
     const { response, text } = await withTimeLimit(options.signal, timeoutMs, async (signal) => {
       const answer = await fetch(url, { ...options, headers, credentials: 'same-origin', signal });
       const body = await answer.text().catch((error: unknown) => {
-        // For refresh the status alone decides what happens next (401, 404 and 405 end the session,
-        // the rest is temporary), even if the connection drops mid-body. So it does for an expired
-        // access token.
-        if (!answer.ok && (url === REFRESH_URL || (isRefreshable && answer.status === 401))) {
-          return '';
-        }
-        throw error;
+        // The status of a refusal is known even if its body is cut off or late, and it decides what
+        // happens next: a refresh, the end of the session, the drop of what a 403 or 404 closed.
+        // Not so at sign-in, whose 401 names the second factor in the body, nor for a caller that
+        // has left.
+        if (answer.ok || SIGN_IN_URLS.has(url) || options.signal?.aborted) throw error;
+        return '';
       });
       return { response: answer, text: body };
     });

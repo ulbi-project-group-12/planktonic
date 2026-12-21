@@ -553,6 +553,58 @@ describe('time limit (UL-827)', () => {
     expect(outcome.value).toBeInstanceOf(RequestTimeoutError);
   });
 
+  /** An answer whose headers came and whose body never does; an abort ends it. */
+  const stuckBody = (status: number) => (_url: unknown, init?: RequestInit) => {
+    const body = new ReadableStream({
+      start(controller) {
+        init?.signal?.addEventListener('abort', () => {
+          controller.error(init.signal?.reason);
+        });
+      },
+    });
+    return Promise.resolve(new Response(body, { status }));
+  };
+
+  it.each([403, 404, 409, 503])(
+    'keeps the status %i of a refusal whose body does not come in time',
+    async (status) => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(stuckBody(status));
+      const outcome = watch(apiFetch('/api/health'));
+
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      expect(outcome.value).toBeInstanceOf(ApiError);
+      expect(outcome.value).toMatchObject({ status });
+    },
+  );
+
+  it('does not read a sign-in refusal without its body, which may ask for the second factor', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(stuckBody(401));
+    const outcome = watch(apiFetch('/api/auth/login', { method: 'POST' }));
+
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+    expect(outcome.value).toBeInstanceOf(RequestTimeoutError);
+  });
+
+  it.each([
+    ['a 404', 404, 1],
+    ['a 401 after a refresh', 401, 2],
+  ])("keeps the caller's abort while the body of %s is read", async (_case, status, calls) => {
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(stuckBody(status));
+    if (calls === 2) fetcher.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    setAccessTokenProvider(() => 'demo-token');
+    setRefreshHandler(() => Promise.resolve('refreshed'));
+    const reason = new DOMException('Closed', 'AbortError');
+    const caller = new AbortController();
+    const outcome = watch(apiFetch('/api/health', { signal: caller.signal }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetcher).toHaveBeenCalledTimes(calls);
+    expect(outcome).toEqual({});
+
+    caller.abort(reason);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(outcome.value).toBe(reason);
+  });
+
   it('gives a slower endpoint the limit it asks for and does not pass it to fetch', async () => {
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(hang);
     const outcome = watch(apiFetch('/api/health', { timeoutMs: 60_000 }));
