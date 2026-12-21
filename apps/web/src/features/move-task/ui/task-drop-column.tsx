@@ -7,7 +7,7 @@ import { readDragData, type TaskDragData } from '../model/drag-data';
 
 type TaskDropColumnProps = Omit<ComponentProps<'section'>, 'ref'> & {
   boardId: string;
-  onDropTask: (drag: TaskDragData) => void;
+  onDropTask: (drag: TaskDragData, column: Element) => void;
 };
 
 /** A board column that takes a dragged card, highlighted while the card is over it. */
@@ -35,10 +35,10 @@ export function TaskDropColumn({ boardId, onDropTask, className, ...props }: Tas
       onDragStart: over,
       onDragEnter: over,
       onDragLeave: left,
-      onDrop: ({ source }) => {
+      onDrop: ({ source, self }) => {
         left();
         const drag = readDragData(source.data);
-        if (drag) onDropRef.current(drag);
+        if (drag) onDropRef.current(drag, self.element);
       },
     });
   }, [boardId]);

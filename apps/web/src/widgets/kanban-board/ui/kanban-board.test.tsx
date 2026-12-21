@@ -266,6 +266,36 @@ describe('moving a card by dragging (UL-296)', () => {
     expect(scroller()).toHaveClass('snap-x', 'snap-mandatory');
   });
 
+  it('scrolls the board to the column of a drop, and nowhere else', async () => {
+    const api = serve(accepted);
+    await renderLive();
+    const scroller = region('Project board');
+    const target = region('Done');
+    // jsdom has no layout: the board is scrolled by 101px and «Done» starts 250px into the view.
+    const scrolled = vi.fn();
+    Object.defineProperty(scroller, 'scrollLeft', { get: () => 101, set: scrolled });
+    vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 0));
+    vi.spyOn(target, 'getBoundingClientRect').mockReturnValue(new DOMRect(270, 0));
+
+    drag('dragstart', cardLink(/Task 1/));
+    drag('dragenter', target);
+    drag('dragend', cardLink(/Task 1/));
+    drag('dragstart', cardLink(/Task 1/));
+    drag('dragenter', document.body);
+    drag('drop', document.body);
+    expect(scrolled).not.toHaveBeenCalled();
+
+    dragTo(cardLink(/Task 1/), target);
+    expect(scrolled.mock.calls).toEqual([[351]]);
+    // Let the move finish here: a request still on its way would reach the next test's api.
+    await waitFor(() => {
+      expect(api.moves).toHaveLength(1);
+    });
+    await waitFor(() => {
+      expect(cardLink(/Task 1/)).not.toHaveAttribute('aria-busy');
+    });
+  });
+
   it('keeps the columns of another board closed to the card', async () => {
     const api = serve(accepted);
     renderWithApi(

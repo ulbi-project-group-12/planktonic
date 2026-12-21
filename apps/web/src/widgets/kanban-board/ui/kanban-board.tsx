@@ -69,7 +69,8 @@ export function KanbanBoard({ board, workspaceSlug, projectKey }: KanbanBoardPro
             boardId={boardId}
             pendingTaskKey={pendingTaskKey}
             canDrag={() => !isBusy()}
-            onDropTask={(drag) => {
+            onDropTask={(drag, element) => {
+              showColumn(element);
               move(board, drag, column.id);
             }}
           />
@@ -77,6 +78,18 @@ export function KanbanBoard({ board, workspaceSlug, projectKey }: KanbanBoardPro
       </div>
     </div>
   );
+}
+
+/**
+ * Scrolls the board sideways to the column a card was dropped on. Snapping comes back right after
+ * the drop and would otherwise jump to the column nearest to where the drag had scrolled, maybe
+ * another one. Only the board moves, not the page, and at once, so there is no motion to reduce.
+ */
+function showColumn(column: Element) {
+  const scroller = column.parentElement;
+  if (!scroller) return;
+  scroller.scrollLeft +=
+    column.getBoundingClientRect().left - scroller.getBoundingClientRect().left;
 }
 
 interface KanbanColumnProps {
