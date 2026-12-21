@@ -279,6 +279,31 @@ describe('createReadTracker (UL-231, UL-788)', () => {
     expect(send.mock.calls).toEqual([['301'], ['301']]);
   });
 
+  it('keeps the grown pause when an older mark is answered late', async () => {
+    let answerOlder: (() => void) | undefined;
+    const sentAt: number[] = [];
+    const send = vi.fn<(seq: string) => Promise<void>>((seq) => {
+      if (seq === '11') {
+        return new Promise((resolve) => {
+          answerOlder = resolve;
+        });
+      }
+      sentAt.push(Date.now());
+      return Promise.reject(new Error('down'));
+    });
+    const tracker = trackerFor(send, '10');
+    tracker.update({}, '11', true);
+    await vi.advanceTimersByTimeAsync(MARK_READ_DELAY_MS);
+    tracker.update({}, '12', true);
+    // 12 fails at once, then after 2 and 4 seconds.
+    await vi.advanceTimersByTimeAsync(MARK_READ_DELAY_MS + 6_000);
+    expect(sentAt).toHaveLength(3);
+    answerOlder?.();
+    await vi.advanceTimersByTimeAsync(24_000);
+    const pauses = sentAt.slice(1).map((at, index) => at - (sentAt[index] ?? 0));
+    expect(pauses).toEqual([2_000, 4_000, 8_000, 16_000]);
+  });
+
   it('sends a failed mark at once after a reconnect, with the short pause after it', async () => {
     const send = vi.fn<(seq: string) => Promise<void>>(() => Promise.reject(new Error('down')));
     const tracker = trackerFor(send, '10');
