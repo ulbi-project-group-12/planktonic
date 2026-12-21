@@ -63,14 +63,12 @@ export interface SubmitAnswerInput {
   /** The message text built from `answers`. */
   body: string;
   judge: (facts: MessageSendFacts) => StandupAnswerRefusal | null;
-  /**
-   * Called under the lock, once it is known that something will be written: the place to count
-   * the send. Its throw writes nothing.
-   */
-  beforeWrite: () => Promise<void>;
 }
 
-function sameAnswers(stored: StandupAnswer['answers'], sent: StandupAnswer['answers']): boolean {
+export function sameAnswers(
+  stored: StandupAnswer['answers'],
+  sent: StandupAnswer['answers'],
+): boolean {
   return (
     stored.length === sent.length &&
     stored.every(
@@ -130,8 +128,8 @@ export class StandupAnswersRepository {
         select: answerSelect,
       });
       const existing = live(row);
-      // The same answer once more (a double click, a lost response): whatever it was based on,
-      // there is nothing to write.
+      // The same answer once more (two sends at once): whatever it was based on, there is nothing
+      // to write. The service answers an ordinary resend before it gets here.
       if (existing !== null && existing.message.body === body) {
         const answer = toStandupAnswer(existing);
         if (sameAnswers(answer.answers, answers)) {
@@ -140,7 +138,6 @@ export class StandupAnswersRepository {
         }
       }
       if (!seen(base, existing)) return { status: 'answer_changed' };
-      await input.beforeWrite();
 
       if (existing !== null) {
         const reply = await tx.message.update({

@@ -1,7 +1,15 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessService, type MessageSendFacts } from '../../core/access/access.service.js';
-import type { StandupAnswersRepository, SubmitAnswerInput } from './standup-answers.repository.js';
+import { standupAnswerBody } from './standup-answer-body.js';
+import type {
+  StandupAnswerRow,
+  StandupAnswersRepository,
+  SubmitAnswerInput,
+} from './standup-answers.repository.js';
 import { StandupAnswersService } from './standup-answers.service.js';
+
+// The real builder, watched: it parses, so a refused send must not reach it.
+vi.mock('./standup-answer-body.js', { spy: true });
 
 const projectId = 'project';
 const question = '019a8f00-0000-7000-8000-000000000201';
@@ -27,6 +35,7 @@ function setup() {
   const threads = { announceReply: vi.fn() };
   const realtime = { publishToChannel: vi.fn() };
   const submit = vi.fn<StandupAnswersRepository['submit']>();
+  const findAnswer = vi.fn<StandupAnswersRepository['findAnswer']>().mockResolvedValue(null);
   const service = new StandupAnswersService(
     {
       requireReadableProject: () => ({ user: { id: 'user' }, scope: { projectId } }),
@@ -39,7 +48,7 @@ function setup() {
         threadRoot: { channelId: 'channel', channel: { archivedAt: null } },
       }),
     } as never,
-    { submit } as never,
+    { submit, findAnswer } as never,
     threads as never,
     access,
     realtime as never,
@@ -53,7 +62,7 @@ function setup() {
       { answers: [{ questionId: question, text: 'yes' }], base: null },
       'user',
     );
-  return { send, submit, limits, threads, realtime };
+  return { send, submit, findAnswer, limits, threads, realtime };
 }
 
 describe('StandupAnswersService (UL-373)', () => {
@@ -94,17 +103,69 @@ describe('StandupAnswersService (UL-373)', () => {
     },
   );
 
-  it('counts a send against the message limit only when the repository is about to write', async () => {
+  beforeEach(() => {
+    vi.mocked(standupAnswerBody).mockClear();
+  });
+
+  const row = (over: Partial<StandupAnswerRow> = {}): StandupAnswerRow => ({
+    runId: '019a8f00-0000-7000-8000-000000000310',
+    messageId: '019a8f00-0000-7000-8000-000000000601',
+    answers: [{ questionId: question, text: 'yes' }],
+    messageVersion: 1,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    message: { version: 1, body: 'stored', deletedAt: null },
+    ...over,
+  });
+
+  it('counts the send before the body is built and the transaction opened', async () => {
     const { send, submit, limits } = setup();
     submit.mockResolvedValue({ status: 'unavailable' });
-    await expect(send()).rejects.toThrow();
-    expect(limits.enforce).not.toHaveBeenCalled();
 
-    submit.mockImplementation(async (input: SubmitAnswerInput) => {
-      await input.beforeWrite();
-      return { status: 'unavailable' };
-    });
     await expect(send()).rejects.toThrow();
+
     expect(limits.enforce).toHaveBeenCalledExactlyOnceWith('message.send', 'user');
+    const counted = limits.enforce.mock.invocationCallOrder[0]!;
+    expect(counted).toBeLessThan(vi.mocked(standupAnswerBody).mock.invocationCallOrder[0]!);
+    expect(counted).toBeLessThan(submit.mock.invocationCallOrder[0]!);
+  });
+
+  it('neither parses nor opens a transaction for a send over the limit', async () => {
+    const { send, submit, limits } = setup();
+    limits.enforce.mockRejectedValue(new Error('limited'));
+
+    await expect(send()).rejects.toThrow('limited');
+
+    expect(standupAnswerBody).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('returns the stored answer sent again, even with the limit used up', async () => {
+    const { send, submit, findAnswer, limits } = setup();
+    findAnswer.mockResolvedValue(row());
+    limits.enforce.mockRejectedValue(new Error('limited'));
+
+    await expect(send()).resolves.toMatchObject({ version: 1, editedInThread: false });
+
+    expect(limits.enforce).not.toHaveBeenCalled();
+    expect(standupAnswerBody).not.toHaveBeenCalled();
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['other words', row({ answers: [{ questionId: question, text: 'no' }] })],
+    [
+      'a message edited in the thread',
+      row({ message: { version: 2, body: 'x', deletedAt: null } }),
+    ],
+  ])('goes on to write over %s', async (_name, stored) => {
+    const { send, submit, findAnswer, limits } = setup();
+    findAnswer.mockResolvedValue(stored);
+    submit.mockResolvedValue({ status: 'unavailable' });
+
+    await expect(send()).rejects.toThrow();
+
+    expect(limits.enforce).toHaveBeenCalledOnce();
+    expect(submit).toHaveBeenCalledOnce();
   });
 });
