@@ -365,6 +365,56 @@ describe('useTaskFieldMutation rollback of a whole field (UL-817)', () => {
   });
 });
 
+describe('useTaskFieldMutation rollback of the assignee (UL-817)', () => {
+  beforeEach(() => {
+    sessionStore.setState({ accessToken: undefined });
+  });
+
+  it('restores the whole person the server sent, not only the id', async () => {
+    const failHeld = deferred();
+    const ann = { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec5', name: 'Ann' };
+    // Assigned by somebody else during the save: the picker of the save does not offer him.
+    const bob = { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec6', name: 'Bob' };
+    let served: TaskResponse | undefined = task;
+    server.use(
+      http.get(URL, () =>
+        served
+          ? HttpResponse.json(served)
+          : HttpResponse.json({ message: 'down' }, { status: 503 }),
+      ),
+      http.patch(URL, async () => {
+        await failHeld.promise;
+        return HttpResponse.json({ message: 'down' }, { status: 503 });
+      }),
+    );
+    const { queryClient, wrapper, options } = setup();
+    renderHook(() => useTask(SLUG, KEY, 'WEB-7'), { wrapper });
+    const { result } = renderHook(
+      () => useTaskFieldMutation({ ...options, field: taskAssigneeField([ann]) }),
+      { wrapper },
+    );
+
+    act(() => {
+      result.current.save(ann.id, { version: 4, value: null });
+    });
+    await waitFor(() => {
+      expect(cached(queryClient)?.assignee).toEqual(ann);
+    });
+    served = { ...task, assignee: bob, version: 5 };
+    await act(() => queryClient.refetchQueries({ queryKey: detailKey }));
+    served = undefined;
+
+    failHeld.resolve();
+    await waitFor(() => {
+      expect(result.current.state.status).toBe('error');
+    });
+    await waitFor(() => {
+      expect(queryClient.getQueryState(detailKey)?.fetchStatus).toBe('idle');
+    });
+    expect(cached(queryClient)).toMatchObject({ assignee: bob, version: 5 });
+  });
+});
+
 describe('useTaskFieldMutation and "My work" (UL-310)', () => {
   beforeEach(() => {
     sessionStore.setState({ accessToken: undefined });
@@ -548,5 +598,111 @@ describe('useTaskFieldMutation and the session (UL-817)', () => {
     });
 
     expect(cached(queryClient)).toBeUndefined();
+  });
+
+  it('writes no conflict task of a save that answers 409 after the sign-out', async () => {
+    const answerHeld = deferred();
+    server.use(
+      http.patch(URL, async () => {
+        await answerHeld.promise;
+        return HttpResponse.json(
+          {
+            statusCode: 409,
+            code: 'task.version_conflict',
+            message: 'The task has been changed by someone else',
+            error: 'Conflict',
+            task: { ...task, title: 'Somebody else', version: 6 },
+          },
+          { status: 409 },
+        );
+      }),
+    );
+    const { queryClient, wrapper, options } = setup();
+    const { result } = renderHook(
+      () => useTaskFieldMutation({ ...options, field: taskTitleField }),
+      { wrapper },
+    );
+    act(() => {
+      result.current.save('Mine', { version: 4, value: 'Ship it' });
+    });
+    await waitFor(() => {
+      expect(cached(queryClient)?.title).toBe('Mine');
+    });
+
+    clearPendingTaskEdits(queryClient);
+    queryClient.clear();
+    answerHeld.resolve();
+    await waitFor(() => {
+      expect(result.current.state.status).toBe('conflict');
+    });
+
+    expect(cached(queryClient)).toBeUndefined();
+  });
+
+  it('leaves the next account card alone when a save of the previous one fails', async () => {
+    const failHeld = deferred();
+    let served: TaskResponse = task;
+    server.use(
+      http.get(URL, () => HttpResponse.json(served)),
+      http.post('/api/auth/login', () => HttpResponse.json({ accessToken: 'second-account' })),
+      http.patch(URL, async () => {
+        await failHeld.promise;
+        return HttpResponse.json({ message: 'down' }, { status: 503 });
+      }),
+    );
+    const { queryClient, wrapper, options } = setup();
+    const { result } = renderHook(
+      () => useTaskFieldMutation({ ...options, field: taskTitleField }),
+      { wrapper },
+    );
+    act(() => {
+      result.current.save('Mine', { version: 4, value: 'Ship it' });
+    });
+    await waitFor(() => {
+      expect(cached(queryClient)?.title).toBe('Mine');
+    });
+
+    // Another account signs in and reads the card, with the title the first account was saving.
+    await act(async () => {
+      await signIn({ email: 'bob@example.com', password: 'correct horse' });
+    });
+    served = { ...task, title: 'Mine', version: 5 };
+    const card = renderHook(() => useTask(SLUG, KEY, 'WEB-7'), { wrapper });
+    await act(() => queryClient.refetchQueries({ queryKey: detailKey }));
+    await waitFor(() => {
+      expect(card.result.current.data).toMatchObject({ title: 'Mine', version: 5 });
+    });
+    // No observer left to read the card again, so a write or an invalidation would stay visible.
+    card.unmount();
+
+    failHeld.resolve();
+    await waitFor(() => {
+      expect(result.current.state.status).toBe('error');
+    });
+
+    // Neither rolled back to what the first account saw nor marked for a new read.
+    expect(cached(queryClient)).toMatchObject({ title: 'Mine', version: 5 });
+    expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(false);
+  });
+
+  it('puts nothing on the card for a save whose session ended before it began', async () => {
+    server.use(http.patch(URL, () => new Promise<never>(() => undefined)));
+    const { queryClient, wrapper, options } = setup();
+    const { result } = renderHook(
+      () => useTaskFieldMutation({ ...options, field: taskTitleField }),
+      { wrapper },
+    );
+
+    act(() => {
+      result.current.save('Mine', { version: 4, value: 'Ship it' });
+      // The session ends right after the click, before the save reaches its optimistic write.
+      clearPendingTaskEdits(queryClient);
+    });
+    await waitFor(() => {
+      expect(result.current.state.status).toBe('saving');
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+
+    expect(cached(queryClient)?.title).toBe('Ship it');
   });
 });
