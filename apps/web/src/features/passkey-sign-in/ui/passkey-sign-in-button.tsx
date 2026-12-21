@@ -32,13 +32,19 @@ export function PasskeySignInButton({
   onSettled?: () => void;
 }) {
   const t = useTranslations('auth.login.passkey');
-  // Known only in the browser: the server renders nothing, the client then decides.
-  const supported = useSyncExternalStore(subscribeNever, browserSupportsWebAuthn, () => false);
+  // Known only in the browser. Until then the button holds its place, disabled: a button that
+  // appeared on hydration moved the links under it between press and release, which loses the
+  // click (UL-836). Only a browser without WebAuthn drops it.
+  const supported = useSyncExternalStore<boolean | undefined>(
+    subscribeNever,
+    browserSupportsWebAuthn,
+    () => undefined,
+  );
   const [busy, setBusy] = useState(false);
   const [cancelled, setCancelled] = useState(false);
   const busyRef = useRef(false);
 
-  if (!supported) return null;
+  if (supported === false) return null;
 
   const signIn = async () => {
     if (busyRef.current) return;
@@ -71,6 +77,7 @@ export function PasskeySignInButton({
         size="l"
         fullWidth
         loading={busy}
+        disabled={supported === undefined}
         onClick={() => {
           void signIn();
         }}

@@ -30,6 +30,15 @@ describe('the GitHub sign-up button', () => {
     return terms!;
   }
 
+  it('stays above the providers that can vanish, so that it does not move (UL-836)', () => {
+    renderWithApi(<RegisterPage />, { locale: 'en' });
+
+    const link = screen.getByRole('link', { name: 'Sign up with GitHub' });
+    expect(link.compareDocumentPosition(screen.getByTestId('google-sign-in'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
   it('is a plain link to the api start with the return address', () => {
     renderWithApi(<RegisterPage next="/invite/abc" />, { locale: 'en' });
 

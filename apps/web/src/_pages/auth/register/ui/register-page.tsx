@@ -41,8 +41,6 @@ export function RegisterPage({ next }: { next?: string } = {}) {
             <span className="text-body-xs leading-6 text-fg-muted">{t('register.or')}</span>
             <div className="h-px flex-1 bg-line" />
           </div>
-          <GoogleSignIn next={next} mode="signup" />
-          <AppleSignIn next={next} mode="signup" />
           {/* A plain anchor, never the router: the api's start route answers with a redirect
             chain to GitHub and back, and only a full navigation can follow it. */}
           <a
@@ -75,6 +73,10 @@ export function RegisterPage({ next }: { next?: string } = {}) {
               ),
             })}
           </Typography>
+          {/* Last of the sign-in methods: a server without Google or Apple sign-in drops these
+            after the page is shown, and nothing to press may move up under the pointer (UL-836). */}
+          <GoogleSignIn next={next} mode="signup" />
+          <AppleSignIn next={next} mode="signup" />
         </TwoFactorStepScope>
         <Typography as="p" size="body-s" color="text-secondary" className="text-center leading-6">
           {t('register.hasAccount')}{' '}

@@ -49,8 +49,6 @@ export function LoginPage({ next }: { next?: string } = {}) {
           >
             {t('login.emailLink')}
           </NextLink>
-          <GoogleSignIn next={next} mode="signin" />
-          <AppleSignIn next={next} mode="signin" />
           {/* A plain anchor, never the router: the api's start route answers with a redirect
             chain to GitHub and back, and only a full navigation can follow it. */}
           <a
@@ -81,6 +79,10 @@ export function LoginPage({ next }: { next?: string } = {}) {
               ),
             })}
           </Typography>
+          {/* Last of the sign-in methods: a server without Google or Apple sign-in drops these
+            after the page is shown, and nothing to press may move up under the pointer (UL-836). */}
+          <GoogleSignIn next={next} mode="signin" />
+          <AppleSignIn next={next} mode="signin" />
         </TwoFactorStepScope>
         <Typography as="p" size="body-s" color="text-secondary" className="text-center leading-6">
           {t('login.noAccount')}{' '}
