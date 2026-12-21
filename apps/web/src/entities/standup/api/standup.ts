@@ -4,7 +4,6 @@ import {
   getStandupGetSettingsQueryKey,
   getStandupListRunsQueryKey,
   getThreadsListQueryKey,
-  getSessionStamp,
   hasApiStatus,
   type StandupGetSettings200,
   standupListRuns,
@@ -92,7 +91,13 @@ export function useStandupRun(slug: string, key: string, localDate: string) {
  * thread and the history are then read again. A refusal (403, 404, 409) means the page shows
  * something that is no longer true, so the day and the thread are read again too.
  */
-export function useSubmitStandupAnswer(slug: string, key: string, run: StandupRunDetail) {
+export function useSubmitStandupAnswer(
+  slug: string,
+  key: string,
+  run: StandupRunDetail,
+  /** Changes when the session ends or another one starts, not on a token refresh. */
+  sessionStamp: () => string,
+) {
   const queryClient = useQueryClient();
   const runKey = getStandupGetRunQueryKey(slug, key, run.localDate);
   const refresh = () =>
@@ -111,9 +116,9 @@ export function useSubmitStandupAnswer(slug: string, key: string, run: StandupRu
     mutation: {
       // The answer of a session that has ended since belongs to nobody: it must not reach the
       // cache of whoever is signed in now.
-      onMutate: () => ({ session: getSessionStamp() }),
+      onMutate: () => ({ session: sessionStamp() }),
       onSuccess: (saved, _variables, sent) => {
-        if (sent.session !== getSessionStamp()) return;
+        if (sent.session !== sessionStamp()) return;
         queryClient.setQueryData<StandupRunDetail>(
           runKey,
           (current) => current && { ...current, myAnswer: saved },
@@ -122,7 +127,7 @@ export function useSubmitStandupAnswer(slug: string, key: string, run: StandupRu
         void refresh();
       },
       onError: (error, _variables, sent) => {
-        if (sent?.session !== getSessionStamp()) return;
+        if (sent?.session !== sessionStamp()) return;
         if (hasApiStatus(error, 403) || hasApiStatus(error, 404) || hasApiStatus(error, 409)) {
           void refresh();
         }

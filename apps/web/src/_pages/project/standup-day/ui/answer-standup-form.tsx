@@ -3,16 +3,11 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import { formatStandupDate, useSubmitStandupAnswer } from '@/entities/standup';
-import {
-  getApiIssues,
-  getSessionStamp,
-  isApiError,
-  type StandupRunDetail,
-  useApiErrorText,
-} from '@/shared/api';
+import { getApiIssues, isApiError, type StandupRunDetail, useApiErrorText } from '@/shared/api';
 import { toast } from '@/shared/ui/toast';
 import { filledAnswers, sameAnswer, textsOf, tooLong } from '../model/answers';
 import {
+  answerSessionStamp,
   dropAnswerDraft,
   getAnswerDraft,
   sameBase,
@@ -37,7 +32,7 @@ export function AnswerStandupForm({ workspaceSlug, projectKey, run }: AnswerStan
   const tCommon = useTranslations('common');
   const locale = useLocale();
   const errorText = useApiErrorText();
-  const submitAnswer = useSubmitStandupAnswer(workspaceSlug, projectKey, run);
+  const submitAnswer = useSubmitStandupAnswer(workspaceSlug, projectKey, run, answerSessionStamp);
   const draft = useAnswerDraft(run.id);
   const [error, setError] = useState<string>();
   const [tooLongIds, setTooLongIds] = useState<readonly string[]>([]);
@@ -89,7 +84,7 @@ export function AnswerStandupForm({ workspaceSlug, projectKey, run }: AnswerStan
   };
 
   const send = async (answers: ReturnType<typeof filledAnswers>) => {
-    const session = getSessionStamp();
+    const session = answerSessionStamp();
     inFlightRef.current = true;
     setSending(true);
     setError(undefined);
@@ -101,7 +96,7 @@ export function AnswerStandupForm({ workspaceSlug, projectKey, run }: AnswerStan
         data: { answers, base },
       });
       // Signed out or another account since: nothing here is the sender's any more.
-      if (getSessionStamp() !== session) return;
+      if (answerSessionStamp() !== session) return;
       // Text typed while the request was on its way was not sent: it stays a draft.
       const current = getAnswerDraft(run.id);
       if (current) {
@@ -115,7 +110,7 @@ export function AnswerStandupForm({ workspaceSlug, projectKey, run }: AnswerStan
       }
       toast({ title: t(myAnswer ? 'saved' : 'sent') });
     } catch (failure) {
-      if (getSessionStamp() !== session) return;
+      if (answerSessionStamp() !== session) return;
       // The fields may have been typed back to the saved answer while the request was out.
       const current = getAnswerDraft(run.id);
       if (current && sameBase(current.base, base) && sameAnswer(questions, current.texts, saved)) {
