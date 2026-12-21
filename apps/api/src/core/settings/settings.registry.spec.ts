@@ -115,4 +115,12 @@ describe('settings registry', () => {
       confirmPerIp: [{ limit: 30, windowMs: 15 * 60_000 }],
     });
   });
+
+  it('refuses two rate-limit windows of one length', () => {
+    const { schema } = SETTINGS['rate_limits.ai_request'];
+    const short = { limit: 10, windowMs: 60_000 };
+
+    expect(schema.safeParse([short, { limit: 50, windowMs: 3_600_000 }]).success).toBe(true);
+    expect(schema.safeParse([short, { limit: 50, windowMs: 60_000 }]).success).toBe(false);
+  });
 });

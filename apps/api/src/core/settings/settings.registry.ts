@@ -96,7 +96,15 @@ const rateWindow = z
       .max(7 * 24 * 60 * 60 * 1000),
   })
   .strict();
-const rateWindows = z.array(rateWindow).min(1).max(5);
+// The limiter keys a window's counter by its length, so two windows of one length would share a
+// counter and count every hit twice.
+const rateWindows = z
+  .array(rateWindow)
+  .min(1)
+  .max(5)
+  .refine((windows) => new Set(windows.map((w) => w.windowMs)).size === windows.length, {
+    message: 'Each window needs its own windowMs',
+  });
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
