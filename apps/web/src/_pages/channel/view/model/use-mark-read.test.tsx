@@ -491,7 +491,7 @@ describe('useMarkRead (UL-231)', () => {
       ['a 503', new ApiError(503, undefined), 2],
       ['a 429', new ApiError(429, undefined), 2],
       ['a 400', new ApiError(400, undefined), 1],
-      ['a 401', new ApiError(401, undefined), 1],
+      ['a 401 of a token refresh that did not get through', new ApiError(401, undefined), 2],
       ['a 403', new ApiError(403, undefined), 1],
       ['a 404', new ApiError(404, undefined), 1],
     ])('after %s is sent again only when it can succeed', async (_name, error, calls) => {
