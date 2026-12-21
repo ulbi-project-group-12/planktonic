@@ -2073,6 +2073,8 @@ describe('PATCH /workspaces/:slug/projects/:key/members/:userId/role (UL-572)', 
       });
       await expect(eventsA.waitForCount(2, WAIT.timeout)).rejects.toThrow();
       await expect(eventsB.waitForCount(2, WAIT.timeout)).rejects.toThrow();
+      // A second event on the other socket arriving after the first wait would pass both waits.
+      expect(totalEvents()).toBe(1);
     },
     caseTimeout(3),
   );

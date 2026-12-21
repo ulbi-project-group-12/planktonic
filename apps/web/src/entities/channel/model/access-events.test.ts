@@ -224,6 +224,62 @@ describe('applyProjectChanged', () => {
     expect(queryClient.getQueryState(otherWorkspace)?.isInvalidated).toBe(false);
   });
 
+  it('keeps an open channel that was refused on its "no access" state (UL-821)', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const queryFn = vi
+      .fn<() => Promise<never>>()
+      .mockRejectedValue(new ApiError(404, { statusCode: 404, code: 'channel.not_found' }));
+    const observer = new QueryObserver(queryClient, {
+      queryKey: getChannelGetByIdQueryKey('team', KEPT),
+      queryFn,
+    });
+    const statuses: string[] = [];
+    const stop = observer.subscribe((result) => statuses.push(result.status));
+    try {
+      await vi.waitFor(() => {
+        expect(observer.getCurrentResult().status).toBe('error');
+      });
+      statuses.length = 0;
+
+      await applyProjectChanged(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+
+      expect(queryFn).toHaveBeenCalledOnce();
+      expect(statuses).not.toContain('pending');
+      expect(observer.getCurrentResult().status).toBe('error');
+    } finally {
+      stop();
+    }
+  });
+
+  it('sends again a channel of the workspace still in its first load', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    let resolveFirst: (value: { projectKey: string }) => void = () => undefined;
+    const queryFn = vi
+      .fn<() => Promise<{ projectKey: string }>>()
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveFirst = resolve)))
+      .mockResolvedValue({ projectKey: 'WEB' });
+    const observer = new QueryObserver(queryClient, {
+      queryKey: getChannelGetByIdQueryKey('team', KEPT),
+      queryFn,
+    });
+    const stop = observer.subscribe(() => undefined);
+    try {
+      await vi.waitFor(() => {
+        expect(queryFn).toHaveBeenCalledOnce();
+      });
+
+      await applyProjectChanged(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+      resolveFirst({ projectKey: 'API' });
+
+      expect(queryFn).toHaveBeenCalledTimes(2);
+      await vi.waitFor(() => {
+        expect(observer.getCurrentResult().data).toEqual({ projectKey: 'WEB' });
+      });
+    } finally {
+      stop();
+    }
+  });
+
   it('ignores an invalid payload and warns', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     const queryClient = createQueryClient({ retry: false });

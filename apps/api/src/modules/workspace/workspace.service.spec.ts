@@ -60,6 +60,7 @@ function setup() {
     .fn<VoiceRoomsService['removeFromRooms']>()
     .mockResolvedValue(undefined);
   const online = vi.fn<PresenceService['online']>();
+  const canUpdateProject = vi.fn<AccessService['canUpdateProject']>().mockReturnValue(true);
   const service = new WorkspaceService(
     {
       createWithOwner,
@@ -84,7 +85,7 @@ function setup() {
       can,
       getWorkspaceRole,
       canRemoveWorkspaceMember,
-      canUpdateProject: vi.fn<AccessService['canUpdateProject']>().mockReturnValue(true),
+      canUpdateProject,
       listAllReadableChannelIds,
     } as unknown as AccessService,
     { publish, publishToChannel, publishToTaskReaders } as unknown as RealtimePublisher,
@@ -116,6 +117,7 @@ function setup() {
     addProjectMember,
     changeProjectMemberRole,
     removeProjectMember,
+    canUpdateProject,
     publish,
     publishToChannel,
     publishToTaskReaders,
@@ -1049,6 +1051,56 @@ describe('WorkspaceService.changeProjectMemberRole', () => {
       PROJECT_CHANGED_EVENT,
       { workspaceSlug: input.slug, projectKey: project.key },
     );
+  });
+
+  it('retries the whole change with fresh access checks after a 40P01 deadlock (UL-821)', async () => {
+    const { service, findBySlug, findProjectByKey, can, changeProjectMemberRole, publish } =
+      setup();
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockResolvedValue(true);
+    changeProjectMemberRole.mockRejectedValueOnce(deadlockError()).mockResolvedValueOnce({
+      userId: targetId,
+      name: 'Ada',
+      role: 'ADMIN',
+      changed: true,
+    });
+
+    await expect(
+      service.changeProjectMemberRole(input.slug, project.key, userId, targetId, 'ADMIN'),
+    ).resolves.toEqual(member);
+
+    expect(changeProjectMemberRole).toHaveBeenCalledTimes(2);
+    expect(
+      can.mock.calls.filter(([, permission]) => permission === 'project.member.role.change'),
+    ).toHaveLength(2);
+    expect(publish).toHaveBeenCalledExactlyOnceWith(
+      `user:${targetId.toLowerCase()}`,
+      PROJECT_CHANGED_EVENT,
+      { workspaceSlug: input.slug, projectKey: project.key },
+    );
+  });
+
+  it('re-checks the right under the lock with AccessService.canUpdateProject (UL-821)', async () => {
+    const setupResult = setup();
+    const { service, findBySlug, findProjectByKey, can, changeProjectMemberRole } = setupResult;
+    findBySlug.mockResolvedValue(workspace);
+    findProjectByKey.mockResolvedValue(project);
+    can.mockResolvedValue(true);
+    changeProjectMemberRole.mockResolvedValue('forbidden');
+
+    await expect(
+      service.changeProjectMemberRole(input.slug, project.key, userId, targetId, 'ADMIN'),
+    ).rejects.toThrow(apiError(403, 'project.member_role_change_forbidden'));
+
+    const canUpdate = changeProjectMemberRole.mock.calls[0]![5];
+    setupResult.canUpdateProject.mockReturnValueOnce(false).mockReturnValueOnce(true);
+    expect(canUpdate('MEMBER', 'MEMBER')).toBe(false);
+    expect(canUpdate('MEMBER', 'ADMIN')).toBe(true);
+    expect(setupResult.canUpdateProject.mock.calls).toEqual([
+      ['MEMBER', 'MEMBER'],
+      ['MEMBER', 'ADMIN'],
+    ]);
   });
 
   it('does not call the repository when the actor cannot change roles', async () => {

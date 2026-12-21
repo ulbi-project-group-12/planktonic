@@ -253,11 +253,14 @@ export function applyProjectChanged(queryClient: QueryClient, payload: unknown):
   const membersKey = getProjectListMembersQueryKey(workspaceSlug, projectKey);
   const standupKey = getStandupGetSettingsQueryKey(workspaceSlug, projectKey);
   // A channel's url does not name its project, its data does. A channel still in its first load
-  // has no data yet and may belong to this project, so it is sent again too.
+  // has no data yet and may belong to this project, so it is sent again too. One that failed
+  // without data (the page shows "not found or no access") is left alone: a project role does not
+  // decide who reads a channel, and a refetch would flash the loading state over that notice.
   const isProjectChannel = (query: Query) => {
     if (CHANNEL_DETAIL_KEY.exec(firstKey(query))?.[1] !== workspaceSlug) return false;
     const channel = query.state.data as Pick<ChannelDetailsResponse, 'projectKey'> | undefined;
-    return channel === undefined || channel.projectKey === projectKey;
+    if (channel === undefined) return query.state.status === 'pending';
+    return channel.projectKey === projectKey;
   };
   return Promise.all([
     queryClient.cancelQueries({ queryKey: detailKey }),
