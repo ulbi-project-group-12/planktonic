@@ -1,9 +1,10 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { sessionStore } from '@/shared/api';
+import { taskKeys } from '@/entities/task';
 import { renderWithApi } from '@/shared/lib/testing';
 import { TaskPage } from './task-page';
 import { TaskView } from './task-view';
@@ -262,6 +263,43 @@ describe('TaskView', () => {
     expect(screen.getAllByText(/видеть задачи этого проекта/)).toHaveLength(1);
     expect(screen.getByRole('link', { name: 'К списку задач' })).toBeInTheDocument();
   });
+
+  it.each([
+    [403, 'Вы не можете видеть задачи этого проекта'],
+    [404, 'Задача не найдена'],
+  ] as const)(
+    'never brings a refused card back on a later failure after a %s (UL-817)',
+    async (status, refusal) => {
+      useTaskApi();
+      const { queryClient } = renderWithApi(view(), { locale: 'ru' });
+      const title = { name: 'Открыть карточку задачи' };
+      await screen.findByRole('heading', title);
+      const queryKey = taskKeys.detail(SLUG, KEY, 'WEB-12');
+      const readAgain = () => act(() => queryClient.refetchQueries({ queryKey }));
+
+      useTaskError(status);
+      await readAgain();
+      expect(await screen.findByRole('heading', { name: refusal })).toBeInTheDocument();
+      expect(screen.queryByRole('status', { name: 'Загружаем задачу' })).not.toBeInTheDocument();
+      expect(queryClient.getQueryData(queryKey)).toBeUndefined();
+
+      for (const failure of [
+        () => HttpResponse.json({ message: 'down' }, { status: 500 }),
+        () => HttpResponse.error(),
+      ]) {
+        server.use(
+          http.get(`/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12`, () => failure()),
+        );
+        await readAgain();
+        expect(await screen.findByRole('button', { name: 'Повторить' })).toBeInTheDocument();
+        expect(screen.queryByRole('heading', title)).not.toBeInTheDocument();
+      }
+
+      useTaskApi();
+      await readAgain();
+      expect(await screen.findByRole('heading', title)).toBeInTheDocument();
+    },
+  );
 
   it('offers a retry on other errors', async () => {
     server.use(

@@ -307,6 +307,82 @@ describe('useTaskFieldMutation rollback after a read during the save (UL-817)', 
   });
 });
 
+describe('useTaskFieldMutation answered after a read of a newer task (UL-817)', () => {
+  beforeEach(() => {
+    sessionStore.setState({ accessToken: undefined });
+  });
+
+  it.each([
+    ['success', 'idle', () => HttpResponse.json({ ...task, title: 'Mine', version: 5 })],
+    [
+      'conflict',
+      'conflict',
+      () =>
+        HttpResponse.json(
+          {
+            statusCode: 409,
+            code: 'task.version_conflict',
+            message: 'The task has been changed by someone else',
+            error: 'Conflict',
+            task: { ...task, title: 'Between', version: 5 },
+          },
+          { status: 409 },
+        ),
+    ],
+  ] as const)(
+    'shows the newer server value after a %s, with the other pending edits over it',
+    async (_case, status, answer) => {
+      const answerHeld = deferred();
+      let served: TaskResponse | undefined = task;
+      server.use(
+        // After the answer every read fails, so only the task read during the save can help.
+        http.get(URL, () =>
+          served
+            ? HttpResponse.json(served)
+            : HttpResponse.json({ message: 'down' }, { status: 503 }),
+        ),
+        http.patch(URL, async ({ request }) => {
+          const patch = (await request.json()) as Record<string, unknown>;
+          if ('dueAt' in patch) return new Promise<never>(() => undefined);
+          await answerHeld.promise;
+          return answer();
+        }),
+      );
+      const { queryClient, wrapper, options } = setup();
+      const card = renderHook(() => useTask(SLUG, KEY, 'WEB-7'), { wrapper });
+      const { result } = renderHook(
+        () => ({
+          title: useTaskFieldMutation({ ...options, field: taskTitleField }),
+          due: useTaskFieldMutation({ ...options, field: taskDueAtField }),
+        }),
+        { wrapper },
+      );
+      act(() => {
+        result.current.title.save('Mine', { version: 4, value: 'Ship it' });
+        result.current.due.save(DUE, { version: 4, value: null });
+      });
+      await waitFor(() => {
+        expect(cached(queryClient)).toMatchObject({ title: 'Mine', dueAt: DUE });
+      });
+      served = { ...task, title: 'Theirs', version: 6 };
+      await act(() => queryClient.refetchQueries({ queryKey: detailKey }));
+      expect(cached(queryClient)).toMatchObject({ title: 'Mine', dueAt: DUE, version: 6 });
+      served = undefined;
+
+      answerHeld.resolve();
+      await waitFor(() => {
+        expect(result.current.title.state.status).toBe(status);
+      });
+      await act(() => queryClient.refetchQueries({ queryKey: detailKey }));
+
+      await waitFor(() => {
+        expect(card.result.current.isError).toBe(true);
+      });
+      expect(card.result.current.data).toMatchObject({ title: 'Theirs', dueAt: DUE, version: 6 });
+    },
+  );
+});
+
 describe('useTaskFieldMutation rollback of a whole field (UL-817)', () => {
   beforeEach(() => {
     sessionStore.setState({ accessToken: undefined });

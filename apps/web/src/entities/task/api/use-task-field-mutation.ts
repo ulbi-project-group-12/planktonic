@@ -179,13 +179,19 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
     onSuccess: async (task, variables, context) => {
       // The session ended while the save was in flight: its answer belongs to nobody here now.
       if (!isCurrent(variables)) return;
+      // Read before the save leaves the card, like in `onError`.
+      const server = lastServerTask(queryClient, detailKey);
       if (context) removePendingEdit(queryClient, detailKey, context.token);
       // A detail GET started during the save can carry the pre-PATCH task: it must not land
       // after the answer and put the old value back as fresh data.
       await queryClient.cancelQueries({ queryKey: detailKey });
-      // A newer task is already on the card: somebody changed it after our commit, and a read
-      // that landed meanwhile may still carry our value over theirs. Read it again.
-      if (!putServerTask(task)) void queryClient.invalidateQueries({ queryKey: detailKey });
+      // A newer task is already on the card: somebody changed it after our commit, and the read
+      // that brought it carried our value over theirs. Show it as the server sent it, and read
+      // the task again.
+      if (!putServerTask(task)) {
+        if (server) putServerTask(server);
+        void queryClient.invalidateQueries({ queryKey: detailKey });
+      }
       // The title is in the project's task list; other fields land there with their own slices.
       void queryClient.invalidateQueries({
         queryKey: taskKeys.list(workspaceSlug, projectKey),
@@ -211,6 +217,7 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
       if (latest) {
         await queryClient.cancelQueries({ queryKey: detailKey });
         if (putServerTask(latest)) return;
+        if (server) putServerTask(server);
         // The cache already holds a newer server task than this 409's. Its value of this field
         // is not ours to replace with an older one: if it may still be our optimistic value
         // (another field's answer put it back), read the task again instead.

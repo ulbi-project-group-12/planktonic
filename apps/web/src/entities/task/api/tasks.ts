@@ -36,26 +36,32 @@ export function useTasks(slug: string, key: string) {
 }
 
 /**
+ * Drops the loaded data of a query the server now refuses (403, 404): otherwise a later failure of
+ * another kind would replace the refusal and bring the data back on screen, although no answer
+ * since has said that the caller may still see it (UL-817). Only a successful read shows it again.
+ * It runs once the refusal is the query's state, so no render sees a success without data.
+ */
+function useDropRefusedData(
+  queryKey: QueryKey,
+  { data, error }: { data: unknown; error: unknown },
+) {
+  const queryClient = useQueryClient();
+  const holdsRefusedData =
+    data !== undefined && (hasApiStatus(error, 403) || hasApiStatus(error, 404));
+  useEffect(() => {
+    if (!holdsRefusedData) return;
+    queryClient.getQueryCache().find({ queryKey })?.setState({ data: undefined });
+  }, [holdsRefusedData, queryClient, queryKey]);
+}
+
+/**
  * The open tasks assigned to the caller across the projects of the workspace (UL-310): the
  * "My work" section. Grouping by project is the page's job — the server sends a flat list
- * ordered by project key and number.
- *
- * A refusal (403, 404) drops the loaded tasks from the cache: otherwise a later failure of another
- * kind would replace the refusal and bring them back on screen, although no answer since has said
- * that the caller may still see them (UL-817). Only a successful read shows tasks again.
+ * ordered by project key and number. A refusal drops the loaded tasks.
  */
 export function useMyTasks(slug: string) {
-  const queryClient = useQueryClient();
   const myTasks = useTaskListMine(slug);
-  const refused = hasApiStatus(myTasks.error, 403) || hasApiStatus(myTasks.error, 404);
-  const holdsRefusedTasks = refused && myTasks.data !== undefined;
-  useEffect(() => {
-    if (!holdsRefusedTasks) return;
-    queryClient
-      .getQueryCache()
-      .find({ queryKey: taskKeys.mine(slug) })
-      ?.setState({ data: undefined });
-  }, [holdsRefusedTasks, queryClient, slug]);
+  useDropRefusedData(taskKeys.mine(slug), myTasks);
   return myTasks;
 }
 
@@ -100,12 +106,13 @@ export function refreshMyTasks(queryClient: QueryClient, slug: string): Promise<
 /**
  * One task for its card. The task is read again at any moment (`task:updated` of somebody else's
  * edit, a reconnect), so an answer that predates a save in flight keeps the value being saved:
- * otherwise the card would flash the old title until the save is answered.
+ * otherwise the card would flash the old title until the save is answered. A refusal drops the
+ * loaded task.
  */
 export function useTask(slug: string, key: string, taskKey: string) {
   const queryClient = useQueryClient();
   const detailKey = taskKeys.detail(slug, key, taskKey);
-  return useTaskGetByKey(slug, key, taskKey, {
+  const task = useTaskGetByKey(slug, key, taskKey, {
     query: {
       queryFn: async ({ signal }) => {
         try {
@@ -125,6 +132,8 @@ export function useTask(slug: string, key: string, taskKey: string) {
       },
     },
   });
+  useDropRefusedData(detailKey, task);
+  return task;
 }
 
 /**
