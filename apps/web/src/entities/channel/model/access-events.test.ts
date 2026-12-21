@@ -783,7 +783,14 @@ describe('applyProjectRemoved after a newer project:added (UL-772)', () => {
       return { queryFn, stop };
     };
     const failed = await observe(getTaskGetByKeyQueryKey('team', 'WEB', 'WEB-1'), refused);
+    const mention = await observe(taskMentionKeys.one('team', 'WEB', 'WEB-1'), refused);
     const loaded = await observe(getTaskListQueryKey('team', 'WEB'), () => Promise.resolve([]));
+    const loadedMention = await observe(taskMentionKeys.one('team', 'WEB', 'WEB-2'), () =>
+      Promise.resolve(null),
+    );
+    const otherMention = await observe(taskMentionKeys.one('team', 'APP', 'APP-1'), refused);
+    const closedMention = await observe(taskMentionKeys.one('team', 'WEB', 'WEB-3'), refused);
+    closedMention.stop();
     const otherProject = await observe(getTaskListQueryKey('team', 'APP'), refused);
     const closed = await observe(getBoardGetQueryKey('team', 'WEB'), refused);
     closed.stop();
@@ -791,10 +798,20 @@ describe('applyProjectRemoved after a newer project:added (UL-772)', () => {
     await applyProjectAdded(queryClient, ADDED);
 
     expect(failed.queryFn).toHaveBeenCalledTimes(2);
-    for (const { queryFn } of [loaded, otherProject, closed]) {
+    expect(mention.queryFn).toHaveBeenCalledTimes(2);
+    for (const { queryFn } of [
+      loaded,
+      loadedMention,
+      otherProject,
+      otherMention,
+      closed,
+      closedMention,
+    ]) {
       expect(queryFn).toHaveBeenCalledTimes(1);
     }
-    for (const { stop } of [failed, loaded, otherProject]) stop();
+    for (const { stop } of [failed, mention, loaded, loadedMention, otherProject, otherMention]) {
+      stop();
+    }
   });
 
   it('clears on the second of two removals, whatever order they arrive in', async () => {
