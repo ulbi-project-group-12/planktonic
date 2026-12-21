@@ -9,10 +9,13 @@ import { filledAnswers, sameAnswer, textsOf, tooLong } from '../model/answers';
 import {
   answerSessionStamp,
   dropAnswerDraft,
+  finishSend,
+  forgetSent,
   getAnswerDraft,
   sameBase,
   setAnswerDraft,
   useAnswerDraft,
+  useSentAnswer,
 } from '../model/drafts';
 import { AnswerStandupView } from './answer-standup-view';
 
@@ -20,6 +23,8 @@ interface AnswerStandupFormProps {
   workspaceSlug: string;
   projectKey: string;
   run: StandupRunDetail;
+  /** The unsent text of a day that takes no answer was discarded, so the form is gone. */
+  onGone?: () => void;
 }
 
 /**
@@ -27,7 +32,12 @@ interface AnswerStandupFormProps {
  * types; the typed text is kept as a draft, and a saved answer that changes under it (another tab,
  * the thread, a deletion) is shown and asked about, never overwritten. Key it by `run.id`.
  */
-export function AnswerStandupForm({ workspaceSlug, projectKey, run }: AnswerStandupFormProps) {
+export function AnswerStandupForm({
+  workspaceSlug,
+  projectKey,
+  run,
+  onGone,
+}: AnswerStandupFormProps) {
   const t = useTranslations('project.standupDay.answerForm');
   const tCommon = useTranslations('common');
   const locale = useLocale();
@@ -48,7 +58,26 @@ export function AnswerStandupForm({ workspaceSlug, projectKey, run }: AnswerStan
     };
   }, []);
 
-  const { questions, myAnswer } = run;
+  const { questions } = run;
+  // Until the day on screen catches up with a send, what that send stored is the saved answer.
+  const sent = useSentAnswer(run.id);
+  const readBase = run.myAnswer && {
+    messageId: run.myAnswer.messageId,
+    version: run.myAnswer.version,
+  };
+  const behind = sent !== undefined && sameBase(readBase, sent.from);
+  const myAnswer = behind ? sent.answer : run.myAnswer;
+  const caughtUp = sent !== undefined && !behind;
+  useEffect(() => {
+    if (caughtUp) forgetSent(run.id);
+  }, [caughtUp, run.id]);
+  // Once the page is left, the next visit reads the cache, which has the stored answer.
+  useEffect(
+    () => () => {
+      forgetSent(run.id);
+    },
+    [run.id],
+  );
   const saved = textsOf(myAnswer?.answers ?? []);
   const base = myAnswer && { messageId: myAnswer.messageId, version: myAnswer.version };
   const texts = draft?.texts ?? saved;
@@ -99,23 +128,19 @@ export function AnswerStandupForm({ workspaceSlug, projectKey, run }: AnswerStan
       if (answerSessionStamp() !== session) return;
       // Text typed while the request was on its way was not sent: it stays a draft.
       const current = getAnswerDraft(run.id);
-      if (current) {
-        if (sameAnswer(questions, current.texts, textsOf(answers))) dropAnswerDraft(run.id);
-        else {
-          setAnswerDraft(run.id, {
-            texts: current.texts,
-            base: { messageId: stored.messageId, version: stored.version },
-          });
-        }
-      }
+      const left =
+        current && !sameAnswer(questions, current.texts, textsOf(answers))
+          ? {
+              texts: current.texts,
+              base: { messageId: stored.messageId, version: stored.version },
+            }
+          : undefined;
+      if (shownRef.current) finishSend(run.id, { from: base, answer: stored }, left);
+      else if (left) setAnswerDraft(run.id, left);
+      else dropAnswerDraft(run.id);
       toast({ title: t(myAnswer ? 'saved' : 'sent') });
     } catch (failure) {
       if (answerSessionStamp() !== session) return;
-      // The fields may have been typed back to the saved answer while the request was out.
-      const current = getAnswerDraft(run.id);
-      if (current && sameBase(current.base, base) && sameAnswer(questions, current.texts, saved)) {
-        dropAnswerDraft(run.id);
-      }
       const issue = getApiIssues(failure).find((entry) => entry.code !== undefined);
       const reason = isApiError(failure)
         ? errorText(issue?.code ? { code: issue.code, params: issue.params } : failure)
@@ -159,6 +184,7 @@ export function AnswerStandupForm({ workspaceSlug, projectKey, run }: AnswerStan
               dropAnswerDraft(run.id);
               setError(undefined);
               setTooLongIds([]);
+              if (!run.canAnswer) onGone?.();
             }
           : undefined
       }

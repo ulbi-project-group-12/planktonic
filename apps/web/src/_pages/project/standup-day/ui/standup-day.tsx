@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { MessageRow } from '@/entities/message';
 import { formatStandupDate, useStandupRun } from '@/entities/standup';
 import { useWorkspaceMembers } from '@/entities/workspace';
@@ -38,6 +38,11 @@ export function StandupDay({ workspaceSlug, projectKey, localDate }: StandupDayP
   const locale = useLocale();
   const run = useStandupRun(workspaceSlug, projectKey, localDate);
   const back = routes.projectStandups(workspaceSlug, projectKey);
+  // Where the focus goes when the form disappears from under it.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const focusHeading = () => {
+    headingRef.current?.focus();
+  };
 
   if (run.isPending) {
     return (
@@ -79,7 +84,7 @@ export function StandupDay({ workspaceSlug, projectKey, localDate }: StandupDayP
   return (
     <main className={columnClass}>
       <Link href={back}>{t('backToStandup')}</Link>
-      <Typography as="h1" size="h3">
+      <Typography as="h1" size="h3" ref={headingRef} tabIndex={-1}>
         {formatStandupDate(run.data.localDate, locale)}
       </Typography>
       <section className="flex flex-col gap-2" aria-labelledby="standup-day-questions">
@@ -98,6 +103,7 @@ export function StandupDay({ workspaceSlug, projectKey, localDate }: StandupDayP
         workspaceSlug={workspaceSlug}
         projectKey={projectKey}
         run={run.data}
+        onGone={focusHeading}
       />
       <section className="flex flex-col gap-3" aria-labelledby="standup-day-answers">
         <Typography as="h2" size="h4" id="standup-day-answers">

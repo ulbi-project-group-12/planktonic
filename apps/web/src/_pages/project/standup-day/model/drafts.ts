@@ -1,4 +1,5 @@
 import { createStore, useStore } from 'zustand';
+import type { StandupAnswer } from '@app/contracts';
 import { getSessionGeneration, sessionStore } from '@/shared/api';
 
 /**
@@ -19,16 +20,25 @@ export interface AnswerDraft {
   base: AnswerBase;
 }
 
+/** What a send has just stored, while the day on screen may still show what it replaced. */
+export interface SentAnswer {
+  /** The saved answer the send was made over. */
+  from: AnswerBase;
+  answer: StandupAnswer;
+}
+
 interface DraftsState {
   /** By run id. A draft exists only while the fields differ from the saved answer. */
   drafts: Readonly<Record<string, AnswerDraft>>;
+  /** By run id. */
+  sent: Readonly<Record<string, SentAnswer>>;
 }
 
 /**
  * Drafts live outside the form, so a click away, another day, a failed send or a new read of the
  * day does not lose them. They are not stored on disk.
  */
-const draftsStore = createStore<DraftsState>()(() => ({ drafts: {} }));
+const draftsStore = createStore<DraftsState>()(() => ({ drafts: {}, sent: {} }));
 
 // A draft belongs to the signed-in session: the next user must never see it (as composer drafts).
 let endedSessions = 0;
@@ -38,7 +48,7 @@ sessionStore.subscribe((state, previous) => {
   if (ended || generation !== getSessionGeneration()) {
     generation = getSessionGeneration();
     endedSessions += 1;
-    draftsStore.setState({ drafts: {} });
+    draftsStore.setState({ drafts: {}, sent: {} });
   }
 });
 
@@ -63,6 +73,29 @@ draftsStore.subscribe(({ drafts }) => {
   else window.removeEventListener('beforeunload', warnBeforeUnload);
 });
 
+const without = <T>(record: Readonly<Record<string, T>>, key: string) =>
+  Object.fromEntries(Object.entries(record).filter(([id]) => id !== key));
+
+export function useSentAnswer(runId: string): SentAnswer | undefined {
+  return useStore(draftsStore, (state) => state.sent[runId]);
+}
+
+/**
+ * A send has succeeded: what it stored and what is left of the draft change in one step. The query
+ * cache tells the page a moment later, and a form that saw the new draft next to the old saved
+ * answer would drop the text or report a change that is its own.
+ */
+export function finishSend(runId: string, sent: SentAnswer, draft: AnswerDraft | undefined): void {
+  draftsStore.setState((state) => ({
+    sent: { ...state.sent, [runId]: sent },
+    drafts: draft ? { ...state.drafts, [runId]: draft } : without(state.drafts, runId),
+  }));
+}
+
+export function forgetSent(runId: string): void {
+  draftsStore.setState((state) => ({ sent: without(state.sent, runId) }));
+}
+
 export function useAnswerDraft(runId: string): AnswerDraft | undefined {
   return useStore(draftsStore, (state) => state.drafts[runId]);
 }
@@ -76,12 +109,10 @@ export function setAnswerDraft(runId: string, draft: AnswerDraft): void {
 }
 
 export function dropAnswerDraft(runId: string): void {
-  draftsStore.setState((state) => ({
-    drafts: Object.fromEntries(Object.entries(state.drafts).filter(([id]) => id !== runId)),
-  }));
+  draftsStore.setState((state) => ({ drafts: without(state.drafts, runId) }));
 }
 
 /** Test-only. Not re-exported from the slice. */
 export function resetAnswerDrafts(): void {
-  draftsStore.setState({ drafts: {} });
+  draftsStore.setState({ drafts: {}, sent: {} });
 }

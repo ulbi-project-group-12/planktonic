@@ -3,7 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { StandupAnswer, StandupRunDetail } from '@/shared/api';
-import { getStandupGetRunQueryKey, sessionStore } from '@/shared/api';
+import {
+  ensureSessionHandlers,
+  getStandupGetRunQueryKey,
+  sessionStore,
+  signOut,
+} from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { toast } from '@/shared/ui/toast';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -172,15 +177,16 @@ it('keeps the text of a failed send and says why', async () => {
 
 it('sends once for two clicks', async () => {
   const user = userEvent.setup();
-  const state = serve(day(null));
-  accept(state, answer('once'));
-  show();
+  serve(day(null));
+  const gate = hold(() => HttpResponse.json(answer('once')));
+  const { queryClient } = show();
 
   await user.type(await field(), 'once');
   await user.dblClick(button('Send'));
+  gate.open();
+  await settledMutations(queryClient);
 
-  await screen.findByRole('button', { name: 'Save changes' });
-  expect(state.sent).toHaveLength(1);
+  expect(gate.sent).toBe(1);
 });
 
 it('sends nothing for an empty form', async () => {
@@ -300,6 +306,7 @@ it('leaves unsent text readable when the day stops taking answers', async () => 
   expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
   await user.click(button('Discard my changes'));
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
 });
 
 it('keeps the form when reading the day again fails', async () => {
@@ -440,8 +447,11 @@ it('keeps what is typed while a send is on its way', async () => {
 
 it('keeps the old text typed back while a send is on its way', async () => {
   const user = userEvent.setup();
-  serve(day(answer('old')));
-  const gate = hold(() => HttpResponse.json(answer('oldx', { version: 2 })));
+  const state = serve(day(answer('old')));
+  const gate = hold(() => {
+    state.run = day(answer('oldx', { version: 2 }));
+    return HttpResponse.json(answer('oldx', { version: 2 }));
+  });
   const { queryClient } = show();
   await user.type(await field(), 'x');
   await user.click(button('Save changes'));
@@ -452,18 +462,133 @@ it('keeps the old text typed back while a send is on its way', async () => {
   expect(await field()).toHaveValue('old');
 });
 
-it('drops a draft typed back to the saved text when that send fails', async () => {
+// The server may have stored a send whose response was lost: the text typed back must survive.
+it('keeps the text typed back when that send fails', async () => {
   const user = userEvent.setup();
-  serve(day(answer('old')));
-  const gate = hold(() => HttpResponse.error());
+  const state = serve(day(answer('old')));
+  const gate = hold(() => {
+    state.run = day(answer('oldx', { version: 2 }));
+    return HttpResponse.error();
+  });
   const { queryClient } = show();
   await user.type(await field(), 'x');
   await user.click(button('Save changes'));
   await user.type(await field(), '{Backspace}');
   gate.open();
   await settledMutations(queryClient);
+  comeBack();
 
-  expect(screen.queryByRole('button', { name: 'Discard my changes' })).not.toBeInTheDocument();
+  expect(await screen.findByText('oldx')).toBeInTheDocument();
+  expect(await field()).toHaveValue('old');
+});
+
+it.each([
+  ['a first answer', null, 1],
+  ['a rewrite', answer('before'), 2],
+])('raises no alert of a change while typing during %s', async (_name, before, version) => {
+  const user = userEvent.setup();
+  const state = serve(day(before));
+  const gate = hold(() => {
+    state.run = day(answer('one', { version }));
+    return HttpResponse.json(answer('one', { version }));
+  });
+  const { queryClient } = show();
+  await user.clear(await field());
+  await user.type(await field(), 'one');
+  await user.click(button(before ? 'Save changes' : 'Send'));
+  await user.type(await field(), ' two');
+  // An alert that is gone a moment later has been read out all the same.
+  const alerts: string[] = [];
+  const observer = new MutationObserver((records) => {
+    for (const node of records.flatMap((record) => [...record.addedNodes])) {
+      if (node.textContent?.includes('while you were typing')) alerts.push(node.textContent);
+    }
+  });
+  observer.observe(document.body, { subtree: true, childList: true });
+  gate.open();
+  await settledMutations(queryClient);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  observer.disconnect();
+
+  expect(alerts).toEqual([]);
+  expect(await field()).toHaveValue('one two');
+});
+
+it('does not bring back an answer that was sent here and then deleted', async () => {
+  const user = userEvent.setup();
+  const state = serve(day(null));
+  accept(state, answer('sent'));
+  show();
+  await user.type(await field(), 'sent');
+  await user.click(button('Send'));
+  await screen.findByRole('button', { name: 'Save changes' });
+
+  state.run = day(null);
+  comeBack();
+
+  expect(await screen.findByRole('button', { name: 'Send' })).toBeInTheDocument();
+  expect(await field()).toHaveValue('');
+});
+
+it('drops the response that arrives while this tab is signing out', async () => {
+  const user = userEvent.setup();
+  serve(day(null));
+  ensureSessionHandlers();
+  let loggedOut = () => {};
+  const logout = new Promise<void>((resolve) => {
+    loggedOut = () => {
+      resolve();
+    };
+  });
+  server.use(
+    http.post('/api/auth/logout', async () => {
+      await logout;
+      return HttpResponse.json({ status: 'ok' });
+    }),
+  );
+  const gate = hold(() => HttpResponse.json(answer('of the leaving account')));
+  sessionStore.setState({ accessToken: 'a', restoreStatus: 'done' });
+  const { queryClient } = show();
+  await user.type(await field(), 'of the leaving account');
+  await user.click(button('Send'));
+  vi.mocked(toast).mockClear();
+
+  const signedOut = signOut();
+  gate.open();
+  await settledMutations(queryClient);
+
+  expect(toast).not.toHaveBeenCalled();
+  expect(
+    queryClient.getQueryData<StandupRunDetail>(getStandupGetRunQueryKey(slug, key, '2026-12-10'))
+      ?.myAnswer,
+  ).toBeNull();
+  loggedOut();
+  await signedOut;
+  localStorage.clear();
+});
+
+it('reads nothing again for a refusal that arrives after the session ended', async () => {
+  const user = userEvent.setup();
+  serve(day(null));
+  const gate = hold(() =>
+    HttpResponse.json(
+      { statusCode: 409, code: 'standup.answer_changed', message: 'changed' },
+      { status: 409 },
+    ),
+  );
+  sessionStore.setState({ accessToken: 'a' });
+  const { queryClient } = show();
+  await user.type(await field(), 'mine');
+  await user.click(button('Send'));
+  const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+
+  sessionStore.setState({ accessToken: undefined });
+  sessionStore.setState({ accessToken: 'b' });
+  gate.open();
+  await settledMutations(queryClient);
+
+  expect(invalidate).not.toHaveBeenCalled();
+  sessionStore.setState({ accessToken: undefined });
 });
 
 it('sends once when the form is submitted twice', async () => {

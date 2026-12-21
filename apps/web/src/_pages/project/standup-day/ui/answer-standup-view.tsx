@@ -140,7 +140,11 @@ export function AnswerStandupView({
         {error ? <Alert palette="danger" title={t('notSent')} description={error} /> : null}
         <div className="flex flex-wrap justify-end gap-3">
           {onDiscard ? (
-            <Button type="button" variant="secondary" onClick={choose(onDiscard)}>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={closed ? onDiscard : choose(onDiscard)}
+            >
               {t('discard')}
             </Button>
           ) : null}
