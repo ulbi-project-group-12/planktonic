@@ -652,6 +652,8 @@ export class MessagesRepository {
         // and its mentions (UL-235): the mention counter stops counting a text nobody can read.
         await tx.pin.deleteMany({ where: { messageId } });
         await tx.mention.deleteMany({ where: { messageId } });
+        // And the standup answer behind it (UL-373): it holds the same text (ADR-0003).
+        await tx.standupAnswer.deleteMany({ where: { messageId } });
         const row = await tx.message.findUnique({ where: { id: messageId } });
         if (row === null) {
           throw new Error(`Message ${messageId} vanished after a successful soft delete`);

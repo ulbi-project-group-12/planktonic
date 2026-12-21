@@ -214,6 +214,10 @@ export const ERROR_MESSAGES = {
   'standup.local_time_invalid': 'Expected a time like 09:30',
   'standup.days_duplicate': 'Days must not repeat',
   'standup.run_not_found': 'Standup day not found',
+  'standup.answer_forbidden': 'Only project members answer the standup',
+  'standup.answer_unavailable': 'This standup day takes no answers',
+  'standup.answer_changed': 'The answer changed since the form was loaded',
+  'standup.answer_too_long': 'The answers together do not fit into one message',
 
   'channel.not_found': 'Channel not found',
   'channel.dm_self': 'You cannot open a direct message with yourself',

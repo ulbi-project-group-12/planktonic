@@ -9,6 +9,9 @@ export const STANDUP_QUESTIONS_MAX = 10;
 /** Longest question, in characters (after trimming). */
 export const STANDUP_QUESTION_MAX_LENGTH = 200;
 
+/** Longest answer to one question, in characters (after trimming; UL-373). */
+export const STANDUP_ANSWER_MAX_LENGTH = 2000;
+
 /** `HH:mm`, 24-hour clock, local to the standup's time zone. */
 export const STANDUP_LOCAL_TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
@@ -213,6 +216,63 @@ export const StandupRunSchema = z
   .meta({ id: 'StandupRun' });
 
 export type StandupRun = z.infer<typeof StandupRunSchema>;
+
+export const StandupAnswerText = z
+  .string()
+  .trim()
+  .min(1)
+  .max(STANDUP_ANSWER_MAX_LENGTH)
+  .refine((text) => !text.includes(NUL), {
+    error: 'Answer must not contain a null character',
+    params: { code: 'validation.null_character' },
+  });
+
+/**
+ * Body of `PUT …/standup/runs/:localDate/answer` (UL-373): every answered question of the day.
+ * A question left out has no answer. The api checks the ids against the day's questions and
+ * refuses a repeated one, and it refuses answers that do not fit into one message together.
+ */
+export const SubmitStandupAnswerRequestSchema = z.strictObject({
+  answers: z
+    .array(z.strictObject({ questionId: z.uuid(), text: StandupAnswerText }))
+    .min(1)
+    .max(STANDUP_QUESTIONS_MAX),
+  /**
+   * The message of the own answer the form was filled from and its version, `null` when it had
+   * none. The api refuses (`standup.answer_changed`) to overwrite an answer that changed since,
+   * in another tab or in the thread. A version alone would not do: every message starts at 1.
+   */
+  base: z.strictObject({ messageId: z.uuid(), version: z.int().min(1) }).nullable(),
+});
+
+export type SubmitStandupAnswerRequest = z.infer<typeof SubmitStandupAnswerRequestSchema>;
+
+/** A member's answer to one standup day; `messageId` is its reply in the day's thread. */
+export const StandupAnswerSchema = z
+  .object({
+    runId: z.uuid(),
+    messageId: z.uuid(),
+    /** Version of that message: every rewrite and every edit in the thread raises it. */
+    version: z.int().min(1),
+    /** The message no longer says what `answers` say: its author edited it in the thread. */
+    editedInThread: z.boolean(),
+    answers: z.array(z.object({ questionId: z.uuid(), text: z.string() })),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+  })
+  .meta({ id: 'StandupAnswer' });
+
+export type StandupAnswer = z.infer<typeof StandupAnswerSchema>;
+
+/** One standup day with what concerns the caller alone (UL-373). */
+export const StandupRunDetailSchema = StandupRunSchema.extend({
+  /** The caller's answer, to edit; `null` when there is none (deleting its message removes it). */
+  myAnswer: StandupAnswerSchema.nullable(),
+  /** The caller is a project member and the day's thread takes replies. */
+  canAnswer: z.boolean(),
+}).meta({ id: 'StandupRunDetail' });
+
+export type StandupRunDetail = z.infer<typeof StandupRunDetailSchema>;
 
 /**
  * Query of the history `GET`, newest day first. As in the other list queries, fields are strings
