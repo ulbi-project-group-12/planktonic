@@ -37,6 +37,13 @@ describe('the GitHub sign-in button', () => {
     expect(within(terms!.parentElement!).queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('renders no block for a provider the server does not offer', () => {
+    renderWithApi(<LoginPage providers={{ google: false, apple: false }} />, { locale: 'en' });
+
+    expect(screen.queryByTestId('google-sign-in')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sign in with Apple' })).not.toBeInTheDocument();
+  });
+
   it('omits the return address when there is none', () => {
     renderWithApi(<LoginPage />, { locale: 'en' });
 
@@ -45,16 +52,4 @@ describe('the GitHub sign-in button', () => {
       '/api/auth/github',
     );
   });
-});
-
-// A server without Google or Apple sign-in removes their blocks after the page is shown. A link
-// below them would move under the pointer, and a press that started on it would be lost (UL-836).
-it('keeps the other ways to sign in above the providers that can vanish', () => {
-  renderWithApi(<LoginPage />);
-
-  const google = screen.getByTestId('google-sign-in');
-  for (const name of ['Sign in with an email link', 'Sign in with GitHub']) {
-    const link = screen.getByRole('link', { name });
-    expect(link.compareDocumentPosition(google)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-  }
 });

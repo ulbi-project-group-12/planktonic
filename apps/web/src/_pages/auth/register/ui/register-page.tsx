@@ -3,7 +3,7 @@ import { useTranslations } from 'next-intl';
 import { AppleSignIn } from '@/features/apple-sign-in';
 import { GoogleSignIn } from '@/features/google-sign-in';
 import { TwoFactorStepScope } from '@/features/two-factor-sign-in';
-import { routes } from '@/shared/config';
+import { routes, type SignInProviders } from '@/shared/config';
 import { BrandMark } from '@/shared/ui/brand-mark';
 import { buttonClassName } from '@/shared/ui/button';
 import { Link } from '@/shared/ui/link';
@@ -14,7 +14,10 @@ import { RegisterForm } from './register-form';
  * Registration screen per the Figma mockup (card.register): a 400 px card, 32 px padding,
  * 20 px between every block — logo, heading, the form's fields and the footer link.
  */
-export function RegisterPage({ next }: { next?: string } = {}) {
+export function RegisterPage({
+  next,
+  providers = {},
+}: { next?: string; providers?: SignInProviders } = {}) {
   const t = useTranslations('auth');
   return (
     <main className="flex min-h-[calc(100svh-4rem)] items-center justify-center bg-app p-4">
@@ -41,6 +44,8 @@ export function RegisterPage({ next }: { next?: string } = {}) {
             <span className="text-body-xs leading-6 text-fg-muted">{t('register.or')}</span>
             <div className="h-px flex-1 bg-line" />
           </div>
+          {providers.google === false ? null : <GoogleSignIn next={next} mode="signup" />}
+          {providers.apple === false ? null : <AppleSignIn next={next} mode="signup" />}
           {/* A plain anchor, never the router: the api's start route answers with a redirect
             chain to GitHub and back, and only a full navigation can follow it. */}
           <a
@@ -73,10 +78,6 @@ export function RegisterPage({ next }: { next?: string } = {}) {
               ),
             })}
           </Typography>
-          {/* Last of the sign-in methods: a server without Google or Apple sign-in drops these
-            after the page is shown, and nothing to press may move up under the pointer (UL-836). */}
-          <GoogleSignIn next={next} mode="signup" />
-          <AppleSignIn next={next} mode="signup" />
         </TwoFactorStepScope>
         <Typography as="p" size="body-s" color="text-secondary" className="text-center leading-6">
           {t('register.hasAccount')}{' '}

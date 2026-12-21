@@ -57,11 +57,14 @@ describe('PasskeySignInButton', () => {
     expect(button).toBeDisabled();
   });
 
-  it('is not offered by a browser without WebAuthn', () => {
+  it('is not offered by a browser without WebAuthn, but keeps its place', () => {
     browser.browserSupportsWebAuthn.mockReturnValue(false);
-    renderWithApi(<PasskeySignInButton onSignedIn={vi.fn()} onError={vi.fn()} />);
+    const { container } = renderWithApi(
+      <PasskeySignInButton onSignedIn={vi.fn()} onError={vi.fn()} />,
+    );
 
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(container.firstElementChild).toHaveClass('invisible');
   });
 
   it('signs in with the browser’s passkey and starts the session', async () => {

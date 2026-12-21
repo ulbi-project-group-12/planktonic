@@ -4,6 +4,7 @@ import { useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslations } from 'next-intl';
 import { KeyRound } from 'lucide-react';
 import { browserSupportsWebAuthn } from '@simplewebauthn/browser';
+import { cn } from '@/shared/lib';
 import { Button, Typography } from '@/shared/ui';
 import {
   isPasskeyCancel,
@@ -32,9 +33,9 @@ export function PasskeySignInButton({
   onSettled?: () => void;
 }) {
   const t = useTranslations('auth.login.passkey');
-  // Known only in the browser. Until then the button holds its place, disabled: a button that
-  // appeared on hydration moved the links under it between press and release, which loses the
-  // click (UL-836). Only a browser without WebAuthn drops it.
+  // Known only in the browser. The block holds its place from the server render on, also in a
+  // browser without WebAuthn: one that appeared or vanished on hydration moved the links around
+  // it between press and release, which loses the click (UL-836).
   const supported = useSyncExternalStore<boolean | undefined>(
     subscribeNever,
     browserSupportsWebAuthn,
@@ -43,8 +44,6 @@ export function PasskeySignInButton({
   const [busy, setBusy] = useState(false);
   const [cancelled, setCancelled] = useState(false);
   const busyRef = useRef(false);
-
-  if (supported === false) return null;
 
   const signIn = async () => {
     if (busyRef.current) return;
@@ -70,14 +69,17 @@ export function PasskeySignInButton({
   };
 
   return (
-    <div className="flex flex-col gap-2">
+    <div
+      className={cn('flex flex-col gap-2', supported === false && 'invisible')}
+      aria-hidden={supported === false ? true : undefined}
+    >
       <Button
         type="button"
         variant="secondary"
         size="l"
         fullWidth
         loading={busy}
-        disabled={supported === undefined}
+        disabled={!supported}
         onClick={() => {
           void signIn();
         }}
