@@ -14,6 +14,7 @@ import {
   useToggleReaction,
 } from './reactions';
 import { unreadWindowKey } from './unread-window';
+import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
 
 const CHANNEL = '00000000-0000-7000-8000-0000000000c1';
 const ROUTE = '*/api/channels/:channelId/messages/:messageId/reactions/:emoji';
@@ -580,5 +581,34 @@ describe('a reaction:changed during the reader’s own toggle', () => {
     await waitFor(() => {
       expect(invalidate).toHaveBeenCalledWith({ queryKey: messagesQueryKey(CHANNEL) });
     });
+  });
+});
+
+describe('a toggle answered after the session ended', () => {
+  it.each([
+    ['before anyone signs in', false],
+    ['after somebody else signed in', true],
+  ])('keeps the next reader’s chips %s', async (_name, nextUserSignsIn) => {
+    startTestSession();
+    const held = holdAnswer(() =>
+      HttpResponse.json({ reactions: [{ emoji: '👍', count: 1, mine: true }] }),
+    );
+    server.use(http.put(ROUTE, held.handler));
+    const message = msg(1);
+    const queryClient = seed([message]);
+    const { result } = renderToggle(queryClient);
+
+    const toggled = result.current.mutateAsync({ messageId: message.id, emoji: '👍', on: true });
+    await held.asked;
+    await leaveFromAnotherTab({ queryClient, nextUserSignsIn });
+    // The same channel, loaded again for whoever uses the tab now.
+    queryClient.setQueryData<Feed>(messagesQueryKey(CHANNEL), {
+      pages: [{ messages: [message], hasMore: false }],
+      pageParams: [null],
+    });
+    held.answer();
+    await toggled;
+
+    expect(chipsOf(queryClient, message.id)).toBeUndefined();
   });
 });

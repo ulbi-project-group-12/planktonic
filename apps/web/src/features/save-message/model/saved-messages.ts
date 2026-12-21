@@ -4,6 +4,7 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tansta
 import { useMemo } from 'react';
 import type { ChannelSavedMessageIdsResponse } from '@app/contracts';
 import {
+  getSessionStamp,
   getSavedMessageListInChannelQueryKey,
   savedMessageListInChannel,
   savedMessageRemove,
@@ -90,16 +91,18 @@ export function useToggleSavedMessage() {
         saved ? savedMessageSave(channelId, messageId) : savedMessageRemove(channelId, messageId),
       ),
     onMutate: async ({ channelId, messageId, saved }: SaveToggle) => {
+      const session = getSessionStamp();
       const queryKey = getSavedMessageListInChannelQueryKey(channelId);
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<ChannelSavedMessageIdsResponse>(queryKey);
       // Without a cached list (the channel was never opened, e.g. "Remove" on the Saved page)
       // there is nothing to flip: writing one would claim the channel has no other saves.
       if (previous !== undefined) setSaved(queryClient, channelId, messageId, saved);
-      return { previous };
+      return { previous, session };
     },
     onError: (_error, { channelId }, context) => {
-      if (context?.previous !== undefined) {
+      // The list is personal: an ended session's copy must not come back.
+      if (context?.previous !== undefined && context.session === getSessionStamp()) {
         queryClient.setQueryData(getSavedMessageListInChannelQueryKey(channelId), context.previous);
       }
     },

@@ -6,6 +6,8 @@ import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { Toaster } from '@/shared/ui/toast';
 import { PushSettingsSection } from './push-settings-section';
+import { leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
+import { subscribeBrowser } from '../model/browser-push';
 
 const browser = vi.hoisted(
   (): { support: 'supported' | 'install' | 'unsupported'; subscribed: boolean } => ({
@@ -191,5 +193,33 @@ describe('PushSettingsSection', () => {
     });
     const section = screen.getByRole('region', { name: 'Push notifications' });
     expect(within(section).queryByRole('button')).not.toBeInTheDocument();
+  });
+});
+
+describe('a permission answered after the session ended', () => {
+  it.each([
+    ['before anyone signs in', false],
+    ['after somebody else signed in', true],
+  ])('subscribes nobody %s', async (_name, nextUserSignsIn) => {
+    startTestSession();
+    let allow: (permission: NotificationPermission) => void = () => undefined;
+    requestPermission.mockReturnValue(
+      new Promise((resolve) => {
+        allow = resolve;
+      }),
+    );
+    vi.mocked(subscribeBrowser).mockClear();
+    renderSection();
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn on' }));
+
+    await leaveFromAnotherTab({ nextUserSignsIn });
+    allow('granted');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Turn on' })).toBeEnabled();
+    });
+
+    expect(subscribeBrowser).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+    expect(screen.queryByText(/turned on/i)).not.toBeInTheDocument();
   });
 });

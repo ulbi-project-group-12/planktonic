@@ -78,3 +78,5 @@ export function renderWithApi(
   );
   return Object.assign(render(ui, { ...options, wrapper }), { queryClient });
 }
+
+export { holdAnswer, leaveFromAnotherTab, startTestSession } from './late-answer';

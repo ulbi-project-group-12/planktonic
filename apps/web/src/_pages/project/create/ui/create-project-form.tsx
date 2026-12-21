@@ -15,6 +15,7 @@ import { PROJECT_DESCRIPTION_MAX_LENGTH, PROJECT_NAME_MAX_LENGTH } from '@app/co
 import { useCreateProject } from '@/entities/project';
 import { useWorkspace } from '@/entities/workspace';
 import {
+  getSessionStamp,
   getApiIssues,
   hasApiStatus,
   isApiError,
@@ -109,9 +110,10 @@ export function CreateProjectForm({ workspaceSlug }: CreateProjectFormProps) {
       setSubmitError(undefined);
       setForbidden(undefined);
       const attempt = ++attemptRef.current;
+      const session = getSessionStamp();
       try {
         const project = await createProject.mutateAsync({ slug: workspaceSlug, data: values });
-        if (attempt !== attemptRef.current) return;
+        if (attempt !== attemptRef.current || session !== getSessionStamp()) return;
         router.push(routes.project(workspaceSlug, project.key));
       } catch (error) {
         if (attempt !== attemptRef.current) return;

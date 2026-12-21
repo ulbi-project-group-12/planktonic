@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { createQueryClient, getSavedMessageListInChannelQueryKey } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { useSavedMessageIds, useToggleSavedMessage } from './saved-messages';
+import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
 const SAVED = '00000000-0000-7000-8000-00000000000a';
@@ -133,5 +134,29 @@ describe('saved messages (UL-250)', () => {
       expect(result.current.toggle.isError).toBe(true);
     });
     expect(result.current.ids.has(SAVED)).toBe(true);
+  });
+});
+
+describe('a save that fails after the session ended', () => {
+  it.each([
+    ['before anyone signs in', false],
+    ['after somebody else signed in', true],
+  ])('does not bring the list back %s', async (_name, nextUserSignsIn) => {
+    startTestSession();
+    const held = holdAnswer(() => new HttpResponse(null, { status: 500 }));
+    server.use(http.put(`*/api/channels/${CHANNEL}/messages/${OTHER}/saved`, held.handler));
+    const { wrapper, queryClient } = wrapperWith();
+    queryClient.setQueryData(getSavedMessageListInChannelQueryKey(CHANNEL), {
+      messageIds: [SAVED],
+    });
+    const { result } = renderHook(() => useToggleSavedMessage(), { wrapper });
+
+    const save = result.current.mutateAsync({ channelId: CHANNEL, messageId: OTHER, saved: true });
+    await held.asked;
+    await leaveFromAnotherTab({ queryClient, nextUserSignsIn });
+    held.answer();
+    await expect(save).rejects.toThrow();
+
+    expect(queryClient.getQueryData(getSavedMessageListInChannelQueryKey(CHANNEL))).toBeUndefined();
   });
 });

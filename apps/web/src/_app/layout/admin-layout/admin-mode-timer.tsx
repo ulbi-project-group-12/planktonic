@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
 import {
+  getSessionStamp,
   getAdminModeQueryKey,
   isApiError,
   useAdminExitMode,
@@ -36,8 +37,10 @@ export function AdminModeTimer() {
   const mode = useAdminMode();
   const exit = useAdminExitMode({
     mutation: {
-      onSuccess: async (result) => {
+      onMutate: () => ({ session: getSessionStamp() }),
+      onSuccess: async (result, _variables, sent) => {
         await queryClient.cancelQueries({ queryKey: getAdminModeQueryKey() });
+        if (sent.session !== getSessionStamp()) return;
         queryClient.setQueryData(getAdminModeQueryKey(), result);
       },
     },

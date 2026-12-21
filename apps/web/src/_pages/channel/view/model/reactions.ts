@@ -14,6 +14,7 @@ import {
 } from '@app/contracts';
 import { toggleReaction } from '@/features/react';
 import {
+  getSessionStamp,
   type AppSocket,
   getApiErrorCode,
   getSocket,
@@ -170,6 +171,7 @@ export function useToggleReaction(
     mutationFn: ({ messageId, emoji, on }: ToggleReactionVariables) =>
       on ? reactionsAdd(channelId, messageId, emoji) : reactionsRemove(channelId, messageId, emoji),
     onMutate: async ({ messageId, emoji, on }) => {
+      const session = getSessionStamp();
       await Promise.all([
         queryClient.cancelQueries({ queryKey: messagesQueryKey(channelId) }),
         queryClient.cancelQueries({ queryKey: unreadWindowsKey(channelId) }),
@@ -181,9 +183,11 @@ export function useToggleReaction(
         hadIt = chips.some((chip) => chip.emoji === emoji && chip.mine);
         return toggleReaction(chips, emoji, on);
       });
-      return { hadIt };
+      return { hadIt, session };
     },
-    onSuccess: (summary, { messageId, emoji }) => {
+    onSuccess: (summary, { messageId, emoji }, context) => {
+      // The summary says which reactions are `mine`: another account's must not land.
+      if (context.session !== getSessionStamp()) return;
       failedBaseOf(queryClient).delete(`${channelId}:${messageId}:${emoji}`);
       // Only toggles of this message can be wiped by its older summary; one queued on another
       // message must not keep this one unreconciled.
@@ -194,6 +198,7 @@ export function useToggleReaction(
       }
     },
     onError: (error, { messageId, emoji }, context) => {
+      if (context && context.session !== getSessionStamp()) return;
       const bases = failedBaseOf(queryClient);
       const baseKey = `${channelId}:${messageId}:${emoji}`;
       const base = bases.get(baseKey) ?? context?.hadIt;

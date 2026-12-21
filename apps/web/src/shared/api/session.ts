@@ -51,6 +51,26 @@ export const sessionStore = createStore<SessionState>()(() => ({
   restoreStatus: 'idle',
 }));
 
+let sessionsLost = 0;
+// The first subscriber of the store, so every later one already reads the new stamp.
+sessionStore.subscribe((state, previous) => {
+  if (previous.accessToken !== undefined && state.accessToken === undefined) sessionsLost += 1;
+});
+
+/**
+ * Names the session this tab is in now. Read it before a request (in `onMutate`, or before the
+ * first `await`) and compare afterwards: a late answer of another session must not reach the
+ * cache, cookies, storage, a store, a toast, a form or the address bar.
+ *
+ * It changes on sign-out here (at the click), sign-out in another tab, a rejected refresh and a
+ * change of account, and stays the same through an ordinary token refresh. The session
+ * generation alone misses a sign-out in another tab and a rejected refresh, which only take the
+ * token: they cannot bump it without aborting a sign-in under way (`startSession`).
+ */
+export function getSessionStamp(): string {
+  return `${String(getSessionGeneration())}:${String(sessionsLost)}`;
+}
+
 let refreshPromise: Promise<RefreshResult> | undefined;
 let refreshPromiseGeneration: number | undefined;
 let sessionQueue: Promise<void> | undefined;

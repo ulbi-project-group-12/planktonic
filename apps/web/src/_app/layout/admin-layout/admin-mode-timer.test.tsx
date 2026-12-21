@@ -8,6 +8,10 @@ import { createAdminHandlers } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
 import { AdminAccess } from './admin-access';
+import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
+import { getAdminModeQueryKey } from '@/shared/api';
+import { AdminModePage } from '@/_pages/admin/mode';
+import { AdminModeTimer } from './admin-mode-timer';
 
 const renderRu = (ui: ReactElement, options: RenderWithApiOptions = {}) =>
   renderWithApi(ui, { locale: 'ru', ...options });
@@ -89,5 +93,55 @@ describe('AdminModeTimer', () => {
       expect(queryClient.getQueryData(getAdminSettingsQueryKey())).toBeUndefined();
     });
     expect(queryClient.getQueryData(getAdminAuditQueryKey({}))).toBeUndefined();
+  });
+});
+
+describe('an exit answered after the session ended', () => {
+  it.each([
+    ['before anyone signs in', false],
+    ['after somebody else signed in', true],
+  ])('writes no mode %s', async (_name, nextUserSignsIn) => {
+    startTestSession();
+    server.use(...createAdminHandlers({ role: 'platform_admin', modeUntil: inAnHour() }));
+    const held = holdAnswer(() => HttpResponse.json({ active: false, expiresAt: null }));
+    server.use(http.delete('*/api/admin/mode', held.handler));
+    const { queryClient } = renderRu(<AdminModeTimer />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Выйти из Admin Mode' }));
+    await held.asked;
+
+    await leaveFromAnotherTab({ nextUserSignsIn });
+    held.answer();
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+
+    // The probe still holds what it read before: the late answer did not replace it.
+    expect(queryClient.getQueryData(getAdminModeQueryKey())).toMatchObject({ active: true });
+  });
+});
+
+describe('a code accepted after the session ended', () => {
+  it.each([
+    ['before anyone signs in', false],
+    ['after somebody else signed in', true],
+  ])('writes no mode %s', async (_name, nextUserSignsIn) => {
+    startTestSession();
+    const held = holdAnswer(() =>
+      HttpResponse.json({ active: true, expiresAt: inAnHour().toISOString() }),
+    );
+    server.use(http.post('*/api/admin/mode', held.handler));
+    const { queryClient } = renderRu(<AdminModePage />);
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('textbox'), '123456');
+    await user.click(screen.getByRole('button', { name: 'Войти в Admin Mode' }));
+    await held.asked;
+
+    await leaveFromAnotherTab({ nextUserSignsIn });
+    held.answer();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Войти в Admin Mode' })).toBeEnabled();
+    });
+
+    expect(queryClient.getQueryData(getAdminModeQueryKey())).toBeUndefined();
   });
 });

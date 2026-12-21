@@ -2,7 +2,13 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { usePushConfig, usePushSubscribe, usePushTest, usePushUnsubscribe } from '@/shared/api';
+import {
+  getSessionStamp,
+  usePushConfig,
+  usePushSubscribe,
+  usePushTest,
+  usePushUnsubscribe,
+} from '@/shared/api';
 import type { PushTestResponse } from '@/shared/api';
 import {
   currentBrowserSubscription,
@@ -29,7 +35,9 @@ export type PushActionResult =
   | { kind: 'disabled' }
   | { kind: 'denied' }
   | { kind: 'tested'; result: PushTestResponse }
-  | { kind: 'failed'; error: unknown };
+  | { kind: 'failed'; error: unknown }
+  /** The session ended while the action ran: there is nobody to tell. */
+  | { kind: 'stale' };
 
 const BROWSER_STATE_KEY = ['push', 'browser-state'] as const;
 
@@ -81,9 +89,10 @@ export function usePushSubscription() {
   useEffect(() => {
     if (state !== 'on' || !publicKey || syncedRef.current) return;
     syncedRef.current = true;
+    const session = getSessionStamp();
     void subscribeBrowser(publicKey).then(
       (data) => {
-        saveSubscription({ data });
+        if (session === getSessionStamp()) saveSubscription({ data });
       },
       () => undefined,
     );
@@ -97,10 +106,18 @@ export function usePushSubscription() {
     const publicKey = config.data?.publicKey;
     if (!publicKey) return { kind: 'failed', error: new Error('Web push is not configured') };
     setBusy(true);
+    const session = getSessionStamp();
+    const isStale = () => session !== getSessionStamp();
     try {
       const permission = await Notification.requestPermission();
+      if (isStale()) return { kind: 'stale' };
       if (permission !== 'granted') return { kind: 'denied' };
       const data = await subscribeBrowser(publicKey);
+      // Signed out meanwhile: the next account must not inherit a subscription it never asked for.
+      if (isStale()) {
+        await unsubscribeBrowser().catch(() => undefined);
+        return { kind: 'stale' };
+      }
       try {
         await subscribe.mutateAsync({ data });
       } catch (error) {
@@ -108,10 +125,11 @@ export function usePushSubscription() {
         await unsubscribeBrowser().catch(() => undefined);
         throw error;
       }
+      if (isStale()) return { kind: 'stale' };
       syncedRef.current = true;
       return { kind: 'enabled' };
     } catch (error) {
-      return { kind: 'failed', error };
+      return isStale() ? { kind: 'stale' } : { kind: 'failed', error };
     } finally {
       setBusy(false);
       await refresh();
@@ -135,10 +153,12 @@ export function usePushSubscription() {
   }
 
   async function sendTest(): Promise<PushActionResult> {
+    const session = getSessionStamp();
     try {
-      return { kind: 'tested', result: await test.mutateAsync() };
+      const result = await test.mutateAsync();
+      return session === getSessionStamp() ? { kind: 'tested', result } : { kind: 'stale' };
     } catch (error) {
-      return { kind: 'failed', error };
+      return session === getSessionStamp() ? { kind: 'failed', error } : { kind: 'stale' };
     }
   }
 
