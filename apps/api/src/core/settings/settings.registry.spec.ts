@@ -100,6 +100,9 @@ describe('settings registry', () => {
     expect(SETTINGS['access.password_reset_ttl_minutes'].default(env)).toBe(
       PASSWORD_RESET_TTL_MINUTES,
     );
+    expect(SETTINGS['rate_limits.ai_request'].default(env)).toEqual([
+      { limit: 10, windowMs: 10 * 60_000 },
+    ]);
     expect(SETTINGS['rate_limits.password_reset'].default(env)).toEqual({
       requestPerEmail: [
         { limit: 3, windowMs: 15 * 60_000 },

@@ -502,6 +502,14 @@ export const SETTINGS = {
       ],
     }),
   }),
+  'rate_limits.ai_request': db({
+    category: 'G',
+    storage: 'DB+ENV',
+    description: 'AI assistant requests per user.',
+    readers: API,
+    schema: rateWindows,
+    default: () => [{ limit: 10, windowMs: 10 * MINUTE }],
+  }),
   'rate_limits.password_reset': db({
     category: 'G',
     storage: 'DB+ENV',

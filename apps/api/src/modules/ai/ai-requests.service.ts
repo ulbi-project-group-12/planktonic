@@ -4,7 +4,10 @@ import type { Queue } from 'bullmq';
 import type { AiRequest, CreateAiRequest } from '@app/contracts';
 import { apiError } from '../../core/errors/api-error.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
+import { RateLimiter } from '../../core/rate-limit/rate-limiter.js';
+import { rateLimitedException } from '../../core/rate-limit/user-rate-limits.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { SettingsService } from '../../core/settings/settings.service.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
 import {
   AI_GENERATE_JOB,
@@ -30,21 +33,28 @@ export class AiRequestsService {
     private readonly scopeAccess: AiScopeAccess,
     private readonly publisher: RealtimePublisher,
     private readonly cancelBus: AiCancelBus,
+    private readonly limiter: RateLimiter,
+    private readonly settings: SettingsService,
     @InjectQueue(QUEUES.aiGenerate) private readonly queue: Queue<AiGenerateJob>,
   ) {}
 
   async createRequest(body: CreateAiRequest, userId: string): Promise<AiRequest> {
     const scope = await this.scopeAccess.resolve(userId, body.scope);
-    const priority = AI_KIND_PRIORITY[body.kind];
-    const { row, created } = await this.repository.insertOrFind({
-      userId,
-      ...scope,
-      kind: body.kind,
-      scope: body.scope,
-      question: body.question ?? null,
-      clientRequestId: body.clientRequestId,
-      priority,
-    });
+    // A retry of a stored request is answered before the limit: it asks nothing new, so a lost
+    // response stays recoverable however many requests the user has made since.
+    const earlier = await this.repository.findByClientRequestId(userId, body.clientRequestId);
+    if (!earlier) await this.enforceRequestLimit(userId);
+    const { row, created } = earlier
+      ? { row: earlier, created: false }
+      : await this.repository.insertOrFind({
+          userId,
+          ...scope,
+          kind: body.kind,
+          scope: body.scope,
+          question: body.question ?? null,
+          clientRequestId: body.clientRequestId,
+          priority: AI_KIND_PRIORITY[body.kind],
+        });
     // A new row, or a retry of one whose job may never have reached Redis or failed before it
     // touched the row: adding it again under the same job id is a no-op while a live job exists,
     // and the repair otherwise. The stored priority wins over this retry's kind.
@@ -77,6 +87,22 @@ export class AiRequestsService {
     }
     publishAiStatus(this.publisher, userId, requestId, 'CANCELLED');
     return toAiRequest(row);
+  }
+
+  /**
+   * The per-user limit (UL-385), counted in Redis for all replicas: over it, 429 with
+   * retryAfterMs at once; nothing is stored or queued.
+   */
+  private async enforceRequestLimit(userId: string): Promise<void> {
+    const decision = await this.limiter.consume(
+      this.settings.get('rate_limits.ai_request').map(({ limit, windowMs }) => ({
+        scope: `ai:request:${String(windowMs)}`,
+        subject: userId,
+        limit,
+        windowMs,
+      })),
+    );
+    if (!decision.allowed) throw rateLimitedException(decision.retryAfterMs);
   }
 
   /** A job that failed keeps its id in Redis for 14 days and would block the repair. */
