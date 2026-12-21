@@ -6,7 +6,6 @@ import { isAiTerminalStatus } from '@app/contracts';
 import {
   aiRequestGet,
   getAiRequestGetQueryKey,
-  getSessionGeneration,
   hasApiStatus,
   isApiError,
   useAiRequestCancel,
@@ -14,7 +13,7 @@ import {
   useAiRequestGet,
   type AiRequest,
 } from '@/shared/api';
-import { getAskDraft, updateAskDraft, useAskDraft } from './ask-drafts';
+import { askSessionStamp, getAskDraft, updateAskDraft, useAskDraft } from './ask-drafts';
 import {
   clearStoredRequestId,
   readStoredRequestId,
@@ -60,9 +59,9 @@ export function useAiQuestion(workspaceSlug: string) {
   // The answer of a session that has ended since belongs to nobody, so each one checks.
   const create = useAiRequestCreate({
     mutation: {
-      onMutate: () => ({ generation: getSessionGeneration() }),
+      onMutate: () => ({ session: askSessionStamp() }),
       onSuccess: (created, { data }, sent) => {
-        if (sent.generation !== getSessionGeneration()) return;
+        if (sent.session !== askSessionStamp()) return;
         const { text } = getAskDraft(workspaceSlug);
         updateAskDraft(workspaceSlug, {
           // Text typed while the request was on its way was not sent: it stays.
@@ -74,7 +73,7 @@ export function useAiQuestion(workspaceSlug: string) {
         storeRequestId(workspaceSlug, created.id);
       },
       onError: (error, _variables, sent) => {
-        if (sent?.generation !== getSessionGeneration()) return;
+        if (sent?.session !== askSessionStamp()) return;
         updateAskDraft(workspaceSlug, { error, sending: false });
       },
     },
@@ -126,11 +125,12 @@ export function useAiQuestion(workspaceSlug: string) {
 
   const cancel = useAiRequestCancel({
     mutation: {
-      onMutate: () => ({ generation: getSessionGeneration() }),
+      onMutate: () => ({ session: askSessionStamp() }),
       onSuccess: async (cancelled, _variables, sent) => {
-        if (sent.generation !== getSessionGeneration()) return;
         // A poll still on its way must not bring the old status back.
         await queryClient.cancelQueries({ queryKey: getAiRequestGetQueryKey(cancelled.id) });
+        // Checked after the wait: the session may end during it.
+        if (sent.session !== askSessionStamp()) return;
         put(cancelled);
       },
       // Most often `409`: it finished first. The next read tells how.

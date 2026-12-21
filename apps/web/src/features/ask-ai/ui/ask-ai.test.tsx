@@ -528,4 +528,173 @@ describe('AskAi', () => {
     await act(() => vi.advanceTimersByTimeAsync(4000));
     expect(reads).toBe(2);
   });
+
+  /** What a sign-out in another tab and a rejected refresh do: the token goes, nothing else. */
+  function loseSession(queryClient: { clear: () => void }) {
+    sessionStore.setState({ accessToken: undefined });
+    // SessionGate drops the cache of the account that lost access.
+    queryClient.clear();
+  }
+
+  function hold() {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return {
+      held,
+      release: () => {
+        release();
+      },
+    };
+  }
+
+  it('keeps a late answer to a send from the account that signs in next', async () => {
+    const post = hold();
+    server.use(
+      http.post('*/api/ai/requests', async () => {
+        await post.held;
+        return HttpResponse.json(aiRequestMock('queued'), { status: 201 });
+      }),
+    );
+    sessionStore.setState({ accessToken: 'account-a' });
+    const { queryClient } = render();
+    await ask();
+
+    act(() => {
+      loseSession(queryClient);
+      post.release();
+    });
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+    act(() => {
+      sessionStore.setState({ accessToken: 'account-b' });
+    });
+    expect(window.sessionStorage.getItem(KEY)).toBeNull();
+    expect(queryClient.getQueryData(getAiRequestGetQueryKey(AI_REQUEST_MOCK_ID))).toBeUndefined();
+  });
+
+  it('keeps a late answer to a cancellation from the account that signs in next', async () => {
+    const cancel = hold();
+    server.use(
+      http.get('*/api/ai/requests/:requestId', () => HttpResponse.json(aiRequestMock('running'))),
+      http.post('*/api/ai/requests/:requestId/cancel', async () => {
+        await cancel.held;
+        return HttpResponse.json({ ...aiRequestMock('cancelled'), question: 'Secret of A' });
+      }),
+    );
+    sessionStore.setState({ accessToken: 'account-a' });
+    window.sessionStorage.setItem(KEY, AI_REQUEST_MOCK_ID);
+    const { queryClient, unmount } = render();
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    // The gate takes the pages away with the session.
+    unmount();
+
+    act(() => {
+      loseSession(queryClient);
+      cancel.release();
+    });
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+    act(() => {
+      sessionStore.setState({ accessToken: 'account-b' });
+    });
+    expect(queryClient.getQueryData(getAiRequestGetQueryKey(AI_REQUEST_MOCK_ID))).toBeUndefined();
+  });
+
+  it('keeps a late failure of a send from the account that signs in next', async () => {
+    const post = hold();
+    server.use(
+      http.post('*/api/ai/requests', async () => {
+        await post.held;
+        return HttpResponse.error();
+      }),
+    );
+    sessionStore.setState({ accessToken: 'account-a' });
+    const first = render();
+    await ask();
+    first.unmount();
+
+    act(() => {
+      loseSession(first.queryClient);
+      post.release();
+    });
+    await waitFor(() => {
+      expect(first.queryClient.isMutating()).toBe(0);
+    });
+    sessionStore.setState({ accessToken: 'account-b' });
+    render();
+    expect(screen.getByRole('textbox')).toHaveValue('');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('drops an answer that arrives while a sign-out waits for the server', async () => {
+    const post = hold();
+    const logout = hold();
+    server.use(
+      http.post('*/api/ai/requests', async () => {
+        await post.held;
+        return HttpResponse.json(aiRequestMock('queued'), { status: 201 });
+      }),
+      http.post('*/api/auth/logout', async () => {
+        await logout.held;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    sessionStore.setState({ accessToken: 'account-a' });
+    const { queryClient } = render();
+    await ask();
+
+    let leaving = Promise.resolve();
+    act(() => {
+      leaving = signOut();
+      post.release();
+    });
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+    expect(window.sessionStorage.getItem(KEY)).toBeNull();
+    await act(async () => {
+      logout.release();
+      await leaving;
+    });
+  });
+
+  it('gives an edited question a new clientRequestId', async () => {
+    server.use(http.post('*/api/ai/requests', () => HttpResponse.error()));
+    const calls = watchCalls();
+    render();
+    const user = await ask();
+    await screen.findByRole('alert');
+    await user.type(screen.getByRole('textbox'), ' And why?');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => {
+      expect(calls.posts()[1]?.body).toBeDefined();
+    });
+    const ids = calls
+      .posts()
+      .map((call) => (call.body as { clientRequestId: string }).clientRequestId);
+    expect(ids[1]).not.toBe(ids[0]);
+  });
+
+  it('keeps the text typed while the question was being sent', async () => {
+    const post = hold();
+    server.use(
+      http.get('*/api/ai/requests/:requestId', () => HttpResponse.json(aiRequestMock('done'))),
+      http.post('*/api/ai/requests', async () => {
+        await post.held;
+        return HttpResponse.json(aiRequestMock('done'), { status: 201 });
+      }),
+    );
+    render();
+    const user = await ask();
+    await user.type(screen.getByRole('textbox'), ' And why?');
+    act(() => {
+      post.release();
+    });
+    await user.click(await screen.findByRole('button', { name: 'New question' }));
+    expect(screen.getByRole('textbox')).toHaveValue(`${QUESTION} And why?`);
+  });
 });
