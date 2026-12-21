@@ -128,7 +128,7 @@ describe('standupAnswerBody (UL-373)', () => {
     },
   );
 
-  it.each(['-\t', '- ', '> ', '1. ', '*a', '[', '<a '])(
+  it.each(['-\t', '- ', '> ', '>', '1. ', '*a', '[', '<a '])(
     'does not parse a long answer of %j, and keeps it inside its own quote',
     (unit) => {
       const text = unit.repeat(2000 / unit.length).trim();
@@ -145,6 +145,24 @@ describe('standupAnswerBody (UL-373)', () => {
     const body = standupAnswerBody(questions, [{ questionId: 'a', text: `x\n${space}<script>` }]);
 
     expect(body).toContain(`> ${space}\\<script>`);
+  });
+
+  it('shows `<!here>` alone as written', () => {
+    expect(standupAnswerBody(questions, [{ questionId: 'a', text: '<!here>' }])).toBe(
+      '**What did you do?**\n\n> <!here>',
+    );
+  });
+
+  it('shows a linked image with no alt text literally', () => {
+    const text = '[![](https://example.com/a.png)](https://example.org)';
+
+    expect(standupAnswerBody(questions, [{ questionId: 'a', text }])).toContain('> \\[\\!\\[');
+  });
+
+  it('takes quotes nested as deep as a long answer can hold', () => {
+    const text = `${'>'.repeat(1990)}a`;
+
+    expect(() => standupAnswerBody(questions, [{ questionId: 'a', text }])).not.toThrow();
   });
 
   it('leaves code as written', () => {

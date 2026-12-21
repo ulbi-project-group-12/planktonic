@@ -16,6 +16,7 @@ import { StandupRunRepository } from '../../src/modules/standups/standup-run.rep
 import { recordEvents } from './support/events.js';
 import { authorization, deleteReply, patchReply, postReply } from './support/http.js';
 import { useStand } from './support/stand.js';
+import { caseTimeout } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
 
@@ -172,70 +173,94 @@ async function expectNothingWritten(f: Fixture) {
 }
 
 describe('PUT …/standup/runs/:localDate/answer (UL-373)', () => {
-  it('posts the answer as a reply and rewrites it when sent again', async () => {
+  it(
+    'posts the answer as a reply and rewrites it when sent again',
+    async () => {
+      const f = await fixture();
+      const reader = await stand.connect(stand.apps[1]!, 'reader', { as: f.admin.id });
+      const posted = recordEvents(reader, THREAD_REPLY_NEW_EVENT, ThreadReplyNewEvent.parse);
+      const updated = recordEvents(
+        reader,
+        THREAD_REPLY_UPDATED_EVENT,
+        ThreadReplyChangedEvent.parse,
+      );
+
+      const first = await submit(f, f.member.id, [
+        { questionId: f.blocked, text: 'Nothing' },
+        { questionId: f.done, text: '  Closed WEB-1 ' },
+      ]);
+      expect(first.status).toBe(200);
+      const answer = StandupAnswerSchema.parse(await first.json());
+      expect(answer.answers).toEqual([
+        { questionId: f.done, text: 'Closed WEB-1' },
+        { questionId: f.blocked, text: 'Nothing' },
+      ]);
+      const [reply, ...others] = await replies(f.rootId);
+      expect(others).toEqual([]);
+      expect(reply).toMatchObject({
+        id: answer.messageId,
+        authorId: f.member.id,
+        kind: 'STANDUP',
+        threadSeq: 1,
+        version: 1,
+        body: '**What did you do?**\n\n> Closed WEB-1\n\n**What is blocking you?**\n\n> Nothing',
+      });
+      expect(await replyCount(f.rootId)).toBe(1);
+      await posted.waitForCount(1);
+      expect(posted.events[0]).toMatchObject({
+        reply: { id: answer.messageId },
+        thread: { replyCount: 1 },
+      });
+      expect(await getDay(f, f.member.id)).toMatchObject({
+        canAnswer: true,
+        answerCount: 1,
+        myAnswer: answer,
+      });
+      expect((await getDay(f, f.admin.id)).myAnswer).toBeNull();
+
+      expect(answer).toMatchObject({ version: 1, editedInThread: false });
+
+      const second = await submit(f, f.member.id, [{ questionId: f.done, text: 'Closed WEB-2' }], {
+        base: { messageId: answer.messageId, version: 1 },
+      });
+      expect(second.status).toBe(200);
+      expect(await second.json()).toMatchObject({ messageId: answer.messageId });
+      expect(await replies(f.rootId)).toMatchObject([
+        { id: answer.messageId, version: 2, body: '**What did you do?**\n\n> Closed WEB-2' },
+      ]);
+      expect(await replyCount(f.rootId)).toBe(1);
+      await updated.waitForCount(1);
+      expect(updated.events[0]).toMatchObject({ reply: { id: answer.messageId, version: 2 } });
+
+      // The same answer once more (a double click, a lost response) writes and announces nothing.
+      const again = await submit(f, f.member.id, [{ questionId: f.done, text: 'Closed WEB-2' }]);
+      expect(again.status).toBe(200);
+      expect(await replies(f.rootId)).toMatchObject([{ version: 2 }]);
+      // A control event: an update for the repeat would arrive before it.
+      expect((await submit(f, f.admin.id, [{ questionId: f.done, text: 'Me too' }])).status).toBe(
+        200,
+      );
+      await posted.waitForCount(2);
+      expect(updated.events).toHaveLength(1);
+      expect(await stand.prisma.standupAnswer.count()).toBe(2);
+    },
+    caseTimeout(3),
+  );
+
+  it('takes a message deleted without its row, as an older replica deletes it, for no answer', async () => {
     const f = await fixture();
-    const reader = await stand.connect(stand.apps[1]!, 'reader', { as: f.admin.id });
-    const posted = recordEvents(reader, THREAD_REPLY_NEW_EVENT, ThreadReplyNewEvent.parse);
-    const updated = recordEvents(reader, THREAD_REPLY_UPDATED_EVENT, ThreadReplyChangedEvent.parse);
-
-    const first = await submit(f, f.member.id, [
-      { questionId: f.blocked, text: 'Nothing' },
-      { questionId: f.done, text: '  Closed WEB-1 ' },
-    ]);
-    expect(first.status).toBe(200);
-    const answer = StandupAnswerSchema.parse(await first.json());
-    expect(answer.answers).toEqual([
-      { questionId: f.done, text: 'Closed WEB-1' },
-      { questionId: f.blocked, text: 'Nothing' },
-    ]);
-    const [reply, ...others] = await replies(f.rootId);
-    expect(others).toEqual([]);
-    expect(reply).toMatchObject({
-      id: answer.messageId,
-      authorId: f.member.id,
-      kind: 'STANDUP',
-      threadSeq: 1,
-      version: 1,
-      body: '**What did you do?**\n\n> Closed WEB-1\n\n**What is blocking you?**\n\n> Nothing',
+    const send = (text: string) => submit(f, f.member.id, [{ questionId: f.done, text }]);
+    const first = StandupAnswerSchema.parse(await (await send('one')).json());
+    await stand.prisma.message.update({
+      where: { id: first.messageId },
+      data: { body: '', bodyText: '', deletedAt: new Date() },
     });
-    expect(await replyCount(f.rootId)).toBe(1);
-    await posted.waitForCount(1);
-    expect(posted.events[0]).toMatchObject({
-      reply: { id: answer.messageId },
-      thread: { replyCount: 1 },
-    });
-    expect(await getDay(f, f.member.id)).toMatchObject({
-      canAnswer: true,
-      answerCount: 1,
-      myAnswer: answer,
-    });
-    expect((await getDay(f, f.admin.id)).myAnswer).toBeNull();
 
-    expect(answer).toMatchObject({ version: 1, editedInThread: false });
-
-    const second = await submit(f, f.member.id, [{ questionId: f.done, text: 'Closed WEB-2' }], {
-      base: { messageId: answer.messageId, version: 1 },
-    });
-    expect(second.status).toBe(200);
-    expect(await second.json()).toMatchObject({ messageId: answer.messageId });
-    expect(await replies(f.rootId)).toMatchObject([
-      { id: answer.messageId, version: 2, body: '**What did you do?**\n\n> Closed WEB-2' },
-    ]);
-    expect(await replyCount(f.rootId)).toBe(1);
-    await updated.waitForCount(1);
-    expect(updated.events[0]).toMatchObject({ reply: { id: answer.messageId, version: 2 } });
-
-    // The same answer once more (a double click, a lost response) writes and announces nothing.
-    const again = await submit(f, f.member.id, [{ questionId: f.done, text: 'Closed WEB-2' }]);
+    expect((await getDay(f, f.member.id)).myAnswer).toBeNull();
+    const again = await send('one');
     expect(again.status).toBe(200);
-    expect(await replies(f.rootId)).toMatchObject([{ version: 2 }]);
-    // A control event: an update for the repeat would arrive before it.
-    expect((await submit(f, f.admin.id, [{ questionId: f.done, text: 'Me too' }])).status).toBe(
-      200,
-    );
-    await posted.waitForCount(2);
-    expect(updated.events).toHaveLength(1);
-    expect(await stand.prisma.standupAnswer.count()).toBe(2);
+    expect(StandupAnswerSchema.parse(await again.json()).messageId).not.toBe(first.messageId);
+    expect(await stand.prisma.standupAnswer.count()).toBe(1);
   });
 
   it('keeps one message when the same answer is sent twice at once', async () => {

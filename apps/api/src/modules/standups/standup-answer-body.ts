@@ -21,11 +21,25 @@ interface Node {
   children?: Node[];
 }
 
-/** What the renderer shows of a node: nothing of raw HTML, definitions and unused footnotes. */
-function shownText(node: Node): string {
-  if (['html', 'definition', 'footnoteDefinition'].includes(node.type)) return '';
-  if (node.type === 'image') return (node.alt ?? '') + (node.url ?? '');
-  return (node.value ?? '') + (node.children ?? []).map(shownText).join('');
+/**
+ * Whether the renderer shows anything of the tree: nothing of raw HTML, definitions and unused
+ * footnotes, and only the alt text of an image inside a link (`remarkLinkedImages` on the web).
+ * No recursion: quotes nest as deep as the text is long.
+ */
+function hasText(root: Node): boolean {
+  const pending = [{ node: root, inLink: false }];
+  for (let entry = pending.pop(); entry; entry = pending.pop()) {
+    const { node, inLink } = entry;
+    if (['html', 'definition', 'footnoteDefinition'].includes(node.type)) continue;
+    let shown = node.value ?? '';
+    if (node.type === 'image') {
+      shown = inLink ? (node.alt ?? node.url ?? '') : `${node.alt ?? ''}${node.url ?? ''}`;
+    }
+    if (shown.trim() !== '') return true;
+    const link = inLink || node.type === 'link';
+    for (const child of node.children ?? []) pending.push({ node: child, inLink: link });
+  }
+  return false;
 }
 
 /**
@@ -41,11 +55,12 @@ const PARSED_MAX_LENGTH = 200;
  */
 function showsText(markdown: string): boolean {
   if (markdown.length > PARSED_MAX_LENGTH) return /[\p{L}\p{N}]/u.test(markdown);
-  const tree = fromMarkdown(markdown, {
+  // The web renders this token as `@here`, not as the HTML tag it looks like.
+  const tree = fromMarkdown(markdown.replace(/<!here>/g, '@here'), {
     extensions: [gfm()],
     mdastExtensions: [gfmFromMarkdown()],
   });
-  return shownText(tree).trim() !== '';
+  return hasText(tree);
 }
 
 /** Line starts that would hide text are escaped; code blocks stay as written. */

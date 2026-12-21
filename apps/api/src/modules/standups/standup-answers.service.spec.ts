@@ -94,11 +94,17 @@ describe('StandupAnswersService (UL-373)', () => {
     },
   );
 
-  it('counts every send against the message limit', async () => {
+  it('counts a send against the message limit only when the repository is about to write', async () => {
     const { send, submit, limits } = setup();
     submit.mockResolvedValue({ status: 'unavailable' });
-
     await expect(send()).rejects.toThrow();
-    expect(limits.enforce).toHaveBeenCalledWith('message.send', 'user');
+    expect(limits.enforce).not.toHaveBeenCalled();
+
+    submit.mockImplementation(async (input: SubmitAnswerInput) => {
+      await input.beforeWrite();
+      return { status: 'unavailable' };
+    });
+    await expect(send()).rejects.toThrow();
+    expect(limits.enforce).toHaveBeenCalledExactlyOnceWith('message.send', 'user');
   });
 });
