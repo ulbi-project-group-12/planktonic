@@ -28,8 +28,8 @@ export interface MoveTaskError {
  */
 export function useMoveTask(workspaceSlug: string, projectKey: string) {
   const queryClient = useQueryClient();
-  /** The card somebody else moved while it was being dragged here. */
-  const [movedMeanwhile, setMovedMeanwhile] = useState<string | null>(null);
+  /** The card somebody else moved or removed while it was being dragged here. */
+  const [changedMeanwhile, setChangedMeanwhile] = useState<string | null>(null);
 
   const ofThisBoard = (variables: unknown) => {
     const { slug, key } = variables as TaskMoveMutationVariables;
@@ -72,22 +72,22 @@ export function useMoveTask(workspaceSlug: string, projectKey: string) {
   const move = (board: BoardResponse, drag: TaskDragData, toColumnId: string) => {
     const moved = findBoardTask(board, drag.taskId);
     const data = moveTarget(board, drag.taskId, toColumnId);
-    if (!moved || !data) return;
-    const { key: taskKey } = moved.task;
-    // The user chose a column for a card they saw elsewhere: do not override the other move.
-    if (moved.columnId !== drag.fromColumnId) {
+    // Its own column, or somebody else has already put it where the user wants it.
+    if (moved && !data) return;
+    // The user chose a column for a card they saw elsewhere: do not override the other change.
+    if (!data || moved?.columnId !== drag.fromColumnId) {
       mutation.reset();
-      setMovedMeanwhile(taskKey);
+      setChangedMeanwhile(drag.taskKey);
       void refreshBoard();
       return;
     }
-    setMovedMeanwhile(null);
-    mutation.mutate({ slug: workspaceSlug, key: projectKey, taskKey, data });
+    setChangedMeanwhile(null);
+    mutation.mutate({ slug: workspaceSlug, key: projectKey, taskKey: drag.taskKey, data });
   };
 
   let error: MoveTaskError | null = null;
-  if (movedMeanwhile !== null) {
-    error = { taskKey: movedMeanwhile, source: { code: 'task.version_conflict' } };
+  if (changedMeanwhile !== null) {
+    error = { taskKey: changedMeanwhile, source: { code: 'task.version_conflict' } };
   } else if (mutation.isError && ofThisBoard(mutation.variables)) {
     const failure: unknown = mutation.error;
     error = {
@@ -97,9 +97,12 @@ export function useMoveTask(workspaceSlug: string, projectKey: string) {
   }
 
   const dismiss = () => {
-    setMovedMeanwhile(null);
+    setChangedMeanwhile(null);
     mutation.reset();
   };
 
-  return { move, isBusy, pendingTaskKey, error, dismiss };
+  const movedTaskKey =
+    mutation.isSuccess && ofThisBoard(mutation.variables) ? mutation.variables.taskKey : undefined;
+
+  return { move, isBusy, pendingTaskKey, movedTaskKey, error, dismiss };
 }

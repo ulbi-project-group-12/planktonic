@@ -5,6 +5,8 @@ export interface TaskDragData {
   /** The board the card was picked up on: a column of another board refuses it. */
   boardId: string;
   taskId: string;
+  /** To name the card if it has left the board by the time it is dropped. */
+  taskKey: string;
   /** The column at pickup, to notice that somebody else moved the card during the drag. */
   fromColumnId: string;
 }

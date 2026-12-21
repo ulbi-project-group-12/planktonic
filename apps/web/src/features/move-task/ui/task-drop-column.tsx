@@ -1,6 +1,6 @@
 'use client';
 
-import { dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
+import { dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter';
 import { type ComponentProps, useEffect, useRef, useState } from 'react';
 import { cn } from '@/shared/lib';
 import { readDragData, type TaskDragData } from '../model/drag-data';

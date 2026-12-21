@@ -217,6 +217,7 @@ describe('moving a card by dragging (UL-296)', () => {
     expect(region('To do')).not.toHaveAttribute('data-drag-over');
 
     api.current = moved;
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
     drag('drop', cardLink(/Task 3/));
     expect(target).not.toHaveAttribute('data-drag-over');
 
@@ -231,6 +232,63 @@ describe('moving a card by dragging (UL-296)', () => {
     ]);
     expect(api.reads).toBe(2);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent('WEB-1 moved');
+    });
+  });
+
+  it('stops the columns from snapping while a card is dragged, however the drag ends', async () => {
+    serve(accepted);
+    const view = await renderLive();
+    const scroller = () => region('Project board');
+    const pickUp = async () => {
+      expect(scroller()).toHaveClass('snap-x', 'snap-mandatory');
+      drag('dragstart', cardLink(/Task 1/));
+      await waitFor(() => {
+        expect(scroller()).not.toHaveClass('snap-mandatory');
+      });
+      expect(scroller()).not.toHaveClass('snap-x');
+    };
+
+    // Escape and a cancelled drag both end with «dragend» on the card.
+    await pickUp();
+    drag('dragend', cardLink(/Task 1/));
+    // A drop outside the columns.
+    await pickUp();
+    drag('drop', document.body);
+    await pickUp();
+    drag('dragenter', region('To do'));
+    drag('drop', region('To do'));
+
+    await pickUp();
+    view.unmount();
+    await renderLive();
+    expect(scroller()).toHaveClass('snap-x', 'snap-mandatory');
+  });
+
+  it('keeps the columns of another board closed to the card', async () => {
+    const api = serve(accepted);
+    renderWithApi(
+      <>
+        <Board data={start} />
+        <KanbanBoard board={start} workspaceSlug="alpha-team" projectKey="APP" />
+      </>,
+    );
+    const [own, other] = screen.getAllByRole('region', { name: 'Done' });
+    const [card] = screen.getAllByRole('link', { name: /Task 1/ });
+    if (!own || !other || !card) throw new Error('two boards expected');
+
+    drag('dragstart', card);
+    drag('dragenter', other);
+    expect(other).not.toHaveAttribute('data-drag-over');
+    drag('drop', other);
+    expect(api.moves).toEqual([]);
+
+    // The same drag over its own board is taken.
+    dragTo(card, own);
+    await waitFor(() => {
+      expect(api.moves).toHaveLength(1);
+    });
   });
 
   it('changes nothing for a drop outside the columns, a cancelled drag or its own column', async () => {
@@ -340,6 +398,28 @@ describe('moving a card by dragging (UL-296)', () => {
     drag('drop', region('Done'));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('changed elsewhere');
+    await waitFor(() => {
+      expect(api.reads).toBe(3);
+    });
+    expect(api.moves).toEqual([]);
+  });
+
+  it('says so when the card left the board while it was dragged', async () => {
+    const api = serve(accepted);
+    const { queryClient } = await renderLive();
+
+    drag('dragstart', cardLink(/Task 1/));
+    api.current = board({ TODO: [second], IN_PROGRESS: [third] });
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() => {
+      expect(screen.queryByRole('link', { name: /Task 1/ })).not.toBeInTheDocument();
+    });
+    drag('dragenter', region('Done'));
+    drag('drop', region('Done'));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Couldn’t move WEB-1');
+    expect(alert).toHaveTextContent('changed elsewhere');
     await waitFor(() => {
       expect(api.reads).toBe(3);
     });

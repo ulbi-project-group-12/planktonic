@@ -1,7 +1,7 @@
 'use client';
 
-import { draggable } from '@atlaskit/pragmatic-drag-and-drop/element/adapter';
-import { preventUnhandled } from '@atlaskit/pragmatic-drag-and-drop/prevent-unhandled';
+import { draggable } from '@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter';
+import { preventUnhandled } from '@atlaskit/pragmatic-drag-and-drop/utils/prevent-unhandled';
 import { type ComponentProps, useEffect, useRef } from 'react';
 import { TaskBoardCard } from '@/entities/task';
 import { type TaskDragData, toDragData } from '../model/drag-data';
@@ -27,7 +27,7 @@ export function DraggableTask({
   useEffect(() => {
     canDragRef.current = canDrag;
   });
-  const taskId = card.task.id;
+  const { id: taskId, key: taskKey } = card.task;
 
   useEffect(() => {
     const element = ref.current;
@@ -35,14 +35,14 @@ export function DraggableTask({
     return draggable({
       element,
       canDrag: () => canDragRef.current(),
-      getInitialData: () => toDragData({ boardId, taskId, fromColumnId: columnId }),
+      getInitialData: () => toDragData({ boardId, taskId, taskKey, fromColumnId: columnId }),
       // A link dropped outside the columns must change nothing: without this the browser may
       // open it.
       onDragStart: () => {
         preventUnhandled.start();
       },
     });
-  }, [boardId, columnId, taskId]);
+  }, [boardId, columnId, taskId, taskKey]);
 
   return <TaskBoardCard {...card} ref={ref} aria-busy={pending || undefined} />;
 }

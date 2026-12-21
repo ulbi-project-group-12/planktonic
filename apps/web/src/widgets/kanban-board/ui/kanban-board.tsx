@@ -4,8 +4,14 @@ import { type ComponentProps, useId } from 'react';
 import { useTranslations } from 'next-intl';
 import type { BoardColumnWithTasks, BoardResponse } from '@app/contracts';
 import { columnLabel } from '@/entities/task';
-import { DraggableTask, TaskDropColumn, useMoveTask } from '@/features/move-task';
+import {
+  DraggableTask,
+  TaskDropColumn,
+  useIsDraggingTask,
+  useMoveTask,
+} from '@/features/move-task';
 import { useApiErrorText } from '@/shared/api';
+import { cn } from '@/shared/lib';
 import { Alert, Typography } from '@/shared/ui';
 
 interface KanbanBoardProps {
@@ -22,8 +28,15 @@ interface KanbanBoardProps {
 export function KanbanBoard({ board, workspaceSlug, projectKey }: KanbanBoardProps) {
   const t = useTranslations('task');
   const errorText = useApiErrorText();
-  const { move, isBusy, pendingTaskKey, error, dismiss } = useMoveTask(workspaceSlug, projectKey);
+  const { move, isBusy, pendingTaskKey, movedTaskKey, error, dismiss } = useMoveTask(
+    workspaceSlug,
+    projectKey,
+  );
   const boardId = `${workspaceSlug}/${projectKey}`;
+  const isDragging = useIsDraggingTask(boardId);
+  let announcement = '';
+  if (pendingTaskKey) announcement = t('board.move.moving', { key: pendingTaskKey });
+  else if (movedTaskKey) announcement = t('board.move.moved', { key: movedTaskKey });
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {error ? (
@@ -37,13 +50,14 @@ export function KanbanBoard({ board, workspaceSlug, projectKey }: KanbanBoardPro
       ) : null}
       {/* Mounted all the time, so a screen reader announces the text when it appears. */}
       <p role="status" className="sr-only">
-        {pendingTaskKey ? t('board.move.moving', { key: pendingTaskKey }) : ''}
+        {announcement}
       </p>
       <div
         role="region"
         aria-label={t('board.label')}
-        // A board is wider than a phone: the columns scroll sideways and snap one by one.
-        className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-2"
+        // A board is wider than a phone: the columns scroll sideways and snap one by one. Not while
+        // a card is dragged: snapping stops the browser from scrolling to the column off screen.
+        className={cn('flex gap-4 overflow-x-auto pb-2', !isDragging && 'snap-x snap-mandatory')}
         tabIndex={0}
       >
         {board.columns.map((column) => (
