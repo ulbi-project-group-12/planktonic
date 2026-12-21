@@ -17,7 +17,8 @@ import { doubtUnreadCount, reloadUnreadLists } from '../model/unread-reload';
  * Sends a mark and writes the stored state into the cached lists. A message that arrived while the
  * mark was under way may or may not be in the reply's count: where the live events do not settle
  * that, the lists are loaded again, but not for each mark of a chat without a pause (UL-796). The
- * reply to a user who has signed out meanwhile says nothing about the next one's lists.
+ * reply to a user who has signed out meanwhile says nothing about the next one's lists: then there
+ * is no result.
  */
 async function markRead(
   queryClient: QueryClient,
@@ -25,12 +26,13 @@ async function markRead(
   seq: string,
   signal?: AbortSignal,
 ) {
+  const generation = getSessionGeneration();
   const reader = signedInUserId(queryClient);
   const before = newestLiveForeign(queryClient, channelId);
   const state = await channelMarkRead(channelId, { seq }, { signal });
-  if (signedInUserId(queryClient) !== reader) {
+  if (getSessionGeneration() !== generation || signedInUserId(queryClient) !== reader) {
     reloadUnreadLists(queryClient);
-    return state;
+    return undefined;
   }
   const open = applyChannelRead(queryClient, state, before);
   if (open.length > 0) doubtUnreadCount(queryClient, channelId, open);
@@ -98,8 +100,9 @@ export function useKeepLeftMark(): LeftMarks['keep'] {
  * at the press: `loadedEnd`, the newest loaded row, a live event, or what the server had shown
  * (`provenChannelEnd`). The newest message is read fresh, but that answer comes after the press, so
  * it can only lower the mark. Once the mark's reply has counted it, it is proof for the next press:
- * `complete` is false while something is left unread. The two requests are one user action and belong to one session: nothing
- * is marked for whoever signed in between them.
+ * `complete` is false while something is left unread, and `undefined` when the reply does not say.
+ * The two requests are one user action and belong to one session: nothing is marked or remembered
+ * for whoever signed in meanwhile.
  */
 export function useMarkChannelEndRead() {
   const queryClient = useQueryClient();
@@ -107,7 +110,13 @@ export function useMarkChannelEndRead() {
     // Offline it fails at once. Paused, it would choose the newest message only when the network is
     // back, and mark what arrived after the press.
     networkMode: 'always',
-    mutationFn: async ({ channelId, loadedEnd }: { channelId: string; loadedEnd?: string }) => {
+    mutationFn: async ({
+      channelId,
+      loadedEnd,
+    }: {
+      channelId: string;
+      loadedEnd?: string;
+    }): Promise<{ complete: boolean | undefined }> => {
       const generation = getSessionGeneration();
       const loaded = BigInt(loadedEnd ?? 0);
       const proven = provenChannelEnd(queryClient, channelId);
@@ -127,15 +136,20 @@ export function useMarkChannelEndRead() {
         noteChannelEnd(queryClient, channelId, newest);
         return { complete: false };
       }
-      const state: Partial<ChannelUnread> = await markRead(queryClient, channelId, end.toString());
+      const state: Partial<ChannelUnread> | undefined = await markRead(
+        queryClient,
+        channelId,
+        end.toString(),
+      );
+      if (!state) throw new Error('The session that asked for the mark has ended');
       // Not before the reply: until then the count on screen may not include it, and a press after
       // a failed mark must not read what the person was not told of (UL-796).
       noteChannelEnd(queryClient, channelId, newest);
       // The count also knows what arrived after the lookup, and leaves out the user's own messages.
-      // An older api sends none.
-      const counted = state.unreadCount === undefined ? newest <= end : state.unreadCount === 0;
       // What arrived after the server had counted is unread as well.
-      return { complete: counted && newestLiveForeign(queryClient, channelId) <= end };
+      if (newestLiveForeign(queryClient, channelId) > end) return { complete: false };
+      // An older api sends no count: a message whose event is still on its way may be unread.
+      return { complete: state.unreadCount === undefined ? undefined : state.unreadCount === 0 };
     },
   });
 }

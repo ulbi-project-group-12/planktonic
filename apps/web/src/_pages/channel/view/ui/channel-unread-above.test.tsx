@@ -1188,6 +1188,48 @@ describe('ChannelMessages unread-above bar', () => {
     }
   });
 
+  it('keeps the focus and calls nothing read when an older api sends no count (UL-796)', async () => {
+    const channelId = uuidv7();
+    server.use(
+      http.get(`*/api/channels/${channelId}/messages`, () =>
+        HttpResponse.json({ messages: [message(20, channelId)], hasMore: true }),
+      ),
+      http.post(`*/api/channels/${channelId}/read`, () =>
+        HttpResponse.json({ channelId, lastReadSeq: '20' }),
+      ),
+    );
+    const rect = layOutFeed({ seq: 12 });
+    const scroller = document.createElement('div');
+    scroller.dataset.virtuosoScroller = '';
+    scroller.tabIndex = -1;
+    const row = document.createElement('div');
+    row.dataset.messageSeq = '12';
+    scroller.append(row);
+    document.body.append(scroller);
+    try {
+      const user = userEvent.setup();
+      renderWithApi(
+        <ChannelUnreadAbove
+          channelId={channelId}
+          scroller={scroller}
+          unread={{ lastReadSeq: '0', unreadCount: 20, mentionCount: 0 }}
+          messages={Array.from({ length: 20 }, (_, index) => message(index + 1, channelId))}
+          currentUserId={uuidv7()}
+          liveReachesEnd
+          readThrough={createStore(() => null)}
+          onGo={() => undefined}
+        />,
+      );
+      await user.click(await screen.findByRole('button', { name: 'Mark all read' }));
+      expect(await screen.findByText('Marked as read.')).toBeInTheDocument();
+      expect(screen.queryByText('Channel marked as read.')).not.toBeInTheDocument();
+      expect(scroller).not.toHaveFocus();
+    } finally {
+      scroller.remove();
+      rect.mockRestore();
+    }
+  });
+
   it('keeps the bar and its focus while something is left, and does not call the channel marked', async () => {
     const { channel } = await serveUnreadChannel();
     const visible = { seq: 20 };

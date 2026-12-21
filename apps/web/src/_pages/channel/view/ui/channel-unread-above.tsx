@@ -11,6 +11,12 @@ import { UnreadAboveBar } from './unread-above-bar';
 /** A row can come a moment before its event has raised the count. */
 const BEHIND_MS = 2_000;
 
+/** What the mark's reply proves about the channel, for the announcement. */
+function outcomeOf(complete: boolean | undefined): 'all' | 'part' | 'unknown' {
+  if (complete === undefined) return 'unknown';
+  return complete ? 'all' : 'part';
+}
+
 interface ChannelUnreadAboveProps {
   channelId: string;
   /** The scroller of the feed on screen, `null` until it is mounted and the window is decided. */
@@ -98,7 +104,7 @@ export function ChannelUnreadAbove({
         count={count}
         markPending={markAllRead.isPending}
         markError={markAllRead.error}
-        marked={markAllRead.data?.complete === false ? 'part' : markAllRead.data && 'all'}
+        marked={markAllRead.data && outcomeOf(markAllRead.data.complete)}
         onGo={onGo}
         onMarkAllRead={() => {
           const loadedEnd = messages.reduce(
@@ -113,7 +119,8 @@ export function ChannelUnreadAbove({
                 // above. Somebody who moved on to the composer meanwhile keeps their focus.
                 const focused = document.activeElement;
                 const inBar = barRef.current?.contains(focused) === true;
-                if (focused === document.body || (complete && inBar)) scrollerRef.current?.focus();
+                if (focused === document.body || (complete === true && inBar))
+                  scrollerRef.current?.focus();
                 else focusWithBarRef.current = inBar;
               },
             },

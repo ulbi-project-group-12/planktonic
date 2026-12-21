@@ -351,7 +351,7 @@ describe('useMarkChannelEndRead (UL-788)', () => {
 
   it.each([
     ['a message came after the server had counted', 0, '43', false],
-    ['an older api sends no count and everything is read', undefined, undefined, true],
+    ['an older api sends no count, which proves nothing', undefined, undefined, undefined],
     ['an older api sends no count and a message came', undefined, '43', false],
   ])(
     'says whether the whole channel is read when %s',
@@ -369,6 +369,60 @@ describe('useMarkChannelEndRead (UL-788)', () => {
       await expect(press()).resolves.toEqual({ complete });
     },
   );
+
+  it('remembers the end it has read from the server for the next press', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const listKey = getChannelListQueryKey('team', 'WEB');
+    queryClient.setQueryData<ListChannelsResponse>(listKey, [channel(CHANNEL_ID, '10', 40)]);
+    const { marks, press } = pressable(queryClient, () => '60');
+    // Eight of 51..60 are own, so the count of this reply reaches only to 52.
+    server.use(
+      http.post(
+        '*/api/channels/:channelId/read',
+        () =>
+          HttpResponse.json({
+            channelId: CHANNEL_ID,
+            lastReadSeq: '50',
+            unreadCount: 2,
+            mentionCount: 0,
+          }),
+        { once: true },
+      ),
+    );
+    await expect(press()).resolves.toEqual({ complete: false });
+    await expect(press()).resolves.toEqual({ complete: true });
+    expect(marks).toEqual(['60']);
+  });
+
+  it('remembers nothing for whoever signed in while the mark was under way', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const listKey = getChannelListQueryKey('team', 'WEB');
+    queryClient.setQueryData<ListChannelsResponse>(listKey, [channel(CHANNEL_ID, '10', 40)]);
+    const { marks, press } = pressable(queryClient, () => '60');
+    server.use(
+      http.post(
+        '*/api/channels/:channelId/read',
+        () => {
+          session.generation += 1;
+          queryClient.setQueryData<ListChannelsResponse>(listKey, [channel(CHANNEL_ID, '10', 5)]);
+          return HttpResponse.json({
+            channelId: CHANNEL_ID,
+            lastReadSeq: '50',
+            unreadCount: 10,
+            mentionCount: 0,
+          });
+        },
+        { once: true },
+      ),
+    );
+    await expect(press()).rejects.toThrow('The session that asked for the mark has ended');
+    // The answer is not in the lists either, and they are asked for again.
+    expect(findChannelUnread(queryClient, CHANNEL_ID)).toMatchObject({ lastReadSeq: '10' });
+    expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
+    // The next user is not marked up to 60, which only the one before had been shown.
+    await press();
+    expect(marks).not.toContain('60');
+  });
 
   it('never marks beyond the newest message of the server', async () => {
     const queryClient = createQueryClient({ retry: false });

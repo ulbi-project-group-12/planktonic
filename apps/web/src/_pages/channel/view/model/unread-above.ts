@@ -222,7 +222,9 @@ export function createUnreadAboveCounter({
     const most = provenAbove + unloadedAbove;
     if (loadedForeign.length > unreadCount) return most;
     const readHere = countBetween(loadedForeign, pointer + 1n, next);
-    const left = unreadCount - readHere - (foreignFrom(visible) ?? 0);
+    const total = unreadCount - (foreignFrom(visible) ?? 0);
+    // The total may be old and miss what is not loaded: what was read here never hides the bar.
+    const left = total > 0 ? Math.max(1, total - readHere) : 0;
     return Math.min(most, Math.max(provenAbove, left));
   };
 }

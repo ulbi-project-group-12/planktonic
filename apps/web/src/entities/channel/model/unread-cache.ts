@@ -148,6 +148,8 @@ function countAbove([first, last]: PositionRange, readSeq: bigint): number {
  * it, so a load does not have to start again for each message.
  */
 interface LoadNotes {
+  /** Who was signed in when the load started: its answer says nothing about anybody else. */
+  userId: string | undefined;
   byChannel: Map<
     string,
     {
@@ -170,7 +172,11 @@ const loadingLists = new WeakMap<QueryClient, Map<string, LoadNotes>>();
 export function beginListLoad(queryClient: QueryClient, queryHash: string): void {
   let loads = loadingLists.get(queryClient);
   if (!loads) loadingLists.set(queryClient, (loads = new Map<string, LoadNotes>()));
-  loads.set(queryHash, { byChannel: new Map(), reads: new Map() });
+  loads.set(queryHash, {
+    userId: signedInUserId(queryClient),
+    byChannel: new Map(),
+    reads: new Map(),
+  });
 }
 
 /** The cached list was edited while it was loading. */
@@ -338,7 +344,9 @@ function countAfter(entry: ListEntry, sighting: Sighting, query: Query, failed =
   const read = BigInt(entry.lastReadSeq);
   if (seq <= read) return entry.unreadCount;
   const most = mostUnread(positions, read);
-  if (own && added) return entry.unreadCount > most + 1 ? entry.unreadCount : entry.unreadCount - 1;
+  // `most` leaves this message out: a count that is not above it has done so already, by what a load
+  // has shown. One further above holds messages of the server whose events are on the way.
+  if (own && added) return entry.unreadCount === most + 1 ? most : entry.unreadCount;
   if (own && !failed && !isFailing(query)) return entry.unreadCount;
   if (sighting.firstSinceLoad && isOwedLoad(query)) {
     return Math.max(entry.unreadCount, most);
@@ -599,6 +607,8 @@ export function applyChannelRead(
 export function settleLoadedList(queryClient: QueryClient, query: Query): boolean {
   const notes = loadingLists.get(queryClient)?.get(query.queryHash);
   endListLoad(queryClient, query.queryHash);
+  // Asked for by whoever was signed in before: it teaches nothing about this user's channels.
+  if (notes?.userId !== undefined && notes.userId !== signedInUserId(queryClient)) return true;
   let open = false;
   const answer = query.state.data as ListEntry[] | undefined;
   const settled = answer?.map((entry) => {
@@ -618,14 +628,21 @@ export function settleLoadedList(queryClient: QueryClient, query: Query): boolea
     const edited = notes?.edited?.find((item) => idOf(item) === id);
     if (edited && BigInt(edited.lastReadSeq) > read) {
       const { lastReadSeq, unreadCount, mentionCount } = edited;
-      if (!positions || !isProven(positions, BigInt(lastReadSeq), unreadCount)) open = true;
+      const end = BigInt(lastReadSeq);
+      if (!positions || !isProven(positions, end, unreadCount)) open = true;
+      // A mention can be counted by an earlier answer and by its event.
+      else if (mentionCount !== liveAbove(positions, 'mentions', end).length) open = true;
       return { ...entry, lastReadSeq, unreadCount, mentionCount };
     }
     const readMeanwhile = notes?.reads.get(id);
     if (readMeanwhile && BigInt(readMeanwhile.lastReadSeq) > read) {
       const ownPositions = currentPositions(queryClient)?.userId === signedInUserId(queryClient);
       const later = readEntry(entry, readMeanwhile, positions, ownPositions, 0n);
-      if (later.open) open = true;
+      const { lastReadSeq, unreadCount } = later.entry;
+      // Messages may have come after that read: live events have to prove the whole count.
+      if (later.open || !positions || !isProven(positions, BigInt(lastReadSeq), unreadCount)) {
+        open = true;
+      }
       return later.entry;
     }
     if (!positions || !arrived) return entry;

@@ -3,6 +3,8 @@ import { useTranslations } from 'next-intl';
 import { ArrowUp, CheckCheck } from 'lucide-react';
 import { Button, Typography } from '@/shared/ui';
 
+const MARKED_TEXT = { all: 'marked', part: 'markedPart', unknown: 'markedUnknown' } as const;
+
 interface UnreadAboveBarProps {
   /** Foreign unread messages above the first visible row; zero hides the bar. */
   count: number;
@@ -11,9 +13,9 @@ interface UnreadAboveBarProps {
   markError: unknown;
   /**
    * The explicit mark succeeded: announced, since the bar is usually gone by then. `part`: newer
-   * messages are still unread.
+   * messages are still unread. `unknown`: the server did not say whether any are.
    */
-  marked?: 'all' | 'part';
+  marked?: 'all' | 'part' | 'unknown';
   onGo: () => void;
   onMarkAllRead: () => void;
 }
@@ -67,7 +69,7 @@ export function UnreadAboveBar({
   useEffect(() => {
     if (!marked) return undefined;
     const frame = requestAnimationFrame(() => {
-      announce(t(marked === 'all' ? 'marked' : 'markedPart'));
+      announce(t(MARKED_TEXT[marked]));
     });
     return () => {
       cancelAnimationFrame(frame);

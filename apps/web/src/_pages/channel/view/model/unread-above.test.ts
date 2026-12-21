@@ -166,6 +166,20 @@ describe('createUnreadAboveCounter (UL-788)', () => {
     ).toBe(2);
   });
 
+  it('does not hide the bar for what this visit has read when the total may be old', () => {
+    // The total knows 11..13 only; 14..16 came later and are not loaded.
+    expect(
+      countUnreadAbove({
+        unread: { lastReadSeq: '10', unreadCount: 3 },
+        firstVisibleSeq: '17',
+        readThroughSeq: '13',
+        messages: [msg(11), msg(12), msg(13), msg(17, ME)],
+        currentUserId: ME,
+        liveReachesEnd: true,
+      }),
+    ).toBe(1);
+  });
+
   it('counts loaded messages above although the list still says that nothing is unread', () => {
     const input = {
       unread: { lastReadSeq: '10', unreadCount: 0 },
