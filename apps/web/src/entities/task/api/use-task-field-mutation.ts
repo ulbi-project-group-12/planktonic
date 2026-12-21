@@ -62,6 +62,11 @@ function isRetryable(error: unknown): boolean {
   return ![400, 403, 404].some((status) => hasApiStatus(error, status));
 }
 
+/** Failures that do not tell whether the server saved the value: no answer, or a broken one. */
+function mayHaveLanded(error: unknown): boolean {
+  return !isApiError(error) || error.status >= 500;
+}
+
 export interface UseTaskFieldMutationOptions<K extends TaskPatchKey> {
   workspaceSlug: string;
   projectKey: string;
@@ -75,11 +80,13 @@ export interface UseTaskFieldMutationOptions<K extends TaskPatchKey> {
  * has one save at a time: a second one would start from a card that shows our unsaved value over
  * the server's, and could overwrite somebody's change the user never saw.
  *
+ * - `baseOf(task)` — the base of an edit that starts now, on the task the user sees.
  * - `save(value, base)` — puts `value` on the card at once (optimistic update of the detail
  *   cache) and sends `PATCH { version: base.version, [key]: value }`. On success the server's
  *   task replaces the cache and the project list is invalidated.
  * - A 409 whose current task still has `base.value` in this field means someone changed only
- *   other fields: the same value is re-sent at the newer version (a field-level merge). A 409
+ *   other fields, and one that has a value of `base.unconfirmed` means that the user's own earlier
+ *   save landed without an answer (UL-827): the same value is re-sent at the newer version (a field-level merge). A 409
  *   whose current task already has `value` is a success (another tab, or a lost answer of an
  *   earlier attempt). Any other 409 is a conflict: the card takes the server's task from the
  *   answer and the user's value waits in `state`.
@@ -161,7 +168,8 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
         if (!latest || !isCurrent(variables)) throw error;
         const current = writer.read(latest);
         if (equals(current, value)) return latest;
-        if (attempt < MAX_MERGE_ATTEMPTS && equals(current, base.value)) {
+        const known = [base.value, ...(base.unconfirmed ?? [])];
+        if (attempt < MAX_MERGE_ATTEMPTS && known.some((seen) => equals(current, seen))) {
           version = latest.version;
           continue;
         }
@@ -295,6 +303,22 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
     run({ value, base, field });
   };
 
+  const baseOf = (task: TaskResponse): TaskFieldBase<V> => {
+    const base = { version: task.version, value: field.read(task) };
+    const failed = queryClient
+      .getMutationCache()
+      .findAll({ ...saves, status: 'error' })
+      .at(-1);
+    if (!failed) return base;
+    const { value, base: earlier } = failed.state.variables as SaveVariables<K>;
+    // A save is refused once the task has a newer version, so a newer task on the card without the
+    // value says that it did not land and will not.
+    if (task.version > earlier.version) return base;
+    const unconfirmed = [...(earlier.unconfirmed ?? [])];
+    if (mayHaveLanded(failed.state.error)) unconfirmed.push(value);
+    return { ...base, unconfirmed };
+  };
+
   const retry = (task: TaskResponse) => {
     const failed = queryClient.getMutationCache().findAll({ mutationKey, status: 'error' }).at(-1);
     if (!failed) return;
@@ -317,11 +341,12 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
   const withKeptValue = (task: TaskResponse) =>
     lastSave?.variables ? lastSave.variables.field.apply(task, lastSave.variables.value) : task;
 
-  return { state, save, retry, dismiss, withKeptValue };
+  return { state, baseOf, save, retry, dismiss, withKeptValue };
 }
 
 export interface TaskFieldMutation<V> {
   state: TaskFieldMutationState<V>;
+  baseOf: (task: TaskResponse) => TaskFieldBase<V>;
   save: (value: V, base: TaskFieldBase<V>) => void;
   /** `task` is the one on screen at the click: a newer one may already be in the cache. */
   retry: (task: TaskResponse) => void;

@@ -10,6 +10,11 @@ import type { TaskFieldConfig, TaskPatchKey, TaskPatchValue } from '../model/tas
 export interface TaskFieldBase<V> {
   version: number;
   value: V;
+  /**
+   * The user's own earlier values that may have reached the server without an answer: finding one
+   * of them there is not somebody else's change.
+   */
+  unconfirmed?: readonly V[];
 }
 
 /** What one save of a task field was started with. */

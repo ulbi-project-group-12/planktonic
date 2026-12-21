@@ -83,7 +83,7 @@ export function TaskStatusField({ task, workspaceSlug, projectKey }: TaskStatusF
         disabled={columns.data === undefined || mutation.state.status === 'saving'}
         onValueChange={([columnId]) => {
           if (columnId === undefined || columnId === task.column.id) return;
-          mutation.save(columnId, { version: task.version, value: task.column.id });
+          mutation.save(columnId, mutation.baseOf(task));
         }}
       />
       {columns.isError && columns.data === undefined ? (

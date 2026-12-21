@@ -1594,6 +1594,71 @@ describe('useTaskFieldMutation after a failure nobody saw (UL-827)', () => {
     expect(card.patches).toEqual([]);
   });
 
+  /** The server that has `title` at version 5, whatever version 4 of the card says. */
+  const titleOnServer = (title: string, patches: unknown[]) => (): Response =>
+    (patches.at(-1) as { version: number }).version === 4
+      ? HttpResponse.json(
+          {
+            statusCode: 409,
+            code: 'task.version_conflict',
+            message: 'The task has been changed by someone else',
+            error: 'Conflict',
+            task: { ...task, title, version: 5 },
+          },
+          { status: 409 },
+        )
+      : HttpResponse.json({ ...task, title: 'Second', version: 6 });
+
+  it.each([
+    ['the own value that landed', down, 'Mine', 'idle'],
+    ['a value of somebody else', down, 'Theirs', 'conflict'],
+    [
+      'the same value after a refusal that saved nothing',
+      () => HttpResponse.json({ message: 'Bad request' }, { status: 400 }),
+      'Mine',
+      'conflict',
+    ],
+  ] as const)(
+    'edits the field again before the card is read, over %s',
+    async (_case, failure, onServer, status) => {
+      const card = await failedWhileClosed(failure);
+      const { result } = card.open();
+      const base = result.current.title.baseOf(task);
+      // The editor is open while the read comes and settles the failure.
+      card.api.served = { ...task, title: onServer, version: 5 };
+      await waitFor(() => {
+        expect(result.current.task.data?.version).toBe(5);
+      });
+      card.api.answer = titleOnServer(onServer, card.patches);
+      act(() => {
+        result.current.title.save('Second', base);
+      });
+      await waitFor(() => {
+        expect(card.queryClient.isMutating()).toBe(0);
+        expect(card.patches.length).toBeGreaterThan(0);
+      });
+
+      await waitFor(() => {
+        expect(result.current.title.state.status).toBe(status);
+      });
+      expect(card.patches).toEqual(
+        status === 'idle'
+          ? [
+              { version: 4, title: 'Second' },
+              { version: 5, title: 'Second' },
+            ]
+          : [{ version: 4, title: 'Second' }],
+      );
+    },
+  );
+
+  it('does not take a value for its own once the card showed a newer task without it', async () => {
+    const card = await failedWhileClosed();
+    const { result } = card.open();
+    expect(result.current.title.baseOf(task).unconfirmed).toEqual(['Mine']);
+    expect(result.current.title.baseOf({ ...task, version: 5 }).unconfirmed).toBeUndefined();
+  });
+
   it('opens a stuck field after the time limit and reads the card again', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {

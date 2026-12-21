@@ -79,7 +79,7 @@ export function TaskTextField({
     // kept text back instead of losing them.
     const kept = state.status === 'conflict' || state.status === 'error' ? state.value : undefined;
     setTouched(false);
-    setDraft({ text: kept ?? current, base: { version: task.version, value: current } });
+    setDraft({ text: kept ?? current, base: mutation.baseOf(task) });
   };
 
   const close = () => {
