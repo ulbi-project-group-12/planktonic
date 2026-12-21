@@ -444,6 +444,113 @@ describe('TaskView', () => {
     ]);
   });
 
+  it.each([
+    {
+      field: /Исполнитель/,
+      list: 'assignees',
+      failed: 'Не удалось сохранить исполнителя',
+      before: 'Не назначен',
+      chosen: BORIS.name,
+      patch: { assigneeId: BORIS.id },
+      saved: { ...taskBody, assignee: BORIS, version: 2 },
+    },
+    {
+      field: /Статус/,
+      list: 'columns',
+      failed: 'Не удалось сохранить статус',
+      before: 'В работе',
+      chosen: 'QA',
+      patch: { columnId: COLUMNS[2].id },
+      saved: { ...taskBody, status: 'REVIEW', column: COLUMNS[2], version: 2 },
+    },
+  ])(
+    'shows a failure when a closed card opens again, named without the $list (UL-827)',
+    async (item) => {
+      const button = () => screen.getByRole('button', { name: item.field });
+      useTaskApi();
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const sent = vi.fn();
+      server.use(
+        http.patch(`/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12`, async () => {
+          sent();
+          await held;
+          return HttpResponse.json({ message: 'down' }, { status: 503 });
+        }),
+      );
+      const first = renderWithApi(view(), { locale: 'ru' });
+      await waitFor(() => {
+        expect(button()).toBeEnabled();
+      });
+      await userEvent.click(button());
+      await userEvent.click(screen.getByRole('option', { name: item.chosen }));
+      await waitFor(() => {
+        expect(sent).toHaveBeenCalled();
+      });
+      const { queryClient } = first;
+      first.unmount();
+      release();
+      await waitFor(() => {
+        expect(queryClient.isMutating()).toBe(0);
+      });
+      // The list the name was taken from is gone, and does not load again.
+      const list = `/api/workspaces/${SLUG}/projects/${KEY}/${item.list}`;
+      queryClient.removeQueries({ queryKey: [list] });
+      server.use(http.get(list, () => new Promise<never>(() => undefined)));
+
+      renderWithApi(view(), { locale: 'ru', queryClient });
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent(item.failed);
+      expect(alert).toHaveTextContent(`Ваш вариант: «${item.chosen}»`);
+      expect(button()).toHaveTextContent(item.before);
+      expect(document.body).toHaveFocus();
+
+      const received = usePatchApi(() => HttpResponse.json(item.saved));
+      await userEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+      await waitFor(() => {
+        expect(button()).toHaveTextContent(item.chosen);
+      });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(received).toEqual([{ version: 1, ...item.patch }]);
+    },
+  );
+
+  it('says that the server did not answer in time and opens the field again (UL-827)', async () => {
+    useTaskApi();
+    const sent = vi.fn();
+    server.use(
+      http.patch(`/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12`, () => {
+        sent();
+        return new Promise<never>(() => undefined);
+      }),
+    );
+    renderWithApi(view(), { locale: 'ru' });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Исполнитель/ })).toBeEnabled();
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(screen.getByRole('button', { name: /Исполнитель/ }));
+      await user.click(screen.getByRole('option', { name: 'Борис Петров' }));
+      await waitFor(() => {
+        expect(sent).toHaveBeenCalled();
+      });
+      expect(screen.getByRole('button', { name: /Исполнитель/ })).toBeDisabled();
+
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        'Сервер слишком долго не отвечает. Возможно, изменение сохранилось.',
+      );
+      expect(screen.getByRole('button', { name: /Исполнитель/ })).toBeEnabled();
+      expect(sent).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('re-sends at the newer version when a 409 changed only other fields', async () => {
     useTaskApi();
     const current = { ...taskBody, title: 'Переименовали', version: 3 };

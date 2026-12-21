@@ -1,0 +1,43 @@
+import type { QueryClient, QueryKey } from '@tanstack/react-query';
+import type { TaskResponse } from '@app/contracts';
+import type { TaskFieldConfig, TaskPatchKey, TaskPatchValue } from '../model/task-fields';
+
+/**
+ * What the user's edit was based on: the task version and the field's value they saw when they
+ * started editing. The base decides whether a 409 is a real conflict on this field or only a
+ * change of another field that can be merged.
+ */
+export interface TaskFieldBase<V> {
+  version: number;
+  value: V;
+}
+
+/** What one save of a task field was started with. */
+export interface SaveVariables<K extends TaskPatchKey> {
+  value: TaskPatchValue<K>;
+  base: TaskFieldBase<TaskPatchValue<K>>;
+  /**
+   * The field config of the time of the save. A re-render can pass a new config (the status
+   * select rebuilds it from the columns it knows); the rollback needs the one that wrote.
+   */
+  field: TaskFieldConfig<K>;
+  /** The session the save started in: an answer after the session ended is dropped. */
+  epoch: string;
+}
+
+/**
+ * Forgets the failed saves kept in the mutation cache (`useTaskFieldMutation`) under `key`: the
+ * card's detail key for all its fields, or one field's key. With `saved`, a task the server sent,
+ * only those whose value it already has: a save without an answer in time may have reached it.
+ */
+export function forgetFailedSaves(
+  queryClient: QueryClient,
+  key: QueryKey,
+  saved?: TaskResponse,
+): void {
+  const cache = queryClient.getMutationCache();
+  for (const save of cache.findAll({ mutationKey: key, status: 'error' })) {
+    const { value, field } = save.state.variables as SaveVariables<TaskPatchKey>;
+    if (!saved || (field.equals ?? Object.is)(field.read(saved), value)) cache.remove(save);
+  }
+}

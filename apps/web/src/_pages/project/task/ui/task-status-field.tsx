@@ -57,7 +57,9 @@ export function TaskStatusField({ task, workspaceSlug, projectKey }: TaskStatusF
   }, [staleColumns, refetch]);
   const translate = (key: StatusKey) => t(`status.${key}`);
   const label = (columnId: string) => {
-    const column = known.find((item) => item.id === columnId);
+    const column = [...known, mutation.withKeptValue(task).column].find(
+      (item) => item.id === columnId,
+    );
     return column ? columnLabel(column, translate) : columnId;
   };
 
