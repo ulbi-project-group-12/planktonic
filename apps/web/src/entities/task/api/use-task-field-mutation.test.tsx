@@ -589,6 +589,43 @@ describe('useTaskFieldMutation in a card opened again during a save (UL-817)', (
     },
   );
 
+  it.each([
+    ['another task', { workspaceSlug: SLUG, projectKey: KEY, taskKey: 'WEB-8' }],
+    [
+      'the same key in another project',
+      { workspaceSlug: SLUG, projectKey: 'APP', taskKey: 'WEB-7' },
+    ],
+    [
+      'the same key in another workspace',
+      { workspaceSlug: 'other', projectKey: KEY, taskKey: 'WEB-7' },
+    ],
+  ])('does not lock the same field of %s', async (_case, other) => {
+    const card = await closedDuringSave(titleSaved);
+    const { workspaceSlug, projectKey, taskKey } = other;
+    const otherPatches: unknown[] = [];
+    server.use(
+      http.patch(
+        `/api/workspaces/${workspaceSlug}/projects/${projectKey}/tasks/${taskKey}`,
+        async ({ request }) => {
+          otherPatches.push(await request.json());
+          return titleSaved();
+        },
+      ),
+    );
+    const { result } = renderHook(() => useTaskFieldMutation({ ...other, field: taskTitleField }), {
+      wrapper: card.wrapper,
+    });
+    expect(card.queryClient.isMutating()).toBe(1);
+    expect(result.current.state).toEqual({ status: 'idle' });
+
+    act(() => {
+      result.current.save('Other', { version: 4, value: 'Ship it' });
+    });
+    await waitFor(() => {
+      expect(otherPatches).toEqual([{ version: 4, title: 'Other' }]);
+    });
+  });
+
   it('is not locked by a save of an ended session', async () => {
     const card = await closedDuringSave(titleSaved);
     clearPendingTaskEdits(card.queryClient);
