@@ -35,6 +35,8 @@ import {
   UpdateChannelRequestSchema,
   UpdateMeRequestSchema,
   SetDndRequestSchema,
+  SetNotificationLevelRequestSchema,
+  type NotificationLevel,
   WorkHoursRequestSchema,
   type WorkHours,
   DND_MORNING_HOUR,
@@ -2957,12 +2959,28 @@ function createUserHandlers(user: typeof currentUser) {
   // "Do not disturb" (UL-351): off until a story or test switches it on.
   let dndUntil: Date | null = null;
   let workHours: WorkHours | null = null;
+  // Channel notification levels (UL-348): "all" until a story or test chooses another.
+  const notificationLevels = new Map<string, NotificationLevel>();
   const dndStatus = () =>
     HttpResponse.json({
       until: dndUntil && dndUntil.getTime() > Date.now() ? dndUntil.toISOString() : null,
     });
   return [
     http.get('*/api/users/me/dnd', dndStatus),
+    http.get<{ channelId: string }>('*/api/channels/:channelId/notification-level', ({ params }) =>
+      HttpResponse.json({ level: notificationLevels.get(params.channelId) ?? 'ALL' }),
+    ),
+    http.put<{ channelId: string }>(
+      '*/api/channels/:channelId/notification-level',
+      async ({ params, request }) => {
+        const parsed = SetNotificationLevelRequestSchema.safeParse(await request.json(), {
+          reportInput: true,
+        });
+        if (!parsed.success) return validationFailed(parsed.error.issues);
+        notificationLevels.set(params.channelId, parsed.data.level);
+        return HttpResponse.json(parsed.data);
+      },
+    ),
     http.put('*/api/users/me/dnd', async ({ request }) => {
       const parsed = SetDndRequestSchema.safeParse(await request.json(), { reportInput: true });
       if (!parsed.success) return validationFailed(parsed.error.issues);

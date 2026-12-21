@@ -1,0 +1,40 @@
+import type { Meta, StoryObj } from '@storybook/nextjs-vite';
+import { http, HttpResponse } from 'msw';
+import { screen, userEvent } from 'storybook/test';
+import { startApiMocks } from '@/shared/api-mocks';
+import { NotificationLevelMenu } from './notification-level-menu';
+
+const meta = {
+  title: 'features/NotificationLevelMenu',
+  component: NotificationLevelMenu,
+  args: { channelId: '0193b3a0-7c1e-7000-8000-000000000011' },
+} satisfies Meta<typeof NotificationLevelMenu>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const withLevel = (level: 'ALL' | 'MENTIONS' | 'NONE'): Story => ({
+  loaders: [
+    async () => {
+      await startApiMocks({
+        workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
+        handlers: [
+          http.get('*/api/channels/:channelId/notification-level', () =>
+            HttpResponse.json({ level }),
+          ),
+        ],
+      });
+      return {};
+    },
+  ],
+  play: async () => {
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole('button', { name: /(Channel notifications|Уведомления канала):/ }),
+    );
+  },
+});
+
+export const All: Story = withLevel('ALL');
+export const Mentions: Story = withLevel('MENTIONS');
+export const Nothing: Story = withLevel('NONE');

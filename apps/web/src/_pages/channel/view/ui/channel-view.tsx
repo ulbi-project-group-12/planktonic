@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { Archive, Hash, Lock, Mail } from 'lucide-react';
 import { groupConversationTitle, useChannel } from '@/entities/channel';
 import { useWorkspace } from '@/entities/workspace';
+import { NotificationLevelMenu } from '@/features/channel-notification-level';
 import { FileDropZone } from '@/features/upload-files';
 import { PinnedMessages } from '@/features/pin-message';
 import { ScreenShareStage, VoiceParticipants, VoiceRoomControls } from '@/features/voice-room';
@@ -193,6 +194,7 @@ export function ChannelView({
                     channel.data.type === 'PUBLIC' && channel.data.canManageChannel && !isArchived
                   }
                 />
+                <NotificationLevelMenu key={`level-${channelId}`} channelId={channelId} />
                 {isPrivate ? (
                   <ChannelLeaveDialog
                     key={`leave-${channelId}`}

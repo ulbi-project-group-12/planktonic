@@ -43,6 +43,16 @@
       "hint": "The server returned an error. Try again a little later."
     }
   },
+  "notificationLevel": {
+    "title": "Channel notifications",
+    "trigger": "Channel notifications: {level}",
+    "all": "All notifications",
+    "mentions": "Mentions only",
+    "none": "Nothing",
+    "loadFailed": "Couldn't load the setting.",
+    "retry": "Retry",
+    "saveFailed": "Couldn't save the notification setting"
+  },
   "sidebar": {
     "label": "Project channels",
     "archived": "Archived",

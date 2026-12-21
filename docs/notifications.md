@@ -171,6 +171,14 @@ unlinked Telegram or a closed tab change only the external delivery, never the r
 `task_*`, `review_requested` and `standup_reminder` are addressed to the person directly and are
 not muted by a channel or project level. A level change does not touch rows that already exist.
 
+A level governs notifications only: a muted mention is still stored, so the channel's mention badge
+and unread counter do not change. The level is read when the notification is made, so a retried
+job follows the level of that moment. A caller that notifies many people reads their levels in one
+query (`NotificationService.channelLevels`). The level is kept in `NotificationPref` rather than on
+`ChannelMember`, because a public channel can be read without a member row and projects get the
+same setting (UL-349). The row of a channel the user lost access to is kept, and applies again when
+they get the access back.
+
 **A5. The worker decides at the last moment.** Right before an external send (and before writing
 a digest row) the worker re-reads the state and skips when: the row is already read; the source
 is gone (message deleted, task deleted, review request removed); the user can no longer read the
