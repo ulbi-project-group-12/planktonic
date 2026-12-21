@@ -484,6 +484,11 @@ import type {
   InviteRevoke401,
   InviteRevoke403,
   InviteRevoke404,
+  MentionListMine200,
+  MentionListMine400,
+  MentionListMine401,
+  MentionListMine404,
+  MentionListMineParams,
   MessagesCreate201,
   MessagesCreate400,
   MessagesCreate403,
@@ -10533,6 +10538,150 @@ export function useHealthReady<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getHealthReadyQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getMentionListMineUrl = (slug: string, params?: MentionListMineParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/workspaces/${encodeURIComponent(String(slug))}/my-mentions?${stringifiedParams}`
+    : `/api/workspaces/${encodeURIComponent(String(slug))}/my-mentions`;
+};
+
+/**
+ * @summary The messages of the workspace that mention the caller («My work»), newest first
+ */
+export const mentionListMine = async (
+  slug: string,
+  params?: MentionListMineParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<MentionListMine200> => {
+  return apiFetch<MentionListMine200>(getMentionListMineUrl(slug, params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getMentionListMineQueryKey = (slug: string, params?: MentionListMineParams) => {
+  return [`/api/workspaces/${slug}/my-mentions`, ...(params ? [params] : [])] as const;
+};
+
+export const getMentionListMineQueryOptions = <
+  TData = Awaited<ReturnType<typeof mentionListMine>>,
+  TError = ErrorType<MentionListMine400 | MentionListMine401 | MentionListMine404>,
+>(
+  slug: string,
+  params?: MentionListMineParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof mentionListMine>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getMentionListMineQueryKey(slug, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof mentionListMine>>> = ({ signal }) =>
+    mentionListMine(slug, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof mentionListMine>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type MentionListMineQueryResult = NonNullable<Awaited<ReturnType<typeof mentionListMine>>>;
+export type MentionListMineQueryError = ErrorType<
+  MentionListMine400 | MentionListMine401 | MentionListMine404
+>;
+
+/** @summary The messages of the workspace that mention the caller («My work»), newest first */
+export function useMentionListMine<
+  TData = Awaited<ReturnType<typeof mentionListMine>>,
+  TError = ErrorType<MentionListMine400 | MentionListMine401 | MentionListMine404>,
+>(
+  slug: string,
+  params: undefined | MentionListMineParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof mentionListMine>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof mentionListMine>>,
+          TError,
+          Awaited<ReturnType<typeof mentionListMine>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The messages of the workspace that mention the caller («My work»), newest first */
+export function useMentionListMine<
+  TData = Awaited<ReturnType<typeof mentionListMine>>,
+  TError = ErrorType<MentionListMine400 | MentionListMine401 | MentionListMine404>,
+>(
+  slug: string,
+  params?: MentionListMineParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof mentionListMine>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof mentionListMine>>,
+          TError,
+          Awaited<ReturnType<typeof mentionListMine>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The messages of the workspace that mention the caller («My work»), newest first */
+export function useMentionListMine<
+  TData = Awaited<ReturnType<typeof mentionListMine>>,
+  TError = ErrorType<MentionListMine400 | MentionListMine401 | MentionListMine404>,
+>(
+  slug: string,
+  params?: MentionListMineParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof mentionListMine>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary The messages of the workspace that mention the caller («My work»), newest first */
+export function useMentionListMine<
+  TData = Awaited<ReturnType<typeof mentionListMine>>,
+  TError = ErrorType<MentionListMine400 | MentionListMine401 | MentionListMine404>,
+>(
+  slug: string,
+  params?: MentionListMineParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof mentionListMine>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getMentionListMineQueryOptions(slug, params, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;

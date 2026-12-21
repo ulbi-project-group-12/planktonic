@@ -403,12 +403,23 @@ export {
 } from './thread.js';
 export {
   HERE_MENTION,
+  type ListMyMentionsQuery,
+  ListMyMentionsQuerySchema,
+  type ListMyMentionsResponse,
+  ListMyMentionsResponseSchema,
   MENTION_KINDS,
   MENTION_PATTERN,
   MentionKind,
   mentionedUserIds,
   mentionsHere,
   mentionToken,
+  MY_MENTION_EXCERPT_LENGTH,
+  MY_MENTIONS_PAGE_DEFAULT_LIMIT,
+  MY_MENTIONS_PAGE_LIMIT,
+  type MyMention,
+  MyMentionSchema,
+  myMentionsCursor,
+  parseMyMentionsCursor,
 } from './mention.js';
 export {
   ChannelScheduledMessagesParams,

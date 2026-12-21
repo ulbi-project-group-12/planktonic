@@ -20,6 +20,7 @@ import { FilesModule } from './modules/files/files.module.js';
 import { GithubModule } from './modules/github/github.module.js';
 import { HealthModule } from './modules/health/health.module.js';
 import { MobileModule } from './modules/mobile/mobile.module.js';
+import { MentionsModule } from './modules/mentions/mentions.module.js';
 import { MessagesModule } from './modules/messages/messages.module.js';
 import { NotificationCenterModule } from './modules/notifications/notification-center.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
@@ -71,6 +72,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     FilesModule,
     GithubModule,
     HealthModule,
+    MentionsModule,
     MessagesModule,
     NotificationsModule,
     NotificationCenterModule,
