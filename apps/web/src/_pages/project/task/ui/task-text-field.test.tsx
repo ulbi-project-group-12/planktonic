@@ -342,6 +342,36 @@ describe('TaskTextField', () => {
     });
   });
 
+  it('on «Повторить» saves over the title on screen, not over a newer one only in the cache', async () => {
+    stored = { ...baseTask, title: 'Их название', version: 4 };
+    server.use(realPatch());
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(taskKeys.detail(SLUG, KEY, 'WEB-12'), baseTask);
+    // The field keeps the task it was last rendered with, as before a render that is still due.
+    const field = (task: TaskResponse) => (
+      <TaskTextField field="title" task={task} workspaceSlug={SLUG} projectKey={KEY}>
+        <h1>{task.title}</h1>
+      </TaskTextField>
+    );
+    const { rerender } = renderWithApi(field(baseTask), { locale: 'ru', queryClient });
+    const user = await editTitle('Моё название');
+    await screen.findByRole('alert');
+    rerender(field(stored));
+
+    stored = { ...stored, title: 'Ещё новее', version: 5 };
+    act(() => {
+      queryClient.setQueryData(taskKeys.detail(SLUG, KEY, 'WEB-12'), stored);
+    });
+    await user.click(screen.getByRole('button', { name: 'Повторить' }));
+
+    await waitFor(() => {
+      expect(patches).toHaveLength(2);
+    });
+    expect(patches[1]).toEqual({ version: 4, title: 'Моё название' });
+    expect(await screen.findByText('Задачу успели изменить')).toBeInTheDocument();
+    expect(stored.title).toBe('Ещё новее');
+  });
+
   it('reopens the editor on the kept text after a conflict', async () => {
     server.use(realPatch());
     renderCard();

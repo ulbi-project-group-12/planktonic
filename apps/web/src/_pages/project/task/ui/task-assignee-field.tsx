@@ -91,7 +91,9 @@ export function TaskAssigneeField({ task, workspaceSlug, projectKey }: TaskAssig
         fieldName={t('edit.fieldNames.assigneeId')}
         state={state}
         format={nameOf}
-        onRetry={mutation.retry}
+        onRetry={() => {
+          mutation.retry(task);
+        }}
         onDismiss={mutation.dismiss}
       />
     </div>

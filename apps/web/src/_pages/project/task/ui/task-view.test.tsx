@@ -48,9 +48,22 @@ const taskBody = {
 const BORIS = { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec3', name: 'Борис Петров' };
 const members = [{ id: AUTHOR_ID, name: 'Анна' }, BORIS];
 
+/** The task the mocked server holds: `usePatchApi` answers change it. */
+let stored: object;
+
+/** What a later GET shows after this PATCH answer: the saved task, or the current one of a 409. */
+async function storedAfter(answer: Response, before: object): Promise<object> {
+  if (answer.ok) return (await answer.clone().json()) as object;
+  if (answer.status !== 409) return before;
+  return ((await answer.clone().json()) as { task: object }).task;
+}
+
 function useTaskApi(body: object = taskBody) {
+  stored = body;
   server.use(
-    http.get(`/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12`, () => HttpResponse.json(body)),
+    http.get(`/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12`, () =>
+      HttpResponse.json(stored),
+    ),
     http.get(`/api/workspaces/${SLUG}/projects/${KEY}/columns`, () => HttpResponse.json(COLUMNS)),
     http.get(`/api/workspaces/${SLUG}/projects/${KEY}/assignees`, () => HttpResponse.json(members)),
     // The history tab (UL-282) has its own spec; here it stays empty so random mock rows cannot
@@ -62,13 +75,21 @@ function useTaskApi(body: object = taskBody) {
 }
 
 /** PATCH that answers with `respond(body)`; returns the bodies it received. */
-function usePatchApi(respond: (body: { version: number; assigneeId?: string | null }) => Response) {
+interface PatchBody {
+  version: number;
+  assigneeId?: string | null;
+  columnId?: string;
+}
+
+function usePatchApi(respond: (body: PatchBody) => Response) {
   const received: unknown[] = [];
   server.use(
     http.patch(`/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12`, async ({ request }) => {
-      const body = (await request.json()) as { version: number; assigneeId?: string | null };
+      const body = (await request.json()) as PatchBody;
       received.push(body);
-      return respond(body);
+      const answer = respond(body);
+      stored = await storedAfter(answer, stored);
+      return answer;
     }),
   );
   return received;
@@ -525,17 +546,8 @@ describe('TaskPage', () => {
 
     it('lists the project columns and changes the status in place', async () => {
       useTaskApi();
-      const patches: unknown[] = [];
-      server.use(
-        http.patch(`/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12`, async ({ request }) => {
-          patches.push(await request.json());
-          return HttpResponse.json({
-            ...taskBody,
-            status: 'REVIEW',
-            column: COLUMNS[2],
-            version: 2,
-          });
-        }),
+      const patches = usePatchApi(() =>
+        HttpResponse.json({ ...taskBody, status: 'REVIEW', column: COLUMNS[2], version: 2 }),
       );
       const user = userEvent.setup();
       renderWithApi(view(), { locale: 'ru' });
@@ -557,15 +569,13 @@ describe('TaskPage', () => {
     it('rolls back a refused change and retries it', async () => {
       useTaskApi();
       let fail = true;
-      server.use(
-        http.patch(`/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12`, () =>
-          fail
-            ? HttpResponse.json(
-                { statusCode: 500, code: 'server.internal', message: 'Internal server error' },
-                { status: 500 },
-              )
-            : HttpResponse.json({ ...taskBody, status: 'DONE', column: COLUMNS[3], version: 2 }),
-        ),
+      usePatchApi(() =>
+        fail
+          ? HttpResponse.json(
+              { statusCode: 500, code: 'server.internal', message: 'Internal server error' },
+              { status: 500 },
+            )
+          : HttpResponse.json({ ...taskBody, status: 'DONE', column: COLUMNS[3], version: 2 }),
       );
       const user = userEvent.setup();
       renderWithApi(view(), { locale: 'ru' });
@@ -589,18 +599,16 @@ describe('TaskPage', () => {
 
     it('shows the task the api sent back on a 409', async () => {
       useTaskApi();
-      server.use(
-        http.patch(`/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-12`, () =>
-          HttpResponse.json(
-            {
-              statusCode: 409,
-              code: 'task.version_conflict',
-              message: 'The task has been changed by someone else',
-              error: 'Conflict',
-              task: { ...taskBody, status: 'TODO', column: COLUMNS[0], version: 3 },
-            },
-            { status: 409 },
-          ),
+      usePatchApi(() =>
+        HttpResponse.json(
+          {
+            statusCode: 409,
+            code: 'task.version_conflict',
+            message: 'The task has been changed by someone else',
+            error: 'Conflict',
+            task: { ...taskBody, status: 'TODO', column: COLUMNS[0], version: 3 },
+          },
+          { status: 409 },
         ),
       );
       const user = userEvent.setup();

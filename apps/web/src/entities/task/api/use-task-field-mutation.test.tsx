@@ -112,15 +112,18 @@ describe('useTaskFieldMutation with two fields of one card', () => {
 
   it('keeps a pending deadline after an unchanged read of the card before the saves', async () => {
     const deadlineHeld = deferred();
+    let stored = task;
     server.use(
-      http.get(URL, () => HttpResponse.json(task)),
+      http.get(URL, () => HttpResponse.json(stored)),
       http.patch(URL, async ({ request }) => {
         const patch = (await request.json()) as Record<string, unknown>;
         if ('dueAt' in patch) {
           await deadlineHeld.promise;
-          return HttpResponse.json({ ...task, priority: 'HIGH', dueAt: DUE, version: 6 });
+          stored = { ...task, priority: 'HIGH', dueAt: DUE, version: 6 };
+        } else {
+          stored = { ...task, priority: 'HIGH', version: 5 };
         }
-        return HttpResponse.json({ ...task, priority: 'HIGH', version: 5 });
+        return HttpResponse.json(stored);
       }),
     );
     const { queryClient, wrapper, options } = setup();
@@ -693,6 +696,140 @@ describe('useTaskFieldMutation answered after a refused read (UL-817)', () => {
       });
     },
   );
+});
+
+describe('useTaskFieldMutation and a read its answer cancels (UL-817)', () => {
+  const ITEM = {
+    id: '0198e99f-5b4d-7b3f-b58f-0e675c876ed1',
+    text: 'Call them',
+    done: false,
+    position: 'a0',
+  };
+  const saved: TaskResponse = { ...task, title: 'Mine', version: 5 };
+  const conflicted: TaskResponse = { ...task, title: 'Theirs', version: 5 };
+
+  beforeEach(() => {
+    sessionStore.setState({ accessToken: undefined });
+  });
+
+  /** A title save whose answer is `answer`, held until `release`; `state.stored` is what GET shows. */
+  function heldSave(answer: () => Response, open: boolean) {
+    const answerHeld = deferred();
+    const state = { stored: task, reads: 0, patches: 0, holdReads: false };
+    server.use(
+      http.get(URL, async () => {
+        state.reads += 1;
+        const seen = state.stored;
+        // Never answers: only a cancel ends such a read.
+        if (state.holdReads) await new Promise(() => undefined);
+        return HttpResponse.json(seen);
+      }),
+      http.patch(URL, async () => {
+        state.patches += 1;
+        await answerHeld.promise;
+        state.holdReads = false;
+        return answer();
+      }),
+    );
+    const { queryClient, wrapper, options } = setup();
+    // Fresh data: opening the card reads nothing by itself.
+    queryClient.setQueryDefaults(detailKey, { staleTime: Infinity });
+    if (open) renderHook(() => useTask(SLUG, KEY, 'WEB-7'), { wrapper });
+    const { result } = renderHook(
+      () => useTaskFieldMutation({ ...options, field: taskTitleField }),
+      { wrapper },
+    );
+    const save = async () => {
+      act(() => {
+        result.current.save('Mine', { version: 4, value: 'Ship it' });
+      });
+      await waitFor(() => {
+        expect(state.patches).toBe(1);
+      });
+    };
+    return { queryClient, result, state, save, release: answerHeld.resolve };
+  }
+
+  const settle = () => act(() => new Promise<void>((done) => setTimeout(done, 50)));
+
+  it.each([
+    { name: 'a success', status: 'idle', title: 'Mine', answer: () => HttpResponse.json(saved) },
+    {
+      name: 'a conflict',
+      status: 'conflict',
+      title: 'Theirs',
+      answer: () =>
+        HttpResponse.json(
+          {
+            statusCode: 409,
+            code: 'task.version_conflict',
+            message: 'The task has been changed by someone else',
+            error: 'Conflict',
+            task: conflicted,
+          },
+          { status: 409 },
+        ),
+    },
+  ])(
+    'shows a newer change whose read was cancelled by $name, with one more read',
+    async ({ status, title, answer }) => {
+      const { queryClient, result, state, save, release } = heldSave(answer, true);
+      await save();
+      // A colleague changed the priority after the version the answer carries.
+      state.stored = { ...task, title, priority: 'HIGH', version: 6 };
+      state.holdReads = true;
+      act(() => {
+        void queryClient.invalidateQueries({ queryKey: detailKey });
+      });
+      await waitFor(() => {
+        expect(state.reads).toBe(1);
+      });
+
+      release();
+      await waitFor(() => {
+        expect(cached(queryClient)).toMatchObject({ title, priority: 'HIGH', version: 6 });
+      });
+      await waitFor(() => {
+        expect(result.current.state.status).toBe(status);
+      });
+      await settle();
+      expect(state.reads).toBe(2);
+    },
+  );
+
+  it('brings back a checklist item added during the save that the answer lacks', async () => {
+    const { queryClient, state, save, release } = heldSave(() => HttpResponse.json(saved), true);
+    await save();
+    act(() => {
+      queryClient.setQueryData<TaskResponse>(
+        detailKey,
+        (current) => current && { ...current, checklist: [ITEM] },
+      );
+    });
+    state.stored = { ...saved, checklist: [ITEM] };
+
+    release();
+    await waitFor(() => {
+      expect(cached(queryClient)).toMatchObject({ version: 5, checklist: [ITEM] });
+    });
+    await settle();
+    expect(state.reads).toBe(1);
+  });
+
+  it('only marks a closed card stale, so the next opening reads it', async () => {
+    const { queryClient, state, save, release } = heldSave(() => HttpResponse.json(saved), false);
+    await save();
+
+    release();
+    await waitFor(() => {
+      expect(cached(queryClient)?.version).toBe(5);
+    });
+    await waitFor(() => {
+      expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(true);
+    });
+    await settle();
+    expect(state.reads).toBe(0);
+  });
 });
 
 describe('useTaskFieldMutation rollback of a whole field (UL-817)', () => {

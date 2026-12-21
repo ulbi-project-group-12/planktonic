@@ -100,7 +100,7 @@ export interface UseTaskFieldMutationOptions<K extends TaskPatchKey> {
  *   answer and the user's value waits in `state`.
  * - Any other failure rolls the field back (only if the cache still shows the optimistic value)
  *   and reads the task again, so the card shows the actual state.
- * - `retry()` — after a conflict, saves the kept value over the task the user now sees (the
+ * - `retry(task)` — after a conflict, saves the kept value over the task the user now sees (the
  *   explicit «save mine anyway»); after an error, repeats the same request with the same base, so
  *   a change made elsewhere meanwhile still surfaces as a conflict rather than being overwritten.
  * - `dismiss()` — forgets the kept value; the card keeps showing the server state.
@@ -209,11 +209,11 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
       // after the answer and put the old value back as fresh data.
       await queryClient.cancelQueries({ queryKey: detailKey });
       // A newer task is already on the card: somebody changed it after our commit, and the read
-      // that brought it carried our value over theirs. Show theirs, and read the task again.
-      if (!putServerTask(task)) {
-        takeServerField(server, context?.field ?? field);
-        void queryClient.invalidateQueries({ queryKey: detailKey });
-      }
+      // that brought it carried our value over theirs. Show theirs.
+      if (!putServerTask(task)) takeServerField(server, context?.field ?? field);
+      // Always read the task again: the cancelled read may have been the one bringing somebody's
+      // newer change, and the answer may predate a checklist item or a file added meanwhile.
+      void queryClient.invalidateQueries({ queryKey: detailKey });
       // The title is in the project's task list; other fields land there with their own slices.
       void queryClient.invalidateQueries({
         queryKey: taskKeys.list(workspaceSlug, projectKey),
@@ -235,16 +235,11 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
       const latest = conflictTask(error);
       if (latest) {
         await queryClient.cancelQueries({ queryKey: detailKey });
-        if (putServerTask(latest)) return;
-        // The cache already holds a newer server task than this 409's. Its value of this field
-        // is not ours to replace with an older one: if it may still be our optimistic value
-        // (a read or another field's answer put it back), show the server's and read the task
-        // again. A card without a task is only read again.
-        const current = shownTask();
-        if (!current || showsOurs(current)) {
-          takeServerField(server, writer);
-          void queryClient.invalidateQueries({ queryKey: detailKey });
-        }
+        // The cache can already hold a newer server task than this 409's, with our value put
+        // over it: show the server's value from that task.
+        if (!putServerTask(latest)) takeServerField(server, writer);
+        // Read again for the same reasons as after a success.
+        void queryClient.invalidateQueries({ queryKey: detailKey });
         return;
       }
       // Roll back only our own optimistic value: another field's edit may share the cache. The
@@ -286,11 +281,9 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
     run({ value, base });
   };
 
-  const retry = () => {
+  const retry = (task: TaskResponse) => {
     if (!mutation.isError || !variables) return;
     if (conflictTask(error)) {
-      const task = queryClient.getQueryData<TaskResponse>(detailKey);
-      if (!task) return;
       run({ value: variables.value, base: { version: task.version, value: field.read(task) } });
       return;
     }
@@ -303,6 +296,7 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
 export interface TaskFieldMutation<V> {
   state: TaskFieldMutationState<V>;
   save: (value: V, base: TaskFieldBase<V>) => void;
-  retry: () => void;
+  /** `task` is the one on screen at the click: a newer one may already be in the cache. */
+  retry: (task: TaskResponse) => void;
   dismiss: () => void;
 }

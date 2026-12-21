@@ -106,7 +106,9 @@ export function TaskTextField({
         <TaskFieldSaveStatus
           fieldName={t(`edit.fieldNames.${field}`)}
           state={state}
-          onRetry={mutation.retry}
+          onRetry={() => {
+            mutation.retry(task);
+          }}
           onDismiss={mutation.dismiss}
         />
       </div>
