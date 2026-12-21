@@ -1,7 +1,12 @@
 import type { LucideIcon } from 'lucide-react';
-import { AtSign, Bell } from 'lucide-react';
-import { useTranslations } from 'next-intl';
-import type { NotificationItem, NotificationType } from '@app/contracts';
+import { AtSign, Bell, ClipboardList } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
+import {
+  StandupReminderNotificationPayload,
+  type NotificationItem,
+  type NotificationType,
+} from '@app/contracts';
+import { formatStandupDate } from '@/entities/standup/@x/notification';
 import { routes } from '@/shared/config';
 
 /** How one notification type looks in the center: its icon, its text and where it leads. */
@@ -22,6 +27,17 @@ function MentionText({ item }: { item: NotificationItem }): string {
     return t('direct', { name });
   }
   return t('inChannel', { name, channel: message.channel.name ?? '' });
+}
+
+function StandupReminderText({ item }: { item: NotificationItem }): string {
+  const t = useTranslations('layout.notifications');
+  const locale = useLocale();
+  const payload = StandupReminderNotificationPayload.safeParse(item.payload);
+  if (!payload.success) return t('fallback');
+  return t('standupReminder.text', {
+    project: payload.data.projectKey,
+    date: formatStandupDate(payload.data.localDate, locale),
+  });
 }
 
 function FallbackText(): string {
@@ -46,6 +62,16 @@ export const notificationViews: Partial<Record<NotificationType, NotificationVie
               ? { message: message.id }
               : { thread: message.parentId, message: message.id },
           ),
+  },
+  standup_reminder: {
+    icon: ClipboardList,
+    Text: StandupReminderText,
+    href: (item) => {
+      const payload = StandupReminderNotificationPayload.safeParse(item.payload);
+      if (!payload.success) return undefined;
+      const { workspaceSlug, projectKey, localDate } = payload.data;
+      return routes.projectStandupDay(workspaceSlug, projectKey, localDate);
+    },
   },
 };
 
