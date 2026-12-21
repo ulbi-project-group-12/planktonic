@@ -1,0 +1,856 @@
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { Ref } from 'react';
+import { type VirtuosoHandle, VirtuosoMockContext, type VirtuosoProps } from 'react-virtuoso';
+import { HttpResponse, http } from 'msw';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { server } from '@/shared/api-mocks-node';
+import { createQueryClient, sessionStore } from '@/shared/api';
+import { uuidv7 } from '@/shared/lib';
+import { renderWithApi } from '@/shared/lib/testing';
+import { applyMessageNewEvent, messagesQueryKey } from '../model/messages';
+import { getNewMessagesStore } from '../model/new-messages';
+import { ChannelMessages } from './channel-messages';
+
+// In its mock context the list scrolls only in its own state: `scrollToIndex` moves the element as
+// well, at once and no further than its end, as it does in a browser.
+vi.mock('react-virtuoso', async (importOriginal) => {
+  const original = await importOriginal<typeof import('react-virtuoso')>();
+  const { createElement, useImperativeHandle, useRef } = await import('react');
+  const Virtuoso = ({
+    ref,
+    ...props
+  }: VirtuosoProps<unknown, unknown> & { ref?: Ref<VirtuosoHandle> }) => {
+    const innerRef = useRef<VirtuosoHandle>(null);
+    useImperativeHandle(ref, () => {
+      const handle = innerRef.current;
+      if (!handle) throw new Error('the list has no handle');
+      return {
+        ...handle,
+        scrollToIndex: (location) => {
+          handle.scrollToIndex(location);
+          const list = document.querySelector('[data-virtuoso-scroller]');
+          if (!list || typeof location !== 'object' || !('index' in location)) return;
+          const end = list.scrollHeight - list.clientHeight;
+          list.scrollTo({
+            top: location.index === 'LAST' ? end : Math.min(end, location.index * 50),
+          });
+        },
+      };
+    });
+    return createElement(original.Virtuoso, { ...props, ref: innerRef });
+  };
+  return { ...original, Virtuoso };
+});
+
+// jsdom has no scrollBy, the way the list corrects its own offset.
+(Element.prototype as { scrollBy?: (options: ScrollToOptions) => void }).scrollBy ??= function (
+  this: Element,
+  { top = 0 },
+) {
+  this.scrollTop += top;
+};
+
+// Nor scrollTo, which `scrollToIndex` of the real list ends in.
+(Element.prototype as { scrollTo?: (options: ScrollToOptions) => void }).scrollTo ??= function (
+  this: Element,
+  { top = 0 },
+) {
+  this.scrollTop = top;
+};
+
+const SLUG = 'feed-scroll';
+const KEY = 'WEB';
+const FOREIGN_ID = '019a8f00-0000-7000-8000-000000000099';
+
+function message(seq: number, channelId: string) {
+  const n = String(seq).padStart(12, '0');
+  return {
+    id: `30000000-0000-7000-8000-${n}`,
+    seq: String(seq),
+    channelId,
+    authorId: FOREIGN_ID,
+    clientMsgId: `40000000-0000-7000-8000-${n}`,
+    body: `foreign ${String(seq)}`,
+    createdAt: new Date(1_700_000_000_000 + seq * 60_000).toISOString(),
+    version: 1,
+    editedAt: null,
+    deletedAt: null,
+    deletedByModerator: false,
+  };
+}
+
+async function postWorkspace() {
+  await fetch('http://api.example.invalid/api/workspaces', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Feed Scroll', slug: SLUG }),
+  });
+}
+
+async function postProject() {
+  await fetch(`http://api.example.invalid/api/workspaces/${SLUG}/projects`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name: 'Web Project', key: KEY }),
+  });
+}
+
+async function postChannel(name: string): Promise<{ id: string }> {
+  const response = await fetch(
+    `http://api.example.invalid/api/workspaces/${SLUG}/projects/${KEY}/channels`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name }),
+    },
+  );
+  if (!response.ok) throw new Error(`postChannel failed: ${String(response.status)}`);
+  return (await response.json()) as { id: string };
+}
+
+/**
+ * A channel of `count` foreign messages. The live page answers the rows from `liveFrom` on. The
+ * unread window answers `window.status`, once `window.held` settles, and the sidebar list, which decides whether
+ * there is a window at all, can be held back with `listHeld`.
+ */
+async function serveChannel({
+  count,
+  lastReadSeq,
+  liveFrom = 1,
+  listHeld,
+}: {
+  count: number;
+  lastReadSeq: number;
+  liveFrom?: number;
+  listHeld?: Promise<void>;
+}) {
+  const channel = await postChannel(`scroll-${uuidv7()}`);
+  const rows = Array.from({ length: count }, (_, index) => message(index + 1, channel.id));
+  const listResponse = await fetch(
+    `http://api.example.invalid/api/workspaces/${SLUG}/projects/${KEY}/channels`,
+  );
+  const channels = (await listResponse.json()) as Record<string, unknown>[];
+  const entry = channels.find((item) => item.id === channel.id);
+  if (!entry) throw new Error('channel missing from the mock list');
+  const window = { status: 500, requests: 0, held: Promise.resolve(undefined) };
+  server.use(
+    http.get(`*/api/workspaces/${SLUG}/projects/${KEY}/channels`, async () => {
+      await listHeld;
+      return HttpResponse.json([
+        {
+          ...entry,
+          lastReadSeq: String(lastReadSeq),
+          unreadCount: count - lastReadSeq,
+          mentionCount: 0,
+        },
+      ]);
+    }),
+    http.get(`*/api/channels/${channel.id}/messages`, async ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      const aroundSeq = params.get('aroundSeq');
+      if (aroundSeq !== null) {
+        window.requests += 1;
+        await window.held;
+        if (window.status !== 200) {
+          const { status } = window;
+          return HttpResponse.json({ statusCode: status, message: 'boom' }, { status });
+        }
+        const around = Number(aroundSeq);
+        return HttpResponse.json({
+          messages: rows.slice(Math.max(0, around - 6), around + 4),
+          hasMore: around > 6,
+          hasMoreAfter: around + 4 < count,
+        });
+      }
+      if (params.get('afterSeq') !== null || params.get('beforeSeq') !== null) {
+        return HttpResponse.json({ messages: [], hasMore: false });
+      }
+      return HttpResponse.json({ messages: rows.slice(liveFrom - 1), hasMore: liveFrom > 1 });
+    }),
+  );
+  return { channel, window, rows };
+}
+
+describe('ChannelMessages scroll (UL-830)', () => {
+  beforeEach(async () => {
+    sessionStore.setState({ accessToken: undefined });
+    await postWorkspace();
+    await postProject();
+  });
+
+  const subject = (channelId: string, jumpToSeq: string | null = null) => (
+    <VirtuosoMockContext value={{ viewportHeight: 300, itemHeight: 60 }}>
+      <ChannelMessages
+        workspaceSlug={SLUG}
+        channelId={channelId}
+        channelProjectKey={KEY}
+        jumpToSeq={jumpToSeq}
+      />
+    </VirtuosoMockContext>
+  );
+
+  /** A feed of 1000 px in a 300 px viewport, read to its end, with a clock the test moves. */
+  async function openAtEnd(channelId: string) {
+    let now = 1_000_000;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const viewport = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300);
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
+    const { queryClient, rerender } = renderWithApi(subject(channelId), {
+      queryClient: createQueryClient({ retry: false }),
+    });
+    const feed = await screen.findByRole('log', { name: 'Channel messages' });
+    await screen.findByText('foreign 20');
+    const scrollTo = (top: number) => {
+      feed.scrollTop = top;
+      fireEvent.scroll(feed);
+    };
+    scrollTo(700);
+    now += 1_000;
+    return {
+      feed,
+      queryClient,
+      scrollTo,
+      wait: (ms: number) => {
+        now += ms;
+      },
+      growTo: (value: number) => {
+        height.mockReturnValue(value);
+      },
+      resizeTo: (value: number) => {
+        viewport.mockReturnValue(value);
+      },
+      switchTo: (nextId: string) => {
+        rerender(subject(nextId));
+      },
+      arrive: (seq: number, into = channelId) => {
+        act(() => {
+          const arrived = message(seq, into);
+          applyMessageNewEvent(queryClient, into, { message: arrived }, 'someone-else');
+        });
+      },
+      pill: () => screen.queryByRole('button', { name: /new message/ }),
+      restore: () => {
+        for (const spy of [clock, viewport, height]) spy.mockRestore();
+      },
+    };
+  }
+
+  it('does not cancel a big scroll without input in the settle after a new message', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      // The new row is being laid out; the settle window is open.
+      view.wait(100);
+      // A find in the page or a screen reader cursor jumps up: no input event tells the feed.
+      view.growTo(1062);
+      view.scrollTo(620);
+      expect(view.feed.scrollTop).toBe(620);
+      view.wait(1_000);
+      expect(view.feed.scrollTop).toBe(620);
+      // The reader really left: the next arrival is counted, not followed.
+      view.arrive(22);
+      await waitFor(() => {
+        expect(view.pill()).toBeInTheDocument();
+      });
+      expect(view.feed.scrollTop).toBe(620);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('goes back to the end after a big correction of the list, and follows on', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      // The list corrects its offset by old sizes, far more than one row: nobody scrolled.
+      view.growTo(1062);
+      view.feed.scrollBy({ top: -200 });
+      fireEvent.scroll(view.feed);
+      expect(view.feed.scrollTop).toBe(762);
+      view.arrive(22);
+      await screen.findByText('foreign 22');
+      expect(view.pill()).not.toBeInTheDocument();
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('follows on when the browser cut the offset before the next tall message', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      // The page is full: a new row takes the place of a taller old one, and the browser moves the
+      // offset up to the new end by itself, after the list has reported its height (here the mocked
+      // list does it, unreported as well). The scroll event comes a frame later.
+      view.growTo(900);
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      expect(view.feed.scrollTop).toBe(600);
+      // By then the next, tall row already stands below.
+      view.growTo(1100);
+      fireEvent.scroll(view.feed);
+      expect(view.feed.scrollTop).toBe(800);
+      view.arrive(22);
+      await screen.findByText('foreign 22');
+      expect(view.pill()).not.toBeInTheDocument();
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('follows in a channel opened right after scrolling up in another one', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    // The mock list knows the second channel only without the answers of the first one.
+    server.resetHandlers();
+    const { channel: next } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    try {
+      fireEvent.wheel(view.feed, { deltaY: -400 });
+      view.scrollTo(300);
+      view.switchTo(next.id);
+      await waitFor(() => {
+        expect(document.querySelector(`[data-message-id="${message(20, next.id).id}"]`)).not.toBe(
+          null,
+        );
+        expect(screen.getByRole('log', { name: 'Channel messages' })).not.toBe(view.feed);
+      });
+      view.arrive(21, next.id);
+      await screen.findByText('foreign 21');
+      expect(view.pill()).not.toBeInTheDocument();
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('does not let the list repeat its scroll to the end once the reader has left it', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      view.growTo(1062);
+      view.feed.scrollTo({ top: 762 });
+      view.scrollTo(300);
+      // Rows measured on the way up make the list scroll once more to where it was sent.
+      view.feed.scrollTo({ top: 762 });
+      expect(view.feed.scrollTop).toBe(300);
+
+      // The reader asks for the end: from here the list may correct itself again.
+      view.arrive(22);
+      await userEvent.setup().click(await screen.findByRole('button', { name: '1 new message' }));
+      view.growTo(1124);
+      view.feed.scrollTo({ top: 824 });
+      expect(view.feed.scrollTop).toBe(824);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('lets the list repeat its scroll when content may have moved the feed, not the reader', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      view.growTo(1000);
+      view.feed.scrollTo({ top: 700 });
+      // Cut to an end at 500, and past the old one again by the time the event comes.
+      view.growTo(1062);
+      view.scrollTo(500);
+      view.feed.scrollTo({ top: 762 });
+      expect(view.feed.scrollTop).toBe(762);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('lets the list repeat its scroll when the feed may have changed its height', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      view.growTo(1062);
+      view.feed.scrollTo({ top: 762 });
+      // The composer shrank and cut the offset to 562, then grew past its old height.
+      view.resizeTo(280);
+      view.scrollTo(562);
+      view.feed.scrollTo({ top: 782 });
+      expect(view.feed.scrollTop).toBe(782);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('lets the list repeat its scroll when the offset was cut to the end before', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      view.growTo(1000);
+      view.feed.scrollTo({ top: 700 });
+      view.growTo(1062);
+      view.feed.scrollTo({ top: 762 });
+      // The feed was 1000 px once more for a moment, and has its height back at the scroll event.
+      view.scrollTo(700);
+      view.feed.scrollTo({ top: 762 });
+      expect(view.feed.scrollTop).toBe(762);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('lets a list make the scroll it opens with after a wheel step up', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    renderWithApi(subject(channel.id), { queryClient: createQueryClient({ retry: false }) });
+    const feed = await screen.findByRole('log', { name: 'Channel messages' });
+    const height = vi.spyOn(feed, 'scrollHeight', 'get').mockReturnValue(1000);
+    const viewport = vi.spyOn(feed, 'clientHeight', 'get').mockReturnValue(300);
+    try {
+      // The wheel still turns from the channel before.
+      fireEvent.wheel(feed, { deltaY: -100 });
+      feed.scrollTo({ top: 400 });
+      expect(feed.scrollTop).toBe(400);
+      // Rows measured on the way make the list correct that scroll, wherever it leads.
+      fireEvent.wheel(feed, { deltaY: -100 });
+      feed.scrollTo({ top: 450 });
+      expect(feed.scrollTop).toBe(450);
+    } finally {
+      height.mockRestore();
+      viewport.mockRestore();
+    }
+  });
+
+  it('lets the list of the next channel open at its end after a scroll up in this one', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    // The mock list knows the second channel only without the answers of the first one.
+    server.resetHandlers();
+    const { channel: next } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    try {
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      fireEvent.wheel(view.feed, { deltaY: -400 });
+      view.scrollTo(300);
+
+      view.switchTo(next.id);
+      await waitFor(() => {
+        expect(view.feed).not.toBeInTheDocument();
+      });
+      const feed = await screen.findByRole('log', { name: 'Channel messages' });
+      feed.scrollTo({ top: 700 });
+      expect(feed.scrollTop).toBe(700);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('does not let the list repeat its scroll while a wheel step up is on its way', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      view.growTo(1062);
+      const before = view.feed.scrollTop;
+      // The wheel is known a frame before its scroll event.
+      fireEvent.wheel(view.feed, { deltaY: -400 });
+      view.feed.scrollTo({ top: 762 });
+      expect(view.feed.scrollTop).toBe(before);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('follows on when content got shorter and grew again before the scroll event', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      // Cut to an end at 600, which is at 660 again by the time the event comes.
+      view.growTo(960);
+      view.scrollTo(600);
+      expect(view.feed.scrollTop).toBe(660);
+      view.arrive(22);
+      await screen.findByText('foreign 22');
+      expect(view.pill()).not.toBeInTheDocument();
+    } finally {
+      view.restore();
+    }
+  });
+
+  /** Keeps animation frames back until the test runs them; a cancelled one never runs. */
+  function holdFrames() {
+    const held = new Map<number, FrameRequestCallback>();
+    let last = 0;
+    const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      last += 1;
+      held.set(last, callback);
+      return last;
+    });
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      held.delete(id);
+    });
+    return {
+      run: () => {
+        const due = [...held.values()];
+        held.clear();
+        act(() => {
+          for (const frame of due) frame(0);
+        });
+      },
+      restore: () => {
+        request.mockRestore();
+        cancel.mockRestore();
+      },
+    };
+  }
+
+  it('does not undo a big wheel step up with the next arrival of a burst', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    const frames = holdFrames();
+    try {
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      // The wheel's input is here, but its scroll event comes only a frame later.
+      fireEvent.wheel(view.feed, { deltaY: -400 });
+      // In between the burst brings the next message, and the feed learns of it before the
+      // scroll event: it must still not start a follow, the input already says the reader is leaving.
+      const arrived = message(22, channel.id);
+      act(() => {
+        applyMessageNewEvent(view.queryClient, channel.id, { message: arrived }, 'someone-else');
+      });
+      // The row is in the feed — the arrival has been processed — and still no scroll event has come.
+      await screen.findByText('foreign 22');
+      view.scrollTo(300);
+      // Let every held correction frame run: none may take the reader's step back.
+      frames.run();
+      expect(view.feed.scrollTop).toBe(300);
+      view.wait(1_000);
+      frames.run();
+      expect(view.feed.scrollTop).toBe(300);
+      await waitFor(() => {
+        expect(view.pill()).toBeInTheDocument();
+      });
+    } finally {
+      frames.restore();
+      view.restore();
+    }
+  });
+
+  it('drops the new messages pill when measuring brings the end up to the reader', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      fireEvent.wheel(view.feed, { deltaY: -100 });
+      view.scrollTo(400);
+      view.arrive(21);
+      expect(await screen.findByRole('button', { name: '1 new message' })).toBeVisible();
+
+      // The reader wheels back down but stops short of the end, outside the slack.
+      fireEvent.wheel(view.feed, { deltaY: 400 });
+      view.scrollTo(640);
+      expect(view.feed.scrollTop).toBe(640);
+      // Rows measure shorter than their estimates: the end moves up to the reader with no scroll
+      // event, and the next change of the list's height is the only sign of it.
+      view.growTo(940);
+      view.arrive(22);
+      await waitFor(() => {
+        expect(view.pill()).not.toBeInTheDocument();
+      });
+    } finally {
+      view.restore();
+    }
+  });
+
+  /** The live rows are on screen when the sidebar list arrives and sends the feed to a window. */
+  async function openWindowOverLiveRows() {
+    const { promise: listHeld, resolve: releaseList } = Promise.withResolvers<undefined>();
+    const { channel, window, rows } = await serveChannel({
+      count: 100,
+      lastReadSeq: 20,
+      liveFrom: 51,
+      listHeld,
+    });
+    const { queryClient } = renderWithApi(subject(channel.id), {
+      queryClient: createQueryClient({ retry: false }),
+    });
+    expect(await screen.findByText('foreign 100')).toBeInTheDocument();
+    releaseList(undefined);
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    return { channel, window, rows, queryClient, retry };
+  }
+
+  it('keeps the live rows on screen when the unread window fails, and retries on demand', async () => {
+    const { window, retry } = await openWindowOverLiveRows();
+    expect(screen.getByText('foreign 100')).toBeInTheDocument();
+    expect(window.requests).toBe(1);
+
+    const user = userEvent.setup();
+    await user.click(retry);
+    await waitFor(() => {
+      expect(window.requests).toBe(2);
+    });
+    expect(screen.getByText('foreign 100')).toBeInTheDocument();
+
+    window.status = 200;
+    await user.click(await screen.findByRole('button', { name: 'Retry' }));
+    // The window takes over once its page is there, with the first unread message in it.
+    expect(await screen.findByText('foreign 21')).toBeInTheDocument();
+    expect(screen.queryByText('foreign 100')).not.toBeInTheDocument();
+  });
+
+  it('keeps a busy Retry in focus while the window loads again, and announces the outcome', async () => {
+    const { window, retry } = await openWindowOverLiveRows();
+    const status = screen.getByRole('status', { name: 'Message feed status' });
+    expect(status).toHaveTextContent("Couldn't load messages.");
+    const { promise: held, resolve: answer } = Promise.withResolvers<undefined>();
+    window.held = held;
+
+    await userEvent.setup().click(retry);
+    await waitFor(() => {
+      expect(status).toHaveTextContent('Loading messages');
+    });
+    expect(retry).toBeInTheDocument();
+    expect(retry).toHaveAttribute('aria-busy', 'true');
+    expect(retry).toHaveFocus();
+
+    answer(undefined);
+    await waitFor(() => {
+      expect(status).toHaveTextContent("Couldn't load messages.");
+    });
+    expect(retry).toHaveFocus();
+  });
+
+  it.each([403, 404])('hides the cached rows when the window is refused with %i', async (code) => {
+    const { promise: listHeld, resolve: releaseList } = Promise.withResolvers<undefined>();
+    const { channel, window } = await serveChannel({
+      count: 100,
+      lastReadSeq: 20,
+      liveFrom: 51,
+      listHeld,
+    });
+    window.status = code;
+    renderWithApi(subject(channel.id), { queryClient: createQueryClient({ retry: false }) });
+    expect(await screen.findByText('foreign 100')).toBeInTheDocument();
+    releaseList(undefined);
+    await waitFor(() => {
+      expect(screen.queryByText('foreign 100')).not.toBeInTheDocument();
+    });
+    expect(
+      await screen.findByText("Couldn't load messages.", { selector: ':not([role])' }),
+    ).toBeInTheDocument();
+  });
+
+  it('asks for the window again from the Retry of a refused channel', async () => {
+    const { channel, window } = await serveChannel({ count: 100, lastReadSeq: 20, liveFrom: 51 });
+    window.status = 403;
+    renderWithApi(subject(channel.id), { queryClient: createQueryClient({ retry: false }) });
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(
+      screen.queryByRole('button', { name: 'Back to latest messages' }),
+    ).not.toBeInTheDocument();
+    window.status = 200;
+    await userEvent.setup().click(retry);
+    expect(await screen.findByText('foreign 21')).toBeInTheDocument();
+  });
+
+  it('keeps the Retry of a refused channel busy until its window has answered too', async () => {
+    const { channel, window } = await serveChannel({ count: 100, lastReadSeq: 20, liveFrom: 51 });
+    window.status = 200;
+    const { queryClient } = renderWithApi(subject(channel.id), {
+      queryClient: createQueryClient({ retry: false }),
+    });
+    expect(await screen.findByText('foreign 21')).toBeInTheDocument();
+    // Access is lost with the window open: it keeps its rows, and its error while it asks again.
+    window.status = 403;
+    void queryClient.invalidateQueries();
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    const status = screen.getByRole('status', { name: 'Message feed status' });
+    await waitFor(() => {
+      expect(queryClient.isFetching()).toBe(0);
+    });
+    const asked = window.requests;
+    const { promise: held, resolve: answer } = Promise.withResolvers<undefined>();
+    window.held = held;
+
+    await userEvent.setup().click(retry);
+    // The live feed answers first: only the window is still on its way.
+    await waitFor(() => {
+      expect(window.requests).toBe(asked + 1);
+      expect(queryClient.isFetching({ queryKey: messagesQueryKey(channel.id), exact: true })).toBe(
+        0,
+      );
+    });
+    expect(retry).toHaveAttribute('aria-busy', 'true');
+    expect(status).toHaveTextContent('Loading messages');
+
+    answer(undefined);
+    await waitFor(() => {
+      expect(retry).not.toHaveAttribute('aria-busy', 'true');
+    });
+    expect(status).toHaveTextContent("Couldn't load messages.");
+  });
+
+  it('marks nothing read while a window loads over live rows or has failed', async () => {
+    // Every observed row counts as on screen from the start.
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        private readonly callback: (entries: unknown[]) => void;
+        constructor(callback: (entries: unknown[]) => void) {
+          this.callback = callback;
+        }
+        observe(target: Element) {
+          this.callback([
+            {
+              target,
+              isIntersecting: true,
+              intersectionRatio: 1,
+              intersectionRect: { height: 60 },
+              rootBounds: { height: 300 },
+            },
+          ]);
+        }
+        unobserve() {
+          return undefined;
+        }
+        disconnect() {
+          return undefined;
+        }
+      },
+    );
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    const { promise: listHeld, resolve: releaseList } = Promise.withResolvers<undefined>();
+    const { channel, window } = await serveChannel({
+      count: 100,
+      lastReadSeq: 99,
+      liveFrom: 51,
+      listHeld,
+    });
+    const { promise: held, resolve: answer } = Promise.withResolvers<undefined>();
+    window.held = held;
+    const marked: unknown[] = [];
+    server.use(
+      http.post(`*/api/channels/${channel.id}/read`, async ({ request }) => {
+        marked.push(await request.json());
+        return HttpResponse.json({}, { status: 500 });
+      }),
+    );
+    const readingTime = () => act(() => new Promise((resolve) => setTimeout(resolve, 1_200)));
+    try {
+      const { rerender } = renderWithApi(subject(channel.id), {
+        queryClient: createQueryClient({ retry: false }),
+      });
+      expect(await screen.findByText('foreign 100')).toBeInTheDocument();
+      // A search hit far above opens a window; the last, unread message is still on screen.
+      rerender(subject(channel.id, '10'));
+      releaseList(undefined);
+      await waitFor(() => {
+        expect(window.requests).toBe(1);
+      });
+      await readingTime();
+      expect(screen.getByText('foreign 100')).toBeInTheDocument();
+      expect(marked).toEqual([]);
+      answer(undefined);
+      await screen.findByRole('button', { name: 'Retry' });
+      await readingTime();
+      expect(marked).toEqual([]);
+    } finally {
+      focus.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('gives up a failed unread window for the live rows', async () => {
+    await openWindowOverLiveRows();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Back to latest messages' }));
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.getByText('foreign 100')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['the failed window', 'Back to latest messages'],
+    ['the new messages count', '1 new message'],
+  ])('leaves a history page for the newest messages from %s', async (_, name) => {
+    const { channel, rows, queryClient } = await openWindowOverLiveRows();
+    // The reader is away from the end of a full page: the next message pins the page as history.
+    getNewMessagesStore(queryClient, channel.id).setState({ isReadingHistory: true });
+    const arrived = message(101, channel.id);
+    rows.push(arrived);
+    act(() => {
+      applyMessageNewEvent(queryClient, channel.id, { message: arrived }, 'someone-else');
+    });
+    await screen.findByRole('button', { name: '1 new message' });
+    expect(screen.queryByText('foreign 101')).not.toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name }));
+    expect(await screen.findByText('foreign 101')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    // The feed is live again: the next message is shown, not only counted.
+    act(() => {
+      const next = message(102, channel.id);
+      applyMessageNewEvent(queryClient, channel.id, { message: next }, 'someone-else');
+    });
+    expect(await screen.findByText('foreign 102')).toBeInTheDocument();
+  });
+
+  it('gives up a window still loading when the reader asks for the new messages', async () => {
+    const { promise: listHeld, resolve: releaseList } = Promise.withResolvers<undefined>();
+    const { promise: held, resolve: answer } = Promise.withResolvers<undefined>();
+    // Not a full live page: the next message is added to it, and it does not become history.
+    const { channel, window } = await serveChannel({
+      count: 20,
+      lastReadSeq: 2,
+      liveFrom: 11,
+      listHeld,
+    });
+    window.status = 200;
+    window.held = held;
+    const view = await openAtEnd(channel.id);
+    try {
+      releaseList(undefined);
+      await waitFor(() => {
+        expect(window.requests).toBe(1);
+      });
+      fireEvent.wheel(view.feed, { deltaY: -400 });
+      view.scrollTo(300);
+      view.arrive(21);
+      const pill = await screen.findByRole('button', { name: '1 new message' });
+      const status = screen.getByRole('status', { name: 'Message feed status' });
+      expect(status).toHaveTextContent('Loading messages');
+
+      await userEvent.setup().click(pill);
+      expect(view.feed.scrollTop).toBe(700);
+      expect(status).toBeEmptyDOMElement();
+
+      // The window answers after all: the reader stays with the newest messages.
+      answer(undefined);
+      await waitFor(() => {
+        expect(view.queryClient.isFetching()).toBe(0);
+      });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(screen.getByText('foreign 21')).toBeInTheDocument();
+      expect(screen.queryByText('foreign 3')).not.toBeInTheDocument();
+      expect(screen.getByRole('log', { name: 'Channel messages' })).toBe(view.feed);
+      expect(view.feed.scrollTop).toBe(700);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('does not show the newest messages first when a channel opens in a window', async () => {
+    const { channel } = await serveChannel({ count: 100, lastReadSeq: 20, liveFrom: 51 });
+    renderWithApi(subject(channel.id), { queryClient: createQueryClient({ retry: false }) });
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.queryByRole('log', { name: 'Channel messages' })).not.toBeInTheDocument();
+  });
+});

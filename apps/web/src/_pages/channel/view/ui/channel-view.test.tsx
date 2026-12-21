@@ -2062,6 +2062,13 @@ describe('ChannelView', () => {
       const unmounted = parseFloat(list.style.paddingTop) + parseFloat(list.style.paddingBottom);
       return Math.max(300, (unmounted || 0) + list.childElementCount * 60);
     });
+    // A browser never leaves the offset beyond the end of content that got shorter; jsdom does.
+    const readTop = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')?.get;
+    const top = vi.spyOn(Element.prototype, 'scrollTop', 'get').mockImplementation(function (
+      this: Element,
+    ) {
+      return Math.min(Number(readTop?.call(this)), this.scrollHeight - this.clientHeight);
+    });
 
     await screen.findByRole('log', { name: 'Channel messages' });
     await screen.findByText('seed 55');
@@ -2097,6 +2104,7 @@ describe('ChannelView', () => {
     await waitFor(() => {
       expect(article).toHaveTextContent(/Sending/);
     });
+    top.mockRestore();
     restoreLayout();
   });
 
