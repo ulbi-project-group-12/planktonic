@@ -5,6 +5,7 @@ CREATE TABLE "standup_answers" (
     "user_id" UUID NOT NULL,
     "message_id" UUID NOT NULL,
     "answers" JSONB NOT NULL,
+    "message_version" INTEGER NOT NULL,
     "created_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
 

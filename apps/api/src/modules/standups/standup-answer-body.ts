@@ -1,32 +1,70 @@
-/** A line that opens or closes a fenced code block (CommonMark: up to three spaces before it). */
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
+import { fromMarkdown } from 'mdast-util-from-markdown';
+import { gfmFromMarkdown } from 'mdast-util-gfm';
+import { gfm } from 'micromark-extension-gfm';
+
+/** A line that opens a fenced code block, on its own or as the start of a list item. */
+const FENCE_OPEN = /^ {0,3}(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(`{3,}|~{3,})[^`]*$/;
 
 /**
- * Closes a fence the answer left open: otherwise the questions and answers after it would all be
- * shown as code.
+ * At the start of a line (behind quote and list markers): a `<` that would open raw HTML, which
+ * the renderer drops, or a `[label]:` that would be a definition, which it never shows. Mentions
+ * and `<https://…>` stay.
  */
-function closeFence(text: string): string {
-  let open: string | undefined;
-  for (const line of text.split('\n')) {
-    const match = FENCE.exec(line);
-    if (!match) continue;
-    const [, fence = '', rest = ''] = match;
-    if (open === undefined) {
-      // Backticks after a backtick fence make it inline code, not a fence.
-      if (!(fence.startsWith('`') && rest.includes('`'))) open = fence;
-    } else if (fence.startsWith(open) && rest.trim() === '') {
-      open = undefined;
-    }
-  }
-  return open === undefined ? text : `${text}\n${open}`;
+const HIDING_START =
+  /^( {0,3}(?:(?:>|[-*+]|\d{1,9}[.)])[ \t]*)*)(<(?!@|!here>|https?:|mailto:)|\[(?=[^\]\n]{0,500}\]:))/i;
+
+interface Node {
+  type: string;
+  value?: string;
+  url?: string;
+  alt?: string | null;
+  children?: Node[];
+}
+
+/** What the renderer shows of a node: nothing of raw HTML, definitions and unused footnotes. */
+function shownText(node: Node): string {
+  if (['html', 'definition', 'footnoteDefinition'].includes(node.type)) return '';
+  if (node.type === 'image') return (node.alt ?? '') + (node.url ?? '');
+  return (node.value ?? '') + (node.children ?? []).map(shownText).join('');
 }
 
 /**
- * An answer of nothing but marks ("-" for "nothing blocks me", "---") would be an empty list item
- * or a divider: it is shown as written.
+ * Whether a reader would see any text. Parsed as the renderer parses it: the callers keep the
+ * input within one message's length, where the parser is fast enough for a request.
  */
-function literalMarks(text: string): string {
-  return /^[-+*_=\s]+$/.test(text) ? text.replace(/[-+*_=]/g, '\\$&') : text;
+function showsText(markdown: string): boolean {
+  const tree = fromMarkdown(markdown, {
+    extensions: [gfm()],
+    mdastExtensions: [gfmFromMarkdown()],
+  });
+  return shownText(tree).trim() !== '';
+}
+
+/** Line starts that would hide text are escaped; code blocks stay as written. */
+function escapeHidingStarts(lines: string[]): string {
+  let fence: string | undefined;
+  return lines
+    .map((line) => {
+      if (fence !== undefined) {
+        if (line.trim().startsWith(fence)) fence = undefined;
+        return line;
+      }
+      fence = FENCE_OPEN.exec(line)?.[1];
+      return fence === undefined ? line.replace(HIDING_START, '$1\\$2') : line;
+    })
+    .join('\n');
+}
+
+/**
+ * The answer as typed, except for what would make it disappear: a line start that would hide the
+ * text after it is escaped, and an answer that would still show nothing ("-", "#", "1.", an empty
+ * code block) is shown literally.
+ */
+function visible(text: string): string {
+  const lines = text.split(/\r\n?|\n/);
+  const escaped = escapeHidingStarts(lines);
+  if (showsText(escaped)) return escaped;
+  return lines.map((line) => line.trim().replace(/[!-/:-@[-`{-~]/g, '\\$&')).join('\n');
 }
 
 /** A question is the team's plain text: on one line, its Markdown characters taken literally. */
@@ -35,9 +73,20 @@ function plainLine(text: string): string {
 }
 
 /**
- * The Markdown of an answer's message: each answered question in bold with its answer under it,
- * in the order of the run's questions; a question without an answer is left out. Task keys and
- * links in the answers stay as written, so they render as in any message.
+ * Each answer is a quote of its own. A block left open in it (a code fence, a comment, a list)
+ * ends where the quote ends, so no answer can swallow the question and answer after it.
+ */
+function quote(text: string): string {
+  return text
+    .split('\n')
+    .map((line) => (line === '' ? '>' : `> ${line}`))
+    .join('\n');
+}
+
+/**
+ * The Markdown of an answer's message: each answered question in bold with its answer quoted
+ * under it, in the order of the run's questions; a question without an answer is left out. Task
+ * keys and links in the answers stay as written, so they render as in any message.
  */
 export function standupAnswerBody(
   questions: readonly { id: string; text: string }[],
@@ -48,9 +97,7 @@ export function standupAnswerBody(
     .flatMap((question) => {
       const text = texts.get(question.id);
       if (text === undefined) return [];
-      // A blank line: without it a following `---` would make the question a heading, and a list
-      // that does not start at 1 would stay plain text.
-      return [`**${plainLine(question.text)}**\n\n${closeFence(literalMarks(text))}`];
+      return [`**${plainLine(question.text)}**\n\n${quote(visible(text))}`];
     })
     .join('\n\n');
 }

@@ -194,7 +194,7 @@ describe('SubmitStandupAnswerRequestSchema', () => {
 
     const parsed = SubmitStandupAnswerRequestSchema.parse({
       answers: [answer, answer],
-      baseVersion: null,
+      base: null,
     });
 
     expect(parsed.answers.map((entry) => entry.text)).toEqual(['done', 'done']);
@@ -205,10 +205,10 @@ describe('SubmitStandupAnswerRequestSchema', () => {
     ['a blank answer', { answers: [{ questionId, text: '   ' }] }],
     ['a too long answer', { answers: [{ questionId, text: 'a'.repeat(2001) }] }],
     ['a null character', { answers: [{ questionId, text: 'a\u0000' }] }],
-    ['a base version of zero', { answers: [{ questionId, text: 'a' }], baseVersion: 0 }],
+    ['a base without its message', { answers: [{ questionId, text: 'a' }], base: { version: 1 } }],
     ['an unknown field', { answers: [{ questionId, text: 'a' }], userId: questionId }],
   ])('refuses %s', (_name, body) => {
-    expect(parse({ baseVersion: null, ...body }).success).toBe(false);
+    expect(parse({ base: null, ...body }).success).toBe(false);
   });
 });
 

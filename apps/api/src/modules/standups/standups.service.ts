@@ -154,10 +154,7 @@ export class StandupsService {
       : [null, false];
     return StandupRunDetailSchema.parse({
       ...run,
-      myAnswer:
-        answer !== null
-          ? toStandupAnswer(answer, StandupQuestionSchema.array().parse(row.questions))
-          : null,
+      myAnswer: answer && toStandupAnswer(answer),
       canAnswer: mayAnswer && row.threadRoot?.channel.archivedAt === null,
     });
   }

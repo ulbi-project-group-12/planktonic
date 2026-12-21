@@ -20,7 +20,7 @@ const facts: MessageSendFacts = {
 };
 
 /** The service with every check before the transaction passing. */
-function setup(earlier: object | null = null) {
+function setup() {
   const access = new AccessService({} as never);
   vi.spyOn(access, 'can').mockResolvedValue(true);
   const limits = { enforce: vi.fn() };
@@ -39,7 +39,7 @@ function setup(earlier: object | null = null) {
         threadRoot: { channelId: 'channel', channel: { archivedAt: null } },
       }),
     } as never,
-    { findAnswer: () => earlier, submit } as never,
+    { submit } as never,
     threads as never,
     access,
     realtime as never,
@@ -50,7 +50,7 @@ function setup(earlier: object | null = null) {
       'team',
       'WEB',
       '2026-12-10',
-      { answers: [{ questionId: question, text: 'yes' }], baseVersion: null },
+      { answers: [{ questionId: question, text: 'yes' }], base: null },
       'user',
     );
   return { send, submit, limits, threads, realtime };
@@ -94,14 +94,11 @@ describe('StandupAnswersService (UL-373)', () => {
     },
   );
 
-  it.each([
-    ['a first answer', null, 1],
-    ['a rewrite', {}, 0],
-  ])('counts %s against the send limit: %#', async (_name, earlier, counted) => {
-    const { send, submit, limits } = setup(earlier);
+  it('counts every send against the message limit', async () => {
+    const { send, submit, limits } = setup();
     submit.mockResolvedValue({ status: 'unavailable' });
 
     await expect(send()).rejects.toThrow();
-    expect(limits.enforce).toHaveBeenCalledTimes(counted);
+    expect(limits.enforce).toHaveBeenCalledWith('message.send', 'user');
   });
 });

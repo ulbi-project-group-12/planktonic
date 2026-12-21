@@ -65,6 +65,8 @@ model StandupAnswer {
   messageId String   @unique @map("message_id") @db.Uuid
   /// `[{ questionId, text }]`, in the order of the run's questions.
   answers   Json
+  /// The message's version as the form last wrote it: a higher one means it was edited since.
+  messageVersion Int @map("message_version")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 

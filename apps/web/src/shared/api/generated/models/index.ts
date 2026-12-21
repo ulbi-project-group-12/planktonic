@@ -1372,6 +1372,7 @@ export * from './standupSubmitAnswer409';
 export * from './standupSubmitAnswer429';
 export * from './standupSubmitAnswerBody';
 export * from './standupSubmitAnswerBodyAnswersItem';
+export * from './standupSubmitAnswerBodyBase';
 export * from './standupUpdateSettings200';
 export * from './standupUpdateSettings400';
 export * from './standupUpdateSettings400Code';

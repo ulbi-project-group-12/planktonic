@@ -137,7 +137,7 @@ export class StandupsController {
   @ApiZodResponse(404, 'Project or standup day not found', HttpErrorResponse)
   @ApiZodResponse(
     409,
-    'The day takes no answers, or the own answer changed since `baseVersion`',
+    'The day takes no answers, or the own answer changed since `base`',
     HttpErrorResponse,
   )
   @ApiZodResponse(429, 'Too many messages', HttpErrorResponse)

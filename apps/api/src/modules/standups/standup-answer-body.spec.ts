@@ -1,3 +1,6 @@
+import { fromMarkdown } from 'mdast-util-from-markdown';
+import { gfmFromMarkdown } from 'mdast-util-gfm';
+import { gfm } from 'micromark-extension-gfm';
 import { describe, expect, it } from 'vitest';
 import { standupAnswerBody } from './standup-answer-body.js';
 
@@ -5,6 +8,78 @@ const questions = [
   { id: 'a', text: 'What did you do?' },
   { id: 'b', text: 'What is next?' },
   { id: 'c', text: 'What is *blocking*\nyou?' },
+];
+
+interface Node {
+  type: string;
+  value?: string;
+  children?: Node[];
+}
+
+const parse = (body: string): Node[] =>
+  (
+    fromMarkdown(body, {
+      extensions: [gfm()],
+      mdastExtensions: [gfmFromMarkdown()],
+    }) as unknown as Node
+  ).children ?? [];
+
+/** What a reader sees of a node: raw HTML and definitions show nothing. */
+function shownText(node: Node): string {
+  if (node.type === 'html' || node.type === 'definition') return '';
+  return (node.value ?? '') + (node.children ?? []).map(shownText).join('');
+}
+
+/** Each answer in a quote of its own, under its question, with something to read in it. */
+function expectContained(texts: string[]) {
+  const answers = texts.map((text, index) => ({ questionId: questions[index]!.id, text }));
+  const body = standupAnswerBody(questions, answers);
+
+  const blocks = parse(body);
+
+  expect(
+    blocks.map((block) => block.type),
+    body,
+  ).toEqual(texts.flatMap(() => ['paragraph', 'blockquote']));
+  for (const [index, block] of blocks.entries()) {
+    expect(shownText(block).trim(), body).not.toBe('');
+    if (index % 2 === 0) expect(block.children?.map((child) => child.type)).toEqual(['strong']);
+  }
+}
+
+const hostile = [
+  '```\ncode',
+  '~~~~ts\ncode\n~~~',
+  '- ```\n  code\n  ```',
+  '- ```\ncode',
+  '> ```',
+  '<script>',
+  '<script>alert(1)',
+  '<!-- note',
+  '<!-- note -->',
+  '<pre>',
+  '- <div>',
+  '#',
+  '>',
+  '1.',
+  '-',
+  '---',
+  '- - -',
+  '=',
+  '***',
+  '```',
+  '[x]: https://example.com',
+  '[^1]: note',
+  '[](https://example.com)',
+  '&',
+  '|---|',
+  '    indented',
+  'text\n---',
+  '2. next',
+  '- 1. ```*!--',
+  '~~~ secret',
+  '~~~`a',
+  '[\na]:`',
 ];
 
 describe('standupAnswerBody (UL-373)', () => {
@@ -15,35 +90,46 @@ describe('standupAnswerBody (UL-373)', () => {
     ]);
 
     expect(body).toBe(
-      '**What did you do?**\n\nClosed WEB-123\nhttps://github.com/o/r/pull/1\n\n' +
-        '**What is \\*blocking\\* you?**\n\nNothing',
+      '**What did you do?**\n\n> Closed WEB-123\n> https://github.com/o/r/pull/1\n\n' +
+        '**What is \\*blocking\\* you?**\n\n> Nothing',
     );
   });
 
-  it.each([
-    ['```\ncode', '```\ncode\n```'],
-    ['~~~~ts\ncode\n~~~', '~~~~ts\ncode\n~~~\n~~~~'],
-    ['```\ncode\n```', '```\ncode\n```'],
-    ['``` inline ``` text', '``` inline ``` text'],
-  ])('keeps a code fence inside its own answer: %j', (text, shown) => {
-    const body = standupAnswerBody(questions, [
-      { questionId: 'a', text },
-      { questionId: 'b', text: 'WEB-1' },
-    ]);
-
-    expect(body).toBe(`**What did you do?**\n\n${shown}\n\n**What is next?**\n\nWEB-1`);
+  it.each(hostile)('keeps %j inside its own answer, and shows it', (text) => {
+    expectContained([text, 'WEB-1', text]);
   });
 
-  it.each([
-    ['-', '\\-'],
-    ['---', '\\-\\-\\-'],
-    ['=', '\\='],
-    ['- - -', '\\- \\- \\-'],
-    ['- done', '- done'],
-    ['2. next', '2. next'],
-  ])('shows %j as an answer, never as part of the question', (text, shown) => {
-    const body = standupAnswerBody(questions, [{ questionId: 'a', text }]);
+  it('keeps any mix of markers inside its own answer', () => {
+    const pieces = ['```', '~~~', '- ', '> ', '1. ', '#', '<', '!--', 'script', '>', '[', ']:'];
+    pieces.push(' ', '    ', '\n', '\n\n', '*', '_', '`', '|', '=', '-', 'a');
+    // A fixed seed: the same 300 mixes on every run.
+    let seed = 373;
+    const random = (limit: number) => {
+      seed = (seed * 48_271) % 2_147_483_647;
+      return seed % limit;
+    };
+    const mix = () =>
+      Array.from({ length: 1 + random(12) }, () => pieces[random(pieces.length)])
+        .join('')
+        .trim() || '-';
 
-    expect(body).toBe(`**What did you do?**\n\n${shown}`);
+    for (let round = 0; round < 300; round += 1) expectContained([mix(), mix(), mix()]);
+  });
+
+  it.each(['<@019a8f00-0000-7000-8000-000000000501> helped', 'see <https://example.com>'])(
+    'leaves %j as written',
+    (text) => {
+      expect(standupAnswerBody(questions, [{ questionId: 'a', text }])).toBe(
+        `**What did you do?**\n\n> ${text}`,
+      );
+    },
+  );
+
+  it('leaves code as written', () => {
+    const text = '```html\n<div>\n```';
+
+    expect(standupAnswerBody(questions, [{ questionId: 'a', text }])).toBe(
+      '**What did you do?**\n\n> ```html\n> <div>\n> ```',
+    );
   });
 });

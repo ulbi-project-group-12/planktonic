@@ -238,11 +238,11 @@ export const SubmitStandupAnswerRequestSchema = z.strictObject({
     .min(1)
     .max(STANDUP_QUESTIONS_MAX),
   /**
-   * `version` of the own answer the form was filled from, `null` when it had none. The api
-   * refuses (`standup.answer_changed`) to overwrite an answer that changed since, in another tab
-   * or in the thread.
+   * The message of the own answer the form was filled from and its version, `null` when it had
+   * none. The api refuses (`standup.answer_changed`) to overwrite an answer that changed since,
+   * in another tab or in the thread. A version alone would not do: every message starts at 1.
    */
-  baseVersion: z.int().min(1).nullable(),
+  base: z.strictObject({ messageId: z.uuid(), version: z.int().min(1) }).nullable(),
 });
 
 export type SubmitStandupAnswerRequest = z.infer<typeof SubmitStandupAnswerRequestSchema>;

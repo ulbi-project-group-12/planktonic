@@ -103,24 +103,24 @@ export class StandupAnswersService {
       const text = texts.get(id);
       return text === undefined ? [] : [{ questionId: id, text }];
     });
+    // Before the body is built: building it parses every answer.
+    const length = answers.reduce((sum, answer) => sum + answer.text.length, 0);
+    if (length > MESSAGE_BODY_MAX_LENGTH) throw invalid('answers', 'standup.answer_too_long');
+    // Every send counts against the limit of a message, a rewrite too: it costs the same.
+    await this.limits.enforce('message.send', userId);
     const body = standupAnswerBody(questions, answers);
     if (body.length > MESSAGE_BODY_MAX_LENGTH) {
       throw invalid('answers', 'standup.answer_too_long');
     }
 
-    // A new reply counts against the send limit like any message; rewriting one does not.
-    const earlier = await this.repository.findAnswer(run.id, userId);
-    if (earlier === null) {
-      await this.limits.enforce('message.send', userId);
-    }
     const result = await this.repository.submit({
       runId: run.id,
       channelId,
       rootId,
       userId,
       answers,
-      questions,
-      baseVersion: input.baseVersion,
+      body,
+      base: input.base,
       judge: (facts) => this.judge(facts, scope.projectId),
     });
     if (!('answer' in result)) throw refused(result.status);
