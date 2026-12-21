@@ -1,5 +1,10 @@
 import { useRef } from 'react';
-import { useMutation, useMutationState, useQueryClient } from '@tanstack/react-query';
+import {
+  type Mutation,
+  useMutation,
+  useMutationState,
+  useQueryClient,
+} from '@tanstack/react-query';
 import {
   type TaskResponse,
   TaskVersionConflictResponseSchema,
@@ -9,7 +14,6 @@ import { hasApiStatus, isApiError, taskUpdate } from '@/shared/api';
 import type { TaskFieldConfig, TaskPatchKey, TaskPatchValue } from '../model/task-fields';
 import {
   addPendingEdit,
-  hasPendingEdit,
   type PendingEdit,
   pendingEditsEpoch,
   removePendingEdit,
@@ -152,7 +156,11 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
     queryClient.setQueryData<TaskResponse>(detailKey, writer.restore(current, server));
   };
 
-  const send = async ({ value, base }: SaveVariables<V>): Promise<TaskResponse> => {
+  const send = async (variables: SaveVariables<V>): Promise<TaskResponse> => {
+    const { value, base } = variables;
+    // Every request takes the token of the moment it leaves. A save that waited (for the network,
+    // for a cancelled read) must not leave as the account that has signed in since.
+    if (!isCurrent(variables)) throw new Error('The session ended before the save was sent');
     let version = base.version;
     for (let attempt = 0; ; attempt += 1) {
       // The computed key loses the field's type; `TaskPatchValue<K>` is exactly `UpdateTaskRequest[K]`.
@@ -161,7 +169,8 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
         return await taskUpdate(workspaceSlug, projectKey, taskKey, body);
       } catch (error) {
         const latest = conflictTask(error);
-        if (!latest) throw error;
+        // Nor may the repeat after a 409.
+        if (!latest || !isCurrent(variables)) throw error;
         const current = field.read(latest);
         if (equals(current, value)) return latest;
         if (attempt < MAX_MERGE_ATTEMPTS && equals(current, base.value)) {
@@ -178,13 +187,18 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
   const inFlightRef = useRef(false);
 
   const mutationKey = [...detailKey, field.key];
+  // The saves of this field not answered yet, also when the card was dropped from the cache and
+  // loaded again meanwhile. A save of an ended session may never answer and locks nothing.
+  const pendingSaves = {
+    mutationKey,
+    status: 'pending' as const,
+    predicate: (save: Mutation) => isCurrent(save.state.variables as SaveVariables<V>),
+  };
   const [savingValue] = useMutationState({
-    filters: { mutationKey, status: 'pending' },
+    filters: pendingSaves,
     select: (save) => (save.state.variables as SaveVariables<V>).value,
   });
-  // A pending request alone does not lock the field: one that never answers may outlive the
-  // session or the card it was made on.
-  const isFieldSaving = () => hasPendingEdit(queryClient, detailKey, field.key);
+  const isFieldSaving = () => queryClient.isMutating(pendingSaves) > 0;
 
   const mutation = useMutation({
     mutationKey,
@@ -283,6 +297,11 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
 
   const retry = (task: TaskResponse) => {
     if (!mutation.isError || !variables) return;
+    // The kept value belongs to an ended session: the next account must not send it.
+    if (!isCurrent(variables)) {
+      reset();
+      return;
+    }
     if (conflictTask(error)) {
       run({ value: variables.value, base: { version: task.version, value: field.read(task) } });
       return;

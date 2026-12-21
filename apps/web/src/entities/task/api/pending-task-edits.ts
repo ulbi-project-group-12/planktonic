@@ -90,16 +90,6 @@ export function addPendingEdit(
   cards.set(id, edits);
 }
 
-/** Whether a save of this field is on the card and not answered yet, whoever started it. */
-export function hasPendingEdit(
-  queryClient: QueryClient,
-  detailKey: QueryKey,
-  key: PendingEdit['key'],
-): boolean {
-  const edits = clientEditsOf(queryClient).cards.get(hashKey(detailKey));
-  return [...(edits?.overlays.keys() ?? [])].some((edit) => edit.key === key);
-}
-
 /**
  * Takes a save's value off the card and returns the newest server task of the card, without the
  * values being saved. Nothing is returned for a save that is no longer on the card (its query was

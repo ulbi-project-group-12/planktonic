@@ -5,7 +5,13 @@ import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TaskResponse } from '@app/contracts';
 import { server } from '@/shared/api-mocks-node';
-import { ApiError, createQueryClient, sessionStore, signIn } from '@/shared/api';
+import {
+  ApiError,
+  createQueryClient,
+  ensureSessionHandlers,
+  sessionStore,
+  signIn,
+} from '@/shared/api';
 import { taskAssigneeField } from '../model/assignee-field';
 import {
   type TaskFieldConfig,
@@ -535,29 +541,51 @@ describe('useTaskFieldMutation in a card opened again during a save (UL-817)', (
 
   it.each([
     ['success', titleSaved],
+    ['conflict', titleConflict],
     ['failure', down],
   ] as const)(
-    'does not stay locked by a save whose card was dropped, nor lose to its late %s',
+    'stays locked by a save whose card was dropped and loaded again, until its late %s',
     async (_case, answer) => {
       const card = await closedDuringSave(answer);
+      const theirs = { ...task, title: 'Theirs', version: 6 };
+      card.api.served = theirs;
       card.queryClient.removeQueries({ queryKey: detailKey });
-      card.queryClient.setQueryData(detailKey, { ...task, title: 'Theirs', version: 6 });
+      card.queryClient.setQueryData(detailKey, theirs);
 
       const { result } = card.open();
-      expect(result.current.title.state.status).toBe('idle');
+      expect(result.current.title.state).toEqual({ status: 'saving', value: 'Mine' });
       act(() => {
-        result.current.title.save('Mine', { version: 6, value: 'Theirs' });
+        result.current.title.save('Second', { version: 6, value: 'Theirs' });
+      });
+      // Another field is free.
+      act(() => {
+        result.current.priority.save('HIGH', { version: 6, value: 'MEDIUM' });
       });
       await waitFor(() => {
         expect(card.patches).toHaveLength(2);
       });
+      expect(card.patches).toEqual([
+        { version: 4, title: 'Mine' },
+        { version: 6, priority: 'HIGH' },
+      ]);
+      // The loaded card shows the server's title, not the one of the save it does not know.
+      expect(cached(card.queryClient)).toMatchObject({ title: 'Theirs', version: 6 });
 
       card.answerHeld.resolve();
       await waitFor(() => {
-        expect(card.queryClient.isMutating()).toBe(1);
+        expect(result.current.title.state.status).toBe('idle');
       });
-      expect(cached(card.queryClient)).toMatchObject({ title: 'Mine', version: 6 });
-      expect(result.current.title.state.status).toBe('saving');
+      expect(cached(card.queryClient)).toMatchObject({
+        title: 'Theirs',
+        priority: 'HIGH',
+        version: 6,
+      });
+      act(() => {
+        result.current.title.save('Second', { version: 6, value: 'Theirs' });
+      });
+      await waitFor(() => {
+        expect(card.patches[2]).toEqual({ version: 6, title: 'Second' });
+      });
     },
   );
 
@@ -1210,8 +1238,14 @@ describe('useTaskFieldMutation and the session (UL-817)', () => {
     expect(queryClient.getQueryState(detailKey)?.isInvalidated).toBe(false);
   });
 
-  it('puts nothing on the card for a save whose session ended before it began', async () => {
-    server.use(http.patch(URL, () => new Promise<never>(() => undefined)));
+  it('neither shows nor sends a save whose session ended before it began', async () => {
+    const patches: unknown[] = [];
+    server.use(
+      http.patch(URL, async ({ request }) => {
+        patches.push(await request.json());
+        return titleSaved();
+      }),
+    );
     const { queryClient, wrapper, options } = setup();
     const { result } = renderHook(
       () => useTaskFieldMutation({ ...options, field: taskTitleField }),
@@ -1224,10 +1258,118 @@ describe('useTaskFieldMutation and the session (UL-817)', () => {
       clearPendingTaskEdits(queryClient);
     });
     await waitFor(() => {
-      expect(result.current.state.status).toBe('saving');
+      expect(result.current.state.status).toBe('error');
     });
-    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
 
     expect(cached(queryClient)?.title).toBe('Ship it');
+    expect(patches).toEqual([]);
+  });
+
+  /** A title save of the first account, and what its PATCH requests carried. */
+  function firstAccountSave(answer: () => Response | Promise<Response>) {
+    const sent: { token: string | null; body: unknown }[] = [];
+    server.use(
+      http.get(URL, () => HttpResponse.json(task)),
+      http.post('/api/auth/login', () => HttpResponse.json({ accessToken: 'second-account' })),
+      http.patch(URL, async ({ request }) => {
+        sent.push({
+          token: request.headers.get('Authorization'),
+          body: await request.json(),
+        });
+        return answer();
+      }),
+    );
+    ensureSessionHandlers();
+    sessionStore.setState({ accessToken: 'first-account' });
+    const { queryClient, wrapper, options } = setup();
+    const { result } = renderHook(
+      () => useTaskFieldMutation({ ...options, field: taskTitleField }),
+      { wrapper },
+    );
+    const save = async () => {
+      act(() => {
+        result.current.save('Mine', { version: 4, value: 'Ship it' });
+      });
+      await waitFor(() => {
+        expect(cached(queryClient)?.title).toBe('Mine');
+      });
+    };
+    const switchAccount = () =>
+      act(async () => {
+        await signIn({ email: 'bob@example.com', password: 'correct horse' });
+      });
+    return { result, sent, save, switchAccount };
+  }
+
+  const firstSent = { token: 'Bearer first-account', body: { version: 4, title: 'Mine' } };
+
+  it('does not repeat a save after a 409 as the account that signed in meanwhile', async () => {
+    const answerHeld = deferred();
+    const { result, sent, save, switchAccount } = firstAccountSave(async () => {
+      await answerHeld.promise;
+      // Only another field changed: within one session this is merged by a second PATCH.
+      return HttpResponse.json(
+        {
+          statusCode: 409,
+          code: 'task.version_conflict',
+          message: 'The task has been changed by someone else',
+          error: 'Conflict',
+          task: { ...task, priority: 'HIGH', version: 5 },
+        },
+        { status: 409 },
+      );
+    });
+    await save();
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    await switchAccount();
+    answerHeld.resolve();
+
+    await waitFor(() => {
+      expect(result.current.state.status).toBe('conflict');
+    });
+    expect(sent).toEqual([firstSent]);
+  });
+
+  it('does not send a save that waited for the network as the next account', async () => {
+    const { result, sent, save, switchAccount } = firstAccountSave(titleSaved);
+    onlineManager.setOnline(false);
+    try {
+      await save();
+      await switchAccount();
+    } finally {
+      act(() => {
+        onlineManager.setOnline(true);
+      });
+    }
+
+    await waitFor(() => {
+      expect(result.current.state.status).toBe('error');
+    });
+    expect(sent).toEqual([]);
+  });
+
+  it('does not send the kept value of the previous account on Retry', async () => {
+    const answerHeld = deferred();
+    const { result, sent, save, switchAccount } = firstAccountSave(async () => {
+      await answerHeld.promise;
+      return down();
+    });
+    await save();
+    answerHeld.resolve();
+    await waitFor(() => {
+      expect(result.current.state.status).toBe('error');
+    });
+    await switchAccount();
+
+    act(() => {
+      result.current.retry(task);
+    });
+    await waitFor(() => {
+      expect(result.current.state.status).toBe('idle');
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(sent).toEqual([firstSent]);
   });
 });
