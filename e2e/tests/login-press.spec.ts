@@ -46,7 +46,9 @@ async function pressAcrossTheAnswer(page: Page, target: (page: Page) => Locator)
   await expect(page.getByTestId('google-sign-in')).toBeHidden();
   await page.mouse.up();
 
-  expect(appleRequests).toEqual([]);
+  // A reused server (E2E_REUSE_SERVERS) was started without this run's environment, so there
+  // Apple may be unknown rather than not configured; the press above is still checked.
+  if (process.env.E2E_REUSE_SERVERS !== 'true') expect(appleRequests).toEqual([]);
 }
 
 test('a press on the email link survives the providers answering', async ({ page }) => {

@@ -22,7 +22,8 @@ const DEFAULT_BUTTON_WIDTH = 336;
  * button; an unused nonce is swapped before the api forgets it. Without Google sign-in on the
  * server (503, no web client id) or with the script blocked, the block turns invisible but keeps
  * its place, so that nothing around it moves (UL-836): the other ways to sign in stay. A page that
- * knows the server has no Google sign-in does not render it at all. Any other failure to get a nonce shows an error with a retry.
+ * knows the server has no Google sign-in does not render it at all. Any other failure to get a
+ * nonce shows an error with a retry.
  */
 export function GoogleSignIn({
   next,

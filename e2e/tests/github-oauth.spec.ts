@@ -38,10 +38,12 @@ test('following the button leaves the login screen (or explains, with no secrets
   // The flow is checked up to our own boundary: github.com is never opened. Playwright does not
   // intercept the target of a redirect, so the start route's answer is read here instead.
   let authorize: URL | undefined;
+  let startStatus: number | undefined;
   await page.route(
     (url) => url.pathname === '/api/auth/github',
     async (route) => {
       const response = await route.fetch({ maxRedirects: 0 });
+      startStatus = response.status();
       const location = response.headers().location ?? '';
       if (!location.startsWith('https://github.com/')) {
         await route.fulfill({ response });
@@ -66,6 +68,8 @@ test('following the button leaves the login screen (or explains, with no secrets
   const standIn = page.getByRole('heading', { name: 'GitHub stand-in' });
   const failed = page.getByRole('heading', { name: t('auth.github.landing.failed'), level: 1 });
   await expect(standIn.or(failed)).toBeVisible();
+  // The stand-in replaces the answer, so check that a browser would have followed the real one.
+  expect(startStatus, 'the start route answers with a redirect').toBe(302);
   if (authorize) {
     expect(authorize.pathname).toBe('/login/oauth/authorize');
     expect(authorize.searchParams.get('client_id')).toBeTruthy();
