@@ -30,6 +30,7 @@ export {
 export {
   ApiError,
   apiFetch,
+  RequestTimeoutError,
   setAccessTokenProvider,
   setRefreshHandler,
   type ApiRequestOptions,

@@ -331,6 +331,39 @@ describe('putWithProgress (UL-270)', () => {
   });
 });
 
+describe('uploadFile and the time limit of requests (UL-827)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    FakeXhr.last = undefined;
+  });
+
+  it('cuts neither a long upload nor a slow check of the file after it', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('XMLHttpRequest', FakeXhr);
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
+      if (url === '/api/files/upload-url') return Promise.resolve(Response.json(issued));
+      return new Promise((resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(init.signal?.reason as Error);
+        });
+        setTimeout(() => {
+          resolve(Response.json(stored));
+        }, 45_000);
+      });
+    });
+    const settled = vi.fn();
+    void uploadFile({ channelId: CHANNEL }, fileOf('notes.txt', 5)).then(settled, settled);
+
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(lastXhr().aborted).toBe(false);
+    lastXhr().finish(200);
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(settled).toHaveBeenCalledExactlyOnceWith(stored);
+  });
+});
+
 describe('useFileUploads progress and cancel (UL-270)', () => {
   /** A transport whose PUT stays open: the test reports progress and finishes it by hand. */
   function heldPut() {

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import {
   authLogin,
@@ -12,7 +12,14 @@ import {
 import { server } from '@/shared/api-mocks-node';
 import type { AuthRegisterBody } from './generated/models';
 import { refreshAccessToken, sessionStore, signIn, signOut } from './session';
-import { ApiError, apiFetch, setAccessTokenProvider, setRefreshHandler } from './http-client';
+import {
+  ApiError,
+  apiFetch,
+  REQUEST_TIMEOUT_MS,
+  RequestTimeoutError,
+  setAccessTokenProvider,
+  setRefreshHandler,
+} from './http-client';
 import { createQueryClient } from './query-client';
 
 afterEach(() => {
@@ -35,7 +42,7 @@ it('passes a relative URL, caller headers, signal and the provided bearer token 
     ).resolves.toEqual({ status: 'ok' });
     expect(fetcher).toHaveBeenCalledExactlyOnceWith('/api/health', {
       headers: new Headers({ Accept: 'application/json', Authorization: 'Bearer demo-token' }),
-      signal,
+      signal: expect.any(AbortSignal) as AbortSignal,
       credentials: 'same-origin',
     });
   } finally {
@@ -77,6 +84,7 @@ it('sends no Authorization header without a token and keeps a caller-supplied on
     await apiFetch('/api/health');
     expect(fetcher).toHaveBeenLastCalledWith('/api/health', {
       headers: new Headers(),
+      signal: expect.any(AbortSignal) as AbortSignal,
       credentials: 'same-origin',
     });
 
@@ -84,6 +92,7 @@ it('sends no Authorization header without a token and keeps a caller-supplied on
     await apiFetch('/api/health', { headers: { Authorization: 'Bearer caller' } });
     expect(fetcher).toHaveBeenLastCalledWith('/api/health', {
       headers: new Headers({ Authorization: 'Bearer caller' }),
+      signal: expect.any(AbortSignal) as AbortSignal,
       credentials: 'same-origin',
     });
   } finally {
@@ -481,7 +490,142 @@ describe('generated registration mutation', () => {
       method: 'POST',
       headers: new Headers({ 'content-type': contentType, 'x-request-id': 'caller' }),
       body: JSON.stringify(data),
+      signal: expect.any(AbortSignal) as AbortSignal,
       credentials: 'same-origin',
     });
+  });
+});
+
+describe('time limit (UL-827)', () => {
+  /** A fetch that never answers and ends only with its signal, like the browser's. */
+  const hang = (_url: unknown, init?: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => {
+      const signal = init?.signal;
+      const abort = () => {
+        reject(signal?.reason as Error);
+      };
+      if (signal?.aborted) abort();
+      else signal?.addEventListener('abort', abort);
+    });
+
+  /** What a request ended with so far, without waiting for it. */
+  function watch(request: Promise<unknown>) {
+    const outcome: { value?: unknown } = {};
+    request.then(
+      (value) => (outcome.value = value),
+      (error: unknown) => (outcome.value = error),
+    );
+    return outcome;
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('ends a request without an answer, and not a moment before the limit', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(hang);
+    const outcome = watch(apiFetch('/api/health'));
+
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS - 1);
+    expect(outcome).toEqual({});
+    await vi.advanceTimersByTimeAsync(1);
+    expect(outcome.value).toBeInstanceOf(RequestTimeoutError);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('covers a body that stops half-way, whatever the browser rejects it with', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) => {
+      const body = new ReadableStream({
+        start(controller) {
+          init?.signal?.addEventListener('abort', () => {
+            controller.error(new DOMException('Aborted', 'AbortError'));
+          });
+        },
+      });
+      return Promise.resolve(new Response(body));
+    });
+    const outcome = watch(apiFetch('/api/health'));
+
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+    expect(outcome.value).toBeInstanceOf(RequestTimeoutError);
+  });
+
+  it('gives a slower endpoint the limit it asks for and does not pass it to fetch', async () => {
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(hang);
+    const outcome = watch(apiFetch('/api/health', { timeoutMs: 60_000 }));
+
+    await vi.advanceTimersByTimeAsync(59_999);
+    expect(outcome).toEqual({});
+    await vi.advanceTimersByTimeAsync(1);
+    expect(outcome.value).toBeInstanceOf(RequestTimeoutError);
+    expect(fetcher.mock.calls[0]?.[1]).not.toHaveProperty('timeoutMs');
+  });
+
+  it("keeps the caller's abort and its reason, before and during the request", async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(hang);
+    const reason = new DOMException('Closed', 'AbortError');
+    const caller = new AbortController();
+    const during = watch(apiFetch('/api/health', { signal: caller.signal }));
+    caller.abort(reason);
+    const before = watch(apiFetch('/api/health', { signal: caller.signal }));
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(during.value).toBe(reason);
+    expect(before.value).toBe(reason);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('leaves no timer and no listener behind an answered request', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ status: 'ok' }));
+    const { signal } = new AbortController();
+    const remove = vi.spyOn(signal, 'removeEventListener');
+
+    await apiFetch('/api/health', { signal });
+
+    expect(vi.getTimerCount()).toBe(0);
+    expect(remove).toHaveBeenCalledOnce();
+  });
+
+  it('does not count the wait for a token refresh', async () => {
+    const fetcher = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+      .mockImplementationOnce((url, init) =>
+        Promise.race([
+          hang(url, init),
+          new Promise<Response>((resolve) => {
+            setTimeout(() => {
+              resolve(Response.json({ status: 'ok' }));
+            }, 1000);
+          }),
+        ]),
+      );
+    setAccessTokenProvider(() => 'demo-token');
+    setRefreshHandler(
+      () =>
+        new Promise((resolve) => {
+          setTimeout(() => {
+            resolve('refreshed');
+          }, REQUEST_TIMEOUT_MS + 1);
+        }),
+    );
+    const outcome = watch(apiFetch('/api/health'));
+
+    await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS + 1001);
+    expect(outcome.value).toEqual({ status: 'ok' });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('gives up on a refresh while the api still accepts the replaced token', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(hang);
+    sessionStore.setState({ accessToken: 'demo-token', restoreStatus: 'done' });
+    const outcome = watch(refreshAccessToken());
+
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(outcome.value).toBe('unavailable');
+    expect(sessionStore.getState().accessToken).toBe('demo-token');
   });
 });

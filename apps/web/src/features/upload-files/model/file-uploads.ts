@@ -126,10 +126,13 @@ export function putWithProgress(
   });
 }
 
+/** The api gives the storage 30 s to copy and check the file, then writes the result. */
+const COMPLETE_TIMEOUT_MS = 60_000;
+
 const defaultTransport: UploadTransport = {
   createUploadUrl: (body) => filesCreateUploadUrl(body),
   put: putWithProgress,
-  complete: (fileId) => filesComplete(fileId),
+  complete: (fileId) => filesComplete(fileId, { timeoutMs: COMPLETE_TIMEOUT_MS }),
 };
 
 /** Types browsers leave empty or name oddly, by extension: text formats have no magic bytes. */
@@ -218,7 +221,8 @@ export function failureOf(error: unknown, now: number = Date.now()): UploadFailu
     if (error.status === null) return { reason: 'network' };
     return { reason: error.status === 403 ? 'expired' : 'failed' };
   }
-  // fetch rejects with a TypeError when the api cannot be reached at all.
+  // fetch rejects with a TypeError when the api cannot be reached at all; no answer in time is the
+  // network's too.
   return apiUploadFailure(error, now) ?? { reason: 'network' };
 }
 

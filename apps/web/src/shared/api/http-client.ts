@@ -13,8 +13,28 @@ export class ApiError extends Error {
   }
 }
 
-export type ApiRequestOptions = RequestInit;
+/** No answer within the request's time limit. Not an abort by the caller, and not being offline. */
+export class RequestTimeoutError extends Error {
+  constructor() {
+    super('The server did not answer in time');
+    // The name `AbortSignal.timeout` uses too: callers with a limit of their own check it.
+    this.name = 'TimeoutError';
+  }
+}
+
+export interface ApiRequestOptions extends RequestInit {
+  /** The time limit of this request instead of `REQUEST_TIMEOUT_MS`, for a slower endpoint. */
+  timeoutMs?: number;
+}
 export type RefreshResult = 'refreshed' | 'rejected' | 'unavailable';
+
+/**
+ * How long a request may take, its body included (UL-827). The api bounds its own slow steps well
+ * below this: 5 s for a database connection, 10 s for a letter, 15 s for a sign-in with Apple.
+ * Requests that need another limit pass their own `timeoutMs`. File contents and AI answers do not
+ * come through here: files go straight to the storage, answers over the socket.
+ */
+export const REQUEST_TIMEOUT_MS = 30_000;
 
 const REFRESH_URL = '/api/auth/refresh';
 /**
@@ -122,9 +142,34 @@ function belongsToSameUser(sentToken: string, newToken: string): boolean {
   return sentUserId === tokenUserId(newToken);
 }
 
-async function unauthorizedError(response: Response): Promise<ApiError> {
-  const text = await response.text().catch(() => undefined);
-  return new ApiError(response.status, parseErrorBody(text));
+/**
+ * Runs `request` with a signal that aborts when the caller's does or after `timeoutMs`, whichever
+ * comes first. The timer and the listener are gone once it settles.
+ */
+async function withTimeLimit<T>(
+  callerSignal: AbortSignal | null | undefined,
+  timeoutMs: number,
+  request: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  const timeout = new RequestTimeoutError();
+  const onCallerAbort = () => {
+    controller.abort(callerSignal?.reason);
+  };
+  if (callerSignal?.aborted) onCallerAbort();
+  else callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
+  const timer = setTimeout(() => {
+    controller.abort(timeout);
+  }, timeoutMs);
+  try {
+    return await request(controller.signal);
+  } catch (error) {
+    // Some browsers reject an aborted body with a plain AbortError instead of the reason.
+    throw controller.signal.reason === timeout ? timeout : error;
+  } finally {
+    clearTimeout(timer);
+    callerSignal?.removeEventListener('abort', onCallerAbort);
+  }
 }
 
 /**
@@ -138,7 +183,10 @@ function interfaceLocale(): string | undefined {
   return isLocale(lang) ? lang : undefined;
 }
 
-export async function apiFetch<T>(url: string, options: ApiRequestOptions = {}): Promise<T> {
+export async function apiFetch<T>(
+  url: string,
+  { timeoutMs = REQUEST_TIMEOUT_MS, ...options }: ApiRequestOptions = {},
+): Promise<T> {
   // Not a TypeError: that is what fetch throws for a network failure, and those are retried.
   if (!url.startsWith('/api/')) throw new Error('Expected a relative /api/ URL');
 
@@ -150,45 +198,49 @@ export async function apiFetch<T>(url: string, options: ApiRequestOptions = {}):
     if (sentToken) headers.set('Authorization', `Bearer ${sentToken}`);
     const locale = headers.has('Accept-Language') ? undefined : interfaceLocale();
     if (locale) headers.set('Accept-Language', locale);
-    const response = await fetch(url, { ...options, headers, credentials: 'same-origin' });
+    const isRefreshable = Boolean(sentToken) && url !== REFRESH_URL && !SIGN_IN_URLS.has(url);
+    // Each attempt has the whole limit; waiting for the token refresh between them does not count,
+    // it is a request with its own.
+    const { response, text } = await withTimeLimit(options.signal, timeoutMs, async (signal) => {
+      const answer = await fetch(url, { ...options, headers, credentials: 'same-origin', signal });
+      const body = await answer.text().catch((error: unknown) => {
+        // For refresh the status alone decides what happens next (401, 404 and 405 end the session,
+        // the rest is temporary), even if the connection drops mid-body. So it does for an expired
+        // access token.
+        if (!answer.ok && (url === REFRESH_URL || (isRefreshable && answer.status === 401))) {
+          return '';
+        }
+        throw error;
+      });
+      return { response: answer, text: body };
+    });
 
-    if (response.status === 401 && sentToken && url !== REFRESH_URL && !SIGN_IN_URLS.has(url)) {
-      if (getSessionGeneration() !== sentGeneration) {
-        throw await unauthorizedError(response);
-      }
+    if (response.status === 401 && sentToken && isRefreshable) {
+      const unauthorized = () => new ApiError(response.status, parseErrorBody(text));
+      if (getSessionGeneration() !== sentGeneration) throw unauthorized();
 
       if (!isRetry) {
         const currentToken = accessTokenProvider?.();
         if (currentToken && currentToken !== sentToken) {
-          if (!belongsToSameUser(sentToken, currentToken)) {
-            throw await unauthorizedError(response);
-          }
+          if (!belongsToSameUser(sentToken, currentToken)) throw unauthorized();
           return send(true);
         }
 
         if (refreshHandler) {
           const result = await refreshHandler();
-          if (getSessionGeneration() !== sentGeneration) {
-            throw await unauthorizedError(response);
-          }
+          if (getSessionGeneration() !== sentGeneration) throw unauthorized();
           if (result === 'refreshed') {
             const refreshedToken = accessTokenProvider?.();
             if (refreshedToken && !belongsToSameUser(sentToken, refreshedToken)) {
-              throw await unauthorizedError(response);
+              throw unauthorized();
             }
             return send(true);
           }
           if (result === 'rejected') rejectedTokenHandler?.(sentToken);
-          throw await unauthorizedError(response);
+          throw unauthorized();
         }
       }
     }
-    const text = await response.text().catch((error: unknown) => {
-      // For refresh the status alone decides what happens next (401, 404 and 405 end the session,
-      // the rest is temporary), even if the connection drops mid-body.
-      if (url === REFRESH_URL && !response.ok) return '';
-      throw error;
-    });
 
     if (!response.ok) throw new ApiError(response.status, parseErrorBody(text));
 

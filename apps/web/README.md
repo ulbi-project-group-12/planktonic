@@ -64,8 +64,9 @@ function showServerError(error: unknown) {
 ### QueryClient
 
 Create it only with `createQueryClient()` from `@/shared/api`; ESLint rejects `new QueryClient`
-anywhere else. Queries get two more attempts after a network failure or a 5xx answer and none after
-a 4xx; mutations are never retried. Tests render through `renderWithApi(<Screen />)` from
+anywhere else. Queries get two more attempts after a network failure, no answer in time or a 5xx
+answer and none after a 4xx; mutations are never retried. `apiFetch` gives a request 30 s
+(`RequestTimeoutError` after that); a slower endpoint passes its own `timeoutMs`. Tests render through `renderWithApi(<Screen />)` from
 `@/shared/lib/testing`: a fresh client per test with retries off. That module and
 `@/shared/api-mocks-node` are test-only, and ESLint rejects them outside `*.test.ts(x)` files.
 

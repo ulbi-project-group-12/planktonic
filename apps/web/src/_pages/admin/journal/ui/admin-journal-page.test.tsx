@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -156,6 +156,34 @@ describe('AdminJournalPage', () => {
     });
     URL.createObjectURL = realCreate;
     URL.revokeObjectURL = realRevoke;
+  });
+
+  it('waits longer for a big export than for an ordinary request (UL-827)', async () => {
+    asAdmin();
+    renderPage();
+    await screen.findByText('No journal records match the filters.');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const requested = vi.fn();
+      server.use(
+        http.post('/api/admin/audit/export', () => {
+          requested();
+          return new Promise<never>(() => undefined);
+        }),
+      );
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(screen.getByRole('button', { name: 'Export CSV' }));
+      await waitFor(() => {
+        expect(requested).toHaveBeenCalled();
+      });
+
+      await act(() => vi.advanceTimersByTimeAsync(110_000));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('restores a value from a settings row via the reason modal', async () => {

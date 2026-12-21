@@ -18,6 +18,9 @@ import { AuditFiltersBar } from './audit-filters-bar';
 import { AuditTable } from './audit-table';
 import { RestoreModal } from './restore-modal';
 
+/** One answer carries up to 10 000 journal rows. */
+const EXPORT_TIMEOUT_MS = 120_000;
+
 /**
  * Saves the export body the api returned under its suggested name (UL-546). The BOM makes Excel
  * read the file as UTF-8 (Cyrillic reasons); the URL is revoked after the click has started the
@@ -56,7 +59,7 @@ export function AdminJournalPage() {
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
   });
-  const exportJournal = useAdminAuditExport();
+  const exportJournal = useAdminAuditExport({ request: { timeoutMs: EXPORT_TIMEOUT_MS } });
 
   const entries = useMemo(
     () => journal.data?.pages.flatMap((page) => page.entries) ?? [],
