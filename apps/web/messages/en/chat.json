@@ -88,7 +88,8 @@
       "markAll": "Mark all read",
       "markFailed": "Couldn't mark the channel read. Try again.",
       "marked": "Channel marked as read.",
-      "markedPart": "Marked as read. Newer messages are still unread."
+      "markedPart": "Marked as read. Newer messages are still unread.",
+      "markedUnknown": "Marked as read."
     }
   },
   "pins": {

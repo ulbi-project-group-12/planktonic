@@ -275,6 +275,20 @@ describe('subscribeToUnread (UL-230)', () => {
     expect(list()?.[1]).toMatchObject({ lastReadSeq: '3', unreadCount: 0 });
   });
 
+  it('loads only the list of the channel after a message that came before the user was known', () => {
+    vi.useFakeTimers();
+    const { socket, queryClient, unsubscribe } = setup();
+    queryClient.removeQueries({ queryKey: getAuthMeQueryKey() });
+    socket.emit(MESSAGE_NEW_EVENT, message(GENERAL, '16'));
+    vi.advanceTimersByTime(5_000);
+    const channels = queryClient.getQueryState(getChannelListQueryKey('team', 'WEB'));
+    const dms = queryClient.getQueryState(getChannelListDirectMessagesQueryKey('team'));
+    expect(channels?.isInvalidated).toBe(true);
+    expect(dms?.isInvalidated).toBe(false);
+    unsubscribe();
+    vi.useRealTimers();
+  });
+
   it('ignores malformed payloads and stops listening on unsubscribe', () => {
     const { socket, list, unsubscribe } = setup();
     socket.emit(READ_UPDATED_EVENT, { channelId: 'nope', lastReadSeq: 'x' });
@@ -328,8 +342,8 @@ describe('unread mentions (UL-236)', () => {
       unreadCount: 2,
       mentionCount: 1,
     });
-    // The server may have counted before 14: until the list is loaded again, 14 is added.
-    expect(list()?.[0]).toMatchObject({ lastReadSeq: '13', unreadCount: 3, mentionCount: 1 });
+    // Two above 13 reach to 15: the server has counted 14, whose event was here first.
+    expect(list()?.[0]).toMatchObject({ lastReadSeq: '13', unreadCount: 2, mentionCount: 1 });
 
     socket.emit(READ_UPDATED_EVENT, {
       channelId: GENERAL,
