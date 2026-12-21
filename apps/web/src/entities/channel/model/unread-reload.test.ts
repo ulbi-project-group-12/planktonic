@@ -433,6 +433,67 @@ describe('unread lists that lost a load or an event (UL-800)', () => {
     expect(tab.count()).toBe(tab.truth());
   });
 
+  it.each(['before the retry', 'during the retry', 'never'])(
+    'loads once more when the retry answers without the gap before an own message, foreign message %s',
+    async (foreign) => {
+      tab.send();
+      await pass(40_000);
+      tab.server.fail = apiError(429);
+      tab.reconnect();
+      await pass(1_000);
+      if (foreign === 'before the retry') tab.send();
+      tab.server.fail = undefined;
+      tab.server.latency = 2_000;
+      tab.server.loads = 0;
+      // The retry starts 5 s after the failure; the server has counted 1 s later.
+      await pass(5_500);
+      expect(tab.server.loads).toBe(1);
+      if (foreign === 'during the retry') tab.send();
+      tab.miss(1);
+      tab.missOwn(1);
+      tab.deliver(tab.server.channels[0]?.last ?? 0, { own: true });
+      expect(tab.count()).toBe(tab.truth());
+      expect(tab.server.loads).toBe(1);
+      tab.server.latency = LATENCY_MS;
+      await pass(2_000);
+      expect(tab.count()).toBe(tab.truth());
+      expect(tab.server.loads).toBe(2);
+      await pass(120_000);
+      expect(tab.count()).toBe(tab.truth());
+      expect(tab.server.loads).toBe(2);
+    },
+  );
+
+  it('asks nothing for the gap before an own message while the list waits for its retry', async () => {
+    tab.send();
+    tab.server.fail = apiError(429);
+    tab.reconnect();
+    await pass(1_000);
+    tab.send();
+    tab.server.loads = 0;
+    tab.miss(1);
+    tab.missOwn(1);
+    tab.deliver(54, { own: true });
+    expect(tab.count()).toBe(3);
+    await pass(3_000);
+    expect(tab.server.loads).toBe(0);
+    await pass(2_000);
+    expect(tab.server.loads).toBe(1);
+  });
+
+  it('loads nothing for own messages without a gap', async () => {
+    tab.send();
+    await pass(40_000);
+    for (let seq = 52; seq < 62; seq += 1) {
+      tab.missOwn(1);
+      tab.deliver(seq, { own: true });
+      await pass(1_000);
+    }
+    await pass(60_000);
+    expect(tab.server.loads).toBe(0);
+    expect(tab.count()).toBe(1);
+  });
+
   it('counts the gap before an own message with the next foreign one, until the list answers', async () => {
     tab.send();
     await pass(20_000);

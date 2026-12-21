@@ -642,8 +642,11 @@ export function applyChannelOwnMessage(
     // after the own row does not block it, even when it overtook the own event on the way here.
     if (liveForeignBetween(positions, previous, seq)) {
       // Blocked either way, but positions no event has named may be unread (UL-800).
+      // The count before this event decides: counting the gap here settles nothing, because the
+      // answer of a load under way may be older than the gap and take it back.
       const gap =
-        sighting?.unseen !== undefined && unreadCount < mostUnread(sighting.positions, previous);
+        sighting?.unseen !== undefined &&
+        cached.unreadCount < mostUnread(sighting.positions, previous);
       effects.push({ effect: previous === 0n || gap ? 'uncertain' : 'blocked' });
       return entry;
     }
