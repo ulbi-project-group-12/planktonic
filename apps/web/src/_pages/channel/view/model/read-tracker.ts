@@ -95,6 +95,8 @@ export function createReadTracker(
   /** Running while a failed mark waits for its next attempt; nothing else is sent meanwhile. */
   let retry: ReturnType<typeof setTimeout> | undefined;
   let failures = 0;
+  /** The position of the last mark counted in `failures`. */
+  let failed = readThrough;
   /** The position of a mark that cannot succeed. */
   let refused: bigint | undefined;
   let disposed = false;
@@ -112,7 +114,8 @@ export function createReadTracker(
     send(value.toString()).then(
       () => {
         if (value > confirmed) confirmed = value;
-        failures = 0;
+        // A late answer to an older mark does not say that the failed one gets through now.
+        if (value >= failed) failures = 0;
         // A retry that worked: the failure before it had taken the position back.
         if (!disposed && confirmed > reported) report(confirmed);
       },
@@ -124,8 +127,10 @@ export function createReadTracker(
           return;
         }
         report(confirmed);
-        if (canRetry(error)) retryLater();
-        else refused = value;
+        if (canRetry(error)) {
+          failed = value;
+          retryLater();
+        } else refused = value;
       },
     );
   };

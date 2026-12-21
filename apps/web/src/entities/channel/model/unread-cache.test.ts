@@ -134,6 +134,57 @@ describe('unread cache arithmetic (UL-788)', () => {
     expect(messageFirst.unread()).toMatchObject({ unreadCount: 1, mentionCount: 1 });
   });
 
+  it('an own message that takes back a guess leaves no more mentions than unread messages', () => {
+    const { queryClient, unread } = setup('50', 0);
+    applyChannelMention(queryClient, { channelId: CHANNEL, seq: '51' });
+    // The list has counted the mention at 53 before its event; 52 is the user's own, not known here.
+    queryClient.setQueryData<ListChannelsResponse>(getChannelListQueryKey('team', 'WEB'), [
+      entry('50', 2, 2),
+    ]);
+    applyChannelMention(queryClient, { channelId: CHANNEL, seq: '53' });
+    expect(unread()).toMatchObject({ unreadCount: 3, mentionCount: 3 });
+    applyChannelOwnMessage(queryClient, { channelId: CHANNEL, seq: '52' });
+    expect(unread()).toMatchObject({ unreadCount: 2, mentionCount: 2 });
+  });
+
+  it('a read counts no gap before an own message, which only the server can settle', () => {
+    const { queryClient, unread } = setup('50', 0);
+    applyChannelMessage(queryClient, { channelId: CHANNEL, seq: '51' });
+    applyChannelOwnMessage(queryClient, { channelId: CHANNEL, seq: '54' });
+    applyChannelRead(queryClient, {
+      channelId: CHANNEL,
+      lastReadSeq: '51',
+      unreadCount: 0,
+      mentionCount: 0,
+    });
+    expect(unread()?.unreadCount).toBe(0);
+  });
+
+  it('a read counts no own message known inside a skipped stretch', () => {
+    const { queryClient, unread } = setup('50', 0);
+    applyChannelMessage(queryClient, { channelId: CHANNEL, seq: '51' });
+    applyChannelOwnMessage(queryClient, { channelId: CHANNEL, seq: '53' });
+    applyChannelMessage(queryClient, { channelId: CHANNEL, seq: '54' });
+    applyChannelRead(queryClient, {
+      channelId: CHANNEL,
+      lastReadSeq: '51',
+      unreadCount: 0,
+      mentionCount: 0,
+    });
+    // 52, which no event has named, and 54.
+    expect(unread()?.unreadCount).toBe(2);
+  });
+
+  it('asks the server about a gap before an own message only while the gap can be unread', () => {
+    const { queryClient } = setup('50', 0);
+    const own = (seq: string) => applyChannelOwnMessage(queryClient, { channelId: CHANNEL, seq });
+    applyChannelMessage(queryClient, { channelId: CHANNEL, seq: '51' });
+    expect(own('53')).toBe('uncertain');
+    expect(own('52')).toBe('blocked');
+    // The skipped 53 is the user's own: everything that can be unread is counted.
+    expect(own('54')).toBe('blocked');
+  });
+
   it('a newer server read state wins without seq-distance arithmetic, and an older one is ignored', () => {
     const { queryClient, unread } = setup('10', 5, 2);
     applyChannelRead(queryClient, {

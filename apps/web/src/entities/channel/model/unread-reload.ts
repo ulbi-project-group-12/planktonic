@@ -37,6 +37,8 @@ interface ListState {
   /** When the last load for doubts really started: a paused one waits for the network. */
   recountedAt?: number;
   failures: number;
+  /** How many of them were a 401: only these run out. */
+  unauthorized: number;
   retry?: ReturnType<typeof setTimeout>;
   /** When the last of the attempts after a 401 failed: only a new access token brings another. */
   gaveUpAt?: number;
@@ -81,6 +83,8 @@ export interface UnreadReload {
   suspectAll: (channelId: string) => void;
   /** Loads these lists now, all of them by default; not a list that waits for its retry. */
   now: (hashes?: readonly string[]) => void;
+  /** The last load of this list failed, and no later one has been answered yet. */
+  failed: (hash: string) => boolean;
   stop: () => void;
 }
 
@@ -99,6 +103,7 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
     if (!state) {
       state = {
         failures: 0,
+        unauthorized: 0,
         failed: false,
         stale: false,
         doubtedWhileLoading: false,
@@ -198,8 +203,7 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
   };
   const retryLater = (query: Query, state: ListState) => {
     clearTimeout(state.retry);
-    const unauthorized = hasApiStatus(query.state.error, 401);
-    if (unauthorized && state.failures > UNAUTHORIZED_RETRIES) {
+    if (hasApiStatus(query.state.error, 401) && state.unauthorized > UNAUTHORIZED_RETRIES) {
       state.gaveUpAt = Date.now();
       return;
     }
@@ -218,6 +222,7 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
     state.again = false;
     state.recount = false;
     state.failures += 1;
+    if (hasApiStatus(query.state.error, 401)) state.unauthorized += 1;
     retryLater(query, state);
   };
   /** A cancelled load brings the state before it back, and nobody else waits for the answer. */
@@ -233,7 +238,13 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
     const hash = query.queryHash;
     const { again } = state;
     clearTimeout(state.retry);
-    Object.assign(state, { failures: 0, failed: false, stale: false, again: false });
+    Object.assign(state, {
+      failures: 0,
+      unauthorized: 0,
+      failed: false,
+      stale: false,
+      again: false,
+    });
     state.loadedAt = Date.now();
     if (!state.doubtedWhileLoading) suspects.delete(hash);
     if (settleLoadedList(queryClient, query)) suspectRarely(hash);
@@ -325,6 +336,7 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
     now: (hashes = all()) => {
       for (const hash of hashes) reloadOne(hash);
     },
+    failed: (hash) => lists.get(hash)?.failed ?? false,
     stop: () => {
       stopped = true;
       unsubscribe();

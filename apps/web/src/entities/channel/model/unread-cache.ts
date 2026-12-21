@@ -209,7 +209,8 @@ function sight(
   if (unseen && !own && unseen[1] - unseen[0] < MAX_GUESSED) {
     for (let guess = unseen[0]; guess <= unseen[1]; guess += 1n) {
       const position = guess.toString();
-      if (!positions.own.has(position)) positions.guessed.add(position);
+      const known = positions.own.has(position) || positions.foreign.has(position);
+      if (!known) positions.guessed.add(position);
     }
   }
   if (newest === undefined || seq > newest) positions.newest = seq;
@@ -269,15 +270,17 @@ function isFailing(query: Query): boolean {
  *
  * The gap before an own message is most likely the user's own too, written on another device or while
  * this tab was offline. Counting it would flash a wrong badge at everyone who does that, so the caller
- * asks the server at once instead; only while the list fails to load does the gap count.
+ * asks the server at once instead; only while the list fails to load does the gap count. `failed`: the
+ * last load failed, which the query itself no longer shows once an event was written into it during
+ * the next attempt.
  */
-function countAfter(entry: ListEntry, sighting: Sighting, query: Query): number {
+function countAfter(entry: ListEntry, sighting: Sighting, query: Query, failed = false): number {
   const { seq, positions, own, added, unseen } = sighting;
   const read = BigInt(entry.lastReadSeq);
   if (seq <= read) return entry.unreadCount;
   const most = mostUnread(positions, read);
   if (own && added) return entry.unreadCount > most + 1 ? entry.unreadCount : entry.unreadCount - 1;
-  if (own && !isFailing(query)) return entry.unreadCount;
+  if (own && !failed && !isFailing(query)) return entry.unreadCount;
   if (sighting.firstSinceLoad && isOwedLoad(query)) {
     return Math.max(entry.unreadCount, most);
   }
@@ -608,10 +611,12 @@ export type ChannelOwnMessageEffect = 'moved' | 'blocked' | 'uncertain' | 'absen
  * The count itself is never cleared by an own send. Positions its `seq` skipped make the effect
  * 'uncertain', also where a foreign message blocks the pointer (UL-800). Foreign positions that
  * arrive out of order after the own message do not block it, because they are not in that interval.
+ * `hasFailed` tells by query hash whether the last load of a list failed (see `countAfter`).
  */
 export function applyChannelOwnMessage(
   queryClient: QueryClient,
   message: { channelId: string; seq: string },
+  hasFailed: (hash: string) => boolean = () => false,
 ): ChannelOwnMessageEffect {
   const seq = BigInt(message.seq);
   const sighting = sight(queryClient, message, true);
@@ -619,8 +624,12 @@ export function applyChannelOwnMessage(
   const hadEntry = findChannelUnread(queryClient, message.channelId) !== undefined;
   const effects: ({ effect: 'moved'; target: bigint } | { effect: 'uncertain' | 'blocked' })[] = [];
   updateEntries(queryClient, message.channelId, (cached, query) => {
-    const unreadCount = sighting ? countAfter(cached, sighting, query) : cached.unreadCount;
-    const entry = unreadCount === cached.unreadCount ? cached : { ...cached, unreadCount };
+    const unreadCount = sighting
+      ? countAfter(cached, sighting, query, hasFailed(query.queryHash))
+      : cached.unreadCount;
+    const mentionCount = Math.min(cached.mentionCount, unreadCount);
+    const entry =
+      unreadCount === cached.unreadCount ? cached : { ...cached, unreadCount, mentionCount };
     const previous = BigInt(entry.lastReadSeq);
     if (seq <= previous) {
       effects.push({ effect: 'blocked' });
@@ -633,8 +642,11 @@ export function applyChannelOwnMessage(
     // after the own row does not block it, even when it overtook the own event on the way here.
     if (liveForeignBetween(positions, previous, seq)) {
       // Blocked either way, but positions no event has named may be unread (UL-800).
+      // The count before this event decides: counting the gap here settles nothing, because the
+      // answer of a load under way may be older than the gap and take it back.
       const gap =
-        sighting?.unseen !== undefined && unreadCount < mostUnread(sighting.positions, previous);
+        sighting?.unseen !== undefined &&
+        cached.unreadCount < mostUnread(sighting.positions, previous);
       effects.push({ effect: previous === 0n || gap ? 'uncertain' : 'blocked' });
       return entry;
     }

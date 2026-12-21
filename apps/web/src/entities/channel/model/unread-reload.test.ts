@@ -37,7 +37,7 @@ function open() {
     on: (event: string, handler: (payload: unknown) => void) => handlers.set(event, handler),
     off: (event: string) => handlers.delete(event),
   } as unknown as Pick<AppSocket, 'on' | 'off'>;
-  const unsubscribe = subscribeToUnread(queryClient, socket);
+  let unsubscribe = subscribeToUnread(queryClient, socket);
 
   const server = {
     channels: CHANNELS.map((id) => ({ id, last: 50, read: 50, own: new Set<number>() })),
@@ -134,7 +134,12 @@ function open() {
     show: () => {
       stopObserving = observer.subscribe(() => undefined);
     },
-    unsubscribe,
+    unsubscribe: () => {
+      unsubscribe();
+    },
+    resubscribe: () => {
+      unsubscribe = subscribeToUnread(queryClient, socket);
+    },
     close: () => {
       stopObserving();
       unsubscribe();
@@ -276,6 +281,27 @@ describe('unread lists that lost a load or an event (UL-800)', () => {
     expect(tab.state()?.isInvalidated).toBe(false);
   });
 
+  it('gives a 401 its own attempts after minutes of another error, and no more than those', async () => {
+    tab.miss(20);
+    tab.server.fail = apiError(503);
+    tab.reconnect();
+    await pass(400_000);
+    tab.server.fail = apiError(401);
+    await pass(70_000);
+    // The first 401 is repeated by itself, without a new token, a focus or a reconnect.
+    tab.server.fail = undefined;
+    await pass(70_000);
+    expect(tab.count()).toBe(20);
+
+    tab.server.fail = apiError(503);
+    tab.reconnect();
+    await pass(400_000);
+    tab.server.fail = apiError(401);
+    tab.server.loads = 0;
+    await pass(3_600_000);
+    expect(tab.server.loads).toBe(6);
+  });
+
   it('recovers from a 401 of a token refresh that was unavailable for a minute', async () => {
     tab.miss(20);
     tab.server.fail = apiError(401);
@@ -390,6 +416,84 @@ describe('unread lists that lost a load or an event (UL-800)', () => {
     expect(tab.count()).toBe(21);
   });
 
+  it('counts that gap also when a foreign message came during the next attempt', async () => {
+    tab.send();
+    await pass(1_000);
+    tab.server.fail = apiError(429);
+    tab.reconnect();
+    await pass(1_000);
+    tab.server.latency = 8_000;
+    await pass(5_000);
+    expect(tab.state()?.fetchStatus).toBe('fetching');
+    tab.send();
+    tab.miss(3);
+    tab.missOwn(1);
+    tab.deliver(56, { own: true });
+    expect(tab.count()).toBe(5);
+    expect(tab.count()).toBe(tab.truth());
+  });
+
+  it.each(['before the retry', 'during the retry', 'never'])(
+    'loads once more when the retry answers without the gap before an own message, foreign message %s',
+    async (foreign) => {
+      tab.send();
+      await pass(40_000);
+      tab.server.fail = apiError(429);
+      tab.reconnect();
+      await pass(1_000);
+      if (foreign === 'before the retry') tab.send();
+      tab.server.fail = undefined;
+      tab.server.latency = 2_000;
+      tab.server.loads = 0;
+      // The retry starts 5 s after the failure; the server has counted 1 s later.
+      await pass(5_500);
+      expect(tab.server.loads).toBe(1);
+      if (foreign === 'during the retry') tab.send();
+      tab.miss(1);
+      tab.missOwn(1);
+      tab.deliver(tab.server.channels[0]?.last ?? 0, { own: true });
+      expect(tab.count()).toBe(tab.truth());
+      expect(tab.server.loads).toBe(1);
+      tab.server.latency = LATENCY_MS;
+      await pass(2_000);
+      expect(tab.count()).toBe(tab.truth());
+      expect(tab.server.loads).toBe(2);
+      await pass(120_000);
+      expect(tab.count()).toBe(tab.truth());
+      expect(tab.server.loads).toBe(2);
+    },
+  );
+
+  it('asks nothing for the gap before an own message while the list waits for its retry', async () => {
+    tab.send();
+    tab.server.fail = apiError(429);
+    tab.reconnect();
+    await pass(1_000);
+    tab.send();
+    tab.server.loads = 0;
+    tab.miss(1);
+    tab.missOwn(1);
+    tab.deliver(54, { own: true });
+    expect(tab.count()).toBe(3);
+    await pass(3_000);
+    expect(tab.server.loads).toBe(0);
+    await pass(2_000);
+    expect(tab.server.loads).toBe(1);
+  });
+
+  it('loads nothing for own messages without a gap', async () => {
+    tab.send();
+    await pass(40_000);
+    for (let seq = 52; seq < 62; seq += 1) {
+      tab.missOwn(1);
+      tab.deliver(seq, { own: true });
+      await pass(1_000);
+    }
+    await pass(60_000);
+    expect(tab.server.loads).toBe(0);
+    expect(tab.count()).toBe(1);
+  });
+
   it('counts the gap before an own message with the next foreign one, until the list answers', async () => {
     tab.send();
     await pass(20_000);
@@ -416,6 +520,11 @@ describe('unread lists that lost a load or an event (UL-800)', () => {
     expect(end()).toBe(55n);
     tab.send();
     expect(end()).toBe(56n);
+    // Also after an edit of the count: the next answer still moves the end.
+    tab.miss(3);
+    tab.reconnect();
+    await pass(1_000);
+    expect(end()).toBe(59n);
   });
 
   it('takes back a skipped seq when its event turns out to be an own message', () => {
@@ -461,7 +570,7 @@ describe('unread lists that lost a load or an event (UL-800)', () => {
     expect(tab.count()).toBe(2);
   });
 
-  it('keeps a message that arrives while the list loads, without a second load', async () => {
+  it('keeps a message that arrives while the list loads, and checks it with one later load', async () => {
     tab.miss(3);
     tab.reconnect();
     await pass(LATENCY_MS * 0.75);
@@ -469,6 +578,58 @@ describe('unread lists that lost a load or an event (UL-800)', () => {
     await pass(LATENCY_MS);
     expect(tab.count()).toBe(4);
     expect(tab.server.loads).toBe(1);
+    await pass(60_000);
+    expect(tab.count()).toBe(4);
+    expect(tab.server.loads).toBe(2);
+  });
+
+  it('adds no own message that arrives while the list loads, nor the gap before it', async () => {
+    // 51 is the user's own too, but unknown here.
+    tab.missOwn(1, 1);
+    tab.send(0);
+    tab.reconnect();
+    await pass(LATENCY_MS * 0.75);
+    tab.missOwn(1, 1);
+    tab.deliver(52, { index: 1, own: true });
+    tab.missOwn(2, 0);
+    tab.deliver(53, { index: 0, own: true });
+    // The first answer is there, the load the own messages asked for is not.
+    await pass(LATENCY_MS * 0.5);
+    expect(tab.server.answers).toBe(2);
+    expect(tab.count(0)).toBe(1);
+    expect(tab.count(1)).toBe(0);
+  });
+
+  it('counts a message once after a read when it was known before the list and skipped after it', async () => {
+    tab.send();
+    tab.miss(2);
+    tab.deliver(53);
+    tab.reconnect();
+    await pass(LATENCY_MS * 0.75);
+    // Late, during the load: older than the newest event before it.
+    tab.deliver(52);
+    await pass(LATENCY_MS);
+    tab.send();
+    expect(tab.count()).toBe(4);
+    // The server counted before 54 existed.
+    const read = { channelId: CHANNELS[0], lastReadSeq: '52', unreadCount: 1, mentionCount: 0 };
+    tab.emit(READ_UPDATED_EVENT, read);
+    expect(tab.count()).toBe(2);
+  });
+
+  it('checks a count raised soon after a load that came before the subscription', async () => {
+    tab.unsubscribe();
+    tab.missOwn(1);
+    tab.miss(1);
+    tab.reconnect();
+    await pass(1_000);
+    expect(tab.count()).toBe(1);
+    tab.resubscribe();
+    // The list had counted it: only a load can tell, because the own 51 is not known here.
+    tab.deliver(52);
+    expect(tab.count()).toBe(2);
+    await pass(60_000);
+    expect(tab.count()).toBe(1);
   });
 
   const mentionOf = (seq: number) => ({
