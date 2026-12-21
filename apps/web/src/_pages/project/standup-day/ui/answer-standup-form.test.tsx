@@ -1,9 +1,9 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { StandupAnswer, StandupRunDetail } from '@/shared/api';
-import { sessionStore } from '@/shared/api';
+import { getStandupGetRunQueryKey, sessionStore } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { toast } from '@/shared/ui/toast';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -386,14 +386,18 @@ it.each([
   sessionStore.setState({ accessToken: 'b' });
   view.rerender(screenOfB);
   await user.type(await field(), 'text of B');
-  const readOfB = view.queryClient.getQueryCache().getAll()[0]?.state.data;
+  const cached = () =>
+    view.queryClient.getQueryData(getStandupGetRunQueryKey(slug, key, '2026-12-10'));
+  const readOfB = cached();
+  // No further read answers: one would repair a cache that A's response had written into.
+  server.use(http.get(runUrl(), () => delay('infinite')));
   vi.mocked(toast).mockClear();
   gate.open();
   // The mutation left the cache with the client, so wait for the response itself.
   await new Promise((resolve) => setTimeout(resolve, 50));
 
   expect(await field()).toHaveValue('text of B');
-  expect(view.queryClient.getQueryCache().getAll()[0]?.state.data).toEqual(readOfB);
+  expect(cached()).toEqual(readOfB);
   expect(screen.queryByText('SECRET OF A')).not.toBeInTheDocument();
   expect(screen.queryByText(/while you were typing/)).not.toBeInTheDocument();
   expect(toast).not.toHaveBeenCalled();
