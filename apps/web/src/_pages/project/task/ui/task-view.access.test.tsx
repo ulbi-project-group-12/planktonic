@@ -12,6 +12,7 @@ import {
   resetConnectionStore,
   resetSocket,
   sessionStore,
+  useConnectionStore,
 } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -236,38 +237,72 @@ describe('TaskView and the end of a project membership (UL-772)', () => {
     expect(draft).toHaveValue(`${TITLE} draft`);
   });
 
-  it('stays syncing until the task is read when project:removed follows task:updated', async () => {
-    const { reads, emit, connect } = await openCard();
-    reads.hold = true;
-    emit('disconnect', 'transport close');
-    connect();
-    await waitFor(() => {
-      expect(reads.answers).toHaveLength(1);
-    });
+  it.each([
+    ['project:removed', PROJECT_REMOVED_EVENT, project],
+    ['project:added', PROJECT_ADDED_EVENT, { ...project, addedAt: '2026-12-21T10:00:01.000Z' }],
+  ])(
+    'stays syncing until the task is read when %s follows task:updated',
+    async (_name, event, payload) => {
+      const { reads, emit, connect } = await openCard();
+      reads.hold = true;
+      emit('disconnect', 'transport close');
+      connect();
+      await waitFor(() => {
+        expect(reads.answers).toHaveLength(1);
+      });
 
-    // Its read replaces the one of the reconnect's catch-up, which then settles.
+      // Its read replaces the one of the reconnect's catch-up, which then settles.
+      emit(TASK_UPDATED_EVENT, {
+        workspaceSlug: project.workspaceSlug,
+        task: { key: 'WEB-12', projectKey: 'WEB', title: TITLE, status: 'TODO' },
+        version: 2,
+      });
+      await waitFor(() => {
+        expect(reads.answers).toHaveLength(2);
+      });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(getConnectionState()).toBe('syncing');
+
+      emit(event, payload);
+      await waitFor(() => {
+        expect(reads.answers).toHaveLength(3);
+      });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(getConnectionState()).toBe('syncing');
+
+      reads.answers[2]!();
+      await waitFor(() => {
+        expect(getConnectionState()).toBe('connected');
+      });
+      expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument();
+    },
+  );
+
+  it('stays connected through a project:added outside a reconnect', async () => {
+    const { reads, emit } = await openCard();
+    const states: string[] = [];
+    const Probe = () => {
+      states.push(useConnectionStore((store) => store.state));
+      return null;
+    };
+    renderWithApi(<Probe />);
+    reads.hold = true;
     emit(TASK_UPDATED_EVENT, {
       workspaceSlug: project.workspaceSlug,
       task: { key: 'WEB-12', projectKey: 'WEB', title: TITLE, status: 'TODO' },
       version: 2,
     });
     await waitFor(() => {
+      expect(reads.answers).toHaveLength(1);
+    });
+
+    emit(PROJECT_ADDED_EVENT, { ...project, addedAt: '2026-12-21T10:00:01.000Z' });
+    await waitFor(() => {
       expect(reads.answers).toHaveLength(2);
     });
+    reads.answers[1]!();
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-    expect(getConnectionState()).toBe('syncing');
 
-    emit(PROJECT_REMOVED_EVENT, project);
-    await waitFor(() => {
-      expect(reads.answers).toHaveLength(3);
-    });
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
-    expect(getConnectionState()).toBe('syncing');
-
-    reads.answers[2]!();
-    await waitFor(() => {
-      expect(getConnectionState()).toBe('connected');
-    });
-    expect(screen.getByRole('heading', { name: TITLE })).toBeInTheDocument();
+    expect(new Set(states)).toEqual(new Set(['connected']));
   });
 });

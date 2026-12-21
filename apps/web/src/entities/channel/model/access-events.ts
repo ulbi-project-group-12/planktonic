@@ -503,8 +503,9 @@ function invalidateChannelAccessQueries(
  * An event that arrives while a catch-up runs cancels the catch-up's in-flight refetch of the
  * same query (it may have read before the change) and starts its own. The catch-up's promise then
  * settles before the replacement has: so the replacement joins the catch-up bookkeeping
- * (`runCatchUp`), and `syncing` lasts until the refreshed data is in. `project:removed` always
- * joins it: it also cancels task reads that `task:updated` is counted for elsewhere (UL-772).
+ * (`runCatchUp`), and `syncing` lasts until the refreshed data is in. `project:added` and
+ * `project:removed` always join it: they also cancel task reads that `task:updated` is counted for
+ * elsewhere (UL-772). On a live connection that is quiet: joining never starts `syncing`.
  *
  * Subscribing on a live connection (a remount) runs the catch-up at once but quietly
  * (`runCatchUp`): it is not a reconnect, so it does not show the syncing banner.
@@ -530,15 +531,18 @@ export function subscribeToChannelAccess(
       const refetch = () => apply(queryClient, payload);
       void (catchingUp > 0 ? runCatchUp(() => counted(refetch)) : refetch());
     };
+  const handleCounted =
+    (apply: (queryClient: QueryClient, payload: unknown) => Promise<void>) =>
+    (payload: unknown) => {
+      void runCatchUp(() => counted(() => apply(queryClient, payload)));
+    };
   const onRemoved = handle(applyChannelRemoved);
   const onDirectMessagesChanged = handle(applyDirectMessagesChanged);
   const onChannelChanged = handle(applyChannelChanged);
   const onChannelUpdated = handle(applyChannelUpdated);
-  const onProjectAdded = handle(applyProjectAdded);
+  const onProjectAdded = handleCounted(applyProjectAdded);
   const onProjectChanged = handle(applyProjectChanged);
-  const onProjectRemoved = (payload: unknown) => {
-    void runCatchUp(() => counted(() => applyProjectRemoved(queryClient, payload)));
-  };
+  const onProjectRemoved = handleCounted(applyProjectRemoved);
   const onDisconnect = () => {
     missedEvents = true;
   };

@@ -648,6 +648,43 @@ describe('applyProjectRemoved after a newer project:added (UL-772)', () => {
     open.stop();
   });
 
+  it('keeps the open task on an ordinary server failure once the recheck is over', async () => {
+    const open = await openTask(() => Promise.resolve({ title: 'New' }));
+    await applyProjectAdded(open.queryClient, ADDED);
+    await applyProjectRemoved(open.queryClient, LATE);
+
+    open.queryFn.mockRejectedValueOnce(new ApiError(500, undefined));
+    await open.queryClient.refetchQueries();
+
+    expect(open.observer.getCurrentResult()).toMatchObject({
+      status: 'error',
+      data: { title: 'New' },
+    });
+    open.stop();
+  });
+
+  it('keeps the data of another project that fails during the recheck', async () => {
+    const open = await openTask(() => new Promise(() => undefined));
+    const otherKey = getTaskListQueryKey('team', 'APP');
+    open.queryClient.setQueryData(otherKey, [{ title: 'Kept' }]);
+    const other = new QueryObserver(open.queryClient, {
+      queryKey: otherKey,
+      queryFn: () => Promise.reject(new ApiError(500, undefined)),
+    });
+    const stopOther = other.subscribe(() => undefined);
+
+    await applyProjectAdded(open.queryClient, ADDED);
+    void applyProjectRemoved(open.queryClient, LATE);
+    await vi.waitFor(() => {
+      expect(open.queryFn).toHaveBeenCalledTimes(2);
+    });
+    await open.queryClient.refetchQueries({ queryKey: otherKey });
+
+    expect(other.getCurrentResult()).toMatchObject({ status: 'error', data: [{ title: 'Kept' }] });
+    stopOther();
+    open.stop();
+  });
+
   it.each([
     ['the current membership ended', ADDED, { ...project, removedAt: '2026-12-21T10:00:02.000Z' }],
     ['both times are equal', ADDED, { ...project, removedAt: ADDED.addedAt }],
