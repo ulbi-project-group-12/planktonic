@@ -5,6 +5,7 @@ import {
   NOTIFICATIONS_PAGE_LIMIT,
   NotificationItem,
   NotificationKey,
+  StandupReminderNotificationPayload,
 } from './notification.js';
 
 const ID = '0193b3a0-7c1e-7000-8000-000000000001';
@@ -35,6 +36,30 @@ describe('notifications (UL-341)', () => {
       message: null,
     };
     expect(NotificationItem.parse(item)).toEqual(item);
+  });
+
+  it('checks the standup reminder payload', () => {
+    const payload = {
+      configId: ID,
+      runId: ID,
+      projectId: ID,
+      localDate: '2026-12-10',
+      channelId: ID,
+      threadRootId: ID,
+      workspaceSlug: 'team',
+      projectKey: 'WEB',
+    };
+    expect(StandupReminderNotificationPayload.parse(payload)).toEqual(payload);
+    for (const broken of [
+      { localDate: '2026-02-30' },
+      { workspaceSlug: '../admin' },
+      { projectKey: 'web/x' },
+      { threadRootId: undefined },
+    ]) {
+      expect(StandupReminderNotificationPayload.safeParse({ ...payload, ...broken }).success).toBe(
+        false,
+      );
+    }
   });
 
   it('checks the mention payload', () => {

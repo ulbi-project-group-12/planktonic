@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { ChannelType } from './channel.js';
 import { MentionKind } from './mention.js';
+import { ProjectKey } from './project.js';
+import { StandupLocalDate } from './standup.js';
+import { WorkspaceSlug } from './workspace.js';
 
 /**
  * The notification center (UL-341, docs/notifications.md). A notification is a row the server
@@ -63,6 +66,28 @@ export const MentionNotificationPayload = z.object({
 });
 
 export type MentionNotificationPayload = z.infer<typeof MentionNotificationPayload>;
+
+/**
+ * `payload` of a `standup_reminder` (docs/notifications.md, "standup_reminder"): the day to open
+ * and the thread to answer in. The slug and key are as they were when the row was written.
+ */
+export const StandupReminderNotificationPayload = z.object({
+  configId: z.uuid(),
+  runId: z.uuid(),
+  projectId: z.uuid(),
+  /** The day in the standup's time zone. */
+  localDate: StandupLocalDate,
+  /** The channel of the thread root, which may no longer be the standup channel of the config. */
+  channelId: z.uuid(),
+  threadRootId: z.uuid(),
+  workspaceSlug: WorkspaceSlug,
+  projectKey: ProjectKey,
+});
+
+export type StandupReminderNotificationPayload = z.infer<typeof StandupReminderNotificationPayload>;
+export type StandupReminderNotificationPayloadInput = z.input<
+  typeof StandupReminderNotificationPayload
+>;
 
 /** How many notifications one page holds at most, and by default. */
 export const NOTIFICATIONS_PAGE_LIMIT = 30;

@@ -38,7 +38,7 @@ delivery is enqueued at once (it may still wait for Do not disturb or working ho
 | `task_due_soon`    | the hourly `tasks.deadline` scan finds `dueAt` within the next 24 hours (UL-309)           | the task's assignee at scan time; no assignee or a `DONE`-category column, no notification                                                        | immediate            | `due:<taskId>:<dueDate>`                 | —                        | yes                            |
 | `review_requested` | GitHub `pull_request` with `action: review_requested` and a `requested_reviewer` (UL-323)  | the member linked to `requested_reviewer.id` (numeric GitHub id, not the login) who can see the PR (STACK §8); no link, no notification, no error | immediate            | `review:<pullRequestId>:<headSha>`       | —                        | yes                            |
 | `thread_replies`   | a reply in a thread (UL-242)                                                               | the root author and everyone who replied in the thread before, who can still read the channel                                                     | digest, fixed 10 min | `thread:<rootMessageId>:<firstReplyId>`  | `thread:<rootMessageId>` | no (in-app only)               |
-| `standup_reminder` | the `standup.remind` fan-out at the configured time (UL-372)                               | each member of the standup config on that run                                                                                                     | immediate            | `remind:<configId>:<localDate>:<userId>` | —                        | yes                            |
+| `standup_reminder` | the `standup.remind` fan-out at the configured time (UL-372)                               | each active member of the config's project                                                                                                        | immediate            | `remind:<configId>:<localDate>:<userId>` | —                        | yes                            |
 
 `type` is the shared list of names: the server writes it, the client maps it to a row view
 (UL-341), `contracts` exports it as one enum. A new type is a new row here first. The client keeps
@@ -141,9 +141,14 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
 - The key is the one in STACK §10: one reminder per person per config per local day of the
   config's time zone, so a rerun of the scheduler job or a second worker gives one.
 - No actor: the scheduler sends it.
-- `entityType = STANDUP_RUN`. `payload`: `configId`, `runId`, `projectId`, `localDate`, the thread
-  root to answer in. Who counts as a member on the day (someone added after the run started) is
-  UL-372's call.
+- `entityType = STANDUP_RUN`, `entityId = runId`. `payload`: `configId`, `runId`, `projectId`,
+  `localDate`, the thread root to answer in (`channelId`, `threadRootId`), and `workspaceSlug`
+  and `projectKey` for the link (they are not updated if the workspace slug changes later).
+- Members are the project's members when the job runs, without deactivated accounts; workspace
+  admins outside the project get none. Someone added after the day's job ran gets their first
+  reminder with the next run (a second job of the same day, a retry or a later start time, would
+  still give them one).
+- A switched-off standup, an archived channel or a lost author opens no day and reminds nobody.
 
 ## Rules for every type
 
