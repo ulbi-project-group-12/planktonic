@@ -902,6 +902,11 @@ export function ChannelMessages({
     const leaving = now - readerLeavingAtRef.current < READER_SCROLL_MS;
     if (!atBottomRef.current || byReader || leaving || !settling) {
       const atEnd = isAtBottom(list);
+      // A follow that is still correcting the end is the reader's no longer once they are leaving
+      // it. Input cancels it through its listeners; a scroll without input — a find in the page, a
+      // screen reader, the scrollbar — is heard only here, and the cancel must be final: the next
+      // frame of the loop would come after the leaving has cooled down and undo the scroll.
+      if (leaving && !atEnd) pendingFollowRef.current?.();
       // The input that brought the reader to the end does not explain the scrolls after it. While
       // the feed is being followed, it was the list that came back, and the reader may be leaving.
       if (atEnd && !atBottomRef.current && !followed) forgetReaderInput();
@@ -1007,6 +1012,16 @@ export function ChannelMessages({
       cancelAnimationFrame(frame);
     };
   }, [channelId, focusUnreadRequest, showWindow, scrollerElement, windowScroller, windowMessages]);
+
+  // What the end means once the feed stands at it, however it got there: the reader is not in
+  // history, and no new messages wait below. The count is the store's own, so a count that an
+  // arrival added since the last render is cleared too. In a pinned history window the counted
+  // messages never entered the feed, so there the count stays honest and is left alone.
+  const noteEndReached = useCallback(() => {
+    if (unseenStore.getState().isReadingHistory) unseenStore.setState({ isReadingHistory: false });
+    if (messages.data?.isViewingHistory !== true && unseenStore.getState().count > 0)
+      unseenStore.getState().clear();
+  }, [messages.data?.isViewingHistory, unseenStore]);
 
   const scrollToNewest = useCallback(() => {
     listRef.current?.scrollToIndex({ index: 'LAST', align: 'end' });
@@ -1638,6 +1653,19 @@ export function ChannelMessages({
             listRef.current?.scrollToIndex({ index: 'LAST', align: 'end' });
           }
           totalHeightRef.current = height;
+          // Rows measured shorter than their estimates move the end up to the reader with no
+          // scroll event to tell it by: in a burst the count would otherwise outlive the end
+          // the feed already stands at (UL-830). Only a reader who is not leaving counts.
+          // A viewport of zero height shows nothing at all: no end to stand at there.
+          if (
+            !atBottomRef.current &&
+            !readerIsLeaving() &&
+            scroller.clientHeight > 0 &&
+            isAtBottom(scroller)
+          ) {
+            atBottomRef.current = true;
+            noteEndReached();
+          }
         }}
         onFocus={(event) => {
           if (event.target !== event.currentTarget && event.target instanceof HTMLElement) {
@@ -1660,8 +1688,7 @@ export function ChannelMessages({
             unseenStore.setState({ isReadingHistory });
           }
           // From the store: an arrival may have been counted since the last render.
-          if (atBottomRef.current && !viewingHistory && unseenStore.getState().count > 0)
-            unseenStore.getState().clear();
+          if (atBottomRef.current) noteEndReached();
           if (
             !atBottomRef.current &&
             event.currentTarget.scrollTop <= LOAD_OLDER_THRESHOLD_PX &&
