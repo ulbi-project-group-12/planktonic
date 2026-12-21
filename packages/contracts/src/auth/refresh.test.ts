@@ -77,6 +77,11 @@ describe('TokenPairSchema', () => {
     );
   });
 
+  it('accepts a refresh token of exactly the length limit', () => {
+    const pair = { accessToken: 'a.b.c', refreshToken: 'r'.repeat(REFRESH_TOKEN_MAX_LENGTH) };
+    expect(TokenPairSchema.parse(pair)).toEqual(pair);
+  });
+
   it('rejects a refresh token over the length limit', () => {
     expect(
       TokenPairSchema.safeParse({
@@ -95,6 +100,12 @@ describe('NativeTokenPairSchema', () => {
   it('accepts both tokens', () => {
     const pair = { accessToken: 'a.b.c', refreshToken: 'r.s.t' };
     expect(NativeTokenPairSchema.parse(pair)).toEqual(pair);
+  });
+
+  it('rejects an empty access token', () => {
+    expect(
+      NativeTokenPairSchema.safeParse({ accessToken: '', refreshToken: 'r.s.t' }).success,
+    ).toBe(false);
   });
 
   it('rejects an answer without refreshToken', () => {
