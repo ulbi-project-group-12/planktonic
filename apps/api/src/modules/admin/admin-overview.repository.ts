@@ -1,0 +1,185 @@
+import { Injectable } from '@nestjs/common';
+import type { AdminUsersQuery } from '@app/contracts';
+import { FileStatus, Prisma } from '../../generated/prisma/client.js';
+import { PrismaService } from '../../core/prisma/prisma.service.js';
+
+/** A card shows the newest sessions and memberships only; no real account comes near these. */
+const CARD_SESSIONS_LIMIT = 100;
+const CARD_WORKSPACES_LIMIT = 500;
+
+/** A LIKE pattern for "contains `value`", with `%`, `_` and `\` taken literally. */
+function containsPattern(value: string): string {
+  return `%${value.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
+}
+
+export interface AdminUserRow {
+  id: string;
+  name: string;
+  email: string;
+  emailVerifiedAt: Date | null;
+  deactivatedAt: Date | null;
+  totpEnabledAt: Date | null;
+  platformRole: 'PLATFORM_ADMIN' | null;
+  lastActiveAt: Date | null;
+  workspaceCount: number;
+}
+
+/** The filters of the list and its total, every value a bound parameter. */
+function userFilters(query: AdminUsersQuery): Prisma.Sql {
+  const filters: Prisma.Sql[] = [Prisma.sql`TRUE`];
+  if (query.q !== undefined) {
+    const pattern = containsPattern(query.q);
+    filters.push(Prisma.sql`(u.name ILIKE ${pattern} OR u.email ILIKE ${pattern})`);
+  }
+  if (query.status !== undefined) {
+    filters.push(
+      query.status === 'active'
+        ? Prisma.sql`u.deactivated_at IS NULL`
+        : Prisma.sql`u.deactivated_at IS NOT NULL`,
+    );
+  }
+  if (query.emailVerified !== undefined) {
+    filters.push(
+      query.emailVerified
+        ? Prisma.sql`u.email_verified_at IS NOT NULL`
+        : Prisma.sql`u.email_verified_at IS NULL`,
+    );
+  }
+  if (query.twoFactor !== undefined) {
+    filters.push(
+      query.twoFactor
+        ? Prisma.sql`u.totp_enabled_at IS NOT NULL`
+        : Prisma.sql`u.totp_enabled_at IS NULL`,
+    );
+  }
+  return Prisma.join(filters, ' AND ');
+}
+
+/** Each order ends in the id (a uuidv7, so id order is registration order): pages stay stable. */
+const USER_ORDER: Record<AdminUsersQuery['sort'], Prisma.Sql> = {
+  newest: Prisma.sql`u.id DESC`,
+  name: Prisma.sql`lower(u.name), u.id`,
+  lastActive: Prisma.sql`"lastActiveAt" DESC NULLS LAST, u.id DESC`,
+};
+
+/**
+ * Reads for the admin overview (UL-564). Columns are named one by one: no whole user or session
+ * row leaves here. A session an admin opened as the user (`impersonator_id`) is not the user's
+ * activity and is skipped everywhere.
+ */
+@Injectable()
+export class AdminOverviewRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** Runs `work` in one transaction: the card read and its audit record commit together. */
+  transaction<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(work);
+  }
+
+  async stats(since: { day: Date; week: Date; month: Date }) {
+    const activeSince = (moment: Date) =>
+      this.prisma.user.count({
+        where: { sessions: { some: { impersonatorId: null, lastUsedAt: { gte: moment } } } },
+      });
+    const [workspaces, users, active7d, active30d, deactivated, unverifiedEmail, messages, files] =
+      await Promise.all([
+        this.prisma.workspace.count(),
+        this.prisma.user.count(),
+        activeSince(since.week),
+        activeSince(since.month),
+        this.prisma.user.count({ where: { deactivatedAt: { not: null } } }),
+        this.prisma.user.count({ where: { emailVerifiedAt: null } }),
+        this.prisma.message.count({ where: { createdAt: { gte: since.day }, deletedAt: null } }),
+        // Summed in SQL and read as text: the total of many files does not fit a JS number.
+        this.prisma.$queryRaw<{ bytes: string }[]>`
+          SELECT COALESCE(SUM(size), 0)::text AS bytes
+          FROM files WHERE status = ${FileStatus.READY}::file_status`,
+      ]);
+    return {
+      workspaces,
+      users,
+      active7d,
+      active30d,
+      deactivated,
+      unverifiedEmail,
+      messages,
+      readyBytes: files[0]?.bytes ?? '0',
+    };
+  }
+
+  async users(query: AdminUsersQuery): Promise<{ rows: AdminUserRow[]; total: number }> {
+    const where = userFilters(query);
+    const [rows, totals] = await Promise.all([
+      this.prisma.$queryRaw<AdminUserRow[]>`
+        SELECT u.id, u.name, u.email,
+          u.email_verified_at AS "emailVerifiedAt",
+          u.deactivated_at AS "deactivatedAt",
+          u.totp_enabled_at AS "totpEnabledAt",
+          u.platform_role::text AS "platformRole",
+          (SELECT max(s.last_used_at) FROM sessions s
+            WHERE s.user_id = u.id AND s.impersonator_id IS NULL) AS "lastActiveAt",
+          (SELECT count(*)::int FROM workspace_members m
+            WHERE m.user_id = u.id) AS "workspaceCount"
+        FROM users u
+        WHERE ${where}
+        ORDER BY ${USER_ORDER[query.sort]}
+        LIMIT ${query.limit} OFFSET ${query.offset}`,
+      this.prisma.$queryRaw<{ total: number }[]>`
+        SELECT count(*)::int AS total FROM users u WHERE ${where}`,
+    ]);
+    return { rows, total: totals[0]?.total ?? 0 };
+  }
+
+  /** One user's card, or null for an unknown id. */
+  async user(tx: Prisma.TransactionClient, userId: string, now: Date) {
+    const user = await tx.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        emailVerifiedAt: true,
+        deactivatedAt: true,
+        totpEnabledAt: true,
+        platformRole: true,
+        tz: true,
+        locale: true,
+        // Only tells the service whether there is a password; it never leaves it.
+        passwordHash: true,
+      },
+    });
+    if (!user) return null;
+    const passkeys = await tx.passkey.count({ where: { userId } });
+    const providers = await tx.externalAccount.findMany({
+      where: { userId },
+      select: { provider: true, providerLogin: true },
+      orderBy: { provider: 'asc' },
+    });
+    const workspaceCount = await tx.workspaceMember.count({ where: { userId } });
+    const memberships = await tx.workspaceMember.findMany({
+      where: { userId },
+      select: { role: true, workspace: { select: { id: true, slug: true, name: true } } },
+      orderBy: { workspaceId: 'asc' },
+      take: CARD_WORKSPACES_LIMIT,
+    });
+    const activity = await tx.session.aggregate({
+      where: { userId, impersonatorId: null },
+      _max: { lastUsedAt: true },
+    });
+    const sessions = await tx.session.findMany({
+      where: { userId, impersonatorId: null, revokedAt: null, expiresAt: { gt: now } },
+      select: { id: true, createdAt: true, lastUsedAt: true, expiresAt: true },
+      orderBy: [{ lastUsedAt: 'desc' }, { id: 'desc' }],
+      take: CARD_SESSIONS_LIMIT,
+    });
+    return {
+      ...user,
+      lastActiveAt: activity._max.lastUsedAt,
+      workspaceCount,
+      passkeys,
+      providers,
+      memberships,
+      sessions,
+    };
+  }
+}

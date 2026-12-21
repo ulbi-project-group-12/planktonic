@@ -121,6 +121,7 @@ export const ErrorCode = {
   platformtwo_factor_required: 'platform.two_factor_required',
   platformadmin_has_no_workspace_roles: 'platform.admin_has_no_workspace_roles',
   platformadmin_mode_required: 'platform.admin_mode_required',
+  adminuser_not_found: 'admin.user_not_found',
   settingsunknown_key: 'settings.unknown_key',
   settingsenv_only: 'settings.env_only',
   settingslocked_by_env: 'settings.locked_by_env',

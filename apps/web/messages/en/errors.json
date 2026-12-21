@@ -240,6 +240,9 @@
     "pin": {
       "forbidden": "You cannot pin or unpin messages in this channel."
     },
+    "admin": {
+      "user_not_found": "There is no such user."
+    },
     "platform": {
       "two_factor_required": "Turn on two-factor authentication to open the platform admin.",
       "admin_has_no_workspace_roles": "A platform admin account cannot create or join workspaces. Use your work account for that.",
