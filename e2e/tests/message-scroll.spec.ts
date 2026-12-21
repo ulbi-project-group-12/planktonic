@@ -1,9 +1,59 @@
 import { randomUUID } from 'node:crypto';
+import type { Page } from '@playwright/test';
 import { t } from '../support/messages.js';
 import { seedWorkspace } from '../support/seed-users.js';
 import { expect, test } from '../support/test.js';
 
 const CHANNEL_ID = '00000000-0000-7000-8000-000000000001';
+
+/** `count` foreign messages one minute apart, in the fixed scroll-test channel. */
+function scrollTestMessages(count: number, authorId: string) {
+  return Array.from({ length: count }, (_, index) => ({
+    id: randomUUID(),
+    channelId: CHANNEL_ID,
+    authorId,
+    clientMsgId: randomUUID(),
+    seq: String(index + 1),
+    body: `Scroll test message ${String(index + 1)}`,
+    createdAt: new Date(1_750_000_000_000 + index * 60_000).toISOString(),
+    editedAt: null,
+    version: 1,
+    deletedAt: null,
+    deletedByModerator: false,
+  }));
+}
+
+/**
+ * Answers the channel's message list with the first `published()` of `messages`: the test moves
+ * the boundary and the next refetch brings the rest, like a burst over the socket would.
+ */
+async function serveMessages(
+  page: Page,
+  messages: ReturnType<typeof scrollTestMessages>,
+  published: () => number,
+) {
+  await page.route(`**/api/channels/${CHANNEL_ID}/messages*`, async (route) => {
+    if (route.request().method() !== 'GET') {
+      await route.fallback();
+      return;
+    }
+    const params = new URL(route.request().url()).searchParams;
+    const afterSeq = Number(params.get('afterSeq') ?? '0');
+    await route.fulfill({
+      json: {
+        messages: messages
+          .slice(0, published())
+          .filter((message) => Number(message.seq) > afterSeq),
+        hasMore: false,
+      },
+    });
+  });
+}
+
+/** Asks the feed to sync: the same hook a tab coming back to the foreground uses. */
+async function syncFeed(page: Page) {
+  await page.evaluate("window.dispatchEvent(new Event('visibilitychange'))");
+}
 
 test('preserves reading position, follows at the end and follows an optimistic send', async ({
   page,
@@ -102,4 +152,43 @@ test('preserves reading position, follows at the end and follows an optimistic s
   } finally {
     releasePost(undefined);
   }
+});
+
+test('does not pull back a scroll without input in the settle after a new message', async ({
+  page,
+}) => {
+  const authorId = randomUUID();
+  const messages = scrollTestMessages(42, authorId);
+  let published = 40;
+  await serveMessages(page, messages, () => published);
+
+  await page.goto(`/workspaces/${seedWorkspace.slug}/channels/${CHANNEL_ID}`);
+  const feed = page.getByRole('log', { name: t('chat.feed.label') });
+  await expect(feed.getByText('Scroll test message 40', { exact: true })).toBeInViewport();
+
+  // A new message arrives and the feed follows it to the end: the settle window opens.
+  published = 41;
+  await syncFeed(page);
+  await expect(feed.getByText('Scroll test message 41', { exact: true })).toBeInViewport();
+
+  // A find in the page or a screen reader cursor moves the feed with no input event at all,
+  // while the feed is still settling: the scroll is the reader's, not a correction of the list.
+  await feed.evaluate((list: { scrollTop: number }) => {
+    list.scrollTop -= 300;
+  });
+  await expect
+    .poll(() =>
+      feed.evaluate(
+        (list: { scrollHeight: number; clientHeight: number; scrollTop: number }) =>
+          list.scrollHeight - list.clientHeight - list.scrollTop,
+      ),
+    )
+    .toBeGreaterThan(100);
+
+  // The proof that the feed kept the reader's place: the next arrival counts on the pill,
+  // which only a reader away from the end can ever see. A feed pulled back to the end would
+  // follow the arrival instead, and the pill would never appear.
+  published = 42;
+  await syncFeed(page);
+  await expect(page.getByRole('button', { name: /^1 new message$/ })).toBeVisible();
 });
