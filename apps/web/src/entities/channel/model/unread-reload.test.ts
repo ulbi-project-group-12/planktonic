@@ -581,7 +581,8 @@ describe('unread lists that lost a load or an event (UL-800)', () => {
     await pass(LATENCY_MS);
     expect(tab.count()).toBe(4);
     expect(tab.server.loads).toBe(1);
-    await pass(60_000);
+    // Before the check of a calm channel, which would hide a missing doubt.
+    await pass(15_000);
     expect(tab.count()).toBe(4);
     expect(tab.server.loads).toBe(2);
   });
@@ -631,7 +632,8 @@ describe('unread lists that lost a load or an event (UL-800)', () => {
     // The list had counted it: only a load can tell, because the own 51 is not known here.
     tab.deliver(52);
     expect(tab.count()).toBe(2);
-    await pass(60_000);
+    // Before the check of a calm channel, which would hide a missing doubt.
+    await pass(15_000);
     expect(tab.count()).toBe(1);
   });
 
@@ -681,7 +683,8 @@ describe('unread lists that lost a load or an event (UL-800)', () => {
       mentionCount: 0,
     });
     tab.deliver(54);
-    await pass(130_000);
+    // Before the check of a calm channel, which would hide a missing doubt.
+    await pass(15_000);
     expect(tab.count()).toBe(2);
   });
 
@@ -702,7 +705,8 @@ describe('unread lists that lost a load or an event (UL-800)', () => {
       unreadCount: 5,
       mentionCount: 1,
     });
-    await pass(130_000);
+    // Before the check of a calm channel, which would hide a missing doubt.
+    await pass(15_000);
     expect(tab.mentions()).toBe(1);
   });
 
@@ -1316,8 +1320,24 @@ describe('the first load of a list (UL-796)', () => {
     const read = { channelId: first.id, lastReadSeq: '51', unreadCount: 2, mentionCount: 0 };
     tab.emit(READ_UPDATED_EVENT, read);
     tab.send();
-    await pass(70_000);
+    // Before the check of a calm channel, which would hide a missing doubt.
+    await pass(15_000);
     expect(tab.count()).toBe(3);
+  });
+
+  it('checks a count raised by a message the answer may have counted', async () => {
+    tab.close();
+    tab = open();
+    tab.missOwn(1);
+    tab.miss(1);
+    await pass(LATENCY_MS * 0.6);
+    // Counted by the server already, but the own 51 is not known here.
+    tab.deliver(52);
+    await pass(LATENCY_MS);
+    expect(tab.count()).toBe(2);
+    // Before the check of a calm channel, which would hide a missing doubt.
+    await pass(15_000);
+    expect(tab.count()).toBe(1);
   });
 
   it('takes nothing from an answer the previous user had asked for', async () => {
