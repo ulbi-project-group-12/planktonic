@@ -56,10 +56,11 @@ let refreshPromiseGeneration: number | undefined;
 let sessionQueue: Promise<void> | undefined;
 const SESSION_LOCK_NAME = `__${PRODUCT_SLUG}_session`;
 const LOGOUT_TIMEOUT_MS = 5_000;
-// Half of the 30 s in which the api still accepts the replaced refresh token. If the answer is lost
-// after the token was replaced, the next refresh must fit in that window: later it looks like a
-// stolen token and ends the session.
-const REFRESH_TIMEOUT_MS = 15_000;
+// Much longer than an ordinary request. The api replaces the cookie's token before it answers and
+// gives a web session no second try with the old one (ADR-0008): giving up on an answer still under
+// way would make the next refresh look like a stolen token and end the session. The limit is only
+// for a connection that is dead: until then the refresh holds the session lock of every tab.
+const REFRESH_TIMEOUT_MS = 120_000;
 // Refresh answers that mean "there is no session to continue". 401: the refresh credentials are
 // missing, expired or revoked. 404 and 405: this api has no refresh endpoint at all, so nothing
 // can be restored and waiting or retrying would only keep the visitor away from the login screen.

@@ -619,12 +619,45 @@ describe('time limit (UL-827)', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
-  it('gives up on a refresh while the api still accepts the replaced token', async () => {
+  it('waits for a slow refresh, whose old cookie the api would not take again', async () => {
+    const refreshes = vi.fn();
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
+      if (url === '/api/auth/refresh') {
+        refreshes();
+        return Promise.race([
+          hang(url, init),
+          new Promise<Response>((resolve) => {
+            setTimeout(() => {
+              resolve(Response.json({ accessToken: 'new-token' }));
+            }, 30_000);
+          }),
+        ]);
+      }
+      const isNew = new Headers(init?.headers).get('Authorization') === 'Bearer new-token';
+      return Promise.resolve(
+        isNew ? Response.json({ status: 'ok' }) : new Response(null, { status: 401 }),
+      );
+    });
+    sessionStore.setState({ accessToken: 'demo-token', restoreStatus: 'done' });
+    setAccessTokenProvider(() => sessionStore.getState().accessToken);
+    setRefreshHandler(refreshAccessToken);
+    const first = watch(apiFetch('/api/health'));
+    await vi.advanceTimersByTimeAsync(20_000);
+    const second = watch(apiFetch('/api/health'));
+    const refresh = watch(refreshAccessToken());
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(refresh.value).toBe('refreshed');
+    expect([first.value, second.value]).toEqual([{ status: 'ok' }, { status: 'ok' }]);
+    expect(refreshes).toHaveBeenCalledOnce();
+  });
+
+  it('ends a refresh on a dead connection and keeps the session', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(hang);
     sessionStore.setState({ accessToken: 'demo-token', restoreStatus: 'done' });
     const outcome = watch(refreshAccessToken());
 
-    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.advanceTimersByTimeAsync(120_000);
     expect(outcome.value).toBe('unavailable');
     expect(sessionStore.getState().accessToken).toBe('demo-token');
   });
