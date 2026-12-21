@@ -15,7 +15,7 @@ import {
   useTaskList,
   useTaskListMine,
 } from '@/shared/api';
-import { forgetFailedSaves } from './failed-task-saves';
+import { forgetFailedSaves, forgetRefusedSaves } from './failed-task-saves';
 import { forgetTaskCard, withPendingEdits } from './pending-task-edits';
 import { taskMentionKeys } from './task-mentions';
 
@@ -131,7 +131,7 @@ export function useTask(slug: string, key: string, taskKey: string) {
           // and the values that were not saved included.
           if (isRefusal(error)) {
             forgetTaskCard(queryClient, detailKey);
-            forgetFailedSaves(queryClient, detailKey);
+            forgetRefusedSaves(queryClient, detailKey);
           }
           throw error;
         }

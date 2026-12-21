@@ -562,6 +562,14 @@ describe('TaskView', () => {
     await userEvent.type(editor, text);
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
   };
+  /** What the card shows in the field `name`. */
+  const shownIn = (name: string) => {
+    if (name === 'deadline') return screen.getByLabelText<HTMLInputElement>('Due').value;
+    if (name === 'title') return screen.getByRole('heading', { level: 1 }).textContent;
+    if (name === 'description') return screen.getByText('Second').textContent;
+    const label = `${name.charAt(0).toUpperCase()}${name.slice(1)}`;
+    return screen.getByRole('button', { name: label }).textContent;
+  };
   const DAY_ONE = '2099-12-20T18:30';
   const DAY_TWO = '2099-12-21T18:30';
   const iso = (local: string) => new Date(local).toISOString();
@@ -575,6 +583,7 @@ describe('TaskView', () => {
       enter: ['First', 'Second'],
       patches: [{ title: 'First' }, { title: 'Second' }],
       landed: { title: 'First' },
+      saved: { title: 'Second' },
     },
     {
       name: 'description',
@@ -582,6 +591,7 @@ describe('TaskView', () => {
       enter: ['First', 'Second'],
       patches: [{ description: 'First' }, { description: 'Second' }],
       landed: { description: 'First' },
+      saved: { description: 'Second' },
     },
     {
       name: 'assignee',
@@ -589,6 +599,7 @@ describe('TaskView', () => {
       enter: [BORIS.name, 'Анна'],
       patches: [{ assigneeId: BORIS.id }, { assigneeId: AUTHOR_ID }],
       landed: { assignee: BORIS },
+      saved: { assignee: members.find(({ id }) => id === AUTHOR_ID) },
     },
     {
       name: 'status',
@@ -596,6 +607,7 @@ describe('TaskView', () => {
       enter: ['QA', 'Done'],
       patches: [{ columnId: COLUMNS[2].id }, { columnId: COLUMNS[3].id }],
       landed: { status: 'REVIEW', column: COLUMNS[2] },
+      saved: { status: 'DONE', column: COLUMNS[3] },
     },
     {
       name: 'priority',
@@ -603,6 +615,7 @@ describe('TaskView', () => {
       enter: ['High', 'Urgent'],
       patches: [{ priority: 'HIGH' }, { priority: 'URGENT' }],
       landed: { priority: 'HIGH' },
+      saved: { priority: 'URGENT' },
     },
     {
       name: 'deadline',
@@ -615,10 +628,11 @@ describe('TaskView', () => {
       enter: [DAY_ONE, DAY_TWO],
       patches: [{ dueAt: iso(DAY_ONE) }, { dueAt: iso(DAY_TWO) }],
       landed: { dueAt: iso(DAY_ONE) },
+      saved: { dueAt: iso(DAY_TWO) },
     },
   ])(
     'edits the $name again over the own value a lost save left on the server (UL-827)',
-    async ({ edit, enter, patches, landed }) => {
+    async ({ name, edit, enter, patches, landed, saved }) => {
       useTaskApi();
       // The first save lands, but its answer is lost, and the card is read before it lands.
       const received = usePatchApi(({ version }) => {
@@ -635,7 +649,7 @@ describe('TaskView', () => {
               },
               { status: 409 },
             )
-          : HttpResponse.json({ ...current, version: 3 });
+          : HttpResponse.json({ ...current, ...saved, version: 3 });
       });
       const { queryClient } = renderWithApi(view());
       await waitFor(() => {
@@ -657,6 +671,11 @@ describe('TaskView', () => {
         { version: 2, ...patches[1] },
       ]);
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      // The card shows the second value, also once it is read again.
+      await waitFor(() => {
+        expect(queryClient.isFetching()).toBe(0);
+      });
+      expect(shownIn(name)).toBe(enter[1]);
     },
   );
 

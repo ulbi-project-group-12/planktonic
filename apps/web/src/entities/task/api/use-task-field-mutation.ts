@@ -20,7 +20,12 @@ import {
   removePendingEdit,
   withPendingEdits,
 } from './pending-task-edits';
-import { forgetFailedSaves, type SaveVariables, type TaskFieldBase } from './failed-task-saves';
+import {
+  forgetFailedSaves,
+  type SaveVariables,
+  type TaskFieldBase,
+  type UnconfirmedValue,
+} from './failed-task-saves';
 import { isRefusal, refreshMyTasks, taskKeys } from './tasks';
 
 /**
@@ -67,6 +72,24 @@ function mayHaveLanded(error: unknown): boolean {
   return !isApiError(error) || error.status >= 500;
 }
 
+/** The user's own values that may be on the server after a save failed with `error`. */
+function unconfirmedAfter<K extends TaskPatchKey>(
+  { value, base, progress }: SaveVariables<K>,
+  error: unknown,
+): UnconfirmedValue<TaskPatchValue<K>>[] {
+  const earlier = base.unconfirmed ?? [];
+  if (!mayHaveLanded(error)) return [...earlier];
+  return [...earlier, { value, sentVersion: progress.sentVersion }];
+}
+
+/** Those of `values` that a task of `version` does not rule out. */
+function stillUnconfirmed<V>(
+  values: readonly UnconfirmedValue<V>[],
+  version: number,
+): UnconfirmedValue<V>[] {
+  return values.filter(({ sentVersion }) => sentVersion >= version);
+}
+
 export interface UseTaskFieldMutationOptions<K extends TaskPatchKey> {
   workspaceSlug: string;
   projectKey: string;
@@ -86,7 +109,8 @@ export interface UseTaskFieldMutationOptions<K extends TaskPatchKey> {
  *   task replaces the cache and the project list is invalidated.
  * - A 409 whose current task still has `base.value` in this field means someone changed only
  *   other fields, and one that has a value of `base.unconfirmed` means that the user's own earlier
- *   save landed without an answer (UL-827): the same value is re-sent at the newer version (a field-level merge). A 409
+ *   save landed without an answer (UL-827): the same value is re-sent at the newer version (a
+ *   field-level merge). From then on only the value of that 409 counts as seen. A 409
  *   whose current task already has `value` is a success (another tab, or a lost answer of an
  *   earlier attempt). Any other 409 is a conflict: the card takes the server's task from the
  *   answer and the user's value waits in `state`.
@@ -151,15 +175,18 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
   };
 
   const send = async (variables: SaveVariables<K>): Promise<TaskResponse> => {
-    const { value, base, field: writer } = variables;
+    const { value, base, field: writer, progress } = variables;
     const equals = writer.equals ?? Object.is;
     // Every request takes the token of the moment it leaves. A save that waited (for the network,
     // for a cancelled read) must not leave as the account that has signed in since.
     if (!isCurrent(variables)) throw new Error('The session ended before the save was sent');
     let version = base.version;
+    let seen = base.value;
+    let unconfirmed = base.unconfirmed ?? [];
     for (let attempt = 0; ; attempt += 1) {
       // The computed key loses the field's type; `TaskPatchValue<K>` is exactly `UpdateTaskRequest[K]`.
       const body = { version, [writer.key]: value } as UpdateTaskRequest;
+      progress.sentVersion = version;
       try {
         return await taskUpdate(workspaceSlug, projectKey, taskKey, body);
       } catch (error) {
@@ -168,12 +195,13 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
         if (!latest || !isCurrent(variables)) throw error;
         const current = writer.read(latest);
         if (equals(current, value)) return latest;
-        const known = [base.value, ...(base.unconfirmed ?? [])];
-        if (attempt < MAX_MERGE_ATTEMPTS && known.some((seen) => equals(current, seen))) {
-          version = latest.version;
-          continue;
-        }
-        throw error;
+        const isKnown =
+          equals(current, seen) || unconfirmed.some((own) => equals(current, own.value));
+        if (attempt >= MAX_MERGE_ATTEMPTS || !isKnown) throw error;
+        version = latest.version;
+        // An older value that comes back later was put there by somebody else.
+        seen = current;
+        unconfirmed = stillUnconfirmed(unconfirmed, version);
       }
     }
   };
@@ -261,7 +289,7 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
     },
     onSettled: (_task, error, variables) => {
       inFlightRef.current = false;
-      if (error && isCurrent(variables)) return;
+      if (error && isCurrent(variables) && !variables.progress.refused) return;
       const settled = queryClient
         .getMutationCache()
         .find({ predicate: (save) => save.state.variables === variables });
@@ -291,12 +319,16 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
     forgetFailedSaves(queryClient, mutationKey);
   };
 
-  const run = (next: Omit<SaveVariables<K>, 'epoch'>) => {
+  const run = (next: Omit<SaveVariables<K>, 'epoch' | 'progress'>) => {
     if (inFlightRef.current || isFieldSaving()) return;
     inFlightRef.current = true;
     // The new save answers for the field from here on.
     dismiss();
-    mutate({ ...next, epoch: pendingEditsEpoch(queryClient) });
+    mutate({
+      ...next,
+      epoch: pendingEditsEpoch(queryClient),
+      progress: { sentVersion: next.base.version, refused: false },
+    });
   };
 
   const save = (value: V, base: TaskFieldBase<V>) => {
@@ -310,13 +342,11 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
       .findAll({ ...saves, status: 'error' })
       .at(-1);
     if (!failed) return base;
-    const { value, base: earlier } = failed.state.variables as SaveVariables<K>;
-    // A save is refused once the task has a newer version, so a newer task on the card without the
-    // value says that it did not land and will not.
-    if (task.version > earlier.version) return base;
-    const unconfirmed = [...(earlier.unconfirmed ?? [])];
-    if (mayHaveLanded(failed.state.error)) unconfirmed.push(value);
-    return { ...base, unconfirmed };
+    const unconfirmed = stillUnconfirmed(
+      unconfirmedAfter(failed.state.variables as SaveVariables<K>, failed.state.error),
+      task.version,
+    );
+    return unconfirmed.length > 0 ? { ...base, unconfirmed } : base;
   };
 
   const retry = (task: TaskResponse) => {
@@ -333,7 +363,7 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
       value,
       base: conflictTask(failed.state.error)
         ? { version: task.version, value: writer.read(task) }
-        : base,
+        : { ...base, unconfirmed: unconfirmedAfter(variables, failed.state.error) },
       field: writer,
     });
   };
