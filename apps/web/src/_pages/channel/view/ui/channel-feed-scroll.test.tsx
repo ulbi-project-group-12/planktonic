@@ -427,6 +427,30 @@ describe('ChannelMessages scroll (UL-830)', () => {
     }
   });
 
+  it('lets the list of the next channel open at its end after a scroll up in this one', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    // The mock list knows the second channel only without the answers of the first one.
+    server.resetHandlers();
+    const { channel: next } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    try {
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      fireEvent.wheel(view.feed, { deltaY: -400 });
+      view.scrollTo(300);
+
+      view.switchTo(next.id);
+      await waitFor(() => {
+        expect(view.feed).not.toBeInTheDocument();
+      });
+      const feed = await screen.findByRole('log', { name: 'Channel messages' });
+      feed.scrollTo({ top: 700 });
+      expect(feed.scrollTop).toBe(700);
+    } finally {
+      view.restore();
+    }
+  });
+
   it('does not let the list repeat its scroll while a wheel step up is on its way', async () => {
     const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
     const view = await openAtEnd(channel.id);
