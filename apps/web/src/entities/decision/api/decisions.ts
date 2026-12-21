@@ -4,7 +4,9 @@ import {
   getDecisionListQueryKey,
   useDecisionCreate,
   useDecisionList,
+  useDecisionSupersede,
 } from '@/shared/api';
+import { getSessionStamp } from '../model/session-stamp';
 
 /** Generated query keys, under the entity's names for cache work outside hooks. */
 export const decisionKeys = {
@@ -27,6 +29,24 @@ export function useSaveDecision(slug: string) {
     mutation: {
       onSuccess: (_decision, variables) =>
         queryClient.invalidateQueries({ queryKey: getDecisionListQueryKey(slug, variables.key) }),
+    },
+  });
+}
+
+/**
+ * Replace a decision with a new one (UL-379). The list is read again after a refusal too: a 409
+ * means that somebody was faster, and after a lost answer the replacement may exist. Not awaited:
+ * the window need not wait for the list. An answer of an ended session touches nothing.
+ */
+export function useSupersedeDecision(slug: string, key: string) {
+  const queryClient = useQueryClient();
+  return useDecisionSupersede({
+    mutation: {
+      onMutate: () => ({ session: getSessionStamp() }),
+      onSettled: (_decision, _error, _variables, sent) => {
+        if (sent?.session !== getSessionStamp()) return;
+        void queryClient.invalidateQueries({ queryKey: getDecisionListQueryKey(slug, key) });
+      },
     },
   });
 }

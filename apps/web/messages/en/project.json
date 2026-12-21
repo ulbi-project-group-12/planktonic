@@ -144,6 +144,30 @@
         "bodyRequired": "Describe the context and reasons",
         "bodyTooLong": "The description must be {max} characters or fewer"
       }
+    },
+    "replace": {
+      "action": "Replace",
+      "actionFor": "Replace the decision “{title}”",
+      "title": "Replace the decision",
+      "intro": "“{title}” stays in the history, marked as replaced.",
+      "reason": "Why the decision changed",
+      "reasonPlaceholder": "The licence changed, and we need a free database.",
+      "submit": "Replace decision",
+      "failed": "Couldn’t replace the decision",
+      "saved": "Decision replaced",
+      "conflictHint": "Your text is still here: copy it before you close this window.",
+      "validation": {
+        "reasonRequired": "Explain why the decision changed",
+        "reasonTooLong": "The explanation must be {max} characters or fewer"
+      }
+    },
+    "chain": {
+      "title": "Earlier decisions",
+      "replaced": "Replaced",
+      "reason": "Why it was replaced: {reason}",
+      "replacedBy": "Replaced by “{title}”",
+      "replaces": "Replaces “{title}”",
+      "showBody": "Show the decision text"
     }
   },
   "standupDay": {
