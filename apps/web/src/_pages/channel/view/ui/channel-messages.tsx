@@ -1658,6 +1658,7 @@ export function ChannelMessages({
           // the feed already stands at (UL-830). Only a reader who is not leaving counts.
           // A viewport of zero height shows nothing at all: no end to stand at there.
           if (
+            scroller &&
             !atBottomRef.current &&
             !readerIsLeaving() &&
             scroller.clientHeight > 0 &&
