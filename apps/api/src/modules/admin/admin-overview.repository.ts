@@ -7,6 +7,18 @@ import { PrismaService } from '../../core/prisma/prisma.service.js';
 const CARD_SESSIONS_LIMIT = 100;
 const CARD_WORKSPACES_LIMIT = 500;
 
+/**
+ * How far behind `created_at` a message id may be: the api's clock writes `created_at`, the
+ * database's clock the id, and an hour is far more than they can differ.
+ */
+const CLOCK_MARGIN_MS = 60 * 60 * 1000;
+
+/** The smallest uuidv7 of `moment`: its first 48 bits are the Unix time in milliseconds. */
+export function firstUuidV7At(moment: Date): string {
+  const hex = moment.getTime().toString(16).padStart(12, '0');
+  return `${hex.slice(0, 8)}-${hex.slice(8)}-7000-8000-000000000000`;
+}
+
 /** A LIKE pattern for "contains `value`", with `%`, `_` and `\` taken literally. */
 function containsPattern(value: string): string {
   return `%${value.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
@@ -89,7 +101,15 @@ export class AdminOverviewRepository {
         activeSince(since.month),
         this.prisma.user.count({ where: { deactivatedAt: { not: null } } }),
         this.prisma.user.count({ where: { emailVerifiedAt: null } }),
-        this.prisma.message.count({ where: { createdAt: { gte: since.day }, deletedAt: null } }),
+        // `created_at` has no index. Message ids are uuidv7, so the primary key bounds the scan to
+        // the newest rows; `created_at` stays the exact filter.
+        this.prisma.message.count({
+          where: {
+            id: { gte: firstUuidV7At(new Date(since.day.getTime() - CLOCK_MARGIN_MS)) },
+            createdAt: { gte: since.day },
+            deletedAt: null,
+          },
+        }),
         // Summed in SQL and read as text: the total of many files does not fit a JS number.
         this.prisma.$queryRaw<{ bytes: string }[]>`
           SELECT COALESCE(SUM(size), 0)::text AS bytes
