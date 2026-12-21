@@ -50,13 +50,7 @@ export class AdminOverviewService {
     });
     return {
       workspaces: { total: found.workspaces },
-      users: {
-        total: found.users,
-        active7d: found.active7d,
-        active30d: found.active30d,
-        deactivated: found.deactivated,
-        unverifiedEmail: found.unverifiedEmail,
-      },
+      users: found.users,
       messages: { last24h: found.messages },
       files: { readyBytes: found.readyBytes },
       generatedAt: new Date(now).toISOString(),

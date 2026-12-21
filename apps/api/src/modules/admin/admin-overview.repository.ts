@@ -36,6 +36,14 @@ export interface AdminUserRow {
   workspaceCount: number;
 }
 
+export interface UserCounters {
+  total: number;
+  active7d: number;
+  active30d: number;
+  deactivated: number;
+  unverifiedEmail: number;
+}
+
 /** The filters of the list and its total, every value a bound parameter. */
 function userFilters(query: AdminUsersQuery): Prisma.Sql {
   const filters: Prisma.Sql[] = [Prisma.sql`TRUE`];
@@ -88,42 +96,43 @@ export class AdminOverviewRepository {
     return this.prisma.$transaction(work);
   }
 
+  /**
+   * The counters, one query after another: all at once would take the whole connection pool on
+   * two refreshes.
+   */
   async stats(since: { day: Date; week: Date; month: Date }) {
-    const activeSince = (moment: Date) =>
-      this.prisma.user.count({
-        where: { sessions: { some: { impersonatorId: null, lastUsedAt: { gte: moment } } } },
-      });
-    const [workspaces, users, active7d, active30d, deactivated, unverifiedEmail, messages, files] =
-      await Promise.all([
-        this.prisma.workspace.count(),
-        this.prisma.user.count(),
-        activeSince(since.week),
-        activeSince(since.month),
-        this.prisma.user.count({ where: { deactivatedAt: { not: null } } }),
-        this.prisma.user.count({ where: { emailVerifiedAt: null } }),
-        // `created_at` has no index. Message ids are uuidv7, so the primary key bounds the scan to
-        // the newest rows; `created_at` stays the exact filter.
-        this.prisma.message.count({
-          where: {
-            id: { gte: firstUuidV7At(new Date(since.day.getTime() - CLOCK_MARGIN_MS)) },
-            createdAt: { gte: since.day },
-            deletedAt: null,
-          },
-        }),
-        // Summed in SQL and read as text: the total of many files does not fit a JS number.
-        this.prisma.$queryRaw<{ bytes: string }[]>`
-          SELECT COALESCE(SUM(size), 0)::text AS bytes
-          FROM files WHERE status = ${FileStatus.READY}::file_status`,
-      ]);
+    // Every user counter in one pass. `active` holds the users seen in the last 30 days.
+    const [users] = await this.prisma.$queryRaw<UserCounters[]>`
+      SELECT count(*)::int AS total,
+        count(active.seen)::int AS "active30d",
+        (count(*) FILTER (WHERE active.seen >= ${since.week}))::int AS "active7d",
+        (count(*) FILTER (WHERE u.deactivated_at IS NOT NULL))::int AS deactivated,
+        (count(*) FILTER (WHERE u.email_verified_at IS NULL))::int AS "unverifiedEmail"
+      FROM users u
+      LEFT JOIN (
+        SELECT user_id, max(last_used_at) AS seen FROM sessions
+        WHERE impersonator_id IS NULL AND last_used_at >= ${since.month}
+        GROUP BY user_id
+      ) active ON active.user_id = u.id`;
+    const workspaces = await this.prisma.workspace.count();
+    // `created_at` has no index. Message ids are uuidv7, so the primary key bounds the scan to
+    // the newest rows; `created_at` stays the exact filter.
+    const messages = await this.prisma.message.count({
+      where: {
+        id: { gte: firstUuidV7At(new Date(since.day.getTime() - CLOCK_MARGIN_MS)) },
+        createdAt: { gte: since.day },
+        deletedAt: null,
+      },
+    });
+    // Summed in SQL and read as text: the total of many files does not fit a JS number.
+    const [files] = await this.prisma.$queryRaw<{ bytes: string }[]>`
+      SELECT COALESCE(SUM(size), 0)::text AS bytes
+      FROM files WHERE status = ${FileStatus.READY}::file_status`;
     return {
       workspaces,
-      users,
-      active7d,
-      active30d,
-      deactivated,
-      unverifiedEmail,
+      users: users ?? { total: 0, active7d: 0, active30d: 0, deactivated: 0, unverifiedEmail: 0 },
       messages,
-      readyBytes: files[0]?.bytes ?? '0',
+      readyBytes: files?.bytes ?? '0',
     };
   }
 

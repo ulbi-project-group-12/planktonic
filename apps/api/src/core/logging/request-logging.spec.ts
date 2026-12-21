@@ -41,6 +41,16 @@ describe('stripSensitiveQueryParams', () => {
     );
   });
 
+  it('removes the search text of the users list and of the message search', () => {
+    expect(
+      stripSensitiveQueryParams('/api/admin/users?q=ada%40example.com&sort=name&limit=20'),
+    ).toBe('/api/admin/users?sort=name&limit=20');
+    expect(
+      stripSensitiveQueryParams('/api/workspaces/acme/search/messages?Q=salary&%71=x&from=me'),
+    ).toBe('/api/workspaces/acme/search/messages?from=me');
+    expect(stripSensitiveQueryParams('/x?seq=1&q_marker=2')).toBe('/x?seq=1&q_marker=2');
+  });
+
   it('keeps a param merely containing the word token', () => {
     expect(stripSensitiveQueryParams('/x?csrf_token_marker=1')).toBe('/x?csrf_token_marker=1');
   });

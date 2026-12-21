@@ -293,6 +293,7 @@ describe('GET /admin/users', () => {
     await createUser('Under', { email: 'a_b@users.invalid' });
     await createUser('Plain', { email: 'axb@users.invalid' });
     await createUser('Back\\slash');
+    await createUser('Жанна Ёжикова');
 
     const search = (q: string) => list(support.header, `?q=${encodeURIComponent(q)}&sort=name`);
 
@@ -300,6 +301,7 @@ describe('GET /admin/users', () => {
     expect(names(await search('a_b'))).toEqual(['Under']);
     expect(names(await search('XB@USERS'))).toEqual(['Plain']);
     expect(names(await search('pLaI'))).toEqual(['Plain']);
+    expect(names(await search('жАННА ё'))).toEqual(['Жанна Ёжикова']);
     expect(names(await search('k\\s'))).toEqual(['Back\\slash']);
     expect((await search('%%')).total).toBe(0);
     expect(names(await search("' OR 1=1 --"))).toEqual([]);

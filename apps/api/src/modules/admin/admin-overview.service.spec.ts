@@ -23,6 +23,8 @@ const row = {
   workspaceCount: 0,
 };
 
+const TX = { name: 'transaction' };
+
 function card(passwordHash: string) {
   return {
     ...row,
@@ -41,7 +43,7 @@ function card(passwordHash: string) {
 function setup(found: ReturnType<typeof card> | null) {
   const record = vi.fn().mockResolvedValue({ id: 'audit' });
   const repository = {
-    transaction: (work: (tx: unknown) => unknown) => Promise.resolve(work({})),
+    transaction: (work: (tx: unknown) => unknown) => Promise.resolve(work(TX)),
     user: vi.fn().mockResolvedValue(found),
     users: vi.fn().mockResolvedValue({ rows: [row], total: 1 }),
   };
@@ -87,6 +89,27 @@ describe('AdminOverviewService', () => {
     expect(found.signIn.password).toBe(password);
     expect(found).not.toHaveProperty('passwordHash');
     expect(found.sessions[0]!.current).toBe(true);
+  });
+
+  it('journals the card read in the transaction of the read', async () => {
+    const { service, record } = setup(card('!'));
+
+    await service.user(USER_ID, caller);
+
+    expect(record).toHaveBeenCalledExactlyOnceWith(TX, {
+      actor: { kind: 'user', userId: caller.userId, sessionId: SESSION_ID },
+      action: 'admin.user.view',
+      target: { type: 'user', id: USER_ID },
+      subjectUserId: USER_ID,
+      request: caller.request,
+    });
+  });
+
+  it('shows no card when its record cannot be written', async () => {
+    const { service, record } = setup(card('!'));
+    record.mockRejectedValue(new Error('audit write failed'));
+
+    await expect(service.user(USER_ID, caller)).rejects.toThrow('audit write failed');
   });
 
   it('writes no record for an unknown user', async () => {

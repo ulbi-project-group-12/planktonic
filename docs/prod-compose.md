@@ -971,7 +971,8 @@ Not done in the repository: these steps need the server, DNS and the firewall.
 - The S3 CORS rule (`-s3.allowedOrigins`) allows every method for the app's origin, not only
   `PUT` and `GET`; each still needs a signed URL.
 - Traefik's access log records request paths with their query strings (headers and cookies are
-  dropped). Never put a token in a query string.
+  dropped). Never put a token in a query string. It keeps the search text (`q`) of the message
+  search and the admin users list, an email address included; only the api's own log drops it.
 - No TLS, rate limit or security headers at the edge yet: UL-163 and later tickets.
 - The phase 7 worker is a commented placeholder in `compose.prod.yml`.
 - LiveKit's media paths (UDP 50000-60000, TCP 7881) go to the server IP, not through
