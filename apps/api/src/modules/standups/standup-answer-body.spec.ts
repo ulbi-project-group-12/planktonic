@@ -15,8 +15,8 @@ describe('standupAnswerBody (UL-373)', () => {
     ]);
 
     expect(body).toBe(
-      '**What did you do?**\nClosed WEB-123\nhttps://github.com/o/r/pull/1\n\n' +
-        '**What is \\*blocking\\* you?**\nNothing',
+      '**What did you do?**\n\nClosed WEB-123\nhttps://github.com/o/r/pull/1\n\n' +
+        '**What is \\*blocking\\* you?**\n\nNothing',
     );
   });
 
@@ -31,6 +31,19 @@ describe('standupAnswerBody (UL-373)', () => {
       { questionId: 'b', text: 'WEB-1' },
     ]);
 
-    expect(body).toBe(`**What did you do?**\n${shown}\n\n**What is next?**\nWEB-1`);
+    expect(body).toBe(`**What did you do?**\n\n${shown}\n\n**What is next?**\n\nWEB-1`);
+  });
+
+  it.each([
+    ['-', '\\-'],
+    ['---', '\\-\\-\\-'],
+    ['=', '\\='],
+    ['- - -', '\\- \\- \\-'],
+    ['- done', '- done'],
+    ['2. next', '2. next'],
+  ])('shows %j as an answer, never as part of the question', (text, shown) => {
+    const body = standupAnswerBody(questions, [{ questionId: 'a', text }]);
+
+    expect(body).toBe(`**What did you do?**\n\n${shown}`);
   });
 });

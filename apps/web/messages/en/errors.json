@@ -188,6 +188,7 @@
       "run_not_found": "No standup on this day.",
       "answer_forbidden": "Only project members can answer the standup.",
       "answer_unavailable": "This standup can no longer be answered: its thread or channel is not available.",
+      "answer_changed": "Your answer changed somewhere else in the meantime, so nothing was sent.",
       "answer_too_long": "Your answers together do not fit into one message (4000 characters). Shorten them."
     },
     "channel": {

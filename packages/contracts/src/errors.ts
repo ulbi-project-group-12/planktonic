@@ -216,6 +216,7 @@ export const ERROR_MESSAGES = {
   'standup.run_not_found': 'Standup day not found',
   'standup.answer_forbidden': 'Only project members answer the standup',
   'standup.answer_unavailable': 'This standup day takes no answers',
+  'standup.answer_changed': 'The answer changed since the form was loaded',
   'standup.answer_too_long': 'The answers together do not fit into one message',
 
   'channel.not_found': 'Channel not found',

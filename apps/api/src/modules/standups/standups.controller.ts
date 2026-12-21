@@ -135,7 +135,11 @@ export class StandupsController {
     HttpErrorResponse,
   )
   @ApiZodResponse(404, 'Project or standup day not found', HttpErrorResponse)
-  @ApiZodResponse(409, 'The day has no thread, or its channel takes no answers', HttpErrorResponse)
+  @ApiZodResponse(
+    409,
+    'The day takes no answers, or the own answer changed since `baseVersion`',
+    HttpErrorResponse,
+  )
   @ApiZodResponse(429, 'Too many messages', HttpErrorResponse)
   submitAnswer(
     @Param({ schema: StandupRunParamsSchema }) { slug, key, localDate }: StandupRunParams,

@@ -38,9 +38,10 @@ const REFUSALS = {
   answer_forbidden: [403, 'standup.answer_forbidden'],
   unavailable: [409, 'standup.answer_unavailable'],
   send_forbidden: [403, 'message.send_forbidden'],
-} as const satisfies Record<StandupAnswerRefusal, readonly [number, ErrorCode]>;
+  answer_changed: [409, 'standup.answer_changed'],
+} as const satisfies Record<StandupAnswerRefusal | 'answer_changed', readonly [number, ErrorCode]>;
 
-function refused(refusal: StandupAnswerRefusal) {
+function refused(refusal: keyof typeof REFUSALS) {
   const [status, code] = REFUSALS[refusal];
   return apiError(status, code);
 }
@@ -109,7 +110,7 @@ export class StandupAnswersService {
 
     // A new reply counts against the send limit like any message; rewriting one does not.
     const earlier = await this.repository.findAnswer(run.id, userId);
-    if (earlier?.message.deletedAt !== null) {
+    if (earlier === null) {
       await this.limits.enforce('message.send', userId);
     }
     const result = await this.repository.submit({
@@ -118,7 +119,8 @@ export class StandupAnswersService {
       rootId,
       userId,
       answers,
-      body,
+      questions,
+      baseVersion: input.baseVersion,
       judge: (facts) => this.judge(facts, scope.projectId),
     });
     if (!('answer' in result)) throw refused(result.status);

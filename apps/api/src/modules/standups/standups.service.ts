@@ -154,8 +154,10 @@ export class StandupsService {
       : [null, false];
     return StandupRunDetailSchema.parse({
       ...run,
-      // A deleted message is gone for its author too: the next submit writes a new one.
-      myAnswer: answer?.message.deletedAt === null ? toStandupAnswer(answer) : null,
+      myAnswer:
+        answer !== null
+          ? toStandupAnswer(answer, StandupQuestionSchema.array().parse(row.questions))
+          : null,
       canAnswer: mayAnswer && row.threadRoot?.channel.archivedAt === null,
     });
   }

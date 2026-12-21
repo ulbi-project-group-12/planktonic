@@ -15510,6 +15510,8 @@ export const getStandupGetRunResponseMock = (
     {
       runId: faker.string.uuid(),
       messageId: faker.string.uuid(),
+      version: faker.number.int({ min: 1, max: 9007199254740991 }),
+      editedInThread: faker.datatype.boolean(),
       answers: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
         () => ({
           questionId: faker.string.uuid(),
@@ -15544,6 +15546,8 @@ export const getStandupGetRunResponseMock200 = (
     {
       runId: faker.string.uuid(),
       messageId: faker.string.uuid(),
+      version: faker.number.int({ min: 1, max: 9007199254740991 }),
+      editedInThread: faker.datatype.boolean(),
       answers: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
         () => ({
           questionId: faker.string.uuid(),
@@ -15621,6 +15625,8 @@ export const getStandupSubmitAnswerResponseMock = (
 ): StandupAnswer => ({
   runId: faker.string.uuid(),
   messageId: faker.string.uuid(),
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  editedInThread: faker.datatype.boolean(),
   answers: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       questionId: faker.string.uuid(),
@@ -15637,6 +15643,8 @@ export const getStandupSubmitAnswerResponseMock200 = (
 ): StandupAnswer => ({
   runId: faker.string.uuid(),
   messageId: faker.string.uuid(),
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  editedInThread: faker.datatype.boolean(),
   answers: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
       questionId: faker.string.uuid(),

@@ -20,7 +20,7 @@ const facts: MessageSendFacts = {
 };
 
 /** The service with every check before the transaction passing. */
-function setup(earlier: { message: { deletedAt: Date | null } } | null = null) {
+function setup(earlier: object | null = null) {
   const access = new AccessService({} as never);
   vi.spyOn(access, 'can').mockResolvedValue(true);
   const limits = { enforce: vi.fn() };
@@ -50,7 +50,7 @@ function setup(earlier: { message: { deletedAt: Date | null } } | null = null) {
       'team',
       'WEB',
       '2026-12-10',
-      { answers: [{ questionId: question, text: 'yes' }] },
+      { answers: [{ questionId: question, text: 'yes' }], baseVersion: null },
       'user',
     );
   return { send, submit, limits, threads, realtime };
@@ -96,8 +96,7 @@ describe('StandupAnswersService (UL-373)', () => {
 
   it.each([
     ['a first answer', null, 1],
-    ['an answer whose message was deleted', { message: { deletedAt: new Date() } }, 1],
-    ['a rewrite', { message: { deletedAt: null } }, 0],
+    ['a rewrite', {}, 0],
   ])('counts %s against the send limit: %#', async (_name, earlier, counted) => {
     const { send, submit, limits } = setup(earlier);
     submit.mockResolvedValue({ status: 'unavailable' });

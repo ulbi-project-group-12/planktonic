@@ -60,7 +60,8 @@ model StandupAnswer {
   id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
   runId     String   @map("run_id") @db.Uuid
   userId    String   @map("user_id") @db.Uuid
-  /// The reply that shows the answers. Messages are soft-deleted, so the row stays.
+  /// The reply that shows the answers. Deleting the message deletes this row with it
+  /// (`MessagesRepository.delete`, ADR-0003): no copy of the text outlives the message.
   messageId String   @unique @map("message_id") @db.Uuid
   /// `[{ questionId, text }]`, in the order of the run's questions.
   answers   Json

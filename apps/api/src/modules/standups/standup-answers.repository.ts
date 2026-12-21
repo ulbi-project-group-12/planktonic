@@ -8,6 +8,7 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { messagePlainText } from '../messages/message-plain-text.js';
 import { type MessageRow, MessagesRepository } from '../messages/messages.repository.js';
 import { ThreadsRepository } from '../threads/threads.repository.js';
+import { standupAnswerBody } from './standup-answer-body.js';
 
 const answerSelect = {
   runId: true,
@@ -15,16 +16,22 @@ const answerSelect = {
   answers: true,
   createdAt: true,
   updatedAt: true,
-  message: { select: { deletedAt: true } },
+  message: { select: { version: true, body: true } },
 } as const;
 
 export type StandupAnswerRow = Prisma.StandupAnswerGetPayload<{ select: typeof answerSelect }>;
 
-export function toStandupAnswer(row: Omit<StandupAnswerRow, 'message'>): StandupAnswer {
+type Questions = readonly { id: string; text: string }[];
+
+/** The answer as the api returns it: the row and what its message says now. */
+export function toStandupAnswer(row: StandupAnswerRow, questions: Questions): StandupAnswer {
+  const answers = StandupAnswerSchema.shape.answers.parse(row.answers);
   return StandupAnswerSchema.parse({
     runId: row.runId,
     messageId: row.messageId,
-    answers: row.answers,
+    version: row.message.version,
+    editedInThread: row.message.body !== standupAnswerBody(questions, answers),
+    answers,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   });
@@ -35,7 +42,7 @@ export type StandupAnswerRefusal =
   'project_hidden' | 'answer_forbidden' | 'unavailable' | 'send_forbidden';
 
 export type SubmitAnswerResult =
-  | { status: StandupAnswerRefusal }
+  | { status: StandupAnswerRefusal | 'answer_changed' }
   /** `posted`: a new reply; `edited`: the own reply rewritten; `unchanged`: nothing was written. */
   | { status: 'posted' | 'edited' | 'unchanged'; answer: StandupAnswer; reply: MessageRow };
 
@@ -44,10 +51,11 @@ export interface SubmitAnswerInput {
   channelId: string;
   rootId: string;
   userId: string;
+  questions: Questions;
+  /** See `SubmitStandupAnswerRequestSchema`. */
+  baseVersion: number | null;
   /** In the order of the run's questions. */
   answers: StandupAnswer['answers'];
-  /** The message text built from `answers`. */
-  body: string;
   judge: (facts: MessageSendFacts) => StandupAnswerRefusal | null;
 }
 
@@ -86,7 +94,8 @@ export class StandupAnswersRepository {
    * unique `(run_id, user_id)` stays as the database's own guard.
    */
   submit(input: SubmitAnswerInput): Promise<SubmitAnswerResult> {
-    const { runId, channelId, rootId, userId, answers, body } = input;
+    const { runId, channelId, rootId, userId, answers, questions, baseVersion } = input;
+    const body = standupAnswerBody(questions, answers);
     const bodyText = messagePlainText(body);
     return this.prisma.$transaction(async (tx): Promise<SubmitAnswerResult> => {
       const facts = await this.messages.readSendFacts(tx, channelId, userId);
@@ -94,18 +103,25 @@ export class StandupAnswersRepository {
       const refusal = input.judge(facts);
       if (refusal !== null) return { status: refusal };
 
+      // A row means a live message: deleting the message deletes the row.
       const existing = await tx.standupAnswer.findUnique({
         where: { runId_userId: { runId, userId } },
         select: answerSelect,
       });
-      if (existing !== null && existing.message.deletedAt === null) {
-        const stored = await tx.message.findUniqueOrThrow({ where: { id: existing.messageId } });
-        const answer = toStandupAnswer(existing);
-        if (stored.body === body && sameAnswers(answer.answers, answers)) {
-          return { status: 'unchanged', answer, reply: stored };
+      // The same answer once more (a double click, a lost response): whatever it was based on,
+      // there is nothing to write.
+      if (existing !== null && existing.message.body === body) {
+        const answer = toStandupAnswer(existing, questions);
+        if (sameAnswers(answer.answers, answers)) {
+          const reply = await tx.message.findUniqueOrThrow({ where: { id: existing.messageId } });
+          return { status: 'unchanged', answer, reply };
         }
+      }
+      if ((existing?.message.version ?? null) !== baseVersion) return { status: 'answer_changed' };
+
+      if (existing !== null) {
         const reply = await tx.message.update({
-          where: { id: stored.id },
+          where: { id: existing.messageId },
           data: { body, bodyText, editedAt: new Date(), version: { increment: 1 } },
         });
         const saved = await tx.standupAnswer.update({
@@ -113,10 +129,10 @@ export class StandupAnswersRepository {
           data: { answers },
           select: answerSelect,
         });
-        return { status: 'edited', answer: toStandupAnswer(saved), reply };
+        return { status: 'edited', answer: toStandupAnswer(saved, questions), reply };
       }
 
-      // No answer yet, or its message was deleted: a new reply.
+      // No answer yet: a new reply.
       const inserted = await this.threads.insertReplyIn(tx, {
         channelId,
         rootId,
@@ -128,13 +144,11 @@ export class StandupAnswersRepository {
       });
       if (inserted.status !== 'created') return { status: 'unavailable' };
       const messageId = inserted.row.id;
-      const saved = await tx.standupAnswer.upsert({
-        where: { runId_userId: { runId, userId } },
-        create: { runId, userId, messageId, answers },
-        update: { messageId, answers },
+      const saved = await tx.standupAnswer.create({
+        data: { runId, userId, messageId, answers },
         select: answerSelect,
       });
-      return { status: 'posted', answer: toStandupAnswer(saved), reply: inserted.row };
+      return { status: 'posted', answer: toStandupAnswer(saved, questions), reply: inserted.row };
     });
   }
 }

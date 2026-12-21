@@ -49,7 +49,8 @@ model Message {
   /// Root only: when the newest reply was posted, or null without replies.
   lastReplyAt DateTime? @map("last_reply_at") @db.Timestamptz(3)
 
-  /// USER for everything people post; STANDUP for the root of a standup day's thread (UL-371).
+  /// USER for everything people post by hand; STANDUP for the root of a standup day's thread
+  /// (UL-371) and the answers in it (UL-373).
   kind        MessageKind @default(USER)
   /// The standup run whose thread this message opens (UL-371).
   standupRun  StandupRun? @relation("StandupRunThread")

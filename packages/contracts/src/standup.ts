@@ -237,6 +237,12 @@ export const SubmitStandupAnswerRequestSchema = z.strictObject({
     .array(z.strictObject({ questionId: z.uuid(), text: StandupAnswerText }))
     .min(1)
     .max(STANDUP_QUESTIONS_MAX),
+  /**
+   * `version` of the own answer the form was filled from, `null` when it had none. The api
+   * refuses (`standup.answer_changed`) to overwrite an answer that changed since, in another tab
+   * or in the thread.
+   */
+  baseVersion: z.int().min(1).nullable(),
 });
 
 export type SubmitStandupAnswerRequest = z.infer<typeof SubmitStandupAnswerRequestSchema>;
@@ -246,6 +252,10 @@ export const StandupAnswerSchema = z
   .object({
     runId: z.uuid(),
     messageId: z.uuid(),
+    /** Version of that message: every rewrite and every edit in the thread raises it. */
+    version: z.int().min(1),
+    /** The message no longer says what `answers` say: its author edited it in the thread. */
+    editedInThread: z.boolean(),
     answers: z.array(z.object({ questionId: z.uuid(), text: z.string() })),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
@@ -256,7 +266,7 @@ export type StandupAnswer = z.infer<typeof StandupAnswerSchema>;
 
 /** One standup day with what concerns the caller alone (UL-373). */
 export const StandupRunDetailSchema = StandupRunSchema.extend({
-  /** The caller's answer, to edit; `null` when there is none, or its message was deleted. */
+  /** The caller's answer, to edit; `null` when there is none (deleting its message removes it). */
   myAnswer: StandupAnswerSchema.nullable(),
   /** The caller is a project member and the day's thread takes replies. */
   canAnswer: z.boolean(),

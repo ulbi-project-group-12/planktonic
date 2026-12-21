@@ -14,7 +14,7 @@ import {
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { StandupRunRepository } from '../../src/modules/standups/standup-run.repository.js';
 import { recordEvents } from './support/events.js';
-import { authorization, deleteReply, postReply } from './support/http.js';
+import { authorization, deleteReply, patchReply, postReply } from './support/http.js';
 import { useStand } from './support/stand.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
@@ -142,10 +142,9 @@ function submit(
   f: Fixture,
   userId: string,
   answers: { questionId: string; text: string }[],
-  day = DAY,
-  instance = 0,
+  { day = DAY, instance = 0, baseVersion = null as number | null } = {},
 ) {
-  return call(f, userId, `runs/${day}/answer`, { answers }, instance);
+  return call(f, userId, `runs/${day}/answer`, { answers, baseVersion }, instance);
 }
 
 async function getDay(f: Fixture, userId: string, day = DAY) {
@@ -196,7 +195,7 @@ describe('PUT …/standup/runs/:localDate/answer (UL-373)', () => {
       kind: 'STANDUP',
       threadSeq: 1,
       version: 1,
-      body: '**What did you do?**\nClosed WEB-1\n\n**What is blocking you?**\nNothing',
+      body: '**What did you do?**\n\nClosed WEB-1\n\n**What is blocking you?**\n\nNothing',
     });
     expect(await replyCount(f.rootId)).toBe(1);
     await posted.waitForCount(1);
@@ -211,11 +210,15 @@ describe('PUT …/standup/runs/:localDate/answer (UL-373)', () => {
     });
     expect((await getDay(f, f.admin.id)).myAnswer).toBeNull();
 
-    const second = await submit(f, f.member.id, [{ questionId: f.done, text: 'Closed WEB-2' }]);
+    expect(answer).toMatchObject({ version: 1, editedInThread: false });
+
+    const second = await submit(f, f.member.id, [{ questionId: f.done, text: 'Closed WEB-2' }], {
+      baseVersion: 1,
+    });
     expect(second.status).toBe(200);
     expect(await second.json()).toMatchObject({ messageId: answer.messageId });
     expect(await replies(f.rootId)).toMatchObject([
-      { id: answer.messageId, version: 2, body: '**What did you do?**\nClosed WEB-2' },
+      { id: answer.messageId, version: 2, body: '**What did you do?**\n\nClosed WEB-2' },
     ]);
     expect(await replyCount(f.rootId)).toBe(1);
     await updated.waitForCount(1);
@@ -234,51 +237,126 @@ describe('PUT …/standup/runs/:localDate/answer (UL-373)', () => {
     expect(await stand.prisma.standupAnswer.count()).toBe(2);
   });
 
-  it('keeps one message when two answers are sent at once', async () => {
+  it('keeps one message when the same answer is sent twice at once', async () => {
     const f = await fixture();
 
     const responses = await Promise.all(
       [0, 1].map((instance) =>
-        submit(f, f.member.id, [{ questionId: f.done, text: String(instance) }], DAY, instance),
+        submit(f, f.member.id, [{ questionId: f.done, text: 'same' }], { instance }),
       ),
     );
 
     expect(responses.map((response) => response.status)).toEqual([200, 200]);
-    const ids = await Promise.all(
-      responses.map(async (response) => StandupAnswerSchema.parse(await response.json()).messageId),
-    );
-    expect(new Set(ids).size).toBe(1);
-    expect(await replies(f.rootId)).toHaveLength(1);
+    expect(await replies(f.rootId)).toMatchObject([{ version: 1 }]);
     expect(await replyCount(f.rootId)).toBe(1);
     expect(await stand.prisma.standupAnswer.count()).toBe(1);
   });
 
-  it('writes a new reply after the own one was deleted', async () => {
+  it('refuses to overwrite an answer the sender has not seen', async () => {
+    const f = await fixture();
+    const send = (text: string, baseVersion: number | null = null) =>
+      submit(f, f.member.id, [{ questionId: f.done, text }], { baseVersion });
+    expect((await send('from one tab')).status).toBe(200);
+
+    // Another tab, still without an answer on screen.
+    await expectRefusal(await send('from another'), 409, 'standup.answer_changed');
+    expect(await replies(f.rootId)).toMatchObject([
+      { body: '**What did you do?**\n\nfrom one tab', version: 1 },
+    ]);
+
+    // The first response was lost and the form sends again: nothing to overwrite.
+    const repeated = await send('from one tab');
+    expect(repeated.status).toBe(200);
+    expect(await repeated.json()).toMatchObject({ version: 1 });
+    expect((await send('seen', 1)).status).toBe(200);
+    const repeatedRewrite = await send('seen', 1);
+    expect(repeatedRewrite.status).toBe(200);
+    expect(await repeatedRewrite.json()).toMatchObject({ version: 2 });
+  });
+
+  it('accepts only one of two different first answers sent at once', async () => {
+    const f = await fixture();
+
+    const responses = await Promise.all(
+      [0, 1].map((instance) =>
+        submit(f, f.member.id, [{ questionId: f.done, text: String(instance) }], { instance }),
+      ),
+    );
+
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 409]);
+    expect(await replies(f.rootId)).toHaveLength(1);
+    expect(await stand.prisma.standupAnswer.count()).toBe(1);
+  });
+
+  it('does not overwrite an answer that was edited in the thread', async () => {
     const f = await fixture();
     const first = StandupAnswerSchema.parse(
       await (await submit(f, f.member.id, [{ questionId: f.done, text: 'one' }])).json(),
     );
-    const removed = await deleteReply(
+    const edited = await patchReply(
       stand.apps[0]!,
       f.channel.id,
       f.rootId,
       first.messageId,
+      'by hand',
+      first.version,
       f.member.id,
     );
-    expect(removed.status).toBe(200);
-    expect((await getDay(f, f.member.id)).myAnswer).toBeNull();
+    expect(edited.status).toBe(200);
+    expect((await getDay(f, f.member.id)).myAnswer).toMatchObject({
+      version: 2,
+      editedInThread: true,
+      answers: first.answers,
+    });
 
-    const response = await submit(f, f.member.id, [{ questionId: f.done, text: 'two' }]);
+    const stale = await submit(f, f.member.id, [{ questionId: f.done, text: 'two' }], {
+      baseVersion: 1,
+    });
+    await expectRefusal(stale, 409, 'standup.answer_changed');
+    expect(await replies(f.rootId)).toMatchObject([{ body: 'by hand', version: 2 }]);
 
-    expect(response.status).toBe(200);
-    const second = StandupAnswerSchema.parse(await response.json());
-    expect(second.messageId).not.toBe(first.messageId);
-    expect(await replies(f.rootId)).toMatchObject([
-      { id: first.messageId, body: '' },
-      { id: second.messageId, threadSeq: 2, kind: 'STANDUP' },
-    ]);
-    expect(await stand.prisma.standupAnswer.count()).toBe(1);
+    const informed = await submit(f, f.member.id, [{ questionId: f.done, text: 'two' }], {
+      baseVersion: 2,
+    });
+    expect(informed.status).toBe(200);
+    expect(await informed.json()).toMatchObject({ version: 3, editedInThread: false });
   });
+
+  it.each(['the author', 'a moderator'])(
+    'erases the answer when %s deletes its message, and takes a new one',
+    async (who) => {
+      const f = await fixture();
+      const first = StandupAnswerSchema.parse(
+        await (await submit(f, f.member.id, [{ questionId: f.done, text: 'one' }])).json(),
+      );
+      const removed = await deleteReply(
+        stand.apps[0]!,
+        f.channel.id,
+        f.rootId,
+        first.messageId,
+        who === 'the author' ? f.member.id : f.admin.id,
+      );
+      expect(removed.status).toBe(200);
+      expect(await stand.prisma.standupAnswer.count()).toBe(0);
+      expect((await getDay(f, f.member.id)).myAnswer).toBeNull();
+
+      const stale = await submit(f, f.member.id, [{ questionId: f.done, text: 'two' }], {
+        baseVersion: first.version,
+      });
+      await expectRefusal(stale, 409, 'standup.answer_changed');
+
+      const response = await submit(f, f.member.id, [{ questionId: f.done, text: 'two' }]);
+
+      expect(response.status).toBe(200);
+      const second = StandupAnswerSchema.parse(await response.json());
+      expect(second.messageId).not.toBe(first.messageId);
+      expect(await replies(f.rootId)).toMatchObject([
+        { id: first.messageId, body: '' },
+        { id: second.messageId, threadSeq: 2, kind: 'STANDUP' },
+      ]);
+      expect(await stand.prisma.standupAnswer.count()).toBe(1);
+    },
+  );
 
   it('leaves ordinary replies next to the answers as they were', async () => {
     const f = await fixture();
@@ -339,7 +417,7 @@ describe('PUT …/standup/runs/:localDate/answer (UL-373)', () => {
       issues: [{ path: 'answers', code: 'standup.answer_too_long' }],
     });
     await expectRefusal(
-      await submit(f, f.member.id, [{ questionId: f.done, text: 'x' }], '2026-12-11'),
+      await submit(f, f.member.id, [{ questionId: f.done, text: 'x' }], { day: '2026-12-11' }),
       404,
       'standup.run_not_found',
     );
@@ -381,19 +459,16 @@ describe('PUT …/standup/runs/:localDate/answer (UL-373)', () => {
     await openDay(f.configId, '2026-12-10T23:00:00.000Z');
     const next = await getDay(f, f.member.id, '2026-12-11');
 
-    const today = await submit(
-      f,
-      f.member.id,
-      [{ questionId: f.done, text: 'eleventh' }],
-      '2026-12-11',
-    );
+    const today = await submit(f, f.member.id, [{ questionId: f.done, text: 'eleventh' }], {
+      day: '2026-12-11',
+    });
     const late = await submit(f, f.member.id, [{ questionId: f.done, text: 'tenth' }]);
 
     expect([today.status, late.status]).toEqual([200, 200]);
     expect(await replies(next.threadRootId!)).toMatchObject([
-      { body: '**What did you do?**\neleventh' },
+      { body: '**What did you do?**\n\neleventh' },
     ]);
-    expect(await replies(f.rootId)).toMatchObject([{ body: '**What did you do?**\ntenth' }]);
+    expect(await replies(f.rootId)).toMatchObject([{ body: '**What did you do?**\n\ntenth' }]);
     expect(await stand.prisma.standupAnswer.count()).toBe(2);
   });
 });

@@ -182,6 +182,7 @@ export const ErrorCode = {
   standuprun_not_found: 'standup.run_not_found',
   standupanswer_forbidden: 'standup.answer_forbidden',
   standupanswer_unavailable: 'standup.answer_unavailable',
+  standupanswer_changed: 'standup.answer_changed',
   standupanswer_too_long: 'standup.answer_too_long',
   channelnot_found: 'channel.not_found',
   channeldm_self: 'channel.dm_self',

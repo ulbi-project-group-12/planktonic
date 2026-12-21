@@ -21,6 +21,14 @@ function closeFence(text: string): string {
   return open === undefined ? text : `${text}\n${open}`;
 }
 
+/**
+ * An answer of nothing but marks ("-" for "nothing blocks me", "---") would be an empty list item
+ * or a divider: it is shown as written.
+ */
+function literalMarks(text: string): string {
+  return /^[-+*_=\s]+$/.test(text) ? text.replace(/[-+*_=]/g, '\\$&') : text;
+}
+
 /** A question is the team's plain text: on one line, its Markdown characters taken literally. */
 function plainLine(text: string): string {
   return text.replace(/\s+/g, ' ').replace(/[\\`*_~[\]<]/g, '\\$&');
@@ -39,7 +47,10 @@ export function standupAnswerBody(
   return questions
     .flatMap((question) => {
       const text = texts.get(question.id);
-      return text === undefined ? [] : [`**${plainLine(question.text)}**\n${closeFence(text)}`];
+      if (text === undefined) return [];
+      // A blank line: without it a following `---` would make the question a heading, and a list
+      // that does not start at 1 would stay plain text.
+      return [`**${plainLine(question.text)}**\n\n${closeFence(literalMarks(text))}`];
     })
     .join('\n\n');
 }

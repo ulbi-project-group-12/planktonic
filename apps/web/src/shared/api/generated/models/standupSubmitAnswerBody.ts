@@ -12,4 +12,10 @@ export type StandupSubmitAnswerBody = {
    * @maxItems 10
    */
   answers: StandupSubmitAnswerBodyAnswersItem[];
+  /**
+   * @minimum 1
+   * @maximum 9007199254740991
+   * @nullable
+   */
+  baseVersion: number | null;
 };
