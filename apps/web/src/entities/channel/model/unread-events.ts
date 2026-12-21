@@ -67,6 +67,7 @@ export function subscribeToUnread(
       reload.suspect(channelId);
       return;
     }
+    reload.heard(channelId);
     if (me.toLowerCase() === authorId.toLowerCase()) {
       const effect = applyChannelOwnMessage(queryClient, { channelId, seq }, reload.failed);
       if (effect === 'uncertain') {
@@ -82,6 +83,7 @@ export function subscribeToUnread(
     const parsed = MentionNewEvent.safeParse(payload);
     if (!parsed.success) return;
     applyChannelMention(queryClient, parsed.data);
+    reload.heard(parsed.data.channelId);
     // The event comes after the commit, so a list loaded in between already counts this mention:
     // mentions are rare, so the lists are simply reloaded and the server count wins.
     reload.now();

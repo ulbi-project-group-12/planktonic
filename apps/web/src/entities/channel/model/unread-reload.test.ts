@@ -392,7 +392,8 @@ describe('unread lists that lost a load or an event (UL-800)', () => {
       expect(tab.server.loads).toBe(1);
       expect(tab.count()).toBe(1);
       await pass(600_000);
-      expect(tab.server.loads).toBe(1);
+      // And the check of the calm channel (UL-796).
+      expect(tab.server.loads).toBe(2);
     },
   );
 
@@ -461,7 +462,8 @@ describe('unread lists that lost a load or an event (UL-800)', () => {
       expect(tab.server.loads).toBe(2);
       await pass(120_000);
       expect(tab.count()).toBe(tab.truth());
-      expect(tab.server.loads).toBe(2);
+      // And the check of the calm channel (UL-796).
+      expect(tab.server.loads).toBe(3);
     },
   );
 
@@ -484,13 +486,13 @@ describe('unread lists that lost a load or an event (UL-800)', () => {
 
   it('loads nothing for own messages without a gap', async () => {
     tab.send();
-    await pass(40_000);
+    await pass(20_000);
     for (let seq = 52; seq < 62; seq += 1) {
       tab.missOwn(1);
       tab.deliver(seq, { own: true });
       await pass(1_000);
     }
-    await pass(60_000);
+    await pass(20_000);
     expect(tab.server.loads).toBe(0);
     expect(tab.count()).toBe(1);
   });
@@ -654,7 +656,8 @@ describe('unread lists that lost a load or an event (UL-800)', () => {
     expect(tab.server.loads).toBe(2);
     await pass(60_000);
     expect(tab.mentions()).toBe(1);
-    expect(tab.server.loads).toBe(2);
+    // And the check of the calm channel (UL-796).
+    expect(tab.server.loads).toBe(3);
   });
 
   it('checks a late message counted after a read of another tab during the load', async () => {
@@ -1097,6 +1100,158 @@ describe('unread lists in a stream that never pauses (UL-808)', () => {
   );
 });
 
+describe('a channel that has gone calm (UL-796)', () => {
+  let tab: ReturnType<typeof open>;
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    tab = open();
+    await pass(60_000);
+    tab.server.loads = 0;
+  });
+  afterEach(() => {
+    tab.close();
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it('finds the last message although its event was lost', async () => {
+    tab.send();
+    await pass(2_000);
+    tab.miss(1);
+    await pass(27_000);
+    expect(tab.count()).toBe(1);
+    await pass(2_000);
+    expect(tab.count()).toBe(2);
+  });
+
+  it('finds it also when the list was loaded between the last event and the lost one', async () => {
+    tab.send();
+    await pass(2_000);
+    tab.reconnect();
+    await pass(2_000);
+    tab.miss(1);
+    await pass(27_000);
+    expect(tab.count()).toBe(2);
+  });
+
+  it('finds a mention whose event was lost', async () => {
+    tab.server.mentions = 1;
+    tab.send();
+    await pass(31_000);
+    expect(tab.mentions()).toBe(1);
+  });
+
+  it('finds a message lost after a mention whose own message was lost too', async () => {
+    tab.miss(1);
+    tab.server.mentions = 1;
+    tab.emit(MENTION_NEW_EVENT, {
+      channelId: CHANNELS[0],
+      messageId: '019a8f00-0000-7000-8000-0000000000f1',
+      seq: '51',
+      authorId: PEER,
+      kind: 'USER',
+    });
+    await pass(2_000);
+    expect(tab.count()).toBe(1);
+    tab.miss(1);
+    await pass(29_000);
+    expect(tab.count()).toBe(2);
+  });
+
+  it('is checked once after a burst, and never while the messages go on', async () => {
+    for (let sent = 0; sent < 300; sent += 1) {
+      tab.send();
+      await pass(1_000);
+    }
+    expect(tab.server.loads).toBe(0);
+    await pass(31_000);
+    expect(tab.server.loads).toBe(1);
+    await pass(1_800_000);
+    expect(tab.server.loads).toBe(1);
+  });
+
+  it('is checked at a random moment, not by all tabs together', async () => {
+    vi.mocked(Math.random).mockReturnValue(0.9);
+    tab.send();
+    await pass(56_000);
+    expect(tab.server.loads).toBe(0);
+    await pass(2_000);
+    expect(tab.server.loads).toBe(1);
+  });
+
+  it('shares one check a minute with the other channels, and a busy one does not put it off', async () => {
+    tab.send(1);
+    for (let second = 0; second < 60; second += 1) {
+      tab.send(0);
+      await pass(1_000);
+    }
+    expect(tab.server.loads).toBe(1);
+    // Channel 1 again, calm at 91 s; the last check was at 30 s, so both channels share the next one.
+    tab.send(1);
+    await pass(300_000);
+    expect(tab.server.loads).toBe(2);
+  });
+
+  it('is checked again when a message came during the check', async () => {
+    tab.server.latency = 2_000;
+    tab.send();
+    await pass(31_500);
+    expect(tab.server.loads).toBe(1);
+    tab.send();
+    tab.miss(1);
+    await pass(63_000);
+    expect(tab.server.loads).toBe(2);
+    expect(tab.count()).toBe(3);
+  });
+
+  it('is checked in all lists that hold it together', async () => {
+    let loads = 0;
+    const other = new QueryObserver<ListChannelsResponse>(tab.queryClient, {
+      queryKey: getChannelListQueryKey('team', 'MOBILE'),
+      queryFn: () => {
+        loads += 1;
+        return tab.queryClient.getQueryData(getChannelListQueryKey('team', 'WEB')) ?? [];
+      },
+    });
+    const stop = other.subscribe(() => undefined);
+    await pass(40_000);
+    loads = 0;
+    tab.send();
+    await pass(31_000);
+    expect([tab.server.loads, loads]).toEqual([1, 1]);
+    stop();
+  });
+
+  it('waits for a minute after the check of another list', async () => {
+    const id = '019a8f00-0000-7000-8000-0000000000e3';
+    const [listed] =
+      tab.queryClient.getQueryData<ListChannelsResponse>(getChannelListQueryKey('team', 'WEB')) ??
+      [];
+    if (!listed) throw new Error('no channel');
+    let loads = 0;
+    const other = new QueryObserver<ListChannelsResponse>(tab.queryClient, {
+      queryKey: getChannelListQueryKey('team', 'MOBILE'),
+      queryFn: () => {
+        loads += 1;
+        return [{ ...listed, id }];
+      },
+    });
+    const stop = other.subscribe(() => undefined);
+    await pass(40_000);
+    loads = 0;
+    tab.send();
+    await pass(10_000);
+    tab.server.channels.push({ id, last: 50, read: 50, own: new Set() });
+    tab.send(2);
+    await pass(75_000);
+    expect([tab.server.loads, loads]).toEqual([1, 0]);
+    await pass(10_000);
+    expect([tab.server.loads, loads]).toEqual([1, 1]);
+    stop();
+  });
+});
+
 describe('the first load of a list (UL-796)', () => {
   let tab: ReturnType<typeof open>;
   beforeEach(async () => {
@@ -1117,7 +1272,7 @@ describe('the first load of a list (UL-796)', () => {
     tab.send();
     await pass(LATENCY_MS);
     expect(tab.count()).toBe(1);
-    await pass(60_000);
+    await pass(20_000);
     expect(tab.server.loads).toBe(1);
   });
 

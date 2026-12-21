@@ -16,6 +16,14 @@ const QUIET_MS = 5_000;
 const PATIENCE_MS = 60_000;
 /** Doubts load one list at most this often, however many channels raise them. */
 const RECOUNT_GAP_MS = 15_000;
+/**
+ * Nothing tells of a lost event when no other one follows it (UL-796). So each channel that had live
+ * events is checked once after a pause this long, and up to `CALM_SPREAD_MS` more: the tabs of all
+ * its members heard the same last event. A tab makes one such check in `CALM_GAP_MS`.
+ */
+const CALM_MS = 30_000;
+const CALM_SPREAD_MS = 30_000;
+const CALM_GAP_MS = 60_000;
 /** An event is at most this late: after that, a message is not one the list had counted. */
 const LATE_EVENT_MS = 30_000;
 /** So many loads at once may mentions and own messages start in this time; the rest wait. */
@@ -64,9 +72,13 @@ interface Doubt {
   quietAt: number;
   /** The list is not loaded for this doubt sooner than this after the last load for doubts. */
   gap: number;
+  /** Only a check to make once the channel is calm. An earlier load does not replace it. */
+  calm?: true;
 }
 
 const ANY_CHANNEL = '';
+/** The check of a calm channel is kept beside a real doubt about its count. */
+const calmKey = (channelId: string) => `calm:${channelId}`;
 
 /**
  * Keeps the unread lists converging with the server without any action by the user (UL-800):
@@ -75,11 +87,15 @@ const ANY_CHANNEL = '';
  *   that the next connection or the next access token loads the lists (UL-808);
  * - a list whose count is in doubt is loaded once, after a pause in the channel the doubt is about:
  *   messages in other channels do not put it off (UL-808);
+ * - a list is loaded once more after the live events of a channel have stopped, however sure its count
+ *   looks: the last event may have been lost (UL-796);
  * - an answer keeps what arrived while it was on its way, so messages never restart a load.
  */
 export interface UnreadReload {
   /** A foreign message was counted; `doubt` names the lists that only a load can confirm. */
   messageCounted: (channelId: string, doubt: UnreadDoubt) => void;
+  /** A live event of this channel came: its lists are checked once no more of them come. */
+  heard: (channelId: string) => void;
   /** The count of this channel is in doubt in these lists, by default in all that may have it. */
   suspect: (channelId: string, hashes?: readonly string[]) => void;
   /** Loads these lists now, all of them by default; not a list that waits for its retry. */
@@ -98,6 +114,8 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
   const suspects = new Map<string, Map<string, Doubt>>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
+  /** When a list was last loaded only to check a calm channel, whichever list it was. */
+  let calmCheckAt = Number.NEGATIVE_INFINITY;
 
   const stateOf = (hash: string): ListState => {
     let state = lists.get(hash);
@@ -122,19 +140,31 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
     void queryClient.invalidateQueries({ predicate: (query) => query.queryHash === hash });
   };
 
-  const dueAt = (hash: string): number => {
+  const doubtDueAt = (hash: string, { since, quietAt, gap, calm }: Doubt): number => {
     const { recountedAt = Number.NEGATIVE_INFINITY } = stateOf(hash);
-    return Math.min(
-      ...[...(suspects.get(hash)?.values() ?? [])].map(({ since, quietAt, gap }) =>
-        Math.max(recountedAt + gap, Math.min(quietAt, since + PATIENCE_MS)),
-      ),
-    );
+    const lastAt = calm ? Math.max(recountedAt, calmCheckAt) : recountedAt;
+    return Math.max(lastAt + gap, Math.min(quietAt, since + PATIENCE_MS));
+  };
+  const dueAt = (hash: string): number =>
+    Math.min(...[...(suspects.get(hash)?.values() ?? [])].map((doubt) => doubtDueAt(hash, doubt)));
+  /** A load settles every doubt, but an event may still be lost before the channel is calm. */
+  const settleDoubts = (hash: string, now = 0) => {
+    const doubts = suspects.get(hash);
+    for (const [key, { calm, quietAt }] of doubts ?? []) {
+      if (!calm || quietAt <= now) doubts?.delete(key);
+    }
+    if (doubts?.size === 0) suspects.delete(hash);
   };
   const loadSuspects = () => {
     const now = Date.now();
+    let calmChecked = false;
     for (const hash of [...suspects.keys()]) {
-      if (dueAt(hash) > now) continue;
-      suspects.delete(hash);
+      const due = [...(suspects.get(hash)?.values() ?? [])].filter(
+        (doubt) => doubtDueAt(hash, doubt) <= now,
+      );
+      if (due.length === 0) continue;
+      if (due.every(({ calm }) => calm)) calmChecked = true;
+      settleDoubts(hash, now);
       const state = stateOf(hash);
       if (state.failed) continue;
       state.recount = true;
@@ -143,6 +173,8 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
       // A paused load has asked nothing yet: its answer will settle this doubt.
       else if (status !== 'paused') state.again = true;
     }
+    // Only now: a channel in several lists is checked in all of them together.
+    if (calmChecked) calmCheckAt = now;
     wait();
   };
   const wait = () => {
@@ -247,7 +279,7 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
       again: false,
     });
     state.loadedAt = Date.now();
-    if (!state.doubtedWhileLoading) suspects.delete(hash);
+    if (!state.doubtedWhileLoading) settleDoubts(hash);
     if (settleLoadedList(queryClient, query)) suspectRarely(hash);
     // Not from inside the answer: the query is still busy with it.
     if (again) {
@@ -327,6 +359,22 @@ export function createUnreadReload(queryClient: QueryClient): UnreadReload {
         for (const doubt of [doubts.get(id), doubts.get(ANY_CHANNEL)]) {
           if (doubt) doubt.quietAt = Date.now() + QUIET_MS;
         }
+      }
+      wait();
+    },
+    heard: (channelId) => {
+      // From the last event on, not from the first: a stream is not checked while it goes on.
+      const since = Date.now();
+      const quietAt = since + CALM_MS + CALM_SPREAD_MS * Math.random();
+      for (const hash of listsWith(queryClient, channelId)) {
+        const doubts = suspects.get(hash) ?? new Map<string, Doubt>();
+        doubts.set(calmKey(channelId.toLowerCase()), {
+          since,
+          quietAt,
+          gap: CALM_GAP_MS,
+          calm: true,
+        });
+        suspects.set(hash, doubts);
       }
       wait();
     },
