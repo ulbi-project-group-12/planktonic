@@ -225,37 +225,48 @@ function isEndedMembership(queryClient: QueryClient, event: ProjectRemovedEvent)
   return addedAt !== undefined && Date.parse(event.removedAt) < addedAt;
 }
 
+/** Data of a project that only its members may read, of any project, and "My work". */
+function isProjectScopedProtected(query: Query): boolean {
+  const key = firstKey(query);
+  return (
+    (PROJECT_PROTECTED_SUBTREE.test(key) && !key.endsWith('/channels')) ||
+    isTaskMention(query) ||
+    isMyTasks(query)
+  );
+}
+
+/**
+ * Drops the data of a protected query as soon as the server refuses it (403, 404), whichever read
+ * was refused: `task:updated` or an edit may replace the read of a recheck, and a slow read of
+ * another query must not keep refused data on screen (UL-772). Any other failure keeps the data.
+ */
+function dropRefusedData(queryClient: QueryClient): () => void {
+  return queryClient.getQueryCache().subscribe((event) => {
+    if (event.type !== 'updated' || event.action.type !== 'error') return;
+    const query = event.query as Query;
+    const { data, error } = query.state;
+    if (data === undefined || !isProjectScopedProtected(query)) return;
+    if (hasApiStatus(error, 403) || hasApiStatus(error, 404)) query.setState({ data: undefined });
+  });
+}
+
 /**
  * Asks the server again about cached data the user may have lost. Closed protected queries are
- * removed; mounted ones refetch and lose their data only when the server now refuses it, each with
- * its own answer: a slow read of another query does not keep refused data on screen. They are not
- * reset up front: an emptied query unmounts the open card together with the text the user is typing
- * there. Everything else that is stale is only invalidated. With `dropOnFailure` a read that failed
- * for good drops the data too, whatever the error.
+ * removed; mounted ones refetch and lose their data only when the server now refuses it
+ * (`dropRefusedData`). They are not reset up front: an emptied query unmounts the open card
+ * together with the text the user is typing there. Everything else that is stale is only
+ * invalidated.
  */
 async function recheckAccess(
   queryClient: QueryClient,
   isStale: (query: Query) => boolean,
   isProtected: (query: Query) => boolean,
-  { dropOnFailure = false } = {},
 ): Promise<void> {
   await queryClient.cancelQueries({ predicate: isStale });
   queryClient.removeQueries({
     predicate: (query) => isProtected(query) && query.getObserversCount() === 0,
   });
-  // The cache reports the end of each read, also of one that replaced a read started here.
-  const stopDropping = queryClient.getQueryCache().subscribe((event) => {
-    if (event.type !== 'updated' || event.action.type !== 'error') return;
-    const query = event.query as Query;
-    if (query.state.data === undefined || !isProtected(query)) return;
-    const refused = hasApiStatus(query.state.error, 403) || hasApiStatus(query.state.error, 404);
-    if (refused || dropOnFailure) query.setState({ data: undefined });
-  });
-  try {
-    await queryClient.invalidateQueries({ predicate: isStale });
-  } finally {
-    stopDropping();
-  }
+  await queryClient.invalidateQueries({ predicate: isStale });
 }
 
 /**
@@ -373,9 +384,7 @@ export function applyProjectChanged(queryClient: QueryClient, payload: unknown):
  *
  * A late event of a membership that ended before the current one began (UL-772) clears nothing up
  * front, so an open task card keeps its unsaved text; the server is still asked, and a refusal
- * drops the data. So does a read that fails for good: the order of the events rests on a clock, so
- * without an answer they do not prove the access. Whenever the order is not known, the event clears
- * everything at once.
+ * drops the data. Whenever the order is not known, the event clears everything at once.
  */
 export function applyProjectRemoved(queryClient: QueryClient, payload: unknown): Promise<void> {
   const parsed = ProjectRemovedEvent.safeParse(payload);
@@ -401,7 +410,6 @@ export function applyProjectRemoved(queryClient: QueryClient, payload: unknown):
       queryClient,
       (query) => accessKeys.has(firstKey(query)) || isProtectedQuery(query),
       isProtectedQuery,
-      { dropOnFailure: true },
     );
   }
   const isActiveProtected = (query: Query) =>
@@ -473,14 +481,6 @@ function invalidateChannelAccessQueries(
   // project-scoped subtree (tasks, board, assignees, members, decisions, standups, etc.) and of
   // "My work" is checked again (`recheckAccess`). Lists, details and channel data are only
   // invalidated.
-  const isProjectScopedProtected = (query: Query) => {
-    const key = firstKey(query);
-    return (
-      (PROJECT_PROTECTED_SUBTREE.test(key) && !key.endsWith('/channels')) ||
-      isTaskMention(query) ||
-      isMyTasks(query)
-    );
-  };
   const isStale = (query: Query) => {
     const key = firstKey(query);
     return (
@@ -506,6 +506,8 @@ function invalidateChannelAccessQueries(
  * (`runCatchUp`), and `syncing` lasts until the refreshed data is in. `project:added` and
  * `project:removed` always join it: they also cancel task reads that `task:updated` is counted for
  * elsewhere (UL-772). On a live connection that is quiet: joining never starts `syncing`.
+ *
+ * While subscribed, a protected query the server refuses loses its data (`dropRefusedData`).
  *
  * Subscribing on a live connection (a remount) runs the catch-up at once but quietly
  * (`runCatchUp`): it is not a reconnect, so it does not show the syncing banner.
@@ -553,6 +555,7 @@ export function subscribeToChannelAccess(
       return invalidateChannelAccessQueries(queryClient, refetchProjects);
     });
   const unregisterCatchUp = registerCatchUp(catchUpTask);
+  const stopDropping = dropRefusedData(queryClient);
 
   socket.on(CHANNEL_REMOVED_EVENT, onRemoved);
   socket.on(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);
@@ -566,6 +569,7 @@ export function subscribeToChannelAccess(
 
   return () => {
     unregisterCatchUp();
+    stopDropping();
     socket.off(CHANNEL_REMOVED_EVENT, onRemoved);
     socket.off(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);
     socket.off(CHANNEL_CHANGED_EVENT, onChannelChanged);

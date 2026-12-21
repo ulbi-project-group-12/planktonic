@@ -87,9 +87,21 @@ async function openCard() {
     disconnect: vi.fn(),
   };
   vi.mocked(io).mockImplementation((() => transport) as unknown as typeof io);
-  const reads = { hold: false, refuse: false, refuseHistory: false, answers: [] as (() => void)[] };
+  const reads = {
+    hold: false,
+    refuse: false,
+    refuseHistory: false,
+    holdMembers: false,
+    fail: false,
+    answers: [] as (() => void)[],
+    failures: 0,
+  };
   server.use(
     http.get(`${PROJECT_URL}/tasks/WEB-12`, async () => {
+      if (reads.fail) {
+        reads.failures += 1;
+        return HttpResponse.json({ statusCode: 500, message: 'down' }, { status: 500 });
+      }
       const { refuse } = reads;
       if (reads.hold) await new Promise<void>((resolve) => reads.answers.push(resolve));
       return refuse
@@ -100,7 +112,10 @@ async function openCard() {
         : HttpResponse.json(task);
     }),
     http.get(`${PROJECT_URL}/columns`, () => HttpResponse.json([task.column])),
-    http.get(`${PROJECT_URL}/assignees`, () => HttpResponse.json([])),
+    http.get(`${PROJECT_URL}/assignees`, async () => {
+      if (reads.holdMembers) await new Promise(() => undefined);
+      return HttpResponse.json([]);
+    }),
     http.get(`${PROJECT_URL}/tasks/WEB-12/events`, () =>
       reads.refuseHistory
         ? HttpResponse.json(
@@ -194,6 +209,38 @@ describe('TaskView and the end of a project membership (UL-772)', () => {
     reads.answers[0]?.();
 
     expect(await screen.findByRole('heading', { name: TITLE })).toBeInTheDocument();
+  });
+
+  it('keeps a confirmed card and its text when a later read fails while the recheck still runs', async () => {
+    const { reads, emit } = await openCard();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit title' }));
+    const draft = screen.getByRole('textbox', { name: 'Task title' });
+    await userEvent.type(draft, ' draft');
+    emit(PROJECT_ADDED_EVENT, { ...project, addedAt: '2026-12-21T10:00:01.000Z' });
+
+    // The recheck confirms the card, but its read of the assignees hangs.
+    reads.hold = true;
+    reads.holdMembers = true;
+    emit(PROJECT_REMOVED_EVENT, { ...project, removedAt: '2026-12-21T10:00:00.000Z' });
+    await waitFor(() => {
+      expect(reads.answers).toHaveLength(1);
+    });
+    reads.answers[0]!();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    reads.fail = true;
+    emit(TASK_UPDATED_EVENT, {
+      workspaceSlug: project.workspaceSlug,
+      task: { key: 'WEB-12', projectKey: 'WEB', title: TITLE, status: 'TODO' },
+      version: 2,
+    });
+    await waitFor(() => {
+      expect(reads.failures).toBe(1);
+    });
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(draft).toBeInTheDocument();
+    expect(draft).toHaveValue(`${TITLE} draft`);
   });
 
   it('drops refused history at once while the read of the task still hangs', async () => {
