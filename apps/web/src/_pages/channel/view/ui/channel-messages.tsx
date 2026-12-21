@@ -170,11 +170,11 @@ function measureFeed(list: HTMLElement) {
  * scroll of the reader's changes nothing.
  *
  * `scrollTo` is what `scrollToIndex` ends in. Virtuoso calls it again when rows are measured within
- * 150 ms and has no way to cancel that, so `isTakenOver` drops it once the reader has moved the feed.
+ * 150 ms and has no way to cancel that, so `allowsScrollTo` can refuse it.
  */
 function watchListScrolls(
   list: HTMLElement,
-  isTakenOver: () => boolean,
+  allowsScrollTo: () => boolean,
   onListScroll: () => void,
 ): void {
   for (const method of ['scrollTo', 'scrollBy'] as const) {
@@ -184,7 +184,7 @@ function watchListScrolls(
       configurable: true,
       writable: true,
       value: (...args: unknown[]) => {
-        if (method === 'scrollTo' && isTakenOver()) return;
+        if (method === 'scrollTo' && !allowsScrollTo()) return;
         scroll(...args);
         onListScroll();
       },
@@ -391,26 +391,46 @@ export function ChannelMessages({
   const knownTopRef = useRef(0);
   /** The size of the feed at that moment. */
   const knownSizeRef = useRef<ReturnType<typeof measureFeed> | null>(null);
-  /** Whether the reader has scrolled up since the feed last sent the list somewhere. */
-  const takenOverRef = useRef(false);
+  /** Where the feed ended before its size last changed: a cut offset lands exactly there. */
+  const previousEndRef = useRef(-1);
+  const noteSize = useCallback((list: HTMLElement) => {
+    const size = knownSizeRef.current;
+    const next = measureFeed(list);
+    if (size?.list === list && size.content - size.viewport !== next.content - next.viewport) {
+      previousEndRef.current = size.content - size.viewport;
+    }
+    knownSizeRef.current = next;
+  }, []);
+  /**
+   * The last scroll the feed asked the list for: the list may repeat it, unless a scroll up of the
+   * reader's has overtaken it. The scroll a list opens with is not one of these and always goes
+   * through, also when the wheel still turns from the channel before.
+   */
+  const askedScrollRef = useRef<'none' | 'repeats' | 'overtaken'>('none');
   const scrollListTo = useCallback((location: FlatIndexLocationWithAlign) => {
-    takenOverRef.current = false;
+    askedScrollRef.current = 'repeats';
     listRef.current?.scrollToIndex(location);
   }, []);
-  const setScroller = useCallback((element: HTMLElement | Window | null) => {
-    const list = element instanceof HTMLElement ? element : null;
-    scrollerRef.current = list;
-    if (list) {
-      const noteTop = () => {
-        knownTopRef.current = list.scrollTop;
-        knownSizeRef.current = measureFeed(list);
-      };
-      noteTop();
-      takenOverRef.current = false;
-      watchListScrolls(list, () => takenOverRef.current, noteTop);
-    }
-    setScrollerElement(scrollerRef.current);
-  }, []);
+  const overtakeListScroll = () => {
+    if (askedScrollRef.current === 'repeats') askedScrollRef.current = 'overtaken';
+  };
+  const setScroller = useCallback(
+    (element: HTMLElement | Window | null) => {
+      const list = element instanceof HTMLElement ? element : null;
+      scrollerRef.current = list;
+      if (list) {
+        const noteTop = () => {
+          knownTopRef.current = list.scrollTop;
+          noteSize(list);
+        };
+        noteTop();
+        askedScrollRef.current = 'none';
+        watchListScrolls(list, () => askedScrollRef.current !== 'overtaken', noteTop);
+      }
+      setScrollerElement(scrollerRef.current);
+    },
+    [noteSize],
+  );
   const deferredOlderChannelRef = useRef<string | undefined>(undefined);
   const { fetchNextPage, hasNextPage, isFetching, isFetchingNextPage, isFetchNextPageError } =
     messages;
@@ -909,18 +929,20 @@ export function ChannelMessages({
     const known = knownTopRef.current;
     knownTopRef.current = list.scrollTop;
     const size = knownSizeRef.current;
-    knownSizeRef.current = measureFeed(list);
+    noteSize(list);
     // Content that got shorter moves the offset up too: the old one lies beyond the end then.
     const cutOff = known > list.scrollHeight - list.clientHeight + 1;
     if (list.scrollTop < known && !cutOff && !isAtBottom(list)) {
       atBottomRef.current = false;
-      // Content that got shorter and grew again can look the same. The list may put that right, so
-      // only a scroll in a feed of the same size is surely the reader's.
+      // Content that got shorter and grew again can look the same, and the list's repeat puts that
+      // right. So only a scroll in a feed of the same size counts here, and not one to where the
+      // feed ended before: a page that drops an old row for a new one goes back and forth.
       if (
-        size?.content === knownSizeRef.current.content &&
-        size.viewport === knownSizeRef.current.viewport
+        size?.content === list.scrollHeight &&
+        size.viewport === list.clientHeight &&
+        Math.abs(list.scrollTop - previousEndRef.current) > 1
       ) {
-        takenOverRef.current = true;
+        overtakeListScroll();
       }
       pendingFollowRef.current?.();
     } else if (list.scrollTop > known && isAtBottom(list)) {
@@ -1138,7 +1160,7 @@ export function ChannelMessages({
         readerLeavingAtRef.current = Number.NEGATIVE_INFINITY;
       } else if (up && scrollerElement.scrollHeight > scrollerElement.clientHeight) {
         readerLeavingAtRef.current = performance.now();
-        takenOverRef.current = true;
+        overtakeListScroll();
       }
     };
     // A finger that moves slowly is still the reader's long after it touched the feed.

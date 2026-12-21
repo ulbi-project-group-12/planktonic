@@ -190,10 +190,8 @@ describe('ChannelMessages scroll (UL-830)', () => {
   /** A feed of 1000 px in a 300 px viewport, read to its end, with a clock the test moves. */
   async function openAtEnd(channelId: string) {
     let now = 1_000_000;
-    const spies = [
-      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300),
-      vi.spyOn(performance, 'now').mockImplementation(() => now),
-    ];
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const viewport = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300);
     const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
     const { queryClient, rerender } = renderWithApi(subject(channelId), {
       queryClient: createQueryClient({ retry: false }),
@@ -216,6 +214,9 @@ describe('ChannelMessages scroll (UL-830)', () => {
       growTo: (value: number) => {
         height.mockReturnValue(value);
       },
+      resizeTo: (value: number) => {
+        viewport.mockReturnValue(value);
+      },
       switchTo: (nextId: string) => {
         rerender(subject(nextId));
       },
@@ -227,7 +228,7 @@ describe('ChannelMessages scroll (UL-830)', () => {
       },
       pill: () => screen.queryByRole('button', { name: /new message/ }),
       restore: () => {
-        for (const spy of [...spies, height]) spy.mockRestore();
+        for (const spy of [clock, viewport, height]) spy.mockRestore();
       },
     };
   }
@@ -362,6 +363,64 @@ describe('ChannelMessages scroll (UL-830)', () => {
       expect(view.feed.scrollTop).toBe(762);
     } finally {
       view.restore();
+    }
+  });
+
+  it('lets the list repeat its scroll when the feed may have changed its height', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      view.growTo(1062);
+      view.feed.scrollTo({ top: 762 });
+      // The composer shrank and cut the offset to 562, then grew past its old height.
+      view.resizeTo(280);
+      view.scrollTo(562);
+      view.feed.scrollTo({ top: 782 });
+      expect(view.feed.scrollTop).toBe(782);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('lets the list repeat its scroll when the offset was cut to the end before', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      view.growTo(1000);
+      view.feed.scrollTo({ top: 700 });
+      view.growTo(1062);
+      view.feed.scrollTo({ top: 762 });
+      // The feed was 1000 px once more for a moment, and has its height back at the scroll event.
+      view.scrollTo(700);
+      view.feed.scrollTo({ top: 762 });
+      expect(view.feed.scrollTop).toBe(762);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('lets a list make the scroll it opens with after a wheel step up', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    renderWithApi(subject(channel.id), { queryClient: createQueryClient({ retry: false }) });
+    const feed = await screen.findByRole('log', { name: 'Channel messages' });
+    const height = vi.spyOn(feed, 'scrollHeight', 'get').mockReturnValue(1000);
+    const viewport = vi.spyOn(feed, 'clientHeight', 'get').mockReturnValue(300);
+    try {
+      // The wheel still turns from the channel before.
+      fireEvent.wheel(feed, { deltaY: -100 });
+      feed.scrollTo({ top: 400 });
+      expect(feed.scrollTop).toBe(400);
+      // Rows measured on the way make the list correct that scroll, wherever it leads.
+      fireEvent.wheel(feed, { deltaY: -100 });
+      feed.scrollTo({ top: 450 });
+      expect(feed.scrollTop).toBe(450);
+    } finally {
+      height.mockRestore();
+      viewport.mockRestore();
     }
   });
 
