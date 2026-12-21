@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Job } from 'bullmq';
 import { describe, expect, it } from 'vitest';
-import { NotificationLevelResponseSchema, mentionToken } from '@app/contracts';
+import { MessageResponse, NotificationLevelResponseSchema, mentionToken } from '@app/contracts';
 import {
   type MentionCreatedPayload,
   MentionCreatedPayloadSchema,
@@ -98,18 +98,19 @@ async function level(userId: string, channelId: string) {
   return NotificationLevelResponseSchema.parse(await response.json()).level;
 }
 
-/** Runs the `mention.created` events the sends wrote, as the worker would. */
-async function runMentionJobs() {
-  const rows = await stand.prisma.outbox.findMany({
-    where: { type: 'mention.created' },
-    orderBy: { createdAt: 'asc' },
-  });
-  for (const row of rows) {
-    await processor().process({
-      id: row.id,
-      data: MentionCreatedPayloadSchema.parse(row.payload),
-    } as unknown as Job<MentionCreatedPayload, MentionNotificationResult>);
-  }
+/** Sends a message and runs its `mention.created` event once, as the worker would. */
+async function sendAndNotify(channelId: string, text: string) {
+  const sent = await postMessage(stand.apps[0]!, channelId, text);
+  expect(sent.status).toBe(201);
+  const { id } = MessageResponse.parse(await sent.json());
+  const rows = await stand.prisma.outbox.findMany({ where: { type: 'mention.created' } });
+  const jobs = rows
+    .map((row) => ({ id: row.id, data: MentionCreatedPayloadSchema.parse(row.payload) }))
+    .filter((job) => job.data.messageId === id);
+  expect(jobs).toHaveLength(1);
+  await processor().process(
+    jobs[0] as unknown as Job<MentionCreatedPayload, MentionNotificationResult>,
+  );
 }
 
 const notified = async (userId: string) =>
@@ -175,12 +176,9 @@ describe('channel notification level (UL-348)', () => {
 
   it('makes no notification at "nothing", and one at "mentions only" or without a setting', async () => {
     const { channelId, ann, bob } = await team();
-    const app = stand.apps[0]!;
     expect((await call(ann, channelId, { level: 'NONE' })).status).toBe(200);
 
-    const first = await postMessage(app, channelId, `${mentionToken(ann)} ${mentionToken(bob)} hi`);
-    expect(first.status).toBe(201);
-    await runMentionJobs();
+    await sendAndNotify(channelId, `${mentionToken(ann)} ${mentionToken(bob)} hi`);
 
     expect(await notified(ann)).toBe(0);
     expect(await notified(bob)).toBe(1);
@@ -188,8 +186,7 @@ describe('channel notification level (UL-348)', () => {
     expect(await stand.prisma.mention.count({ where: { userId: ann } })).toBe(1);
 
     expect((await call(ann, channelId, { level: 'MENTIONS' })).status).toBe(200);
-    expect((await postMessage(app, channelId, `${mentionToken(ann)} again`)).status).toBe(201);
-    await runMentionJobs();
+    await sendAndNotify(channelId, `${mentionToken(ann)} again`);
 
     // Only the new message: the muted one does not come back after the change.
     expect(await notified(ann)).toBe(1);
