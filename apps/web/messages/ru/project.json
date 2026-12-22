@@ -153,7 +153,7 @@
     "backToStandup": "К стендапу",
     "questions": "Вопросы",
     "answers": "Ответы",
-    "answeredOf": "{answered, plural, one {Ответил} other {Ответили}} {answered} из {total}",
+    "answeredOf": "{answered, plural, one {Ответил #} few {Ответили #} many {Ответили #} other {Ответили #}} из {total}",
     "whoAnswered": "Кто ответил, а кто ещё нет",
     "answeredList": "Ответили",
     "pendingList": "Ещё не ответили",
