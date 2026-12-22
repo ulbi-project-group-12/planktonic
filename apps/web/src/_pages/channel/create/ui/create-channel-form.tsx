@@ -8,6 +8,7 @@ import { Controller, useForm, type UseFormGetValues, type UseFormSetError } from
 import { useCreateChannel, useChannelFieldError } from '@/entities/channel';
 import { useProject } from '@/entities/project';
 import {
+  getSessionStamp,
   getApiIssues,
   hasApiStatus,
   isApiError,
@@ -79,13 +80,14 @@ export function CreateChannelForm({ workspaceSlug, projectKey }: CreateChannelFo
       setSubmitError(undefined);
       setForbidden(undefined);
       const attempt = ++attemptRef.current;
+      const session = getSessionStamp();
       try {
         const channel = await createChannel.mutateAsync({
           slug: workspaceSlug,
           key: projectKey,
           data: values,
         });
-        if (attempt !== attemptRef.current) return;
+        if (attempt !== attemptRef.current || session !== getSessionStamp()) return;
         router.push(routes.channel(workspaceSlug, channel.id));
       } catch (error) {
         if (attempt !== attemptRef.current) return;

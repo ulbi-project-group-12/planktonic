@@ -1,7 +1,7 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { getAuthMeQueryKey, getSessionGeneration, useUsersUpdateMe } from '@/shared/api';
+import { getAuthMeQueryKey, getSessionStamp, useUsersUpdateMe } from '@/shared/api';
 import { useApplyProfileLocale } from './use-apply-profile-locale';
 
 /**
@@ -15,13 +15,13 @@ export function useSaveLocale() {
   const apply = useApplyProfileLocale();
   return useUsersUpdateMe({
     mutation: {
-      onMutate: () => ({ generation: getSessionGeneration() }),
+      onMutate: () => ({ session: getSessionStamp() }),
       onSuccess: async (me, _variables, sent) => {
-        if (sent.generation !== getSessionGeneration()) return;
+        if (sent.session !== getSessionStamp()) return;
         const queryKey = getAuthMeQueryKey();
         // A GET /api/auth/me in flight would land after this and overwrite the patch.
         await queryClient.cancelQueries({ queryKey });
-        if (sent.generation !== getSessionGeneration()) return;
+        if (sent.session !== getSessionStamp()) return;
         queryClient.setQueryData(queryKey, me);
         apply(me.locale);
       },

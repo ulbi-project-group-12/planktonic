@@ -229,6 +229,7 @@ export class TasksRepository {
             position: true,
             priority: true,
             dueAt: true,
+            version: true,
             assignee: { select: { id: true, name: true } },
           },
         },

@@ -4,6 +4,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isApiError, signInWithApple, useApiErrorText } from '@/shared/api';
 import {
+  cn,
   type FetchedNonce,
   type RenderTwoFactorStep,
   SIGN_IN_NONCE_MAX_AGE_MS,
@@ -80,8 +81,9 @@ function sharedName(user: AppleSignInSuccess['user']) {
  *
  * The nonce and the script are ready before the click, so the popup opens in the click itself
  * and is not blocked. A closed popup spends nothing; a completed one spends the nonce. Without
- * Sign in with Apple on the server (503, no Services ID) or with the script blocked, nothing
- * renders: the other ways to sign in stay.
+ * Sign in with Apple on the server (503, no Services ID) or with the script blocked, the block
+ * turns invisible but keeps its place, so that nothing around it moves (UL-836): the other ways to
+ * sign in stay. A page that knows the server has no Sign in with Apple does not render it at all.
  */
 export function AppleSignIn({
   next,
@@ -236,9 +238,11 @@ export function AppleSignIn({
       }) ?? null
     );
   }
-  if (!available) return null;
   return (
-    <div className="flex w-full flex-col gap-3">
+    <div
+      className={cn('flex w-full flex-col gap-3', !available && 'invisible')}
+      aria-hidden={available ? undefined : true}
+    >
       {error ? <Alert palette="danger" title={t('apple.failed')} description={error} /> : null}
       {nonceFailed ? (
         <Button

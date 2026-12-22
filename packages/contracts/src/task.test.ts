@@ -286,6 +286,7 @@ describe('task contracts', () => {
               priority: task.priority,
               assignee: null,
               dueAt: null,
+              version: task.version,
             },
           ],
         },
@@ -297,6 +298,12 @@ describe('task contracts', () => {
       BoardResponseSchema.safeParse({ columns: [{ ...board.columns[0], position: '' }] }).success,
     ).toBe(false);
     const [card] = board.columns[0]?.tasks ?? [];
+    // A card without its version cannot be moved (UL-296).
+    expect(
+      BoardResponseSchema.safeParse({
+        columns: [{ ...board.columns[0], tasks: [{ ...card, version: undefined }] }],
+      }).success,
+    ).toBe(false);
     expect(
       BoardResponseSchema.safeParse({
         columns: [{ ...board.columns[0], tasks: [{ ...card, key: 'web-12' }] }],

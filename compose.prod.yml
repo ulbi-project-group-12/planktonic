@@ -121,6 +121,10 @@ services:
       # Prototype and demo routes (UL-471): staging's .env sets true; empty (production) means
       # they answer 404. Read per request, so one image serves both stacks.
       ENABLE_PROTOTYPES: ${ENABLE_PROTOTYPES:-}
+      # Whether the sign-in pages show Google and Apple (UL-836): the same ids the api gets below.
+      # Empty: not rendered. Read per request; only yes or no reaches the browser.
+      GOOGLE_OAUTH_WEB_CLIENT_ID: ${GOOGLE_OAUTH_WEB_CLIENT_ID:-}
+      APPLE_SIGNIN_SERVICES_ID: ${APPLE_SIGNIN_SERVICES_ID:-}
       # Universal Links / App Links (UL-494): the .well-known association files on every host this
       # service answers (APP_HOST; LANDING_HOST too with compose.prod.server.yml). Empty: that file
       # answers 404. Read per request.

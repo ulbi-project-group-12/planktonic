@@ -4,6 +4,7 @@ import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { useMemo, useState } from 'react';
 import {
+  getSessionStamp,
   type AdminAuditParams,
   adminAudit,
   getAdminAuditQueryKey,
@@ -69,8 +70,11 @@ export function AdminJournalPage() {
 
   const onExport = async () => {
     setExportError(undefined);
+    const session = getSessionStamp();
     try {
       const { csv, filename } = await exportJournal.mutateAsync({ data: params });
+      // Signed out meanwhile: the file is not saved for whoever uses the browser now.
+      if (session !== getSessionStamp()) return;
       downloadCsv(csv, filename);
       // The export itself is journaled (audit.export): refresh so it appears.
       void queryClient.invalidateQueries({ queryKey: getAdminAuditQueryKey() });
