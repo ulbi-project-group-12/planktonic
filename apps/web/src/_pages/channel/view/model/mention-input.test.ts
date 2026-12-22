@@ -191,6 +191,23 @@ describe('decodeMentions (UL-201)', () => {
     expect(encodeMentions(text, picks)).toBe(body);
   });
 
+  it.each([
+    ['a name that reads on into another one', `<@${ANN_1}> Lee, <@${ANN_2}>`],
+    ['two people with nothing between them', `<@${ANN_1}><@${ANN_2}>`],
+    ['@here with nothing after it', `<!here><@${ANN_1}>`],
+  ])('leaves a body as written when it would not encode back: %s', (_, body) => {
+    const people = new Map([
+      [ANN_1, 'Ann'],
+      [ANN_2, 'Ann Lee'],
+    ]);
+
+    expect(decodeMentions(body, (id) => people.get(id))).toEqual({ text: body, picks: [] });
+  });
+
+  it('shows a name for an id stored in upper case', () => {
+    expect(decodeMentions(`hi <@${ANN_1.toUpperCase()}>`, () => 'Ann').text).toBe('hi @Ann');
+  });
+
   it('never gives a person the label of @here', () => {
     const HERE_USER = '019a8f00-0000-7000-8000-0000000000e1';
     const body = `<@${HERE_USER}> <!here>`;

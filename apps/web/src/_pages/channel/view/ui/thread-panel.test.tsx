@@ -1,11 +1,16 @@
+import { useState } from 'react';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
-import type { GetThreadResponse, ThreadReplyResponse } from '@app/contracts';
+import {
+  type GetThreadResponse,
+  MESSAGE_BODY_MAX_LENGTH,
+  type ThreadReplyResponse,
+} from '@app/contracts';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
-import { ThreadPanel } from './thread-panel';
+import { type ReplyEdit, ThreadPanel } from './thread-panel';
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
 const ROOT = '00000000-0000-7000-8000-000000000003';
@@ -60,23 +65,42 @@ function serveThread(total: number, failFrom = Infinity) {
   return asked;
 }
 
-function panel(targetReplyId: string | null) {
+/** The panel under its owner, which keeps the edit while "Toggle panel" closes it. */
+function Host({ targetReplyId }: { targetReplyId: string | null }) {
+  const [open, setOpen] = useState(true);
+  const [editing, setEditing] = useState<ReplyEdit | null>(null);
   return (
-    <ThreadPanel
-      workspaceSlug="team"
-      channelId={CHANNEL}
-      rootId={ROOT}
-      isArchived={false}
-      canModerate={false}
-      targetReplyId={targetReplyId}
-      mentionSource={{
-        kind: 'people',
-        people: [{ userId: AUTHOR, name: 'Boris' }],
-        offerHere: false,
-      }}
-    />
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setOpen(!open);
+        }}
+      >
+        Toggle panel
+      </button>
+      {open ? (
+        <ThreadPanel
+          workspaceSlug="team"
+          channelId={CHANNEL}
+          rootId={ROOT}
+          isArchived={false}
+          canModerate={false}
+          targetReplyId={targetReplyId}
+          mentionSource={{
+            kind: 'people',
+            people: [{ userId: AUTHOR, name: 'Boris' }],
+            offerHere: false,
+          }}
+          editing={editing}
+          onEditChange={setEditing}
+        />
+      ) : null}
+    </>
   );
 }
+
+const panel = (targetReplyId: string | null) => <Host targetReplyId={targetReplyId} />;
 
 const rowOf = (text: string) => screen.getByText(text).closest('article');
 
@@ -130,9 +154,13 @@ describe('ThreadPanel: a linked reply (UL-841)', () => {
     expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
-  it('shows a mention by name, in the reply and in its editor, and saves it as a mention', async () => {
-    const token = `<@${AUTHOR}>`;
-    const bodies: unknown[] = [];
+  const TOKEN = `<@${AUTHOR}>`;
+
+  /** One own reply with `body`; `save` answers its PATCH. Opens its editor. */
+  async function editReply(
+    body: string,
+    save: (sent: { body: string; version: number }) => Response | Promise<Response>,
+  ) {
     server.use(
       http.get('*/api/auth/me', () =>
         HttpResponse.json({ id: AUTHOR, name: 'Boris', email: 'b@example.com' }),
@@ -141,27 +169,123 @@ describe('ThreadPanel: a linked reply (UL-841)', () => {
         HttpResponse.json([{ userId: AUTHOR, name: 'Boris', role: 'MEMBER' }]),
       ),
       http.get('*/api/channels/:channelId/messages/:rootId/replies', () =>
-        HttpResponse.json({ root, replies: [reply(1, `hi ${token}`)], hasMore: false }),
+        HttpResponse.json({ root, replies: [reply(1, body), reply(2)], hasMore: false }),
       ),
-      http.patch('*/api/channels/:channelId/messages/:rootId/replies/:id', async ({ request }) => {
-        bodies.push(await request.json());
-        return HttpResponse.json({ ...reply(1, `hello ${token}`), version: 2 });
-      }),
+      http.patch('*/api/channels/:channelId/messages/:rootId/replies/:id', async ({ request }) =>
+        save((await request.json()) as { body: string; version: number }),
+      ),
     );
     const user = userEvent.setup();
     renderWithApi(panel(null));
+    await openMenu(user, (await screen.findByText('@Boris')).closest('article'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    return { user, editor: screen.getByRole('textbox', { name: 'Edit message' }) };
+  }
 
-    const row = (await screen.findByText('@Boris')).closest('article');
+  async function openMenu(user: ReturnType<typeof userEvent.setup>, row: HTMLElement | null) {
     if (!row) throw new Error('no reply row');
     await user.hover(row);
     await user.click(within(row).getByRole('button', { name: 'Message actions' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
-    const editor = screen.getByDisplayValue('hi @Boris');
+  }
+
+  const toggle = (user: ReturnType<typeof userEvent.setup>) =>
+    user.click(screen.getByRole('button', { name: 'Toggle panel' }));
+
+  it('shows a mention by name, in the reply and in its editor, and saves it as a mention', async () => {
+    const bodies: unknown[] = [];
+    const { user, editor } = await editReply(`hi ${TOKEN}`, (sent) => {
+      bodies.push(sent);
+      return HttpResponse.json({ ...reply(1, sent.body), version: 2 });
+    });
+    expect(editor).toHaveValue('hi @Boris');
+
     await user.type(editor, 'hello', { initialSelectionStart: 0, initialSelectionEnd: 2 });
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {
-      expect(bodies).toEqual([{ body: `hello ${token}`, version: 1 }]);
+      expect(editor).not.toBeInTheDocument();
+    });
+    expect(bodies).toEqual([{ body: `hello ${TOKEN}`, version: 1 }]);
+  });
+
+  it('checks the length a reply is stored with, not the shorter one shown', async () => {
+    const { user, editor } = await editReply(
+      `${TOKEN} ${'x'.repeat(MESSAGE_BODY_MAX_LENGTH - TOKEN.length - 1)}`,
+      () => HttpResponse.error(),
+    );
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+
+    await user.type(editor, 'y');
+
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it('keeps an unfinished edit while the panel is closed, and never replaces it', async () => {
+    const { user, editor } = await editReply(`hi ${TOKEN}`, () => HttpResponse.error());
+    await user.type(editor, ' unsaved');
+
+    await toggle(user);
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    await toggle(user);
+
+    expect(await screen.findByDisplayValue('hi @Boris unsaved')).toBeInTheDocument();
+    await openMenu(user, rowOf('reply 2'));
+    expect(await screen.findByRole('menuitem', { name: 'Edit' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  });
+
+  it('ends the edit when its save succeeds after the panel has closed', async () => {
+    let answer: () => void = () => undefined;
+    const { user, editor } = await editReply(`hi ${TOKEN}`, async (sent) => {
+      await new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      return HttpResponse.json({ ...reply(1, sent.body), version: 2 });
+    });
+    await user.type(editor, ' saved');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await toggle(user);
+    await toggle(user);
+    expect(await screen.findByDisplayValue('hi @Boris saved')).toBeInTheDocument();
+
+    answer();
+
+    await waitFor(() => {
+      expect(screen.queryByDisplayValue('hi @Boris saved')).not.toBeInTheDocument();
+    });
+  });
+
+  it('keeps what was typed while the edit was being saved, on the saved version', async () => {
+    const versions: number[] = [];
+    let answer: () => void = () => undefined;
+    const { user, editor } = await editReply(`hi ${TOKEN}`, async (sent) => {
+      versions.push(sent.version);
+      await new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      return HttpResponse.json({ ...reply(1, sent.body), version: sent.version + 1 });
+    });
+    const save = () => screen.getByRole('button', { name: 'Save' });
+    await user.click(save());
+    await user.type(editor, ' more');
+    await waitFor(() => {
+      expect(versions).toEqual([1]);
+    });
+    answer();
+    await waitFor(() => {
+      expect(save()).toBeEnabled();
+    });
+    expect(editor).toHaveValue('hi @Boris more');
+
+    await user.click(save());
+    await waitFor(() => {
+      expect(versions).toEqual([1, 2]);
+    });
+    answer();
+    await waitFor(() => {
+      expect(editor).not.toBeInTheDocument();
     });
   });
 

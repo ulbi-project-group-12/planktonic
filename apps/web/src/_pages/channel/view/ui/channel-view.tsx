@@ -23,7 +23,7 @@ import { MessageComposer, type MentionSource } from './message-composer';
 import { NotificationLevelMenu } from './notification-level-menu';
 import { ScheduledMessagesPanel } from './scheduled-messages-panel';
 import { TypingIndicator } from './typing-indicator';
-import { ThreadPanel } from './thread-panel';
+import { type ReplyEdit, ThreadPanel } from './thread-panel';
 
 interface ChannelViewProps {
   workspaceSlug: string;
@@ -61,6 +61,8 @@ export function ChannelView({
   // The composer's file queue: files dropped anywhere on the feed or composer join it (UL-271).
   const addFilesRef = useRef<((files: Iterable<File>) => void) | null>(null);
   const openRootId = useOpenThread(channelId);
+  // Unfinished edits of replies by thread: a closed panel does not lose the text (UL-841).
+  const [replyEdits, setReplyEdits] = useState<Partial<Record<string, ReplyEdit | null>>>({});
   // Before the effect below: on leaving the channel it stops following the open thread first, so
   // closing the thread does not touch the next page's address.
   const threadLink = useThreadLink(channelId);
@@ -318,6 +320,10 @@ export function ChannelView({
           canModerate={canModerate}
           targetReplyId={threadLink?.rootId === openRootId ? threadLink.replyId : null}
           mentionSource={mentionSource}
+          editing={replyEdits[openRootId] ?? null}
+          onEditChange={(change) => {
+            setReplyEdits((all) => ({ ...all, [openRootId]: change(all[openRootId] ?? null) }));
+          }}
         />
       ) : null}
     </div>
