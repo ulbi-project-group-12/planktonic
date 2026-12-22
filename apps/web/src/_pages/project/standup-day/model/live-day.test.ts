@@ -163,6 +163,8 @@ it('reads again after the first load when a reply came during it', async () => {
   emit('thread:reply:new', replyIn());
   await answer();
   expect(shown()).toBe(0);
+  // An ordinary event keeps the pause.
+  expect(server.reads).toBe(1);
 
   await vi.advanceTimersByTimeAsync(2_000);
   await answer();
@@ -319,7 +321,7 @@ it('settles a reconnect during the first load only after the read that follows i
   expect(shown()).toBe(0);
   expect(settled).not.toHaveBeenCalled();
 
-  await vi.advanceTimersByTimeAsync(2_000);
+  // At once, without the pause between reads: the "syncing" state lasts until this read ends.
   expect(server.reads).toBe(2);
   expect(settled).not.toHaveBeenCalled();
   await answer();
