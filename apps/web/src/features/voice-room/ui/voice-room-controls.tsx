@@ -192,7 +192,7 @@ export function VoiceRoomControls({
           size="caption"
           color={status === 'reconnecting' ? 'warning' : 'text-secondary'}
           // Takes what the buttons leave, instead of a line of its own.
-          className="wrap-anywhere max-desktop-s:min-w-0 max-desktop-s:flex-1 max-desktop-s:basis-0"
+          className="max-desktop-s:wrap-anywhere max-desktop-s:min-w-0 max-desktop-s:flex-1 max-desktop-s:basis-0"
           aria-hidden
         >
           {statusText}
