@@ -32,6 +32,8 @@ model Notification {
   @@unique([userId, dedupeKey])
   // The center's list: the user's rows newest first, keyset-paged on the UUIDv7 id.
   @@index([userId, id(sort: Desc)])
+  // A person's last digest of one thread (UL-347).
+  @@index([userId, groupKey])
   @@index([workspaceId])
   @@index([actorId])
   @@map("notifications")

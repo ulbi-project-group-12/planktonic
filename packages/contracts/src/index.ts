@@ -1018,6 +1018,8 @@ export {
   NotificationType,
   StandupReminderNotificationPayload,
   type StandupReminderNotificationPayloadInput,
+  THREAD_REPLIES_AUTHORS_LIMIT,
+  ThreadRepliesNotificationPayload,
 } from './notification.js';
 export {
   DEFAULT_NOTIFICATION_LEVEL,

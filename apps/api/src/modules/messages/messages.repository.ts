@@ -67,7 +67,8 @@ export interface CreateMessageRowResult {
 interface MentionedMessage {
   id: string;
   channelId: string;
-  seq: bigint;
+  /** Null for a thread reply (UL-841): its mentions never count in the channel's badge. */
+  seq: bigint | null;
   authorId: string;
   parentId: string | null;
 }
@@ -517,7 +518,7 @@ export class MessagesRepository {
    * belongs to a different channel is treated as `not_found`, so the endpoint never reveals a
    * foreign message by its UUID.
    *
-   * `mentions` (UL-235, channel messages only): the edit re-syncs the message's `mentions` rows to
+   * `mentions` (UL-235; replies too, UL-841, but never a standup answer): the edit re-syncs the message's `mentions` rows to
    * the new text in the same transaction (rows nobody is mentioned by any more go, new ones come,
    * a changed kind is updated) and returns the newly mentioned as `newMentions`. If the text
    * before the edit already said `<!here>`, the edit adds no `HERE` rows (as Zulip does with its
@@ -578,7 +579,9 @@ export class MessagesRepository {
         if (row === null) {
           throw new Error(`Message ${messageId} vanished after a successful conditional update`);
         }
-        if (mentions === undefined || row.seq === null) return row;
+        // A standup answer is a reply that mentions nobody (UL-373), however it is edited.
+        const isStandupAnswer = row.kind === 'STANDUP' && row.parentId !== null;
+        if (mentions === undefined || isStandupAnswer) return row;
         const { id, channelId: channel, seq, authorId: author, parentId: parent } = row;
         const newMentions = await this.syncMentions(
           tx,
@@ -675,8 +678,9 @@ export class MessagesRepository {
    * One `mentions` row per target (UL-234), in the message's transaction, and one `mention.created`
    * outbox event for all of them (UL-341): the worker turns it into a notification per person, so
    * a mention that commits is never left without one, and a rolled-back send leaves neither.
+   * Public for the thread reply transaction (UL-841).
    */
-  private async insertMentions(
+  async insertMentions(
     tx: Prisma.TransactionClient,
     message: MentionedMessage,
     workspaceId: string,

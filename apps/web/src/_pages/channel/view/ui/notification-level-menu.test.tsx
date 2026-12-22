@@ -6,6 +6,7 @@ import { onlineManager } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { sessionStore } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
+import ru from '../../../../../messages/ru/channel.json';
 import { renderWithApi } from '@/shared/lib/testing';
 import { Toaster } from '@/shared/ui/toast';
 import { NotificationLevelMenu } from './notification-level-menu';
@@ -58,9 +59,11 @@ describe('NotificationLevelMenu (UL-348)', () => {
 
     await user.click(await trigger('Только упоминания'));
     expect(screen.getByRole('menuitemradio', { name: 'Только упоминания' })).toBeChecked();
-    expect(
-      screen.getByRole('menuitemradio', { name: 'Все (пока только упоминания)' }),
-    ).not.toBeChecked();
+    expect(screen.getByRole('menuitemradio', { name: 'Все' })).not.toBeChecked();
+    expect(screen.getByRole('menuitemradio', { name: 'Ничего' })).toHaveAccessibleDescription(
+      ru.notificationLevel.hint,
+    );
+    expect(screen.getByRole('menuitemradio', { name: 'Все' })).not.toHaveAccessibleDescription();
     await user.click(screen.getByRole('menuitemradio', { name: 'Ничего' }));
 
     expect(await trigger('Ничего')).toBeInTheDocument();
@@ -72,12 +75,10 @@ describe('NotificationLevelMenu (UL-348)', () => {
   it('works from the keyboard and sends nothing for the level already chosen', async () => {
     const user = userEvent.setup();
     render();
-    (await trigger('Все (пока только упоминания)')).focus();
+    (await trigger('Все')).focus();
 
     await user.keyboard('{Enter}');
-    expect(
-      screen.getByRole('menuitemradio', { name: 'Все (пока только упоминания)' }),
-    ).toHaveFocus();
+    expect(screen.getByRole('menuitemradio', { name: 'Все' })).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
 
@@ -98,7 +99,7 @@ describe('NotificationLevelMenu (UL-348)', () => {
     const user = userEvent.setup();
     render();
 
-    await user.click(await trigger('Все (пока только упоминания)'));
+    await user.click(await trigger('Все'));
     await user.click(screen.getByRole('menuitemradio', { name: 'Ничего' }));
     await user.click(await trigger('Ничего'));
 
@@ -122,25 +123,25 @@ describe('NotificationLevelMenu (UL-348)', () => {
     const user = userEvent.setup();
     render(menu('general'));
 
-    await user.click(await trigger('Все (пока только упоминания)'));
+    await user.click(await trigger('Все'));
     await user.click(screen.getByRole('menuitemradio', { name: 'Ничего' }));
 
     expect(await screen.findByText(failure('general'))).toBeInTheDocument();
-    expect(await trigger('Все (пока только упоминания)')).toBeInTheDocument();
+    expect(await trigger('Все')).toBeInTheDocument();
   });
 
   it('fails at once while offline instead of showing the choice as saved', async () => {
     server.use(http.put(URL, () => HttpResponse.error()));
     const user = userEvent.setup();
     render(menu('offline'));
-    await user.click(await trigger('Все (пока только упоминания)'));
+    await user.click(await trigger('Все'));
 
     onlineManager.setOnline(false);
     try {
       await user.click(screen.getByRole('menuitemradio', { name: 'Ничего' }));
 
       expect(await screen.findByText(failure('offline'))).toBeInTheDocument();
-      expect(await trigger('Все (пока только упоминания)')).toBeInTheDocument();
+      expect(await trigger('Все')).toBeInTheDocument();
     } finally {
       onlineManager.setOnline(true);
     }
@@ -163,7 +164,7 @@ describe('NotificationLevelMenu (UL-348)', () => {
     );
     const user = userEvent.setup();
     const view = render(menu('twice'));
-    await user.click(await trigger('Все (пока только упоминания)'));
+    await user.click(await trigger('Все'));
     await user.click(screen.getByRole('menuitemradio', { name: 'Ничего' }));
     await trigger('Ничего');
 
@@ -185,7 +186,7 @@ describe('NotificationLevelMenu (UL-348)', () => {
     expect(await screen.findByText(failure('twice'))).toBeInTheDocument();
 
     // The first was refused; so is the second. The confirmed level stays.
-    await user.click(await trigger('Все (пока только упоминания)'));
+    await user.click(await trigger('Все'));
     const second = screen.getByRole('menuitemradio', { name: 'Только упоминания' });
     await waitFor(() => {
       expect(second).not.toHaveAttribute('aria-disabled');
@@ -194,7 +195,7 @@ describe('NotificationLevelMenu (UL-348)', () => {
     await waitFor(() => {
       expect(puts).toEqual([{ level: 'NONE' }, { level: 'MENTIONS' }]);
     });
-    expect(await trigger('Все (пока только упоминания)')).toBeInTheDocument();
+    expect(await trigger('Все')).toBeInTheDocument();
   });
 
   it('keeps quiet about a failure that arrives after the session has ended', async () => {
@@ -212,7 +213,7 @@ describe('NotificationLevelMenu (UL-348)', () => {
     );
     const user = userEvent.setup();
     render(menu('ended'));
-    await user.click(await trigger('Все (пока только упоминания)'));
+    await user.click(await trigger('Все'));
     await user.click(screen.getByRole('menuitemradio', { name: 'Ничего' }));
     await trigger('Ничего');
 
@@ -241,7 +242,7 @@ describe('NotificationLevelMenu (UL-348)', () => {
     );
     const user = userEvent.setup();
     const view = render(menu('gone'));
-    await user.click(await trigger('Все (пока только упоминания)'));
+    await user.click(await trigger('Все'));
     await user.click(screen.getByRole('menuitemradio', { name: 'Ничего' }));
     await trigger('Ничего');
 
