@@ -57,8 +57,36 @@ export class AdminOverviewService {
     };
   }
 
-  async users(query: AdminUsersQuery): Promise<AdminUsersResponse> {
-    const { rows, total } = await this.repository.users(query);
+  /**
+   * One page of users. It shows many people's names and addresses, so every answered page is
+   * journaled, an empty one too, in the transaction of the read: no record, no data. The record
+   * holds ids (at most one page of them), never the search text or an address (ADR-0007 §6).
+   */
+  async users(
+    query: AdminUsersQuery,
+    { userId: adminId, sessionId, request }: Caller,
+  ): Promise<AdminUsersResponse> {
+    const { rows, total } = await this.repository.transaction(async (tx) => {
+      const page = await this.repository.users(tx, query);
+      await this.audit.record(tx, {
+        actor: { kind: 'user', userId: adminId, sessionId },
+        action: 'admin.user.list',
+        request,
+        meta: {
+          userIds: page.rows.map((row) => row.id),
+          searched: query.q !== undefined,
+          filters: {
+            status: query.status,
+            emailVerified: query.emailVerified,
+            twoFactor: query.twoFactor,
+          },
+          sort: query.sort,
+          offset: query.offset,
+          limit: query.limit,
+        },
+      });
+      return page;
+    });
     return { items: rows.map(item), total };
   }
 

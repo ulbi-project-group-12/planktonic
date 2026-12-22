@@ -6804,7 +6804,7 @@ export const getAdminUsersUrl = (params?: AdminUsersParams) => {
 };
 
 /**
- * @summary List and search users
+ * @summary List and search users (journaled)
  */
 export const adminUsers = async (
   params?: AdminUsersParams,
@@ -6849,7 +6849,7 @@ export type AdminUsersQueryError = ErrorType<
   AdminUsers400 | AdminUsers401 | AdminUsers403 | AdminUsers404
 >;
 
-/** @summary List and search users */
+/** @summary List and search users (journaled) */
 export function useAdminUsers<
   TData = Awaited<ReturnType<typeof adminUsers>>,
   TError = ErrorType<AdminUsers400 | AdminUsers401 | AdminUsers403 | AdminUsers404>,
@@ -6869,7 +6869,7 @@ export function useAdminUsers<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List and search users */
+/** @summary List and search users (journaled) */
 export function useAdminUsers<
   TData = Awaited<ReturnType<typeof adminUsers>>,
   TError = ErrorType<AdminUsers400 | AdminUsers401 | AdminUsers403 | AdminUsers404>,
@@ -6889,7 +6889,7 @@ export function useAdminUsers<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List and search users */
+/** @summary List and search users (journaled) */
 export function useAdminUsers<
   TData = Awaited<ReturnType<typeof adminUsers>>,
   TError = ErrorType<AdminUsers400 | AdminUsers401 | AdminUsers403 | AdminUsers404>,
@@ -6901,7 +6901,7 @@ export function useAdminUsers<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary List and search users */
+/** @summary List and search users (journaled) */
 export function useAdminUsers<
   TData = Awaited<ReturnType<typeof adminUsers>>,
   TError = ErrorType<AdminUsers400 | AdminUsers401 | AdminUsers403 | AdminUsers404>,

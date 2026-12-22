@@ -418,7 +418,8 @@ so the commands of "Metrics" start them, and `scripts/check-logs.sh` checks them
 - **Structured metadata**, not labels: `requestId` and `userId` of the api's request record
   (`req.requestId`, `req.userId`). They are stored with each line, are not indexed, and are
   filtered after the selector. Never make them labels: every value would be a new stream.
-- **The line is kept as written,** so LogQL's `| json` reaches every field (`msg`,
+- **The line is kept as written** (except Traefik's `RequestPath`, which loses its query string;
+  `docker compose logs traefik` on the server still shows it), so LogQL's `| json` reaches every field (`msg`,
   `res_statusCode`, `responseTime`, `req_url`, ...).
 - **Retention:** 14 days (`limits_config.retention_period`); the compactor deletes older chunks
   every 10 minutes, with a 2-hour delay. Loki keeps logs forever without it. There is no size
@@ -971,8 +972,10 @@ Not done in the repository: these steps need the server, DNS and the firewall.
 - The S3 CORS rule (`-s3.allowedOrigins`) allows every method for the app's origin, not only
   `PUT` and `GET`; each still needs a signed URL.
 - Traefik's access log records request paths with their query strings (headers and cookies are
-  dropped). Never put a token in a query string. It keeps the search text (`q`) of the message
-  search and the admin users list, an email address included; only the api's own log drops it.
+  dropped). Never put a token in a query string. Alloy cuts the whole query string from
+  `RequestPath` before a line reaches Loki (`infra/alloy/config.alloy`), so search text (`q`:
+  message words, an email address) is not there. It stays in Docker's own copy of the log on the
+  server (the stack's Traefik and the edge's, 5 × 10 MB each) and in what Cloudflare sees.
 - No TLS, rate limit or security headers at the edge yet: UL-163 and later tickets.
 - The phase 7 worker is a commented placeholder in `compose.prod.yml`.
 - LiveKit's media paths (UDP 50000-60000, TCP 7881) go to the server IP, not through

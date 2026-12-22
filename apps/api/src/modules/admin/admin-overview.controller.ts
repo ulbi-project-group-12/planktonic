@@ -51,7 +51,7 @@ export class AdminOverviewController {
 
   @Get('users')
   @RequireAccess({ kind: 'platform', permission: 'platform.users.read' })
-  @ApiOperation({ summary: 'List and search users', operationId: 'Admin_users' })
+  @ApiOperation({ summary: 'List and search users (journaled)', operationId: 'Admin_users' })
   @ApiZodResponse(200, 'One page of users', AdminUsersResponseSchema)
   @ApiZodResponse(400, 'Invalid search, filter or page', ValidationErrorResponse)
   @ApiZodResponse(401, 'Authentication required', unauthorizedResponse)
@@ -59,8 +59,15 @@ export class AdminOverviewController {
   @ApiZodResponse(404, HIDDEN, HttpErrorResponse)
   users(
     @Query({ schema: AdminUsersQuerySchema }) query: AdminUsersQuery,
+    @CurrentUser() admin: AuthenticatedUser,
+    @CurrentSessionId() sessionId: string,
+    @Req() request: AdminHttpRequest,
   ): Promise<AdminUsersResponse> {
-    return this.overview.users(query);
+    return this.overview.users(query, {
+      userId: admin.id,
+      sessionId,
+      request: adminRequestFacts(request),
+    });
   }
 
   @Get('users/:userId')

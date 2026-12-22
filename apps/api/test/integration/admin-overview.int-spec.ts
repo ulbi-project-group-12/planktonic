@@ -1,6 +1,6 @@
 // The admin overview on a real app and database (UL-564): counters, the users list and a user's
 // card for a platform admin in Admin Mode only, with no message text and no secret in any answer,
-// and one journal record for each card read.
+// and one journal record for each card and list page read.
 import { randomUUID } from 'node:crypto';
 import {
   AdminStatsResponseSchema,
@@ -8,7 +8,8 @@ import {
   type AdminUsersResponse,
   AdminUsersResponseSchema,
 } from '@app/contracts';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuditRepository } from '../../src/core/audit/audit.repository.js';
 import { SettingsService } from '../../src/core/settings/settings.service.js';
 import { PlatformRole } from '../../src/generated/prisma/client.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
@@ -121,6 +122,11 @@ function allKeys(value: unknown): string[] {
 }
 
 const views = () => stand.prisma.auditLog.findMany({ where: { action: 'admin.user.view' } });
+const lists = () =>
+  stand.prisma.auditLog.findMany({
+    where: { action: 'admin.user.list' },
+    orderBy: { id: 'asc' },
+  });
 
 async function list(auth: string, query = ''): Promise<AdminUsersResponse> {
   const response = await call('GET', `/admin/users${query}`, auth);
@@ -180,6 +186,7 @@ describe('access', () => {
       expect(response.body, path).toEqual({ ...missing.body, message: `Cannot GET /api${path}` });
     }
     expect(await views()).toHaveLength(0);
+    expect(await lists()).toHaveLength(0);
   });
 
   it('answers 401 without a token', async () => {
@@ -365,13 +372,58 @@ describe('GET /admin/users', () => {
       }
       expect(paged, sort).toEqual(all);
     }
-    // Reading the list is not journaled.
-    expect(await views()).toHaveLength(0);
+  });
+
+  it('journals each answered page with its ids, without the search text', async () => {
+    const support = await admin();
+    const user = await createUser('Target');
+
+    await list(support.header, `?q=${encodeURIComponent(user.email)}`);
+    await list(support.header, '?q=nobody-at-all');
+    await list(support.header, '?sort=name&limit=1&status=active');
+
+    const records = await lists();
+    expect(records.map((record) => record.meta)).toEqual([
+      { userIds: [user.id], searched: true, filters: {}, sort: 'newest', offset: 0, limit: 50 },
+      { userIds: [], searched: true, filters: {}, sort: 'newest', offset: 0, limit: 50 },
+      {
+        userIds: [support.id],
+        searched: false,
+        filters: { status: 'active' },
+        sort: 'name',
+        offset: 0,
+        limit: 1,
+      },
+    ]);
+    expect(records[0]).toMatchObject({
+      actorKind: 'USER',
+      actorUserId: support.id,
+      sessionId: support.sessionId,
+    });
+    for (const text of [user.email, 'nobody-at-all']) {
+      expect(JSON.stringify(records)).not.toContain(text);
+    }
+  });
+
+  it('gives out no user when the record cannot be written', async () => {
+    const support = await admin();
+    const user = await createUser('Target');
+    const spy = vi
+      .spyOn(app().get(AuditRepository), 'insert')
+      .mockRejectedValueOnce(new Error('audit write failed'));
+    try {
+      const response = await call('GET', '/admin/users', support.header);
+
+      expect(response.status).toBe(500);
+      expect(response.text).not.toContain(user.email);
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 
 describe('GET /admin/users/:userId', () => {
-  it('shows the card with the exact set of fields and journals the read once', async () => {
+  it('shows the card with the exact set of fields and journals every read', async () => {
     const support = await admin();
     const user = await createUser('Target', { passwordHash: SECRETS.passwordHash, locale: 'ru' });
     const workspace = await workspaceWithMessage(user.id);
@@ -440,8 +492,15 @@ describe('GET /admin/users/:userId', () => {
     expect(card.sessions.map((row) => [row.id, row.current])).toEqual([[live.id, false]]);
     expect(Date.now() - new Date(card.lastActiveAt!).getTime()).toBeLessThan(DAY_MS / 2);
 
+    // Each read is a record of its own, the same card again included.
+    await call('GET', `/admin/users/${user.id}`, support.header);
     const records = await views();
-    expect(records).toHaveLength(1);
+    expect(records).toHaveLength(2);
+    expect(records[1]).toMatchObject({
+      actorUserId: support.id,
+      sessionId: support.sessionId,
+      subjectUserId: user.id,
+    });
     expect(records[0]).toMatchObject({
       actorKind: 'USER',
       actorUserId: support.id,

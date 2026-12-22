@@ -59,6 +59,8 @@ const integerText = (max: number) =>
  * - `status`, `emailVerified`, `twoFactor`: filters, combined with AND.
  * - `sort`: `newest` (registered last first), `name`, or `lastActive` (never active last).
  * - `offset` and `limit`: the page.
+ *
+ * Every answered page is journaled (`admin.user.list`): the ids shown, never the search text.
  */
 export const AdminUsersQuerySchema = z.object({
   q: z

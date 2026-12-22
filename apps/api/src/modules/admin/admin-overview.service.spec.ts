@@ -40,12 +40,12 @@ function card(passwordHash: string) {
   };
 }
 
-function setup(found: ReturnType<typeof card> | null) {
+function setup(found: ReturnType<typeof card> | null, rows: (typeof row)[] = [row]) {
   const record = vi.fn().mockResolvedValue({ id: 'audit' });
   const repository = {
     transaction: (work: (tx: unknown) => unknown) => Promise.resolve(work(TX)),
     user: vi.fn().mockResolvedValue(found),
-    users: vi.fn().mockResolvedValue({ rows: [row], total: 1 }),
+    users: vi.fn().mockResolvedValue({ rows, total: rows.length }),
   };
   const service = new AdminOverviewService(
     repository as unknown as AdminOverviewRepository,
@@ -58,7 +58,7 @@ describe('AdminOverviewService', () => {
   it('maps a user who never signed in', async () => {
     const { service } = setup(null);
 
-    const page = await service.users({ sort: 'newest', offset: 0, limit: 50 });
+    const page = await service.users({ sort: 'newest', offset: 0, limit: 50 }, caller);
 
     expect(page).toEqual({
       items: [
@@ -89,6 +89,48 @@ describe('AdminOverviewService', () => {
     expect(found.signIn.password).toBe(password);
     expect(found).not.toHaveProperty('passwordHash');
     expect(found.sessions[0]!.current).toBe(true);
+  });
+
+  it('journals a page with the ids it shows, and never the search text', async () => {
+    const { service, record } = setup(null);
+
+    await service.users(
+      { q: 'ada@example.com', status: 'active', sort: 'name', offset: 0, limit: 50 },
+      caller,
+    );
+
+    expect(record).toHaveBeenCalledExactlyOnceWith(TX, {
+      actor: { kind: 'user', userId: caller.userId, sessionId: SESSION_ID },
+      action: 'admin.user.list',
+      request: caller.request,
+      meta: {
+        userIds: [USER_ID],
+        searched: true,
+        filters: { status: 'active', emailVerified: undefined, twoFactor: undefined },
+        sort: 'name',
+        offset: 0,
+        limit: 50,
+      },
+    });
+    expect(JSON.stringify(record.mock.calls)).not.toContain('ada@');
+  });
+
+  it('journals an empty page too', async () => {
+    const { service, record } = setup(null, []);
+
+    await service.users({ sort: 'newest', offset: 0, limit: 50 }, caller);
+
+    expect(record).toHaveBeenCalledOnce();
+    expect(record.mock.calls[0]![1]).toMatchObject({ meta: { userIds: [], searched: false } });
+  });
+
+  it('shows no page when its record cannot be written', async () => {
+    const { service, record } = setup(null);
+    record.mockRejectedValue(new Error('audit write failed'));
+
+    await expect(service.users({ sort: 'newest', offset: 0, limit: 50 }, caller)).rejects.toThrow(
+      'audit write failed',
+    );
   });
 
   it('journals the card read in the transaction of the read', async () => {

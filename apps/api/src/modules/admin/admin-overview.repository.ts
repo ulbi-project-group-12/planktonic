@@ -91,7 +91,7 @@ const USER_ORDER: Record<AdminUsersQuery['sort'], Prisma.Sql> = {
 export class AdminOverviewRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Runs `work` in one transaction: the card read and its audit record commit together. */
+  /** Runs `work` in one transaction: a read of personal data and its audit record commit together. */
   transaction<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
     return this.prisma.$transaction(work);
   }
@@ -136,26 +136,28 @@ export class AdminOverviewRepository {
     };
   }
 
-  async users(query: AdminUsersQuery): Promise<{ rows: AdminUserRow[]; total: number }> {
+  /** One page and the total, on the transaction that also records the page. */
+  async users(
+    tx: Prisma.TransactionClient,
+    query: AdminUsersQuery,
+  ): Promise<{ rows: AdminUserRow[]; total: number }> {
     const where = userFilters(query);
-    const [rows, totals] = await Promise.all([
-      this.prisma.$queryRaw<AdminUserRow[]>`
-        SELECT u.id, u.name, u.email,
-          u.email_verified_at AS "emailVerifiedAt",
-          u.deactivated_at AS "deactivatedAt",
-          u.totp_enabled_at AS "totpEnabledAt",
-          u.platform_role::text AS "platformRole",
-          (SELECT max(s.last_used_at) FROM sessions s
-            WHERE s.user_id = u.id AND s.impersonator_id IS NULL) AS "lastActiveAt",
-          (SELECT count(*)::int FROM workspace_members m
-            WHERE m.user_id = u.id) AS "workspaceCount"
-        FROM users u
-        WHERE ${where}
-        ORDER BY ${USER_ORDER[query.sort]}
-        LIMIT ${query.limit} OFFSET ${query.offset}`,
-      this.prisma.$queryRaw<{ total: number }[]>`
-        SELECT count(*)::int AS total FROM users u WHERE ${where}`,
-    ]);
+    const rows = await tx.$queryRaw<AdminUserRow[]>`
+      SELECT u.id, u.name, u.email,
+        u.email_verified_at AS "emailVerifiedAt",
+        u.deactivated_at AS "deactivatedAt",
+        u.totp_enabled_at AS "totpEnabledAt",
+        u.platform_role::text AS "platformRole",
+        (SELECT max(s.last_used_at) FROM sessions s
+          WHERE s.user_id = u.id AND s.impersonator_id IS NULL) AS "lastActiveAt",
+        (SELECT count(*)::int FROM workspace_members m
+          WHERE m.user_id = u.id) AS "workspaceCount"
+      FROM users u
+      WHERE ${where}
+      ORDER BY ${USER_ORDER[query.sort]}
+      LIMIT ${query.limit} OFFSET ${query.offset}`;
+    const totals = await tx.$queryRaw<{ total: number }[]>`
+      SELECT count(*)::int AS total FROM users u WHERE ${where}`;
     return { rows, total: totals[0]?.total ?? 0 };
   }
 

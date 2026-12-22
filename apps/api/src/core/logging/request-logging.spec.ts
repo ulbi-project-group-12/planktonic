@@ -48,6 +48,8 @@ describe('stripSensitiveQueryParams', () => {
     expect(
       stripSensitiveQueryParams('/api/workspaces/acme/search/messages?Q=salary&%71=x&from=me'),
     ).toBe('/api/workspaces/acme/search/messages?from=me');
+    // The nested forms a query parser would read into `q`.
+    expect(stripSensitiveQueryParams('/x?q[0]=a&q%5Ba%5D=b&Q[]=c&seq=1')).toBe('/x?seq=1');
     expect(stripSensitiveQueryParams('/x?seq=1&q_marker=2')).toBe('/x?seq=1&q_marker=2');
   });
 

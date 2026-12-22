@@ -75,7 +75,7 @@ function isSensitiveParam(rawParam: string): boolean {
   if (key === 'code') return true;
   // `q` is search text a user typed: words of their messages (message search) or a person's
   // address (the admin users list, UL-564). Private content, so it is global like `code`.
-  if (key === 'q') return true;
+  if (key === 'q' || key.startsWith('q[')) return true;
   // `next` is usually an innocent in-app path, but the OAuth start carries it in the query,
   // and for an invited guest that path *is* the invite credential (`/invite/<token>` or
   // `/channel-invite/…/<inviteId>`). A logged `next` of that shape redeems the invitation,
