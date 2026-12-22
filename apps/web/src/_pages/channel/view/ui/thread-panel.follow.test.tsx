@@ -1,0 +1,542 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { HttpResponse, http } from 'msw';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { GetThreadResponse, ThreadReplyResponse } from '@app/contracts';
+import { server } from '@/shared/api-mocks-node';
+import { renderWithApi } from '@/shared/lib/testing';
+import { resetComposerDrafts } from '../model/composer-drafts';
+import {
+  applyThreadReplyChangedEvent,
+  applyThreadReplyNewEvent,
+  threadQueryKey,
+} from '../model/thread';
+import { ThreadPanel } from './thread-panel';
+
+const CHANNEL = '00000000-0000-7000-8000-000000000001';
+const ROOT = '00000000-0000-7000-8000-000000000003';
+const BORIS = '00000000-0000-7000-8000-000000000004';
+const ME = '00000000-0000-7000-8000-000000000005';
+const CREATED_AT = '2026-12-10T10:00:00.000Z';
+
+const idOf = (group: number, n: number) =>
+  `00000000-0000-7000-8${String(group).padStart(3, '0')}-${String(n).padStart(12, '0')}`;
+
+function reply(threadSeq: number, authorId = BORIS): ThreadReplyResponse {
+  return {
+    id: idOf(1, threadSeq),
+    clientMsgId: idOf(2, threadSeq),
+    channelId: CHANNEL,
+    parentId: ROOT,
+    authorId,
+    threadSeq,
+    body: `reply ${String(threadSeq)}`,
+    createdAt: CREATED_AT,
+    version: 1,
+    editedAt: null,
+    deletedAt: null,
+    deletedByModerator: false,
+  };
+}
+
+const summary = (replyCount: number) => ({
+  replyCount,
+  lastReplyAt: CREATED_AT,
+  recentReplierIds: [BORIS],
+});
+
+const root = (replyCount: number): GetThreadResponse['root'] => ({
+  id: ROOT,
+  seq: '1',
+  channelId: CHANNEL,
+  authorId: BORIS,
+  clientMsgId: idOf(3, 1),
+  body: 'root',
+  createdAt: CREATED_AT,
+  version: 1,
+  editedAt: null,
+  deletedAt: null,
+  deletedByModerator: false,
+  thread: summary(replyCount),
+});
+
+/** The replies on the server, `pageSize` to a page; `asked` records each page's start. */
+function serveThread(total: number, pageSize = 50) {
+  const thread = {
+    replies: Array.from({ length: total }, (_, index) => reply(index + 1)),
+    asked: [] as number[],
+    failing: false,
+  };
+  server.use(
+    http.get('*/api/auth/me', () =>
+      HttpResponse.json({ id: ME, name: 'Anna', email: 'a@example.com' }),
+    ),
+    http.get('*/api/channels/:channelId/messages/:rootId/replies', ({ request }) => {
+      const after = Number(new URL(request.url).searchParams.get('afterThreadSeq') ?? 0);
+      thread.asked.push(after);
+      if (thread.failing) return new HttpResponse(null, { status: 500 });
+      return HttpResponse.json({
+        root: root(thread.replies.length),
+        replies: thread.replies.slice(after, after + pageSize),
+        hasMore: after + pageSize < thread.replies.length,
+      });
+    }),
+    http.post('*/api/channels/:channelId/messages/:rootId/replies', async ({ request }) => {
+      const sent = (await request.json()) as { clientMsgId: string; body: string };
+      const stored = { ...reply(thread.replies.length + 1, ME), ...sent };
+      thread.replies.push(stored);
+      return HttpResponse.json(stored, { status: 201 });
+    }),
+  );
+  return thread;
+}
+
+/** jsdom has no layout: every message is 100 px tall, the viewport 300 (or what a test sets). */
+const ROW = 100;
+const layout = { viewport: 300, extra: 0 };
+const resized = new Set<() => void>();
+const LAYOUT_PROPERTIES = ['scrollHeight', 'clientHeight', 'scrollTop'] as const;
+
+const isList = (element: Element) => element.getAttribute('role') === 'log';
+const contentOf = (list: Element) =>
+  isList(list) ? list.querySelectorAll('[data-message-id]').length * ROW + layout.extra : 0;
+
+beforeEach(() => {
+  layout.viewport = 300;
+  layout.extra = 0;
+  const tops = new WeakMap<Element, number>();
+  const getters = {
+    scrollHeight(this: HTMLElement) {
+      return Math.max(contentOf(this), isList(this) ? layout.viewport : 0);
+    },
+    clientHeight(this: HTMLElement) {
+      return isList(this) ? layout.viewport : 0;
+    },
+    scrollTop(this: HTMLElement) {
+      const end = Math.max(0, contentOf(this) - layout.viewport);
+      return Math.min(tops.get(this) ?? 0, end);
+    },
+  };
+  for (const property of LAYOUT_PROPERTIES) {
+    Object.defineProperty(HTMLElement.prototype, property, {
+      configurable: true,
+      get: getters[property],
+      set(this: HTMLElement, value: number) {
+        // No further than the end, as in a browser.
+        tops.set(this, Math.min(value, Math.max(0, contentOf(this) - layout.viewport)));
+      },
+    });
+  }
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      private readonly callback: () => void;
+      constructor(callback: () => void) {
+        this.callback = callback;
+      }
+      observe(element: Element) {
+        if (isList(element)) resized.add(this.callback);
+      }
+      unobserve() {
+        resized.delete(this.callback);
+      }
+      disconnect() {
+        resized.delete(this.callback);
+      }
+    },
+  );
+});
+
+afterEach(() => {
+  for (const property of LAYOUT_PROPERTIES) Reflect.deleteProperty(HTMLElement.prototype, property);
+  // An unsent reply outlives its panel.
+  resetComposerDrafts();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const resize = (change: Partial<typeof layout>) => {
+  Object.assign(layout, change);
+  act(() => {
+    for (const callback of resized) callback();
+  });
+};
+
+const list = () => screen.getByRole('log');
+const gap = () => list().scrollHeight - list().clientHeight - list().scrollTop;
+const pill = () => screen.queryByRole('button', { name: /new repl/ });
+const rowOf = (text: string) => screen.getByText(text).closest('article');
+
+function scrollTo(top: number) {
+  list().scrollTop = top;
+  fireEvent.scroll(list());
+}
+
+async function openThread(lastLoaded: number, targetReplyId: string | null = null) {
+  const panel = (target: string | null) => (
+    <ThreadPanel
+      workspaceSlug="team"
+      channelId={CHANNEL}
+      rootId={ROOT}
+      isArchived={false}
+      canModerate={false}
+      targetReplyId={target}
+      editing={null}
+      onEditChange={() => undefined}
+    />
+  );
+  const { queryClient, unmount, rerender } = renderWithApi(panel(targetReplyId));
+  await screen.findByText(`reply ${String(lastLoaded)}`);
+  await waitFor(() => {
+    expect(queryClient.isFetching()).toBe(0);
+  });
+  /** A `thread:reply:new` event, once the panel has rendered it. */
+  const arrive = async (thread: ReturnType<typeof serveThread>, authorId = BORIS) => {
+    const added = reply(thread.replies.length + 1, authorId);
+    thread.replies.push(added);
+    act(() => {
+      applyThreadReplyNewEvent(queryClient, CHANNEL, {
+        reply: added,
+        thread: summary(added.threadSeq),
+      });
+    });
+    await screen.findByText(`${String(added.threadSeq)} replies`);
+  };
+  /** Another link to this thread, while it is open. */
+  const link = (target: string) => {
+    rerender(panel(target));
+  };
+  return { queryClient, unmount, arrive, link };
+}
+
+const sendReply = async (user: ReturnType<typeof userEvent.setup>, body: string) => {
+  await user.type(screen.getByPlaceholderText('Reply…'), body);
+  await user.click(screen.getByRole('button', { name: 'Send' }));
+};
+
+describe('ThreadPanel: following new replies (UL-851)', () => {
+  it('opens at its top', async () => {
+    serveThread(6);
+    await openThread(6);
+
+    expect(list().scrollTop).toBe(0);
+    expect(pill()).not.toBeInTheDocument();
+  });
+
+  it('shows a reader at the end every new reply', async () => {
+    const thread = serveThread(6);
+    const { arrive } = await openThread(6);
+    scrollTo(400);
+
+    await arrive(thread);
+    expect(list().scrollTop).toBe(500);
+    await arrive(thread);
+    expect(list().scrollTop).toBe(600);
+    expect(pill()).not.toBeInTheDocument();
+  });
+
+  it('follows from the start in a thread that fits, once it no longer does', async () => {
+    const thread = serveThread(2);
+    const { arrive } = await openThread(2);
+
+    await arrive(thread);
+
+    expect(list().scrollTop).toBe(100);
+    expect(pill()).not.toBeInTheDocument();
+  });
+
+  it('leaves a reader who scrolled up where they are, counts, and goes to the end on a click', async () => {
+    const thread = serveThread(6);
+    const { arrive } = await openThread(6);
+    const user = userEvent.setup();
+    scrollTo(400);
+    scrollTo(150);
+
+    await arrive(thread);
+    expect(pill()).toHaveTextContent('1 new reply');
+    await arrive(thread);
+    expect(pill()).toHaveTextContent('2 new replies');
+    expect(list().scrollTop).toBe(150);
+    expect(list()).not.toContainElement(pill());
+
+    await user.click(pill()!);
+
+    expect(gap()).toBe(0);
+    expect(pill()).not.toBeInTheDocument();
+    expect(rowOf('reply 8')).toHaveFocus();
+    await arrive(thread);
+    expect(gap()).toBe(0);
+  });
+
+  it('does not pull back a reader who has only begun to scroll up', async () => {
+    const thread = serveThread(6);
+    const { arrive } = await openThread(6);
+    scrollTo(400);
+    scrollTo(380);
+
+    await arrive(thread);
+
+    expect(list().scrollTop).toBe(380);
+    expect(pill()).toHaveTextContent('1 new reply');
+  });
+
+  it('forgets the count once the reader scrolls to the end', async () => {
+    const thread = serveThread(6);
+    const { arrive } = await openThread(6);
+    await arrive(thread);
+    expect(pill()).toHaveTextContent('1 new reply');
+
+    scrollTo(500);
+    expect(pill()).not.toBeInTheDocument();
+    scrollTo(100);
+    expect(pill()).not.toBeInTheDocument();
+  });
+
+  it('shows an own reply to a reader who had scrolled up', async () => {
+    serveThread(6);
+    await openThread(6);
+    const user = userEvent.setup();
+
+    await sendReply(user, 'mine');
+
+    expect(rowOf('mine')).toBeInTheDocument();
+    expect(gap()).toBe(0);
+    await screen.findByText('7 replies');
+    expect(gap()).toBe(0);
+    expect(pill()).not.toBeInTheDocument();
+  });
+
+  it('shows an own reply sent into a thread that is not loaded to its end', async () => {
+    const thread = serveThread(9, 4);
+    await openThread(4);
+    const user = userEvent.setup();
+
+    await sendReply(user, 'mine');
+
+    await screen.findByText('reply 9');
+    await waitFor(() => {
+      expect(screen.queryByText('Sending…')).not.toBeInTheDocument();
+    });
+    expect(gap()).toBe(0);
+    expect(thread.asked).toEqual([0, 4, 8]);
+  });
+
+  it('neither moves for nor counts an own reply sent from another device', async () => {
+    const thread = serveThread(6);
+    const { arrive } = await openThread(6);
+
+    await arrive(thread, ME);
+
+    expect(list().scrollTop).toBe(0);
+    expect(pill()).not.toBeInTheDocument();
+  });
+
+  it('counts replies past the loaded pages, and reads on to the end on a click', async () => {
+    const thread = serveThread(9, 4);
+    const { arrive } = await openThread(4);
+    const user = userEvent.setup();
+    scrollTo(200);
+
+    await arrive(thread);
+    expect(list().scrollTop).toBe(200);
+    expect(pill()).toHaveTextContent('1 new reply');
+    expect(thread.asked).toEqual([0]);
+
+    await user.click(pill()!);
+
+    await screen.findByText('reply 10');
+    expect(thread.asked).toEqual([0, 4, 8]);
+    expect(gap()).toBe(0);
+    await waitFor(() => {
+      expect(rowOf('reply 10')).toHaveFocus();
+    });
+    expect(pill()).not.toBeInTheDocument();
+  });
+
+  it('says that the rest did not load, and tries again', async () => {
+    const thread = serveThread(9, 4);
+    const { arrive } = await openThread(4);
+    const user = userEvent.setup();
+    await arrive(thread);
+    thread.failing = true;
+
+    await user.click(pill()!);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load the thread.");
+    expect(pill()).toBeEnabled();
+    thread.failing = false;
+    await user.click(pill()!);
+    expect(await screen.findByText('reply 10')).toBeInTheDocument();
+    expect(gap()).toBe(0);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps the place of a reader who loads more, even right after an own reply', async () => {
+    const thread = serveThread(9, 4);
+    await openThread(4);
+    const user = userEvent.setup();
+    server.use(
+      http.post('*/api/channels/:channelId/messages/:rootId/replies', () =>
+        HttpResponse.json({ code: 'message.not_found', message: 'gone' }, { status: 404 }),
+      ),
+    );
+    await sendReply(user, 'mine');
+    await screen.findByRole('button', { name: 'Delete' });
+    const place = list().scrollTop;
+    expect(gap()).toBe(0);
+
+    // No pointer events: a press alone would hold the panel for a moment.
+    fireEvent.click(screen.getByRole('button', { name: 'Load more replies' }));
+
+    await screen.findByText('reply 8');
+    expect(list().scrollTop).toBe(place);
+    expect(thread.asked).toEqual([0, 4]);
+  });
+
+  it('stays at the end when sizes change, and only there', async () => {
+    serveThread(6);
+    await openThread(6);
+    scrollTo(400);
+
+    // The composer grows, then a picture in the last reply loads.
+    resize({ viewport: 180 });
+    expect(gap()).toBe(0);
+    resize({ extra: 250 });
+    expect(gap()).toBe(0);
+
+    scrollTo(200);
+    resize({ viewport: 100 });
+    expect(list().scrollTop).toBe(200);
+  });
+
+  it('stays at the end when a scroll event comes after the composer has grown', async () => {
+    serveThread(6);
+    await openThread(6);
+    scrollTo(400);
+
+    layout.viewport = 180;
+    fireEvent.scroll(list());
+    resize({});
+
+    expect(gap()).toBe(0);
+  });
+
+  it('does not move for an edit', async () => {
+    serveThread(6);
+    const { queryClient } = await openThread(6);
+    scrollTo(370);
+
+    act(() => {
+      applyThreadReplyChangedEvent(queryClient, CHANNEL, {
+        reply: { ...reply(6), body: 'changed', version: 2, editedAt: CREATED_AT },
+      });
+    });
+
+    await screen.findByText('changed');
+    expect(list().scrollTop).toBe(370);
+  });
+
+  it('moves nothing under a press, and follows once its click is through', async () => {
+    const thread = serveThread(6);
+    const { arrive } = await openThread(6);
+    scrollTo(400);
+
+    fireEvent.pointerDown(rowOf('reply 6')!, { button: 0 });
+    await arrive(thread);
+    expect(list().scrollTop).toBe(400);
+    expect(pill()).not.toBeInTheDocument();
+
+    fireEvent.pointerUp(window);
+    expect(list().scrollTop).toBe(400);
+    await waitFor(() => {
+      expect(gap()).toBe(0);
+    });
+  });
+
+  it('counts what came during a press that became a scroll up', async () => {
+    const thread = serveThread(6);
+    const { arrive } = await openThread(6);
+    scrollTo(400);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+
+    fireEvent.pointerDown(rowOf('reply 6')!, { button: 0 });
+    await arrive(thread);
+    scrollTo(300);
+    fireEvent.pointerCancel(window);
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
+
+    expect(list().scrollTop).toBe(300);
+    expect(pill()).toHaveTextContent('1 new reply');
+  });
+
+  it('reads on when a new read of the thread leaves out its newest replies', async () => {
+    const thread = serveThread(4, 4);
+    const { queryClient, arrive } = await openThread(4);
+    scrollTo(200);
+    await arrive(thread);
+    expect(gap()).toBe(0);
+
+    // One page is read again, and it ends before the live reply.
+    await act(() => queryClient.refetchQueries({ queryKey: threadQueryKey(CHANNEL, ROOT) }));
+
+    await waitFor(() => {
+      expect(thread.asked).toEqual([0, 0, 4]);
+    });
+    expect(await screen.findByText('reply 5')).toBeInTheDocument();
+    expect(gap()).toBe(0);
+    expect(pill()).not.toBeInTheDocument();
+  });
+
+  it('leaves the scroll to a linked reply alone, also for a reader who was at the end', async () => {
+    const thread = serveThread(9);
+    const scrollIntoView = vi.fn(function (this: Element) {
+      this.closest<HTMLElement>('[role="log"]')!.scrollTop = 250;
+    });
+    const original = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scrollIntoView,
+    });
+    try {
+      const { arrive, link } = await openThread(9);
+      scrollTo(700);
+
+      link(reply(4).id);
+      await waitFor(() => {
+        expect(rowOf('reply 4')).toHaveClass('bg-brand-subtle');
+      });
+      // The event of that scroll has not come yet.
+      await arrive(thread);
+
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(list().scrollTop).toBe(250);
+      expect(pill()).toHaveTextContent('1 new reply');
+    } finally {
+      if (original) Object.defineProperty(Element.prototype, 'scrollIntoView', original);
+      else Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
+  });
+
+  it('follows in a thread that does not have the linked reply', async () => {
+    const thread = serveThread(6);
+    const { arrive } = await openThread(6, idOf(9, 9));
+    scrollTo(400);
+
+    await arrive(thread);
+
+    expect(gap()).toBe(0);
+  });
+
+  it('leaves no observer behind', async () => {
+    serveThread(2);
+    const { unmount } = await openThread(2);
+    expect(resized.size).toBe(1);
+
+    unmount();
+
+    expect(resized.size).toBe(0);
+    expect(within(document.body).queryByRole('log')).not.toBeInTheDocument();
+  });
+});

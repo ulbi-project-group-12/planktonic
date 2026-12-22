@@ -2,7 +2,7 @@
 
 import { type KeyboardEvent, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Pencil, Trash2, X } from 'lucide-react';
+import { ArrowDown, Pencil, Trash2, X } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH, type ThreadReplyResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { useWorkspaceMembers } from '@/entities/workspace';
@@ -39,6 +39,7 @@ import {
   keepPresentPicks,
   type MentionPick,
 } from '../model/mention-input';
+import { useThreadFollow } from '../model/use-thread-follow';
 import { MessageComposer, type MentionSource } from './message-composer';
 
 type ReplyRow = FeedRow<ThreadReplyResponse>;
@@ -123,13 +124,24 @@ export function ThreadPanel({
   const nameOf = (userId: string) => memberNames.get(userId) ?? tFeed('unknownAuthor');
 
   const replies = thread.data?.replies;
-  const highlightedId = useReplyTarget(thread, targetReplyId, panelRef);
+  const { shownId: highlightedId, isSeeking } = useReplyTarget(thread, targetReplyId, panelRef);
   // The feed's merge, reused: confirmed replies, then this client's unconfirmed ones. The row
   // types only need the fields replies share with channel messages.
   const rows = useMemo(
     () => buildFeedRows(replies ?? NO_REPLIES, pendingSends, currentUserId),
     [replies, pendingSends, currentUserId],
   );
+  const follow = useThreadFollow({
+    channelId,
+    rootId,
+    root: thread.data?.root,
+    replies: replies ?? NO_REPLIES,
+    hasNextPage: thread.hasNextPage,
+    rowCount: rows.length,
+    lastRowKey: rows.at(-1)?.key,
+    currentUserId,
+    isSeekingReply: isSeeking,
+  });
 
   const isEditing = editing !== null;
   const replyActions = useMemo<MessageRowAction[]>(
@@ -343,57 +355,95 @@ export function ThreadPanel({
           <X className="size-4" aria-hidden />
         </Button>
       </header>
-      <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" role="log">
-        {thread.isPending ? (
-          <div className="flex justify-center py-6" role="status" aria-label={t('loading')}>
-            <Spinner />
-          </div>
-        ) : thread.isError && !thread.data ? (
-          <div className="flex flex-col items-start gap-2 py-4">
-            <Typography color="text-secondary">
-              {notFound ? t('notFound') : t('loadFailed')}
-            </Typography>
-            {notFound ? null : (
-              <Button
-                type="button"
-                variant="secondary"
-                size="s"
-                onClick={() => void thread.refetch()}
-              >
-                {tCommon('retry')}
-              </Button>
-            )}
-          </div>
-        ) : root ? (
-          <MentionsProvider value={mentionDirectory}>
-            <MessageRow
-              message={root}
-              workspaceSlug={workspaceSlug}
-              authorName={nameOf(root.authorId)}
-              isOwnMessage={root.authorId === currentUserId}
-            />
-            <Typography
-              as="p"
-              size="caption"
-              color="text-muted"
-              className="border-b border-line px-3 pb-2"
-            >
-              {t('replyCount', { count: root.thread?.replyCount ?? 0 })}
-            </Typography>
-            {rows.map(renderRow)}
-            {thread.hasNextPage ? (
-              <Button
-                type="button"
-                variant="subtle"
-                size="s"
-                className="self-center"
-                loading={thread.isFetchingNextPage}
-                onClick={() => void thread.fetchNextPage()}
-              >
-                {t('loadMore')}
-              </Button>
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={follow.scrollerRef}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+          role="log"
+        >
+          {/* Its own box, so that a reply that gets taller is noticed (`useThreadFollow`). */}
+          <div ref={follow.contentRef} className="flex shrink-0 flex-col gap-1">
+            {thread.isPending ? (
+              <div className="flex justify-center py-6" role="status" aria-label={t('loading')}>
+                <Spinner />
+              </div>
+            ) : thread.isError && !thread.data ? (
+              <div className="flex flex-col items-start gap-2 py-4">
+                <Typography color="text-secondary">
+                  {notFound ? t('notFound') : t('loadFailed')}
+                </Typography>
+                {notFound ? null : (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="s"
+                    onClick={() => void thread.refetch()}
+                  >
+                    {tCommon('retry')}
+                  </Button>
+                )}
+              </div>
+            ) : root ? (
+              <MentionsProvider value={mentionDirectory}>
+                <MessageRow
+                  message={root}
+                  workspaceSlug={workspaceSlug}
+                  authorName={nameOf(root.authorId)}
+                  isOwnMessage={root.authorId === currentUserId}
+                />
+                <Typography
+                  as="p"
+                  size="caption"
+                  color="text-muted"
+                  className="border-b border-line px-3 pb-2"
+                >
+                  {t('replyCount', { count: root.thread?.replyCount ?? 0 })}
+                </Typography>
+                {rows.map(renderRow)}
+                {thread.hasNextPage ? (
+                  <Button
+                    type="button"
+                    variant="subtle"
+                    size="s"
+                    className="self-center"
+                    loading={thread.isFetchingNextPage}
+                    onClick={() => {
+                      follow.stayInPlace();
+                      void thread.fetchNextPage();
+                    }}
+                  >
+                    {t('loadMore')}
+                  </Button>
+                ) : null}
+              </MentionsProvider>
             ) : null}
-          </MentionsProvider>
+          </div>
+        </div>
+        {follow.newCount > 0 ? (
+          // Over the list, not in it: it must not move a row as it comes and goes.
+          <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 flex-col items-center gap-1">
+            {follow.endLoad === 'failed' ? (
+              <Typography
+                as="p"
+                role="alert"
+                size="caption"
+                color="text-secondary"
+                className="rounded-md bg-surface px-2 py-1 shadow-md"
+              >
+                {t('loadFailed')}
+              </Typography>
+            ) : null}
+            <Button
+              type="button"
+              size="s"
+              className="shadow-md"
+              loading={follow.endLoad === 'loading'}
+              onClick={follow.goToEnd}
+            >
+              <ArrowDown className="size-4" aria-hidden />
+              {t('newReplies', { count: follow.newCount })}
+            </Button>
+          </div>
         ) : null}
       </div>
       {root ? (
@@ -407,6 +457,7 @@ export function ThreadPanel({
           mentionSource={mentionSource}
           onSubmitMessage={(clientMsgId, body) => {
             send.mutate({ channelId, rootId, clientMsgId, body });
+            follow.followOwnSend();
           }}
         />
       ) : null}
@@ -427,9 +478,10 @@ export function ThreadPanel({
 
 /**
  * Brings the reply a link names into view (UL-841): reads the thread's pages forward until it is
- * loaded, scrolls to it once and returns its id for the highlight. A failed page stops the search,
- * and a reply that is not in the thread leaves the panel as it is. The keyboard focus moves to the
- * reply only from the panel itself, never away from where the user has put it.
+ * loaded, scrolls to it once and returns its id for the highlight, and whether it is still on the
+ * way there. A failed page stops the search, and a reply that is not in the thread leaves the panel
+ * as it is. The keyboard focus moves to the reply only from the panel itself, never away from where
+ * the user has put it.
  */
 function useReplyTarget(
   {
@@ -441,7 +493,7 @@ function useReplyTarget(
   }: ReturnType<typeof useThread>,
   targetId: string | null,
   panelRef: RefObject<HTMLElement | null>,
-): string | null {
+): { shownId: string | null; isSeeking: boolean } {
   const [shownId, setShownId] = useState<string | null>(null);
   const found = data?.replies.some((reply) => reply.id === targetId) ?? false;
   const pending = targetId !== null && shownId !== targetId;
@@ -471,7 +523,11 @@ function useReplyTarget(
     };
   }, [pending, found, targetId, panelRef]);
 
-  return shownId === targetId ? shownId : null;
+  return {
+    shownId: shownId === targetId ? shownId : null,
+    // Not for ever: the reply may not be in the thread, or a page may not come.
+    isSeeking: pending && (found || (hasNextPage && !isFetchNextPageError)),
+  };
 }
 
 interface ReplyEditorProps {
