@@ -126,6 +126,22 @@ describe('AiRequestsService.createRequest: the spent day and the per-user limit 
     expect(limiter.consume).not.toHaveBeenCalled();
   });
 
+  it('answers a request its twin stored while the day was being checked', async () => {
+    // Both sends find nothing; the twin is stored and the day spent before this one looks at it.
+    gate.peek.mockImplementation(() => {
+      repository.findByClientRequestId.mockResolvedValue({ ...stored, status: 'QUEUED' });
+      return Promise.resolve(closed('day', 3_600_000));
+    });
+
+    await expect(service.createRequest(body(), 'user-1')).resolves.toMatchObject({
+      id: stored.id,
+    });
+
+    expect(limiter.consume).not.toHaveBeenCalled();
+    expect(repository.insertOrFind).not.toHaveBeenCalled();
+    expect(queue.add).toHaveBeenCalledTimes(1);
+  });
+
   it('counts a draft on a spent day against the user limit', async () => {
     gate.peek.mockResolvedValue(closed('day', 3_600_000));
     limiter.consume.mockResolvedValue(overLimit);

@@ -35,13 +35,13 @@ import { AI_CHAT_GATE_KEY, ProviderGate } from '../../src/modules/ai/provider-ga
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
+import { caseTimeout, WAIT } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
 
 /** A window no real minute boundary can cross; a test frees it by deleting its counter. */
 const WINDOW_MS = 10_000_000_000_000;
 const WINDOW_KEY = `ai:gate:${AI_CHAT_GATE_KEY}:m:0`;
-const WAIT = { timeout: 10_000 };
 const ANSWER = { text: 'All quiet.', sufficient: true, citations: [] };
 
 /** The times the fake provider was called, and how many of the next calls answer 429. */
@@ -244,38 +244,42 @@ async function statuses(): Promise<Record<string, number>> {
 const delayed = (): Promise<Job<AiGenerateJob>[]> => queue().getJobs(['delayed']);
 
 describe('the shared minute limit', () => {
-  it('sends 20 of 25, keeps the rest QUEUED in line and runs them in the next window', async () => {
-    const { request } = await team();
-    const ids: string[] = [];
-    for (let i = 0; i < 25; i += 1) ids.push(await request());
-    startWorker(gate(), 4);
+  it(
+    'sends 20 of 25, keeps the rest QUEUED in line and runs them in the next window',
+    async () => {
+      const { request } = await team();
+      const ids: string[] = [];
+      for (let i = 0; i < 25; i += 1) ids.push(await request());
+      startWorker(gate(), 4);
 
-    await expect.poll(statuses, WAIT).toEqual({ DONE: 20, QUEUED: 5 });
-    await expect.poll(async () => (await delayed()).length, WAIT).toBe(5);
-    expect(calls).toHaveLength(20);
-    const waiting = await delayed();
-    expect(waiting.map((job) => job.attemptsMade)).toEqual([0, 0, 0, 0, 0]);
-    const reads = await Promise.all(waiting.map((job) => call('GET', `/${job.data.requestId}`)));
-    const places = reads.map((read) => AiRequest.parse(read.body));
-    expect(places.map((place) => place.position).sort()).toEqual([1, 2, 3, 4, 5]);
-    expect(places.every((place) => (place.etaMs ?? 0) > 0)).toBe(true);
+      await expect.poll(statuses, WAIT).toEqual({ DONE: 20, QUEUED: 5 });
+      await expect.poll(async () => (await delayed()).length, WAIT).toBe(5);
+      expect(calls).toHaveLength(20);
+      const waiting = await delayed();
+      expect(waiting.map((job) => job.attemptsMade)).toEqual([0, 0, 0, 0, 0]);
+      const reads = await Promise.all(waiting.map((job) => call('GET', `/${job.data.requestId}`)));
+      const places = reads.map((read) => AiRequest.parse(read.body));
+      expect(places.map((place) => place.position).sort()).toEqual([1, 2, 3, 4, 5]);
+      expect(places.every((place) => (place.etaMs ?? 0) > 0)).toBe(true);
 
-    // A request cancelled while it waits leaves the queue at once.
-    const cancelled = waiting[0]!.data.requestId;
-    expect((await call('POST', `/${cancelled}/cancel`)).status).toBe(200);
-    expect(await queue().getJob(cancelled)).toBeUndefined();
+      // A request cancelled while it waits leaves the queue at once.
+      const cancelled = waiting[0]!.data.requestId;
+      expect((await call('POST', `/${cancelled}/cancel`)).status).toBe(200);
+      expect(await queue().getJob(cancelled)).toBeUndefined();
 
-    await stand.redis.del(WINDOW_KEY);
-    for (const job of waiting.slice(1)) await job.promote();
+      await stand.redis.del(WINDOW_KEY);
+      for (const job of waiting.slice(1)) await job.promote();
 
-    await expect.poll(statuses, WAIT).toEqual({ DONE: 24, CANCELLED: 1 });
-    expect(calls).toHaveLength(24);
-    const attempts = await Promise.all(
-      ids.filter((id) => id !== cancelled).map(async (id) => await queue().getJob(id)),
-    );
-    // One run each: waiting spent nothing.
-    expect(attempts.every((job) => job?.attemptsMade === 1)).toBe(true);
-  });
+      await expect.poll(statuses, WAIT).toEqual({ DONE: 24, CANCELLED: 1 });
+      expect(calls).toHaveLength(24);
+      const attempts = await Promise.all(
+        ids.filter((id) => id !== cancelled).map(async (id) => await queue().getJob(id)),
+      );
+      // One run each: waiting spent nothing.
+      expect(attempts.every((job) => job?.attemptsMade === 1)).toBe(true);
+    },
+    caseTimeout(3),
+  );
 
   it('is one limit for every process', async () => {
     const limits = { rpm: 20, rpd: 1000, backgroundShare: 0.3 };
@@ -315,28 +319,32 @@ describe('the shared minute limit', () => {
 });
 
 describe('a provider 429', () => {
-  it('pauses the jobs of its key for Retry-After and no other key', async () => {
-    const { request } = await team();
-    await request();
-    await request();
-    throttle = 1;
-    const shared = gate({ rpm: 20, rpd: 1000, backgroundShare: 0.3 }, 60_000);
-    startWorker(shared, 1);
+  it(
+    'pauses the jobs of its key for Retry-After and no other key',
+    async () => {
+      const { request } = await team();
+      await request();
+      await request();
+      throttle = 1;
+      const shared = gate({ rpm: 20, rpd: 1000, backgroundShare: 0.3 }, 60_000);
+      startWorker(shared, 1);
 
-    await expect.poll(async () => (await delayed()).length, WAIT).toBe(2);
-    expect(calls).toHaveLength(1);
-    expect(await shared.peek(AI_CHAT_GATE_KEY, AI_PRIORITY.INTERACTIVE)).toMatchObject({
-      allowed: false,
-      reason: 'cooldown',
-    });
-    await chat(provider(shared, 'chat:other'), AI_PRIORITY.INTERACTIVE);
-    expect(calls).toHaveLength(2);
+      await expect.poll(async () => (await delayed()).length, WAIT).toBe(2);
+      expect(calls).toHaveLength(1);
+      expect(await shared.peek(AI_CHAT_GATE_KEY, AI_PRIORITY.INTERACTIVE)).toMatchObject({
+        allowed: false,
+        reason: 'cooldown',
+      });
+      await chat(provider(shared, 'chat:other'), AI_PRIORITY.INTERACTIVE);
+      expect(calls).toHaveLength(2);
 
-    await expect.poll(statuses, WAIT).toEqual({ DONE: 2 });
-    expect(calls).toHaveLength(4);
-    // Nothing of the paused key went out before Retry-After: 3 (a little slack for timers).
-    expect(calls[2]! - calls[0]!).toBeGreaterThanOrEqual(2_900);
-  });
+      await expect.poll(statuses, WAIT).toEqual({ DONE: 2 });
+      expect(calls).toHaveLength(4);
+      // Nothing of the paused key went out before Retry-After: 3 (a little slack for timers).
+      expect(calls[2]! - calls[0]!).toBeGreaterThanOrEqual(2_900);
+    },
+    caseTimeout(2),
+  );
 });
 
 describe('a spent day', () => {

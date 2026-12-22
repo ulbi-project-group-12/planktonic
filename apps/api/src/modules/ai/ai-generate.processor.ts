@@ -39,8 +39,6 @@ export const AI_DELTA_INTERVAL_MS = 150;
 
 /** Spreads the jobs that wake for the same window. */
 const DELAY_JITTER_MS = 250;
-/** The shortest sleep before the queue limit of an interactive request is checked again. */
-const MIN_DEADLINE_WAIT_MS = 1_000;
 
 const CANCELLED = 'cancelled';
 const TIMED_OUT = 'timed_out';
@@ -60,7 +58,8 @@ const TIMED_OUT = 'timed_out';
  *   throws, so BullMQ's second attempt claims it again; any other failure, or the last attempt,
  *   stores ERROR with a contract code, never the provider's text.
  * - While the provider gate is closed (UL-539) the request stays QUEUED and the job moves to the
- *   delayed set: waiting spends no attempt.
+ *   delayed set: waiting spends no attempt. When that move fails, the attempt fails as any other
+ *   does, and the last one stores ERROR: a QUEUED row without a job would wait for ever.
  * - A cancel aborts the run through `ai:cancel`; finishing moves only a RUNNING row, so a run
  *   whose cancel message was lost stores nothing but its tokens.
  *
@@ -130,20 +129,21 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
 
   /**
    * Puts the job of a QUEUED request back to sleep until the gate may open, without spending an
-   * attempt, and tells the author where it stands. Always throws BullMQ's `DelayedError`.
+   * attempt, and tells the author where it stands. Throws BullMQ's `DelayedError` once the job
+   * sleeps.
    */
   private async delay(
     job: Job<AiGenerateJob>,
     token: string | undefined,
     request: AiRequestRow,
     { reason, retryInMs }: Pick<ProviderGateRefusal, 'reason' | 'retryInMs'>,
-  ): Promise<never> {
-    let waitMs = retryInMs + Math.floor(Math.random() * DELAY_JITTER_MS);
+  ): Promise<AiGenerateResult> {
+    // A point in time, not a duration: the queries below take their own time.
+    let wakeAt = Date.now() + retryInMs + Math.floor(Math.random() * DELAY_JITTER_MS);
     // An interactive request wakes no later than its queue limit, to end `ai.queue_timeout` then
     // and not at the next day's reset.
     if (request.priority === AI_PRIORITY.INTERACTIVE) {
-      const left = request.createdAt.getTime() + AI_QUEUE_MAX_WAIT_MS - Date.now();
-      waitMs = Math.min(waitMs, Math.max(MIN_DEADLINE_WAIT_MS, left + 1));
+      wakeAt = Math.min(wakeAt, request.createdAt.getTime() + AI_QUEUE_MAX_WAIT_MS + 1);
     }
     // Told while this job still holds the lock: once it is delayed, another slot may run it, and
     // its RUNNING must not be followed by this QUEUED.
@@ -157,7 +157,17 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       const why = error instanceof Error ? error.message : String(error);
       this.logger.warn(`AI request ${request.id}: its queue place was not sent (${why})`);
     }
-    await job.moveToDelayed(Date.now() + waitMs, token);
+    try {
+      await job.moveToDelayed(wakeAt, token);
+    } catch (error) {
+      // BullMQ retries the job, except after the last attempt. If the move did happen and only its
+      // answer was lost, the job wakes to a finished row and is skipped.
+      if (!isLastAttempt(job)) throw error;
+      const why = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`AI request ${request.id}: its job could not be delayed (${why})`);
+      await this.fail(request, 'QUEUED', 'ai.generation_failed');
+      return 'ERROR';
+    }
     this.metrics.aiGateDelayed.inc({ key: AI_CHAT_GATE_KEY, reason });
     throw new DelayedError();
   }

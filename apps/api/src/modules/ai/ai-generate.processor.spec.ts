@@ -121,6 +121,56 @@ describe('AiGenerateProcessor with a closed provider gate', () => {
     expect(background.moveToDelayed).toHaveBeenCalledWith(NOW + 40_000_000, 't');
   });
 
+  it('wakes at the queue limit however late or slow the delay is', async () => {
+    const day = { allowed: false, reason: 'day', retryInMs: 40_000_000 };
+    for (const leftMs of [60_000, 200]) {
+      const limit = NOW + leftMs;
+      const { processor, gate, repository, moveToDelayed, job } = setup(
+        row({ createdAt: new Date(limit - AI_QUEUE_MAX_WAIT_MS) }),
+      );
+      vi.setSystemTime(NOW);
+      gate.peek.mockResolvedValue(day);
+      repository.queuePosition.mockImplementation(() => {
+        vi.setSystemTime(NOW + 2_000);
+        return Promise.resolve(3);
+      });
+
+      await expect(processor.process(job(), 't')).rejects.toBeInstanceOf(DelayedError);
+
+      expect(moveToDelayed).toHaveBeenCalledWith(limit + 1, 't');
+    }
+  });
+
+  it.each([
+    ['before the claim', false],
+    ['after a refused call', true],
+  ])('ends the request when its last attempt cannot be delayed %s', async (_name, claimed) => {
+    const busy = { reason: 'minute', retryInMs: 2_000 } as const;
+    const { processor, gate, repository, publish, moveToDelayed, job } = setup(row(), () =>
+      Promise.reject(new ProviderGateBusyError(busy)),
+    );
+    if (!claimed) gate.peek.mockResolvedValue({ allowed: false, ...busy });
+    const lost = new Error('Missing lock for job request-1. moveToDelayed');
+    moveToDelayed.mockRejectedValue(lost);
+
+    // BullMQ runs it again after the first attempt.
+    await expect(processor.process(job(0), 't')).rejects.toBe(lost);
+    expect(repository.fail).not.toHaveBeenCalled();
+
+    await expect(processor.process(job(1), 't')).resolves.toBe('ERROR');
+    expect(repository.fail).toHaveBeenCalledWith(
+      'request-1',
+      'QUEUED',
+      'ai.generation_failed',
+      undefined,
+    );
+    expect(publish).toHaveBeenLastCalledWith(
+      'user:user-1',
+      'ai:status',
+      expect.objectContaining({ status: 'ERROR' }),
+    );
+  });
+
   it('puts a claimed request back as it was when the call is refused', async () => {
     const { processor, repository, moveToDelayed, job } = setup(row(), () =>
       Promise.reject(new ProviderGateBusyError({ reason: 'cooldown', retryInMs: 2000 })),

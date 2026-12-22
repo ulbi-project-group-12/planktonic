@@ -52,12 +52,18 @@ export class AiRequestsService {
     const scope = await this.scopeAccess.resolve(userId, body.scope);
     // A retry of a stored request is answered before both limits: it asks nothing new, so a lost
     // response stays recoverable on a spent day and however many requests the user has made since.
-    const earlier = await this.repository.findByClientRequestId(userId, body.clientRequestId);
+    let earlier = await this.repository.findByClientRequestId(userId, body.clientRequestId);
     const priority = AI_KIND_PRIORITY[body.kind];
     if (!earlier) {
       // The spent day first: a request it refuses must not count against the user's own limit.
-      await this.refuseSpentDay(priority);
-      await this.enforceRequestLimit(userId);
+      const refusal = await this.spentDayRefusal(priority);
+      if (refusal) {
+        // The same request sent twice at once: the other one may have been stored meanwhile.
+        earlier = await this.repository.findByClientRequestId(userId, body.clientRequestId);
+        if (!earlier) throw refusal;
+      } else {
+        await this.enforceRequestLimit(userId);
+      }
     }
     const { row, created } = earlier
       ? { row: earlier, created: false }
@@ -112,12 +118,12 @@ export class AiRequestsService {
    * are stored and wait. Fails open without Redis (unlike the per-user limit): the worker's gate
    * still protects the provider.
    */
-  private async refuseSpentDay(priority: AiPriority): Promise<void> {
-    if (priority !== AI_PRIORITY.INTERACTIVE) return;
+  private async spentDayRefusal(priority: AiPriority): Promise<HttpException | null> {
+    if (priority !== AI_PRIORITY.INTERACTIVE) return null;
     const gate = await this.gate.peek(AI_CHAT_GATE_KEY, priority).catch(() => null);
-    if (gate === null || gate.allowed) return;
+    if (gate === null || gate.allowed) return null;
     const longPause = gate.reason === 'cooldown' && gate.retryInMs > AI_QUEUE_MAX_WAIT_MS;
-    if (gate.reason !== 'day' && !longPause) return;
+    if (gate.reason !== 'day' && !longPause) return null;
     const body: AiQuotaExhaustedResponse = {
       statusCode: 429,
       code: AI_QUOTA_EXHAUSTED_CODE,
@@ -126,7 +132,7 @@ export class AiRequestsService {
       retryAfterMs: Math.ceil(gate.retryInMs),
       resetAt: new Date(gate.resetAt ?? Date.now() + gate.retryInMs).toISOString(),
     };
-    throw new HttpException(body, 429);
+    return new HttpException(body, 429);
   }
 
   /**
