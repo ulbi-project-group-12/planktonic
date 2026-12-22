@@ -6,6 +6,9 @@ import { server } from '@/shared/api-mocks-node';
 import { sessionStore } from '@/shared/api';
 import { renderWithApi } from '@/shared/lib/testing';
 import { CreateTaskFromMessageDialog } from './create-task-from-message-dialog';
+import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
+import { toast } from '@/shared/ui/toast';
+vi.mock('@/shared/ui/toast', () => ({ toast: vi.fn() }));
 
 const SLUG = 'team';
 const MESSAGE = {
@@ -172,5 +175,41 @@ describe('CreateTaskFromMessageDialog', () => {
     expect(
       screen.queryByText('There is no project in this workspace where you can create tasks.'),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe('an answer after the session ended', () => {
+  it.each([
+    ['before anyone signs in', false],
+    ['after somebody else signed in', true],
+  ])('raises no toast %s', async (_name, nextUserSignsIn) => {
+    startTestSession();
+    useApi();
+    const held = holdAnswer(() =>
+      HttpResponse.json({ ...AUTHORlessTask, title: 'Bug' }, { status: 201 }),
+    );
+    server.use(http.post(`/api/workspaces/${SLUG}/projects/WEB/tasks`, held.handler));
+    const { queryClient } = renderWithApi(
+      <CreateTaskFromMessageDialog
+        workspaceSlug={SLUG}
+        sourceMessage={MESSAGE}
+        channelProjectKey="WEB"
+        isShown
+        onClose={vi.fn()}
+      />,
+    );
+    const user = userEvent.setup();
+    const trigger = screen.getByRole('button', { name: 'Project' });
+    await waitFor(() => expect(trigger).toHaveTextContent('WEB — Website'));
+    await user.click(screen.getByRole('button', { name: 'Create task' }));
+    await held.asked;
+
+    await leaveFromAnotherTab({ nextUserSignsIn });
+    held.answer();
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+
+    expect(toast).not.toHaveBeenCalled();
   });
 });

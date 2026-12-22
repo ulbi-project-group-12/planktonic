@@ -42,6 +42,9 @@
       "direct": "{name} mentioned you in a direct message",
       "deleted": "{name} mentioned you in a message that was deleted",
       "hidden": "{name} mentioned you in a channel you can no longer see"
+    },
+    "standupReminder": {
+      "text": "Time to fill in the standup: {project}, {date}"
     }
   },
   "header": {

@@ -1,10 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  type AuthMe200,
-  getAuthMeQueryKey,
-  getSessionGeneration,
-  useUsersUpdateMe,
-} from '@/shared/api';
+import { type AuthMe200, getAuthMeQueryKey, getSessionStamp, useUsersUpdateMe } from '@/shared/api';
 
 /**
  * The profile shown in the settings form. `AuthMe200.tz` is required by the contract, but the
@@ -20,14 +15,14 @@ export function useUpdateProfile() {
   const queryClient = useQueryClient();
   return useUsersUpdateMe({
     mutation: {
-      onMutate: () => ({ generation: getSessionGeneration() }),
+      onMutate: () => ({ session: getSessionStamp() }),
       onSuccess: async (updatedUser, _variables, sent) => {
-        if (sent.generation !== getSessionGeneration()) return;
+        if (sent.session !== getSessionStamp()) return;
         const queryKey = getAuthMeQueryKey();
 
         // A GET /api/auth/me in flight would land after this and overwrite the patch.
         await queryClient.cancelQueries({ queryKey });
-        if (sent.generation !== getSessionGeneration()) return;
+        if (sent.session !== getSessionStamp()) return;
         queryClient.setQueryData(queryKey, updatedUser);
       },
     },

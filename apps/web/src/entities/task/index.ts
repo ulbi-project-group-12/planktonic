@@ -1,4 +1,6 @@
 export {
+  refreshMyTasks,
+  refreshTaskQuery,
   taskKeys,
   useBoard,
   useBoardColumns,

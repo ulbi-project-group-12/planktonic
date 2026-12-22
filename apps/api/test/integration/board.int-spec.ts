@@ -122,7 +122,39 @@ describe('GET …/projects/:key/board (UL-293)', () => {
       priority: 'MEDIUM',
       assignee: null,
       dueAt: null,
+      version: first.version,
     });
+  });
+
+  it('carries the version a move needs, and it grows after the move (UL-296)', async () => {
+    const { workspace, column } = await fixture();
+    const task = await createTask(workspace.slug, 'Mover');
+    const card = (await readBoard(workspace.slug)).columns[0]?.tasks[0];
+    expect(card?.version).toBe(task.version);
+
+    const app = stand.apps[0]!;
+    const response = await fetch(
+      `${await app.getUrl()}/api/workspaces/${workspace.slug}/projects/WEB/tasks/${task.key}/move`,
+      {
+        method: 'POST',
+        headers: {
+          authorization: await authorization(app, DEFAULT_AUTHOR_ID),
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          toColumnId: column('DONE').id,
+          beforeId: null,
+          afterId: null,
+          version: card?.version,
+        }),
+      },
+    );
+    expect(response.status).toBe(200);
+
+    const done = (await readBoard(workspace.slug)).columns.find((row) => row.category === 'DONE');
+    expect(done?.tasks).toEqual([
+      expect.objectContaining({ key: task.key, version: task.version + 1 }),
+    ]);
   });
 
   it('orders keys byte-wise, not by the database collation', async () => {

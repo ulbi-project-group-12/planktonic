@@ -14,6 +14,12 @@ import {
   useToggleReaction,
 } from './reactions';
 import { unreadWindowKey } from './unread-window';
+import {
+  holdAnswer,
+  holdCancelQueries,
+  leaveFromAnotherTab,
+  startTestSession,
+} from '@/shared/lib/testing';
 
 const CHANNEL = '00000000-0000-7000-8000-0000000000c1';
 const ROUTE = '*/api/channels/:channelId/messages/:messageId/reactions/:emoji';
@@ -580,5 +586,104 @@ describe('a reaction:changed during the reader’s own toggle', () => {
     await waitFor(() => {
       expect(invalidate).toHaveBeenCalledWith({ queryKey: messagesQueryKey(CHANNEL) });
     });
+  });
+});
+
+describe('a toggle answered after the session ended', () => {
+  it.each([
+    ['before anyone signs in', false],
+    ['after somebody else signed in', true],
+  ])('keeps the next reader’s chips %s', async (_name, nextUserSignsIn) => {
+    startTestSession();
+    const held = holdAnswer(() =>
+      HttpResponse.json({ reactions: [{ emoji: '👍', count: 1, mine: true }] }),
+    );
+    server.use(http.put(ROUTE, held.handler));
+    const message = msg(1);
+    const queryClient = seed([message]);
+    const { result } = renderToggle(queryClient);
+
+    const toggled = result.current.mutateAsync({ messageId: message.id, emoji: '👍', on: true });
+    await held.asked;
+    await leaveFromAnotherTab({ queryClient, nextUserSignsIn });
+    // The same channel, loaded again for whoever uses the tab now.
+    queryClient.setQueryData<Feed>(messagesQueryKey(CHANNEL), {
+      pages: [{ messages: [message], hasMore: false }],
+      pageParams: [null],
+    });
+    held.answer();
+    await toggled;
+
+    expect(chipsOf(queryClient, message.id)).toBeUndefined();
+  });
+});
+
+describe('the next reader after a failed toggle of an ended session', () => {
+  it('rolls back to their own chips', async () => {
+    startTestSession();
+    const first = holdAnswer(() => new HttpResponse(null, { status: 500 }));
+    const second = holdAnswer(() => new HttpResponse(null, { status: 500 }));
+    server.use(http.put(ROUTE, first.handler), http.delete(ROUTE, second.handler));
+    const message = msg(1);
+    const queryClient = seed([message]);
+    const { result } = renderToggle(queryClient);
+    const toggle = { messageId: message.id, emoji: '👍' };
+    // The first toggle fails while the second one waits for it: it leaves "not mine" behind.
+    const put = result.current.mutateAsync({ ...toggle, on: true }).catch(() => undefined);
+    await first.asked;
+    act(() => {
+      result.current.mutate({ ...toggle, on: false });
+    });
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(2);
+    });
+    first.answer();
+    await put;
+
+    // The second one is never answered before the next reader, whose chip is their own.
+    await leaveFromAnotherTab({ queryClient, nextUserSignsIn: true });
+    const mine = [{ emoji: '👍', count: 1, mine: true }];
+    queryClient.setQueryData<Feed>(messagesQueryKey(CHANNEL), {
+      pages: [{ messages: [msg(1, mine)], hasMore: false }],
+      pageParams: [null],
+    });
+    server.use(http.delete(ROUTE, () => new HttpResponse(null, { status: 500 })));
+    await act(async () => {
+      await result.current.mutateAsync({ ...toggle, on: false }).catch(() => undefined);
+    });
+
+    expect(chipsOf(queryClient, message.id)).toEqual(mine);
+    second.answer();
+  });
+});
+
+describe('a toggle whose session ends before it is sent', () => {
+  it('is not sent as the next reader and leaves their chips alone', async () => {
+    startTestSession();
+    const sent = vi.fn(() => HttpResponse.json({ reactions: [] }));
+    server.use(http.put(ROUTE, sent));
+    const message = msg(1);
+    const queryClient = seed([message]);
+    const onError = vi.fn();
+    const { result } = renderToggle(queryClient, onError);
+    const held = holdCancelQueries(queryClient);
+
+    const toggled = result.current.mutateAsync({ messageId: message.id, emoji: '👍', on: true });
+    const refused = expect(toggled).rejects.toMatchObject({ status: 401 });
+    await waitFor(() => {
+      expect(held.cancel).toHaveBeenCalled();
+    });
+    await leaveFromAnotherTab({ queryClient, nextUserSignsIn: true });
+    queryClient.setQueryData<Feed>(messagesQueryKey(CHANNEL), {
+      pages: [{ messages: [message], hasMore: false }],
+      pageParams: [null],
+    });
+    const chips = vi.spyOn(queryClient, 'setQueryData');
+    held.release();
+    await refused;
+
+    expect(sent).not.toHaveBeenCalled();
+    expect(chips).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
   });
 });

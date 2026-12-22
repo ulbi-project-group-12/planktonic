@@ -4,14 +4,17 @@ import { useTranslations } from 'next-intl';
 import { AppleSignIn } from '@/features/apple-sign-in';
 import { GoogleSignIn } from '@/features/google-sign-in';
 import { TwoFactorStepScope } from '@/features/two-factor-sign-in';
-import { routes } from '@/shared/config';
+import { routes, type SignInProviders } from '@/shared/config';
 import { BrandMark } from '@/shared/ui/brand-mark';
 import { buttonClassName } from '@/shared/ui/button';
 import { Link } from '@/shared/ui/link';
 import { Typography } from '@/shared/ui/typography';
 import { LoginForm } from './login-form';
 
-export function LoginPage({ next }: { next?: string } = {}) {
+export function LoginPage({
+  next,
+  providers = {},
+}: { next?: string; providers?: SignInProviders } = {}) {
   const t = useTranslations('auth');
   return (
     <main className="flex min-h-[calc(100svh-4rem)] items-center justify-center bg-app p-4">
@@ -49,8 +52,8 @@ export function LoginPage({ next }: { next?: string } = {}) {
           >
             {t('login.emailLink')}
           </NextLink>
-          <GoogleSignIn next={next} mode="signin" />
-          <AppleSignIn next={next} mode="signin" />
+          {providers.google === false ? null : <GoogleSignIn next={next} mode="signin" />}
+          {providers.apple === false ? null : <AppleSignIn next={next} mode="signin" />}
           {/* A plain anchor, never the router: the api's start route answers with a redirect
             chain to GitHub and back, and only a full navigation can follow it. */}
           <a
