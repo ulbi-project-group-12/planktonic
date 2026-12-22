@@ -166,6 +166,18 @@ describe('AskAi', () => {
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
   });
 
+  it.each(['queued', 'running'] as const)(
+    'lets the keyboard reach and scroll the question while it is %s',
+    async (state) => {
+      server.use(...aiRequestHandlers(state));
+      window.sessionStorage.setItem(KEY, AI_REQUEST_MOCK_ID);
+      render();
+      const region = await screen.findByRole('region', { name: 'Your question' });
+      await userEvent.tab();
+      expect(region).toHaveFocus();
+    },
+  );
+
   it('renders the finished answer as Markdown, then takes a new question', async () => {
     const done = aiRequestMock('done');
     server.use(
@@ -834,6 +846,8 @@ describe('AskAi', () => {
       const cancel = await screen.findByRole('button', { name: 'Cancel' });
       expect(screen.getByRole('status')).toHaveFocus();
       await userEvent.tab();
+      expect(screen.getByRole('region', { name: 'Your question' })).toHaveFocus();
+      await userEvent.tab();
       expect(cancel).toHaveFocus();
     });
 
@@ -1101,6 +1115,41 @@ describe('AskAi', () => {
       expect(await screen.findByText(`Question ${FIRST}`)).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Forget' })).not.toBeInTheDocument();
       expect(screen.getByText('The answer is ready').closest('[role="status"]')).toHaveFocus();
+    });
+
+    it('keeps the focus when it turns out to be running', async () => {
+      let answer: (() => void) | undefined;
+      server.use(
+        http.get('*/api/ai/requests/:requestId', async () => {
+          await new Promise<void>((resolve) => {
+            answer = resolve;
+          });
+          return HttpResponse.json({ ...aiRequestMock('running'), id: FIRST, question: QUESTION });
+        }),
+      );
+      window.sessionStorage.setItem(KEY, FIRST);
+      render();
+      screen.getByRole('button', { name: 'New question' }).focus();
+      await waitFor(() => {
+        expect(answer).toBeDefined();
+      });
+      answer?.();
+      expect(await screen.findByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveFocus();
+    });
+
+    it('does not take the focus from an element that still has it', async () => {
+      server.use(...aiRequestHandlers('running'));
+      window.sessionStorage.setItem(KEY, AI_REQUEST_MOCK_ID);
+      renderWithApi(
+        <>
+          <button type="button">Close</button>
+          <AskAi workspaceSlug={SLUG} />
+        </>,
+      );
+      screen.getByRole('button', { name: 'Close' }).focus();
+      expect(await screen.findByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Close' })).toHaveFocus();
     });
 
     it('is loading again when returned to, whatever failed before', async () => {

@@ -1,7 +1,7 @@
 import { createStore, useStore } from 'zustand';
-import { getSessionStamp, sessionStore } from '@/shared/api';
+import { getSessionStamp, sessionStore, tokenSessionId } from '@/shared/api';
 import type { RateLimitWait } from './rate-limit-wait';
-import { clearAllStoredRequestIds } from './stored-request';
+import { claimStoredRequestIds, clearAllStoredRequestIds } from './stored-request';
 
 /**
  * What the form holds, per workspace, outside the component: closing the panel unmounts it, and
@@ -25,11 +25,26 @@ const store = createStore<Record<string, AskDraft>>()(() => ({}));
 // token refresh keeps it, any end of the session drops it (the cache is dropped by the gate).
 let session = getSessionStamp();
 sessionStore.subscribe(() => {
-  if (session === getSessionStamp()) return;
-  session = getSessionStamp();
-  resetAskDrafts();
-  clearAllStoredRequestIds();
+  if (session !== getSessionStamp()) {
+    session = getSessionStamp();
+    resetAskDrafts();
+    clearAllStoredRequestIds();
+  }
+  claimIds();
 });
+
+// The stamp starts anew with every page load, and a session can end on a page without the panel,
+// where nobody listens. So the first look at the stored ids asks the token whose they are; after
+// that the stamp decides, and a refresh into another session of the same user keeps them.
+let areIdsOurs = false;
+function claimIds(): void {
+  const { accessToken } = sessionStore.getState();
+  const sessionId = accessToken === undefined ? undefined : tokenSessionId(accessToken);
+  if (sessionId === undefined) return;
+  claimStoredRequestIds(sessionId, areIdsOurs);
+  areIdsOurs = true;
+}
+claimIds();
 
 export function resetAskDrafts(): void {
   store.setState({}, true);

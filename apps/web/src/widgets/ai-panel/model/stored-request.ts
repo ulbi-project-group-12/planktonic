@@ -3,34 +3,37 @@ import { z } from 'zod';
 /**
  * The ids of the panel's questions, per workspace and per tab: the one it shows, so that closing
  * and reopening the panel returns to it, and the earlier ones the person left before their state
- * was known. Only ids are stored: the api answers `404` to anyone but their author. The map is
- * the fallback for a browser that refuses storage.
+ * was known. Only ids are stored: the api answers `404` to anyone but their author. The map holds
+ * what the browser refused to store (no storage, or no room), until a write succeeds.
  */
-const fallback = new Map<string, string>();
+const fallback = new Map<string, string | null>();
 const listeners = new Set<() => void>();
 
 const KEY_PREFIX = 'ai-panel:';
 const currentKey = (workspaceSlug: string) => `${KEY_PREFIX}${workspaceSlug}`;
 // A slug has no colon, so no workspace's own key looks like this.
 const earlierKey = (workspaceSlug: string) => `${KEY_PREFIX}earlier:${workspaceSlug}`;
+/** The session (`sid`) the ids belong to. */
+const OWNER_KEY = `${KEY_PREFIX}:session`;
 
 function read(key: string): string | null {
-  let value: string | null;
+  // Newer than what is stored.
+  const refused = fallback.get(key);
+  if (refused !== undefined) return refused;
   try {
-    value = window.sessionStorage.getItem(key);
+    return window.sessionStorage.getItem(key);
   } catch {
-    value = null;
+    return null;
   }
-  return value ?? fallback.get(key) ?? null;
 }
 
 function write(key: string, value: string | null): void {
-  fallback.delete(key);
   try {
     if (value === null) window.sessionStorage.removeItem(key);
     else window.sessionStorage.setItem(key, value);
+    fallback.delete(key);
   } catch {
-    if (value !== null) fallback.set(key, value);
+    fallback.set(key, value);
   }
 }
 
@@ -97,6 +100,13 @@ export function clearAllStoredRequestIds(): void {
     // Nothing was stored there.
   }
   notify();
+}
+
+/** Names the session the ids belong to; drops those of another one unless they are known as ours. */
+export function claimStoredRequestIds(sessionId: string, areOurs: boolean): void {
+  if (read(OWNER_KEY) === sessionId) return;
+  if (!areOurs) clearAllStoredRequestIds();
+  write(OWNER_KEY, sessionId);
 }
 
 export function subscribeStoredRequestId(listener: () => void): () => void {

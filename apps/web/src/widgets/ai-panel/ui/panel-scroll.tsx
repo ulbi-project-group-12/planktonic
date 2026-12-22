@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 /**
  * The part of the panel that scrolls; what is beside it (messages, buttons) stays in sight. The
  * panel has one height, so nothing moves when an answer or an error arrives. With a `label` the
- * keyboard can reach it: a long answer has nothing else to focus.
+ * keyboard can reach it: a long question or answer has nothing else to focus.
  */
 export function PanelScroll({ label, children }: { label?: string; children: ReactNode }) {
   return (

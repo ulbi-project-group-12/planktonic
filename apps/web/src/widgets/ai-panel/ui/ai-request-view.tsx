@@ -48,10 +48,11 @@ export function AiRequestView({
     if (requestId === null) return;
     const accepted = previous.requestId === null;
     const cancelEnded = previous.cancelling && !cancelling;
-    const questionEnded = previous.waiting && !waiting;
+    // Cancel and "New question" take each other's place.
+    const waitingChanged = previous.waiting !== waiting;
     // "Forget" goes once the question can be read again.
     const readAgain = previous.unreachable && !unreachable;
-    if (accepted || cancelEnded || questionEnded || readAgain) focusIfLost(statusRef.current);
+    if (accepted || cancelEnded || waitingChanged || readAgain) focusIfLost(statusRef.current);
   }, [requestId, cancelling, waiting, unreachable]);
 
   // Below a long question the message would be out of sight.
@@ -98,7 +99,9 @@ export function AiRequestView({
         ) : null}
       </div>
       {requestId !== null ? (
-        <PanelScroll label={status === 'DONE' ? t('content') : undefined}>
+        <PanelScroll
+          label={request ? (status === 'DONE' ? t('content') : t('question')) : undefined}
+        >
           {request?.question ? (
             <p className="border-l-2 border-line-strong pl-3 break-words whitespace-pre-wrap text-fg-primary">
               {request.question}

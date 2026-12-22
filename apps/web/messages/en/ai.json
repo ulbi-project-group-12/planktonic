@@ -30,6 +30,7 @@
     "newQuestion": "New question",
     "cancelNotSent": "Couldn’t cancel. Check the connection and try again.",
     "unreachable": "Can’t load the answer right now. Still trying.",
+    "question": "Your question",
     "content": "Question and answer",
     "forget": "Forget"
   }
