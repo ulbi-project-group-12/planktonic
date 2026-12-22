@@ -1,6 +1,14 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import { TASK_UPDATED_EVENT, TaskUpdatedEvent } from '@app/contracts';
+import {
+  BOARD_COLUMNS_CHANGED_EVENT,
+  BoardColumnsChangedEvent,
+  type BoardResponse,
+  TASK_MOVED_EVENT,
+  TASK_UPDATED_EVENT,
+  TaskMovedEvent,
+  TaskUpdatedEvent,
+} from '@app/contracts';
 import { useStore } from 'zustand';
 import {
   getBoardGetQueryKey,
@@ -12,7 +20,8 @@ import {
   sessionStore,
   type AppSocket,
 } from '@/shared/api';
-import { refreshMyTasks, refreshTaskQuery } from './tasks';
+import { applyBoardEvent, needsRead } from '../model/apply-board-event';
+import { refreshMyTasks, refreshTaskQuery, taskKeys } from './tasks';
 
 /**
  * `task:updated` (UL-285/UL-571/UL-817): a task's title, status, assignee, priority or deadline
@@ -46,6 +55,57 @@ export function applyTaskUpdated(queryClient: QueryClient, payload: unknown): vo
   });
 }
 
+/**
+ * `task:moved` (UL-299): a card was moved, by anybody. The loaded board is changed in place, so a
+ * move costs no request; `applyBoardEvent` drops an event that is not newer than the card, the
+ * tab's own move included. The board is read again after an event that skips a version of the card
+ * (another change of it was missed or is on its way), and when the event cannot be applied: the
+ * board does not hold the task or the column, is still loading, or its last read failed (a refusal must
+ * stay on screen until the server answers otherwise). A board nobody has opened is left alone.
+ */
+export function applyTaskMoved(queryClient: QueryClient, payload: unknown): void {
+  const parsed = TaskMovedEvent.safeParse(payload);
+  if (!parsed.success) {
+    console.warn('task:moved: ignored an invalid payload', parsed.error);
+    return;
+  }
+  const { workspaceSlug, projectKey, ...event } = parsed.data;
+  const queryKey = taskKeys.board(workspaceSlug, projectKey);
+  const query = queryClient.getQueryCache().find<BoardResponse>({ queryKey });
+  if (!query) return;
+  const { data, status, fetchStatus, isInvalidated, dataUpdatedAt } = query.state;
+  const readBoard = () => {
+    void runCatchUp(() => refreshTaskQuery(queryClient, queryKey));
+  };
+  const board = data && status === 'success' ? applyBoardEvent(data, event) : undefined;
+  if (!board) {
+    readBoard();
+    return;
+  }
+  if (board === data) return;
+  // The event says nothing about the rest of the board, so it makes the data no fresher: a board
+  // that has to be read again stays stale. Not `query.setState`: a cancelled read would undo it.
+  const readAgain = isInvalidated || fetchStatus !== 'idle';
+  queryClient.setQueryData(queryKey, board, { updatedAt: readAgain ? 0 : dataUpdatedAt });
+  if (needsRead(board, event.taskId)) readBoard();
+}
+
+/** `board:columns:changed` (UL-299): the board of the project and its column list are read again. */
+export function applyBoardColumnsChanged(queryClient: QueryClient, payload: unknown): void {
+  const parsed = BoardColumnsChangedEvent.safeParse(payload);
+  if (!parsed.success) {
+    console.warn('board:columns:changed: ignored an invalid payload', parsed.error);
+    return;
+  }
+  const { workspaceSlug, projectKey } = parsed.data;
+  void runCatchUp(async () => {
+    await Promise.all([
+      refreshTaskQuery(queryClient, taskKeys.board(workspaceSlug, projectKey)),
+      refreshTaskQuery(queryClient, taskKeys.boardColumns(workspaceSlug, projectKey)),
+    ]);
+  });
+}
+
 export function subscribeToTaskRealtime(
   queryClient: QueryClient,
   socket: Pick<AppSocket, 'on' | 'off'>,
@@ -53,9 +113,19 @@ export function subscribeToTaskRealtime(
   const onTaskUpdated = (payload: unknown) => {
     applyTaskUpdated(queryClient, payload);
   };
+  const onTaskMoved = (payload: unknown) => {
+    applyTaskMoved(queryClient, payload);
+  };
+  const onBoardColumnsChanged = (payload: unknown) => {
+    applyBoardColumnsChanged(queryClient, payload);
+  };
   socket.on(TASK_UPDATED_EVENT, onTaskUpdated);
+  socket.on(TASK_MOVED_EVENT, onTaskMoved);
+  socket.on(BOARD_COLUMNS_CHANGED_EVENT, onBoardColumnsChanged);
   return () => {
     socket.off(TASK_UPDATED_EVENT, onTaskUpdated);
+    socket.off(TASK_MOVED_EVENT, onTaskMoved);
+    socket.off(BOARD_COLUMNS_CHANGED_EVENT, onBoardColumnsChanged);
   };
 }
 
