@@ -34,6 +34,7 @@ export function AskAiForm({ value, onChange, sending, error, wait, onSend }: Ask
   }, []);
 
   const seconds = useSecondsLeft(wait);
+  const waiting = seconds > 0;
   let errorMessage: string | undefined;
   if (wait !== null) {
     // Whole minutes and not a running clock: a screen reader reads the alert at every change.
@@ -48,12 +49,22 @@ export function AskAiForm({ value, onChange, sending, error, wait, onSend }: Ask
     errorMessage = isApiError(error) ? errorText(error) : t('notSent');
   }
 
+  // The Enter that brought the focus here may still be held: its repeats are not typing.
+  const enterFromElsewhereRef = useRef(true);
   // The button loses the focus while it is loading; after a refusal the person goes on typing.
+  // Not on a touch screen, where the keyboard would open over the message, nor during a wait.
   const wasSendingRef = useRef(sending);
   useEffect(() => {
-    if (wasSendingRef.current && !sending) focusIfLost(fieldRef.current);
+    const refused = wasSendingRef.current && !sending;
     wasSendingRef.current = sending;
-  }, [sending]);
+    const field = fieldRef.current;
+    if (!refused || waiting || !field) return;
+    if (window.matchMedia('(pointer: coarse)').matches) return;
+    if (!focusIfLost(field)) return;
+    enterFromElsewhereRef.current = true;
+    // A second Enter then only adds a line at the end, which is not sent.
+    field.setSelectionRange(field.value.length, field.value.length);
+  }, [sending, waiting]);
 
   const question = AiQuestionSchema.safeParse(value);
   const length = value.trim().length;
@@ -74,13 +85,20 @@ export function AskAiForm({ value, onChange, sending, error, wait, onSend }: Ask
     submit();
   };
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return;
+    if (!event.repeat) enterFromElsewhereRef.current = false;
+    if (event.key !== 'Enter') return;
+    if (event.repeat && enterFromElsewhereRef.current) {
+      event.preventDefault();
+      return;
+    }
+    if (!(event.ctrlKey || event.metaKey)) return;
     // The Enter that confirms an IME candidate sends nothing. Safari reports it after
     // compositionend, with isComposing already false and keyCode 229.
     // eslint-disable-next-line @typescript-eslint/no-deprecated -- the only signal Safari gives
     if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     event.preventDefault();
-    submit();
+    // Held down, the shortcut would send again after every refusal.
+    if (!event.repeat) submit();
   };
 
   return (
@@ -107,7 +125,7 @@ export function AskAiForm({ value, onChange, sending, error, wait, onSend }: Ask
         type="submit"
         className="self-end"
         loading={sending}
-        disabled={!question.success || seconds > 0}
+        disabled={!question.success || waiting}
       >
         {t('submit')}
       </Button>

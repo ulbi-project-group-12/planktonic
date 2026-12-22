@@ -51,6 +51,13 @@ function watchCalls() {
   };
 }
 
+/** jsdom has no `matchMedia`. */
+const touchScreen = (coarse: boolean) => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: coarse && query === '(pointer: coarse)',
+  }));
+};
+
 const render = () => renderWithApi(<AskAi workspaceSlug={SLUG} />);
 
 async function ask(user = userEvent.setup()) {
@@ -79,12 +86,14 @@ describe('AskAi', () => {
   beforeEach(() => {
     window.sessionStorage.clear();
     resetAskDrafts();
+    touchScreen(false);
     sessionStore.setState({ accessToken: undefined });
   });
 
   afterEach(() => {
     server.events.removeAllListeners();
     vi.useRealTimers();
+    vi.unstubAllGlobals();
     onlineManager.setOnline(true);
   });
 
@@ -805,12 +814,129 @@ describe('AskAi', () => {
       expect(screen.getByRole('textbox')).toHaveFocus();
     });
 
-    it('goes to Cancel once the question is accepted', async () => {
+    it('goes to the state, not to a button, once the question is accepted', async () => {
       const post = await sendInDialog(accepted);
       act(() => {
         post.answer();
       });
-      expect(await screen.findByRole('button', { name: 'Cancel' })).toHaveFocus();
+      const cancel = await screen.findByRole('button', { name: 'Cancel' });
+      expect(screen.getByRole('status')).toHaveFocus();
+      await userEvent.tab();
+      expect(cancel).toHaveFocus();
+    });
+
+    it('leaves the field alone after an error on a touch screen', async () => {
+      touchScreen(true);
+      const post = await sendInDialog(() => HttpResponse.error());
+      act(() => {
+        post.answer();
+      });
+      await screen.findByRole('alert');
+      expect(screen.getByRole('textbox')).not.toHaveFocus();
+    });
+
+    it('leaves the field alone while a rate limit lasts', async () => {
+      const post = await sendInDialog(() => rateLimited(150_000));
+      act(() => {
+        post.answer();
+      });
+      await screen.findByRole('alert');
+      expect(screen.getByRole('textbox')).not.toHaveFocus();
+    });
+
+    // `{Enter>5/}` repeats the key five times; it goes to whatever has the focus.
+    const twiceOrHeld = [
+      ['pressed twice', '{Enter}'],
+      ['held', '{Enter>5/}'],
+    ] as const;
+
+    it.each(twiceOrHeld)('cancels nothing when Enter is %s on Send', async (_name, keys) => {
+      const calls = watchCalls();
+      const post = await sendInDialog(accepted);
+      act(() => {
+        post.answer();
+      });
+      await screen.findByRole('button', { name: 'Cancel' });
+      await userEvent.keyboard(keys);
+      expect(calls.posts()).toHaveLength(1);
+      expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    });
+
+    it('keeps the question when Enter is held on Send through an error', async () => {
+      const calls = watchCalls();
+      const post = await sendInDialog(() => HttpResponse.error());
+      act(() => {
+        post.answer();
+      });
+      await screen.findByRole('alert');
+      const field = screen.getByRole('textbox');
+      const repeat = fireEvent.keyDown(field, { key: 'Enter', repeat: true });
+      expect(repeat).toBe(false);
+      // A new press is typing again, and at the end of the text.
+      await userEvent.keyboard('{Enter}');
+      expect(field).toHaveValue(`${QUESTION}\n`);
+      expect(calls.posts()).toHaveLength(1);
+    });
+
+    it('does not send again and again while the shortcut is held', async () => {
+      server.use(http.post('*/api/ai/requests', () => HttpResponse.error()));
+      const calls = watchCalls();
+      render();
+      const field = screen.getByRole('textbox');
+      await userEvent.type(field, QUESTION);
+      fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
+      await screen.findByRole('alert');
+      fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true, repeat: true });
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+      expect(calls.posts()).toHaveLength(1);
+    });
+
+    it.each([
+      ['a cancellation', () => HttpResponse.json(aiRequestMock('cancelled')), 'New question'],
+      ['a failed cancellation', () => HttpResponse.error(), 'Cancel'],
+    ])('presses nothing by itself after %s', async (_name, respond, button) => {
+      const cancel = holdAnswer(respond);
+      server.use(
+        http.get('*/api/ai/requests/:requestId', () => HttpResponse.json(aiRequestMock('running'))),
+        http.post('*/api/ai/requests/:requestId/cancel', cancel.handler),
+      );
+      window.sessionStorage.setItem(KEY, AI_REQUEST_MOCK_ID);
+      const calls = watchCalls();
+      renderWithApi(
+        <div role="dialog" tabIndex={-1}>
+          <AskAi workspaceSlug={SLUG} />
+        </div>,
+      );
+      (await screen.findByRole('button', { name: 'Cancel' })).focus();
+      await userEvent.keyboard('{Enter}');
+      await cancel.asked;
+      act(() => {
+        // Where the focus of a button disabled under it ends up in the real dialog.
+        screen.getByRole('dialog').focus();
+        cancel.answer();
+      });
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: button })).toBeEnabled();
+      });
+      expect(screen.getByRole('status')).toHaveFocus();
+      await userEvent.keyboard('{Enter}{Enter>5/}');
+      expect(calls.posts()).toHaveLength(1);
+      expect(window.sessionStorage.getItem(KEY)).toBe(AI_REQUEST_MOCK_ID);
+    });
+
+    it('does not turn Cancel into New question under the focus', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      let status: 'running' | 'done' = 'running';
+      server.use(
+        http.get('*/api/ai/requests/:requestId', () => HttpResponse.json(aiRequestMock(status))),
+      );
+      window.sessionStorage.setItem(KEY, AI_REQUEST_MOCK_ID);
+      render();
+      (await screen.findByRole('button', { name: 'Cancel' })).focus();
+      status = 'done';
+      await act(() => vi.advanceTimersByTimeAsync(1500));
+      expect(await screen.findByRole('button', { name: 'New question' })).not.toHaveFocus();
+      expect(screen.getByRole('status')).toHaveFocus();
     });
 
     it.each([

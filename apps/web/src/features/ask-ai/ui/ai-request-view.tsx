@@ -33,16 +33,20 @@ export function AiRequestView({
   const status = request?.status;
   const waiting = status === 'QUEUED' || status === 'RUNNING';
 
-  // The form that had the focus is gone once the question is accepted, and Cancel loses it while
-  // it is loading. A panel opened on a stored question is left to the dialog.
-  const buttonRef = useRef<HTMLButtonElement>(null);
-  const previousRef = useRef({ requestId, cancelling });
+  // The form is gone once the question is accepted, Cancel is disabled while it is loading and gone
+  // once the question ends: each takes the focus with it. It goes to the state and never to a
+  // button: an Enter pressed twice or held would press that one too.
+  const statusRef = useRef<HTMLDivElement>(null);
+  const previousRef = useRef({ requestId, cancelling, waiting });
   useEffect(() => {
     const previous = previousRef.current;
-    previousRef.current = { requestId, cancelling };
-    const accepted = previous.requestId === null && requestId !== null;
-    if (accepted || (previous.cancelling && !cancelling)) focusIfLost(buttonRef.current);
-  }, [requestId, cancelling]);
+    previousRef.current = { requestId, cancelling, waiting };
+    if (requestId === null) return;
+    const accepted = previous.requestId === null;
+    const cancelEnded = previous.cancelling && !cancelling;
+    const questionEnded = previous.waiting && !waiting;
+    if (accepted || cancelEnded || questionEnded) focusIfLost(statusRef.current);
+  }, [requestId, cancelling, waiting]);
 
   return (
     <>
@@ -52,7 +56,13 @@ export function AiRequestView({
         </p>
       ) : null}
       {/* Always mounted, so that a screen reader hears each change. */}
-      <div role="status" aria-live="polite" className="empty:hidden">
+      <div
+        ref={statusRef}
+        role="status"
+        aria-live="polite"
+        tabIndex={-1}
+        className="outline-none empty:hidden"
+      >
         {requestId !== null && !request && !unreachable ? (
           <p className="flex items-center gap-2">
             <Spinner size="s" aria-hidden />
@@ -90,7 +100,8 @@ export function AiRequestView({
       ) : null}
       {waiting ? (
         <Button
-          ref={buttonRef}
+          // Apart from "New question": the one must not turn into the other under the focus.
+          key="cancel"
           variant="secondary"
           className="self-end"
           loading={cancelling}
@@ -100,7 +111,7 @@ export function AiRequestView({
         </Button>
       ) : requestId !== null ? (
         // Also while nothing has loaded yet, so an unreachable request never traps the panel.
-        <Button ref={buttonRef} variant="secondary" className="self-end" onClick={onNewQuestion}>
+        <Button key="new" variant="secondary" className="self-end" onClick={onNewQuestion}>
           {t('newQuestion')}
         </Button>
       ) : null}
