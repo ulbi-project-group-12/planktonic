@@ -11,6 +11,8 @@ import {
   AI_REQUEST_MOCK_SCENARIOS,
   aiRequestHandlers,
   aiRequestMock,
+  aiTaskDraftsHandlers,
+  aiTaskDraftsMock,
 } from './ai-requests';
 
 const API = 'http://api.example.invalid/api/ai/requests';
@@ -102,5 +104,19 @@ describe('aiRequestHandlers', () => {
       code: 'ai.quota_exhausted',
       resetAt: '2026-12-10T00:00:00.000Z',
     });
+  });
+});
+
+describe('aiTaskDraftsHandlers', () => {
+  it.each([
+    ['drafts', aiTaskDraftsMock()],
+    ['no drafts', []],
+    ['a hidden result', null],
+  ])('answers a finished request with %s that matches the contract', async (_name, drafts) => {
+    server.use(...aiTaskDraftsHandlers(drafts));
+    const read = await fetch(`${API}/${AI_REQUEST_MOCK_ID}`);
+    const request = AiRequest.parse(await read.json());
+    expect(request).toMatchObject({ kind: 'TASKS', status: 'DONE' });
+    expect(request.result?.taskDrafts ?? null).toEqual(drafts);
   });
 });

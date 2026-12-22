@@ -1,0 +1,69 @@
+'use client';
+
+import { Sparkles } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { useEffect, useRef, useState } from 'react';
+import type { MessageTask } from '@app/contracts';
+import { Button } from '@/shared/ui';
+import { AiTaskDraftsDialog } from './ai-task-drafts-dialog';
+
+interface SuggestTasksProps {
+  workspaceSlug: string;
+  channelId: string;
+  rootId: string;
+  projectKey: string;
+  /**
+   * Whether the button is there: the root is loaded and not deleted. A window that is open stays
+   * when this changes, with what the person has typed in it.
+   */
+  isOffered: boolean;
+  onCreated?: (task: MessageTask) => void;
+  /**
+   * Takes the focus after the window has closed. Not this button's job: the Enter that closed the
+   * window, pressed twice, would open it again and might ask for new drafts.
+   */
+  onClosed: () => void;
+}
+
+/** The "Suggest tasks" button of a thread and the window it opens (UL-410). */
+export function SuggestTasks({ isOffered, onClosed, ...drafts }: SuggestTasksProps) {
+  const t = useTranslations('task.aiDrafts');
+  const [isOpen, setIsOpen] = useState(false);
+
+  // After the window has let go of the focus; while it is open it would take it back.
+  const onClosedRef = useRef(onClosed);
+  useEffect(() => {
+    onClosedRef.current = onClosed;
+  });
+  const wasOpenRef = useRef(false);
+  useEffect(() => {
+    if (!isOpen && wasOpenRef.current) onClosedRef.current();
+    wasOpenRef.current = isOpen;
+  }, [isOpen]);
+
+  return (
+    <>
+      {isOffered ? (
+        <Button
+          type="button"
+          variant="secondary"
+          size="s"
+          aria-haspopup="dialog"
+          onClick={() => {
+            setIsOpen(true);
+          }}
+        >
+          <Sparkles aria-hidden />
+          {t('open')}
+        </Button>
+      ) : null}
+      <AiTaskDraftsDialog
+        {...drafts}
+        isShown={isOpen}
+        onClose={() => {
+          setIsOpen(false);
+        }}
+      />
+    </>
+  );
+}

@@ -1,0 +1,423 @@
+'use client';
+
+import { zodResolver } from '@hookform/resolvers/zod';
+import { useFormatter, useTranslations } from 'next-intl';
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useFieldArray, useForm } from 'react-hook-form';
+import type { MessageTask } from '@app/contracts';
+import { isApiError, useApiErrorText, useTaskListAssignees } from '@/shared/api';
+import { Button, Modal, Spinner } from '@/shared/ui';
+import { toast } from '@/shared/ui/toast';
+import { focusIfLost } from '../model/focus-if-lost';
+import {
+  draftField,
+  draftTaskSchema,
+  taskDraftsFormSchema,
+  type TaskDraftsFormValues,
+} from '../model/task-drafts-schema';
+import {
+  getThreadDrafts,
+  keepEdits,
+  returnToPreviousDrafts,
+  rowsToSend,
+  threadDraftsKey,
+  useThreadDrafts,
+  type ThreadDrafts,
+} from '../model/task-drafts-store';
+import { useCreateDraftTasks, type DraftTaskToSend } from '../model/use-create-draft-tasks';
+import { useTaskDraftsRequest } from '../model/use-task-drafts-request';
+import { DraftTaskRow, knownAssignee, type DraftAssignees } from './draft-task-row';
+
+const MINUTE_MS = 60_000;
+/** Beyond it the hour alone does not say which day. */
+const SAME_DAY_MS = 12 * 60 * MINUTE_MS;
+
+interface AiTaskDraftsProps {
+  workspaceSlug: string;
+  channelId: string;
+  /** The thread's root message: the discussion that is read, and the source of the tasks. */
+  rootId: string;
+  /** The project of the thread's channel; the tasks are created there. */
+  projectKey: string;
+  /** Called with the plaque data for every task that exists, after the window has closed too. */
+  onCreated?: (task: MessageTask) => void;
+}
+
+interface AiTaskDraftsDialogProps extends AiTaskDraftsProps {
+  isShown: boolean;
+  onClose: () => void;
+}
+
+/**
+ * "Suggest tasks" (UL-410): the assistant drafts tasks from a thread, the person edits them, and
+ * only the "Create" button creates anything. Opening the window asks for the drafts once; closing
+ * it keeps them, with the edits, for the next time in this tab.
+ */
+export function AiTaskDraftsDialog({ isShown, onClose, ...drafts }: AiTaskDraftsDialogProps) {
+  const t = useTranslations('task.aiDrafts');
+  return (
+    <Modal isShown={isShown} onClose={onClose} title={t('title')} size="l">
+      <AiTaskDrafts
+        key={threadDraftsKey(drafts.workspaceSlug, drafts.rootId)}
+        onClose={onClose}
+        {...drafts}
+      />
+    </Modal>
+  );
+}
+
+/** The body of the window; mounted only while it is open. */
+function AiTaskDrafts({
+  workspaceSlug,
+  channelId,
+  rootId,
+  projectKey,
+  onCreated,
+  onClose,
+}: AiTaskDraftsProps & { onClose: () => void }) {
+  const t = useTranslations('task.aiDrafts');
+  const key = threadDraftsKey(workspaceSlug, rootId);
+  const ai = useTaskDraftsRequest({ key, workspaceSlug, channelId, rootId });
+  const { drafts, request } = ai;
+  const edited = drafts?.edited ?? null;
+  const members = useTaskListAssignees(workspaceSlug, projectKey, {
+    // Offline it must fail, or the form would wait for the names for ever.
+    query: { networkMode: 'always' },
+  });
+  const assignees: DraftAssignees = members.data
+    ? { status: 'ready', people: members.data }
+    : { status: members.isError ? 'failed' : 'loading' };
+
+  const { suggestOnce } = ai;
+  const suggestOnceRef = useRef(suggestOnce);
+  useEffect(() => {
+    suggestOnceRef.current();
+  }, []);
+
+  const isEnded = request !== undefined && !['QUEUED', 'RUNNING'].includes(request.status);
+  const isWaiting = !edited && !drafts?.sending && !drafts?.sendError && !ai.lost && !isEnded;
+  const isSending = drafts?.sending ?? false;
+  const isCreating = Boolean(drafts?.run);
+
+  // A button that is disabled or goes away takes the focus with it. The focus moves to the text
+  // that says what is happening and never to a button: an Enter pressed twice, or held, would press
+  // that one too. The window opens on the same text.
+  const statusRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    statusRef.current?.focus({ preventScroll: true });
+  }, []);
+  useEffect(() => {
+    focusIfLost(statusRef.current);
+  }, [isWaiting, isSending, isCreating, edited?.requestId, edited?.results, ai.cancelling]);
+
+  // An Enter held since before the focus came here is not meant for the element it is on now.
+  const enterTargetRef = useRef<EventTarget | null>(null);
+  const onKeyDownCapture = (event: KeyboardEvent) => {
+    if (event.key !== 'Enter') return;
+    if (!event.repeat) enterTargetRef.current = event.target;
+    else if (enterTargetRef.current !== event.target) event.preventDefault();
+  };
+
+  return (
+    // One height for every state, so that no button moves when the state changes.
+    <div
+      className="flex h-[min(44rem,70dvh)] flex-col gap-3 text-body-s"
+      onKeyDownCapture={onKeyDownCapture}
+    >
+      {/* Always mounted, so that a screen reader hears each change. */}
+      <div
+        ref={statusRef}
+        role="status"
+        tabIndex={-1}
+        data-slot="ai-drafts-status"
+        className="shrink-0 outline-none"
+      >
+        <DraftsStatus ai={ai} />
+      </div>
+      {edited ? (
+        <DraftsForm
+          key={edited.requestId}
+          draftsKey={key}
+          workspaceSlug={workspaceSlug}
+          projectKey={projectKey}
+          rootId={rootId}
+          assignees={assignees}
+          onCreated={onCreated}
+          onClose={onClose}
+        >
+          <div className="flex flex-col items-start gap-2 pt-1">
+            <p>{t('againHint')}</p>
+            <Button
+              type="button"
+              variant="secondary"
+              size="s"
+              loading={isSending}
+              disabled={isCreating}
+              onClick={ai.suggest}
+            >
+              {t('again')}
+            </Button>
+            {/* Under the button, where it moves nothing. */}
+            {drafts?.sendError ? (
+              <div role="alert" className="text-danger">
+                <SendError drafts={drafts} />
+              </div>
+            ) : null}
+          </div>
+        </DraftsForm>
+      ) : (
+        <>
+          <div className="relative min-h-0 flex-1 overflow-y-auto p-1">
+            {ai.cancelFailed && isWaiting ? (
+              <p role="alert" className="text-danger">
+                {t('cancelFailed')}
+              </p>
+            ) : null}
+            {drafts?.previous && !isWaiting && !isSending ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="s"
+                onClick={() => {
+                  returnToPreviousDrafts(key);
+                }}
+              >
+                {t('previous')}
+              </Button>
+            ) : null}
+          </div>
+          {/* "Cancel" is on the left and what comes after it on the right: a second tap on one
+              never presses the other. */}
+          <div className="flex min-h-9 shrink-0 justify-between gap-3 desktop-s:min-h-10">
+            {isWaiting && drafts?.requestId ? (
+              <Button type="button" variant="secondary" loading={ai.cancelling} onClick={ai.cancel}>
+                {t('cancel')}
+              </Button>
+            ) : null}
+            {drafts && !isWaiting && !isSending ? (
+              <Button type="button" variant="secondary" className="ml-auto" onClick={ai.suggest}>
+                {t('again')}
+              </Button>
+            ) : null}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Where the request or the creation stands, in one or two lines. */
+function DraftsStatus({ ai }: { ai: ReturnType<typeof useTaskDraftsRequest> }) {
+  const t = useTranslations('task.aiDrafts');
+  const errorText = useApiErrorText();
+  const { drafts, request } = ai;
+  if (!drafts) return null;
+  const { edited, run } = drafts;
+
+  if (run) return <Busy>{t('creating', { current: run.done + 1, total: run.total })}</Busy>;
+  if (edited) {
+    const count = (status: string) =>
+      edited.results.filter((result) => result?.status === status).length;
+    if (edited.results.every((result) => result === null)) return <p>{t('check')}</p>;
+    const left = edited.tasks.filter((task, index) => task.create && !edited.results[index]).length;
+    return (
+      <p>
+        {t('summary', {
+          created: count('created'),
+          failed: count('failed'),
+          unknown: count('unknown'),
+          left,
+        })}
+      </p>
+    );
+  }
+  if (drafts.sending) return <Busy>{t('sending')}</Busy>;
+  if (drafts.sendError) {
+    return (
+      <div className="text-danger">
+        <SendError drafts={drafts} />
+      </div>
+    );
+  }
+  if (ai.lost) return <p className="text-danger">{errorText({ code: 'ai.request_not_found' })}</p>;
+  if (request?.status === 'CANCELLED') return <p>{t('cancelled')}</p>;
+  if (request?.status === 'ERROR') {
+    return <p className="text-danger">{errorText(request.error, 'ai.generation_failed')}</p>;
+  }
+  if (request?.status === 'DONE') {
+    // The api hides the answer from an author who can no longer read the thread.
+    if (request.result === null) return <p>{t('hidden')}</p>;
+    // The text of the answer is the api's own English line: the window has its words for it.
+    if (!request.result.taskDrafts?.length) return <p>{t('empty')}</p>;
+  }
+  if (ai.unreachable) return <p>{t('unreachable')}</p>;
+  if (request?.status === 'QUEUED') {
+    return (
+      <>
+        <p>{t('queued')}</p>
+        {request.position === null ? null : <p>{t('position', { position: request.position })}</p>}
+      </>
+    );
+  }
+  return <Busy>{request?.status === 'RUNNING' ? t('running') : t('loading')}</Busy>;
+}
+
+function Busy({ children }: { children: ReactNode }) {
+  return (
+    <p className="flex items-center gap-2">
+      <Spinner size="s" aria-hidden />
+      {children}
+    </p>
+  );
+}
+
+/** Why the request for drafts was not taken, and when it can be. */
+function SendError({ drafts: { sendError, retry } }: { drafts: ThreadDrafts }) {
+  const t = useTranslations('task.aiDrafts');
+  const errorText = useApiErrorText();
+  const format = useFormatter();
+  // Rounded up: the minute named must not come before the end of the wait.
+  const time = retry && new Date(Math.ceil(retry.at / MINUTE_MS) * MINUTE_MS);
+  return (
+    <>
+      <p>{isApiError(sendError) ? errorText(sendError) : t('notSent')}</p>
+      {retry && time ? (
+        <p>
+          {t('retryAt', {
+            time: format.dateTime(time, retry.waitMs < SAME_DAY_MS ? 'time' : 'dateTime', {
+              timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            }),
+          })}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+interface DraftsFormProps extends Omit<AiTaskDraftsProps, 'channelId'> {
+  draftsKey: string;
+  assignees: DraftAssignees;
+  onClose: () => void;
+  /** Shown after the rows. */
+  children: ReactNode;
+}
+
+function DraftsForm({
+  draftsKey,
+  workspaceSlug,
+  projectKey,
+  rootId,
+  assignees,
+  onCreated,
+  onClose,
+  children,
+}: DraftsFormProps) {
+  const t = useTranslations('task.aiDrafts');
+  const drafts = useThreadDrafts(draftsKey);
+  const edited = drafts?.edited;
+  const requestId = edited?.requestId;
+  const form = useForm<TaskDraftsFormValues>({
+    resolver: zodResolver(taskDraftsFormSchema),
+    mode: 'onChange',
+    defaultValues: { tasks: edited?.tasks ?? [] },
+  });
+  const { fields } = useFieldArray({ control: form.control, name: 'tasks' });
+
+  // The store is what outlives the window; every change of the form goes there at once.
+  const { subscribe } = form;
+  useEffect(() => {
+    if (requestId === undefined) return undefined;
+    return subscribe({
+      formState: { values: true },
+      callback: ({ values }) => {
+        keepEdits(draftsKey, requestId, values.tasks);
+      },
+    });
+  }, [subscribe, draftsKey, requestId]);
+
+  const createTasks = useCreateDraftTasks({
+    key: draftsKey,
+    workspaceSlug,
+    projectKey,
+    rootId,
+    onCreated,
+    onStopped: ({ created, left }) => {
+      toast({
+        palette: left > 0 ? 'info' : 'success',
+        title: t('stopped', { created }),
+        description: left > 0 ? t('stoppedLeft', { left }) : undefined,
+      });
+    },
+  });
+
+  const isRunning = Boolean(drafts?.run);
+  const isBlocked = isRunning || drafts?.sending === true || assignees.status === 'loading';
+  // The check of the fields is asynchronous: a second press may come before the run has begun.
+  const pressedRef = useRef(false);
+  const send = async (indexes: number[]) => {
+    if (pressedRef.current || isBlocked || indexes.length === 0) return;
+    pressedRef.current = true;
+    try {
+      const names = indexes.flatMap((index) => [
+        draftField(index, 'title'),
+        draftField(index, 'description'),
+      ]);
+      if (!(await form.trigger(names, { shouldFocus: true }))) return;
+      const current = getThreadDrafts(draftsKey);
+      if (current?.edited?.requestId !== requestId || current?.run || current?.sending) return;
+      const rows = indexes.flatMap<DraftTaskToSend>((index) => {
+        const task = draftTaskSchema.safeParse(current?.edited?.tasks[index]);
+        if (!task.success) return [];
+        const assigneeId = knownAssignee(task.data.assigneeId, assignees);
+        return [{ index, task: { ...task.data, assigneeId } }];
+      });
+      await createTasks(rows);
+    } finally {
+      pressedRef.current = false;
+    }
+  };
+
+  const toSend = edited ? rowsToSend(edited) : [];
+  return (
+    <>
+      <div
+        role="region"
+        aria-label={t('list')}
+        // `relative`: a hidden or absolutely placed part of a control stays inside the scroll box.
+        // The padding is room for the focus rings, which the box would cut.
+        className="relative -m-1 min-h-0 flex-1 overflow-y-auto p-1"
+      >
+        <ol className="flex flex-col gap-3">
+          {fields.map((field, index) => (
+            <DraftTaskRow
+              key={field.id}
+              form={form}
+              index={index}
+              workspaceSlug={workspaceSlug}
+              projectKey={projectKey}
+              assignees={assignees}
+              result={edited?.results[index] ?? null}
+              locked={isRunning}
+              onSendAgain={() => void send([index])}
+            />
+          ))}
+        </ol>
+        {children}
+      </div>
+      {/* No <form>: only this button creates anything, never an Enter in a field. */}
+      <div className="flex shrink-0 justify-between gap-3">
+        <Button type="button" variant="secondary" onClick={onClose}>
+          {t('close')}
+        </Button>
+        <Button
+          type="button"
+          loading={isRunning}
+          disabled={isBlocked || toSend.length === 0}
+          onClick={() => void send(toSend)}
+        >
+          {t('submit')}
+        </Button>
+      </div>
+    </>
+  );
+}

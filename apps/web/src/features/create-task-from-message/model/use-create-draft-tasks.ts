@@ -1,0 +1,141 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef } from 'react';
+import type { MessageTask } from '@app/contracts';
+import {
+  refreshMyTasks,
+  refreshTaskQuery,
+  taskKeys,
+  useCreateTaskInProject,
+} from '@/entities/task';
+import { getApiErrorCode, getSessionStamp, isApiError, useTaskUpdate } from '@/shared/api';
+import type { DraftTask } from './task-drafts-schema';
+import {
+  dropFinishedDrafts,
+  isWindowOpen,
+  noteWindow,
+  setTaskResult,
+  updateThreadDrafts,
+  type DraftTaskResult,
+} from './task-drafts-store';
+
+/** A row being sent, as it was when the button was pressed. */
+export interface DraftTaskToSend {
+  index: number;
+  task: DraftTask;
+}
+
+/**
+ * Whether the api itself refused the request, so nothing was saved. A proxy's 502 or 504 has no
+ * code: the api may have done the work and only its answer is lost.
+ */
+function isRefused(error: unknown): boolean {
+  return isApiError(error) && (error.status < 500 || getApiErrorCode(error) !== undefined);
+}
+
+interface UseCreateDraftTasksOptions {
+  key: string;
+  workspaceSlug: string;
+  projectKey: string;
+  /** The thread's root: a reply has no place in the feed, so the tasks point at the root. */
+  rootId: string;
+  /** Called for every task that exists, after the window has closed too. */
+  onCreated?: (task: MessageTask) => void;
+  /** The window was closed during a run: `created` tasks exist, `left` ones do not. */
+  onStopped: (outcome: { created: number; left: number }) => void;
+}
+
+/**
+ * Creates drafts through the ordinary task API (UL-410), one after another: the task, then its
+ * assignee, which `POST` does not take. `POST` has no idempotency key either, so a request without
+ * an answer is never repeated here. The run stops at the first one, since the connection is gone,
+ * and when the window closes; the task under way is finished, the rest stay in the draft.
+ */
+export function useCreateDraftTasks({
+  key,
+  workspaceSlug,
+  projectKey,
+  rootId,
+  onCreated,
+  onStopped,
+}: UseCreateDraftTasksOptions) {
+  const queryClient = useQueryClient();
+  const createTask = useCreateTaskInProject(workspaceSlug);
+  const updateTask = useTaskUpdate({ mutation: { networkMode: 'always' } });
+  const openRef = useRef({ isOpen: true });
+  useEffect(() => {
+    const opening = { isOpen: true };
+    openRef.current = opening;
+    noteWindow(key, true);
+    return () => {
+      opening.isOpen = false;
+      noteWindow(key, false);
+      dropFinishedDrafts(key);
+    };
+  }, [key]);
+
+  /** `null`: the session ended, there is nobody to tell. */
+  const createOne = async (task: DraftTask, session: string): Promise<DraftTaskResult | null> => {
+    const wasOffline = !navigator.onLine;
+    let created: Awaited<ReturnType<typeof createTask.mutateAsync>>;
+    try {
+      created = await createTask.mutateAsync({
+        slug: workspaceSlug,
+        key: projectKey,
+        data: { title: task.title, description: task.description, sourceMessageId: rootId },
+      });
+    } catch (error) {
+      if (session !== getSessionStamp()) return null;
+      if (isRefused(error)) return { status: 'failed', error };
+      // Without a network at the start, a network failure means that nothing has left.
+      if (wasOffline && error instanceof TypeError) return { status: 'failed', error: null };
+      return { status: 'unknown' };
+    }
+    if (session !== getSessionStamp()) return null;
+    const { key: taskKey, title, status, version } = created;
+    onCreated?.({ key: taskKey, projectKey, title, status });
+    if (task.assigneeId === null) return { status: 'created', taskKey, assignee: 'done' };
+    try {
+      await updateTask.mutateAsync({
+        slug: workspaceSlug,
+        key: projectKey,
+        taskKey,
+        data: { version, assigneeId: task.assigneeId },
+      });
+    } catch (error) {
+      if (session !== getSessionStamp()) return null;
+      const assignee = isRefused(error) ? 'refused' : 'unconfirmed';
+      return { status: 'created', taskKey, assignee };
+    }
+    return session === getSessionStamp() ? { status: 'created', taskKey, assignee: 'done' } : null;
+  };
+
+  /** The caller makes sure that no other run is under way. */
+  return async (rows: readonly DraftTaskToSend[]): Promise<void> => {
+    const opening = openRef.current;
+    const session = getSessionStamp();
+    let created = 0;
+    for (const [done, { index, task }] of rows.entries()) {
+      if (!opening.isOpen) break;
+      updateThreadDrafts(key, () => ({ run: { done, total: rows.length } }));
+      setTaskResult(key, index, { status: 'sending' });
+      const result = await createOne(task, session);
+      if (result === null) return;
+      setTaskResult(key, index, result);
+      if (result.status === 'created') created += 1;
+      if (result.status === 'unknown') break;
+      if (result.status === 'failed' && result.error === null) break;
+    }
+    updateThreadDrafts(key, () => ({ run: null }));
+    if (created > 0 && rows.some(({ task }) => task.assigneeId !== null)) {
+      // The lists were read again when the tasks appeared, maybe before they had assignees.
+      void refreshTaskQuery(queryClient, taskKeys.list(workspaceSlug, projectKey));
+      void refreshTaskQuery(queryClient, taskKeys.board(workspaceSlug, projectKey));
+      void refreshMyTasks(queryClient, workspaceSlug);
+    }
+    // Closed, and not opened again since: an open window shows the outcome itself.
+    if (!isWindowOpen(key)) {
+      dropFinishedDrafts(key);
+      onStopped({ created, left: rows.length - created });
+    }
+  };
+}
