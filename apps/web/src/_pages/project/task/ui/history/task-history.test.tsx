@@ -223,4 +223,18 @@ describe('TaskHistory', () => {
     expect(screen.getByText('Средний')).toBeInTheDocument();
     expect(screen.getByText('Срочный')).toBeInTheDocument();
   });
+
+  it('shows a saved deadline in the reader’s format, not as stored (UL-304)', async () => {
+    useHistory({
+      first: {
+        events: [event('1', { kind: 'DUE_AT', before: null, after: '2026-12-20 15:00 UTC' })],
+        nextCursor: null,
+      },
+    });
+
+    renderWithApi(view(), { locale: 'ru' });
+
+    expect(await screen.findByText(/20 дек\. 2026/)).toBeInTheDocument();
+    expect(screen.queryByText(/UTC/)).not.toBeInTheDocument();
+  });
 });

@@ -84,9 +84,12 @@ describe('TaskBoardCard', () => {
     renderWithIntl(<Card task={task({ blockedReason: 'Ждём API' })} />, { locale: 'ru' });
 
     expect(screen.getByRole('link')).toHaveAccessibleName(
-      expect.stringMatching(/Заблокирована\s*: Ждём API/),
+      expect.stringContaining('Заблокирована: Ждём API'),
     );
-    expect(screen.getByTitle('Ждём API')).toHaveTextContent('Заблокирована');
+    const mark = screen.getByTitle('Ждём API');
+    expect(mark).toHaveTextContent('Заблокирована');
+    // The hidden text is absolutely positioned: without this it widens the whole page.
+    expect(mark).toHaveClass('relative');
   });
 
   it('has no blocked mark without a reason', () => {

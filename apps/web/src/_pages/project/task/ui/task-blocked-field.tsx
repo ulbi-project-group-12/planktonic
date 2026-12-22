@@ -1,6 +1,6 @@
 'use client';
 
-import { type MouseEvent, useEffect, useRef, useState } from 'react';
+import { type MouseEvent, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Ban } from 'lucide-react';
 import { TASK_BLOCKED_REASON_MAX_LENGTH, type TaskResponse } from '@app/contracts';
@@ -42,22 +42,24 @@ export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlocke
   const saving = state.status === 'saving';
   const [draft, setDraft] = useState<Draft | null>(null);
   const [touched, setTouched] = useState(false);
+  // Kept while the window fades out: its title must not change on the way.
+  const [editing, setEditing] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   // Where the focus goes once the dialog is gone: Radix returns it only to its own trigger.
   const focusRef = useRef<HTMLElement | null>(null);
 
-  useEffect(() => {
-    if (draft !== null) return;
+  const returnFocus = (event: Event) => {
+    event.preventDefault();
     const target = focusRef.current;
-    focusRef.current = null;
-    (target?.isConnected === false ? rootRef.current : target)?.focus();
-  }, [draft]);
+    (target?.isConnected ? target : rootRef.current)?.focus();
+  };
 
   const open = (event: MouseEvent<HTMLButtonElement>) => {
     focusRef.current = event.currentTarget;
     // A failed save keeps its text: the dialog opens on it.
     const kept = state.status === 'conflict' || state.status === 'error' ? state.value : null;
     setTouched(false);
+    setEditing(Boolean(task.blockedReason));
     setDraft({ text: kept ?? task.blockedReason ?? '', base: mutation.baseOf(task) });
   };
 
@@ -94,6 +96,8 @@ export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlocke
     <div
       ref={rootRef}
       tabIndex={-1}
+      role="group"
+      aria-label={t('group')}
       className="flex flex-col items-start gap-2 rounded-xl outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
     >
       {!task.blockedReason ? (
@@ -129,7 +133,13 @@ export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlocke
         }}
         onDismiss={mutation.dismiss}
       />
-      <Modal isShown={draft !== null} onClose={close} title={t('action')} size="m">
+      <Modal
+        isShown={draft !== null}
+        onClose={close}
+        onCloseAutoFocus={returnFocus}
+        title={editing ? t('editTitle') : t('action')}
+        size="m"
+      >
         {draft !== null ? (
           <form
             noValidate
@@ -160,7 +170,7 @@ export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlocke
               <Button type="button" variant="secondary" onClick={close}>
                 {tCommon('actions.cancel')}
               </Button>
-              <Button type="submit">{t('submit')}</Button>
+              <Button type="submit">{editing ? tCommon('actions.save') : t('submit')}</Button>
             </div>
           </form>
         ) : null}

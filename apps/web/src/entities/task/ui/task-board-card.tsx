@@ -56,10 +56,12 @@ export function TaskBoardCard({
       {blockedReason ? (
         <span
           title={blockedReason}
-          className="flex items-center gap-1 text-caption text-warning-hover dark:text-warning"
+          className="relative flex items-center gap-1 text-caption text-warning-hover dark:text-warning"
         >
           <Ban aria-hidden className="size-3.5 shrink-0" />
-          <span>{t('boardMark')}</span>
+          {/* One hidden phrase, not word + «: reason»: a browser puts a space between the two.
+              `relative` above keeps this absolute span inside the scrolling board. */}
+          <span aria-hidden>{t('boardMark')}</span>
           <span className="sr-only">{t('boardMarkReason', { reason: blockedReason })}</span>
         </span>
       ) : null}

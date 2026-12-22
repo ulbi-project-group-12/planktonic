@@ -83,8 +83,9 @@ describe('blocking a task in the card (UL-304)', () => {
     expect(screen.getByText('Waiting for the API')).toBeInTheDocument();
     expect(patches).toEqual([{ version: 4, blockedReason: 'Waiting for the API' }]);
     // The opening button is gone: the focus is on the block, not on a button.
-    expect(document.activeElement).toContainElement(screen.getByText('Waiting for the API'));
-    expect(document.activeElement?.tagName).toBe('DIV');
+    await waitFor(() => {
+      expect(screen.getByRole('group', { name: 'Blocking' })).toHaveFocus();
+    });
   });
 
   it('refuses an empty and a too long reason', async () => {
@@ -123,14 +124,15 @@ describe('blocking a task in the card (UL-304)', () => {
     expect(field).toHaveValue('Waiting for the API');
     await userEvent.clear(field);
     await userEvent.type(field, 'Waiting for the design');
-    await userEvent.click(screen.getByRole('button', { name: 'Block' }));
+    expect(screen.getByRole('dialog', { name: 'Edit reason' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Unblock' })).toBeEnabled();
     });
 
     await userEvent.click(screen.getByRole('button', { name: 'Unblock' }));
     expect(await screen.findByRole('button', { name: 'Mark as blocked' })).not.toHaveFocus();
-    expect(document.activeElement?.tagName).toBe('DIV');
+    expect(screen.getByRole('group', { name: 'Blocking' })).toHaveFocus();
     await waitFor(() => {
       expect(patches).toEqual([
         { version: 4, blockedReason: 'Waiting for the design' },

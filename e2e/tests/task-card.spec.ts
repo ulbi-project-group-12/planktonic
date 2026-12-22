@@ -48,3 +48,40 @@ test('opens a task card by its key from the project task list', async ({ page })
   await page.getByRole('link', { name: t('task.view.backToTasks') }).click();
   await expect(page).toHaveURL(new RegExp(`${TASKS_PATH}$`));
 });
+
+/**
+ * UL-304: the mark of a blocked card has a hidden absolute text. In the last column of a narrow
+ * board it must stay inside the board's own scroll, not widen the page.
+ */
+test('a blocked card does not stretch the board page', async ({ page }) => {
+  const title = `E2E blocked ${randomUUID().slice(0, 8)}`;
+  const reason = `Waiting ${randomUUID().slice(0, 8)}`;
+
+  await page.goto(TASKS_PATH);
+  await page.getByRole('button', { name: t('task.create.open') }).click();
+  const dialog = page.getByRole('dialog', { name: t('task.create.title') });
+  await dialog.getByLabel(t('task.form.title')).fill(title);
+  await dialog.getByRole('button', { name: t('task.create.submit') }).click();
+  await expect(dialog).toBeHidden();
+  await page.getByRole('row').filter({ hasText: title }).getByRole('link').click();
+  await expect(page).toHaveURL(TASK_URL);
+
+  await page.getByRole('button', { name: t('task.view.status') }).click();
+  await page.getByRole('option', { name: t('task.status.done') }).click();
+  await expect(page.getByRole('button', { name: t('task.view.status') })).toBeEnabled();
+
+  await page.getByRole('button', { name: t('task.blocked.action') }).click();
+  const blocking = page.getByRole('dialog', { name: t('task.blocked.action') });
+  await blocking.getByRole('textbox').fill(reason);
+  await blocking.getByRole('button', { name: t('task.blocked.submit') }).click();
+  await expect(page.getByRole('button', { name: t('task.blocked.unblock') })).toBeEnabled();
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(`/workspaces/${seedWorkspace.slug}/projects/${PROJECT_KEY}/board`);
+  await expect(page.getByTitle(reason)).toBeAttached();
+  // A string: the e2e project is typed for Node, without the DOM.
+  const overflow = await page.evaluate<number>(
+    'document.documentElement.scrollWidth - document.documentElement.clientWidth',
+  );
+  expect(overflow).toBe(0);
+});
