@@ -175,7 +175,10 @@ export class AiRequestSweepProcessor
       return (await this.lostState(requestId)) === 'unknown' ? this.fail(row, 'QUEUED') : null;
     }
     const repairs = job.data.repairs ?? 0;
-    if (repairs >= AI_REQUEST_MAX_REPAIRS) return this.fail(row, 'QUEUED');
+    if (repairs >= AI_REQUEST_MAX_REPAIRS) {
+      // An overlapping sweep may have made the last repair since the state was read.
+      return (await this.lostState(requestId)) === null ? null : this.fail(row, 'QUEUED');
+    }
     return (await this.retry(job, state, repairs + 1)) ? 'requeued' : null;
   }
 
@@ -190,15 +193,21 @@ export class AiRequestSweepProcessor
     repairs: number,
   ): Promise<boolean> {
     try {
-      // Counted first: a job that kills its worker must not come back without its count.
-      await job.updateData({ ...job.data, repairs });
       await job.retry(state, { resetAttemptsMade: true, resetAttemptsStarted: true });
-      return true;
     } catch (error) {
       // Someone else moved or removed the job since its state was read. The next tick looks again.
       if (isJobMoved(error)) return false;
       throw error;
     }
+    try {
+      // Counted after the move, so only the sweep that made the repair counts it, and a count at
+      // the cap is never seen before its job is back.
+      await job.updateData({ ...job.data, repairs });
+    } catch (error) {
+      // Removed at once by a cancel: nothing is left to count.
+      if (!isJobMoved(error)) throw error;
+    }
+    return true;
   }
 
   private async fail(

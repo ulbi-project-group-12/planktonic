@@ -122,8 +122,8 @@ describe('AiRequestSweepProcessor', () => {
       resetAttemptsMade: true,
       resetAttemptsStarted: true,
     });
-    expect(job.updateData.mock.invocationCallOrder[0]).toBeLessThan(
-      job.retry.mock.invocationCallOrder[0]!,
+    expect(job.retry.mock.invocationCallOrder[0]).toBeLessThan(
+      job.updateData.mock.invocationCallOrder[0]!,
     );
     expect(jobs.add).not.toHaveBeenCalled();
     expect(publish).not.toHaveBeenCalled();
@@ -164,6 +164,13 @@ describe('AiRequestSweepProcessor', () => {
     expect(job.retry).not.toHaveBeenCalled();
   });
 
+  it('does not end a request at the cap when another sweep has just put its job back', async () => {
+    const { processor, jobs, expectUntouched } = setup('QUEUED', 'failed', { repairs: 2 });
+    jobs.getJobState.mockResolvedValueOnce('failed').mockResolvedValue('prioritized');
+    await expect(processor.process()).resolves.toEqual(NOTHING);
+    expectUntouched();
+  });
+
   it.each(['failed', 'completed', 'unknown'])(
     'ends a RUNNING request whose job is %s and does not queue it again',
     async (state) => {
@@ -201,6 +208,7 @@ describe('AiRequestSweepProcessor', () => {
       const { processor, repository, job, jobs } = setup('QUEUED', 'failed');
       job.retry.mockRejectedValue(Object.assign(new Error('moved'), { code }));
       await expect(processor.process()).resolves.toEqual(NOTHING);
+      expect(job.updateData).not.toHaveBeenCalled();
       expect(job.remove).not.toHaveBeenCalled();
       expect(jobs.remove).not.toHaveBeenCalled();
       expect(jobs.add).not.toHaveBeenCalled();
