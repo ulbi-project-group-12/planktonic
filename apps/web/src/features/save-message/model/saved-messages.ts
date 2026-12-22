@@ -4,7 +4,10 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tansta
 import { useMemo } from 'react';
 import type { ChannelSavedMessageIdsResponse } from '@app/contracts';
 import {
+  assertNotedSession,
+  getSessionStamp,
   getSavedMessageListInChannelQueryKey,
+  noteSessionStamp,
   savedMessageListInChannel,
   savedMessageRemove,
   savedMessageSave,
@@ -85,21 +88,31 @@ export interface SaveToggle {
 export function useToggleSavedMessage() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ channelId, messageId, saved }: SaveToggle) =>
-      inOrder(queryClient, `${channelId}:${messageId}`, () =>
-        saved ? savedMessageSave(channelId, messageId) : savedMessageRemove(channelId, messageId),
-      ),
-    onMutate: async ({ channelId, messageId, saved }: SaveToggle) => {
+    mutationFn: (variables: SaveToggle) => {
+      const { channelId, messageId, saved } = variables;
+      return inOrder(queryClient, `${channelId}:${messageId}`, () => {
+        assertNotedSession(variables);
+        return saved
+          ? savedMessageSave(channelId, messageId)
+          : savedMessageRemove(channelId, messageId);
+      });
+    },
+    onMutate: async (variables: SaveToggle) => {
+      const { channelId, messageId, saved } = variables;
+      const session = noteSessionStamp(variables);
       const queryKey = getSavedMessageListInChannelQueryKey(channelId);
       await queryClient.cancelQueries({ queryKey });
+      // The session ended during the wait: the list is the next person's, nothing will be sent.
+      if (session !== getSessionStamp()) return { previous: undefined, session };
       const previous = queryClient.getQueryData<ChannelSavedMessageIdsResponse>(queryKey);
       // Without a cached list (the channel was never opened, e.g. "Remove" on the Saved page)
       // there is nothing to flip: writing one would claim the channel has no other saves.
       if (previous !== undefined) setSaved(queryClient, channelId, messageId, saved);
-      return { previous };
+      return { previous, session };
     },
     onError: (_error, { channelId }, context) => {
-      if (context?.previous !== undefined) {
+      // The list is personal: an ended session's copy must not come back.
+      if (context?.previous !== undefined && context.session === getSessionStamp()) {
         queryClient.setQueryData(getSavedMessageListInChannelQueryKey(channelId), context.previous);
       }
     },

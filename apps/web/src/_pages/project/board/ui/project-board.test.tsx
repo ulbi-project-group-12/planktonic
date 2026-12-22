@@ -27,6 +27,7 @@ function card(number: number, title: string, position: string) {
     priority: 'MEDIUM' as const,
     assignee: null,
     dueAt: null,
+    version: 1,
   };
 }
 

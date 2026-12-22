@@ -4,6 +4,9 @@ import type { ChatCompletionCreateParamsNonStreaming } from 'openai/resources/ch
 import { z } from 'zod';
 import type { AiEnv } from '../../core/config/worker-env.js';
 import { AiNotConfiguredError, AiResponseInvalidError } from './ai-errors.js';
+import { asProviderThrottle } from './ai-failure.js';
+import type { AiPriority } from './ai-priority.js';
+import { AI_CHAT_GATE_KEY, type ProviderGate, ProviderGateBusyError } from './provider-gate.js';
 
 /**
  * Output cap of one answer when the call names none. Free OpenRouter models spend `max_tokens`
@@ -27,6 +30,8 @@ export interface AiChatRequest<T> {
   schema: z.ZodType<T>;
   /** Names the schema for the provider: letters, digits, `_` and `-`, up to 64. */
   schemaName: string;
+  /** The priority of the job that asks: background work gets a smaller share of the limits. */
+  priority: AiPriority;
   /** The model of this call; AI_CHAT_MODEL when omitted (the admin's chain picks it, UL-548). */
   model?: string;
   maxOutputTokens?: number;
@@ -62,6 +67,9 @@ export function aiProviderConfigFromEnv(env: AiEnv): AiProviderConfig | null {
  * The only way the code calls a chat model (UL-382, architecture §7.1). The provider is whatever
  * OpenAI-compatible endpoint OPENAI_BASE_URL names; nothing here knows which one it is.
  *
+ * Every call takes a slot from the {@link ProviderGate} first (UL-539): over the limit, or on the
+ * provider's 429, `chat` throws {@link ProviderGateBusyError} and the job waits.
+ *
  * Logs carry the model, the token counts and the duration, never the prompt or the answer
  * (architecture §7.4, §13). The SDK's own logging is off for the same reason: at debug level it
  * prints request bodies.
@@ -71,7 +79,11 @@ export class AiProvider {
   private readonly client: OpenAI | null;
   private readonly defaultModel: string | null;
 
-  constructor(config: AiProviderConfig | null) {
+  constructor(
+    config: AiProviderConfig | null,
+    private readonly gate: ProviderGate,
+    readonly gateKey: string = AI_CHAT_GATE_KEY,
+  ) {
     this.defaultModel = config?.defaultModel ?? null;
     this.client =
       config === null
@@ -82,8 +94,8 @@ export class AiProvider {
             apiKey: config.apiKey,
             organization: null,
             project: null,
-            // A 429 or a 5xx goes back to the job, which owns the retry policy (ProviderGate,
-            // UL-539): an SDK retry would hold the worker slot while it waits.
+            // A 429 goes to the provider gate and a 5xx back to the job, which owns the retry
+            // policy: an SDK retry would hold the worker slot and skip the gate's count.
             maxRetries: 0,
             timeout: AI_CHAT_TIMEOUT_MS,
             logLevel: 'off',
@@ -115,6 +127,9 @@ export class AiProvider {
         : { reasoning: { effort: request.reasoningEffort } }),
     } as ChatCompletionCreateParamsNonStreaming;
 
+    const slot = await this.gate.acquire(this.gateKey, request.priority);
+    if (!slot.allowed) throw new ProviderGateBusyError(slot);
+
     let completion: OpenAI.Chat.Completions.ChatCompletion;
     try {
       completion = await this.client.chat.completions.create(params, { signal: request.signal });
@@ -124,8 +139,12 @@ export class AiProvider {
       this.logger.warn(
         `chat failed model=${model} status=${status} error=${kind} durationMs=${durationSince(startedAt)}`,
       );
-      throw error;
+      const throttle = asProviderThrottle(error);
+      if (throttle === null) throw error;
+      const retryInMs = await this.gate.throttled(this.gateKey, throttle.retryAfterMs);
+      throw new ProviderGateBusyError({ reason: 'cooldown', retryInMs });
     }
+    await this.gate.succeeded(this.gateKey);
 
     const tokensIn = completion.usage?.prompt_tokens ?? 0;
     const tokensOut = completion.usage?.completion_tokens ?? 0;

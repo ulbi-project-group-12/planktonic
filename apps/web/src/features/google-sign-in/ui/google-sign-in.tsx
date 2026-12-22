@@ -3,7 +3,7 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isApiError, signInWithGoogle, useApiErrorText } from '@/shared/api';
-import { type RenderTwoFactorStep, useFinishSignIn, useTwoFactorStep } from '@/shared/lib';
+import { cn, type RenderTwoFactorStep, useFinishSignIn, useTwoFactorStep } from '@/shared/lib';
 import { Alert, Button, Link, Typography } from '@/shared/ui';
 import { loadGoogleIdentity } from '../model/google-identity';
 import { GOOGLE_NONCE_MAX_AGE_MS, getGoogleNonce, spendGoogleNonce } from '../model/google-nonce';
@@ -20,8 +20,10 @@ const DEFAULT_BUTTON_WIDTH = 336;
  *
  * Every attempt spends its nonce, so a failed one fetches a fresh nonce and re-initializes the
  * button; an unused nonce is swapped before the api forgets it. Without Google sign-in on the
- * server (503, no web client id) or with the script blocked, the block renders nothing: the other
- * ways to sign in stay. Any other failure to get a nonce shows an error with a retry.
+ * server (503, no web client id) or with the script blocked, the block turns invisible but keeps
+ * its place, so that nothing around it moves (UL-836): the other ways to sign in stay. A page that
+ * knows the server has no Google sign-in does not render it at all. Any other failure to get a
+ * nonce shows an error with a retry.
  */
 export function GoogleSignIn({
   next,
@@ -171,9 +173,12 @@ export function GoogleSignIn({
       }) ?? null
     );
   }
-  if (!available) return null;
   return (
-    <div className="flex w-full flex-col gap-3" aria-busy={busy}>
+    <div
+      className={cn('flex w-full flex-col gap-3', !available && 'invisible')}
+      aria-hidden={available ? undefined : true}
+      aria-busy={busy}
+    >
       {error ? <Alert palette="danger" title={t('google.failed')} description={error} /> : null}
       {nonceFailed ? (
         <Button

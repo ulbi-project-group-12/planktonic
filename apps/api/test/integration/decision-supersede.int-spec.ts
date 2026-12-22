@@ -12,7 +12,11 @@ import {
   ListDecisionsResponseSchema,
   ValidationErrorResponse,
 } from '@app/contracts';
-import { describe, expect, it } from 'vitest';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { describe, expect, it, onTestFinished } from 'vitest';
+import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
+import { PrismaClient } from '../../src/generated/prisma/client.js';
+import { DecisionsRepository } from '../../src/modules/decisions/decisions.repository.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
@@ -135,6 +139,40 @@ async function expectUntouched(decisionId: string) {
   expect(row.supersededBy).toBeNull();
 }
 
+/**
+ * A client that runs `between` once, right after its first read of `decisions` and before Prisma
+ * asks for the relations of the rows.
+ */
+function clientPausedAfterFirstRead(between: () => Promise<void>) {
+  let pending = true;
+  type Connection = Awaited<ReturnType<PrismaPg['connect']>>;
+  const pausing = <T extends Pick<Connection, 'queryRaw'>>(connection: T): T => {
+    const queryRaw = connection.queryRaw.bind(connection);
+    connection.queryRaw = async (query) => {
+      const result = await queryRaw(query);
+      if (pending && query.sql.includes('"decisions"')) {
+        pending = false;
+        await between();
+      }
+      return result;
+    };
+    return connection;
+  };
+  class PausingPg extends PrismaPg {
+    override async connect() {
+      const connection = pausing(await super.connect());
+      const startTransaction = connection.startTransaction.bind(connection);
+      connection.startTransaction = async (level) => pausing(await startTransaction(level));
+      return connection;
+    }
+  }
+  const client = new PrismaClient({
+    adapter: new PausingPg({ connectionString: process.env.DATABASE_URL }),
+  });
+  onTestFinished(() => client.$disconnect());
+  return client;
+}
+
 describe('replacing a decision (UL-379)', () => {
   it('lets exactly one of two simultaneous replacements win', async () => {
     const { workspace, web } = await fixture();
@@ -228,6 +266,65 @@ describe('replacing a decision (UL-379)', () => {
 
     await stand.prisma.decision.create({ data });
     await expect(stand.prisma.decision.create({ data })).rejects.toMatchObject({ code: 'P2002' });
+  });
+
+  it('answers 409 when only the unique index notices the first replacement', async () => {
+    const { workspace, web } = await fixture();
+    const decision = await addDecision(web.id);
+    // A replacement that left the old status behind: the row lock and the status let it through.
+    await stand.prisma.decision.create({
+      data: {
+        projectId: web.id,
+        title: 'New',
+        body: 'why',
+        authorId: DEFAULT_AUTHOR_ID,
+        supersedesId: decision.id,
+        supersedeReason: 'because',
+      },
+    });
+
+    await expectRefused(
+      await supersede(workspace.slug, decision.id),
+      409,
+      'decision.already_superseded',
+    );
+    expect(await stand.prisma.decision.count({ where: { projectId: web.id } })).toBe(2);
+  });
+
+  it('reads the status and the replacement from one snapshot', async () => {
+    const { workspace, web } = await fixture();
+    /** Reads a new decision while it is being replaced, between the two queries of the read. */
+    const readDuringReplacement = async <T>(
+      readIt: (client: PrismaClient, decisionId: string) => Promise<T>,
+    ) => {
+      const decision = await addDecision(web.id);
+      let status: number | undefined;
+      const client = clientPausedAfterFirstRead(async () => {
+        status = (await supersede(workspace.slug, decision.id)).status;
+      });
+      const seen = await readIt(client, decision.id);
+      expect(status).toBe(201);
+      return seen;
+    };
+    const repository = (client: PrismaClient) =>
+      new DecisionsRepository(client as unknown as PrismaService);
+
+    // The control: a plain read is torn exactly here, so the pause does hit the gap.
+    const torn = await readDuringReplacement((client, id) =>
+      client.decision.findFirst({ where: { id }, include: { supersededBy: true } }),
+    );
+    expect(torn?.status).toBe('ACCEPTED');
+    expect(torn?.supersededBy).not.toBeNull();
+
+    const one = await readDuringReplacement((client, id) =>
+      repository(client).findById(web.id, id),
+    );
+    expect(one).toMatchObject({ status: 'ACCEPTED', supersededBy: null });
+
+    const listed = await readDuringReplacement(async (client, id) =>
+      (await repository(client).listByProject(web.id)).find((row) => row.id === id),
+    );
+    expect(listed).toMatchObject({ status: 'ACCEPTED', supersededBy: null });
   });
 
   it('builds a chain of three that reads the same in the list and by id', async () => {

@@ -4,7 +4,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { type ChannelType, MESSAGE_BODY_MAX_LENGTH, type MessageResponse } from '@app/contracts';
-import { isApiError, useApiErrorText, useMessagesForward } from '@/shared/api';
+import { getSessionStamp, isApiError, useApiErrorText, useMessagesForward } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { uuidv7 } from '@/shared/lib';
 import { Alert, Button, Field, Modal, Select, Textarea } from '@/shared/ui';
@@ -63,12 +63,14 @@ export function ForwardMessageDialog({
     event.preventDefault();
     if (!targetId || tooLong || forward.isPending) return;
     setError(undefined);
+    const session = getSessionStamp();
     try {
       const copy = await forward.mutateAsync({
         channelId: source.channelId,
         messageId: message.id,
         data: { targetChannelId: targetId, clientMsgId, note },
       });
+      if (session !== getSessionStamp()) return;
       toast({
         title: t('done'),
         action: {

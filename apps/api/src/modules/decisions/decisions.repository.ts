@@ -70,6 +70,30 @@ async function refuseWrite(
   return null;
 }
 
+/** The unique index that lets a decision be replaced only once. */
+const SUPERSEDES_INDEX = 'decisions_supersedes_id_key';
+
+/**
+ * Whether the insert broke exactly that index. The pg driver adapter names the index PostgreSQL
+ * reported in `meta.driverAdapterError.cause`; any other unique violation is a fault, not a 409.
+ */
+function isAlreadyReplaced(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002') {
+    return false;
+  }
+  const meta = error.meta as
+    { driverAdapterError?: { cause?: { constraint?: { index?: string } } } } | undefined;
+  return meta?.driverAdapterError?.cause?.constraint?.index === SUPERSEDES_INDEX;
+}
+
+/**
+ * Prisma loads each relation with a query of its own. One snapshot for all of them, so that a
+ * replacement committed in between cannot show a decision as ACCEPTED and replaced at once.
+ * Only for the callback form of `$transaction`: Prisma sends an array of one query without any
+ * transaction and drops the isolation level.
+ */
+const ONE_SNAPSHOT = { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead };
+
 /** Prisma access for project decisions (STACK §3.1). */
 @Injectable()
 export class DecisionsRepository {
@@ -88,16 +112,23 @@ export class DecisionsRepository {
 
   /** The project's decision log, newest first; `id` (uuidv7) breaks a tie of one millisecond. */
   listByProject(projectId: string): Promise<DecisionRow[]> {
-    return this.prisma.decision.findMany({
-      where: { projectId },
-      include: decisionInclude,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    });
+    return this.prisma.$transaction(
+      (tx) =>
+        tx.decision.findMany({
+          where: { projectId },
+          include: decisionInclude,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        }),
+      ONE_SNAPSHOT,
+    );
   }
 
   /** One decision of the project, or null: an id of another project is not found here. */
   findById(projectId: string, id: string): Promise<DecisionRow | null> {
-    return this.prisma.decision.findFirst({ where: { id, projectId }, include: decisionInclude });
+    return this.prisma.$transaction(
+      (tx) => tx.decision.findFirst({ where: { id, projectId }, include: decisionInclude }),
+      ONE_SNAPSHOT,
+    );
   }
 
   /** The candidate source message with the facts the create gate needs. */
@@ -195,9 +226,7 @@ export class DecisionsRepository {
         return decision;
       });
     } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        return 'already_superseded';
-      }
+      if (isAlreadyReplaced(error)) return 'already_superseded';
       throw error;
     }
   }

@@ -7,6 +7,8 @@ import {
   RegisterResponseSchema,
   TaskResponseSchema,
   TaskVersionConflictResponseSchema,
+  BoardResponseSchema,
+  MoveTaskResponseSchema,
 } from '@app/contracts';
 import { expect, it, vi } from 'vitest';
 import { getAuthRegisterMockHandler409, getMessagesListResponseMock } from '.';
@@ -1943,4 +1945,49 @@ it('lists the project columns and moves a task between them', async () => {
 
   const moved = TaskResponseSchema.parse(await (await patch(columns[3]!.id)).json());
   expect(moved).toMatchObject({ status: 'DONE', column: columns[3], version: 2 });
+});
+
+it('moves a task on the board and keeps it there (UL-296)', async () => {
+  server.resetHandlers(...createApiHandlers());
+  await postWorkspace({ name: 'Board Team', slug: 'board-moves' });
+  await postProject('board-moves', { name: 'Web', key: 'WEB' });
+  const url = 'http://api.example.invalid/api/workspaces/board-moves/projects/WEB';
+  const post = (path: string, body: unknown) =>
+    fetch(`${url}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+  const board = async () =>
+    BoardResponseSchema.parse(await (await fetch(`${url}/board`)).json()).columns;
+  const keys = async () => (await board()).map((column) => column.tasks.map(({ key }) => key));
+  for (const title of ['One', 'Two', 'Three']) await post('/tasks', { title });
+  const [todo, progress] = await board();
+  const [one, two, three] = todo?.tasks ?? [];
+  const move = { toColumnId: progress?.id, beforeId: null, afterId: null };
+
+  expect((await post('/tasks/WEB-3/move', { ...move, version: three?.version })).status).toBe(200);
+  const answer = await post('/tasks/WEB-1/move', {
+    ...move,
+    beforeId: three?.id,
+    version: one?.version,
+  });
+  expect(MoveTaskResponseSchema.parse(await answer.json()).version).toBe(2);
+  // The order of the moves, not of the numbers.
+  expect(await keys()).toEqual([['WEB-2'], ['WEB-3', 'WEB-1'], [], []]);
+
+  const stale = await post('/tasks/WEB-1/move', { ...move, version: one?.version });
+  expect(stale.status).toBe(409);
+  const gone = await post('/tasks/WEB-2/move', {
+    ...move,
+    beforeId: two?.id,
+    version: two?.version,
+  });
+  expect(gone.status).toBe(400);
+  // Both sides empty on a filled column, and a card that is not the last one with nothing below.
+  for (const slot of [{}, { beforeId: three?.id }]) {
+    const apart = await post('/tasks/WEB-2/move', { ...move, ...slot, version: two?.version });
+    expect(await apart.json()).toMatchObject({ code: 'task.move_neighbors_not_adjacent' });
+  }
+  expect(await keys()).toEqual([['WEB-2'], ['WEB-3', 'WEB-1'], [], []]);
 });
