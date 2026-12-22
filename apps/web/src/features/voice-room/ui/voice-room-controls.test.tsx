@@ -157,6 +157,51 @@ describe('VoiceRoomControls', () => {
     expect(screen.getByRole('button', { name: 'Mute' })).toHaveFocus();
   });
 
+  it('is busy and ignores more presses while Try again runs, and keeps the focus', async () => {
+    const { store, actions } = fakeStore(
+      inCall('c1', { micEnabled: false, error: 'micDenied', errorChannelId: 'c1' }),
+    );
+    let settle = () => {};
+    vi.mocked(actions.retryMic).mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          settle = resolve;
+        }),
+    );
+    renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+
+    const retry = screen.getByRole('button', { name: 'Try again' });
+    await userEvent.dblClick(retry);
+    await userEvent.keyboard('{Enter}');
+    expect(actions.retryMic).toHaveBeenCalledTimes(1);
+    expect(retry).toHaveAttribute('aria-disabled', 'true');
+    expect(retry).toHaveAttribute('aria-busy', 'true');
+    expect(retry).toHaveFocus();
+
+    // Refused again: the button works once more.
+    await act(async () => {
+      settle();
+      await Promise.resolve();
+    });
+    expect(retry).not.toHaveAttribute('aria-disabled');
+    expect(retry).not.toHaveAttribute('aria-busy');
+    await userEvent.click(retry);
+    expect(actions.retryMic).toHaveBeenCalledTimes(2);
+  });
+
+  it('puts Try again first in the narrow line, away from Mark all read', () => {
+    // jsdom has no layout. At the end of the line the unread bar's Mark all read took the
+    // button's place when the microphone started, and a second tap lost the unread marks.
+    const { store } = fakeStore(
+      inCall('c1', { micEnabled: false, error: 'micDenied', errorChannelId: 'c1' }),
+    );
+    renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+
+    expect(screen.getByRole('button', { name: 'Try again' })).toHaveClass(
+      'max-desktop-s:order-first',
+    );
+  });
+
   it('explains a refused microphone in Russian too', () => {
     const { store } = fakeStore(
       inCall('c1', { micEnabled: false, error: 'micDenied', errorChannelId: 'c1' }),
@@ -177,11 +222,10 @@ describe('VoiceRoomControls', () => {
       });
 
       const alert = screen.getByRole('alert');
-      const name = within(alert).getByText('«Повторить»');
-      expect(name).toHaveClass('sr-only');
-      expect(name.nextElementSibling).toHaveClass('lucide-rotate-ccw');
+      const arrow = within(alert).getByRole('img', { name: 'Повторить' });
+      expect(arrow).toHaveClass('lucide-rotate-ccw');
       // Two texts, one per width: only one of them is ever displayed, or read out.
-      expect(name.closest('.desktop-s\\:hidden')).not.toBeNull();
+      expect(arrow.closest('.desktop-s\\:hidden')).not.toBeNull();
       expect(within(alert).getByText(/нажмите «Повторить»/i)).toHaveClass('max-desktop-s:hidden');
       expect(
         within(alert)

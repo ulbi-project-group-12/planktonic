@@ -4,6 +4,7 @@ import { useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import {
   Headphones,
+  LoaderCircle,
   Mic,
   MicOff,
   MonitorOff,
@@ -207,10 +208,9 @@ export function VoiceRoomControls({
         <VoiceErrorNotice
           error={error}
           inCall={here}
-          onRetryMic={() => {
-            void retryMic().then(() => {
-              if (voiceStore.getState().micEnabled) micRef.current?.focus();
-            });
+          onRetryMic={async () => {
+            await retryMic();
+            if (voiceStore.getState().micEnabled) micRef.current?.focus();
           }}
           onJoinAgain={() => {
             // The first button stays in place through join (Join, then Leave).
@@ -237,7 +237,8 @@ interface VoiceErrorNoticeProps {
   error: VoiceError;
   /** With the call's buttons beside it the notice takes a line; else it shares Join's. */
   inCall: boolean;
-  onRetryMic: () => void;
+  /** Settles when the attempt is over: the button is busy until then. */
+  onRetryMic: () => Promise<void>;
   onJoinAgain: () => void;
 }
 
@@ -248,6 +249,7 @@ interface VoiceErrorNoticeProps {
  */
 function VoiceErrorNotice({ error, inCall, onRetryMic, onJoinAgain }: VoiceErrorNoticeProps) {
   const t = useTranslations('channel.voice');
+  const [retrying, setRetrying] = useState(false);
   const isMic = MIC_ERRORS.includes(error);
   const canRejoin = REJOIN_ERRORS.includes(error);
   return (
@@ -274,11 +276,13 @@ function VoiceErrorNotice({ error, inCall, onRetryMic, onJoinAgain }: VoiceError
             </span>
             <span className="desktop-s:hidden">
               {t.rich(`error.${error}`, {
-                retry: (name) => (
-                  <span className="relative">
-                    <span className="sr-only">{name}</span>
-                    <RotateCcw className="inline size-3.5 align-text-bottom" aria-hidden />
-                  </span>
+                retry: () => (
+                  // The margin takes back the icon's own blank edge before the full stop.
+                  <RotateCcw
+                    className="-mr-0.5 inline size-3.5 align-text-bottom"
+                    role="img"
+                    aria-label={t('retryMic')}
+                  />
                 ),
               })}
             </span>
@@ -292,10 +296,28 @@ function VoiceErrorNotice({ error, inCall, onRetryMic, onJoinAgain }: VoiceError
           type="button"
           variant="subtle"
           size="s"
-          className={COMPACT_BUTTON}
-          onClick={onRetryMic}
+          // Not `disabled` while it runs: that would drop keyboard focus.
+          aria-disabled={retrying || undefined}
+          aria-busy={retrying || undefined}
+          // First in the narrow line: at its end the unread bar's Mark all read takes this place
+          // when the microphone starts, and a second tap would lose the unread marks.
+          className={cn(
+            COMPACT_BUTTON,
+            'aria-disabled:cursor-default aria-disabled:opacity-45 max-desktop-s:order-first',
+          )}
+          onClick={() => {
+            if (retrying) return;
+            setRetrying(true);
+            void onRetryMic().finally(() => {
+              setRetrying(false);
+            });
+          }}
         >
-          <RotateCcw className={COMPACT_ICON} aria-hidden />
+          {retrying ? (
+            <LoaderCircle className={cn(COMPACT_ICON, 'animate-spin')} aria-hidden />
+          ) : (
+            <RotateCcw className={COMPACT_ICON} aria-hidden />
+          )}
           <span className={COMPACT_TEXT}>{t('retryMic')}</span>
         </Button>
       ) : null}
