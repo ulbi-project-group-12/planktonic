@@ -35,6 +35,8 @@ export interface FollowedQuestion {
   requestId: () => string | null;
   /** A question is on its way: its id is not known yet, and its events may come first. */
   isSending: () => boolean;
+  /** A valid event of the question on screen came: the api can be heard, whatever the reads do. */
+  onHeard: (requestId: string) => void;
 }
 
 /** Reads the request, whatever read is under way: that one may be older than what is known now. */
@@ -63,7 +65,12 @@ async function readAgain(
  * | `QUEUED`, `RUNNING` | `QUEUED`, `RUNNING` | written; a read under way is replaced           |
  * | `QUEUED`, `RUNNING` | first read under way| that read is replaced: it may be older          |
  */
-export function applyAiStatus(queryClient: QueryClient, payload: unknown, session: string): void {
+export function applyAiStatus(
+  queryClient: QueryClient,
+  payload: unknown,
+  session: string,
+  followed: FollowedQuestion,
+): void {
   if (session !== getSessionStamp()) return;
   const parsed = AiStatusEvent.safeParse(payload);
   if (!parsed.success) {
@@ -71,6 +78,7 @@ export function applyAiStatus(queryClient: QueryClient, payload: unknown, sessio
     return;
   }
   const { requestId, ...state } = parsed.data;
+  if (requestId === followed.requestId()) followed.onHeard(requestId);
   const queryKey = getAiRequestGetQueryKey(requestId);
   const query = queryClient.getQueryCache().find<AiRequest>({ queryKey });
   const cached = query?.state.data;
@@ -104,6 +112,7 @@ export function applyAiDelta(
   }
   const { requestId, ...piece } = parsed.data;
   if (requestId === followed.requestId()) {
+    followed.onHeard(requestId);
     const cached = queryClient.getQueryData<AiRequest>(getAiRequestGetQueryKey(requestId));
     if (cached && isAiTerminalStatus(cached.status)) return;
     addAnswerPiece(requestId, piece, FOLLOWED_LIMITS);
@@ -123,7 +132,7 @@ export function subscribeToAiEvents(
 ): () => void {
   const session = getSessionStamp();
   const onStatus = (payload: unknown) => {
-    applyAiStatus(queryClient, payload, session);
+    applyAiStatus(queryClient, payload, session, followed);
   };
   const onDelta = (payload: unknown) => {
     applyAiDelta(queryClient, payload, session, followed);
@@ -150,9 +159,12 @@ export function subscribeToAiEvents(
 /**
  * Follows the questions of a workspace over the socket while the panel is open and somebody is
  * signed in. Tied to the session and not only to "signed in": an account can follow another one
- * without a sign-out between them.
+ * without a sign-out between them. `onHeard` must be stable.
  */
-export function useAiLiveRequest(workspaceSlug: string): void {
+export function useAiLiveRequest(
+  workspaceSlug: string,
+  onHeard: FollowedQuestion['onHeard'],
+): void {
   const queryClient = useQueryClient();
   const signedIn = useStore(sessionStore, (state) => state.accessToken !== undefined);
   const session = useSyncExternalStore(sessionStore.subscribe, getSessionStamp, () => '');
@@ -162,8 +174,9 @@ export function useAiLiveRequest(workspaceSlug: string): void {
         ? subscribeToAiEvents(queryClient, getSocket(), {
             requestId: () => readStoredRequestId(workspaceSlug),
             isSending: () => getAskDraft(workspaceSlug).sending,
+            onHeard,
           })
         : undefined,
-    [queryClient, signedIn, session, workspaceSlug],
+    [queryClient, signedIn, session, workspaceSlug, onHeard],
   );
 }

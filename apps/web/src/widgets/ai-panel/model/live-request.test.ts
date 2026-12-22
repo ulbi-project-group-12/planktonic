@@ -32,9 +32,11 @@ function follow(initialData?: AiRequest) {
     on: (event: string, listener: (payload: unknown) => void) => listeners.set(event, listener),
     off: (event: string) => listeners.delete(event),
   } as unknown as Pick<AppSocket, 'on' | 'off'>;
+  const onHeard = vi.fn();
   const stop = subscribeToAiEvents(queryClient, socket, {
     requestId: () => ID,
     isSending: () => false,
+    onHeard,
   });
   onTestFinished(stop);
   return {
@@ -42,6 +44,7 @@ function follow(initialData?: AiRequest) {
     reads,
     stop,
     listeners,
+    onHeard,
     shown: () => queryClient.getQueryData<AiRequest>(KEY),
     status: (status: AiStatusEvent['status'], change: Partial<AiStatusEvent> = {}) => {
       listeners.get(AI_STATUS_EVENT)?.({
@@ -181,6 +184,22 @@ describe('ai:delta', () => {
   });
 });
 
+describe('a sign of life', () => {
+  it('is a valid event of the question on screen only', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const panel = follow(aiRequestMock('running'));
+    panel.status('RUNNING', { requestId: OTHER });
+    panel.delta(0, 'Theirs', OTHER);
+    panel.listeners.get(AI_STATUS_EVENT)?.({ requestId: ID, status: 'LOST' });
+    panel.listeners.get(AI_DELTA_EVENT)?.({ requestId: ID, index: -1, text: 'x' });
+    expect(panel.onHeard).not.toHaveBeenCalled();
+    panel.status('RUNNING');
+    panel.delta(0, 'Mine');
+    expect(panel.onHeard.mock.calls).toEqual([[ID], [ID]]);
+    warn.mockRestore();
+  });
+});
+
 describe('the end of the session', () => {
   it.each([
     ['nobody', undefined],
@@ -198,6 +217,7 @@ describe('the end of the session', () => {
     expect(getAnswerPreview(ID)).toBeNull();
     expect(cancelQueries).not.toHaveBeenCalled();
     expect(panel.reads).toHaveLength(0);
+    expect(panel.onHeard).not.toHaveBeenCalled();
   });
 
   it('starts no read when it ends while the old one is being stopped', async () => {

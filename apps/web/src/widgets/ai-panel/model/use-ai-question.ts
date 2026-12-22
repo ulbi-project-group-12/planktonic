@@ -1,7 +1,7 @@
 'use client';
 
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { isAiTerminalStatus, RATE_LIMITED_CODE } from '@app/contracts';
 import {
   aiRequestGet,
@@ -45,7 +45,7 @@ const AI_FINISHED_STALE_MS = 30_000;
 const AI_POLL_MAX_INTERVAL_MS = 15_000;
 /** The longest wait of a `429` a poll follows: a timer over 2^31-1 ms would fire at once. */
 const AI_POLL_MAX_WAIT_MS = 5 * 60_000;
-/** Failed reads in a row after which the panel says so. */
+/** Failed reads in a row, with no event between them, after which the panel says so. */
 const AI_POLL_FAILURES_SHOWN = 3;
 
 /** The id is gone, or was never ours: another account, or a value the api cannot read. */
@@ -108,7 +108,17 @@ export function useAiQuestion(workspaceSlug: string) {
   );
   const draft = useAskDraft(workspaceSlug);
   const connected = useConnectionStore(({ state }) => state === 'connected');
-  useAiLiveRequest(workspaceSlug);
+  // Apart from the count that slows the reads down: an event takes the message away, not the pause.
+  const [silent, setSilent] = useState<{ requestId: string | null; failures: number }>({
+    requestId: null,
+    failures: 0,
+  });
+  const onHeard = useCallback((heardId: string) => {
+    setSilent((last) =>
+      last.requestId === heardId && last.failures > 0 ? { requestId: heardId, failures: 0 } : last,
+    );
+  }, []);
+  useAiLiveRequest(workspaceSlug, onHeard);
 
   const put = (request: AiRequest) => {
     queryClient.setQueryData(getAiRequestGetQueryKey(request.id), request);
@@ -141,12 +151,15 @@ export function useAiQuestion(workspaceSlug: string) {
   });
 
   const readsRef = useRef<Reads>(NO_READS);
-  const [failures, setFailures] = useState({ requestId, count: 0 });
   const readsSoFar = (): Reads =>
     readsRef.current.requestId === requestId ? readsRef.current : { ...NO_READS, requestId };
   const noteReads = (reads: Reads) => {
     readsRef.current = reads;
-    setFailures({ requestId: reads.requestId, count: reads.failures });
+    setSilent((last) => ({
+      requestId: reads.requestId,
+      failures:
+        reads.failures === 0 ? 0 : (last.requestId === reads.requestId ? last.failures : 0) + 1,
+    }));
   };
 
   const request = useAiRequestGet(requestId ?? '', {
@@ -232,7 +245,7 @@ export function useAiQuestion(workspaceSlug: string) {
     request: requestId === null ? undefined : request.data,
     /** The answer so far, while it is being written. */
     preview,
-    unreachable: failures.requestId === requestId && failures.count >= AI_POLL_FAILURES_SHOWN,
+    unreachable: silent.requestId === requestId && silent.failures >= AI_POLL_FAILURES_SHOWN,
     draft: draft.text,
     setDraft: (text: string) => {
       updateAskDraft(workspaceSlug, { text });

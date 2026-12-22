@@ -265,6 +265,44 @@ describe('AskAi over the socket', () => {
     expect(await screen.findByText(FINAL)).toBeInTheDocument();
   });
 
+  it('takes back "can’t load" when an event comes, and says it again in silence', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await openRunning();
+    server.use(
+      http.get('*/api/ai/requests/:requestId', () => {
+        reads += 1;
+        return new HttpResponse(null, { status: 503 });
+      }),
+    );
+    delta(0, 'Ship ');
+    status('DONE');
+    await act(() => vi.advanceTimersByTimeAsync(12_000));
+    expect(screen.getByText(/Can’t load the answer/)).toBeInTheDocument();
+
+    delta(0, 'Theirs', OTHER);
+    status('RUNNING', OTHER);
+    expect(screen.getByText(/Can’t load the answer/)).toBeInTheDocument();
+    delta(1, 'on');
+    expect(screen.queryByText(/Can’t load the answer/)).not.toBeInTheDocument();
+    expect(screen.getByText('Ship on')).toBeInTheDocument();
+
+    // Reads go on failing, but pieces come between them.
+    let before = reads;
+    for (let index = 2; index < 14; index += 1) {
+      await act(() => vi.advanceTimersByTimeAsync(5000));
+      delta(index, '.');
+      expect(screen.queryByText(/Can’t load the answer/)).not.toBeInTheDocument();
+    }
+    // Still slowed down: the event is no answer to the reads.
+    expect(reads - before).toBeGreaterThanOrEqual(3);
+    expect(reads - before).toBeLessThanOrEqual(5);
+
+    before = reads;
+    await act(() => vi.advanceTimersByTimeAsync(48_000));
+    expect(reads - before).toBeGreaterThanOrEqual(3);
+    expect(screen.getByText(/Can’t load the answer/)).toBeInTheDocument();
+  });
+
   it('keeps the wait of a 429 when an event comes meanwhile', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await openRunning();
