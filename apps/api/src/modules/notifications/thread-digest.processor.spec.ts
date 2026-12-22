@@ -30,27 +30,38 @@ function setup(found: DigestThread | null = thread) {
   const notify = vi.fn().mockResolvedValue('created');
   const channelLevels = vi.fn().mockResolvedValue(levels);
   const filterChannelReaders = vi.fn().mockResolvedValue([ANN, BOB]);
-  const recipients = vi.fn((_rootId: string, from: DigestThread, userIds: string[]) =>
+  const recipients = vi.fn((_tx: unknown, _rootId: string, from: DigestThread) =>
     Promise.resolve(
-      userIds.map((userId) => ({
+      [...from.participants].map(([userId, seenThreadSeq]) => ({
         userId,
-        seenThreadSeq: from.participants.get(userId) ?? 0,
+        seenThreadSeq,
         mentionedIn: new Set<string>(),
       })),
     ),
   );
+  const tx = {};
+  const readThread = vi.fn().mockResolvedValue(found);
+  const withThreadLock = vi.fn((_rootId: string, work: (client: object) => unknown) => work(tx));
   const processor = new ThreadDigestProcessor(
     { add } as unknown as Queue,
     { notify, channelLevels } as unknown as NotificationService,
-    {
-      readThread: vi.fn().mockResolvedValue(found),
-      recipients,
-    } as unknown as ThreadDigestRepository,
+    { withThreadLock, readThread, recipients } as unknown as ThreadDigestRepository,
     { filterChannelReaders } as unknown as AccessService,
   );
   const run = (name: string, data: object) =>
     processor.process({ id: 'job', name, data } as unknown as Job);
-  return { add, notify, levels, filterChannelReaders, run };
+  return {
+    add,
+    notify,
+    levels,
+    channelLevels,
+    filterChannelReaders,
+    readThread,
+    recipients,
+    withThreadLock,
+    tx,
+    run,
+  };
 }
 
 describe('ThreadDigestProcessor (UL-347)', () => {
@@ -73,13 +84,13 @@ describe('ThreadDigestProcessor (UL-347)', () => {
   });
 
   it('notifies the people of the thread who still read the channel, keyed by the window', async () => {
-    const { notify, levels, filterChannelReaders, run } = setup();
+    const { notify, levels, filterChannelReaders, tx, run } = setup();
 
     await expect(run('digest', { rootMessageId: ROOT, firstReplyId: REPLY })).resolves.toEqual({
       created: 1,
     });
 
-    expect(filterChannelReaders).toHaveBeenCalledWith(CHANNEL, [ANN, BOB, GONE]);
+    expect(filterChannelReaders).toHaveBeenCalledWith(CHANNEL, [ANN, GONE], tx);
     expect(notify).toHaveBeenCalledExactlyOnceWith(
       {
         userId: ANN,
@@ -102,7 +113,22 @@ describe('ThreadDigestProcessor (UL-347)', () => {
         channelId: CHANNEL,
       },
       levels,
+      tx,
     );
+  });
+
+  it('reads and writes in the transaction that holds the lock of the thread, access last', async () => {
+    const s = setup();
+
+    await s.run('digest', { rootMessageId: ROOT, firstReplyId: REPLY });
+
+    expect(s.withThreadLock).toHaveBeenCalledExactlyOnceWith(ROOT, expect.any(Function));
+    expect(s.readThread).toHaveBeenCalledWith(s.tx, ROOT, REPLY);
+    expect(s.recipients).toHaveBeenCalledWith(s.tx, ROOT, thread);
+    expect(s.channelLevels).toHaveBeenCalledWith(CHANNEL, [ANN, GONE], s.tx);
+    const access = s.filterChannelReaders.mock.invocationCallOrder[0]!;
+    expect(access).toBeGreaterThan(s.channelLevels.mock.invocationCallOrder[0]!);
+    expect(access).toBeLessThan(s.notify.mock.invocationCallOrder[0]!);
   });
 
   it('keys a digest by the first reply the person has not seen, not by the window', async () => {
@@ -120,6 +146,7 @@ describe('ThreadDigestProcessor (UL-347)', () => {
         dedupeKey: `thread:${ROOT}:${earlier}`,
         payload: expect.objectContaining({ count: 2, firstReplyId: earlier }) as unknown,
       }),
+      expect.anything(),
       expect.anything(),
     );
   });

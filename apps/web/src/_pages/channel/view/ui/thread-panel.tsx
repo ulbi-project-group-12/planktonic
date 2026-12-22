@@ -188,14 +188,22 @@ export function ThreadPanel({
             text={editing.text}
             picks={editing.picks}
             onChange={(text) => {
-              onEditChange((current) => current && { ...current, text });
+              onEditChange(
+                (current) =>
+                  // A mention that was deleted is forgotten: the same name typed by hand is text.
+                  current && { ...current, text, picks: keepPresentPicks(text, current.picks) },
+              );
             }}
             onCancel={() => {
               onEditChange(() => null);
             }}
             onSaved={(saved, savedText) => {
               onEditChange((current) => {
-                if (current?.reply.id !== saved.id) return current;
+                // An answer older than what the editor stands on (another save was quicker, or the
+                // edit was opened anew) says nothing about it.
+                if (current?.reply.id !== saved.id || saved.version <= current.reply.version) {
+                  return current;
+                }
                 // Typed on while it was being saved: the rest stays, on the version just saved.
                 return current.text === savedText ? null : { ...current, reply: saved };
               });
@@ -448,11 +456,15 @@ function useReplyTarget(
   useEffect(() => {
     if (!pending || !found) return undefined;
     const frame = requestAnimationFrame(() => {
-      setShownId(targetId);
       const panel = panelRef.current;
+      // The row, or the editor in its place.
       const row = panel?.querySelector<HTMLElement>(`[data-message-id="${targetId}"]`);
-      row?.scrollIntoView({ block: 'center' });
-      if (document.activeElement === panel) row?.focus({ preventScroll: true });
+      if (!row) return;
+      setShownId(targetId);
+      row.scrollIntoView({ block: 'center' });
+      if (document.activeElement === panel) {
+        (row.querySelector('textarea') ?? row).focus({ preventScroll: true });
+      }
     });
     return () => {
       cancelAnimationFrame(frame);
@@ -491,7 +503,7 @@ function ReplyEditor({
   const errorText = useApiErrorText();
   const edit = useEditReply();
   const empty = text.trim() === '';
-  const body = encodeMentions(text, keepPresentPicks(text, picks));
+  const body = encodeMentions(text, picks);
   const overLimit = body.length > MESSAGE_BODY_MAX_LENGTH;
   const conflict = getApiErrorCode(edit.error)?.code === 'message.version_conflict';
   const error = overLimit
@@ -503,7 +515,7 @@ function ReplyEditor({
       : undefined;
 
   return (
-    <div className="flex flex-col gap-2 px-3 py-2">
+    <div data-message-id={reply.id} className="flex flex-col gap-2 px-3 py-2">
       <Textarea
         value={text}
         aria-label={t('label')}

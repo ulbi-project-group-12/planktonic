@@ -99,7 +99,10 @@ describe('NotificationCenter (UL-341)', () => {
   it('gives a digest of a hidden channel, or an unreadable one, no link', async () => {
     serve({
       items: [
-        digest('00000000-0000-7000-8000-00000000000f', { message: null }),
+        digest('00000000-0000-7000-8000-00000000000f', {
+          message: null,
+          payload: { channelId: CHANNEL, rootMessageId: MESSAGE },
+        }),
         digest('00000000-0000-7000-8000-00000000001f', { payload: { count: 'many' } }),
       ],
       nextCursor: null,
@@ -107,7 +110,7 @@ describe('NotificationCenter (UL-341)', () => {
     await openCenter();
 
     expect(
-      await screen.findByRole('menuitem', { name: /3 new replies in a thread in a channel you/ }),
+      await screen.findByRole('menuitem', { name: /^New replies in a thread in a channel you/ }),
     ).not.toHaveAttribute('href');
     expect(screen.getByRole('menuitem', { name: /New notification/ })).not.toHaveAttribute('href');
   });

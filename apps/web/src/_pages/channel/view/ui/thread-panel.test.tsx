@@ -209,6 +209,21 @@ describe('ThreadPanel: a linked reply (UL-841)', () => {
     expect(bodies).toEqual([{ body: `hello ${TOKEN}`, version: 1 }]);
   });
 
+  it('saves a name typed by hand as text once its mention was deleted', async () => {
+    const bodies: string[] = [];
+    const { user, editor } = await editReply(`hi ${TOKEN}`, (sent) => {
+      bodies.push(sent.body);
+      return HttpResponse.json({ ...reply(1, sent.body), version: 2 });
+    });
+    await user.clear(editor);
+    await user.type(editor, 'ask @Boris');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(bodies).toEqual(['ask @Boris']);
+    });
+  });
+
   it('checks the length a reply is stored with, not the shorter one shown', async () => {
     const { user, editor } = await editReply(
       `${TOKEN} ${'x'.repeat(MESSAGE_BODY_MAX_LENGTH - TOKEN.length - 1)}`,
@@ -288,6 +303,53 @@ describe('ThreadPanel: a linked reply (UL-841)', () => {
     await waitFor(() => {
       expect(editor).not.toBeInTheDocument();
     });
+  });
+
+  it('ignores the late answer of an older save', async () => {
+    const versions: number[] = [];
+    const answers: (() => void)[] = [];
+    const { user, editor } = await editReply(`hi ${TOKEN}`, async (sent) => {
+      versions.push(sent.version);
+      const version = versions.length + 1;
+      await new Promise<void>((resolve) => {
+        answers.push(resolve);
+      });
+      return HttpResponse.json({ ...reply(1, sent.body), version });
+    });
+    const save = () => screen.getByRole('button', { name: 'Save' });
+    const saved = async (count: number) => {
+      await waitFor(() => {
+        expect(answers).toHaveLength(count);
+      });
+    };
+    await user.click(save());
+    await saved(1);
+    // The panel opened anew does not know of the save in flight, so a second one can overtake it.
+    await toggle(user);
+    await toggle(user);
+    await user.click(await screen.findByRole('button', { name: 'Save' }));
+    await saved(2);
+    const reopened = screen.getByRole('textbox', { name: 'Edit message' });
+    await user.type(reopened, ' more');
+    answers[1]!();
+    await waitFor(() => {
+      expect(save()).toBeEnabled();
+    });
+    const lateAnswer = new Promise<void>((resolve) => {
+      server.events.on('response:mocked', () => {
+        resolve();
+      });
+    });
+    answers[0]!();
+    await lateAnswer;
+    server.events.removeAllListeners();
+    await user.type(reopened, '!');
+    await user.click(save());
+    await saved(3);
+
+    expect(editor).not.toBeInTheDocument();
+    expect(versions).toEqual([1, 1, 3]);
+    answers[2]!();
   });
 
   it('offers the people of the channel in the reply composer', async () => {

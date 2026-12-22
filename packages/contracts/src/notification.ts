@@ -92,7 +92,8 @@ export const THREAD_REPLIES_AUTHORS_LIMIT = 3;
 
 /**
  * `payload` of a `thread_replies` digest (docs/notifications.md, "thread_replies"): the replies in one
- * thread this person has not seen, without their text.
+ * thread this person has not seen, without their text. Once they cannot read the channel (the item's
+ * `message` is `null`), only `channelId` and `rootMessageId` are sent.
  */
 export const ThreadRepliesNotificationPayload = z.object({
   channelId: z.uuid(),

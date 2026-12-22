@@ -32,11 +32,11 @@ function MentionText({ item }: { item: NotificationItem }): string {
 
 function ThreadRepliesText({ item }: { item: NotificationItem }): string {
   const t = useTranslations('layout.notifications');
+  const { message } = item;
+  if (message === null) return t('threadReplies.hidden');
   const payload = ThreadRepliesNotificationPayload.safeParse(item.payload);
   if (!payload.success) return t('fallback');
   const { count } = payload.data;
-  const { message } = item;
-  if (message === null) return t('threadReplies.hidden', { count });
   if (message.channel.type === 'DM' || message.channel.type === 'GROUP') {
     return t('threadReplies.direct', { count });
   }

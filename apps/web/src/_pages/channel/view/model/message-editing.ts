@@ -33,9 +33,9 @@ export interface EditingDraft {
   latestStatus: 'idle' | 'loading' | 'error';
 }
 
-/** The body a save sends: the draft with its mentions encoded again. */
+/** The body a save sends: the draft with its mentions encoded again (`setText` keeps `picks` true). */
 function bodyOf({ text, picks }: Pick<EditingDraft, 'text' | 'picks'>): string {
-  return encodeMentions(text, keepPresentPicks(text, picks));
+  return encodeMentions(text, picks);
 }
 
 type SessionTarget = Pick<EditingDraft, 'session' | 'channelId' | 'messageId' | 'seq'>;
@@ -169,7 +169,10 @@ export function useMessageEditing(
   };
 
   const setText = (text: string) => {
-    setStoredDraft((current) => (current ? { ...current, text } : current));
+    setStoredDraft((current) =>
+      // A mention that was deleted is forgotten: the same name typed again by hand is text.
+      current ? { ...current, text, picks: keepPresentPicks(text, current.picks) } : current,
+    );
     if (edit.isError) reset();
   };
 

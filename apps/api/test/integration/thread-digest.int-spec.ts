@@ -30,6 +30,7 @@ import { ThreadDigestProcessor } from '../../src/modules/notifications/thread-di
 import { ThreadDigestRepository } from '../../src/modules/notifications/thread-digest.repository.js';
 import { authorization, deleteReply, postMessage, postReply } from './support/http.js';
 import { useStand } from './support/stand.js';
+import { waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
 
@@ -43,18 +44,23 @@ afterEach(async () => {
   await queue.close();
 });
 
-function processors() {
+/** `afterChoice` runs once the digest's recipients are chosen, before any of them is written. */
+function processors(afterChoice?: () => Promise<void>) {
   const prisma = stand.prisma as unknown as PrismaService;
+  const digests = new ThreadDigestRepository(prisma);
+  if (afterChoice) {
+    const choose = digests.recipients.bind(digests);
+    digests.recipients = async (...args) => {
+      const chosen = await choose(...args);
+      await afterChoice();
+      return chosen;
+    };
+  }
   const repository = new NotificationsRepository(prisma);
   const service = new NotificationService(repository, new NotificationLevelRepository(prisma));
   return {
     mention: new MentionNotificationProcessor(service, repository),
-    digest: new ThreadDigestProcessor(
-      queue,
-      service,
-      new ThreadDigestRepository(prisma),
-      stand.apps[0]!.get(AccessService),
-    ),
+    digest: new ThreadDigestProcessor(queue, service, digests, stand.apps[0]!.get(AccessService)),
   };
 }
 
@@ -264,6 +270,46 @@ describe('thread digests (UL-347)', () => {
     expect(await digests(t.root)).toEqual([1]);
   });
 
+  it('takes a deleted reply of one’s own as taking part, and as having seen the thread', async () => {
+    const t = await team();
+    const app = stand.apps[0]!;
+    const remove = async (userId: string) => {
+      const { id } = await reply(t, userId);
+      expect((await deleteReply(app, t.channelId, t.rootId, id, userId)).status).toBe(200);
+    };
+    await reply(t, t.bob);
+    await reply(t, t.ann);
+    await remove(t.bob);
+    await endWindow(t);
+    expect(await digests(t.root)).toEqual([2]);
+    expect(await digests(t.bob)).toEqual([]);
+
+    await remove(t.cat);
+    await reply(t, t.ann);
+    await endWindow(t);
+    expect(await digests(t.cat)).toEqual([1]);
+    expect(await digests(t.bob)).toEqual([1]);
+    expect(await digests(t.root)).toEqual([2, 1]);
+  });
+
+  it('tells of a reply whose mention was never delivered, once its attempts are over', async () => {
+    const t = await team();
+    const app = stand.apps[0]!;
+    const body = `${mentionToken(t.root)} look`;
+    expect((await postReply(app, t.channelId, t.rootId, body, undefined, t.ann)).status).toBe(201);
+    await stand.prisma.outbox.deleteMany({ where: { type: 'mention.created' } });
+    await relay();
+    const [job] = await queue.getDelayed();
+    await processors().digest.process(job!);
+    expect(await digests(t.root)).toEqual([]);
+
+    await stand.prisma.mention.updateMany({
+      data: { createdAt: new Date(Date.now() - 5 * 60 * 1000) },
+    });
+    await endWindow(t);
+    expect(await digests(t.root)).toEqual([1]);
+  });
+
   it('sends a mention at once and leaves that reply out of the person’s digest', async () => {
     const t = await team();
     await reply(t, t.bob);
@@ -288,6 +334,47 @@ describe('thread digests (UL-347)', () => {
 
     expect(await digests(t.root)).toEqual([]);
     expect(await digests(t.bob)).toEqual([1]);
+  });
+
+  it('tells nothing to someone removed while the digest was being written', async () => {
+    const t = await team();
+    await reply(t, t.bob);
+    await reply(t, t.ann);
+    const [job] = await queue.getDelayed();
+    await processors(async () => {
+      await stand.prisma.channelMember.deleteMany({
+        where: { channelId: t.channelId, userId: t.root },
+      });
+    }).digest.process(job!);
+
+    expect(await digests(t.root)).toEqual([]);
+    expect(await digests(t.bob)).toEqual([1]);
+  });
+
+  it('tells of a reply that came during a digest in the next one, run at the same time', async () => {
+    const t = await team();
+    await reply(t, t.ann);
+    const [job] = await queue.getDelayed();
+    let second: Promise<unknown> | undefined;
+    let ended = false;
+    await processors(async () => {
+      // Sending does not wait for the digest that is being written.
+      await reply(t, t.ann);
+      second = processors()
+        .digest.process(job!)
+        .finally(() => {
+          ended = true;
+        });
+      // It waits for the first one; without the lock it would run to its end here.
+      await waitFor(async () => {
+        const waiting = await stand.prisma.$queryRaw<unknown[]>`
+          SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`;
+        expect(ended || waiting.length > 0).toBe(true);
+      });
+    }).digest.process(job!);
+    await second;
+
+    expect(await digests(t.root)).toEqual([1, 1]);
   });
 
   it('obeys the level of the channel (UL-348)', async () => {

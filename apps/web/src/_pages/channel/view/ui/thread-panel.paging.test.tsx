@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ThreadReplyResponse } from '@app/contracts';
+import { act, screen, waitFor } from '@testing-library/react';
 import { renderWithApi } from '@/shared/lib/testing';
 import { useThread } from '../model/thread';
-import { ThreadPanel } from './thread-panel';
+import { type ReplyEdit, ThreadPanel } from './thread-panel';
 
 // The read of the thread is played by hand here: which renders a real one gives depends on timing.
 vi.mock('../model/thread', async (importOriginal) => ({
@@ -29,15 +30,15 @@ const reply = (threadSeq: number): ThreadReplyResponse => ({
   deletedByModerator: false,
 });
 
-const panel = () => (
+const panel = (targetReplyId = TARGET, editing: ReplyEdit | null = null) => (
   <ThreadPanel
     workspaceSlug="team"
     channelId={CHANNEL}
     rootId={ROOT}
     isArchived={false}
     canModerate={false}
-    targetReplyId={TARGET}
-    editing={null}
+    targetReplyId={targetReplyId}
+    editing={editing}
     onEditChange={() => undefined}
   />
 );
@@ -66,5 +67,51 @@ describe('ThreadPanel: reading on to a linked reply (UL-841)', () => {
     rerender(panel());
 
     expect(fetchNextPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows a linked reply that is being edited: its open editor', async () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    vi.mocked(useThread).mockReturnValue({
+      data: { root: { ...reply(1), id: ROOT, body: 'root' }, replies: [reply(1), reply(2)] },
+      hasNextPage: true,
+      isFetching: false,
+      isFetchNextPageError: false,
+      fetchNextPage: vi.fn(),
+    } as unknown as ReturnType<typeof useThread>);
+    const edited = reply(2);
+    renderWithApi(panel(edited.id, { reply: edited, text: 'draft', picks: [] }));
+
+    const editor = screen.getByRole('textbox', { name: 'Edit message' });
+    await waitFor(() => {
+      expect(editor).toHaveFocus();
+    });
+    expect(scrollIntoView.mock.instances).toEqual([editor.closest('[data-message-id]')]);
+  });
+
+  it('marks no reply as shown whose row was not there, and never jumps to it later', async () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    // Without its root the panel renders no replies.
+    const loaded = (root: object | undefined) => {
+      vi.mocked(useThread).mockReturnValue({
+        data: { root, replies: [reply(1)] },
+        hasNextPage: true,
+        isFetching: false,
+        isFetchNextPageError: false,
+        fetchNextPage: vi.fn(),
+      } as unknown as ReturnType<typeof useThread>);
+    };
+    const frame = () => act(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+    loaded(undefined);
+    const { rerender } = renderWithApi(panel(reply(1).id));
+    await frame();
+
+    loaded({ ...reply(1), id: ROOT, body: 'root' });
+    rerender(panel(reply(1).id));
+    await frame();
+
+    expect(screen.getByText('reply 1').closest('article')).not.toHaveClass('bg-brand-subtle');
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 });

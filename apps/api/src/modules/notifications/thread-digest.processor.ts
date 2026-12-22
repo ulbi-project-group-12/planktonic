@@ -14,6 +14,7 @@ import {
   THREAD_DIGEST_WINDOW_MS,
   THREAD_REPLY_JOB,
   threadDedupeKey,
+  type ThreadDigest,
   type ThreadDigestJobData,
   threadGroupKey,
 } from './thread-digest.js';
@@ -34,6 +35,7 @@ export interface ThreadDigestResult {
  *   takes part in the thread, who may read the channel now, whom its level lets through, and what
  *   each of them has seen. Nobody is told twice about a reply: a mention went out by itself, and a
  *   later digest counts from where the last one ended.
+ *   Digests of one thread run one at a time, each in one transaction (`withThreadLock`).
  *
  * At least once: a second run writes nothing (`threadDedupeKey`). A window whose job Redis lost is
  * made up for by the next one of the thread within the hour (`THREAD_DIGEST_LOOK_BACK_MS`). A
@@ -71,36 +73,44 @@ export class ThreadDigestProcessor extends QueueProcessor {
     });
   }
 
-  private async closeWindow({ rootMessageId, firstReplyId }: ThreadDigestJobData): Promise<number> {
-    const thread = await this.repository.readThread(rootMessageId, firstReplyId);
-    if (thread === null) return 0;
-    const { channelId, workspaceId, replies, participants } = thread;
-    const readers = await this.access.filterChannelReaders(channelId, [...participants.keys()]);
-    const recipients = await this.repository.recipients(rootMessageId, thread, readers);
-    const levels = await this.notifications.channelLevels(channelId, readers);
-    let created = 0;
-    for (const recipient of recipients) {
-      const digest = digestFor(recipient, replies);
-      if (digest === null) continue;
-      const payload: ThreadRepliesNotificationPayload = { channelId, rootMessageId, ...digest };
-      const outcome = await this.notifications.notify(
-        {
-          userId: recipient.userId,
-          // Several people may have replied; `digestFor` never counts the recipient's own (rule A1).
-          actorId: null,
-          workspaceId,
-          type: 'thread_replies',
-          entityType: 'MESSAGE',
-          entityId: rootMessageId,
-          payload,
-          dedupeKey: threadDedupeKey(rootMessageId, digest.firstReplyId),
-          groupKey: threadGroupKey(rootMessageId),
-          channelId,
-        },
-        levels,
-      );
-      if (outcome === 'created') created += 1;
-    }
-    return created;
+  private closeWindow({ rootMessageId, firstReplyId }: ThreadDigestJobData): Promise<number> {
+    return this.repository.withThreadLock(rootMessageId, async (tx) => {
+      const thread = await this.repository.readThread(tx, rootMessageId, firstReplyId);
+      if (thread === null) return 0;
+      const { channelId, workspaceId, replies } = thread;
+      const digests = new Map<string, ThreadDigest>();
+      for (const recipient of await this.repository.recipients(tx, rootMessageId, thread)) {
+        const digest = digestFor(recipient, replies);
+        if (digest !== null) digests.set(recipient.userId, digest);
+      }
+      const levels = await this.notifications.channelLevels(channelId, [...digests.keys()], tx);
+      // Last before the inserts (rule A5): access lost while the rest was read counts.
+      const readers = await this.access.filterChannelReaders(channelId, [...digests.keys()], tx);
+      let created = 0;
+      for (const userId of readers) {
+        const digest = digests.get(userId);
+        if (digest === undefined) continue;
+        const payload: ThreadRepliesNotificationPayload = { channelId, rootMessageId, ...digest };
+        const outcome = await this.notifications.notify(
+          {
+            userId,
+            // Several people may have replied; `digestFor` never counts the recipient's own (A1).
+            actorId: null,
+            workspaceId,
+            type: 'thread_replies',
+            entityType: 'MESSAGE',
+            entityId: rootMessageId,
+            payload,
+            dedupeKey: threadDedupeKey(rootMessageId, digest.firstReplyId),
+            groupKey: threadGroupKey(rootMessageId),
+            channelId,
+          },
+          levels,
+          tx,
+        );
+        if (outcome === 'created') created += 1;
+      }
+      return created;
+    });
   }
 }

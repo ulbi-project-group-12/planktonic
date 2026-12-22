@@ -21,6 +21,12 @@ export const THREAD_DIGEST_GRACE_MS = 5_000;
 export const THREAD_DIGEST_LOOK_BACK_MS = 60 * 60 * 1000;
 
 /**
+ * How long a mention without a notification is taken to be on its way: `notify.mention` tries three
+ * times within some 15 seconds. After that it has failed, and the digest tells of the reply instead.
+ */
+export const MENTION_DELIVERY_MS = 60_000;
+
+/**
  * Attempts of both jobs of the queue: pauses of 5 s doubling to about 5 minutes, some 10 minutes in
  * all, so a restart of Postgres or a deploy does not cost a digest.
  */
@@ -92,9 +98,9 @@ export function digestFor(
  * The `dedupeKey` of one person's digest: the first reply it counts, not the one that opened the
  * window, which a repeated event could use for a second window and so lose its replies as duplicates.
  *
- * Still one row per digest. Runs at the same time read the same `seenThreadSeq`, so they count from
- * the same reply and the second insert is a duplicate. A run after the row exists starts past its
- * `lastThreadSeq`: it counts nothing, or only replies nobody was told of, under a new key.
+ * Still one row per digest: runs of one thread take turns (`withThreadLock`), and a run after the
+ * row exists starts past its `lastThreadSeq`. It counts nothing, or only replies nobody was told of,
+ * under a new key.
  */
 export function threadDedupeKey(rootMessageId: string, firstCountedReplyId: string): string {
   return `${threadGroupKey(rootMessageId)}:${firstCountedReplyId}`;

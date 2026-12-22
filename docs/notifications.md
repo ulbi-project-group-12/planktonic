@@ -126,18 +126,24 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
   dropped; the job reads the thread after the key is gone, so no reply falls between two windows.
 - When the job runs, the worker reads the thread from one hour before `firstReplyId` on: events can
   be handled out of order, and a window's job can be lost. The recipients are the
-  root author and everyone with a reply in the thread, if they can read the channel at that moment.
+  root author and everyone who wrote a reply in the thread, a deleted one too, if they can read the
+  channel at that moment.
   For each it counts the replies that are not deleted, are not their own, do not mention them
   (those were already a `mention`), and came after what they have seen: their own last reply in the
-  thread and the last reply of their previous digest (`lastThreadSeq`). If the count is 0: no row.
+  thread, deleted or not, and the last reply of their previous digest (`lastThreadSeq`). If the count is 0: no row.
   Otherwise one row: "N new replies in a thread …".
 - Three replies in 10 minutes give one notification. A fourth reply 11 minutes after the first
   opens a new window and, 10 minutes later, a new row with its own `firstReplyId` (UL-347
   question 3): a new row, not an edit of the old one.
 - The `<firstReplyId>` of `dedupeKey` is the first reply this person's digest counts, not the one
   that opened the window: a repeated event can open a second window with the same reply, and its
-  later replies must not be dropped as duplicates. Parallel runs count from the same reply, so they
-  share a key; a run after the row exists starts past its `lastThreadSeq`.
+  later replies must not be dropped as duplicates.
+- Digests of one thread run one at a time: a job reads and writes in one transaction under an
+  advisory lock of the thread, so the next one starts past the `lastThreadSeq` just written. Sending
+  a reply does not wait for that lock.
+- A mention leaves its reply out of the digest while its `mention` row exists, or for a minute after
+  the mention was made (its job may still be running). A mention whose job failed for good is thus
+  told of by the digest.
 - Both jobs are tried 8 times over about 10 minutes. A window whose job is lost anyway is made up
   for by the next digest of the thread, if that opens within the hour; otherwise its replies are in
   no digest. For the same reason someone who turns the channel's level back to `ALL` can be told
@@ -152,7 +158,8 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
   reply 10 minutes late, and anything urgent in a thread is a mention, which is immediate.
 - `entityType = MESSAGE`, `entityId = rootMessageId`, no actor. `payload`: `channelId`,
   `rootMessageId`, `count`, `firstReplyId` and `lastReplyId` (the first and last counted reply; the
-  link opens the thread at the first), `lastThreadSeq`, `authorIds` (the latest three).
+  link opens the thread at the first), `lastThreadSeq`, `authorIds` (the latest three). To someone
+  who can no longer read the channel the center sends only `channelId` and `rootMessageId`.
 
 ### `standup_reminder`
 

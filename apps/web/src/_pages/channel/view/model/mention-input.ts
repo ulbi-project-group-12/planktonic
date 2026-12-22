@@ -233,10 +233,11 @@ export function decodeMentions(
     return `@${label}`;
   });
   const used = [...picks.values()];
-  // Ids compare in any letter case: `encodeMentions` writes them in lower case.
-  const lowerCaseIds = body.replace(new RegExp(USER_MENTION_PATTERN.source, 'g'), (token) =>
-    token.toLowerCase(),
-  );
-  if (encodeMentions(text, used) !== lowerCaseIds) return { text: body, picks: [] };
+  // Ids compare in any letter case: `encodeMentions` writes them in lower case, a token left as it
+  // was keeps its own.
+  const lowerCaseIds = (value: string) =>
+    value.replace(new RegExp(USER_MENTION_PATTERN.source, 'g'), (token) => token.toLowerCase());
+  if (lowerCaseIds(encodeMentions(text, used)) !== lowerCaseIds(body))
+    return { text: body, picks: [] };
   return { text, picks: used };
 }

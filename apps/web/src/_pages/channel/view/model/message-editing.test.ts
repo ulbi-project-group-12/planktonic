@@ -96,6 +96,22 @@ describe('useMessageEditing', () => {
     expect(bodies).toEqual([{ body: `hello ${token}`, version: 1 }]);
   });
 
+  it('keeps a name typed by hand as text once its mention was deleted', () => {
+    renderWithApi(createElement(Probe, { channelId: CHANNEL }));
+    const type = (text: string) => {
+      act(() => {
+        editing?.setText(text);
+      });
+    };
+    act(() => {
+      editing?.start({ ...MESSAGE, body: `hi <@${ANN}>` });
+    });
+    type('hi ');
+    type('hi @Ann');
+
+    expect(editing?.bodyLength).toBe('hi @Ann'.length);
+  });
+
   it('keeps the newest stored version when reads of it answer out of order', async () => {
     // The first read answers with version 2 after the second one answered with version 3.
     const first = deferred<MessageResponse | null>();
