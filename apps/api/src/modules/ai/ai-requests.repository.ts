@@ -43,6 +43,15 @@ const requestSelect = {
 
 export type AiRequestRow = Prisma.AiRequestGetPayload<{ select: typeof requestSelect }>;
 
+const openSelect = {
+  id: true,
+  userId: true,
+  createdAt: true,
+} as const satisfies Prisma.AiRequestSelect;
+
+/** An unfinished request as the sweep of lost jobs lists it (UL-847). */
+export type OpenAiRequest = Prisma.AiRequestGetPayload<{ select: typeof openSelect }>;
+
 /**
  * Prisma access for AI requests (UL-384). Every status change is one guarded `updateMany` on the
  * expected status, so concurrent movers (a retried job, a cancel, a finishing run) cannot both
@@ -126,6 +135,35 @@ export class AiRequestsRepository {
       }),
     ]);
     return queued === 0 ? null : ahead + 1;
+  }
+
+  /**
+   * Requests stored (QUEUED) or started (RUNNING) before `before`, oldest first, after the row
+   * `after`. No index serves it: it runs once a minute, and `queuePosition` scans by status too.
+   */
+  listOpenBefore(
+    status: 'QUEUED' | 'RUNNING',
+    before: Date,
+    take: number,
+    after?: Pick<OpenAiRequest, 'id' | 'createdAt'>,
+  ): Promise<OpenAiRequest[]> {
+    return this.prisma.aiRequest.findMany({
+      where: {
+        status,
+        ...(status === 'QUEUED' ? { createdAt: { lt: before } } : { startedAt: { lt: before } }),
+        ...(after
+          ? {
+              OR: [
+                { createdAt: { gt: after.createdAt } },
+                { createdAt: after.createdAt, id: { gt: after.id } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take,
+      select: openSelect,
+    });
   }
 
   /** QUEUED → RUNNING: the only way a generation starts, so a repeated job never starts a second. */
