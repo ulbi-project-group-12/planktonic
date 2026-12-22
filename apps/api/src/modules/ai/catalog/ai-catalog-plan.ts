@@ -17,6 +17,7 @@ export interface StoredModel {
   enabled: boolean;
   disabledReason: string | null;
   missingFromCatalogSince: Date | null;
+  catalogSyncedAt: Date;
 }
 
 export interface ModelInsert extends CatalogModel {
@@ -57,7 +58,15 @@ function reasonToDisable(model: CatalogModel, now: Date): DisabledReason | null 
   return null;
 }
 
-/** What one sync changes, given the stored rows of the provider and a readable catalog. Pure. */
+/** A catalog requested later than this one is already applied: this one may only undo it. */
+export function isOutdated(stored: readonly StoredModel[], requestedAt: Date): boolean {
+  return stored.some((row) => row.catalogSyncedAt > requestedAt);
+}
+
+/**
+ * What one sync changes, given the stored rows of the provider and a readable catalog. Pure.
+ * `now` is when the catalog was requested.
+ */
 export function planCatalogSync(
   stored: readonly StoredModel[],
   catalog: Catalog,

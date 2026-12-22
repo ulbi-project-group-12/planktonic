@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { catalogBody, catalogItem } from '../../../../test/fixtures/fake-model-catalog.js';
-import { planCatalogSync, type StoredModel } from './ai-catalog-plan.js';
+import { isOutdated, planCatalogSync, type StoredModel } from './ai-catalog-plan.js';
 import { readCatalog } from './ai-catalog.schema.js';
 
 const NOW = new Date('2026-12-21T12:00:00.000Z');
@@ -15,6 +15,7 @@ const stored = (modelId: string, fields: Partial<StoredModel> = {}): StoredModel
   enabled: true,
   disabledReason: null,
   missingFromCatalogSince: null,
+  catalogSyncedAt: EARLIER,
   ...fields,
 });
 
@@ -48,6 +49,10 @@ describe('planCatalogSync', () => {
       catalogItem('a/one:free', { pricing: { prompt: '0', completion: '1e-7' } }),
     ],
     [
+      'a price too small for a number',
+      catalogItem('a/one:free', { pricing: { prompt: '1e-999', completion: '0' } }),
+    ],
+    [
       'a price that is not fixed',
       catalogItem('a/one:free', { pricing: { prompt: '-1', completion: '-1' } }),
     ],
@@ -63,6 +68,18 @@ describe('planCatalogSync', () => {
     expect(switchOffs).toEqual([
       { id: `row:${item.id}`, modelId: item.id, previousReason: null, reason: 'paid' },
     ]);
+  });
+
+  it.each(['0', '0.000', '0e-999'])('takes the price %s for free', (price) => {
+    const item = catalogItem('a/one:free', { pricing: { prompt: price, completion: price } });
+    expect(plan([], item).inserts).toHaveLength(1);
+  });
+
+  it('knows a catalog requested before the last applied one', () => {
+    const rows = [stored('a/one:free'), stored('a/two:free', { catalogSyncedAt: NOW })];
+    expect(isOutdated(rows, EARLIER)).toBe(true);
+    expect(isOutdated(rows, NOW)).toBe(false);
+    expect(isOutdated([], EARLIER)).toBe(false);
   });
 
   it('refreshes a model that is on and leaves the switch alone', () => {

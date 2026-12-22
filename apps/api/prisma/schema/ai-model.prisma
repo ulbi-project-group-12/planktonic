@@ -19,7 +19,7 @@ model AiModel {
   supportsStructuredOutputs Boolean   @map("supports_structured_outputs")
   /// When the provider retires it; null while no date is announced.
   expirationDate            DateTime? @map("expiration_date") @db.Timestamptz(3)
-  /// The last sync that found it in the catalog.
+  /// When the last catalog that lists it was requested.
   catalogSyncedAt           DateTime  @map("catalog_synced_at") @db.Timestamptz(3)
   /// The first sync that did not find it; null while it is in the catalog.
   missingFromCatalogSince   DateTime? @map("missing_from_catalog_since") @db.Timestamptz(3)

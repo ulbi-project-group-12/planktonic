@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -145,6 +146,23 @@ describe('AiCatalogClient', () => {
     expect(provider.requests).toHaveLength(1);
   });
 
+  it('refuses a list whose repeated item hides an absent model', async () => {
+    const item = catalogItem('a/one:free');
+    provider.json({ data: [item, item], total_count: 2 });
+    await expect(fetchCatalog()).rejects.toThrow(/only a part/);
+  });
+
+  it.each(['https://api.openai.com/v1', 'https://openrouter.ai.example.com/api/v1'])(
+    'requests nothing from another provider, %s, and says so once',
+    async (baseUrl) => {
+      const log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+      const request = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('not expected'));
+      await expect(clientFor(baseUrl).fetchCatalog()).resolves.toBeNull();
+      expect(request).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('not OpenRouter'));
+    },
+  );
+
   it('gives up on a server that sends headers and then nothing', async () => {
     provider.answer = (res) => {
       res.writeHead(200);
@@ -181,7 +199,7 @@ describe('AiCatalogClient', () => {
   });
 
   it('skips unreadable and repeated items, and remembers the ids it could read', async () => {
-    provider.list(
+    const items = [
       catalogItem('a/one:free'),
       catalogItem('a/one:free', { name: 'A second one' }),
       catalogItem('a/bad-price:free', { pricing: { prompt: '', completion: '0' } }),
@@ -191,7 +209,8 @@ describe('AiCatalogClient', () => {
       catalogItem('a/bad-parameters:free', { supported_parameters: ['\ud800'] }),
       catalogItem('a/bad-name:free', { name: 'nul \u0000' }),
       catalogItem('a/no-context:free', { context_length: null, top_provider: null }),
-    );
+    ];
+    provider.json({ data: items, total_count: 8 });
     const catalog = await fetchCatalog();
     expect(catalog?.models.map(({ displayName }) => displayName)).toEqual(['Model a/one:free']);
     expect(catalog).toMatchObject({ skippedItems: 8, hasUnidentifiedItems: false });

@@ -12,13 +12,14 @@ export const AI_CATALOG_SYNC_SCHEDULER_ID = 'ai-catalog-sync';
 export const AI_CATALOG_SYNC_EVERY_MS = 6 * 60 * 60_000;
 
 export type AiCatalogSyncResult =
-  { outcome: 'skipped' } | ({ outcome: 'synced'; skippedItems: number } & CatalogSyncCounts);
+  | { outcome: 'skipped' | 'outdated' }
+  | ({ outcome: 'synced'; skippedItems: number } & CatalogSyncCounts);
 
 /**
  * Brings `ai_models` in line with the provider's catalog (UL-547): new free models arrive switched
  * off; a model that left the catalog, is about to expire or costs money now is switched off. An
  * answer that is broken or incomplete fails the job and changes nothing; the next scheduled run is
- * the retry. Without a configured provider it does nothing.
+ * the retry. Without OpenRouter as the configured provider it does nothing.
  *
  * A provider of `WorkerModule` only.
  */
@@ -50,10 +51,15 @@ export class AiCatalogSyncProcessor extends QueueProcessor implements OnApplicat
 
   async process(): Promise<AiCatalogSyncResult> {
     // The whole answer is read and checked before the transaction starts.
+    const requestedAt = new Date();
     const catalog = await this.client.fetchCatalog();
     if (!catalog) return { outcome: 'skipped' };
     const { skippedItems } = catalog;
-    const counts = await this.models.sync(catalog, new Date());
+    const counts = await this.models.sync(catalog, requestedAt);
+    if (!counts) {
+      this.logger.log('A newer model catalog is already applied: this one was dropped');
+      return { outcome: 'outdated' };
+    }
     const { inserted, updated, disabled, heldMissing } = counts;
     this.logger.log(
       `Model catalog synced: ${String(inserted)} new, ${String(updated)} refreshed, ` +

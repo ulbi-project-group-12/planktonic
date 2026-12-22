@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { AuditService } from '../../../core/audit/audit.service.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import { QUEUES } from '../../../core/queue/queue-names.js';
-import { planCatalogSync } from './ai-catalog-plan.js';
+import { isOutdated, planCatalogSync } from './ai-catalog-plan.js';
 import type { Catalog } from './ai-catalog.schema.js';
 
 /** The only provider so far. */
@@ -27,8 +27,11 @@ export class AiCatalogRepository {
     private readonly audit: AuditService,
   ) {}
 
-  /** Applies a catalog in one transaction, together with the audit record of every switch-off. */
-  sync(catalog: Catalog, now: Date): Promise<CatalogSyncCounts> {
+  /**
+   * Applies a catalog in one transaction, together with the audit record of every switch-off.
+   * null: a catalog requested later was applied first, so nothing changed.
+   */
+  sync(catalog: Catalog, requestedAt: Date): Promise<CatalogSyncCounts | null> {
     return this.prisma.$transaction(
       async (tx) => {
         // Two runs may overlap (a manual one and the scheduled one). The second plans on what the
@@ -45,10 +48,12 @@ export class AiCatalogRepository {
             enabled: true,
             disabledReason: true,
             missingFromCatalogSince: true,
+            catalogSyncedAt: true,
           },
           orderBy: { id: 'asc' },
         });
-        const plan = planCatalogSync(stored, catalog, now);
+        if (isOutdated(stored, requestedAt)) return null;
+        const plan = planCatalogSync(stored, catalog, requestedAt);
 
         if (plan.inserts.length > 0) {
           await tx.aiModel.createMany({

@@ -73,12 +73,13 @@ export class CatalogAnswerError extends Error {
   }
 }
 
+/** Zero by its digits: `Number` rounds a tiny price such as `1e-999` to 0. */
+const isZero = (value: string): boolean => /^-?0+(\.0+)?(e|$)/i.test(value);
+
 /** Free is both: the `:free` variant and a zero price. Anything else costs money. */
 function isFree(item: z.output<typeof itemSchema>): boolean {
   return (
-    item.id.endsWith(':free') &&
-    Number(item.pricing.prompt) === 0 &&
-    Number(item.pricing.completion) === 0
+    item.id.endsWith(':free') && isZero(item.pricing.prompt) && isZero(item.pricing.completion)
   );
 }
 
@@ -109,26 +110,27 @@ export function readCatalog(body: unknown): Catalog {
   const list = listSchema.safeParse(body);
   if (!list.success) throw new CatalogAnswerError('it is not a list of models, or it is empty');
   const { data, total_count: total, links } = list.data;
-  if (links?.next || (total ?? 0) > data.length) {
-    throw new CatalogAnswerError('it holds only a part of the list');
-  }
 
   const models = new Map<string, CatalogModel>();
   const ids = new Set<string>();
-  let hasUnidentifiedItems = false;
+  let unidentified = 0;
   for (const raw of data) {
     // The id first: an item that is otherwise unreadable still proves its model is there.
     const identified = idSchema.safeParse(raw);
     if (identified.success) ids.add(identified.data.id);
-    else hasUnidentifiedItems = true;
+    else unidentified += 1;
     const model = readItem(raw);
     if (model && !models.has(model.modelId)) models.set(model.modelId, model);
+  }
+  // Distinct models: a repeated item does not make up for one that is absent.
+  if (links?.next || (total ?? 0) > ids.size + unidentified) {
+    throw new CatalogAnswerError('it holds only a part of the list');
   }
   if (models.size === 0) throw new CatalogAnswerError('no model in it is readable');
   return {
     models: [...models.values()],
     ids,
     skippedItems: data.length - models.size,
-    hasUnidentifiedItems,
+    hasUnidentifiedItems: unidentified > 0,
   };
 }

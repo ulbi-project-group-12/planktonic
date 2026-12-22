@@ -10,8 +10,9 @@ import type { WorkerEnv } from '../../src/core/config/worker-env.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { AiCatalogClient } from '../../src/modules/ai/catalog/ai-catalog.client.js';
 import { AiCatalogRepository } from '../../src/modules/ai/catalog/ai-catalog.repository.js';
+import { readCatalog } from '../../src/modules/ai/catalog/ai-catalog.schema.js';
 import { AiCatalogSyncProcessor } from '../../src/modules/ai/catalog/ai-catalog-sync.processor.js';
-import { catalogItem, FakeModelCatalog } from '../fixtures/fake-model-catalog.js';
+import { catalogBody, catalogItem, FakeModelCatalog } from '../fixtures/fake-model-catalog.js';
 import { useStand } from './support/stand.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
@@ -24,13 +25,15 @@ beforeEach(() => {
   provider.requests.length = 0;
 });
 
+const repository = () =>
+  new AiCatalogRepository(
+    stand.prisma as unknown as PrismaService,
+    new AuditService(new AuditRepository()),
+  );
 const sync = (baseUrl: string | undefined = provider.baseUrl) =>
   new AiCatalogSyncProcessor(
     new AiCatalogClient({ get: () => baseUrl } as unknown as ConfigService<WorkerEnv, true>),
-    new AiCatalogRepository(
-      stand.prisma as unknown as PrismaService,
-      new AuditService(new AuditRepository()),
-    ),
+    repository(),
     // The queue is only used to register the scheduler at bootstrap, which the test never does.
     {} as Queue,
   ).process();
@@ -208,6 +211,18 @@ it('gives the rows and audit records of one run when two run at once', async () 
     ['a/one:free', true],
   ]);
   expect(await audits()).toHaveLength(1);
+});
+
+it('drops a catalog requested before the one already applied', async () => {
+  const requestedAt = new Date(Date.now() - HOUR_MS);
+  await enabledModels('a/one:free', 'a/two:free');
+  const before = await allModels();
+  const old = readCatalog(
+    catalogBody(catalogItem('a/one:free', { pricing: { prompt: '1', completion: '1' } })),
+  );
+  expect(await repository().sync(old, requestedAt)).toBeNull();
+  expect(await allModels()).toEqual(before);
+  expect(await audits()).toEqual([]);
 });
 
 it('does nothing without a configured provider', async () => {

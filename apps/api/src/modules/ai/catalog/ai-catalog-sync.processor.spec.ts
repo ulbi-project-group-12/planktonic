@@ -17,6 +17,7 @@ function setup(upsertJobScheduler = vi.fn().mockResolvedValue(undefined)) {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
@@ -47,5 +48,27 @@ describe('AiCatalogSyncProcessor', () => {
     client.fetchCatalog.mockRejectedValueOnce(new Error('broken'));
     await expect(processor.process()).rejects.toThrow('broken');
     expect(models.sync).not.toHaveBeenCalled();
+  });
+
+  it('stamps a catalog with the time of its request, and drops one that came too late', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-21T12:00:00.000Z') });
+    vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+    const { processor, client, models } = setup();
+    const catalog = {
+      models: [],
+      ids: new Set<string>(),
+      skippedItems: 0,
+      hasUnidentifiedItems: false,
+    };
+    client.fetchCatalog.mockImplementationOnce(() => {
+      vi.advanceTimersByTime(10_000);
+      return Promise.resolve(catalog);
+    });
+    models.sync.mockResolvedValueOnce(null);
+    await expect(processor.process()).resolves.toEqual({ outcome: 'outdated' });
+    expect(models.sync).toHaveBeenCalledExactlyOnceWith(
+      catalog,
+      new Date('2026-12-21T12:00:00.000Z'),
+    );
   });
 });
