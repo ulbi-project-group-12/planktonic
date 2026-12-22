@@ -5,7 +5,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BoardResponse, BoardTask, MoveTaskRequest, TaskStatus } from '@app/contracts';
 import { useBoard } from '@/entities/task';
 import { server } from '@/shared/api-mocks-node';
-import { renderWithApi } from '@/shared/lib/testing';
+import {
+  holdAnswer,
+  leaveFromAnotherTab,
+  renderWithApi,
+  startTestSession,
+} from '@/shared/lib/testing';
 import { KanbanBoard } from './kanban-board';
 
 const PAST = '2020-01-01T00:00:00.000Z';
@@ -410,6 +415,120 @@ describe('moving a card by dragging (UL-296)', () => {
     } finally {
       onlineManager.setOnline(true);
     }
+  });
+
+  it('shows a refusal at once, and does not stay blocked when the connection is then lost', async () => {
+    const api = serve(refusal(403, 'task.write_forbidden'));
+    await renderLive();
+    // The read after the refusal never answers.
+    let reads = 0;
+    server.use(
+      http.get(boardUrl, () => {
+        reads += 1;
+        return new Promise<never>(() => undefined);
+      }),
+    );
+    try {
+      dragTo(cardLink(/Task 1/), region('Done'));
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('cannot create or edit tasks');
+      await waitFor(() => {
+        expect(reads).toBe(1);
+      });
+      expect(cardLink(/Task 1/)).toHaveAttribute('aria-busy', 'true');
+      fireEvent.click(within(screen.getByRole('alert')).getByRole('button'));
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+      act(() => {
+        onlineManager.setOnline(false);
+      });
+      await waitFor(() => {
+        expect(cardLink(/Task 1/)).not.toHaveAttribute('aria-busy');
+      });
+      expect(api.moves).toHaveLength(1);
+    } finally {
+      act(() => {
+        onlineManager.setOnline(true);
+      });
+    }
+  });
+
+  it('clears the refusal at the next try', async () => {
+    let calls = 0;
+    serve(() => {
+      calls += 1;
+      return calls === 1 ? refusal(403, 'task.write_forbidden')() : accepted();
+    });
+    await renderLive();
+    dragTo(cardLink(/Task 1/), region('Done'));
+    await screen.findByRole('alert');
+    await waitFor(() => {
+      expect(cardLink(/Task 1/)).not.toHaveAttribute('aria-busy');
+    });
+
+    dragTo(cardLink(/Task 1/), region('Done'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent('WEB-1 moved');
+    });
+  });
+
+  it('touches nothing for an answer that comes after sign-out', async () => {
+    startTestSession();
+    const held = holdAnswer(refusal(403, 'task.write_forbidden'));
+    const api = serve(accepted);
+    server.use(http.post(moveUrl, held.handler));
+    const { queryClient } = await renderLive();
+    dragTo(cardLink(/Task 1/), region('Done'));
+    await held.asked;
+
+    await act(() => leaveFromAnotherTab());
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+    held.answer();
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(api.reads).toBe(1);
+  });
+
+  it('does not let a card without a version be dragged (an older api)', async () => {
+    const api = serve(accepted);
+    const old: Partial<BoardTask> = { ...first };
+    delete old.version;
+    api.current = board({ TODO: [old as BoardTask, second] });
+    await renderLive();
+
+    expect(cardLink(/Task 1/)).not.toHaveAttribute('draggable', 'true');
+    expect(cardLink(/Task 2/)).toHaveAttribute('draggable', 'true');
+    dragTo(cardLink(/Task 1/), region('Done'));
+    expect(region('Done')).not.toHaveAttribute('data-drag-over');
+    expect(api.moves).toEqual([]);
+  });
+
+  it('does not override somebody who moved the card away and back during the drag', async () => {
+    const api = serve(accepted);
+    const { queryClient } = await renderLive();
+
+    drag('dragstart', cardLink(/Task 1/));
+    api.current = moved;
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() => {
+      expect(
+        within(region('In progress')).getByRole('link', { name: /Task 1/ }),
+      ).toBeInTheDocument();
+    });
+    api.current = board({ TODO: [{ ...first, version: 5 }, second], IN_PROGRESS: [third] });
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() => {
+      expect(within(region('To do')).getByRole('link', { name: /Task 1/ })).toBeInTheDocument();
+    });
+    drag('dragenter', region('Done'));
+    drag('drop', region('Done'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('changed elsewhere');
+    expect(api.moves).toEqual([]);
   });
 
   it('does not override somebody who moved the card while it was dragged', async () => {

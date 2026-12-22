@@ -28,21 +28,32 @@ export function DraggableTask({
     canDragRef.current = canDrag;
   });
   const { id: taskId, key: taskKey } = card.task;
+  // An api from before UL-296 (a rollback) answers cards without the version a move needs.
+  const movable = typeof card.task.version === 'number';
 
   useEffect(() => {
     const element = ref.current;
-    if (!element) return;
-    return draggable({
+    if (!element || !movable) return;
+    let pickedUp: TaskDragData | undefined;
+    const unregister = draggable({
       element,
       canDrag: () => canDragRef.current(),
-      getInitialData: () => toDragData({ boardId, taskId, taskKey, fromColumnId: columnId }),
+      getInitialData: () => {
+        pickedUp = { boardId, taskId, taskKey, leftColumn: false };
+        return toDragData(pickedUp);
+      },
       // A link dropped outside the columns must change nothing: without this the browser may
       // open it.
       onDragStart: () => {
         preventUnhandled.start();
       },
     });
-  }, [boardId, columnId, taskId, taskKey]);
+    return () => {
+      unregister();
+      // A card that changes columns is another element: this one goes away.
+      if (pickedUp) pickedUp.leftColumn = true;
+    };
+  }, [boardId, columnId, taskId, taskKey, movable]);
 
   return <TaskBoardCard {...card} ref={ref} aria-busy={pending || undefined} />;
 }
