@@ -627,6 +627,93 @@ describe('ChannelMessages scroll (UL-830)', () => {
     }
   });
 
+  it('stays at the end when rows grow and the unread bar appears while the list opens', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const queryClient = createQueryClient({ retry: false });
+    renderWithApi(subject(channel.id), { queryClient });
+    const feed = await screen.findByRole('log', { name: 'Channel messages' });
+    const height = vi.spyOn(feed, 'scrollHeight', 'get').mockReturnValue(1000);
+    const viewport = vi.spyOn(feed, 'clientHeight', 'get').mockReturnValue(300);
+    try {
+      // The list opens at the end of its estimated rows; they are taller before the event comes.
+      feed.scrollTo({ top: 700 });
+      height.mockReturnValue(1500);
+      fireEvent.scroll(feed);
+      expect(feed.scrollTop).toBe(1200);
+      viewport.mockReturnValue(246);
+      fireEvent.scroll(feed);
+      expect(feed.scrollTop).toBe(1254);
+      act(() => {
+        const arrived = message(21, channel.id);
+        applyMessageNewEvent(queryClient, channel.id, { message: arrived }, 'someone-else');
+      });
+      await screen.findByText('foreign 21');
+      expect(screen.queryByRole('button', { name: /new message/ })).not.toBeInTheDocument();
+    } finally {
+      height.mockRestore();
+      viewport.mockRestore();
+    }
+  });
+
+  it.each([
+    ['a wheel step up', (feed: HTMLElement) => fireEvent.wheel(feed, { deltaY: -400 })],
+    ['a click', (feed: HTMLElement) => fireEvent.pointerDown(feed)],
+    ['a key', (feed: HTMLElement) => fireEvent.keyDown(feed, { key: 'PageUp' })],
+  ])('opens the next channel at its end right after %s in this one', async (_, touch) => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    // The mock list knows the second channel only without the answers of the first one.
+    server.resetHandlers();
+    const { channel: next } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    try {
+      touch(view.feed);
+      view.switchTo(next.id);
+      await waitFor(() => {
+        expect(view.feed).not.toBeInTheDocument();
+      });
+      const feed = await screen.findByRole('log', { name: 'Channel messages' });
+      feed.scrollTo({ top: 700 });
+      view.growTo(1500);
+      fireEvent.scroll(feed);
+      expect(feed.scrollTop).toBe(1200);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it.each([
+    ['with the wheel', (feed: HTMLElement) => fireEvent.wheel(feed, { deltaY: -400 })],
+    ['with no input', () => undefined],
+  ])('keeps a scroll up %s right after the list opened', async (_, touch) => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const queryClient = createQueryClient({ retry: false });
+    renderWithApi(subject(channel.id), { queryClient });
+    const feed = await screen.findByRole('log', { name: 'Channel messages' });
+    const height = vi.spyOn(feed, 'scrollHeight', 'get').mockReturnValue(1000);
+    const viewport = vi.spyOn(feed, 'clientHeight', 'get').mockReturnValue(300);
+    try {
+      feed.scrollTo({ top: 700 });
+      touch(feed);
+      feed.scrollTop = 300;
+      fireEvent.scroll(feed);
+      expect(feed.scrollTop).toBe(300);
+      // Rows above are measured and the unread bar appears: still the reader's place.
+      height.mockReturnValue(1500);
+      viewport.mockReturnValue(246);
+      fireEvent.scroll(feed);
+      expect(feed.scrollTop).toBe(300);
+      act(() => {
+        const arrived = message(21, channel.id);
+        applyMessageNewEvent(queryClient, channel.id, { message: arrived }, 'someone-else');
+      });
+      expect(await screen.findByRole('button', { name: '1 new message' })).toBeInTheDocument();
+      expect(feed.scrollTop).toBe(300);
+    } finally {
+      height.mockRestore();
+      viewport.mockRestore();
+    }
+  });
+
   it('lets the list of the next channel open at its end after a scroll up in this one', async () => {
     const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
     const view = await openAtEnd(channel.id);
