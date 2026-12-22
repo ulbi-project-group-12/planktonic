@@ -1,0 +1,40 @@
+// The model catalog (UL-547): the free chat models of the shared provider, kept up to date by the
+// worker job `ai.catalog_sync` (src/modules/ai/catalog). The job inserts a model switched off and
+// only ever switches models off; switching one on is an admin's decision (UL-549). Rows are never
+// deleted: a stored AI request may still name the model.
+
+model AiModel {
+  id                        String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// Whose catalog the model comes from; `openrouter` for now.
+  provider                  String
+  /// The id the provider knows it by, e.g. `vendor/model:free`.
+  modelId                   String    @map("model_id")
+  displayName               String    @map("display_name")
+  /// Tokens.
+  contextLength             Int       @map("context_length")
+  maxCompletionTokens       Int?      @map("max_completion_tokens")
+  isFree                    Boolean   @map("is_free")
+  /// The request parameters the model accepts: an array of names.
+  supportedParameters       Json      @map("supported_parameters")
+  supportsStructuredOutputs Boolean   @map("supports_structured_outputs")
+  /// When the provider retires it; null while no date is announced.
+  expirationDate            DateTime? @map("expiration_date") @db.Timestamptz(3)
+  /// When the last catalog that lists it was requested.
+  catalogSyncedAt           DateTime  @map("catalog_synced_at") @db.Timestamptz(3)
+  /// The first sync that did not find it; null while it is in the catalog.
+  missingFromCatalogSince   DateTime? @map("missing_from_catalog_since") @db.Timestamptz(3)
+  enabled                   Boolean   @default(false)
+  /// The place in the chain of enabled models, lowest first.
+  priority                  Int       @default(0)
+  /// Why the sync holds or switched it off: `missing`, `expiring` or `paid`. It stays after the
+  /// cause is gone, until the model is switched on. null: an admin's choice, or never switched on.
+  disabledReason            String?   @map("disabled_reason")
+  /// The admin who last changed it; no foreign key: the row outlives its editor.
+  updatedById               String?   @map("updated_by_id") @db.Uuid
+  createdAt                 DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                 DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([provider, modelId])
+  @@index([enabled, priority])
+  @@map("ai_models")
+}
