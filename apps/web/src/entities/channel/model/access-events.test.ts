@@ -35,6 +35,7 @@ import {
   getTaskListEventsQueryKey,
   getTaskListMineQueryKey,
   getTaskListQueryKey,
+  getThreadsListQueryKey,
   hasApiStatus,
   type AppSocket,
 } from '@/shared/api';
@@ -1879,6 +1880,150 @@ describe('subscribeToChannelAccess', () => {
       await vi.waitFor(() => {
         expect(shown()).toBeUndefined();
       });
+      unsubscribe();
+      stop();
+    });
+  });
+
+  describe('the standup days (UL-374)', () => {
+    const ROOT = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e70';
+    const dayKey = getStandupGetRunQueryKey('team', 'WEB', '2026-12-10');
+    const day = (channelId: string) => ({
+      id: 'day',
+      channelId,
+      threadRootId: ROOT,
+      answerCount: 1,
+      questions: ['What did you do?'],
+      participation: { answered: [{ name: 'Ann' }], pending: [] },
+    });
+    const HIDDEN = {
+      id: 'day',
+      channelId: null,
+      threadRootId: null,
+      answerCount: null,
+      questions: ['What did you do?'],
+      participation: null,
+    };
+
+    /** The day on screen; every read of it is answered by hand. */
+    function openDay(loaded?: ReturnType<typeof day>) {
+      const queryClient = createQueryClient({ retry: false });
+      if (loaded) queryClient.setQueryData(dayKey, loaded);
+      const reads: { resolve: (data: unknown) => void; reject: (error: Error) => void }[] = [];
+      const observer = new QueryObserver<unknown>(queryClient, {
+        queryKey: dayKey,
+        queryFn: () =>
+          new Promise((resolve, reject) => {
+            reads.push({ resolve, reject });
+          }),
+        staleTime: Infinity,
+      });
+      const stop = observer.subscribe(() => undefined);
+      return { queryClient, observer, reads, stop };
+    }
+
+    it('removes a closed day of a lost channel with its thread, and no other', async () => {
+      const queryClient = createQueryClient({ retry: false });
+      const keptDay = getStandupGetRunQueryKey('team', 'APP', '2026-12-10');
+      const lostThread = getThreadsListQueryKey(LOST, ROOT, { limit: '100' });
+      const keptThread = getThreadsListQueryKey(KEPT, ROOT, { limit: '100' });
+      queryClient.setQueryData(dayKey, day(LOST));
+      queryClient.setQueryData(keptDay, day(KEPT));
+      queryClient.setQueryData(lostThread, { cached: true });
+      queryClient.setQueryData(keptThread, { cached: true });
+
+      await applyChannelRemoved(queryClient, { channelIds: [LOST.toUpperCase()] });
+
+      expect(queryClient.getQueryState(dayKey)).toBeUndefined();
+      expect(queryClient.getQueryState(lostThread)).toBeUndefined();
+      expect(queryClient.getQueryData(keptDay)).toEqual(day(KEPT));
+      expect(queryClient.getQueryState(keptDay)?.isInvalidated).toBe(false);
+      expect(queryClient.getQueryData(keptThread)).toEqual({ cached: true });
+    });
+
+    it('hides the names of an open day before the server answers, even when it does not', async () => {
+      const { queryClient, observer, reads, stop } = openDay(day(LOST));
+
+      const applied = applyChannelRemoved(queryClient, { channelIds: [LOST] });
+      await vi.waitFor(() => {
+        expect(reads).toHaveLength(1);
+      });
+      expect(observer.getCurrentResult().data).toEqual(HIDDEN);
+      reads[0]!.reject(new Error('offline'));
+      await applied;
+
+      expect(observer.getCurrentResult().data).toEqual(HIDDEN);
+      stop();
+    });
+
+    it('does not let a read from before the removal bring the names back', async () => {
+      const { queryClient, observer, reads, stop } = openDay(day(LOST));
+      void observer.refetch();
+      expect(reads).toHaveLength(1);
+
+      const applied = applyChannelRemoved(queryClient, { channelIds: [LOST] });
+      await vi.waitFor(() => {
+        expect(reads).toHaveLength(2);
+      });
+      reads[0]!.resolve(day(LOST));
+      // The page is closed before the new read is answered: what stays cached has no names either.
+      stop();
+      reads[1]!.reject(new Error('offline'));
+      await applied;
+
+      expect(queryClient.getQueryData(dayKey)).toEqual(HIDDEN);
+    });
+
+    it('sends the first load of a day again: its channel is not known yet', async () => {
+      const { queryClient, observer, reads, stop } = openDay();
+
+      const applied = applyChannelRemoved(queryClient, { channelIds: [LOST] });
+      await vi.waitFor(() => {
+        expect(reads).toHaveLength(2);
+      });
+      reads[0]!.resolve(day(LOST));
+      reads[1]!.resolve(HIDDEN);
+      await applied;
+
+      expect(observer.getCurrentResult().data).toEqual(HIDDEN);
+      stop();
+    });
+
+    it('keeps the refusal of a day that was refused before', async () => {
+      const { queryClient, observer, reads, stop } = openDay(day(LOST));
+      const refusal = new ApiError(404, { statusCode: 404, code: 'project.not_found' });
+      const refused = observer.refetch();
+      reads[0]!.reject(refusal);
+      await refused;
+
+      const applied = applyChannelRemoved(queryClient, { channelIds: [LOST] });
+      await vi.waitFor(() => {
+        expect(reads).toHaveLength(2);
+      });
+      expect(observer.getCurrentResult().error).toBe(refusal);
+      expect(observer.getCurrentResult().data).toEqual(HIDDEN);
+      reads[1]!.reject(refusal);
+      await applied;
+      stop();
+    });
+
+    it('removes a closed day and reads an open one on a reconnect', async () => {
+      const { socket, emit } = fakeSocket();
+      const { queryClient, observer, reads, stop } = openDay(day(LOST));
+      const closed = getStandupGetRunQueryKey('team', 'WEB', '2026-12-09');
+      queryClient.setQueryData(closed, day(LOST));
+      const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+      emit('disconnect');
+      const caughtUp = runRegisteredCatchUp();
+      await vi.waitFor(() => {
+        expect(reads).toHaveLength(1);
+      });
+      expect(queryClient.getQueryState(closed)).toBeUndefined();
+      reads[0]!.resolve(HIDDEN);
+      await caughtUp;
+
+      expect(observer.getCurrentResult().data).toEqual(HIDDEN);
       unsubscribe();
       stop();
     });

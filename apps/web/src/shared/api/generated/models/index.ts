@@ -1408,6 +1408,8 @@ export * from './standupListRuns400StatusCode';
 export * from './standupListRuns401';
 export * from './standupListRuns404';
 export * from './standupListRunsParams';
+export * from './standupParticipant';
+export * from './standupParticipation';
 export * from './standupRun';
 export * from './standupRunDetail';
 export * from './standupRunDetailQuestionsItem';

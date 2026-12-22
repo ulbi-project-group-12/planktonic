@@ -38,6 +38,7 @@ import {
   registerCatchUp,
   runCatchUp,
   sessionStore,
+  type StandupRunDetail,
 } from '@/shared/api';
 import { taskMentionKeys } from '@/entities/task/@x/channel';
 
@@ -48,6 +49,8 @@ const PROJECT_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/projects\/([^/]+)$/;
 const PROJECT_PROTECTED_SUBTREE = /^\/api\/workspaces\/([^/]+)\/projects\/([^/]+)\//;
 const MY_TASKS_KEY = /^\/api\/workspaces\/([^/]+)\/my-tasks$/;
 const MY_MENTIONS_KEY = /^\/api\/workspaces\/([^/]+)\/my-mentions$/;
+const STANDUP_DAY_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/standup\/runs\/[^/]+$/;
+const THREAD_KEY = /^\/api\/channels\/([^/]+)\/messages\/[^/]+\/replies$/;
 const CHANNEL_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)$/;
 const CHANNEL_MEMBERS_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)\/members$/;
 
@@ -114,6 +117,49 @@ async function dropMentionsOfChannels(
 }
 
 /**
+ * Takes what the lost channels held out of the cached standup days (UL-374): who has answered, the
+ * count and the thread. The key of a day does not name its channel, its data does. A closed day is
+ * removed. An open one keeps what its project may read, with the text the user is typing there, and
+ * shows the "answers are hidden" state at once, whatever the refetch answers; a first load, whose
+ * channel is not known yet, is sent again.
+ */
+async function dropStandupDaysOfChannels(
+  queryClient: QueryClient,
+  lostIds: readonly string[],
+): Promise<void> {
+  const lost = new Set(lostIds);
+  const queries = queryClient.getQueryCache().findAll({
+    predicate: (query) => {
+      if (!STANDUP_DAY_KEY.test(firstKey(query))) return false;
+      const data = query.state.data as StandupRunDetail | undefined;
+      if (data === undefined) return query.state.fetchStatus !== 'idle';
+      return typeof data.channelId === 'string' && lost.has(data.channelId.toLowerCase());
+    },
+  });
+  const isAffected = (query: Query) => queries.includes(query);
+  queryClient.removeQueries({
+    predicate: (query) => isAffected(query) && query.getObserversCount() === 0,
+  });
+  // The cancel first: it puts back the data from before the read, names included.
+  await queryClient.cancelQueries({ predicate: isAffected });
+  for (const query of queries) {
+    const data = query.state.data as StandupRunDetail | undefined;
+    if (data === undefined) continue;
+    // Not `setQueryData`: it would clear a refusal, and the refused day would be shown again.
+    query.setState({
+      data: {
+        ...data,
+        channelId: null,
+        threadRootId: null,
+        answerCount: null,
+        participation: null,
+      } satisfies StandupRunDetail,
+    });
+  }
+  await queryClient.invalidateQueries({ predicate: isAffected });
+}
+
+/**
  * Cancels, then invalidates, the queries of one channel whose key `pattern` matches: the workspace
  * as sent, the channel uuid case-insensitively. A page opened with an upper-case uuid in its url
  * caches its detail under that spelling, while the server sends ids in lower case. The explicit
@@ -139,7 +185,8 @@ async function refetchChannelQueries(
  * refetches (the sidebar drops them), and so does an open channel, whose api answer is now 404:
  * the page shows its "not found or no access" state. The cached feeds and rosters of the lost
  * channels are dropped once that refetch is done, so nothing of them stays in memory. Their
- * mentions leave "My work" at once (UL-311). The server already stopped sending their messages;
+ * mentions leave "My work" at once (UL-311), and so do the names and the count of their standup days
+ * (UL-374); a closed thread of theirs goes too. The server already stopped sending their messages;
  * this only tidies the UI.
  */
 export function applyChannelRemoved(queryClient: QueryClient, payload: unknown): Promise<void> {
@@ -157,7 +204,13 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
       return lower === `/api/channels/${id}/messages` || lower.endsWith(`/channels/${id}/members`);
     });
 
+  const isClosedLostThread = (query: Query) => {
+    const channelId = THREAD_KEY.exec(firstKey(query))?.[1]?.toLowerCase();
+    return channelId !== undefined && ids.includes(channelId) && query.getObserversCount() === 0;
+  };
+
   const mentions = dropMentionsOfChannels(queryClient, ids);
+  const standupDays = dropStandupDaysOfChannels(queryClient, ids);
   const channels = queryClient
     .invalidateQueries({
       predicate: (query) => {
@@ -172,7 +225,10 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
     .then(() => {
       queryClient.removeQueries({ predicate: (query) => isLostChannelData(firstKey(query)) });
     });
-  return Promise.all([mentions, channels]).then(() => undefined);
+  // Once the open day has let go of its thread, that thread is a closed one.
+  return Promise.all([mentions, standupDays, channels]).then(() => {
+    queryClient.removeQueries({ predicate: isClosedLostThread });
+  });
 }
 
 /**
