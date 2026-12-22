@@ -327,6 +327,7 @@ describe('pnpm openapi:export', () => {
         { name: 'afterSeq', in: 'query', required: false, schema: { type: 'string' } },
         { name: 'beforeSeq', in: 'query', required: false, schema: { type: 'string' } },
         { name: 'aroundSeq', in: 'query', required: false, schema: { type: 'string' } },
+        { name: 'aroundMessageId', in: 'query', required: false, schema: { format: 'uuid' } },
         { name: 'limit', in: 'query', required: false, schema: { type: 'string' } },
       ],
       responses: {

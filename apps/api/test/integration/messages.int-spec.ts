@@ -16,6 +16,7 @@ import {
   getMessages,
   patchMessage,
   postMessage,
+  postReply,
   deleteMessage,
 } from './support/http.js';
 import { NO_RATE_LIMITS, useStand } from './support/stand.js';
@@ -1110,5 +1111,139 @@ describe('a window around a seq (UL-233)', () => {
   it('a channel the caller cannot read is 404, around a seq too', async () => {
     const response = await getMessages(stand.apps[0]!, randomUUID(), { aroundSeq: '1' });
     expect(response.status).toBe(404);
+  });
+});
+
+describe('a window around a message id (UL-861)', () => {
+  async function send(channelId: string, body: string): Promise<MessageResponse> {
+    const response = await post(channelId, body);
+    expect(response.status).toBe(201);
+    return MessageResponse.parse(await response.json());
+  }
+
+  async function sendMany(channelId: string, count: number): Promise<MessageResponse[]> {
+    const sent: MessageResponse[] = [];
+    for (let index = 1; index <= count; index += 1) {
+      sent.push(await send(channelId, `m${String(index)}`));
+    }
+    return sent;
+  }
+
+  function around(channelId: string, query: Parameters<typeof getMessages>[2]): Promise<Response> {
+    return getMessages(stand.apps[0]!, channelId, query);
+  }
+
+  /** A second PUBLIC channel of the same project: the caller can read both. */
+  async function siblingOf(channelId: string): Promise<string> {
+    const channel = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
+    const sibling = await stand.prisma.channel.create({
+      data: {
+        type: 'PUBLIC',
+        name: `it-${randomUUID()}`,
+        createdById: DEFAULT_AUTHOR_ID,
+        workspaceId: channel.workspaceId,
+        projectId: channel.projectId,
+      },
+    });
+    return sibling.id;
+  }
+
+  it('answers exactly what aroundSeq answers for the seq of that message', async () => {
+    const channelId = await newChannel();
+    const sent = await sendMany(channelId, 12);
+    const target = sent[2]!;
+
+    const byId = await around(channelId, { aroundMessageId: target.id, limit: '4' });
+    const bySeq = await around(channelId, { aroundSeq: target.seq, limit: '4' });
+
+    expect([byId.status, bySeq.status]).toEqual([200, 200]);
+    const body = await byId.text();
+    expect(body).toBe(await bySeq.text());
+    const page = GetMessagesResponse.parse(JSON.parse(body));
+    expect(page.messages.map((message) => message.seq)).toEqual(['1', '2', '3', '4']);
+    expect(page).toMatchObject({ hasMore: false, hasMoreAfter: true });
+    // The letter case of the id does not matter.
+    const upper = await around(channelId, {
+      aroundMessageId: target.id.toUpperCase(),
+      limit: '4',
+    });
+    expect(await upper.text()).toBe(body);
+  });
+
+  it('opens on a deleted message: its tombstone keeps the seq', async () => {
+    const channelId = await newChannel();
+    const sent = await sendMany(channelId, 3);
+    const target = sent[1]!;
+    expect((await deleteMessage(stand.apps[0]!, channelId, target.id)).status).toBe(200);
+
+    const response = await around(channelId, { aroundMessageId: target.id });
+
+    expect(response.status).toBe(200);
+    const page = GetMessagesResponse.parse(await response.json());
+    const found = page.messages.find((message) => message.id === target.id);
+    expect(found).toMatchObject({ seq: target.seq, body: '' });
+    expect(found?.deletedAt).not.toBeNull();
+  });
+
+  it('a message of another channel, a reply and an unknown id give one and the same 404', async () => {
+    const channelId = await newChannel();
+    const root = await send(channelId, 'root');
+    const elsewhere = await send(await siblingOf(channelId), 'in the next channel');
+    const replied = await postReply(stand.apps[0]!, channelId, root.id, 'a reply');
+    expect(replied.status).toBe(201);
+    const reply = (await replied.json()) as { id: string };
+
+    const bodies: unknown[] = [];
+    for (const id of [elsewhere.id, reply.id, randomUUIDv7()]) {
+      const response = await around(channelId, { aroundMessageId: id });
+      expect(response.status).toBe(404);
+      bodies.push(await response.json());
+    }
+
+    expect(bodies[0]).toMatchObject({ code: 'message.not_found' });
+    expect(bodies[1]).toEqual(bodies[0]);
+    expect(bodies[2]).toEqual(bodies[0]);
+  });
+
+  it('a removed member gets the channel 404 for a real id and an unknown one alike', async () => {
+    const channelId = await newChannel();
+    const target = await send(channelId, 'secret');
+    const channel = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
+    await stand.prisma.workspaceMember.deleteMany({
+      where: { workspaceId: channel.workspaceId, userId: DEFAULT_AUTHOR_ID },
+    });
+
+    const real = await around(channelId, { aroundMessageId: target.id });
+    const unknown = await around(channelId, { aroundMessageId: randomUUIDv7() });
+
+    expect([real.status, unknown.status]).toEqual([404, 404]);
+    const body: unknown = await real.json();
+    expect(body).toMatchObject({ code: 'channel.not_found' });
+    expect(await unknown.json()).toEqual(body);
+  });
+
+  it('a private channel the caller is not in answers the channel 404 for its real message', async () => {
+    const channelId = await newChannel();
+    const target = await send(channelId, 'private now');
+    await stand.prisma.channel.update({ where: { id: channelId }, data: { type: 'PRIVATE' } });
+
+    const response = await around(channelId, { aroundMessageId: target.id });
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ code: 'channel.not_found' });
+  });
+
+  it('rejects another cursor next to it and an id that is not a uuid', async () => {
+    const channelId = await newChannel();
+    const target = await send(channelId, 'one');
+
+    for (const query of [
+      { aroundMessageId: target.id, aroundSeq: '1' },
+      { aroundMessageId: target.id, afterSeq: '0' },
+      { aroundMessageId: target.id, beforeSeq: '2' },
+      { aroundMessageId: 'not-a-uuid' },
+    ]) {
+      expect((await around(channelId, query)).status).toBe(400);
+    }
   });
 });
