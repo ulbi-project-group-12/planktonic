@@ -82,7 +82,12 @@ export function VoiceRoomControls({
     <div
       className={cn(
         'flex flex-wrap items-center gap-2',
-        ownRow && 'max-desktop-s:min-w-0 max-desktop-s:flex-1 max-desktop-s:justify-end',
+        // The buttons start the row and its first line, so a status that comes or goes, or takes
+        // several lines, never moves them under a finger (UL-836).
+        ownRow && 'max-desktop-s:min-w-0 max-desktop-s:flex-1 max-desktop-s:items-start',
+        // The call summary button is gone with the call: keep its place empty, so that a tap
+        // meant for it does not land on Join again.
+        failed && !inCall && 'max-desktop-s:not-[:has(+button)]:mr-13',
       )}
       role="group"
       aria-label={t('label')}
@@ -191,8 +196,8 @@ export function VoiceRoomControls({
         <Typography
           size="caption"
           color={status === 'reconnecting' ? 'warning' : 'text-secondary'}
-          // Takes what the buttons leave, instead of a line of its own.
-          className="max-desktop-s:wrap-anywhere max-desktop-s:min-w-0 max-desktop-s:flex-1 max-desktop-s:basis-0"
+          // Takes what the buttons leave; a line of its own only when that is too narrow to read.
+          className="max-desktop-s:wrap-anywhere max-desktop-s:min-w-28 max-desktop-s:flex-1 max-desktop-s:basis-0 max-desktop-s:self-center"
           aria-hidden
         >
           {statusText}
@@ -261,7 +266,26 @@ function VoiceErrorNotice({ error, inCall, onRetryMic, onJoinAgain }: VoiceError
         color="danger"
         className="max-desktop-s:min-w-0 max-desktop-s:flex-1"
       >
-        {t(`error.${error}`)}
+        {isMic ? (
+          <>
+            {/* The narrow button is an arrow alone: its text shows that arrow for the name. */}
+            <span className="max-desktop-s:hidden">
+              {t.markup(`error.${error}`, { retry: (name) => name })}
+            </span>
+            <span className="desktop-s:hidden">
+              {t.rich(`error.${error}`, {
+                retry: (name) => (
+                  <span className="relative">
+                    <span className="sr-only">{name}</span>
+                    <RotateCcw className="inline size-3.5 align-text-bottom" aria-hidden />
+                  </span>
+                ),
+              })}
+            </span>
+          </>
+        ) : (
+          t.markup(`error.${error}`, { retry: (name) => name })
+        )}
       </Typography>
       {isMic ? (
         <Button

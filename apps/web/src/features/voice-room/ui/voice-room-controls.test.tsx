@@ -168,6 +168,54 @@ describe('VoiceRoomControls', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Доступ к микрофону запрещён.');
   });
 
+  it.each(['micDenied', 'micNotFound', 'micInUse', 'micUnavailable'] as const)(
+    'names the retry button in the %s text, with its arrow for a narrow screen',
+    (error) => {
+      const { store } = fakeStore(inCall('c1', { micEnabled: false, error, errorChannelId: 'c1' }));
+      renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />, {
+        locale: 'ru',
+      });
+
+      const alert = screen.getByRole('alert');
+      const name = within(alert).getByText('«Повторить»');
+      expect(name).toHaveClass('sr-only');
+      expect(name.nextElementSibling).toHaveClass('lucide-rotate-ccw');
+      // Two texts, one per width: only one of them is ever displayed, or read out.
+      expect(name.closest('.desktop-s\\:hidden')).not.toBeNull();
+      expect(within(alert).getByText(/нажмите «Повторить»/i)).toHaveClass('max-desktop-s:hidden');
+      expect(
+        within(alert)
+          .getByRole('button', { name: 'Повторить' })
+          .querySelector('.lucide-rotate-ccw'),
+      ).not.toBeNull();
+    },
+  );
+
+  it('keeps the place of the call summary button empty after a dropped call', () => {
+    const { store } = fakeStore({ error: 'dropped', errorChannelId: 'c1' });
+    renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+
+    expect(screen.getByRole('group', { name: 'Voice room' })).toHaveClass(
+      'max-desktop-s:not-[:has(+button)]:mr-13',
+    );
+  });
+
+  // jsdom has no layout, and e2e has no LiveKit to connect a call with, so this holds the classes
+  // that keep the buttons at the start of the narrow row. With `justify-end` they moved by
+  // hundreds of pixels when the status text went, and a tap for Share hit Leave (UL-853).
+  it.each(['connecting', 'connected', 'reconnecting'] as const)(
+    'keeps the narrow row of buttons at its start while %s',
+    (status) => {
+      const { store } = fakeStore(inCall('c1', { status }));
+      renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);
+
+      const row = screen.getByRole('group', { name: 'Voice room' });
+      expect(row).toHaveClass('max-desktop-s:flex-1', 'max-desktop-s:items-start');
+      expect(row.className).not.toMatch(/justify-/);
+      expect(row.firstElementChild).toBe(screen.getByRole('button', { name: 'Leave' }));
+    },
+  );
+
   it('shows reconnecting as its own state, without an error or a Join again', () => {
     const { store } = fakeStore(inCall('c1', { status: 'reconnecting' }));
     renderWithIntl(<VoiceRoomControls workspaceSlug="acme" channelId="c1" store={store} />);

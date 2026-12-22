@@ -47,7 +47,7 @@ const actionsClass = 'ml-auto flex flex-wrap justify-end gap-2 max-desktop-s:con
 // Idle: Join sits in the title row. `data-voice-row` (a call, its error, a summary draft): a
 // full-width row under it.
 const voiceClass =
-  'contents max-desktop-s:flex max-desktop-s:items-start max-desktop-s:gap-2 max-desktop-s:has-[[data-voice-row]]:order-last max-desktop-s:has-[[data-voice-row]]:basis-full max-desktop-s:has-[[data-voice-row]]:justify-end';
+  'contents max-desktop-s:flex max-desktop-s:items-start max-desktop-s:gap-2 max-desktop-s:has-[[data-voice-row]]:order-last max-desktop-s:has-[[data-voice-row]]:basis-full max-desktop-s:has-[[data-voice-row]]:justify-between';
 
 /**
  * Channel page (UL-178/UL-180/UL-183/UL-192): the channel header, its newest messages, the
