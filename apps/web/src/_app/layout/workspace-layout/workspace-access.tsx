@@ -4,16 +4,48 @@ import { useQueryClient } from '@tanstack/react-query';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { type ReactNode, useEffect } from 'react';
+import { useStore } from 'zustand';
+import { PROJECT_REMOVED_EVENT, ProjectRemovedEvent } from '@app/contracts';
 import { NotFoundPage } from '@/_pages/system/not-found';
-import { getWorkspaceGetBySlugQueryKey, hasApiStatus, useWorkspaceGetBySlug } from '@/shared/api';
+import {
+  getSocket,
+  getWorkspaceGetBySlugQueryKey,
+  hasApiStatus,
+  sessionStore,
+  useWorkspaceGetBySlug,
+} from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Link } from '@/shared/ui';
+
+/**
+ * A lost project may mean the whole workspace is lost (UL-300): `project:removed` does not say
+ * which, so the workspace is read again. A 404 closes every page of it at once; any other answer
+ * leaves the open page, and the text typed there, as it is.
+ */
+function useRecheckOnProjectRemoved(slug: string): void {
+  const queryClient = useQueryClient();
+  const signedIn = useStore(sessionStore, (state) => state.accessToken !== undefined);
+  useEffect(() => {
+    if (!signedIn) return;
+    const socket = getSocket();
+    const onProjectRemoved = (payload: unknown) => {
+      const parsed = ProjectRemovedEvent.safeParse(payload);
+      if (!parsed.success || parsed.data.workspaceSlug !== slug) return;
+      void queryClient.invalidateQueries({ queryKey: getWorkspaceGetBySlugQueryKey(slug) });
+    };
+    socket.on(PROJECT_REMOVED_EVENT, onProjectRemoved);
+    return () => {
+      socket.off(PROJECT_REMOVED_EVENT, onProjectRemoved);
+    };
+  }, [queryClient, signedIn, slug]);
+}
 
 export function WorkspaceAccess({ slug, children }: { slug: string; children: ReactNode }) {
   const t = useTranslations('layout.workspaceAccess');
   const pathname = usePathname();
   const queryClient = useQueryClient();
   const workspace = useWorkspaceGetBySlug(slug);
+  useRecheckOnProjectRemoved(slug);
   const denied = hasApiStatus(workspace.error, 404) || hasApiStatus(workspace.error, 401);
 
   // A refusal also drops the answer of the earlier successful check. Otherwise the cached

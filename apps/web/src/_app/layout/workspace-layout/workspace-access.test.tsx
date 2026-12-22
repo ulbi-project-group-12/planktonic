@@ -1,8 +1,17 @@
 import type { ReactElement } from 'react';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { describe, expect, it, vi } from 'vitest';
-import { createQueryClient, getWorkspaceGetBySlugQueryKey } from '@/shared/api';
+import { io } from 'socket.io-client';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PROJECT_REMOVED_EVENT } from '@app/contracts';
+import {
+  createQueryClient,
+  getWorkspaceGetBySlugQueryKey,
+  resetConnectionStore,
+  resetSocket,
+  sessionStore,
+} from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
 import { WorkspaceAccess } from './workspace-access';
@@ -10,6 +19,8 @@ import { WorkspaceAccess } from './workspace-access';
 // These tests assert the Russian texts; English has its own cases.
 const renderRu = (ui: ReactElement, options: RenderWithApiOptions = {}) =>
   renderWithApi(ui, { locale: 'ru', ...options });
+
+vi.mock('socket.io-client', () => ({ io: vi.fn() }));
 
 const slug = 'my-team';
 
@@ -131,5 +142,123 @@ describe('WorkspaceAccess', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading the workspace…');
     expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load the workspace.');
     expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
+  });
+});
+
+describe('WorkspaceAccess and the loss of a project (UL-300)', () => {
+  const lost = { workspaceSlug: slug, projectKey: 'WEB', removedAt: '2026-12-22T10:00:00.000Z' };
+
+  beforeEach(() => {
+    sessionStore.setState({ accessToken: undefined });
+    resetConnectionStore();
+    resetSocket();
+  });
+
+  /** An open page with a field somebody types in, on the app's own socket. */
+  async function openPage() {
+    const listeners = new Map<string, Set<(payload: unknown) => void>>();
+    const on = (event: string, listener: (payload: unknown) => void) => {
+      listeners.set(event, (listeners.get(event) ?? new Set()).add(listener));
+    };
+    const off = (event: string, listener: (payload: unknown) => void) => {
+      listeners.get(event)?.delete(listener);
+    };
+    const transport = {
+      on,
+      off,
+      io: { on: vi.fn(), off: vi.fn() },
+      connected: false,
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    };
+    vi.mocked(io).mockImplementation((() => transport) as unknown as typeof io);
+    const api = { reads: 0, status: 200 };
+    server.use(
+      http.get('/api/workspaces/my-team', () => {
+        api.reads += 1;
+        return api.status === 200
+          ? HttpResponse.json({ id: '019a8f00-0000-7000-8000-000000000004', name: 'My team', slug })
+          : new HttpResponse(null, { status: api.status });
+      }),
+    );
+    sessionStore.setState({ accessToken: 'token' });
+    const { queryClient, unmount } = renderWithApi(
+      <WorkspaceAccess slug={slug}>
+        <input aria-label="Note" />
+      </WorkspaceAccess>,
+    );
+    await userEvent.type(await screen.findByLabelText('Note'), 'draft');
+    const removeProject = (...payloads: unknown[]) =>
+      act(async () => {
+        for (const payload of payloads) {
+          for (const listener of listeners.get(PROJECT_REMOVED_EVENT) ?? []) listener(payload);
+        }
+        // One macrotask: a read the event starts is in flight after it.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    return { api, queryClient, unmount, removeProject, listeners };
+  }
+
+  it('closes the open page when the workspace went with the project', async () => {
+    const { api, removeProject } = await openPage();
+    api.status = 404;
+
+    await removeProject(lost);
+
+    expect(await screen.findByRole('heading', { name: '404' })).toBeVisible();
+    expect(screen.queryByLabelText('Note')).not.toBeInTheDocument();
+  });
+
+  it.each([200, 500])(
+    'keeps the open page and its text when the workspace answers %i',
+    async (status) => {
+      const { api, queryClient, removeProject } = await openPage();
+      api.status = status;
+
+      await removeProject(lost);
+
+      await waitFor(() => {
+        expect(api.reads).toBe(2);
+        expect(queryClient.isFetching()).toBe(0);
+      });
+      expect(screen.getByLabelText('Note')).toHaveValue('draft');
+    },
+  );
+
+  it('does not ask about a project of another workspace or a broken event', async () => {
+    const { api, queryClient, removeProject } = await openPage();
+
+    await removeProject({ ...lost, workspaceSlug: 'other-team' });
+    await removeProject({ workspaceSlug: slug });
+
+    expect(queryClient.isFetching()).toBe(0);
+    expect(api.reads).toBe(1);
+  });
+
+  it('stops listening when the workspace is left', async () => {
+    const { unmount, listeners } = await openPage();
+    expect(listeners.get(PROJECT_REMOVED_EVENT)?.size).toBe(1);
+
+    unmount();
+
+    expect(listeners.get(PROJECT_REMOVED_EVENT)?.size).toBe(0);
+  });
+
+  it.each([
+    ['in one go', 50],
+    ['one after another', 1],
+  ])('closes the page after 50 lost projects, announced %s', async (_, batch) => {
+    const { api, removeProject } = await openPage();
+    api.status = 404;
+    const events = Array.from({ length: 50 }, (_unused, index) => ({
+      ...lost,
+      projectKey: `P${String(index)}`,
+    }));
+
+    for (let sent = 0; sent < events.length; sent += batch) {
+      await removeProject(...events.slice(sent, sent + batch));
+    }
+
+    expect(await screen.findByRole('heading', { name: '404' })).toBeVisible();
   });
 });

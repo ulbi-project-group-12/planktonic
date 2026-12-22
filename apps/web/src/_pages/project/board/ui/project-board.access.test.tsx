@@ -170,4 +170,22 @@ describe('ProjectBoard and the end of a project membership (UL-300)', () => {
     expect(reads.count).toBe(1);
     expect(screen.getByText(TITLE)).toBeInTheDocument();
   });
+
+  it('ends on "not found" when a removal from the workspace names every project in one burst', async () => {
+    const { reads, emit, queryClient } = await openBoard();
+    reads.refusal = { status: 404, code: 'project.not_found' };
+
+    const removedAt = '2026-12-22T10:00:00.000Z';
+    for (const projectKey of ['API', 'OPS', 'WEB']) {
+      emit(PROJECT_REMOVED_EVENT, { ...project, projectKey, removedAt });
+    }
+
+    expect(await screen.findByRole('heading', { name: 'Project not found' })).toBeInTheDocument();
+    await waitFor(() => {
+      expect(queryClient.isFetching()).toBe(0);
+    });
+    expect(screen.queryByText(TITLE)).not.toBeInTheDocument();
+    // Only the event about this project reads the board again.
+    expect(reads.count).toBe(2);
+  });
 });
