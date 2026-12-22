@@ -19,6 +19,7 @@ import {
   MentionNotificationProcessor,
   type MentionNotificationResult,
 } from '../../src/modules/notifications/mention-notification.processor.js';
+import { NotificationLevelRepository } from '../../src/modules/notifications/notification-level.repository.js';
 import { NotificationService } from '../../src/modules/notifications/notification.service.js';
 import { NotificationsRepository } from '../../src/modules/notifications/notifications.repository.js';
 import { authorization, deleteMessage, postMessage } from './support/http.js';
@@ -28,7 +29,10 @@ const stand = useStand({ instances: ['test-api-1'], realtime: false });
 
 function writer() {
   const repository = new NotificationsRepository(stand.prisma as unknown as PrismaService);
-  const service = new NotificationService(repository);
+  const service = new NotificationService(
+    repository,
+    new NotificationLevelRepository(stand.prisma as unknown as PrismaService),
+  );
   return { service, processor: new MentionNotificationProcessor(service, repository) };
 }
 
