@@ -66,6 +66,52 @@ describe('NotificationCenter (UL-341)', () => {
     expect(screen.getByText('5 minutes ago')).toBeInTheDocument();
   });
 
+  const REPLY = '00000000-0000-7000-8000-0000000000f1';
+  const digest = (id: string, overrides: Partial<NotificationItem> = {}) =>
+    mention(id, {
+      type: 'thread_replies',
+      actor: null,
+      payload: {
+        channelId: CHANNEL,
+        rootMessageId: MESSAGE,
+        count: 3,
+        firstReplyId: REPLY,
+        lastReplyId: REPLY,
+        lastThreadSeq: 3,
+        authorIds: [ANN],
+      },
+      ...overrides,
+    });
+
+  it('lists a thread digest with its count and a link to the first new reply (UL-347)', async () => {
+    serve({ items: [digest('00000000-0000-7000-8000-00000000000f')], nextCursor: null });
+    await openCenter();
+
+    const row = await screen.findByRole('menuitem', {
+      name: /3 new replies in a thread in #general/,
+    });
+    expect(row).toHaveAttribute(
+      'href',
+      `/workspaces/team/channels/${CHANNEL}?message=${REPLY}&thread=${MESSAGE}`,
+    );
+  });
+
+  it('gives a digest of a hidden channel, or an unreadable one, no link', async () => {
+    serve({
+      items: [
+        digest('00000000-0000-7000-8000-00000000000f', { message: null }),
+        digest('00000000-0000-7000-8000-00000000001f', { payload: { count: 'many' } }),
+      ],
+      nextCursor: null,
+    });
+    await openCenter();
+
+    expect(
+      await screen.findByRole('menuitem', { name: /3 new replies in a thread in a channel you/ }),
+    ).not.toHaveAttribute('href');
+    expect(screen.getByRole('menuitem', { name: /New notification/ })).not.toHaveAttribute('href');
+  });
+
   const reminder = (id: string, payload: Record<string, unknown>) =>
     mention(id, {
       type: 'standup_reminder',

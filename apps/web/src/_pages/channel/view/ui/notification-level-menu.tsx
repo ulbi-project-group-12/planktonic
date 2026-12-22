@@ -1,5 +1,6 @@
 'use client';
 
+import { useId } from 'react';
 import { Bell, BellOff, Check } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { NOTIFICATION_LEVELS, type NotificationLevel } from '@app/contracts';
@@ -36,6 +37,7 @@ export function NotificationLevelMenu({
 }) {
   const t = useTranslations('channel.notificationLevel');
   const errorText = useApiErrorText();
+  const hintId = useId();
   const query = useChannelNotificationLevel(channelId);
   const save = useSetChannelNotificationLevel(channelId, (error) => {
     toast({
@@ -79,6 +81,8 @@ export function NotificationLevelMenu({
                 key={option}
                 role="menuitemradio"
                 aria-checked={option === level}
+                // What "nothing" still leaves on; a menu reads out its items only.
+                aria-describedby={option === 'NONE' ? hintId : undefined}
                 disabled={changing}
                 onSelect={() => {
                   choose(option);
@@ -90,7 +94,13 @@ export function NotificationLevelMenu({
                 {t(LEVEL_KEYS[option])}
               </DropdownItem>
             ))}
-            <Typography as="p" size="caption" color="text-muted" className="px-2 py-1.5">
+            <Typography
+              id={hintId}
+              as="p"
+              size="caption"
+              color="text-muted"
+              className="px-2 py-1.5"
+            >
               {t('hint')}
             </Typography>
           </>

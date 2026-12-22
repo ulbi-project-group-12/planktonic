@@ -1,8 +1,9 @@
 import type { LucideIcon } from 'lucide-react';
-import { AtSign, Bell, ClipboardList } from 'lucide-react';
+import { AtSign, Bell, ClipboardList, MessagesSquare } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import {
   StandupReminderNotificationPayload,
+  ThreadRepliesNotificationPayload,
   type NotificationItem,
   type NotificationType,
 } from '@app/contracts';
@@ -27,6 +28,19 @@ function MentionText({ item }: { item: NotificationItem }): string {
     return t('direct', { name });
   }
   return t('inChannel', { name, channel: message.channel.name ?? '' });
+}
+
+function ThreadRepliesText({ item }: { item: NotificationItem }): string {
+  const t = useTranslations('layout.notifications');
+  const payload = ThreadRepliesNotificationPayload.safeParse(item.payload);
+  if (!payload.success) return t('fallback');
+  const { count } = payload.data;
+  const { message } = item;
+  if (message === null) return t('threadReplies.hidden', { count });
+  if (message.channel.type === 'DM' || message.channel.type === 'GROUP') {
+    return t('threadReplies.direct', { count });
+  }
+  return t('threadReplies.inChannel', { count, channel: message.channel.name ?? '' });
 }
 
 function StandupReminderText({ item }: { item: NotificationItem }): string {
@@ -62,6 +76,19 @@ export const notificationViews: Partial<Record<NotificationType, NotificationVie
               ? { message: message.id }
               : { thread: message.parentId, message: message.id },
           ),
+  },
+  thread_replies: {
+    icon: MessagesSquare,
+    Text: ThreadRepliesText,
+    // A deleted root keeps its thread, so the link stays.
+    href: ({ message, payload }) => {
+      const digest = ThreadRepliesNotificationPayload.safeParse(payload);
+      if (message === null || !digest.success) return undefined;
+      return routes.channel(message.channel.workspaceSlug, message.channelId, {
+        thread: message.id,
+        message: digest.data.firstReplyId,
+      });
+    },
   },
   standup_reminder: {
     icon: ClipboardList,
