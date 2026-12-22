@@ -61,6 +61,10 @@ Examples to follow: `features/save-decision`, `entities/message`, `_pages/projec
 - A new kit component needs a story (`*.stories.tsx`, CSF 3) and a test. The required `storybook`
   check builds all stories.
 - Make the screen usable with a keyboard: focus order, labels, and visible focus.
+- Nothing may appear, vanish or change height on hydration or after a request where it moves a link
+  or button: the target moves between press and release and the click is lost (UL-836). In a
+  centred container a block **below** the target moves it too. Let the server decide what to
+  render, or keep the block's place (`invisible`).
 
 ## Text
 
