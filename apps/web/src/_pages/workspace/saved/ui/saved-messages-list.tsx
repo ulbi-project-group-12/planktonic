@@ -9,7 +9,12 @@ import type { ListSavedMessagesResponse, SavedMessageItem } from '@app/contracts
 import { MessageRow } from '@/entities/message';
 import { useWorkspaceMembers } from '@/entities/workspace';
 import { useToggleSavedMessage } from '@/features/save-message';
-import { getSavedMessageListQueryKey, savedMessageList, useAuthMe } from '@/shared/api';
+import {
+  getSavedMessageListQueryKey,
+  savedMessageList,
+  useAuthMe,
+  useIsQueryInvalidated,
+} from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
@@ -39,6 +44,7 @@ export function SavedMessagesList({ workspaceSlug }: SavedMessagesListProps) {
       }) as Promise<ListSavedMessagesResponse>,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
   });
+  const isUnconfirmed = useIsQueryInvalidated(getSavedMessageListQueryKey(workspaceSlug));
   const names = useMemo(
     () => new Map((members.data ?? []).map((member) => [member.userId, member.name])),
     [members.data],
@@ -65,7 +71,12 @@ export function SavedMessagesList({ workspaceSlug }: SavedMessagesListProps) {
 
   const items = saved.data.pages.flatMap((page) => page.items);
   if (items.length === 0) {
-    return <Typography color="text-secondary">{t('empty')}</Typography>;
+    // Rows of a lost channel are taken out by hand: only the server can say that none is left.
+    return (
+      <Typography color="text-secondary" className={isUnconfirmed ? 'invisible' : undefined}>
+        {t('empty')}
+      </Typography>
+    );
   }
 
   const channelLabel = (channel: SavedMessageItem['channel']) => {
