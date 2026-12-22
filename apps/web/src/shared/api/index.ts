@@ -33,6 +33,7 @@ export {
   RequestTimeoutError,
   setAccessTokenProvider,
   setRefreshHandler,
+  tokenSessionId,
   type ApiRequestOptions,
 } from './http-client';
 export {
