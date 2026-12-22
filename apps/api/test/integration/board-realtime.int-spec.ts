@@ -1,0 +1,311 @@
+// UL-299: the live board. A move sends `task:moved`, across two app instances (shared Postgres and
+// Redis), to the live sessions of the people who may read the project's tasks at that moment
+// (ADR-0006: no project rooms). Run with `pnpm test:integration`.
+//
+// "No event" is proven with a control event, as in task-plaque-events.int-spec.ts: the instance
+// that would have sent the unwanted event then sends a wanted one to the same user's room. One
+// instance's broadcasts arrive in order, so once the control is there the other cannot come.
+import { randomUUID } from 'node:crypto';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  BOARD_COLUMNS_CHANGED_EVENT,
+  BoardColumnsChangedEvent,
+  type MoveTaskRequest,
+  MoveTaskResponseSchema,
+  ProjectKey,
+  TASK_MOVED_EVENT,
+  TASK_UPDATED_EVENT,
+  TaskMovedEvent,
+  TaskResponseSchema,
+  TaskUpdatedEvent,
+  WorkspaceSlug,
+} from '@app/contracts';
+import { BASE_BOARD_COLUMNS } from '../../src/core/prisma/base-board-columns.js';
+import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
+import { userRoom } from '../../src/core/realtime/rooms.js';
+import { ProjectRole, WsRole } from '../../src/generated/prisma/client.js';
+import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
+import { TasksService } from '../../src/modules/tasks/tasks.service.js';
+import { recordEvents } from './support/events.js';
+import { authorization } from './support/http.js';
+import { useStand } from './support/stand.js';
+
+const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
+const { apps } = stand;
+const WEB = ProjectKey.parse('WEB');
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+/** A JSON POST as the seeded author on instance 1: the one that sends the events. */
+async function post(path: string, body: unknown): Promise<Response> {
+  return fetch(`${await apps[0]!.getUrl()}/api${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: await authorization(apps[0]!) },
+    body: JSON.stringify(body),
+  });
+}
+
+/**
+ * A fresh workspace with project WEB and three tasks in «To do»: the seeded author and `member`
+ * are in the project, `outsider` is only in the workspace.
+ */
+async function team() {
+  const unique = randomUUID().slice(0, 8);
+  const user = (name: string) =>
+    stand.prisma.user.create({
+      data: {
+        emailVerifiedAt: new Date(),
+        name,
+        email: `${name}-${unique}@users.invalid`,
+        passwordHash: '!',
+      },
+      select: { id: true },
+    });
+  const member = await user('member');
+  const outsider = await user('outsider');
+  const slug = WorkspaceSlug.parse(`team-${unique}`);
+  const workspace = await stand.prisma.workspace.create({
+    data: {
+      name: slug,
+      slug,
+      members: {
+        create: [
+          { userId: DEFAULT_AUTHOR_ID, role: WsRole.OWNER },
+          { userId: member.id, role: WsRole.MEMBER },
+          { userId: outsider.id, role: WsRole.MEMBER },
+        ],
+      },
+      projects: {
+        create: {
+          key: 'WEB',
+          name: 'Website',
+          members: {
+            create: [
+              { userId: DEFAULT_AUTHOR_ID, role: ProjectRole.MEMBER },
+              { userId: member.id, role: ProjectRole.MEMBER },
+            ],
+          },
+          boardColumns: { create: [...BASE_BOARD_COLUMNS] },
+        },
+      },
+    },
+    include: { projects: { select: { id: true, boardColumns: true } } },
+  });
+  const project = workspace.projects[0]!;
+  const column = (category: 'TODO' | 'DONE') =>
+    project.boardColumns.find((row) => row.category === category)!.id;
+  const tasks = [];
+  for (const title of ['One', 'Two', 'Three']) {
+    const created = await post(`/workspaces/${slug}/projects/WEB/tasks`, { title });
+    expect(created.status).toBe(201);
+    tasks.push(TaskResponseSchema.parse(await created.json()));
+  }
+  const [one, two, three] = tasks;
+  return {
+    slug,
+    projectId: project.id,
+    member,
+    outsider,
+    todo: column('TODO'),
+    done: column('DONE'),
+    one: one!,
+    two: two!,
+    three: three!,
+  };
+}
+
+type Team = Awaited<ReturnType<typeof team>>;
+
+function requestMove(slug: string, taskKey: string, body: MoveTaskRequest) {
+  return post(`/workspaces/${slug}/projects/WEB/tasks/${taskKey}/move`, body);
+}
+
+/** Moves the first card to the empty «Done» and returns the event it must send. */
+async function moveOneToDone({ slug, one, done }: Team): Promise<TaskMovedEvent> {
+  const response = await requestMove(slug, one.key, {
+    toColumnId: done,
+    beforeId: null,
+    afterId: null,
+    version: one.version,
+  });
+  expect(response.status).toBe(200);
+  const moved = MoveTaskResponseSchema.parse(await response.json());
+  return {
+    workspaceSlug: slug,
+    projectKey: WEB,
+    taskId: one.id,
+    taskKey: one.key,
+    columnId: done,
+    position: moved.position,
+    version: one.version + 1,
+  };
+}
+
+/** A client of `userId` on instance 2 that records the board events in arrival order. */
+async function listenOnSecond(label: string, userId: string) {
+  const client = await stand.connect(apps[1]!, label, { as: userId });
+  const moved = recordEvents(client, TASK_MOVED_EVENT, TaskMovedEvent.parse);
+  const columns = recordEvents(client, BOARD_COLUMNS_CHANGED_EVENT, BoardColumnsChangedEvent.parse);
+  const publisher = apps[0]!.get(RealtimePublisher);
+  return {
+    updated: recordEvents(client, TASK_UPDATED_EVENT, TaskUpdatedEvent.parse),
+    /** Exactly these moves have arrived, and none is still on its way. */
+    async expectMoves(expected: TaskMovedEvent[]) {
+      const control: TaskMovedEvent = {
+        workspaceSlug: WorkspaceSlug.parse('control'),
+        projectKey: ProjectKey.parse('CTL'),
+        taskId: '019a8f00-0000-7000-8000-000000000001',
+        taskKey: 'CTL-1',
+        columnId: '019a8f00-0000-7000-8000-000000000002',
+        position: 'a0',
+        version: 1,
+      };
+      publisher.publish(userRoom(userId), TASK_MOVED_EVENT, control);
+      await moved.waitForCount(expected.length + 1);
+      expect(moved.events).toEqual([...expected, control]);
+    },
+    /** The same for `board:columns:changed`. */
+    async expectColumns(expected: BoardColumnsChangedEvent[]) {
+      const control: BoardColumnsChangedEvent = {
+        workspaceSlug: WorkspaceSlug.parse('control'),
+        projectKey: ProjectKey.parse('CTL'),
+      };
+      publisher.publish(userRoom(userId), BOARD_COLUMNS_CHANGED_EVENT, control);
+      await columns.waitForCount(expected.length + 1);
+      expect(columns.events).toEqual([...expected, control]);
+    },
+  };
+}
+
+describe('live board (UL-299)', () => {
+  it('sends a move to another column to a project member on the other instance', async () => {
+    const context = await team();
+    const reader = await listenOnSecond('member', context.member.id);
+
+    const event = await moveOneToDone(context);
+
+    await reader.expectMoves([event]);
+    // Everything that shows the status still hears about it.
+    await reader.updated.waitForCount(1);
+    expect(reader.updated.events).toMatchObject([
+      { task: { key: context.one.key, status: 'DONE' }, version: event.version },
+    ]);
+  });
+
+  it('sends a move inside one column too, as task:moved alone', async () => {
+    const { slug, member, todo, one, three } = await team();
+    const reader = await listenOnSecond('member', member.id);
+
+    const response = await requestMove(slug, three.key, {
+      toColumnId: todo,
+      beforeId: null,
+      afterId: one.id,
+      version: three.version,
+    });
+
+    expect(response.status).toBe(200);
+    const { position } = MoveTaskResponseSchema.parse(await response.json());
+    await reader.expectMoves([
+      {
+        workspaceSlug: slug,
+        projectKey: WEB,
+        taskId: three.id,
+        taskKey: three.key,
+        columnId: todo,
+        position,
+        version: three.version + 1,
+      },
+    ]);
+    expect(reader.updated.events).toEqual([]);
+  });
+
+  it('publishes a move only once other transactions can see it', async () => {
+    const context = await team();
+    const publisher = apps[0]!.get(RealtimePublisher);
+    const seen: unknown[] = [];
+    vi.spyOn(publisher, 'publishToTaskReaders').mockImplementation(async (...[, event]) => {
+      if (event !== TASK_MOVED_EVENT) return;
+      // Another connection than the one of the move: it sees committed rows only.
+      seen.push(
+        await stand.prisma.task.findUniqueOrThrow({
+          where: { id: context.one.id },
+          select: { columnId: true, version: true },
+        }),
+      );
+    });
+
+    const event = await moveOneToDone(context);
+
+    expect(seen).toEqual([{ columnId: context.done, version: event.version }]);
+  });
+
+  it('publishes nothing for a move that was refused', async () => {
+    const context = await team();
+    const { slug, member, one, two, done } = context;
+    const reader = await listenOnSecond('member', member.id);
+    const refused = async (taskKey: string, body: MoveTaskRequest) =>
+      (await requestMove(slug, taskKey, body)).status;
+
+    const stale = one.version + 1;
+    const empty = { toColumnId: done, beforeId: null, afterId: null };
+    expect(await refused(one.key, { ...empty, version: stale })).toBe(409);
+    expect(await refused(one.key, { ...empty, beforeId: two.id, version: one.version })).toBe(400);
+
+    await reader.expectMoves([]);
+    expect(reader.updated.events).toEqual([]);
+  });
+
+  it('sends nothing to a workspace member outside the project', async () => {
+    const context = await team();
+    const outside = await listenOnSecond('outsider', context.outsider.id);
+
+    await moveOneToDone(context);
+
+    await outside.expectMoves([]);
+  });
+
+  it('sends nothing to somebody removed from the project a moment ago', async () => {
+    const context = await team();
+    const { projectId, member } = context;
+    // The socket stays connected: the recipients are read for each event.
+    const former = await listenOnSecond('member', member.id);
+    await stand.prisma.projectMember.delete({
+      where: { projectId_userId: { projectId, userId: member.id } },
+    });
+
+    await moveOneToDone(context);
+    await apps[0]!.get(TasksService).publishColumnsChanged(context.slug, {
+      id: projectId,
+      key: WEB,
+    });
+
+    await former.expectMoves([]);
+    await former.expectColumns([]);
+  });
+
+  it('sends moves to somebody added to the project while their socket was open', async () => {
+    const context = await team();
+    const { projectId, outsider } = context;
+    const added = await listenOnSecond('outsider', outsider.id);
+    await stand.prisma.projectMember.create({
+      data: { projectId, userId: outsider.id, role: ProjectRole.MEMBER },
+    });
+
+    const event = await moveOneToDone(context);
+
+    await added.expectMoves([event]);
+  });
+
+  it('tells the project members, and nobody else, that the columns changed', async () => {
+    const { slug, projectId, member, outsider } = await team();
+    const reader = await listenOnSecond('member', member.id);
+    const outside = await listenOnSecond('outsider', outsider.id);
+
+    await apps[0]!.get(TasksService).publishColumnsChanged(slug, { id: projectId, key: WEB });
+
+    await reader.expectColumns([{ workspaceSlug: slug, projectKey: WEB }]);
+    await outside.expectColumns([]);
+  });
+});

@@ -18,6 +18,16 @@ function asObject(value: unknown): Record<string, unknown> {
     : {};
 }
 
+/**
+ * The payload of a row whose message the caller cannot read. A digest keeps only what it is about:
+ * how many people wrote, who and in which replies is activity of the closed channel.
+ */
+function hiddenPayload(row: NotificationRow): Record<string, unknown> {
+  const payload = asObject(row.payload);
+  if (row.type !== 'thread_replies') return payload;
+  return { channelId: payload.channelId, rootMessageId: payload.rootMessageId };
+}
+
 function toMessage(row: NotificationMessageRow): NotificationMessage {
   return {
     id: row.id,
@@ -58,17 +68,18 @@ export class NotificationCenterService {
     row: NotificationRow,
     messages: Map<string, NotificationMessage>,
   ): NotificationItem {
+    const message = row.entityType === 'MESSAGE' ? (messages.get(row.entityId) ?? null) : null;
     return {
       id: row.id,
       type: row.type,
       entityType: row.entityType,
       entityId: row.entityId,
-      payload: asObject(row.payload),
+      payload: message === null ? hiddenPayload(row) : asObject(row.payload),
       groupKey: row.groupKey,
       createdAt: row.createdAt.toISOString(),
       readAt: row.readAt?.toISOString() ?? null,
       actor: row.actor,
-      message: row.entityType === 'MESSAGE' ? (messages.get(row.entityId) ?? null) : null,
+      message,
     };
   }
 

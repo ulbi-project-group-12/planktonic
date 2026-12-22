@@ -16,6 +16,7 @@ import enChat from '../../../../messages/en/chat.json';
 import enTask from '../../../../messages/en/task.json';
 import enSearch from '../../../../messages/en/search.json';
 import enAdmin from '../../../../messages/en/admin.json';
+import enAi from '../../../../messages/en/ai.json';
 import ruCommon from '../../../../messages/ru/common.json';
 import ruLayout from '../../../../messages/ru/layout.json';
 import ruUi from '../../../../messages/ru/ui.json';
@@ -32,6 +33,7 @@ import ruChat from '../../../../messages/ru/chat.json';
 import ruTask from '../../../../messages/ru/task.json';
 import ruSearch from '../../../../messages/ru/search.json';
 import ruAdmin from '../../../../messages/ru/admin.json';
+import ruAi from '../../../../messages/ru/ai.json';
 
 /**
  * Every UI string, typed by the English catalog (the default locale): `useTranslations` and
@@ -55,6 +57,7 @@ export const enMessages = {
   task: enTask,
   search: enSearch,
   admin: enAdmin,
+  ai: enAi,
 } satisfies Record<Namespace, unknown>;
 
 export type Messages = typeof enMessages;
@@ -78,5 +81,6 @@ export const messages: Record<Locale, Messages> = {
     task: ruTask,
     search: ruSearch,
     admin: ruAdmin,
+    ai: ruAi,
   },
 };

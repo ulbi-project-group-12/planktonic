@@ -44,17 +44,20 @@ describe('NotificationService.notify (UL-341)', () => {
     await expect(service.notify(input)).resolves.toBe('duplicate');
 
     expect(insertUnlessDuplicate).toHaveBeenCalledTimes(2);
-    expect(insertUnlessDuplicate).toHaveBeenCalledWith({
-      userId: BOB,
-      workspaceId: WORKSPACE,
-      actorId: ANN,
-      type: 'mention',
-      entityType: 'MESSAGE',
-      entityId: MESSAGE,
-      payload: { messageId: MESSAGE },
-      dedupeKey: `mention:${MESSAGE}`,
-      groupKey: null,
-    });
+    expect(insertUnlessDuplicate).toHaveBeenCalledWith(
+      {
+        userId: BOB,
+        workspaceId: WORKSPACE,
+        actorId: ANN,
+        type: 'mention',
+        entityType: 'MESSAGE',
+        entityId: MESSAGE,
+        payload: { messageId: MESSAGE },
+        dedupeKey: `mention:${MESSAGE}`,
+        groupKey: null,
+      },
+      undefined,
+    );
   });
 
   it('never notifies the actor about their own action, whatever the letter case', async () => {
@@ -119,7 +122,7 @@ describe('NotificationService.notify, channel levels (UL-348)', () => {
     await expect(
       service.notify({ ...inChannel, userId: ANN, actorId: null }, levels),
     ).resolves.toBe('created');
-    expect(findMany).toHaveBeenCalledExactlyOnceWith([BOB, ANN], CHANNEL);
+    expect(findMany).toHaveBeenCalledExactlyOnceWith([BOB, ANN], CHANNEL, undefined);
     expect(find).not.toHaveBeenCalled();
   });
 });

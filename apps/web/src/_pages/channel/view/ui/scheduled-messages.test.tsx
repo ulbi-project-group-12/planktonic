@@ -334,6 +334,16 @@ describe('ScheduledMessagesPanel', () => {
     await waitFor(() => {
       expect(patches).toEqual([`ping <@${IRINA}> and <!here>!`]);
     });
+
+    // A mention that was deleted is forgotten: the same name typed by hand is text.
+    await user.click(await within(dialog).findByRole('button', { name: 'Edit' }));
+    const again = within(dialog).getByLabelText('Scheduled message text');
+    await user.clear(again);
+    await user.type(again, 'ask @Ирина');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(patches[1]).toBe('ask @Ирина');
+    });
   });
 
   it('locks the text while saving and checks the limit on what is sent', async () => {

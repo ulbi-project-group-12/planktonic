@@ -274,9 +274,9 @@ export class MessagesService {
    *
    * `<!here>` counts every reader, online or not (the rule is in `HERE_MENTION`): a mention stays
    * unread until read, so it must not depend on presence at one instant. A body with neither
-   * reads nothing.
+   * reads nothing. Thread replies use it too (UL-841).
    */
-  private mentionsOf(channelId: string, authorId: string, body: string): MessageMentions {
+  mentionsOf(channelId: string, authorId: string, body: string): MessageMentions {
     const author = authorId.toLowerCase();
     const named = mentionedUserIds(body).filter((id) => id !== author);
     const here = mentionsHere(body);

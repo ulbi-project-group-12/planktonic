@@ -175,7 +175,7 @@ function measureFeed(list: HTMLElement) {
 function watchListScrolls(
   list: HTMLElement,
   allowsScrollTo: () => boolean,
-  onListScroll: () => void,
+  onListScroll: (method: 'scrollTo' | 'scrollBy') => void,
 ): void {
   for (const method of ['scrollTo', 'scrollBy'] as const) {
     if (!(method in list)) continue; // jsdom
@@ -186,7 +186,7 @@ function watchListScrolls(
       value: (...args: unknown[]) => {
         if (method === 'scrollTo' && !allowsScrollTo()) return;
         scroll(...args);
-        onListScroll();
+        onListScroll(method);
       },
     });
   }
@@ -336,10 +336,17 @@ export function ChannelMessages({
   const canModerate = isConversation
     ? workspaceRole === 'OWNER' || workspaceRole === 'ADMIN'
     : canManageChannel;
+  // Mentions in the feed (UL-253) show the name a user has now; the body keeps only the id.
+  const mentionDirectory = useMemo<MentionDirectory>(() => {
+    const names = new Map(
+      (members.data ?? []).map((member) => [member.userId.toLowerCase(), member.name]),
+    );
+    return { currentUserId, nameOf: (userId) => names.get(userId.toLowerCase()) };
+  }, [members.data, currentUserId]);
   // The inline edit lives here, not in the editor: the virtual list unmounts rows scrolled out of
   // view and the feed may pass through its error state, and neither may lose the draft or the
   // outcome of a save. Switching channels leaves the draft behind.
-  const editing = useMessageEditing(channelId);
+  const editing = useMessageEditing(channelId, mentionDirectory.nameOf);
   const editingId = editing.draft?.messageId;
   const { close: closeEditor } = editing;
   const [deletingMessage, setDeletingMessage] = useState<MessageResponse | null>(null);
@@ -401,6 +408,15 @@ export function ChannelMessages({
     }
     knownSizeRef.current = next;
   }, []);
+  /** When the feed was last sent to its end. */
+  const followedAtRef = useRef(Number.NEGATIVE_INFINITY);
+  /** When the reader last touched the feed. */
+  const readerInputAtRef = useRef(Number.NEGATIVE_INFINITY);
+  /**
+   * When input of the reader's last asked to scroll up. Its scroll can still be to come, or on its
+   * way; one without any input (a find in the page, a screen reader) is told by its scroll event.
+   */
+  const readerLeavingAtRef = useRef(Number.NEGATIVE_INFINITY);
   /**
    * The last scroll the feed asked the list for: the list may repeat it, unless a scroll up of the
    * reader's has overtaken it. The scroll a list opens with is not one of these and always goes
@@ -411,6 +427,8 @@ export function ChannelMessages({
     askedScrollRef.current = 'repeats';
     listRef.current?.scrollToIndex(location);
   }, []);
+  /** Whether the list opens at its newest message, not at the place the unread window ended. */
+  const opensAtEndRef = useRef(true);
   const overtakeListScroll = () => {
     if (askedScrollRef.current === 'repeats') askedScrollRef.current = 'overtaken';
   };
@@ -425,7 +443,23 @@ export function ChannelMessages({
         };
         noteTop();
         askedScrollRef.current = 'none';
-        watchListScrolls(list, () => askedScrollRef.current !== 'overtaken', noteTop);
+        // What happened in the list before (another channel's) does not explain this one's scrolls.
+        followedAtRef.current = Number.NEGATIVE_INFINITY;
+        readerInputAtRef.current = Number.NEGATIVE_INFINITY;
+        readerLeavingAtRef.current = Number.NEGATIVE_INFINITY;
+        watchListScrolls(
+          list,
+          () => askedScrollRef.current !== 'overtaken',
+          (method) => {
+            noteTop();
+            // The list opens by estimated heights: its rows can grow, and the unread bar can come,
+            // before the scroll event tells of it. The reader has not left the end then.
+            const opening = method === 'scrollTo' && askedScrollRef.current === 'none';
+            if (opening && opensAtEndRef.current) {
+              followedAtRef.current = performance.now();
+            }
+          },
+        );
       }
       setScrollerElement(scrollerRef.current);
     },
@@ -879,15 +913,6 @@ export function ChannelMessages({
     leaveUnreadWindow();
   }, [sendCount, leaveUnreadWindow]);
 
-  /** When the reader last touched the feed. */
-  const readerInputAtRef = useRef(Number.NEGATIVE_INFINITY);
-  /**
-   * When input of the reader's last asked to scroll up. Its scroll can still be to come, or on its
-   * way; one without any input (a find in the page, a screen reader) is told by its scroll event.
-   */
-  const readerLeavingAtRef = useRef(Number.NEGATIVE_INFINITY);
-  /** When the feed was last sent to its end. */
-  const followedAtRef = useRef(Number.NEGATIVE_INFINITY);
   /** The size of the feed at its last scroll, and when the height of its rows last changed. */
   const feedSizeRef = useRef<{ list: HTMLElement; content: number; viewport: number } | null>(null);
   const resizedAtRef = useRef(Number.NEGATIVE_INFINITY);
@@ -924,15 +949,32 @@ export function ChannelMessages({
 
   const readerIsLeaving = () => performance.now() - readerLeavingAtRef.current < READER_SCROLL_MS;
 
+  /**
+   * Whether the feed only lost height at its end: by its height before, it still stands there. The
+   * unread bar or a growing composer takes more than the slack, and the browser cuts the offset
+   * when rows turn out shorter in the same frame, so the feed can look scrolled up. A scroll up of
+   * the reader's wins: with other input just before (a scrollbar, a click) the offset must be
+   * at that end, up to rounding.
+   */
+  const onlyLostHeight = (list: HTMLElement): boolean => {
+    const size = knownSizeRef.current;
+    if (size?.list !== list || size.viewport <= list.clientHeight || readerIsLeaving())
+      return false;
+    const byReader = performance.now() - readerInputAtRef.current < READER_SCROLL_MS;
+    const gapBefore = list.scrollHeight - list.scrollTop - size.viewport;
+    return byReader ? gapBefore < 1 : gapBefore <= AT_BOTTOM_SLACK_PX;
+  };
+
   /** Notes a scroll of the reader's since the offset was last known: up, they have left the end. */
   const noteReaderScroll = (list: HTMLElement) => {
     const known = knownTopRef.current;
     knownTopRef.current = list.scrollTop;
     const size = knownSizeRef.current;
+    const lostHeight = onlyLostHeight(list);
     noteSize(list);
     // Content that got shorter moves the offset up too: the old one lies beyond the end then.
     const cutOff = known > list.scrollHeight - list.clientHeight + 1;
-    if (list.scrollTop < known && !cutOff && !isAtBottom(list)) {
+    if (list.scrollTop < known && !cutOff && !lostHeight && !isAtBottom(list)) {
       atBottomRef.current = false;
       // Content that got shorter and grew again can look the same, and the list's repeat puts that
       // right. So only a scroll in a feed of the same size counts here, and not one to where the
@@ -959,6 +1001,7 @@ export function ChannelMessages({
     const before = feedSizeRef.current;
     feedSizeRef.current = measureFeed(list);
     const now = performance.now();
+    const lostHeight = onlyLostHeight(list);
     noteReaderScroll(list);
     // A message can grow with no scroll to tell it by, so an old change of size says nothing.
     const resized =
@@ -968,7 +1011,7 @@ export function ChannelMessages({
     const followed = now - followedAtRef.current < SETTLE_MS;
     const settling = resized || followed;
     const byReader = now - readerInputAtRef.current < READER_SCROLL_MS;
-    if (!atBottomRef.current || byReader || readerIsLeaving() || !settling) {
+    if (!atBottomRef.current || (!lostHeight && (byReader || readerIsLeaving() || !settling))) {
       const atEnd = isAtBottom(list);
       // The input that brought the reader to the end does not explain the scrolls after it. While
       // the feed is being followed, it was the list that came back, and the reader may be leaving.
@@ -990,13 +1033,6 @@ export function ChannelMessages({
     [members.data],
   );
   const ownName = me.data?.name ?? t('unknownAuthor');
-  // Mentions in the feed (UL-253) show the name a user has now; the body keeps only the id.
-  const mentionDirectory = useMemo<MentionDirectory>(() => {
-    const names = new Map(
-      (members.data ?? []).map((member) => [member.userId.toLowerCase(), member.name]),
-    );
-    return { currentUserId, nameOf: (userId) => names.get(userId.toLowerCase()) };
-  }, [members.data, currentUserId]);
 
   // The clicked row button is about to disappear (the row turns pending or leaves the feed).
   const focusComposer = () => {
@@ -1192,7 +1228,11 @@ export function ChannelMessages({
     const observer = new ResizeObserver(() => {
       if (scrollerElement.clientHeight === height) return;
       height = scrollerElement.clientHeight;
-      if (!atBottomRef.current || readerIsLeaving()) return;
+      if (!atBottomRef.current || readerIsLeaving()) {
+        // This height explains no later scroll (`onlyLostHeight`).
+        noteSize(scrollerElement);
+        return;
+      }
       followedAtRef.current = performance.now();
       scrollToEnd(scrollerElement);
     });
@@ -1200,7 +1240,7 @@ export function ChannelMessages({
     return () => {
       observer.disconnect();
     };
-  }, [scrollerElement]);
+  }, [noteSize, scrollerElement]);
 
   useEffect(
     () => () => {
@@ -1690,6 +1730,7 @@ export function ChannelMessages({
     anchorIndex >= 0 && anchorIndex < rows.length - 1
       ? { index: anchorIndex, align: liveAnchor?.align ?? ('end' as const) }
       : { index: 'LAST' as const, align: 'end' as const };
+  opensAtEndRef.current = liveStartIndex.index === 'LAST';
 
   return withStatus(
     <div className="relative flex min-h-0 flex-1 flex-col">

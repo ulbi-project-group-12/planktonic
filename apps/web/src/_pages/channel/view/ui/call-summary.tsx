@@ -112,13 +112,15 @@ export function CallSummary({ channelId, disabled = false, onSend, voiceStore }:
           variant="subtle"
           size="s"
           disabled={disabled}
+          data-voice-row
+          className="max-desktop-s:relative max-desktop-s:size-11 max-desktop-s:px-0"
           onClick={() => {
             clearErrors();
             setOpen(true);
           }}
         >
-          <NotebookPen aria-hidden />
-          {t('open')}
+          <NotebookPen className="size-5 desktop-s:size-3.5" aria-hidden />
+          <span className="max-desktop-s:sr-only">{t('open')}</span>
         </Button>
       ) : null}
       {/* Stays open if the call ends while the user writes: the text is still worth posting. */}

@@ -28,6 +28,18 @@ const messagesDir = join(dirname(fileURLToPath(import.meta.url)), '../../../../m
 const catalogDir = (locale: string) => join(messagesDir, locale);
 
 describe('message catalogs', () => {
+  it('has every Russian plural form in the texts of the AI panel', () => {
+    const plurals = Object.entries(flatten(messages.ru.ai)).filter(([, message]) =>
+      message.includes(', plural,'),
+    );
+    expect(plurals.length).toBeGreaterThan(0);
+    for (const [key, message] of plurals) {
+      for (const form of ['one', 'few', 'many', 'other']) {
+        expect(message, `ai.${key}`).toMatch(new RegExp(`\\b${form} \\{`));
+      }
+    }
+  });
+
   it.each(LOCALES)('%s has exactly one file per namespace', (locale) => {
     const files = readdirSync(catalogDir(locale))
       .filter((file) => file.endsWith('.json'))

@@ -27,7 +27,7 @@ export function MessageEditor({ editing }: MessageEditorProps) {
   if (!draft) return null;
 
   const { text, version, latest, latestStatus } = draft;
-  const overLimit = text.length > MESSAGE_BODY_MAX_LENGTH;
+  const overLimit = editing.bodyLength > MESSAGE_BODY_MAX_LENGTH;
   const empty = text.trim() === '';
   const canSave = !empty && !overLimit && !isSaving;
   const conflict =
