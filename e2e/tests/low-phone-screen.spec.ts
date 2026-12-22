@@ -1,4 +1,9 @@
-import { expectRoomForTheFeed, LOW_SCREENS, MESSAGES } from '../support/low-phone-screen.js';
+import {
+  expectOneRowComposer,
+  expectRoomForTheFeed,
+  LOW_SCREENS,
+  MESSAGES,
+} from '../support/low-phone-screen.js';
 import { t } from '../support/messages.js';
 import { expect, test } from '../support/test.js';
 import { bodyOf, createChannel, disposeUnreadChannels } from '../support/unread-channel.js';
@@ -45,3 +50,13 @@ for (const viewport of LOW_SCREENS) {
     });
   });
 }
+
+test.describe('667×331, landscape', () => {
+  test.use({ viewport: { width: 667, height: 331 }, hasTouch: true, isMobile: true });
+
+  test('the composer is one row and a message stays on the screen', async ({ page, baseURL }) => {
+    const channel = await createChannel(baseURL!);
+    await channel.fillTo(MESSAGES);
+    await expectOneRowComposer(page, channel, t);
+  });
+});

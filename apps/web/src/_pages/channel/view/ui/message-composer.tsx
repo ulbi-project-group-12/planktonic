@@ -420,7 +420,9 @@ export function MessageComposer({
           disabled={inputDisabled}
           activeFormat={activeFormat}
           onFormat={handleFormat}
-          className="max-desktop-s:order-3 max-desktop-s:gap-0.5 max-desktop-s:p-0"
+          // Large text: the toolbar shares the row with attach and scrolls, instead of taking
+          // a row of its own. The padding, taken back by the margin, keeps the focus rings.
+          className="max-desktop-s:order-3 max-desktop-s:-m-[3px] max-desktop-s:min-w-0 max-desktop-s:basis-[156px] max-desktop-s:gap-0.5 max-desktop-s:overflow-x-auto max-desktop-s:p-[3px]"
         />
         <div className="border-t border-line max-desktop-s:hidden" />
         <div className="relative max-desktop-s:order-1 max-desktop-s:basis-full phone-short:order-3 phone-short:min-w-40 phone-short:flex-1 phone-short:basis-0">

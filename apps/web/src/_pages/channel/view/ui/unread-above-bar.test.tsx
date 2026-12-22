@@ -75,6 +75,15 @@ describe('UnreadAboveBar (UL-788)', () => {
     expect(await screen.findByText('Marked as read.')).toBeInTheDocument();
   });
 
+  // UL-855: a call that ends leaves the right edge of the narrow bar where the call summary
+  // button was, so the mark is drawn left of the jump. jsdom has no layout: the class holds it.
+  it('keeps Mark all read off the right edge of a narrow screen', () => {
+    renderWithIntl(<UnreadAboveBar {...props()} />);
+    const mark = screen.getByRole('button', { name: 'Mark all read' });
+    expect(mark.parentElement).toHaveClass('max-desktop-s:flex-row-reverse');
+    expect(mark.previousElementSibling).toHaveTextContent('Go to first unread');
+  });
+
   it('uses the Russian few and many plural forms', () => {
     const { rerender } = renderWithIntl(<UnreadAboveBar {...props({ count: 2 })} />, {
       locale: 'ru',

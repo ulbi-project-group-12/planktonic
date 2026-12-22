@@ -595,6 +595,18 @@ describe('MessageComposer', () => {
     heightSpy.mockRestore();
   });
 
+  // UL-855: the floor of the height is CSS (44 px on a narrow screen, 60 px on a wide one).
+  it('starts as one row and sets the measured height without a floor of its own', () => {
+    const heightSpy = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(44);
+    renderWithApi(view(CHANNEL_A));
+
+    const textarea = screen.getByLabelText<HTMLTextAreaElement>('Message');
+    expect(textarea).toHaveAttribute('rows', '1');
+    expect(textarea.style.height).toBe('44px');
+
+    heightSpy.mockRestore();
+  });
+
   it('uses keyboard shortcuts to format text', async () => {
     const user = userEvent.setup();
     renderWithApi(view(CHANNEL_A));

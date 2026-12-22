@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import type { Locale, Translate } from './messages.js';
 import { expect } from './test.js';
 import { bodyOf, type UnreadChannel } from './unread-channel.js';
@@ -11,6 +11,50 @@ export const LOW_SCREENS = [
 
 /** Enough messages for the feed to open at its end with unread ones above it. */
 export const MESSAGES = 30;
+
+async function height(locator: Locator): Promise<number> {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error('the element is not shown');
+  return box.height;
+}
+
+/**
+ * UL-855 in landscape: the composer is one row, the same size with and without the focus, its
+ * field has the 16 px text that keeps iOS from zooming, and one whole message is on the screen
+ * under the unread bar.
+ */
+export async function expectOneRowComposer(
+  page: Page,
+  channel: UnreadChannel,
+  t: Translate,
+): Promise<void> {
+  await page.goto(channel.path);
+  await expect(page.getByRole('region', { name: t('chat.feed.unreadAbove.region') })).toBeVisible();
+  const feed = page.getByRole('log', { name: t('chat.feed.label') });
+  await expect(feed.locator(`[data-message-seq="${String(MESSAGES)}"]`)).toBeInViewport({
+    ratio: 1,
+  });
+  const composer = page.getByRole('form', { name: t('chat.composer.form') });
+  const field = composer.getByRole('combobox', { name: t('chat.composer.label'), exact: true });
+  const send = composer.getByRole('button', { name: t('chat.composer.send'), exact: true });
+  await expect(send).toBeInViewport({ ratio: 1 });
+  await expect(field).toHaveCSS('font-size', '16px');
+  const before = await composer.boundingBox();
+  expect(before?.height).toBeLessThanOrEqual(60);
+  await field.tap();
+  await expect(field).toBeFocused();
+  expect(await composer.boundingBox()).toEqual(before);
+  // One row: the field and the buttons on both sides of it share their middle line.
+  const middle = async (locator: Locator) => {
+    const box = await locator.boundingBox();
+    if (!box) throw new Error('the element is not shown');
+    return box.y + box.height / 2;
+  };
+  const attach = composer.getByRole('button', { name: t('chat.composer.attach'), exact: true });
+  for (const button of [attach, send]) {
+    expect(Math.abs((await middle(button)) - (await middle(field)))).toBeLessThanOrEqual(6);
+  }
+}
 
 /**
  * With the unread bar shown, the channel still has two messages and the whole Send button on the
@@ -34,13 +78,11 @@ export async function expectRoomForTheFeed(
     page.getByRole('button', { name: t('chat.composer.send'), exact: true }),
   ).toBeInViewport({ ratio: 1 });
 
-  const height = async (locator: typeof feed) => {
-    const box = await locator.boundingBox();
-    if (!box) throw new Error('the element is not shown');
-    return box.height;
-  };
   expect(await height(feed)).toBeGreaterThanOrEqual(130);
   expect(await height(bar)).toBeLessThanOrEqual(52);
+  // UL-855: the compact composer.
+  const composer = page.getByRole('form', { name: t('chat.composer.form') });
+  expect(await height(composer)).toBeLessThanOrEqual(100);
   // One row of buttons, also with a name on two lines: a wrap must not move the buttons.
   const header = page.locator('main header');
   expect(await height(header)).toBeLessThanOrEqual(45);
