@@ -40,5 +40,5 @@ test('360×560: the feed and Send fit in Russian', async ({ page, baseURL, reque
   await page.goto('/login');
   await submitPasswordLogin(page, seedUsers.member, ru);
   await expect(page).not.toHaveURL(/\/login/);
-  await expectRoomForTheFeed(page, channel, ru);
+  await expectRoomForTheFeed(page, channel, ru, 'ru');
 });

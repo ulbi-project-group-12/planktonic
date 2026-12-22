@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import type { Translate } from './messages.js';
+import type { Locale, Translate } from './messages.js';
 import { expect } from './test.js';
 import { bodyOf, type UnreadChannel } from './unread-channel.js';
 
@@ -20,8 +20,10 @@ export async function expectRoomForTheFeed(
   page: Page,
   channel: UnreadChannel,
   t: Translate,
+  locale: Locale = 'en',
 ): Promise<void> {
   await page.goto(channel.path);
+  await expect(page.locator('html')).toHaveAttribute('lang', locale);
   const bar = page.getByRole('region', { name: t('chat.feed.unreadAbove.region') });
   await expect(bar).toBeVisible();
   const feed = page.getByRole('log', { name: t('chat.feed.label') });

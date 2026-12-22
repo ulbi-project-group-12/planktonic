@@ -61,7 +61,10 @@ export function useNotificationLevelControl(
   };
 }
 
-/** The menu items of the level: the three choices, or the failed load with Retry. */
+/**
+ * The menu items of the level: the three choices (disabled while the level is loading), or the
+ * failed load with Retry.
+ */
 export function NotificationLevelItems({
   control,
   itemClassName,
@@ -71,9 +74,9 @@ export function NotificationLevelItems({
 }) {
   const t = useTranslations('channel.notificationLevel');
   const hintId = useId();
-  const { level, changing, choose, retry } = control;
+  const { level, changing, isPending, choose, retry } = control;
 
-  return level ? (
+  return level || isPending ? (
     <>
       {NOTIFICATION_LEVELS.map((option) => (
         <DropdownItem
@@ -83,7 +86,7 @@ export function NotificationLevelItems({
           aria-checked={option === level}
           // What "nothing" still leaves on; a menu reads out its items only.
           aria-describedby={option === 'NONE' ? hintId : undefined}
-          disabled={changing}
+          disabled={changing || isPending}
           onSelect={() => {
             choose(option);
           }}

@@ -1,6 +1,6 @@
 'use client';
 
-import { type RefObject, useRef } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
 import { Ellipsis, LogOut, Settings, Users } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import {
@@ -13,7 +13,7 @@ import {
   DropdownTrigger,
 } from '@/shared/ui';
 import { NotificationLevelItems, useNotificationLevelControl } from './notification-level-menu';
-import type { DialogOpener } from './use-external-open';
+import { type DialogOpener, isShown, returnFocus } from './use-external-open';
 
 const ITEM_CLASS = 'h-11 text-body-s';
 
@@ -43,6 +43,19 @@ export function ChannelActionsMenu({
   const triggerRef = useRef<HTMLButtonElement>(null);
   // The dialog chosen in the menu; it opens once the menu has let go of the focus.
   const chosenRef = useRef<RefObject<DialogOpener | null>>(null);
+  const [open, setOpen] = useState(false);
+
+  // A window that grows past the breakpoint hides `⋯`: its menu goes with it.
+  useEffect(() => {
+    if (!open) return undefined;
+    const closeIfHidden = () => {
+      if (triggerRef.current && !isShown(triggerRef.current)) setOpen(false);
+    };
+    window.addEventListener('resize', closeIfHidden);
+    return () => {
+      window.removeEventListener('resize', closeIfHidden);
+    };
+  }, [open]);
 
   if (!withNotificationLevel && !membersRef && !settingsRef && !leave) return null;
 
@@ -51,7 +64,7 @@ export function ChannelActionsMenu({
   };
 
   return (
-    <Dropdown>
+    <Dropdown open={open} onOpenChange={setOpen}>
       <DropdownTrigger>
         <Button
           ref={triggerRef}
@@ -70,17 +83,15 @@ export function ChannelActionsMenu({
         className="max-h-(--radix-dropdown-menu-content-available-height) w-64 overflow-y-auto"
         onCloseAutoFocus={(event) => {
           const chosen = chosenRef.current;
-          if (!chosen) return;
+          const trigger = triggerRef.current;
+          if (!trigger || (!chosen && isShown(trigger))) return;
           chosenRef.current = null;
           event.preventDefault();
           // The dialog opens with the focus here and returns it here.
-          triggerRef.current?.focus();
-          chosen.current?.(triggerRef.current);
+          returnFocus(trigger);
+          chosen?.current?.(trigger);
         }}
       >
-        {withNotificationLevel ? (
-          <LevelSection channelId={channelId} channelName={channelName} />
-        ) : null}
         {membersRef ? (
           <DropdownItem className={ITEM_CLASS} onSelect={choose(membersRef)}>
             <Users className="size-4" aria-hidden />
@@ -102,6 +113,10 @@ export function ChannelActionsMenu({
             </DropdownItem>
           </>
         ) : null}
+        {/* Last: its height follows its request, and nothing below it can move (UL-836). */}
+        {withNotificationLevel ? (
+          <LevelSection channelId={channelId} channelName={channelName} />
+        ) : null}
       </DropdownContent>
     </Dropdown>
   );
@@ -115,9 +130,9 @@ function LevelSection({ channelId, channelName }: { channelId: string; channelNa
 
   return (
     <>
+      <DropdownSeparator />
       <DropdownLabel>{t('title')}</DropdownLabel>
       <NotificationLevelItems control={control} itemClassName={ITEM_CLASS} />
-      <DropdownSeparator />
     </>
   );
 }

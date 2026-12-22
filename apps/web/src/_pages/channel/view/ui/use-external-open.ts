@@ -3,6 +3,17 @@ import { type RefObject, useEffect, useRef } from 'react';
 /** Opens a dialog from outside its trigger; `returnTo` gets the focus once it closes. */
 export type DialogOpener = (returnTo: HTMLElement | null) => void;
 
+/** False once the layout hides the control, as `⋯` from `desktop-s` up. */
+export function isShown(control: HTMLElement): boolean {
+  return getComputedStyle(control).display !== 'none';
+}
+
+/** Back to the control; if the layout has hidden it, to the channel title, which does nothing. */
+export function returnFocus(control: HTMLElement): void {
+  const target = isShown(control) ? control : control.closest('header')?.querySelector('h1');
+  target?.focus();
+}
+
 /**
  * Lets the narrow header's `⋯` menu open a dialog that is mounted next to its own (hidden)
  * trigger, so both layouts share one dialog and its state.
@@ -34,7 +45,7 @@ export function useExternalOpen(
 
   useEffect(() => {
     if (open) return;
-    returnToRef.current?.focus();
+    if (returnToRef.current) returnFocus(returnToRef.current);
     returnToRef.current = null;
   }, [open]);
 }

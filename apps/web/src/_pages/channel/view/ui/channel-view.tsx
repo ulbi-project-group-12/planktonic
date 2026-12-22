@@ -41,6 +41,13 @@ const chatColumnClass =
   'mx-auto flex h-full w-full min-w-0 max-w-3xl flex-1 flex-col gap-2 px-4 py-2 desktop-s:gap-3 desktop-s:px-8 desktop-s:py-4';
 // The narrow header has these actions in its `⋯` menu (UL-853).
 const inMenuClass = 'max-desktop-s:hidden';
+// On a narrow screen the header's buttons are items of the title row itself, so that the call
+// controls can take a row of their own under it.
+const actionsClass = 'ml-auto flex flex-wrap justify-end gap-2 max-desktop-s:contents';
+// Idle: Join sits in the title row. `data-voice-row` (a call, its error, a summary draft): a
+// full-width row under it.
+const voiceClass =
+  'contents max-desktop-s:flex max-desktop-s:items-start max-desktop-s:gap-2 max-desktop-s:has-[[data-voice-row]]:order-last max-desktop-s:has-[[data-voice-row]]:basis-full max-desktop-s:has-[[data-voice-row]]:justify-end';
 
 /**
  * Channel page (UL-178/UL-180/UL-183/UL-192): the channel header, its newest messages, the
@@ -186,6 +193,7 @@ export function ChannelView({
               <Typography
                 as="h1"
                 size="h3"
+                tabIndex={-1}
                 className="wrap-anywhere max-desktop-s:line-clamp-2 max-desktop-s:min-w-0 max-desktop-s:text-h5"
               >
                 {title}
@@ -193,23 +201,31 @@ export function ChannelView({
               {isProjectChannel ? (
                 <MutedChannelMark key={`muted-${channelId}`} channelId={channelId} />
               ) : null}
+              {/* The chip would push a button to a second row; here the icon says it. */}
+              {isArchived ? (
+                <span role="img" aria-label={t('archived')} className="shrink-0 desktop-s:hidden">
+                  <Archive className="size-4 text-fg-muted" aria-hidden />
+                </span>
+              ) : null}
             </div>
             {isProjectChannel ? (
-              <div className="ml-auto flex flex-wrap justify-end gap-2">
-                <VoiceRoomControls
-                  workspaceSlug={workspaceSlug}
-                  channelId={channelId}
-                  disabled={isArchived}
-                />
-                {/* Keyed: an open form never follows the user to another channel. */}
-                <CallSummary
-                  key={`call-${channelId}`}
-                  channelId={channelId}
-                  disabled={isArchived}
-                  onSend={() => {
-                    setSendCount((count) => count + 1);
-                  }}
-                />
+              <div className={actionsClass}>
+                <div className={voiceClass}>
+                  <VoiceRoomControls
+                    workspaceSlug={workspaceSlug}
+                    channelId={channelId}
+                    disabled={isArchived}
+                  />
+                  {/* Keyed: an open form never follows the user to another channel. */}
+                  <CallSummary
+                    key={`call-${channelId}`}
+                    channelId={channelId}
+                    disabled={isArchived}
+                    onSend={() => {
+                      setSendCount((count) => count + 1);
+                    }}
+                  />
+                </div>
                 {pinnedMessages}
                 <ChannelMembers
                   key={`members-${channelId}`}
@@ -238,11 +254,9 @@ export function ChannelView({
                 ) : null}
               </div>
             ) : null}
-            {isDirectMessage ? (
-              <div className="ml-auto flex flex-wrap justify-end gap-2">{pinnedMessages}</div>
-            ) : null}
+            {isDirectMessage ? <div className={actionsClass}>{pinnedMessages}</div> : null}
             {isGroup ? (
-              <div className="ml-auto flex flex-wrap justify-end gap-2">
+              <div className={actionsClass}>
                 {pinnedMessages}
                 <ChannelLeaveDialog
                   key={`leave-${channelId}`}
@@ -255,7 +269,7 @@ export function ChannelView({
               </div>
             ) : null}
             {isArchived ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-caption text-fg-muted">
+              <span className="inline-flex items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-caption text-fg-muted max-desktop-s:hidden">
                 <Archive className="size-3.5" aria-hidden />
                 {t('archived')}
               </span>

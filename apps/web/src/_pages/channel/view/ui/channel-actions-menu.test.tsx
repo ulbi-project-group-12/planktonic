@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { delay, HttpResponse, http } from 'msw';
 import { VirtuosoMockContext } from 'react-virtuoso';
@@ -63,26 +63,24 @@ async function openMenu(user: UserEvent) {
 }
 
 const names = (menu: HTMLElement) =>
-  [...within(menu).queryAllByRole('menuitemradio'), ...within(menu).queryAllByRole('menuitem')].map(
-    (item) => item.textContent,
-  );
+  [...menu.querySelectorAll('[role^=menuitem]')].map((item) => item.textContent);
 
 describe('ChannelActionsMenu (UL-853)', () => {
   it.each([
     [
       'a public channel its manager',
       {},
-      ['All', 'Mentions only', 'Nothing', 'Members', 'Settings'],
+      ['Members', 'Settings', 'All', 'Mentions only', 'Nothing'],
     ],
     [
       'a private channel',
       { type: 'PRIVATE' },
-      ['All', 'Mentions only', 'Nothing', 'Members', 'Settings', 'Leave channel'],
+      ['Members', 'Settings', 'Leave channel', 'All', 'Mentions only', 'Nothing'],
     ],
     [
       'an archived channel',
       { type: 'PRIVATE', archivedAt: '2026-12-01T00:00:00.000Z' },
-      ['All', 'Mentions only', 'Nothing', 'Members', 'Leave channel'],
+      ['Members', 'Leave channel', 'All', 'Mentions only', 'Nothing'],
     ],
     ['a group', { type: 'GROUP', name: '', canManageChannel: false }, ['Leave group']],
   ])('offers %s its actions', async (_case, channel, expected) => {
@@ -114,6 +112,52 @@ describe('ChannelActionsMenu (UL-853)', () => {
     const menu = await openMenu(user);
     await waitFor(() => {
       expect(names(menu)).toEqual(['Members', 'Settings']);
+    });
+  });
+
+  it('keeps the place of the choices while the level loads, below the other actions', async () => {
+    let answer: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.get('*/api/channels/:channelId/notification-level', async () => {
+        await answered;
+        return HttpResponse.json({ level: 'ALL' });
+      }),
+    );
+    const user = open();
+    const menu = await openMenu(user);
+    const items = () => [...menu.querySelectorAll('[role^=menuitem]')];
+    const loading = items();
+    expect(loading.map((item) => item.textContent)).toEqual([
+      'Members',
+      'Settings',
+      'All',
+      'Mentions only',
+      'Nothing',
+    ]);
+    for (const item of loading.slice(2)) expect(item).toHaveAttribute('aria-disabled', 'true');
+    expect(within(menu).queryByRole('menuitem', { name: 'Retry' })).not.toBeInTheDocument();
+
+    answer();
+    await waitFor(() => {
+      expect(within(menu).getByRole('menuitemradio', { name: 'All' })).toBeChecked();
+    });
+    expect(items()).toEqual(loading);
+  });
+
+  it('closes when the layout hides its button, and focuses the title', async () => {
+    const user = open();
+    const trigger = await more();
+    await user.click(trigger);
+    // What `desktop-s:hidden` does once the window is wide; jsdom has no CSS.
+    trigger.style.display = 'none';
+    fireEvent(window, new Event('resize'));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'general' })).toHaveFocus();
     });
   });
 

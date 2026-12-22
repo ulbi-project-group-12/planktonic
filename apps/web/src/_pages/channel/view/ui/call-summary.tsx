@@ -112,6 +112,7 @@ export function CallSummary({ channelId, disabled = false, onSend, voiceStore }:
           variant="subtle"
           size="s"
           disabled={disabled}
+          data-voice-row
           className="max-desktop-s:relative max-desktop-s:size-11 max-desktop-s:px-0"
           onClick={() => {
             clearErrors();

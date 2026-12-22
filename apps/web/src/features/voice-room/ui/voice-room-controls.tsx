@@ -35,6 +35,9 @@ interface VoiceRoomControlsProps {
 const COMPACT_BUTTON = 'max-desktop-s:relative max-desktop-s:size-11 max-desktop-s:px-0';
 const COMPACT_ICON = 'size-5 desktop-s:size-3.5';
 const COMPACT_TEXT = 'max-desktop-s:sr-only';
+/** A call elsewhere keeps its words: two buttons side by side, each on up to two lines. */
+const WORDED_BUTTON =
+  'max-desktop-s:h-11 max-desktop-s:min-w-0 max-desktop-s:flex-1 max-desktop-s:shrink max-desktop-s:whitespace-normal max-desktop-s:px-2';
 
 /**
  * The channel's voice room (UL-443): join, mute or unmute the microphone, leave. A call keeps
@@ -71,9 +74,20 @@ export function VoiceRoomControls({
   const here = inCall && callChannelId === channelId;
   const elsewhere = inCall && !here;
   const statusText = here ? t(`status.${status}`) : '';
+  const failed = error !== null && errorChannelId === channelId;
+  // More than the Join button: the narrow header gives it a row of its own (UL-853).
+  const ownRow = inCall || failed;
 
   return (
-    <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t('label')}>
+    <div
+      className={cn(
+        'flex flex-wrap items-center gap-2',
+        ownRow && 'max-desktop-s:min-w-0 max-desktop-s:flex-1 max-desktop-s:justify-end',
+      )}
+      role="group"
+      aria-label={t('label')}
+      data-voice-row={ownRow || undefined}
+    >
       {here ? (
         <Button
           ref={primaryRef}
@@ -95,7 +109,7 @@ export function VoiceRoomControls({
           size="s"
           disabled={disabled}
           // A call in another channel is said in words: two icons would not.
-          className={elsewhere ? undefined : COMPACT_BUTTON}
+          className={elsewhere ? WORDED_BUTTON : COMPACT_BUTTON}
           onClick={() => void join(workspaceSlug, channelId)}
         >
           <Headphones className={elsewhere ? undefined : COMPACT_ICON} aria-hidden />
@@ -158,7 +172,13 @@ export function VoiceRoomControls({
         </Button>
       ) : null}
       {elsewhere ? (
-        <Button type="button" variant="subtle" size="s" onClick={() => void leave()}>
+        <Button
+          type="button"
+          variant="subtle"
+          size="s"
+          className={WORDED_BUTTON}
+          onClick={() => void leave()}
+        >
           <PhoneOff aria-hidden />
           {t('leaveOther')}
         </Button>
@@ -171,14 +191,17 @@ export function VoiceRoomControls({
         <Typography
           size="caption"
           color={status === 'reconnecting' ? 'warning' : 'text-secondary'}
+          // Takes what the buttons leave, instead of a line of its own.
+          className="wrap-anywhere max-desktop-s:min-w-0 max-desktop-s:flex-1 max-desktop-s:basis-0"
           aria-hidden
         >
           {statusText}
         </Typography>
       ) : null}
-      {error && errorChannelId === channelId ? (
+      {error && failed ? (
         <VoiceErrorNotice
           error={error}
+          inCall={here}
           onRetryMic={() => {
             void retryMic().then(() => {
               if (voiceStore.getState().micEnabled) micRef.current?.focus();
@@ -207,6 +230,8 @@ const REJOIN_ERRORS: readonly VoiceError[] = [
 
 interface VoiceErrorNoticeProps {
   error: VoiceError;
+  /** With the call's buttons beside it the notice takes a line; else it shares Join's. */
+  inCall: boolean;
   onRetryMic: () => void;
   onJoinAgain: () => void;
 }
@@ -216,25 +241,52 @@ interface VoiceErrorNoticeProps {
  * room as a listener and offers Try again with a hint where to allow access; a call that ended
  * says why and offers Join again. Each case has its own text.
  */
-function VoiceErrorNotice({ error, onRetryMic, onJoinAgain }: VoiceErrorNoticeProps) {
+function VoiceErrorNotice({ error, inCall, onRetryMic, onJoinAgain }: VoiceErrorNoticeProps) {
   const t = useTranslations('channel.voice');
   const isMic = MIC_ERRORS.includes(error);
   const canRejoin = REJOIN_ERRORS.includes(error);
   return (
-    <div role="alert" className="flex basis-full flex-wrap items-center gap-2">
-      <Typography size="caption" color="danger">
+    <div
+      role="alert"
+      className={cn(
+        'flex basis-full flex-wrap items-center gap-2 max-desktop-s:flex-nowrap',
+        inCall
+          ? // The call summary button sits beside the buttons only: the text runs under it too.
+            'max-desktop-s:-mr-13 max-desktop-s:shrink-0 max-desktop-s:basis-[calc(100%+3.25rem)]'
+          : 'max-desktop-s:min-w-0 max-desktop-s:flex-1 max-desktop-s:basis-0',
+      )}
+    >
+      <Typography
+        size="caption"
+        color="danger"
+        className="max-desktop-s:min-w-0 max-desktop-s:flex-1"
+      >
         {t(`error.${error}`)}
       </Typography>
       {isMic ? (
-        <Button type="button" variant="subtle" size="s" onClick={onRetryMic}>
-          <RotateCcw aria-hidden />
-          {t('retryMic')}
+        <Button
+          type="button"
+          variant="subtle"
+          size="s"
+          className={COMPACT_BUTTON}
+          onClick={onRetryMic}
+        >
+          <RotateCcw className={COMPACT_ICON} aria-hidden />
+          <span className={COMPACT_TEXT}>{t('retryMic')}</span>
         </Button>
       ) : null}
       {canRejoin ? (
-        <Button type="button" variant="subtle" size="s" onClick={onJoinAgain}>
-          <Headphones aria-hidden />
-          {t('joinAgain')}
+        <Button
+          type="button"
+          variant="subtle"
+          size="s"
+          className={COMPACT_BUTTON}
+          onClick={onJoinAgain}
+        >
+          {/* As an icon alone it must not look like the Join button beside it. */}
+          <Headphones className="max-desktop-s:hidden" aria-hidden />
+          <RotateCcw className="hidden size-5 max-desktop-s:block" aria-hidden />
+          <span className={COMPACT_TEXT}>{t('joinAgain')}</span>
         </Button>
       ) : null}
     </div>
