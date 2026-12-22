@@ -105,6 +105,11 @@ member still has it, with Retry, after the first tab loads again.
 to the login screen by itself, an answer to the member's request that arrives only then leaves no
 toast, name or language behind, and the owner who signs in there sees nothing of the member.
 
+`tests/standup-participation.spec.ts` covers two people on one standup day (UL-374): the owner has
+the day open, a colleague answers in a browser of their own, and the owner's counter and lists change
+without a reload. The day is opened by `apps/api/prisma/open-standup-day.ts` through `runApiScript`,
+because the worker opens it only at the scheduled time.
+
 `tests/auth.setup.ts` signs in as the seeded member once and saves `playwright/.auth/user.json`.
 The `chromium` project reuses that state for normal tests. Ordinary authenticated tests import
 `test` from `../support/test.js`: after each test the fixture writes the current cookie jar back to
@@ -162,6 +167,9 @@ Before calling it stable, run it ten times in a row:
 ```bash
 pnpm e2e:multi -- --repeat-each=10 demo-1
 ```
+
+`tests/board-live.multi.spec.ts` (UL-299): the owner drags a card on the project board, and it moves
+on the board the member has open on the other replica.
 
 In CI the `e2e-multi` job runs `pnpm e2e:multi` under the same `e2e-changes` gate as `e2e` and
 uploads `playwright-e2e-multi-artifacts` (report, traces) and prints the stand's container logs

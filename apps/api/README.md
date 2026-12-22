@@ -532,6 +532,17 @@ fails again after two repairs (`repairs` in the job's data) ends `ai.generation_
 `RUNNING` row past the longest run (`AI_GENERATION_TIMEOUT_MS` plus 2 minutes) without a live job
 ends `ai.generation_failed` and never runs again. A Redis error ends the tick and changes no row.
 
+**The AI assistant's handlers (UL-409).** Handlers live in `modules/ai/handlers`, at most one per
+`AiKind`, and are registered in `AI_HANDLERS`. So far only `TASKS` has one: a request of any other
+kind is accepted and ends `ai.generation_failed`. A handler reads through `AiSourcesRepository`, never writes, and treats
+the model's answer as untrusted: ids are checked against what the prompt offered. `TASKS` turns one
+thread of a project channel (its root and the newest 100 replies, 20 000 characters) into at most
+10 task drafts; the user creates the tasks through the ordinary task API. Citations are stored
+without text (`storedMessageCitation`); `AiCitationAccess` fills them for the reader on every read. An
+author who can no longer read the scope gets the request with `result: null`. A handler passes
+`confirmAccess` to `AiProvider.chat` as `beforeSend`, wraps its queries in `untilAborted`, and throws
+`AiAfterAnswerError` for a failure after the model answered, so that the tokens are counted.
+
 **Stopping the worker (UL-255).** On SIGTERM (`docker stop`, a release) or SIGINT the worker
 takes no new job, waits for the active ones, then closes the queues, Redis and Postgres,
 and exits with code 0. The wait is bounded by `WORKER_SHUTDOWN_TIMEOUT_MS` (25 s), kept below the

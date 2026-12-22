@@ -9,6 +9,30 @@ export class AiNotConfiguredError extends Error {
   }
 }
 
+/** The author lost the right to read the scope after the run started: nothing was sent. */
+export class AiAccessLostError extends Error {
+  constructor() {
+    super('The author can no longer read the scope of the AI request');
+    this.name = 'AiAccessLostError';
+  }
+}
+
+/**
+ * The model answered, but the work after it failed or ran out of time. The tokens were spent
+ * anyway, so the error carries them; never retried, as a second run would be billed again.
+ */
+export class AiAfterAnswerError extends Error {
+  constructor(
+    readonly model: string,
+    readonly tokensIn: number,
+    readonly tokensOut: number,
+    options: ErrorOptions,
+  ) {
+    super('AI request failed after the model had answered', options);
+    this.name = 'AiAfterAnswerError';
+  }
+}
+
 export type AiResponseProblem = 'empty' | 'truncated' | 'not_json' | 'schema';
 
 /**

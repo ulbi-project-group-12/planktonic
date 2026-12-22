@@ -40,7 +40,11 @@ export class AiRequestsController {
     'Request queued, or the one already stored for this clientRequestId',
     AiRequest,
   )
-  @ApiZodResponse(400, 'Invalid kind, scope or question', ValidationErrorResponse)
+  @ApiZodResponse(
+    400,
+    'Invalid kind, scope or question, or a scope this kind does not take',
+    ValidationErrorResponse,
+  )
   @ApiZodResponse(401, 'Authentication required', Unauthorized)
   @ApiZodResponse(
     403,

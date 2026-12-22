@@ -1,0 +1,82 @@
+import type { Meta, StoryObj } from '@storybook/nextjs-vite';
+import { AI_REQUEST_MOCK_ID, aiRequestHandlers, startApiMocks } from '@/shared/api-mocks';
+import type { AiRequestMockScenario } from '@/shared/api-mocks';
+import { updateAskDraft } from '../model/ask-drafts';
+import { startRateLimitWait } from '../model/rate-limit-wait';
+import { clearStoredRequestId, storeRequestId } from '../model/stored-request';
+import { AskAi } from './ask-ai';
+
+const meta = {
+  title: 'widgets/AskAi',
+  component: AskAi,
+  args: { workspaceSlug: 'alpha-team' },
+  decorators: [
+    (Story) => (
+      <div className="w-[min(32rem,90vw)] text-body-s text-fg-secondary">
+        <Story />
+      </div>
+    ),
+  ],
+} satisfies Meta<typeof AskAi>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+const mockApi = (scenario: AiRequestMockScenario) =>
+  startApiMocks({
+    workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
+    handlers: aiRequestHandlers(scenario),
+  });
+
+/**
+ * A story per state: mocks of one scenario, and the panel as it reopens on a stored question.
+ * Every state has an id of its own, so no story shows another one's cached answer.
+ */
+function state(
+  scenario: AiRequestMockScenario,
+  requestId: string | null,
+): Pick<Story, 'loaders' | 'args'> {
+  const workspaceSlug = `story-${scenario}${requestId === null ? '-empty' : ''}`;
+  return {
+    args: { workspaceSlug },
+    loaders: [
+      async () => {
+        await mockApi(scenario);
+        if (requestId === null) clearStoredRequestId(workspaceSlug);
+        else storeRequestId(workspaceSlug, requestId);
+        return {};
+      },
+    ],
+  };
+}
+
+const id = (suffix: string) => AI_REQUEST_MOCK_ID.slice(0, -suffix.length) + suffix;
+
+export const Empty: Story = state('queued', null);
+export const Queued: Story = state('queued', id('1'));
+export const Running: Story = state('running', id('2'));
+export const Done: Story = state('done', id('3'));
+export const Failed: Story = state('error', id('4'));
+
+/** The form after the per-user limit refused the question, with `ms` left to wait. */
+function rateLimited(name: string, ms: number): Pick<Story, 'loaders' | 'args'> {
+  const workspaceSlug = `story-rate-limited-${name}`;
+  return {
+    args: { workspaceSlug },
+    loaders: [
+      async () => {
+        await mockApi('queued');
+        clearStoredRequestId(workspaceSlug);
+        updateAskDraft(workspaceSlug, {
+          text: 'What did we decide about the launch?',
+          wait: startRateLimitWait(ms),
+        });
+        return {};
+      },
+    ],
+  };
+}
+
+export const RateLimitedShort: Story = rateLimited('short', 45_000);
+export const RateLimitedLong: Story = rateLimited('long', 7 * 24 * 60 * 60_000);
+export const RateLimitedOver: Story = rateLimited('over', 0);

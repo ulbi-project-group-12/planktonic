@@ -20,6 +20,8 @@ export const QUEUES = {
   taskAssigned: 'task.assigned',
   /** Mention notifications (UL-341): a `mention.created` outbox event → `notify()` per person. */
   notifyMention: 'notify.mention',
+  /** Thread digests (UL-347): a reply opens a 10-minute window, its delayed job notifies. */
+  notifyDigest: 'notify.digest',
   /** Scheduled messages (UL-201): one delayed job per version of a message, plus the sweep. */
   scheduledMessages: 'messages.scheduled',
   /** GitHub webhook deliveries (UL-318): the route enqueues, the worker processes (UL-319). */

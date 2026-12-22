@@ -1,10 +1,16 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { MessageResponse } from '@app/contracts';
 import { getApiErrorCode, type MessagesUpdateMutationVariables } from '@/shared/api';
+import {
+  decodeMentions,
+  encodeMentions,
+  keepPresentPicks,
+  type MentionPick,
+} from './mention-input';
 import { fetchLatestMessage, messagesQueryKey, useEditMessage } from './messages';
 
-/** The stored text and version read after a version conflict. */
+/** The stored text (its mentions as `@Name`) and version read after a version conflict. */
 export interface LatestVersion {
   body: string;
   version: number;
@@ -18,11 +24,18 @@ export interface EditingDraft {
   channelId: string;
   messageId: string;
   seq: string;
+  /** What the editor shows: `@Name` for the mentions in `picks`, not the stored `<@userId>`. */
   text: string;
+  picks: MentionPick[];
   version: number;
   /** The newest stored version seen since a conflict; never moves `version` by itself. */
   latest: LatestVersion | null;
   latestStatus: 'idle' | 'loading' | 'error';
+}
+
+/** The body a save sends: the draft with its mentions encoded again (`setText` keeps `picks` true). */
+function bodyOf({ text, picks }: Pick<EditingDraft, 'text' | 'picks'>): string {
+  return encodeMentions(text, picks);
 }
 
 type SessionTarget = Pick<EditingDraft, 'session' | 'channelId' | 'messageId' | 'seq'>;
@@ -36,8 +49,19 @@ function isSession(draft: EditingDraft | null, target: SessionTarget): draft is 
  * The inline-edit session of one channel feed. It lives in the feed, not in the editor, so the
  * draft and the outcome of a save survive the editor unmounting: the row scrolling out of the
  * virtual list, the message leaving the cached pages, or the feed passing through its error state.
+ *
+ * `nameOf` turns the mentions of the stored body into names for the editor; one it does not know
+ * stays as the stored token.
  */
-export function useMessageEditing(channelId: string) {
+export function useMessageEditing(
+  channelId: string,
+  nameOf: (userId: string) => string | undefined,
+) {
+  // Read when an answer arrives, so a late one uses the names known by then.
+  const nameOfRef = useRef(nameOf);
+  useEffect(() => {
+    nameOfRef.current = nameOf;
+  });
   const queryClient = useQueryClient();
   const [storedDraft, setStoredDraft] = useState<EditingDraft | null>(null);
   const draft = storedDraft?.channelId === channelId ? storedDraft : null;
@@ -88,7 +112,10 @@ export function useMessageEditing(channelId: string) {
             return {
               ...current,
               latestStatus,
-              latest: { body: message.body, version: message.version },
+              latest: {
+                body: decodeMentions(message.body, nameOfRef.current).text,
+                version: message.version,
+              },
             };
           });
         },
@@ -129,7 +156,7 @@ export function useMessageEditing(channelId: string) {
       channelId,
       messageId: message.id,
       seq: message.seq,
-      text: message.body,
+      ...decodeMentions(message.body, nameOf),
       version: message.version,
       latest: null,
       latestStatus: 'idle',
@@ -142,7 +169,10 @@ export function useMessageEditing(channelId: string) {
   };
 
   const setText = (text: string) => {
-    setStoredDraft((current) => (current ? { ...current, text } : current));
+    setStoredDraft((current) =>
+      // A mention that was deleted is forgotten: the same name typed again by hand is text.
+      current ? { ...current, text, picks: keepPresentPicks(text, current.picks) } : current,
+    );
     if (edit.isError) reset();
   };
 
@@ -150,7 +180,7 @@ export function useMessageEditing(channelId: string) {
     const variables: MessagesUpdateMutationVariables = {
       channelId: current.channelId,
       messageId: current.messageId,
-      data: { body: current.text, version },
+      data: { body: bodyOf(current), version },
     };
     savingRef.current.set(variables, current);
     mutate(variables);
@@ -174,6 +204,8 @@ export function useMessageEditing(channelId: string) {
 
   return {
     draft,
+    /** The length the server checks: a mention is longer stored than shown. */
+    bodyLength: draft ? bodyOf(draft).length : 0,
     isSaving: edit.isPending,
     saveError: edit.isError ? edit.error : null,
     start,
