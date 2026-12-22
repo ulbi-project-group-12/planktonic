@@ -6,6 +6,9 @@ import { server } from '@/shared/api-mocks-node';
 import { sessionStore } from '@/shared/api';
 import { renderWithApi } from '@/shared/lib/testing';
 import { LinkMessageToTaskDialog } from './link-message-to-task-dialog';
+import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
+import { toast } from '@/shared/ui/toast';
+vi.mock('@/shared/ui/toast', () => ({ toast: vi.fn() }));
 
 const SLUG = 'team';
 const MESSAGE_ID = '0198e99f-5b4d-7b3f-b58f-0e675c876ec1';
@@ -121,5 +124,42 @@ describe('LinkMessageToTaskDialog', () => {
 
     expect(await screen.findByLabelText('Project')).toBeInTheDocument();
     expect(screen.queryByLabelText('Task key or title')).not.toBeInTheDocument();
+  });
+});
+
+describe('an answer after the session ended', () => {
+  it.each([
+    ['before anyone signs in', false],
+    ['after somebody else signed in', true],
+  ])('raises no toast %s', async (_name, nextUserSignsIn) => {
+    startTestSession();
+    useApi();
+    const held = holdAnswer(() => HttpResponse.json({ messageId: MESSAGE_ID }));
+    server.use(
+      http.put(
+        `/api/workspaces/${SLUG}/projects/WEB/tasks/:taskKey/linked-messages/:messageId`,
+        held.handler,
+      ),
+    );
+    const { queryClient } = renderWithApi(
+      <LinkMessageToTaskDialog
+        workspaceSlug={SLUG}
+        messageId={MESSAGE_ID}
+        channelProjectKey="WEB"
+        isShown
+        onClose={vi.fn()}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: /WEB-1/ }));
+    await held.asked;
+
+    await leaveFromAnotherTab({ nextUserSignsIn });
+    held.answer();
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+
+    expect(toast).not.toHaveBeenCalled();
   });
 });

@@ -100,6 +100,9 @@ describe('settings registry', () => {
     expect(SETTINGS['access.password_reset_ttl_minutes'].default(env)).toBe(
       PASSWORD_RESET_TTL_MINUTES,
     );
+    expect(SETTINGS['rate_limits.ai_request'].default(env)).toEqual([
+      { limit: 10, windowMs: 10 * 60_000 },
+    ]);
     expect(SETTINGS['rate_limits.password_reset'].default(env)).toEqual({
       requestPerEmail: [
         { limit: 3, windowMs: 15 * 60_000 },
@@ -111,5 +114,20 @@ describe('settings registry', () => {
       ],
       confirmPerIp: [{ limit: 30, windowMs: 15 * 60_000 }],
     });
+  });
+
+  it('refuses two AI request windows of one length, and still accepts them for an older key', () => {
+    const { schema } = SETTINGS['rate_limits.ai_request'];
+    const short = { limit: 10, windowMs: 60_000 };
+
+    expect(schema.safeParse([short, { limit: 50, windowMs: 3_600_000 }]).success).toBe(true);
+    expect(schema.safeParse([short, { limit: 50, windowMs: 60_000 }]).success).toBe(false);
+    // Stored values of the older keys stay valid (a rejected one would fall back to defaults).
+    expect(
+      SETTINGS['rate_limits.github_oauth'].schema.safeParse({
+        startPerIp: [short, short],
+        completePerIp: [short],
+      }).success,
+    ).toBe(true);
   });
 });

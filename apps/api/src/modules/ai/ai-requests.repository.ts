@@ -81,6 +81,13 @@ export class AiRequestsRepository {
     return this.prisma.aiRequest.findFirst({ where: { id, userId }, select: requestSelect });
   }
 
+  findByClientRequestId(userId: string, clientRequestId: string): Promise<AiRequestRow | null> {
+    return this.prisma.aiRequest.findUnique({
+      where: { userId_clientRequestId: { userId, clientRequestId } },
+      select: requestSelect,
+    });
+  }
+
   /**
    * Stores a QUEUED request, or finds the one this author already stored under the same
    * `clientRequestId` (ON CONFLICT DO NOTHING, then read): two concurrent retries leave one row.

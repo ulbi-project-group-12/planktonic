@@ -9,6 +9,8 @@ import {
   StandupLocalDate,
   StandupRunParamsSchema,
   UpdateStandupConfigRequestSchema,
+  StandupRunDetailSchema,
+  SubmitStandupAnswerRequestSchema,
 } from './standup.js';
 import { toValidationIssue } from './validation-issue.js';
 
@@ -180,5 +182,51 @@ describe('StandupRunParamsSchema', () => {
       StandupRunParamsSchema.safeParse({ slug: 'acme', key: 'WEB', localDate: '10.12.2026' })
         .success,
     ).toBe(false);
+  });
+});
+
+describe('SubmitStandupAnswerRequestSchema', () => {
+  const questionId = '019a8f00-0000-7000-8000-000000000201';
+  const parse = (body: unknown) => SubmitStandupAnswerRequestSchema.safeParse(body);
+
+  it('trims the answers and leaves a repeated question to the api', () => {
+    const answer = { questionId, text: '  done  ' };
+
+    const parsed = SubmitStandupAnswerRequestSchema.parse({
+      answers: [answer, answer],
+      base: null,
+    });
+
+    expect(parsed.answers.map((entry) => entry.text)).toEqual(['done', 'done']);
+  });
+
+  it.each([
+    ['no answers', { answers: [] }],
+    ['a blank answer', { answers: [{ questionId, text: '   ' }] }],
+    ['a too long answer', { answers: [{ questionId, text: 'a'.repeat(2001) }] }],
+    ['a null character', { answers: [{ questionId, text: 'a\u0000' }] }],
+    ['a base without its message', { answers: [{ questionId, text: 'a' }], base: { version: 1 } }],
+    ['an unknown field', { answers: [{ questionId, text: 'a' }], userId: questionId }],
+  ])('refuses %s', (_name, body) => {
+    expect(parse({ base: null, ...body }).success).toBe(false);
+  });
+});
+
+describe('StandupRunDetailSchema', () => {
+  it('requires what concerns the caller', () => {
+    const run = {
+      id: '019a8f00-0000-7000-8000-000000000310',
+      localDate: '2026-12-10',
+      questions: [],
+      channelId: null,
+      threadRootId: null,
+      answerCount: null,
+      createdAt: '2026-12-10T00:00:00.000Z',
+    };
+
+    expect(StandupRunDetailSchema.safeParse(run).success).toBe(false);
+    expect(
+      StandupRunDetailSchema.parse({ ...run, myAnswer: null, canAnswer: false }).myAnswer,
+    ).toBeNull();
   });
 });

@@ -101,6 +101,10 @@ the owner, once, without repeating the message.
 the owner opens the channel in the second one, does not see the member's unsent message, and the
 member still has it, with Retry, after the first tab loads again.
 
+`tests/sign-out-other-tab.spec.ts` covers a sign-out in one of two tabs (UL-839): the other tab goes
+to the login screen by itself, an answer to the member's request that arrives only then leaves no
+toast, name or language behind, and the owner who signs in there sees nothing of the member.
+
 `tests/auth.setup.ts` signs in as the seeded member once and saves `playwright/.auth/user.json`.
 The `chromium` project reuses that state for normal tests. Ordinary authenticated tests import
 `test` from `../support/test.js`: after each test the fixture writes the current cookie jar back to

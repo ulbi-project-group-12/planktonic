@@ -54,7 +54,7 @@ interface Row {
  * `MARK_READ_DELAY_MS`; never a seq at or below one already sent. A failed mark is sent again after a
  * growing pause (UL-803), and at once on the next return to the tab or a reconnect; what is read
  * meanwhile goes with it. A mark the server refused for good (`canRetry`) waits for one of those two
- * or for a further position.
+ * or for a further position, and that one waits for the same growing pause (UL-796).
  */
 export function createReadTracker(
   send: (seq: string) => Promise<unknown>,
@@ -127,10 +127,9 @@ export function createReadTracker(
           return;
         }
         report(confirmed);
-        if (canRetry(error)) {
-          failed = value;
-          retryLater();
-        } else refused = value;
+        failed = value;
+        if (!canRetry(error)) refused = value;
+        retryLater();
       },
     );
   };

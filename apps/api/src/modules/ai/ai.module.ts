@@ -4,6 +4,7 @@ import { AccessModule } from '../../core/access/access.module.js';
 import type { WorkerEnv } from '../../core/config/worker-env.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueModule } from '../../core/queue/queue.module.js';
+import { RateLimitModule } from '../../core/rate-limit/rate-limit.module.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
 import { AiGenerateProcessor } from './ai-generate.processor.js';
 import { AI_HANDLERS, type AiHandler } from './ai-handler.js';
@@ -18,7 +19,7 @@ import { AiScopeAccess } from './ai-scope-access.js';
  * worker side is `AiWorkerModule` below.
  */
 @Module({
-  imports: [AccessModule, QueueModule.forFeature(QUEUES.aiGenerate)],
+  imports: [AccessModule, QueueModule.forFeature(QUEUES.aiGenerate), RateLimitModule],
   controllers: [AiRequestsController],
   providers: [AiRequestsService, AiRequestsRepository, AiScopeAccess, AiCancelBus],
 })

@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  getSessionStamp,
   getStandupGetSettingsQueryKey,
   getStandupListRunsQueryKey,
   hasApiStatus,
@@ -30,10 +31,14 @@ export function useUpdateStandupSettings(slug: string, key: string) {
   const queryKey = standupKeys.settings(slug, key);
   return useStandupUpdateSettings({
     mutation: {
-      onSuccess: async (saved) => {
+      onMutate: () => ({ session: getSessionStamp() }),
+      onSuccess: async (saved, _variables, sent) => {
+        // Before the cancel too: it would stop the next person's first load.
+        if (sent.session !== getSessionStamp()) return;
         // A GET that started before the save would land afterwards with the older settings and
         // remount the form from them; cancelled first, it cannot overwrite the saved answer.
         await queryClient.cancelQueries({ queryKey });
+        if (sent.session !== getSessionStamp()) return;
         queryClient.setQueryData<StandupGetSettings200>(queryKey, saved);
       },
       onError: async (error) => {

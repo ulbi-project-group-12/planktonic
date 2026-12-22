@@ -68,6 +68,9 @@ export default defineConfig({
     {
       command: `pnpm --filter @app/web exec next dev -H 127.0.0.1 -p ${webPort}`,
       url: `http://127.0.0.1:${webPort}/login`,
+      // The web server is told there is no Sign in with Apple and nothing about Google, so that
+      // login-press.spec.ts meets both a provider that is left out and one that is unknown.
+      env: { APPLE_SIGNIN_SERVICES_ID: '' },
       timeout: 180_000,
       reuseExistingServer,
       stdout: 'pipe',

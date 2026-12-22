@@ -211,7 +211,7 @@ describe('AppleSignIn', () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  it('renders nothing when the server has no Sign in with Apple for the web', async () => {
+  it('turns invisible, keeping its place, when the server has no Sign in with Apple for the web', async () => {
     server.use(
       http.post('*/api/auth/apple/nonce', () =>
         HttpResponse.json({ nonce: nonceFor(1), webClientId: null, webRedirectUri: null }),
@@ -220,11 +220,11 @@ describe('AppleSignIn', () => {
     const { container } = renderWithApi(<AppleSignIn mode="signin" />, { locale: 'en' });
 
     await waitFor(() => {
-      expect(container).toBeEmptyDOMElement();
+      expect(container.firstElementChild).toHaveClass('invisible');
     });
   });
 
-  it('renders nothing when the api answers 503', async () => {
+  it('turns invisible, keeping its place, when the api answers 503', async () => {
     server.use(
       http.post('*/api/auth/apple/nonce', () =>
         HttpResponse.json(
@@ -236,7 +236,7 @@ describe('AppleSignIn', () => {
     const { container } = renderWithApi(<AppleSignIn mode="signin" />, { locale: 'en' });
 
     await waitFor(() => {
-      expect(container).toBeEmptyDOMElement();
+      expect(container.firstElementChild).toHaveClass('invisible');
     });
   });
 
@@ -253,7 +253,7 @@ describe('AppleSignIn', () => {
     const { container } = renderWithApi(<AppleSignIn mode="signin" />, { locale: 'en' });
 
     await waitFor(() => {
-      expect(container).toBeEmptyDOMElement();
+      expect(container.firstElementChild).toHaveClass('invisible');
     });
   });
 

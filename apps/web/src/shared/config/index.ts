@@ -6,6 +6,7 @@ export {
   VERIFICATION_CONTINUATION_KEY,
 } from './verification-continuation';
 export { isPrototypesEnabled } from './prototypes';
+export { readSignInProviders, type SignInProviders } from './sign-in-providers';
 export {
   captureInviteToken,
   clearPendingInvite,
