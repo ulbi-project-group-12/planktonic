@@ -89,6 +89,8 @@ function isAlreadyReplaced(error: unknown): boolean {
 /**
  * Prisma loads each relation with a query of its own. One snapshot for all of them, so that a
  * replacement committed in between cannot show a decision as ACCEPTED and replaced at once.
+ * Only for the callback form of `$transaction`: Prisma sends an array of one query without any
+ * transaction and drops the isolation level.
  */
 const ONE_SNAPSHOT = { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead };
 
@@ -109,24 +111,24 @@ export class DecisionsRepository {
   }
 
   /** The project's decision log, newest first; `id` (uuidv7) breaks a tie of one millisecond. */
-  async listByProject(projectId: string): Promise<DecisionRow[]> {
-    const query = this.prisma.decision.findMany({
-      where: { projectId },
-      include: decisionInclude,
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    });
-    const [decisions] = await this.prisma.$transaction([query], ONE_SNAPSHOT);
-    return decisions;
+  listByProject(projectId: string): Promise<DecisionRow[]> {
+    return this.prisma.$transaction(
+      (tx) =>
+        tx.decision.findMany({
+          where: { projectId },
+          include: decisionInclude,
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        }),
+      ONE_SNAPSHOT,
+    );
   }
 
   /** One decision of the project, or null: an id of another project is not found here. */
-  async findById(projectId: string, id: string): Promise<DecisionRow | null> {
-    const query = this.prisma.decision.findFirst({
-      where: { id, projectId },
-      include: decisionInclude,
-    });
-    const [decision] = await this.prisma.$transaction([query], ONE_SNAPSHOT);
-    return decision;
+  findById(projectId: string, id: string): Promise<DecisionRow | null> {
+    return this.prisma.$transaction(
+      (tx) => tx.decision.findFirst({ where: { id, projectId }, include: decisionInclude }),
+      ONE_SNAPSHOT,
+    );
   }
 
   /** The candidate source message with the facts the create gate needs. */
