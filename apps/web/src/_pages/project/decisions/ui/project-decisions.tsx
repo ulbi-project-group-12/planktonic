@@ -4,12 +4,12 @@ import { useFormatter, useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import type { DecisionResponse } from '@app/contracts';
-import { SupersedeDecisionDialog } from '@/features/supersede-decision';
 import { useDecisions } from '@/entities/decision';
 import { hasApiStatus, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Skeleton, Typography } from '@/shared/ui';
 import { buildDecisionChains, type DecisionChain, type ReplacedDecision } from '../model/chains';
+import { SupersedeDecisionDialog } from './supersede-decision-dialog';
 
 interface ProjectDecisionsProps {
   workspaceSlug: string;

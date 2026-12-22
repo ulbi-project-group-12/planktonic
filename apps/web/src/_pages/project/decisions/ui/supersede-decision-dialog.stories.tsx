@@ -5,7 +5,7 @@ import { startApiMocks } from '@/shared/api-mocks';
 import { SupersedeDecisionDialog } from './supersede-decision-dialog';
 
 const meta = {
-  title: 'Features/SupersedeDecisionDialog',
+  title: 'Pages/Project/Decisions/SupersedeDecisionDialog',
   component: SupersedeDecisionDialog,
   parameters: { layout: 'fullscreen' },
   args: {

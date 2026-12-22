@@ -2,11 +2,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   getDecisionGetByIdQueryKey,
   getDecisionListQueryKey,
+  getSessionStamp,
   useDecisionCreate,
   useDecisionList,
   useDecisionSupersede,
 } from '@/shared/api';
-import { getSessionStamp } from '../model/session-stamp';
 
 /** Generated query keys, under the entity's names for cache work outside hooks. */
 export const decisionKeys = {

@@ -11,8 +11,8 @@ import {
   type SupersedeDecisionRequest,
   SupersedeDecisionRequestSchema,
 } from '@app/contracts';
-import { getSessionStamp, useSupersedeDecision } from '@/entities/decision';
-import { hasApiStatus, isApiError, useApiErrorText } from '@/shared/api';
+import { useSupersedeDecision } from '@/entities/decision';
+import { getSessionStamp, hasApiStatus, isApiError, useApiErrorText } from '@/shared/api';
 import { Alert, Button, Field, Input, Modal, Textarea, Typography } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 

@@ -4,17 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
-import {
-  clearSignedOutFlag,
-  ensureSessionHandlers,
-  getDecisionListQueryKey,
-  sessionStore,
-  setAccessTokenProvider,
-  setRefreshHandler,
-  SIGNED_OUT_FLAG_KEY,
-  signIn,
-} from '@/shared/api';
-import { renderWithApi } from '@/shared/lib/testing';
+import { getDecisionListQueryKey, sessionStore } from '@/shared/api';
+import { leaveFromAnotherTab, renderWithApi, startTestSession } from '@/shared/lib/testing';
 import { toast } from '@/shared/ui/toast';
 import { SupersedeDecisionDialog } from './supersede-decision-dialog';
 
@@ -251,15 +242,7 @@ describe('SupersedeDecisionDialog', () => {
     ] as const;
 
     it.each(cases)('is dropped: %s', async (_name, respond, nextUserSignsIn) => {
-      clearSignedOutFlag();
-      sessionStore.setState({ accessToken: 'first', restoreStatus: 'done', signedOut: false });
-      ensureSessionHandlers();
-      onTestFinished(() => {
-        sessionStore.setState({ accessToken: undefined, restoreStatus: 'idle', signedOut: false });
-        setAccessTokenProvider(undefined);
-        setRefreshHandler(undefined);
-        clearSignedOutFlag();
-      });
+      startTestSession();
       const { bodies, answer } = useApi(respond, { hold: true });
       const { onClose, queryClient, listIsStale, user } = renderDialog();
       await user.type(reasonField(), 'because');
@@ -268,13 +251,8 @@ describe('SupersedeDecisionDialog', () => {
         expect(bodies).toHaveLength(1);
       });
 
-      const marker = crypto.randomUUID();
-      localStorage.setItem(SIGNED_OUT_FLAG_KEY, marker);
-      window.dispatchEvent(
-        new StorageEvent('storage', { key: SIGNED_OUT_FLAG_KEY, newValue: marker }),
-      );
-      expect(sessionStore.getState().accessToken).toBeUndefined();
-      if (nextUserSignsIn) await signIn({ email: 'bob@example.com', password: 'password-123' });
+      await leaveFromAnotherTab({ nextUserSignsIn });
+      expect(sessionStore.getState().accessToken).not.toBe('first-token');
       answer();
       await waitFor(() => {
         expect(queryClient.isMutating()).toBe(0);
