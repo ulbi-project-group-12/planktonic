@@ -24,14 +24,22 @@ export interface StandupDayAddress {
   localDate: string;
 }
 
+/** After this long without a read the next event is read at once. */
+const QUIET_MS = 5_000;
+/** Otherwise a read waits this long, plus a random part of the same length. */
+const PAUSE_MS = 1_000;
+/** Every page reconnects at once when the server restarts: their reads are spread over this. */
+const CATCH_UP_SPREAD_MS = 1_000;
+
 /**
  * Keeps an open standup day live (UL-374): a new, edited or deleted reply in its thread, a lost
  * channel and every `connect` read the day and its thread again. The events only say that something
  * changed: who has answered comes from the api, behind its own access check.
  *
- * One read at a time: what happens during a read costs one more read after it, however many events
- * it was. A read by somebody else (a send, the window's focus) may predate the event, so it is
- * replaced.
+ * One read at a time, and answers that come one after another share reads: the first is read at
+ * once, the ones after it together, one to two seconds later. An event always has a read that
+ * starts after it. A read by somebody else (a send, the window's focus) may predate the event, so
+ * it is replaced.
  */
 export function subscribeToStandupDay(
   { workspaceSlug, projectKey, localDate }: StandupDayAddress,
@@ -42,33 +50,67 @@ export function subscribeToStandupDay(
   const queryKey = getStandupGetRunQueryKey(workspaceSlug, projectKey, localDate);
   const day = () => queryClient.getQueryData<StandupRunDetail>(queryKey);
   let stopped = false;
-  let again = false;
-  let reading: Promise<void> | undefined;
+  let reading = false;
+  let lastReadAt = -Infinity;
+  /** When the next read is due; there is a timer for it unless a read is running. */
+  let due: number | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Catch-ups waiting for the end of a read that starts after them. */
+  let waiting: (() => void)[] = [];
 
-  const readAll = async () => {
-    do {
-      again = false;
-      const before = day();
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey }),
-        ...(before?.channelId && before.threadRootId
-          ? [
-              queryClient.invalidateQueries({
-                queryKey: getThreadsListQueryKey(before.channelId, before.threadRootId),
-              }),
-            ]
-          : []),
-      ]);
-      // React Query joins the first load instead of replacing it, and it may predate the event.
-      if (before === undefined && day() !== undefined) again = true;
-    } while (again && !stopped && session === getSessionStamp());
-    reading = undefined;
+  const release = (served: readonly (() => void)[]) => {
+    for (const resolve of served) resolve();
   };
-  const refresh = (): Promise<void> => {
-    if (reading) again = true;
-    else reading = readAll();
-    return reading;
+  const pause = () => PAUSE_MS + Math.random() * PAUSE_MS;
+
+  const read = async () => {
+    due = undefined;
+    const served = waiting;
+    waiting = [];
+    if (session !== getSessionStamp()) {
+      release(served);
+      return;
+    }
+    reading = true;
+    const before = day();
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey }),
+      ...(before?.channelId && before.threadRootId
+        ? [
+            queryClient.invalidateQueries({
+              queryKey: getThreadsListQueryKey(before.channelId, before.threadRootId),
+            }),
+          ]
+        : []),
+    ]);
+    reading = false;
+    lastReadAt = Date.now();
+    release(served);
+    // React Query joins the first load instead of replacing it, and it may predate the event.
+    if (before === undefined && day() !== undefined) readIn(pause());
+    else plan();
   };
+  /** Starts the timer of the read that is due, if any. */
+  const plan = () => {
+    clearTimeout(timer);
+    if (stopped || reading || due === undefined) return;
+    const delay = due - Date.now();
+    if (delay <= 0) void read();
+    else timer = setTimeout(() => void read(), delay);
+  };
+  /** Asks for a read in `delay` ms, or earlier if one is due by then. */
+  const readIn = (delay: number) => {
+    due = Math.min(due ?? Infinity, Date.now() + delay);
+    plan();
+  };
+  const readSoon = () => {
+    readIn(reading || Date.now() - lastReadAt < QUIET_MS ? pause() : 0);
+  };
+  const catchUp = () =>
+    new Promise<void>((resolve) => {
+      waiting.push(resolve);
+      readIn(Math.random() * CATCH_UP_SPREAD_MS);
+    });
 
   const onReply = (payload: unknown) => {
     // `thread:reply:new` carries the reply too, and only its thread matters here.
@@ -80,21 +122,24 @@ export function subscribeToStandupDay(
     const isOurs = shown
       ? shown.channelId === channelId && shown.threadRootId === parentId
       : queryClient.getQueryState(queryKey)?.fetchStatus === 'fetching';
-    if (isOurs) void refresh();
+    if (isOurs) readSoon();
   };
   const onChannelRemoved = (payload: unknown) => {
     const parsed = ChannelRemovedEvent.safeParse(payload);
     const channelId = day()?.channelId;
-    if (parsed.success && channelId && parsed.data.channelIds.includes(channelId)) void refresh();
+    // At once: names the reader may no longer see are on screen.
+    if (parsed.success && channelId && parsed.data.channelIds.includes(channelId)) readIn(0);
   };
 
-  const unregisterCatchUp = registerCatchUp(refresh);
+  const unregisterCatchUp = registerCatchUp(catchUp);
   socket.on(THREAD_REPLY_NEW_EVENT, onReply);
   socket.on(THREAD_REPLY_UPDATED_EVENT, onReply);
   socket.on(THREAD_REPLY_DELETED_EVENT, onReply);
   socket.on(CHANNEL_REMOVED_EVENT, onChannelRemoved);
   return () => {
     stopped = true;
+    clearTimeout(timer);
+    release(waiting);
     unregisterCatchUp();
     socket.off(THREAD_REPLY_NEW_EVENT, onReply);
     socket.off(THREAD_REPLY_UPDATED_EVENT, onReply);

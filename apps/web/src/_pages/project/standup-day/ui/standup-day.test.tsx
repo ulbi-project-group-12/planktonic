@@ -1,7 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { getSocket, type StandupParticipation } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import {
@@ -198,6 +198,14 @@ it('shows an answer as its message: questions, quotes and links to this project 
   expect(screen.getByText('нет')).toBeInTheDocument();
 });
 
+// No random spread: a catch-up reads at once.
+beforeEach(() => {
+  vi.spyOn(Math, 'random').mockReturnValue(0);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 const adaPerson = { id: ada, name: 'Ada' };
 const mariaPerson = { id: maria, name: 'Maria' };
 
@@ -322,6 +330,9 @@ it('keeps the answers and the count through a failed re-read, not through a refu
   server.use(http.get(repliesUrl, () => HttpResponse.json(refusal, { status: 404 })));
   receive('connect');
   expect(await screen.findByText('Не удалось загрузить ответы')).toBeInTheDocument();
+  // The day itself could not be read again, but its channel is closed: the names go too.
+  expect(screen.queryByText('Ответил 1 из 1')).not.toBeInTheDocument();
+  expect(screen.getByRole('main')).not.toHaveTextContent(/Ada/);
   // Offline again after the refusal: the cached answers do not come back.
   server.use(http.get(repliesUrl, () => HttpResponse.error()));
   receive('connect');

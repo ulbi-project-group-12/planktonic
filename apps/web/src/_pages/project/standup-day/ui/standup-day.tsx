@@ -36,6 +36,9 @@ export function StandupDay({ workspaceSlug, projectKey, localDate }: StandupDayP
   const tStandups = useTranslations('project.standups');
   const locale = useLocale();
   const run = useStandupRun(workspaceSlug, projectKey, localDate);
+  const thread = useStandupThread(run.data);
+  // The day's own read may have failed meanwhile; what was read of a closed channel goes anyway.
+  const isChannelClosed = getApiErrorCode(thread.error)?.code === 'channel.not_found';
   useLiveStandupDay({ workspaceSlug, projectKey, localDate });
   const back = routes.projectStandups(workspaceSlug, projectKey);
   // Where the focus goes when the form disappears from under it.
@@ -106,10 +109,15 @@ export function StandupDay({ workspaceSlug, projectKey, localDate }: StandupDayP
           {t('answers')}
         </Typography>
         {/* Under the form, so that a name in the lists cannot move its buttons. */}
-        {run.data.participation && (
+        {run.data.participation && !isChannelClosed && (
           <StandupParticipants key={run.data.id} {...run.data.participation} />
         )}
-        <StandupAnswers workspaceSlug={workspaceSlug} projectKey={projectKey} run={run.data} />
+        <StandupAnswers
+          workspaceSlug={workspaceSlug}
+          projectKey={projectKey}
+          run={run.data}
+          thread={thread}
+        />
       </section>
     </main>
   );
@@ -119,13 +127,13 @@ interface StandupAnswersProps {
   workspaceSlug: string;
   projectKey: string;
   run: StandupRun;
+  thread: ReturnType<typeof useStandupThread>;
 }
 
-function StandupAnswers({ workspaceSlug, projectKey, run }: StandupAnswersProps) {
+function StandupAnswers({ workspaceSlug, projectKey, run, thread }: StandupAnswersProps) {
   const t = useTranslations('project.standupDay');
   const { channelId, threadRootId } = run;
   const visible = channelId !== null && threadRootId !== null;
-  const thread = useStandupThread(run);
   const members = useWorkspaceMembers(workspaceSlug, visible);
   const names = useMemo(
     () => new Map((members.data ?? []).map((member) => [member.userId, member.name])),

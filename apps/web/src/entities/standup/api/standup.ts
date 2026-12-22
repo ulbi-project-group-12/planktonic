@@ -133,14 +133,13 @@ export function useStandupRun(slug: string, key: string, localDate: string) {
 /** Answers shown on the day page; the rest are read in the thread itself. */
 const STANDUP_THREAD_PARAMS = { limit: '100' };
 
-/** The day's thread, with the channel's own access check; not read while it is hidden. */
-export function useStandupThread({
-  channelId,
-  threadRootId,
-}: Pick<StandupRunDetail, 'channelId' | 'threadRootId'>) {
+/** The day's thread, with the channel's own access check; not read while unknown or hidden. */
+export function useStandupThread(
+  run: Pick<StandupRunDetail, 'channelId' | 'threadRootId'> | undefined,
+) {
   const queryClient = useQueryClient();
-  const channel = channelId ?? '';
-  const root = threadRootId ?? '';
+  const channel = run?.channelId ?? '';
+  const root = run?.threadRootId ?? '';
   return useThreadsList(channel, root, STANDUP_THREAD_PARAMS, {
     query: {
       enabled: channel !== '' && root !== '',

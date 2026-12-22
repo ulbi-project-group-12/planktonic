@@ -4,9 +4,13 @@ import {
   createQueryClient,
   getStandupGetRunQueryKey,
   getThreadsListQueryKey,
+  registerCatchUp,
   sessionStore,
 } from '@/shared/api';
 import { subscribeToStandupDay } from './live-day';
+
+// The real module, watched: a test runs the catch-up it registered.
+vi.mock('@/shared/api', { spy: true });
 
 const address = { workspaceSlug: 'my-team', projectKey: 'WEB', localDate: '2026-12-10' };
 const channelId = '019a8f00-0000-7000-8000-000000000101';
@@ -38,6 +42,7 @@ const cleanups: (() => void)[] = [];
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup();
   vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 /** An open day whose reads stay unanswered until `answer()`; each says how many had answered. */
@@ -129,9 +134,11 @@ it('reads once more after a read, however many answers came during it', async ()
   expect(server.reads).toBe(1);
 
   await answer();
+  expect(server.reads).toBe(1);
+  await vi.advanceTimersByTimeAsync(2_000);
   expect(server.reads).toBe(2);
   await answer();
-  await answer();
+  await vi.advanceTimersByTimeAsync(10_000);
 
   expect(server.reads).toBe(2);
   expect(shown()).toBe(6);
@@ -157,6 +164,7 @@ it('reads again after the first load when a reply came during it', async () => {
   await answer();
   expect(shown()).toBe(0);
 
+  await vi.advanceTimersByTimeAsync(2_000);
   await answer();
 
   expect(server.reads).toBe(2);
@@ -177,8 +185,9 @@ it('stops with the page: no listeners and no read left to do', async () => {
   emit('thread:reply:new', replyIn());
   emit('thread:reply:new', replyIn());
 
-  stop();
   await answer();
+  stop();
+  await vi.advanceTimersByTimeAsync(10_000);
 
   expect(server.reads).toBe(1);
   expect(handlers.size).toBe(0);
@@ -193,8 +202,92 @@ it('reads nothing more once the session has ended', async () => {
   emit('thread:reply:new', replyIn());
   emit('thread:reply:new', replyIn());
 
-  sessionStore.setState({ accessToken: undefined });
   await answer();
+  sessionStore.setState({ accessToken: undefined });
+  await vi.advanceTimersByTimeAsync(10_000);
 
   expect(server.reads).toBe(1);
+});
+
+/** Answers every read as soon as it is asked, one step of time after another. */
+async function pass(ms: number, answer: () => Promise<void>) {
+  for (let step = 0; step < ms; step += 100) {
+    await vi.advanceTimersByTimeAsync(100);
+    await answer();
+  }
+}
+
+it('shares reads between fifty answers of one minute and shows the last one', async () => {
+  const { server, emit, answer, shown } = open();
+  for (let count = 1; count <= 50; count += 1) {
+    server.answered = count;
+    emit('thread:reply:new', replyIn());
+    await pass(1_200, answer);
+  }
+  await pass(2_100, answer);
+
+  // A pause of 1-2 s from the first event after a read, so at most one read per two answers or so.
+  expect(server.reads).toBeGreaterThanOrEqual(20);
+  expect(server.reads).toBeLessThanOrEqual(34);
+  expect(shown()).toBe(50);
+});
+
+it('reads an answer that comes just after a read within two seconds', async () => {
+  vi.spyOn(Math, 'random').mockReturnValue(0.999);
+  const { server, emit, answer, shown } = open();
+  server.answered = 1;
+  emit('thread:reply:new', replyIn());
+  await answer();
+
+  server.answered = 2;
+  emit('thread:reply:new', replyIn());
+  await flush();
+  expect(server.reads).toBe(1);
+  await vi.advanceTimersByTimeAsync(2_000);
+  await answer();
+
+  expect(server.reads).toBe(2);
+  expect(shown()).toBe(2);
+});
+
+it('reads at once again after a quiet time', async () => {
+  const { server, emit, answer } = open();
+  emit('thread:reply:new', replyIn());
+  await answer();
+  await vi.advanceTimersByTimeAsync(5_000);
+
+  emit('thread:reply:new', replyIn());
+  await flush();
+
+  expect(server.reads).toBe(2);
+});
+
+it('spreads the catch-ups of a reconnect over a second and settles them after the read', async () => {
+  vi.spyOn(Math, 'random').mockReturnValue(0.5);
+  const { server, answer } = open();
+  const register = vi.mocked(registerCatchUp);
+  const settled = vi.fn();
+  void register.mock.lastCall![0]().then(settled);
+
+  await vi.advanceTimersByTimeAsync(499);
+  expect(server.reads).toBe(0);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(server.reads).toBe(1);
+  expect(settled).not.toHaveBeenCalled();
+  await answer();
+
+  expect(settled).toHaveBeenCalled();
+});
+
+it('settles a catch-up whose page is closed before its read', async () => {
+  vi.spyOn(Math, 'random').mockReturnValue(0.5);
+  const { server, stop } = open();
+  const settled = vi.fn();
+  void vi.mocked(registerCatchUp).mock.lastCall![0]().then(settled);
+
+  stop();
+  await vi.advanceTimersByTimeAsync(1_000);
+
+  expect(settled).toHaveBeenCalled();
+  expect(server.reads).toBe(0);
 });
