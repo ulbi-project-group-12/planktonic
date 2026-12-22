@@ -60,6 +60,19 @@ export const MentionCreatedPayloadSchema = z.object({
 export type MentionCreatedPayload = z.infer<typeof MentionCreatedPayloadSchema>;
 
 /**
+ * `thread.reply.created` (UL-347): somebody replied in a thread, written in the reply's transaction.
+ * It only opens the digest window of that thread; whom to notify, and of how many replies, is read
+ * when the window closes. A standup answer (UL-373) writes none: a standup day would otherwise
+ * notify the whole team.
+ */
+export const ThreadReplyCreatedPayloadSchema = z.object({
+  rootMessageId: z.uuid(),
+  replyId: z.uuid(),
+});
+
+export type ThreadReplyCreatedPayload = z.infer<typeof ThreadReplyCreatedPayloadSchema>;
+
+/**
  * `two_factor.recovery_completed` (UL-486): everything the completion letter needs, written in
  * the transaction that disabled 2FA. The recovery row is already final when the job runs, so the
  * letter is a pure notification; the idempotency key deduplicates a retried send.
@@ -123,6 +136,16 @@ export const OUTBOX_EVENTS = {
     queue: QUEUES.notifyMention,
     job: 'mention',
     payload: MentionCreatedPayloadSchema,
+    options: { attempts: 3, backoff: { type: 'exponential', delay: 5_000 } },
+  }),
+  /**
+   * A thread reply (UL-347): opens the digest window of its thread, or joins the open one. Retried
+   * for a Redis hiccup; adding the delayed job twice is a no-op inside the window.
+   */
+  'thread.reply.created': route({
+    queue: QUEUES.notifyDigest,
+    job: 'reply',
+    payload: ThreadReplyCreatedPayloadSchema,
     options: { attempts: 3, backoff: { type: 'exponential', delay: 5_000 } },
   }),
   /**

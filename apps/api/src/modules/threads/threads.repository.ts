@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { type MessageKind, Prisma } from '../../generated/prisma/client.js';
 import type { MessageSendFacts } from '../../core/access/access.service.js';
+import { OutboxService } from '../../core/outbox/outbox.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { messagePlainText } from '../messages/message-plain-text.js';
 import {
@@ -45,6 +46,7 @@ export class ThreadsRepository {
   constructor(
     private readonly prisma: PrismaService,
     private readonly messages: MessagesRepository,
+    private readonly outbox: OutboxService,
   ) {}
 
   /** The channel message `rootId` of this channel (a root: no parent), tombstone included, or null. */
@@ -82,7 +84,8 @@ export class ThreadsRepository {
    * outside the aborted transaction, as in `MessagesRepository.create` (UL-126).
    *
    * `mentions` (UL-841): the people the reply names get their `mentions` rows and the
-   * `mention.created` event in the same transaction, as for a channel message.
+   * `mention.created` event in the same transaction, as for a channel message. So does the
+   * `thread.reply.created` event that opens the thread's digest window (UL-347).
    */
   async createReply(
     channelId: string,
@@ -111,6 +114,11 @@ export class ThreadsRepository {
         if (inserted.status !== 'created') return inserted;
         const { workspaceId } = facts.channel;
         await this.messages.insertMentions(tx, inserted.row, workspaceId, await mentions(tx));
+        await this.outbox.add(tx, 'thread.reply.created', {
+          // Lower case, as Postgres prints it: the digest window is keyed by this id.
+          rootMessageId: rootId.toLowerCase(),
+          replyId: inserted.row.id,
+        });
         return inserted;
       });
       if (outcome.status === 'created') return { row: outcome.row, created: true };
@@ -127,7 +135,7 @@ export class ThreadsRepository {
   /**
    * The insert of `createReply`, inside a transaction of the caller (UL-373: a standup answer is
    * a reply too). The caller has locked the channel and checked the send with `readSendFacts`. It
-   * mentions nobody by itself: a standup answer must not (UL-373).
+   * mentions nobody and opens no digest by itself: a standup answer must not (UL-373).
    */
   async insertReplyIn(tx: Prisma.TransactionClient, reply: NewReply): Promise<InsertReplyResult> {
     const { channelId, rootId } = reply;

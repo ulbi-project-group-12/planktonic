@@ -58,6 +58,8 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
   their first one.
 - A mention inside a thread reply is a `mention`, immediately and separately; that reply is not
   counted again in the person's `thread_replies` digest (UL-347).
+  Its `mentions` row has no `seq` (UL-841): a reply is not in the feed, so it moves neither the
+  channel's mention badge nor `mention:new`. A standup answer mentions nobody.
 - `payload`: `channelId`, `messageId`, `parentId` (for a reply), the author id and the
   `mentions.kind`. No message text: the center renders the preview from the message itself, so
   it shows the latest edit and nothing for a deleted message (rule A5).
@@ -113,28 +115,38 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
 
 ### `thread_replies` (the only digest)
 
-- The first reply that concerns a recipient starts a **fixed 10-minute window** for
-  `(recipient, root)`. The job goes to `notify.digest` with `delay: 10 min` and
-  `deduplication: { id: 'digest:<userId>:<rootMessageId>', ttl: 10 min }`, **without** `extend`
-  and `replace`: later replies inside the window are dropped at enqueue time, and the window is
-  never pushed further, so a lively thread still gives a notice every 10 minutes at most rather
-  than never. The job data carries `firstReplyId`.
-- When the job runs, the worker counts the replies in the thread from `firstReplyId` on, without
-  the recipient's own replies and without replies that mention the recipient (those were already
-  a `mention`). If the recipient replied in the thread after `firstReplyId`, they have seen it:
-  no row. If the count is 0: no row. Otherwise one row: "N replies in the thread …".
+- A reply writes a `thread.reply.created` outbox event in its own transaction. The first one starts
+  a **fixed 10-minute window** for the thread: one delayed job for everybody in it, because who
+  they are and what each has seen is only known when the window ends. The job goes to
+  `notify.digest` with `deduplication: { id: 'thread:<rootMessageId>', ttl: 10 min }`, **without**
+  `extend` and `replace`: later replies inside the window are dropped at enqueue time, and the
+  window is never pushed further, so a lively thread still gives a notice every 10 minutes at most
+  rather than never. The job data carries `firstReplyId`.
+- The job's `delay` is 10 minutes **and 5 seconds**. While the deduplication key lives a reply is
+  dropped; the job reads the thread after the key is gone, so no reply falls between two windows.
+- When the job runs, the worker reads the thread from `firstReplyId` on. The recipients are the
+  root author and everyone with a reply in the thread, if they can read the channel at that moment.
+  For each it counts the replies that are not deleted, are not their own, do not mention them
+  (those were already a `mention`), and came after what they have seen: their own last reply in the
+  thread and the last reply of their previous digest (`lastThreadSeq`). If the count is 0: no row.
+  Otherwise one row: "N new replies in a thread …".
 - Three replies in 10 minutes give one notification. A fourth reply 11 minutes after the first
   opens a new window and, 10 minutes later, a new row with its own `firstReplyId` (UL-347
   question 3): a new row, not an edit of the old one.
 - A retried digest job computes the same key from `firstReplyId`, so it never writes twice.
+- A window whose job Redis loses, or whose three attempts all fail, is not made up for: its replies
+  are in no digest unless a later window of the same thread counts them. They stay in the thread.
+- A standup answer (UL-373) is a thread reply too, but it opens no window, is not counted and does
+  not make its author a recipient: a standup day would otherwise notify the whole team.
 - `groupKey = thread:<rootMessageId>` lets the center show or collapse the rows of one thread
   together; it is not part of uniqueness.
 - In-app only: the spec sends to Telegram only standups, assignments, mentions and review
   requests (TZ-NOTIF-06), and thread chatter is what the digest exists to keep quiet.
 - Why 10 minutes and not immediately: ten identical "new reply" notices are worse than seeing a
   reply 10 minutes late, and anything urgent in a thread is a mention, which is immediate.
-- `entityType = MESSAGE`, `entityId = rootMessageId`. `payload`: `channelId`, `rootMessageId`,
-  `firstReplyId`, `count`, up to three author ids.
+- `entityType = MESSAGE`, `entityId = rootMessageId`, no actor. `payload`: `channelId`,
+  `rootMessageId`, `count`, `firstReplyId` and `lastReplyId` (the first and last counted reply; the
+  link opens the thread at the first), `lastThreadSeq`, `authorIds` (the latest three).
 
 ### `standup_reminder`
 

@@ -1,0 +1,105 @@
+import { InjectQueue, Processor } from '@nestjs/bullmq';
+import type { Job, Queue } from 'bullmq';
+import type { ThreadRepliesNotificationPayload } from '@app/contracts';
+import { AccessService } from '../../core/access/access.service.js';
+import type { ThreadReplyCreatedPayload } from '../../core/outbox/outbox-events.js';
+import { QUEUES } from '../../core/queue/queue-names.js';
+import { QueueProcessor } from '../../core/queue/queue-processor.js';
+import { NotificationService } from './notification.service.js';
+import {
+  digestFor,
+  THREAD_DIGEST_GRACE_MS,
+  THREAD_DIGEST_JOB,
+  THREAD_DIGEST_WINDOW_MS,
+  THREAD_REPLY_JOB,
+  type ThreadDigestJobData,
+  threadGroupKey,
+} from './thread-digest.js';
+import { ThreadDigestRepository } from './thread-digest.repository.js';
+
+export interface ThreadDigestResult {
+  created: number;
+}
+
+/**
+ * The `notify.digest` queue (UL-347, docs/notifications.md "thread_replies"): replies in one thread
+ * within 10 minutes become one notification per person.
+ *
+ * - `reply`, a `thread.reply.created` outbox event, adds the delayed `digest` job of the thread's
+ *   window. BullMQ's deduplication in throttle mode (`ttl`, without `extend` and `replace`) drops the
+ *   ones added while the window is open, and never moves its end.
+ * - `digest` runs once the window is over and decides everything then: which replies still exist, who
+ *   takes part in the thread, who may read the channel now, whom its level lets through, and what
+ *   each of them has seen. Nobody is told twice about a reply: a mention went out by itself, and a
+ *   later digest counts from where the last one ended.
+ *
+ * At least once: `dedupeKey` names the reply that opened the window, so a second run writes nothing.
+ * A window whose job Redis lost is not made up for; the next reply opens a new one. A provider of
+ * `WorkerModule` only.
+ */
+@Processor(QUEUES.notifyDigest)
+export class ThreadDigestProcessor extends QueueProcessor {
+  constructor(
+    @InjectQueue(QUEUES.notifyDigest) private readonly queue: Queue,
+    private readonly notifications: NotificationService,
+    private readonly repository: ThreadDigestRepository,
+    private readonly access: AccessService,
+  ) {
+    super();
+  }
+
+  async process(job: Job): Promise<ThreadDigestResult> {
+    switch (job.name) {
+      case THREAD_REPLY_JOB:
+        await this.openWindow(job.data as ThreadReplyCreatedPayload);
+        return { created: 0 };
+      case THREAD_DIGEST_JOB:
+        return { created: await this.closeWindow(job.data as ThreadDigestJobData) };
+      default:
+        throw new Error(`Unknown job ${job.name}`);
+    }
+  }
+
+  private async openWindow({ rootMessageId, replyId }: ThreadReplyCreatedPayload): Promise<void> {
+    const data: ThreadDigestJobData = { rootMessageId, firstReplyId: replyId };
+    await this.queue.add(THREAD_DIGEST_JOB, data, {
+      delay: THREAD_DIGEST_WINDOW_MS + THREAD_DIGEST_GRACE_MS,
+      deduplication: { id: threadGroupKey(rootMessageId), ttl: THREAD_DIGEST_WINDOW_MS },
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 5_000 },
+    });
+  }
+
+  private async closeWindow({ rootMessageId, firstReplyId }: ThreadDigestJobData): Promise<number> {
+    const thread = await this.repository.readThread(rootMessageId, firstReplyId);
+    if (thread === null) return 0;
+    const { channelId, workspaceId, replies, participants } = thread;
+    const readers = await this.access.filterChannelReaders(channelId, [...participants.keys()]);
+    const recipients = await this.repository.recipients(rootMessageId, thread, readers);
+    const levels = await this.notifications.channelLevels(channelId, readers);
+    let created = 0;
+    for (const recipient of recipients) {
+      const digest = digestFor(recipient, replies);
+      if (digest === null) continue;
+      const payload: ThreadRepliesNotificationPayload = { channelId, rootMessageId, ...digest };
+      const outcome = await this.notifications.notify(
+        {
+          userId: recipient.userId,
+          // Several people may have replied; `digestFor` never counts the recipient's own (rule A1).
+          actorId: null,
+          workspaceId,
+          type: 'thread_replies',
+          entityType: 'MESSAGE',
+          entityId: rootMessageId,
+          payload,
+          dedupeKey: `${threadGroupKey(rootMessageId)}:${firstReplyId}`,
+          groupKey: threadGroupKey(rootMessageId),
+          channelId,
+        },
+        levels,
+      );
+      if (outcome === 'created') created += 1;
+    }
+    return created;
+  }
+}
