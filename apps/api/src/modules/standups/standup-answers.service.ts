@@ -73,6 +73,9 @@ export class StandupAnswersService {
     userId: string,
   ): Promise<StandupAnswer> {
     const { user, scope } = await this.standups.requireReadableProject(slug, key, userId);
+    if (!(await this.access.can(user, 'project.standup.answer', scope))) {
+      throw refused('answer_forbidden');
+    }
     const run = await this.runs.findRun(scope.projectId, localDate);
     if (!run) throw apiError(404, 'standup.run_not_found');
     const { threadRoot, threadRootId: rootId } = run;

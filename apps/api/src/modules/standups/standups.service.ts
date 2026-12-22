@@ -53,7 +53,7 @@ export class StandupsService {
     const project = workspace && (await this.repository.findProjectByKey(workspace.id, key));
     const user = { id: userId };
     const scope = workspace && project && { workspaceId: workspace.id, projectId: project.id };
-    if (!scope) {
+    if (!scope || !(await this.access.can(user, 'project.read', scope))) {
       throw apiError(404, 'project.not_found');
     }
     return { user, scope };
@@ -78,13 +78,16 @@ export class StandupsService {
     input: UpdateStandupConfigRequest,
     userId: string,
   ): Promise<StandupSettingsResponse> {
-    const { scope } = await this.requireReadableProject(slug, key, userId);
+    const { user, scope } = await this.requireReadableProject(slug, key, userId);
+    if (!(await this.access.can(user, 'project.standup.manage', scope))) {
+      throw apiError(403, 'standup.manage_forbidden');
+    }
     const result = await this.repository.saveConfig(
       scope.workspaceId,
       scope.projectId,
       userId,
       input,
-      () => true,
+      (workspaceRole, projectRole) => this.access.canManageStandup(workspaceRole, projectRole),
     );
     switch (result.status) {
       case 'not_found':
@@ -186,7 +189,7 @@ export class StandupsService {
     for (const row of rows) {
       const channelId = row.threadRoot?.channelId;
       if (channelId !== undefined && !readable.has(channelId)) {
-        readable.set(channelId, user.id !== '');
+        readable.set(channelId, await this.access.can(user, 'channel.read', { channelId }));
       }
     }
     const visible = (row: StandupRunRow) =>
