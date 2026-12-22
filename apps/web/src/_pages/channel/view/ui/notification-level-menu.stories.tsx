@@ -1,11 +1,12 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { http, HttpResponse } from 'msw';
 import { screen, userEvent } from 'storybook/test';
+import { type NotificationLevel, SetNotificationLevelRequestSchema } from '@app/contracts';
 import { startApiMocks } from '@/shared/api-mocks';
 import { NotificationLevelMenu } from './notification-level-menu';
 
 const meta = {
-  title: 'features/NotificationLevelMenu',
+  title: 'pages/ChannelView/NotificationLevelMenu',
   component: NotificationLevelMenu,
   args: { channelId: '0193b3a0-7c1e-7000-8000-000000000011', channelName: 'general' },
 } satisfies Meta<typeof NotificationLevelMenu>;
@@ -13,15 +14,21 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const withLevel = (level: 'ALL' | 'MENTIONS' | 'NONE'): Story => ({
+const withLevel = (level: NotificationLevel): Story => ({
   loaders: [
     async () => {
+      // What the story's "server" holds: a PUT changes what the next GET answers.
+      let stored: NotificationLevel = level;
       await startApiMocks({
         workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
         handlers: [
           http.get('*/api/channels/:channelId/notification-level', () =>
-            HttpResponse.json({ level }),
+            HttpResponse.json({ level: stored }),
           ),
+          http.put('*/api/channels/:channelId/notification-level', async ({ request }) => {
+            ({ level: stored } = SetNotificationLevelRequestSchema.parse(await request.json()));
+            return HttpResponse.json({ level: stored });
+          }),
         ],
       });
       return {};

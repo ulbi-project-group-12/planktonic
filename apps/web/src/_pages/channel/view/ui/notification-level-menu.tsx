@@ -14,7 +14,11 @@ import {
   Typography,
 } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
-import { useChannelNotificationLevel, useSetChannelNotificationLevel } from '../api/level';
+import {
+  useChannelNotificationLevel,
+  useIsChangingNotificationLevel,
+  useSetChannelNotificationLevel,
+} from '../model/notification-level';
 
 const LEVEL_KEYS = { ALL: 'all', MENTIONS: 'mentions', NONE: 'none' } as const;
 
@@ -41,13 +45,14 @@ export function NotificationLevelMenu({
     });
   });
   const level = query.data?.level;
+  const { changing, isChanging } = useIsChangingNotificationLevel(channelId);
 
   // Not the user's to see (an impersonation session) or gone: there is nothing to offer.
   if (hasApiStatus(query.error, 403) || hasApiStatus(query.error, 404)) return null;
 
   const choose = (next: NotificationLevel) => {
-    if (next === level || save.isPending) return;
-    save.mutate({ channelId, data: { level: next } });
+    if (next === level || isChanging()) return;
+    save.mutate({ level: next });
   };
 
   const Icon = level === 'NONE' ? BellOff : Bell;
@@ -74,7 +79,7 @@ export function NotificationLevelMenu({
                 key={option}
                 role="menuitemradio"
                 aria-checked={option === level}
-                disabled={save.isPending}
+                disabled={changing}
                 onSelect={() => {
                   choose(option);
                 }}

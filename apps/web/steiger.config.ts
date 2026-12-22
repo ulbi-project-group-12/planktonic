@@ -53,12 +53,6 @@ export default defineConfig([
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {
-    // Channel notification levels (UL-348) live in the channel header today; the settings page of
-    // all exceptions (UL-350) changes the same setting, so the slice stays a feature of its own.
-    files: ['./src/features/channel-notification-level/**'],
-    rules: { 'fsd/insignificant-slice': 'off' },
-  },
-  {
     // One consumer today (the standup settings page); the standup history and day pages (UL-375)
     // and the answers (UL-373) read the same runs and settings, so the slice stays an entity.
     files: ['./src/entities/standup/**'],

@@ -5,8 +5,9 @@
 // not; the mention itself is stored either way.
 import { randomUUID } from 'node:crypto';
 import type { Job } from 'bullmq';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MessageResponse, NotificationLevelResponseSchema, mentionToken } from '@app/contracts';
+import { AccessService } from '../../src/core/access/access.service.js';
 import {
   type MentionCreatedPayload,
   MentionCreatedPayloadSchema,
@@ -172,6 +173,52 @@ describe('channel notification level (UL-348)', () => {
       data: { projectId, userId: ann, role: 'MEMBER' },
     });
     await expect(level(ann, channelId)).resolves.toBe('NONE');
+  });
+
+  it('writes nothing when the membership goes away between the check and the write', async () => {
+    const { channelId, ann } = await team();
+    const access = stand.apps[0]!.get(AccessService);
+    const check = access.assertCanRead.bind(access);
+    const spy = vi.spyOn(access, 'assertCanRead').mockImplementationOnce(async (user, id) => {
+      const channel = await check(user, id);
+      await stand.prisma.projectMember.deleteMany({ where: { userId: ann } });
+      return channel;
+    });
+
+    const response = await call(ann, channelId, { level: 'NONE' });
+    spy.mockRestore();
+
+    expect(response.status).toBe(404);
+    expect(await stand.prisma.notificationPref.count()).toBe(0);
+  });
+
+  it('lets a standup reminder arrive at "nothing": it is not a channel message', async () => {
+    const { channelId, ann } = await team();
+    expect((await call(ann, channelId, { level: 'NONE' })).status).toBe(200);
+    const prisma = stand.prisma as unknown as PrismaService;
+    const service = new NotificationService(
+      new NotificationsRepository(prisma),
+      new NotificationLevelRepository(prisma),
+    );
+    const { workspaceId } = await stand.prisma.channel.findUniqueOrThrow({
+      where: { id: channelId },
+      select: { workspaceId: true },
+    });
+    const runId = randomUUID();
+
+    await expect(
+      service.notify({
+        userId: ann,
+        actorId: null,
+        workspaceId,
+        type: 'standup_reminder',
+        entityType: 'STANDUP_RUN',
+        entityId: runId,
+        payload: { runId },
+        dedupeKey: `standup:${runId}`,
+        channelId,
+      }),
+    ).resolves.toBe('created');
   });
 
   it('makes no notification at "nothing", and one at "mentions only" or without a setting', async () => {

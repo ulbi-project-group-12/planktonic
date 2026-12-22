@@ -2,7 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { DEFAULT_NOTIFICATION_LEVEL, type NotificationLevel } from '@app/contracts';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 
-/** `NotificationPref` of channels (UL-348). A user without a row is at the default level. */
+/**
+ * Reads `NotificationPref` of channels (UL-348). A user without a row is at the default level.
+ * The write is `NotificationLevelWriteRepository`, which only the api needs.
+ */
 @Injectable()
 export class NotificationLevelRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -25,15 +28,5 @@ export class NotificationLevelRepository {
       select: { userId: true, level: true },
     });
     return new Map(prefs.map(({ userId, level }) => [userId, level]));
-  }
-
-  /** Idempotent; of two parallel writes the last one wins. */
-  async save(userId: string, channelId: string, level: NotificationLevel): Promise<void> {
-    const key = { userId, scopeType: 'CHANNEL' as const, scopeId: channelId };
-    await this.prisma.notificationPref.upsert({
-      where: { userId_scopeType_scopeId: key },
-      create: { ...key, level },
-      update: { level },
-    });
   }
 }

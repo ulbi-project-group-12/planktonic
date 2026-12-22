@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
 import { onlineManager } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { sessionStore } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { Toaster } from '@/shared/ui/toast';
@@ -143,6 +144,88 @@ describe('NotificationLevelMenu (UL-348)', () => {
     } finally {
       onlineManager.setOnline(true);
     }
+  });
+
+  it('allows no second change while one is on its way, even from a reopened menu', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      // Every GET after the first fails: only the rollbacks decide what is shown.
+      http.get(URL, () => HttpResponse.json({ level: 'ALL' }), { once: true }),
+      http.get(URL, () => HttpResponse.json({}, { status: 500 })),
+      http.put(URL, async ({ request }) => {
+        puts.push(await request.json());
+        if (puts.length === 1) await held;
+        return HttpResponse.json({}, { status: 500 });
+      }),
+    );
+    const user = userEvent.setup();
+    const view = render(menu('twice'));
+    await user.click(await trigger('Все (пока только упоминания)'));
+    await user.click(screen.getByRole('menuitemradio', { name: 'Ничего' }));
+    await trigger('Ничего');
+
+    // Another channel and back: a new menu, the same change still on its way.
+    view.rerender(<Toaster />);
+    view.rerender(
+      <>
+        {menu('twice')}
+        <Toaster />
+      </>,
+    );
+    await user.click(await trigger('Ничего'));
+    expect(screen.getByRole('menuitemradio', { name: 'Только упоминания' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await user.keyboard('{Escape}');
+    release();
+    expect(await screen.findByText(failure('twice'))).toBeInTheDocument();
+
+    // The first was refused; so is the second. The confirmed level stays.
+    await user.click(await trigger('Все (пока только упоминания)'));
+    const second = screen.getByRole('menuitemradio', { name: 'Только упоминания' });
+    await waitFor(() => {
+      expect(second).not.toHaveAttribute('aria-disabled');
+    });
+    await user.click(second);
+    await waitFor(() => {
+      expect(puts).toEqual([{ level: 'NONE' }, { level: 'MENTIONS' }]);
+    });
+    expect(await trigger('Все (пока только упоминания)')).toBeInTheDocument();
+  });
+
+  it('keeps quiet about a failure that arrives after the session has ended', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let answered = false;
+    server.use(
+      http.put(URL, async () => {
+        await held;
+        answered = true;
+        return HttpResponse.json({}, { status: 500 });
+      }),
+    );
+    const user = userEvent.setup();
+    render(menu('ended'));
+    await user.click(await trigger('Все (пока только упоминания)'));
+    await user.click(screen.getByRole('menuitemradio', { name: 'Ничего' }));
+    await trigger('Ничего');
+
+    // Signed out in another tab: the token goes, the generation stays.
+    sessionStore.setState({ accessToken: 'token' });
+    sessionStore.setState({ accessToken: undefined });
+    release();
+    await waitFor(() => {
+      expect(answered).toBe(true);
+    });
+    await delay(50);
+
+    expect(screen.queryByText(failure('ended'))).not.toBeInTheDocument();
   });
 
   it('says so even when the menu is gone before the save fails', async () => {
