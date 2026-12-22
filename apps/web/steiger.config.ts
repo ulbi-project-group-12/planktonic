@@ -28,8 +28,8 @@ export default defineConfig([
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {
-    // The decisions tab and the save-decision window use it today; the thread view (UL-378), the
-    // replacement flow (UL-379) and the task card links (UL-380) join next.
+    // The decisions tab and the save-decision window use it today; the thread view (UL-378)
+    // and the task card links (UL-380) join next.
     files: ['./src/entities/decision/**'],
     rules: { 'fsd/insignificant-slice': 'off' },
   },

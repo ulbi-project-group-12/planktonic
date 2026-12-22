@@ -2,11 +2,14 @@
 
 import { useFormatter, useTranslations } from 'next-intl';
 import Link from 'next/link';
+import { type RefObject, useEffect, useRef, useState } from 'react';
 import type { DecisionResponse } from '@app/contracts';
 import { useDecisions } from '@/entities/decision';
 import { hasApiStatus, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Skeleton, Typography } from '@/shared/ui';
+import { buildDecisionChains, type DecisionChain, type ReplacedDecision } from '../model/chains';
+import { SupersedeDecisionDialog } from './supersede-decision-dialog';
 
 interface ProjectDecisionsProps {
   workspaceSlug: string;
@@ -42,11 +45,198 @@ function DecisionSource({
   );
 }
 
-/** The project's decision log (UL-377): newest first, each record readable on its own. */
+function DecisionMeta({ decision }: { decision: DecisionResponse }) {
+  const t = useTranslations('project.decisions');
+  const format = useFormatter();
+  return (
+    <Typography size="caption" color="text-secondary">
+      {t('list.meta', {
+        author: decision.author.name,
+        date: format.dateTime(new Date(decision.createdAt), 'dateTime'),
+      })}
+    </Typography>
+  );
+}
+
+function DecisionText({
+  workspaceSlug,
+  decision,
+}: {
+  workspaceSlug: string;
+  decision: DecisionResponse;
+}) {
+  return (
+    <>
+      <Typography as="p" className="wrap-anywhere whitespace-pre-wrap">
+        {decision.body}
+      </Typography>
+      {decision.sourceMessage ? (
+        <DecisionSource workspaceSlug={workspaceSlug} source={decision.sourceMessage} />
+      ) : null}
+    </>
+  );
+}
+
+const anchorId = (id: string) => `decision-${id}`;
+const anchorClass = 'w-fit text-body-s wrap-anywhere text-brand-text hover:underline';
+
+/** «Replaced» in words, right under the title, so it does not depend on colour. */
+function ReplacedLabel() {
+  const t = useTranslations('project.decisions');
+  return (
+    <span className="w-fit rounded-full bg-sunken px-2 text-caption text-fg-secondary">
+      {t('chain.replaced')}
+    </span>
+  );
+}
+
+/** A decision that is no longer in force: why, what came instead, and its text on demand. */
+function ReplacedItem({
+  workspaceSlug,
+  link: { decision, replacedBy },
+}: {
+  workspaceSlug: string;
+  link: ReplacedDecision;
+}) {
+  const t = useTranslations('project.decisions');
+  return (
+    <li id={anchorId(decision.id)} className="flex flex-col gap-1 border-l-2 border-line pl-4">
+      <Typography as="h4" size="body-s" weight="700" className="wrap-anywhere">
+        {decision.title}
+      </Typography>
+      <ReplacedLabel />
+      <DecisionMeta decision={decision} />
+      <Typography as="p" className="wrap-anywhere whitespace-pre-wrap">
+        {t('chain.reason', { reason: replacedBy.supersedeReason ?? '' })}
+      </Typography>
+      <a href={`#${anchorId(replacedBy.id)}`} className={anchorClass}>
+        {t('chain.replacedBy', { title: replacedBy.title })}
+      </a>
+      <details>
+        <summary className="w-fit cursor-pointer text-body-s text-fg-secondary">
+          {t('chain.showBody')}
+        </summary>
+        <div className="flex flex-col gap-2 pt-2">
+          <DecisionText workspaceSlug={workspaceSlug} decision={decision} />
+        </div>
+      </details>
+    </li>
+  );
+}
+
+function DecisionCard({
+  workspaceSlug,
+  chain: { current, predecessors },
+  onReplace,
+}: {
+  workspaceSlug: string;
+  chain: DecisionChain;
+  onReplace: (decision: DecisionResponse, opener: HTMLElement) => void;
+}) {
+  const t = useTranslations('project.decisions');
+  return (
+    <li id={anchorId(current.id)} className="flex flex-col gap-2 rounded-lg border border-line p-4">
+      <Typography as="h2" size="h5" className="wrap-anywhere">
+        {current.title}
+      </Typography>
+      {current.status === 'SUPERSEDED' ? <ReplacedLabel /> : null}
+      <DecisionMeta decision={current} />
+      {current.supersedes && predecessors.length > 0 ? (
+        <a href={`#${anchorId(current.supersedes.id)}`} className={anchorClass}>
+          {t('chain.replaces', { title: current.supersedes.title })}
+        </a>
+      ) : null}
+      {/* The old decision is not on the page: a link would lead nowhere. */}
+      {current.supersedes && predecessors.length === 0 ? (
+        <Typography size="body-s" color="text-secondary" className="wrap-anywhere">
+          {t('chain.replaces', { title: current.supersedes.title })}
+        </Typography>
+      ) : null}
+      <DecisionText workspaceSlug={workspaceSlug} decision={current} />
+      {current.status === 'ACCEPTED' ? (
+        <Button
+          type="button"
+          variant="secondary"
+          size="s"
+          className="w-fit"
+          aria-label={t('replace.actionFor', { title: current.title })}
+          onClick={(event) => {
+            onReplace(current, event.currentTarget);
+          }}
+        >
+          {t('replace.action')}
+        </Button>
+      ) : null}
+      {predecessors.length > 0 ? (
+        <section className="flex flex-col gap-3 pt-2">
+          <Typography as="h3" size="caption" weight="700" color="text-secondary">
+            {t('chain.title')}
+          </Typography>
+          <ol className="flex flex-col gap-4">
+            {predecessors.map((link) => (
+              <ReplacedItem key={link.decision.id} workspaceSlug={workspaceSlug} link={link} />
+            ))}
+          </ol>
+        </section>
+      ) : null}
+    </li>
+  );
+}
+
+/**
+ * The project's decisions tab (UL-377). The window that replaces a decision (UL-379) lives here
+ * and not in a card or the list: both change or give way to an error when the list is read again,
+ * and the typed text must not go with them.
+ */
 export function ProjectDecisions({ workspaceSlug, projectKey }: ProjectDecisionsProps) {
+  const [replacing, setReplacing] = useState<DecisionResponse | null>(null);
+  // The kit's Modal has no Dialog.Trigger, so the focus is given back here once it is closed: to
+  // the button, or to the page title if the button is gone: the list has changed or was refused.
+  const openerRef = useRef<HTMLElement | null>(null);
+  const titleRef = useRef<HTMLHeadingElement | null>(null);
+  useEffect(() => {
+    if (replacing !== null || openerRef.current === null) return;
+    (openerRef.current.isConnected ? openerRef.current : titleRef.current)?.focus();
+    openerRef.current = null;
+  }, [replacing]);
+
+  return (
+    <>
+      <DecisionList
+        workspaceSlug={workspaceSlug}
+        projectKey={projectKey}
+        titleRef={titleRef}
+        onReplace={(decision, opener) => {
+          openerRef.current = opener;
+          setReplacing(decision);
+        }}
+      />
+      {replacing ? (
+        <SupersedeDecisionDialog
+          workspaceSlug={workspaceSlug}
+          projectKey={projectKey}
+          decision={replacing}
+          onClose={() => {
+            setReplacing(null);
+          }}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** The decision log: current decisions, newest first, each with the ones it replaced. */
+function DecisionList({
+  workspaceSlug,
+  projectKey,
+  titleRef,
+  onReplace,
+}: ProjectDecisionsProps & {
+  titleRef: RefObject<HTMLHeadingElement | null>;
+  onReplace: (decision: DecisionResponse, opener: HTMLElement) => void;
+}) {
   const t = useTranslations('project.decisions');
   const tCommon = useTranslations('common');
-  const format = useFormatter();
   const errorText = useApiErrorText();
   const decisions = useDecisions(workspaceSlug, projectKey);
 
@@ -64,7 +254,7 @@ export function ProjectDecisions({ workspaceSlug, projectKey }: ProjectDecisions
   if (decisions.isError && (decisions.data === undefined || notFound || forbidden)) {
     return (
       <main className={columnClass}>
-        <Typography as="h1" size="h3">
+        <Typography as="h1" size="h3" ref={titleRef} tabIndex={-1} className="outline-none">
           {notFound ? t('list.notFound') : forbidden ? t('list.forbidden') : t('list.loadFailed')}
         </Typography>
         <Typography color="text-secondary">
@@ -101,7 +291,7 @@ export function ProjectDecisions({ workspaceSlug, projectKey }: ProjectDecisions
   return (
     <main className={columnClass}>
       <div className="flex flex-col gap-1">
-        <Typography as="h1" size="h3">
+        <Typography as="h1" size="h3" ref={titleRef} tabIndex={-1} className="outline-none">
           {t('list.title')}
         </Typography>
         <Typography size="caption" color="text-secondary">
@@ -124,28 +314,15 @@ export function ProjectDecisions({ workspaceSlug, projectKey }: ProjectDecisions
         <Typography color="text-secondary">{t('list.empty')}</Typography>
       ) : (
         <ul className="flex flex-col gap-4" aria-label={t('list.title')}>
-          {decisions.data.map((decision) => (
-            <li
-              key={decision.id}
-              id={`decision-${decision.id}`}
-              className="flex flex-col gap-2 rounded-lg border border-line p-4"
-            >
-              <Typography as="h2" size="h5" className="wrap-anywhere">
-                {decision.title}
-              </Typography>
-              <Typography size="caption" color="text-secondary">
-                {t('list.meta', {
-                  author: decision.author.name,
-                  date: format.dateTime(new Date(decision.createdAt), 'dateTime'),
-                })}
-              </Typography>
-              <Typography as="p" className="wrap-anywhere whitespace-pre-wrap">
-                {decision.body}
-              </Typography>
-              {decision.sourceMessage ? (
-                <DecisionSource workspaceSlug={workspaceSlug} source={decision.sourceMessage} />
-              ) : null}
-            </li>
+          {/* Keyed by the first decision of the chain: a card stays the same element, with its
+              focus, when its decision is replaced. */}
+          {buildDecisionChains(decisions.data).map((chain) => (
+            <DecisionCard
+              key={chain.rootId}
+              workspaceSlug={workspaceSlug}
+              chain={chain}
+              onReplace={onReplace}
+            />
           ))}
         </ul>
       )}
