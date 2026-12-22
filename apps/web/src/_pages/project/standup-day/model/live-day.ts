@@ -85,10 +85,15 @@ export function subscribeToStandupDay(
     ]);
     reading = false;
     lastReadAt = Date.now();
-    release(served);
-    // React Query joins the first load instead of replacing it, and it may predate the event.
-    if (before === undefined && day() !== undefined) readIn(pause());
-    else plan();
+    // React Query joins the first load instead of replacing it, and it may predate the event: one
+    // more read follows, and a catch-up waits for that one.
+    if (!stopped && before === undefined && day() !== undefined) {
+      waiting.push(...served);
+      readIn(pause());
+    } else {
+      release(served);
+      plan();
+    }
   };
   /** Starts the timer of the read that is due, if any. */
   const plan = () => {

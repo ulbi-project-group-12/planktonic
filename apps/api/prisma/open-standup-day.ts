@@ -1,7 +1,6 @@
 import { PrismaPg } from '@prisma/adapter-pg';
-import type { PrismaService } from '../src/core/prisma/prisma.service.js';
 import { PrismaClient } from '../src/generated/prisma/client.js';
-import { StandupRunRepository } from '../src/modules/standups/standup-run.repository.js';
+import { openStandupDay } from './standup-day.js';
 
 // For browser tests: opens today's standup of a project as the worker does at its scheduled time,
 // without the reminders.
@@ -22,13 +21,7 @@ async function main(
 ): Promise<void> {
   const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
   try {
-    const config = await prisma.standupConfig.findFirstOrThrow({
-      where: { project: { key: projectKey, workspace: { slug: workspaceSlug } } },
-      select: { id: true },
-    });
-    const runs = new StandupRunRepository(prisma as unknown as PrismaService);
-    const { status } = await runs.openRun(config.id, new Date());
-    if (status !== 'created') throw new Error(`The standup day was not opened: ${status}`);
+    await openStandupDay(prisma, workspaceSlug, projectKey, new Date());
   } finally {
     await prisma.$disconnect();
   }

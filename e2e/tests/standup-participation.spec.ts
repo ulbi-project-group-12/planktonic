@@ -30,12 +30,13 @@ async function clientOf(request: APIRequestContext, user: { email: string; passw
 
 /**
  * A workspace of its own with a project of two: the seeded owner and a new account. Its standup
- * day of today is open. Returns the path of the day's page.
+ * day of today is open. Returns the path of the day's page and what switches the standup off
+ * again: left on, it would post every day for as long as the stand lives.
  */
 async function openStandupDay(
   request: APIRequestContext,
   colleague: { email: string; password: string },
-): Promise<string> {
+): Promise<{ dayPath: string; switchOff: () => Promise<unknown> }> {
   const slug = `std-${randomUUID().replaceAll('-', '').slice(0, 12)}`;
   const project = `/workspaces/${slug}/projects/${PROJECT_KEY}`;
   const owner = await clientOf(request, seedUsers.owner);
@@ -53,21 +54,26 @@ async function openStandupDay(
     type: 'PUBLIC',
     name: 'daily',
   });
-  await owner.send('PUT', `${project}/standup`, {
-    channelId,
-    questions: [{ text: QUESTION }],
-    localTime: '09:00',
-    days: [1, 2, 3, 4, 5, 6, 7],
-    tz: 'UTC',
-    enabled: true,
-  });
+  const save = (enabled: boolean) =>
+    owner.send('PUT', `${project}/standup`, {
+      channelId,
+      questions: [{ text: QUESTION }],
+      localTime: '09:00',
+      days: [1, 2, 3, 4, 5, 6, 7],
+      tz: 'UTC',
+      enabled,
+    });
+  await save(true);
   // The worker opens it at 09:00.
   runApiScript('prisma/open-standup-day.ts', slug, PROJECT_KEY);
   const { runs } = await owner.send<{ runs: { localDate: string }[] }>(
     'GET',
     `${project}/standup/runs`,
   );
-  return `${project}/standups/${runs[0]!.localDate}`;
+  return {
+    dayPath: `${project}/standups/${runs[0]!.localDate}`,
+    switchOff: () => save(false),
+  };
 }
 
 const count = (page: Page, answered: number) =>
@@ -92,20 +98,19 @@ test('counts a colleague who answers the standup while the day is open', async (
   const { owner } = seedUsers;
   const colleague = await registerFreshUser(request, 'std');
   await confirmEmail(request, colleague.email);
-  const dayPath = await openStandupDay(request, colleague);
-
-  await loginAsSeedUser(page, owner);
-  await page.goto(dayPath);
-  await expect(count(page, 0)).toBeVisible();
-  await expect(names(page, 'answeredList')).toHaveCount(0);
-  await expect(names(page, 'pendingList')).toHaveText([owner.name, colleague.name]);
-
   const other = await browser.newContext({
     baseURL: testInfo.project.use.baseURL,
     locale: testInfo.project.use.locale,
     storageState: { cookies: [], origins: [] },
   });
+  const { dayPath, switchOff } = await openStandupDay(request, colleague);
   try {
+    await loginAsSeedUser(page, owner);
+    await page.goto(dayPath);
+    await expect(count(page, 0)).toBeVisible();
+    await expect(names(page, 'answeredList')).toHaveCount(0);
+    await expect(names(page, 'pendingList')).toHaveText([owner.name, colleague.name]);
+
     const otherPage = await other.newPage();
     await otherPage.goto('/login');
     await submitPasswordLogin(otherPage, colleague);
@@ -127,5 +132,6 @@ test('counts a colleague who answers the standup while the day is open', async (
     await expect(page.getByText(text)).toBeVisible();
   } finally {
     await other.close();
+    await switchOff();
   }
 });

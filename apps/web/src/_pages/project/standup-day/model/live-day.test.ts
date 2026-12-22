@@ -306,3 +306,53 @@ it('starts no second read while a slow one is on its way', async () => {
   expect(server.reads).toBe(2);
   expect(shown()).toBe(1);
 });
+
+it('settles a reconnect during the first load only after the read that follows it', async () => {
+  const { server, answer, shown } = open({ loaded: false });
+  await flush();
+  const settled = vi.fn();
+  void vi.mocked(registerCatchUp).mock.lastCall![0]().then(settled);
+  await vi.advanceTimersByTimeAsync(1_000);
+  server.answered = 1;
+  // The first load, which the catch-up joined: it saw the database before the reconnect.
+  await answer();
+  expect(shown()).toBe(0);
+  expect(settled).not.toHaveBeenCalled();
+
+  await vi.advanceTimersByTimeAsync(2_000);
+  expect(server.reads).toBe(2);
+  expect(settled).not.toHaveBeenCalled();
+  await answer();
+
+  expect(shown()).toBe(1);
+  expect(settled).toHaveBeenCalled();
+});
+
+it('settles a reconnect during the first load when the page is closed meanwhile', async () => {
+  const { server, answer, stop } = open({ loaded: false });
+  await flush();
+  const settled = vi.fn();
+  void vi.mocked(registerCatchUp).mock.lastCall![0]().then(settled);
+  await vi.advanceTimersByTimeAsync(1_000);
+
+  stop();
+  await answer();
+  await vi.advanceTimersByTimeAsync(10_000);
+
+  expect(settled).toHaveBeenCalled();
+  expect(server.reads).toBe(1);
+});
+
+it('does not make a lost channel wait for the pause between reads', async () => {
+  const { server, emit, answer } = open();
+  emit('thread:reply:new', replyIn());
+  await answer();
+  emit('thread:reply:new', replyIn());
+  await flush();
+  expect(server.reads).toBe(1);
+
+  emit('channel:removed', { channelIds: [channelId] });
+  await flush();
+
+  expect(server.reads).toBe(2);
+});
