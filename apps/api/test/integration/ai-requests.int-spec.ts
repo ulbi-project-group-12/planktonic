@@ -432,6 +432,49 @@ describe('AiGenerateProcessor on the stand (UL-384)', () => {
     });
   });
 
+  it('sends nothing when a second delivery ended the request of a run still alive (UL-847)', async () => {
+    const { slug, channelId } = await team();
+    const request = await create(body(slug, channelId));
+    const steps: string[] = [];
+    const { processor, emitted } = worker({
+      run: async (context) => {
+        // The row is this run's: the stored start is exactly the claimed one.
+        await context.confirmAccess();
+        steps.push('confirmed');
+        // BullMQ gives the job to another worker after its lock was lost.
+        expect(await processor.process(job(request.id))).toBe('SKIPPED');
+        await context.confirmAccess();
+        steps.push('sent');
+        return answering(context);
+      },
+    });
+
+    expect(await processor.process(job(request.id))).toBe('SKIPPED');
+
+    expect(steps).toEqual(['confirmed']);
+    const row = await stand.prisma.aiRequest.findUniqueOrThrow({ where: { id: request.id } });
+    expect(row).toMatchObject({ status: 'ERROR', errorCode: 'ai.generation_failed', result: null });
+    expect(emitted.map((e) => (e.payload as { status: string }).status)).toEqual([
+      'RUNNING',
+      'ERROR',
+    ]);
+  });
+
+  it('does not take a request that runs again elsewhere for its own (UL-847)', async () => {
+    const { slug, channelId } = await team();
+    const { id } = await create(body(slug, channelId));
+    const repository = new AiRequestsRepository(stand.prisma as unknown as PrismaService);
+    const [first, second] = [new Date(Date.now() - 1_000), new Date()];
+    expect(await repository.claim(id, first)).toBe(true);
+    expect(await repository.isRunning(id, first)).toBe(true);
+    await repository.putBack(id, null);
+    expect(await repository.isRunning(id, first)).toBe(false);
+    expect(await repository.claim(id, second)).toBe(true);
+
+    expect(await repository.isRunning(id, first)).toBe(false);
+    expect(await repository.isRunning(id, second)).toBe(true);
+  });
+
   it('stores ERROR with the contract text, not the provider message, on a provider error', async () => {
     const { slug, channelId } = await team();
     const request = await create(body(slug, channelId));

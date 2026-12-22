@@ -8,7 +8,7 @@ import { QueueProcessor } from '../../core/queue/queue-processor.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
-import { AiAccessLostError } from './ai-errors.js';
+import { AiAccessLostError, AiRunLostError } from './ai-errors.js';
 import { type AiFailure, classifyAiFailure, spentTokens } from './ai-failure.js';
 import { AI_HANDLERS, type AiHandler } from './ai-handler.js';
 import {
@@ -52,7 +52,8 @@ const TIMED_OUT = 'timed_out';
  *   starts a second generation.
  * - A RUNNING row at the start of a job means an earlier attempt died mid-generation (a crash, a
  *   lost lock): its outcome is unknown, so the request ends `ai.generation_failed` rather than
- *   billing the model a second time.
+ *   billing the model a second time. The earlier run may still be alive (it only lost its lock):
+ *   right before the model call it checks that the row is still its own, and sends nothing if not.
  * - Before the claim the author's access to the scope is checked again: the job may have waited
  *   while they left the channel. The handler asks once more right before the model call.
  * - A retryable failure (5xx, timeout of the call, lost connection) puts the row back to QUEUED and
@@ -123,9 +124,10 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       }
       return this.delay(job, token, request, gate);
     }
-    if (!(await this.repository.claim(request.id))) return 'SKIPPED';
+    const claimedAt = new Date();
+    if (!(await this.repository.claim(request.id, claimedAt))) return 'SKIPPED';
     publishAiStatus(this.publisher, request.userId, request.id, 'RUNNING');
-    return this.generate(job, token, request, handler);
+    return this.generate(job, token, request, handler, claimedAt);
   }
 
   /**
@@ -200,6 +202,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     token: string | undefined,
     request: AiRequestRow,
     handler: AiHandler,
+    claimedAt: Date,
   ): Promise<AiGenerateResult> {
     // Observed once: a run the gate refuses has not started, and comes back here.
     const waitedMs = request.startedAt === null ? Date.now() - request.createdAt.getTime() : null;
@@ -223,6 +226,10 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
         confirmAccess: async () => {
           if (!(await this.scopeAccess.canStillRead(request.userId, request))) {
             throw new AiAccessLostError();
+          }
+          // Last, so that as little time as possible passes between it and the call.
+          if (!(await this.repository.isRunning(request.id, claimedAt))) {
+            throw new AiRunLostError();
           }
         },
         emitDelta: (text) => {
@@ -251,6 +258,10 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
         refused = true;
         if (!(await this.repository.putBack(request.id, request.startedAt))) return 'CANCELLED';
         return await this.delay(job, token, request, error);
+      }
+      if (error instanceof AiRunLostError) {
+        this.logger.warn(`AI request ${request.id}: it ended during its run, nothing was sent`);
+        return 'SKIPPED';
       }
       return await this.failed(job, request, controller.signal, error);
     } finally {

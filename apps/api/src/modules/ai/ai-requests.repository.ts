@@ -166,9 +166,19 @@ export class AiRequestsRepository {
     });
   }
 
-  /** QUEUED → RUNNING: the only way a generation starts, so a repeated job never starts a second. */
-  async claim(id: string): Promise<boolean> {
-    return this.move(id, 'QUEUED', { status: 'RUNNING', startedAt: new Date() });
+  /**
+   * QUEUED → RUNNING: the only way a generation starts, so a repeated job never starts a second.
+   * `startedAt` then names the run for {@link isRunning}.
+   */
+  async claim(id: string, startedAt: Date): Promise<boolean> {
+    return this.move(id, 'QUEUED', { status: 'RUNNING', startedAt });
+  }
+
+  /** Whether the request is still RUNNING in the run that claimed it at `startedAt`. */
+  async isRunning(id: string, startedAt: Date): Promise<boolean> {
+    return (
+      (await this.prisma.aiRequest.count({ where: { id, status: 'RUNNING', startedAt } })) === 1
+    );
   }
 
   /** RUNNING → QUEUED after a retryable failure, so the job's next attempt may claim it again. */

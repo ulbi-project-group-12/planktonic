@@ -540,7 +540,8 @@ thread of a project channel (its root and the newest 100 replies, 20 000 charact
 10 task drafts; the user creates the tasks through the ordinary task API. Citations are stored
 without text (`storedMessageCitation`); `AiCitationAccess` fills them for the reader on every read. An
 author who can no longer read the scope gets the request with `result: null`. A handler passes
-`confirmAccess` to `AiProvider.chat` as `beforeSend`, wraps its queries in `untilAborted`, and throws
+`confirmAccess` to `AiProvider.chat` as `beforeSend` (it also stops a run whose request has ended
+meanwhile, UL-847), wraps its queries in `untilAborted`, and throws
 `AiAfterAnswerError` for a failure after the model answered, so that the tokens are counted.
 
 **Stopping the worker (UL-255).** On SIGTERM (`docker stop`, a release) or SIGINT the worker
