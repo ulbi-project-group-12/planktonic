@@ -4,10 +4,22 @@ import { PrismaService } from '../../core/prisma/prisma.service.js';
 import type { ChannelType, Prisma } from '../../generated/prisma/client.js';
 import { standupLocalDate, standupLocalWeekday } from './standup-schedule.js';
 
+/** A standup day that is open: what its reminders are made of (UL-372). */
+export interface OpenedRun {
+  runId: string;
+  localDate: string;
+  /** The time zone `localDate` is a day of. */
+  tz: string;
+  projectId: string;
+  projectKey: string;
+  workspaceId: string;
+  workspaceSlug: string;
+}
+
 export type OpenRunResult =
-  | { status: 'created'; runId: string; messageId: string; localDate: string; channelId: string }
+  | (OpenedRun & { status: 'created'; messageId: string; channelId: string })
   /** A run of this configuration already exists for the day: a repeated or duplicated job. */
-  | { status: 'exists'; localDate: string }
+  | (OpenedRun & { status: 'exists' })
   /** The configuration was deleted (its project or channel went): the scheduler is stale. */
   | { status: 'config_missing' }
   | { status: 'disabled' }
@@ -117,6 +129,21 @@ export class StandupRunRepository {
           AND (workspace_members.role IN ('OWNER', 'ADMIN') OR project_members.role = 'ADMIN')
       `;
       if (!author) return { status: 'no_author' };
+      const [project] = await tx.$queryRaw<{ key: string; workspace_id: string; slug: string }[]>`
+        SELECT projects.key, projects.workspace_id, workspaces.slug
+        FROM projects
+        JOIN workspaces ON workspaces.id = projects.workspace_id
+        WHERE projects.id = ${config.project_id}::uuid
+      `;
+      if (!project) throw new Error(`Project ${config.project_id} vanished under its config`);
+      const opened = {
+        localDate,
+        tz: config.tz,
+        projectId: config.project_id,
+        projectKey: project.key,
+        workspaceId: project.workspace_id,
+        workspaceSlug: project.slug,
+      };
 
       // The questions as they are now: later edits of the settings leave this day alone.
       const questions = StandupQuestionSchema.array().parse(config.questions);
@@ -126,7 +153,14 @@ export class StandupRunRepository {
         ON CONFLICT (config_id, local_date) DO NOTHING
         RETURNING id
       `;
-      if (!run) return { status: 'exists', localDate };
+      if (!run) {
+        const [existing] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM standup_runs
+          WHERE config_id = ${configId}::uuid AND local_date = ${localDate}
+        `;
+        if (!existing) throw new Error(`Standup ${configId}: the run of ${localDate} vanished`);
+        return { status: 'exists', runId: existing.id, ...opened };
+      }
 
       const [sequence] = await tx.$queryRaw<{ last_seq: bigint }[]>`
         UPDATE channels SET last_seq = last_seq + 1
@@ -156,9 +190,25 @@ export class StandupRunRepository {
         status: 'created',
         runId: run.id,
         messageId: message.id,
-        localDate,
         channelId: config.channel_id,
+        ...opened,
       };
     });
+  }
+
+  /**
+   * Who is reminded of a standup day (UL-372): the project's members as they are now, without
+   * deactivated accounts and anybody no longer in the workspace.
+   */
+  async listReminderRecipients(projectId: string, workspaceId: string): Promise<string[]> {
+    const rows = await this.prisma.projectMember.findMany({
+      where: {
+        projectId,
+        user: { deactivatedAt: null, workspaceMemberships: { some: { workspaceId } } },
+      },
+      select: { userId: true },
+      orderBy: { userId: 'asc' },
+    });
+    return rows.map(({ userId }) => userId);
   }
 }
