@@ -84,9 +84,9 @@ export default defineConfig([
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {
-    // Asking the assistant (UL-401) lives in the header panel today; the live answer, citations and
-    // error states (UL-402..UL-404) and the catch-up (UL-405) build on the same slice.
-    files: ['./src/features/ask-ai/**'],
+    // The board is the one consumer today; the move menu without dragging (UL-203) sends the same
+    // mutation from the card, so moving stays a feature of its own.
+    files: ['./src/features/move-task/**'],
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {

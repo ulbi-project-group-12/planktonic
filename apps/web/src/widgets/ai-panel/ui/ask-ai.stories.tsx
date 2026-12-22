@@ -7,7 +7,7 @@ import { clearStoredRequestId, storeRequestId } from '../model/stored-request';
 import { AskAi } from './ask-ai';
 
 const meta = {
-  title: 'features/AskAi',
+  title: 'widgets/AskAi',
   component: AskAi,
   args: { workspaceSlug: 'alpha-team' },
   decorators: [

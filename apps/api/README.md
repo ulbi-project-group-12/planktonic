@@ -516,6 +516,14 @@ channel `rt:relay`; every api replica subscribes to it, parses the message (a pe
 sessions on each replica. Delivery is at most once, like every realtime event: a replica that is
 restarting misses it, and the client heals the gap.
 
+**The AI provider's limits (UL-539).** `modules/ai/provider-gate.ts` counts every model call in
+Redis against `ai.shared_limits` (per minute and per UTC day; background jobs get a share of
+both). Over a limit, or after the provider's 429, an `ai.generate` request stays `QUEUED` with a
+queue position and its job moves to the delayed set without spending an attempt. A spent day makes
+a new interactive `POST /ai/requests` answer 429 `ai.quota_exhausted`. Keys are `ai:gate:<key>:*`.
+A handler must let `ProviderGateBusyError` through, and the whole job runs again after it, so a
+handler that makes several model calls must keep what it already has.
+
 **Stopping the worker (UL-255).** On SIGTERM (`docker stop`, a release) or SIGINT the worker
 takes no new job, waits for the active ones, then closes the queues, Redis and Postgres,
 and exits with code 0. The wait is bounded by `WORKER_SHUTDOWN_TIMEOUT_MS` (25 s), kept below the
@@ -713,6 +721,9 @@ labels `method`, `route` and `status`. `route` is the Express/Nest route templat
 `/api/workspaces/:slug`; unmatched URLs use the fixed value `unmatched`. Socket.IO transport
 requests are left out of this HTTP histogram because long-polling would dominate API latency;
 realtime-specific metrics are a separate task.
+
+The worker also serves `ai_gate_delayed_total{key, reason}` and `ai_queue_wait_seconds{key}`
+(UL-539).
 
 **Worker (UL-258).** The worker runs the same listener on `API_METRICS_HOST:WORKER_METRICS_PORT`
 (`http://127.0.0.1:9465/metrics` in host development), switched by the same

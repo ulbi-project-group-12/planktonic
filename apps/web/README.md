@@ -323,7 +323,7 @@ Otherwise there is no button, its code is not loaded and nothing asks for a ques
 is off everywhere until a worker can answer: UL-397 switches it on, stack by stack.
 
 To see it earlier: `AI_PANEL_ENABLED=true pnpm dev`, `AI_PANEL_ENABLED=true pnpm e2e`, or the
-Storybook stories `features/AskAi` and `widgets/AiPanel`, which do not ask the flag.
+Storybook stories `widgets/AskAi` and `widgets/AiPanel`, which do not ask the flag.
 
 ## FSD lint (Steiger)
 

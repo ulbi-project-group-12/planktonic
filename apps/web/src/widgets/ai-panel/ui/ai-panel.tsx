@@ -3,8 +3,8 @@
 import { Sparkles } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
-import { AskAi } from '@/features/ask-ai';
 import { Button, Modal } from '@/shared/ui';
+import { AskAi } from './ask-ai';
 
 /** The header button of the AI assistant and the panel it opens. */
 export function AiPanel({ workspaceSlug }: { workspaceSlug: string }) {

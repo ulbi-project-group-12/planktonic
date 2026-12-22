@@ -6,7 +6,12 @@ import {
   Logger,
 } from '@nestjs/common';
 import { BaseExceptionFilter } from '@nestjs/core';
-import { errorMessage, RATE_LIMITED_CODE, retryAfterSeconds } from '@app/contracts';
+import {
+  errorMessage,
+  AI_QUOTA_EXHAUSTED_CODE,
+  RATE_LIMITED_CODE,
+  retryAfterSeconds,
+} from '@app/contracts';
 import { errorBody, fallbackErrorCode, statusText } from './api-error.js';
 import { reportUnexpectedError } from './report-error.js';
 
@@ -23,10 +28,11 @@ function isStatusError(error: unknown): error is StatusError {
   return typeof statusCode === 'number' && statusCode >= 400 && statusCode < 600;
 }
 
-/** The `retryAfterMs` of a `request.rate_limited` body, if this is one. */
+/** The `retryAfterMs` of a `request.rate_limited` or `ai.quota_exhausted` body, if this is one. */
 function rateLimitedWait(body: object): number | undefined {
   const { code, retryAfterMs } = body as { code?: unknown; retryAfterMs?: unknown };
-  return code === RATE_LIMITED_CODE && typeof retryAfterMs === 'number' ? retryAfterMs : undefined;
+  const limited = code === RATE_LIMITED_CODE || code === AI_QUOTA_EXHAUSTED_CODE;
+  return limited && typeof retryAfterMs === 'number' ? retryAfterMs : undefined;
 }
 
 /**
@@ -86,7 +92,7 @@ export class ApiExceptionFilter extends BaseExceptionFilter {
       adapter.end(response);
       return;
     }
-    // A per-user rate limit (UL-417) names its wait in the body; RFC 9110 also wants it in
+    // A rate limit (UL-417) or the spent AI quota (UL-539) names its wait in the body; RFC 9110 also wants it in
     // Retry-After, in whole seconds, for clients that do not read the body.
     const retryAfterMs = rateLimitedWait(body);
     if (retryAfterMs !== undefined) {
