@@ -454,6 +454,7 @@ export type ReadUpdatedEvent = z.infer<typeof ReadUpdatedEvent>;
  * Only a hint, at most once: the `mentions` row is the truth (the mention counter, UL-236, counts
  * rows above the read pointer). The mentioned user also gets the message itself as `message:new`;
  * this event only says that it names them, so the client can bump the channel's mention badge.
+ * A mention in a thread reply (UL-841) sends no such event: a reply is outside the badge.
  */
 export const MentionNewEvent = z.object({
   channelId: z.uuid(),

@@ -1,18 +1,21 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { type RefObject, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useLeaveChannel } from '@/entities/channel';
 import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Modal, Typography } from '@/shared/ui';
+import { type DialogOpener, useExternalOpen } from './use-external-open';
 
 interface ChannelLeaveDialogProps {
   workspaceSlug: string;
   channelId: string;
   /** A PRIVATE channel (UL-463) or a group conversation (UL-475): only the wording differs. */
   kind?: 'channel' | 'group';
+  openRef?: RefObject<DialogOpener | null>;
+  triggerClassName?: string;
 }
 
 function isOnChannel(workspaceSlug: string, channelId: string): boolean {
@@ -24,6 +27,8 @@ export function ChannelLeaveDialog({
   workspaceSlug,
   channelId,
   kind = 'channel',
+  openRef,
+  triggerClassName,
 }: ChannelLeaveDialogProps) {
   const t = useTranslations(kind === 'group' ? 'channel.leaveGroup' : 'channel.leave');
   const tCommon = useTranslations('common.actions');
@@ -40,6 +45,10 @@ export function ChannelLeaveDialog({
   });
   // A 404 means the user is already out of the channel: no failure to report.
   const failed = leave.isError && !hasApiStatus(leave.error, 404);
+  const show = () => {
+    setOpen(true);
+  };
+  useExternalOpen(openRef, open, show);
 
   function close() {
     if (leave.isPending) return;
@@ -49,13 +58,7 @@ export function ChannelLeaveDialog({
 
   return (
     <>
-      <Button
-        type="button"
-        variant="secondary"
-        onClick={() => {
-          setOpen(true);
-        }}
-      >
+      <Button type="button" variant="secondary" className={triggerClassName} onClick={show}>
         {t('button')}
       </Button>
       <Modal

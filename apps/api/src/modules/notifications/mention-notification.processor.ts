@@ -15,7 +15,8 @@ export interface MentionNotificationResult {
  * The `notify.mention` queue (UL-341): a `mention.created` outbox event becomes one `mention`
  * notification per person it names (docs/notifications.md). The author is never one (rule A1).
  * Someone the message no longer mentions when the job runs (an edit dropped them, or the message
- * was deleted, which removes its `mentions` rows) gets nothing.
+ * was deleted, which removes its `mentions` rows) gets nothing, and neither does someone who set
+ * the channel to "nothing" (rule A4).
  *
  * At least once: a job may run twice, and `dedupeKey = mention:<messageId>` makes the second run
  * write nothing. A provider of `WorkerModule` only.
@@ -37,9 +38,14 @@ export class MentionNotificationProcessor extends QueueProcessor {
       messageId,
       recipients.map(({ userId }) => userId),
     );
+    const notified = recipients.filter(({ userId }) => mentioned.has(userId));
+    // One query for everyone: `@channel` in a large channel names hundreds of people.
+    const levels = await this.notifications.channelLevels(
+      channelId,
+      notified.map(({ userId }) => userId),
+    );
     let created = 0;
-    for (const { userId, kind } of recipients) {
-      if (!mentioned.has(userId)) continue;
+    for (const { userId, kind } of notified) {
       const payload: MentionNotificationPayload = {
         channelId,
         messageId,
@@ -47,16 +53,20 @@ export class MentionNotificationProcessor extends QueueProcessor {
         authorId,
         kind,
       };
-      const outcome: NotifyOutcome = await this.notifications.notify({
-        userId,
-        actorId: authorId,
-        workspaceId,
-        type: 'mention',
-        entityType: 'MESSAGE',
-        entityId: messageId,
-        payload,
-        dedupeKey: `mention:${messageId}`,
-      });
+      const outcome: NotifyOutcome = await this.notifications.notify(
+        {
+          userId,
+          actorId: authorId,
+          workspaceId,
+          type: 'mention',
+          entityType: 'MESSAGE',
+          entityId: messageId,
+          payload,
+          dedupeKey: `mention:${messageId}`,
+          channelId,
+        },
+        levels,
+      );
       if (outcome === 'created') created += 1;
     }
     return { created };

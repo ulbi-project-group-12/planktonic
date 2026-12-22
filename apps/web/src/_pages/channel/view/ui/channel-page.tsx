@@ -4,7 +4,10 @@ import { ChannelView } from './channel-view';
 
 interface ChannelPageProps {
   params: Promise<{ workspaceSlug: string; channelId: string }>;
-  /** `?message=<id>`: the message to scroll to (a saved message, a task's source; UL-250). */
+  /**
+   * `?message=<id>`: the message to scroll to (a saved message, a task's source; UL-250). With
+   * `?thread=<root id>` it is a reply in that thread, not in the feed (UL-841, `useThreadLink`).
+   */
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }
 
@@ -15,9 +18,9 @@ interface ChannelPageProps {
  */
 export async function ChannelPage({ params, searchParams }: ChannelPageProps) {
   const { workspaceSlug, channelId } = await params;
-  const { message } = (await searchParams) ?? {};
+  const { message, thread } = (await searchParams) ?? {};
   // A malformed id is ignored: the channel still opens, at its newest messages.
-  const target = ChannelId.safeParse(message);
+  const target = ChannelId.safeParse(thread === undefined ? message : undefined);
 
   if (!ChannelId.safeParse(channelId).success) {
     notFound();

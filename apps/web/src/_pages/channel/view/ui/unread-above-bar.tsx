@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { ArrowUp, CheckCheck } from 'lucide-react';
+import { cn } from '@/shared/lib';
 import { Button, Typography } from '@/shared/ui';
 
 const MARKED_TEXT = { all: 'marked', part: 'markedPart', unknown: 'markedUnknown' } as const;
@@ -84,10 +85,17 @@ export function UnreadAboveBar({
       {shown ? (
         <div
           role="region"
-          className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-button border border-line bg-surface px-3 py-2 shadow-sm"
+          // One row on a narrow screen (UL-853); a failed mark needs a row of its own.
+          className={cn(
+            'flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-button border border-line bg-surface px-3 py-2 shadow-sm max-desktop-s:py-0.5',
+            markError == null && 'max-desktop-s:flex-nowrap',
+          )}
           aria-label={t('region')}
         >
-          <Typography size="body-s" className="min-w-40 flex-1">
+          <Typography
+            size="body-s"
+            className="min-w-40 flex-1 max-desktop-s:line-clamp-2 max-desktop-s:min-w-0 max-desktop-s:text-caption"
+          >
             {t('title', { count })}
           </Typography>
           {markError != null ? (
@@ -96,19 +104,36 @@ export function UnreadAboveBar({
             </Typography>
           ) : null}
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <Button type="button" size="s" variant="secondary" onClick={onGo}>
-              <ArrowUp className="size-3.5" aria-hidden />
-              {t('go')}
+            <Button
+              type="button"
+              size="s"
+              variant="secondary"
+              className="max-desktop-s:relative max-desktop-s:size-11 max-desktop-s:px-0"
+              onClick={onGo}
+            >
+              <ArrowUp className="size-5 desktop-s:size-3.5" aria-hidden />
+              <span className="max-desktop-s:sr-only">{t('go')}</span>
             </Button>
             <Button
               type="button"
               size="s"
               loading={markPending}
               aria-describedby={markError != null ? errorId : undefined}
+              // "Retry" stays in words.
+              className={cn(
+                'max-desktop-s:h-11',
+                markError == null && 'max-desktop-s:relative max-desktop-s:w-11 max-desktop-s:px-0',
+              )}
               onClick={onMarkAllRead}
             >
-              <CheckCheck className="size-3.5" aria-hidden />
-              {markError != null ? tCommon('retry') : t('markAll')}
+              {/* While loading the spinner takes the icon's place in the square button. */}
+              <CheckCheck
+                className={cn('size-5 desktop-s:size-3.5', markPending && 'max-desktop-s:hidden')}
+                aria-hidden
+              />
+              <span className={cn(markError == null && 'max-desktop-s:sr-only')}>
+                {markError != null ? tCommon('retry') : t('markAll')}
+              </span>
             </Button>
           </div>
         </div>

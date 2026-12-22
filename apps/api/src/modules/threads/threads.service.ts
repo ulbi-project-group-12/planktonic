@@ -28,6 +28,10 @@ export interface CreateReplyResult {
  * `channel.message.send`; editing and deleting a reply follow the channel message rules. Every
  * committed change is published to the channel's readers after the commit (UL-245):
  * `thread:reply:new` with the root's summary, `thread:reply:updated`, `thread:reply:deleted`.
+ *
+ * Mentions (UL-841) follow the channel message rules: rows and notifications for the named people
+ * who may read the channel, re-synced by an edit, removed by a delete. There is no `mention:new`
+ * for a reply: that event raises the channel's mention badge, which counts channel messages only.
  */
 @Injectable()
 export class ThreadsService {
@@ -76,6 +80,7 @@ export class ThreadsService {
       clientMsgId,
       body,
       (facts) => this.access.canSendMessageFacts(facts),
+      this.messagesService.mentionsOf(channelId, authorId, body),
     );
     if (result === 'missing') throw apiError(404, 'channel.not_found');
     if (result === 'forbidden') throw apiError(403, 'message.send_forbidden');
@@ -158,6 +163,7 @@ export class ThreadsService {
         canSend: (facts) => this.access.canSendMessageFacts(facts),
       },
       rootId,
+      this.messagesService.mentionsOf(channelId, userId, body),
     );
     if (result === 'not_found') throw apiError(404, 'message.not_found');
     if (result === 'forbidden') throw apiError(403, 'message.edit_forbidden');

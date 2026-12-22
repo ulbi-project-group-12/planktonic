@@ -1,7 +1,6 @@
-import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { fileURLToPath } from 'node:url';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
+import { runApiScript } from './api-script.js';
 import { verificationLinkOf } from './mailpit.js';
 import { t } from './messages.js';
 import { resetVerificationLetterQuota } from './rate-limits.js';
@@ -99,36 +98,10 @@ export async function enableTotpThroughSettings(
   return { secret, recoveryCodes };
 }
 
-const PROMOTE_RECOVERY_TIMEOUT_MS = 120_000;
-
 /**
  * Moves the user's pending recovery deadline into the past and promotes its delayed worker job so
  * e2e tests trigger real worker completion explicitly instead of relying on a short delay timer.
  */
 export function completePendingRecoveryNow(email: string): void {
-  const root = fileURLToPath(new URL('../..', import.meta.url));
-  const pnpmExec = process.env.npm_execpath ?? '';
-  const args = [
-    '--filter',
-    '@app/api',
-    'exec',
-    'tsx',
-    'prisma/promote-two-factor-recovery.ts',
-    email,
-  ];
-  if (/(?:^|[\\/])pnpm(?:\.exe|\.c?js)?$/iu.test(pnpmExec) && /\.c?js$/iu.test(pnpmExec)) {
-    execFileSync(process.execPath, [pnpmExec, ...args], {
-      cwd: root,
-      env: process.env,
-      stdio: 'inherit',
-      timeout: PROMOTE_RECOVERY_TIMEOUT_MS,
-    });
-    return;
-  }
-  execFileSync(process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm', args, {
-    cwd: root,
-    env: process.env,
-    stdio: 'inherit',
-    timeout: PROMOTE_RECOVERY_TIMEOUT_MS,
-  });
+  runApiScript('prisma/promote-two-factor-recovery.ts', email);
 }

@@ -32,7 +32,41 @@ model Notification {
   @@unique([userId, dedupeKey])
   // The center's list: the user's rows newest first, keyset-paged on the UUIDv7 id.
   @@index([userId, id(sort: Desc)])
+  // A person's last digest of one thread (UL-347).
+  @@index([userId, groupKey])
   @@index([workspaceId])
   @@index([actorId])
   @@map("notifications")
+}
+
+// What a user wants to hear from one place (UL-348, docs/notifications.md A4). No row means `ALL`.
+// `scope_id` is polymorphic (a channel now, a project with UL-349), so it has no foreign key: a row
+// of a channel the user left, or of a deleted one, is never read and does no harm.
+model NotificationPref {
+  id        String                @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId    String                @map("user_id") @db.Uuid
+  scopeType NotificationPrefScope @map("scope_type")
+  scopeId   String                @map("scope_id") @db.Uuid
+  level     NotificationLevel
+  updatedAt DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, scopeType, scopeId])
+  @@map("notification_prefs")
+}
+
+enum NotificationPrefScope {
+  CHANNEL
+  PROJECT
+
+  @@map("notification_pref_scope")
+}
+
+enum NotificationLevel {
+  ALL
+  MENTIONS
+  NONE
+
+  @@map("notification_level")
 }

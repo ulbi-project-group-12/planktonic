@@ -1,0 +1,54 @@
+'use client';
+
+import { useTranslations } from 'next-intl';
+import { Button } from '@/shared/ui';
+import { useAiQuestion } from '../model/use-ai-question';
+import { AiRequestView } from './ai-request-view';
+import { AskAiForm } from './ask-ai-form';
+
+/** The body of the AI panel: the question form, or the state of the question asked. */
+export function AskAi({ workspaceSlug }: { workspaceSlug: string }) {
+  const t = useTranslations('ai.form');
+  const ai = useAiQuestion(workspaceSlug);
+
+  return (
+    // One height for every state: the centred dialog would move its close button otherwise.
+    <div className="flex h-[min(24rem,60dvh)] flex-col gap-3">
+      <AiRequestView
+        requestId={ai.requestId}
+        request={ai.request}
+        unreachable={ai.unreachable}
+        cancelling={ai.cancelling}
+        cancelError={ai.cancelError}
+        onCancel={ai.cancel}
+        onNewQuestion={ai.startNew}
+        onForget={ai.forget}
+      />
+      {ai.requestId === null ? (
+        <AskAiForm
+          earlier={
+            ai.earlierCount > 0 ? (
+              // Not while a question is on its way: its answer would take the screen over.
+              <Button
+                type="button"
+                variant="secondary"
+                size="s"
+                className="self-start"
+                disabled={ai.sending}
+                onClick={ai.returnToEarlier}
+              >
+                {t('earlier', { count: ai.earlierCount })}
+              </Button>
+            ) : null
+          }
+          value={ai.draft}
+          onChange={ai.setDraft}
+          sending={ai.sending}
+          error={ai.sendError}
+          wait={ai.wait}
+          onSend={ai.send}
+        />
+      ) : null}
+    </div>
+  );
+}

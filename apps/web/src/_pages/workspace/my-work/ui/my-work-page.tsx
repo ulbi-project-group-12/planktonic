@@ -1,5 +1,6 @@
 import { getTranslations } from 'next-intl/server';
 import { Typography } from '@/shared/ui/typography';
+import { MyMentionsSection } from './my-mentions-section';
 import { MyTasksSection } from './my-tasks-section';
 
 interface MyWorkPageProps {
@@ -7,9 +8,9 @@ interface MyWorkPageProps {
 }
 
 /**
- * The workspace's "My work" section (UL-310): the caller's own tasks across every project of the
- * workspace. Mentions (UL-311) and review requests (UL-339) join as further sections later —
- * the page already reads as a list of personal groups, tasks first.
+ * The workspace's "My work" section, a list of personal groups: the caller's own tasks across every
+ * project of the workspace (UL-310), then the messages that mention them (UL-311). Review requests
+ * (UL-339) join as a further section later.
  */
 export async function MyWorkPage({ params }: MyWorkPageProps) {
   const { workspaceSlug } = await params;
@@ -26,6 +27,7 @@ export async function MyWorkPage({ params }: MyWorkPageProps) {
         </Typography>
       </div>
       <MyTasksSection workspaceSlug={workspaceSlug} />
+      <MyMentionsSection workspaceSlug={workspaceSlug} />
     </main>
   );
 }

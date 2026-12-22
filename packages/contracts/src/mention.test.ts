@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import {
   HERE_MENTION,
+  ListMyMentionsQuerySchema,
+  ListMyMentionsResponseSchema,
   MENTION_NEW_EVENT,
   MentionKind,
   MentionNewEvent,
   mentionedUserIds,
   mentionsHere,
   mentionToken,
+  MY_MENTIONS_PAGE_DEFAULT_LIMIT,
+  myMentionsCursor,
+  parseMyMentionsCursor,
 } from './index.js';
 
 const ANN = '0190a6f2-7c4e-7a10-8b2a-0123456789ab';
@@ -93,5 +98,60 @@ describe('MentionNewEvent', () => {
       kind: 'USER',
     });
     expect(result.success).toBe(false);
+  });
+});
+
+describe('my mentions (UL-311)', () => {
+  it('defaults the page size and caps it', () => {
+    expect(ListMyMentionsQuerySchema.parse({})).toEqual({ limit: MY_MENTIONS_PAGE_DEFAULT_LIMIT });
+    expect(ListMyMentionsQuerySchema.parse({ limit: '50' })).toEqual({ limit: 50 });
+    for (const limit of ['0', '51', '-1', '1.5', 'all']) {
+      expect(ListMyMentionsQuerySchema.safeParse({ limit }).success).toBe(false);
+    }
+  });
+
+  it('round-trips the cursor', () => {
+    const cursor = myMentionsCursor('2026-12-10T10:00:00.123Z', ANN);
+    expect(ListMyMentionsQuerySchema.parse({ cursor }).cursor).toBe(cursor);
+    expect(parseMyMentionsCursor(cursor)).toEqual({
+      createdAt: new Date('2026-12-10T10:00:00.123Z'),
+      id: ANN,
+    });
+  });
+
+  it.each([
+    'yesterday',
+    `x_${ANN}`,
+    '2026-12-10T10:00:00.123Z_1',
+    // The right shape, but no such date, and one Postgres has no year for.
+    `2026-13-45T99:99:99Z_${ANN}`,
+    `0000-01-01T00:00:00Z_${ANN}`,
+  ])('refuses the cursor %j', (cursor) => {
+    expect(ListMyMentionsQuerySchema.safeParse({ cursor }).success).toBe(false);
+  });
+
+  it('accepts a channel message and a thread reply, and drops a body', () => {
+    const item = {
+      id: ANN,
+      kind: 'USER',
+      createdAt: '2026-12-10T10:00:00.123Z',
+      message: {
+        id: BOB,
+        channelId: ANN,
+        seq: '7',
+        threadRootId: null,
+        excerpt: 'hi',
+        author: { id: BOB, name: 'Bob' },
+      },
+      channel: { id: ANN, name: null, type: 'DM' },
+    };
+    const reply = { ...item, message: { ...item.message, seq: null, threadRootId: ANN } };
+    const page = { items: [item, reply], nextCursor: null };
+    expect(ListMyMentionsResponseSchema.parse(page)).toEqual(page);
+    const leaky = { ...item, message: { ...item.message, body: 'raw' } };
+    expect(ListMyMentionsResponseSchema.parse({ items: [leaky], nextCursor: null })).toEqual({
+      items: [item],
+      nextCursor: null,
+    });
   });
 });

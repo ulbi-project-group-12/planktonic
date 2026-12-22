@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { type RefObject, useState } from 'react';
 import { ChevronDown, Users } from 'lucide-react';
 import {
   useChannelMembers,
@@ -11,6 +11,7 @@ import {
 import { getApiErrorCode, useApiErrorText } from '@/shared/api';
 import { ChannelInviteForm } from './channel-invite-form';
 import { ChannelPendingInvites } from './channel-pending-invites';
+import { type DialogOpener, useExternalOpen } from './use-external-open';
 import {
   Alert,
   Button,
@@ -27,12 +28,16 @@ interface ChannelMembersProps {
   workspaceSlug: string;
   channelId: string;
   canManagePublicChannel: boolean;
+  openRef?: RefObject<DialogOpener | null>;
+  triggerClassName?: string;
 }
 
 export function ChannelMembers({
   workspaceSlug,
   channelId,
   canManagePublicChannel,
+  openRef,
+  triggerClassName,
 }: ChannelMembersProps) {
   const t = useTranslations('channel');
   const tCommon = useTranslations('common');
@@ -47,16 +52,14 @@ export function ChannelMembers({
   const removeMember = useRemoveChannelMember(workspaceSlug, channelId);
   const updateRole = useUpdateChannelMemberRole(workspaceSlug, channelId);
   const errorText = useApiErrorText();
+  const show = () => {
+    setOpen(true);
+  };
+  useExternalOpen(openRef, open, show);
 
   return (
     <>
-      <Button
-        type="button"
-        variant="secondary"
-        onClick={() => {
-          setOpen(true);
-        }}
-      >
+      <Button type="button" variant="secondary" className={triggerClassName} onClick={show}>
         <Users className="size-4" aria-hidden />
         {t('members')}
       </Button>

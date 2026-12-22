@@ -11,6 +11,7 @@ import {
   StandupReminderNotificationPayload,
 } from '@app/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
+import { openStandupDay } from '../../prisma/standup-day.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
 import { StandupRemindProcessor } from '../../src/modules/standups/standup-remind.processor.js';
@@ -178,6 +179,21 @@ describe('standup runs (UL-371)', () => {
     await save(slug, admin.id, settings(channel.id, { days: [4], enabled: false }));
     await expect(runs.openRun(config.id, thursday)).resolves.toEqual({ status: 'disabled' });
     await expect(stand.prisma.standupRun.count()).resolves.toBe(0);
+  });
+
+  it('prepares a browser test also when the worker has opened the day already', async () => {
+    const { slug, admin, project, channel } = await fixture();
+    await save(slug, admin.id, settings(channel.id, { days: [4] }));
+    const thursday = new Date('2026-12-09T23:00:00.000Z');
+
+    await openStandupDay(stand.prisma, slug, project.key, thursday);
+    await openStandupDay(stand.prisma, slug, project.key, thursday);
+    await expect(stand.prisma.standupRun.count()).resolves.toBe(1);
+
+    await save(slug, admin.id, settings(channel.id, { days: [4], enabled: false }));
+    await expect(openStandupDay(stand.prisma, slug, project.key, thursday)).rejects.toThrow(
+      'disabled',
+    );
   });
 
   it('the worker turns a repeated job for the same day into one thread', async () => {

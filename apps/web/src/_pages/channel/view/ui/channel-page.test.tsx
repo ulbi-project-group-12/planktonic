@@ -30,6 +30,18 @@ describe('ChannelPage', () => {
     expect(element.props).toMatchObject({ jumpToSeq: '42' });
   });
 
+  it('looks for ?message= in the feed, unless it is a reply of ?thread= (UL-841)', async () => {
+    const targetOf = async (query: Record<string, string>) => {
+      const element = await ChannelPage({
+        params: Promise.resolve({ workspaceSlug: 'my-team', channelId: UUID }),
+        searchParams: Promise.resolve(query),
+      });
+      return (element.props as { targetMessageId?: string }).targetMessageId;
+    };
+    expect(await targetOf({ message: UUID })).toBe(UUID);
+    expect(await targetOf({ message: UUID, thread: UUID })).toBeUndefined();
+  });
+
   it.each([['0'], ['-1'], ['abc'], ['4.2'], ['9'.repeat(19)], [['1', '2']]])(
     'ignores ?aroundSeq=%s that is not a seq',
     async (aroundSeq) => {

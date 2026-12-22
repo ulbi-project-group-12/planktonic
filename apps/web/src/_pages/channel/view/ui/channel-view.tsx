@@ -13,15 +13,19 @@ import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
 import { CallSummary } from './call-summary';
+import { ChannelActionsMenu } from './channel-actions-menu';
 import { ChannelLeaveDialog } from './channel-leave-dialog';
 import { ChannelMembers } from './channel-members';
 import { ChannelMessages, type JumpRequest } from './channel-messages';
 import { ChannelSettingsDialog } from './channel-settings-dialog';
 import { closeThread, useOpenThread } from '../model/thread';
+import { useThreadLink } from '../model/thread-link';
 import { MessageComposer, type MentionSource } from './message-composer';
+import { MutedChannelMark, NotificationLevelMenu } from './notification-level-menu';
 import { ScheduledMessagesPanel } from './scheduled-messages-panel';
 import { TypingIndicator } from './typing-indicator';
-import { ThreadPanel } from './thread-panel';
+import { type ReplyEdit, ThreadPanel } from './thread-panel';
+import type { DialogOpener } from './use-external-open';
 
 interface ChannelViewProps {
   workspaceSlug: string;
@@ -34,7 +38,16 @@ interface ChannelViewProps {
 
 const columnClass = 'mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center gap-4 p-8';
 const chatColumnClass =
-  'mx-auto flex h-full w-full min-w-0 max-w-3xl flex-1 flex-col gap-3 px-4 py-4 desktop-s:px-8';
+  'mx-auto flex h-full w-full min-w-0 max-w-3xl flex-1 flex-col gap-2 px-4 py-2 desktop-s:gap-3 desktop-s:px-8 desktop-s:py-4';
+// The narrow header has these actions in its `⋯` menu (UL-853).
+const inMenuClass = 'max-desktop-s:hidden';
+// On a narrow screen the header's buttons are items of the title row itself, so that the call
+// controls can take a row of their own under it.
+const actionsClass = 'ml-auto flex flex-wrap justify-end gap-2 max-desktop-s:contents';
+// Idle: Join sits in the title row. `data-voice-row` (a call, its error, a summary draft): a
+// full-width row under it.
+const voiceClass =
+  'contents max-desktop-s:flex max-desktop-s:items-start max-desktop-s:gap-2 max-desktop-s:has-[[data-voice-row]]:order-last max-desktop-s:has-[[data-voice-row]]:basis-full max-desktop-s:has-[[data-voice-row]]:justify-between';
 
 /**
  * Channel page (UL-178/UL-180/UL-183/UL-192): the channel header, its newest messages, the
@@ -58,7 +71,16 @@ export function ChannelView({
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
   // The composer's file queue: files dropped anywhere on the feed or composer join it (UL-271).
   const addFilesRef = useRef<((files: Iterable<File>) => void) | null>(null);
+  // The `⋯` menu opens the dialogs that are mounted next to their own buttons (UL-853).
+  const membersRef = useRef<DialogOpener | null>(null);
+  const settingsRef = useRef<DialogOpener | null>(null);
+  const leaveRef = useRef<DialogOpener | null>(null);
   const openRootId = useOpenThread(channelId);
+  // Unfinished edits of replies by thread: a closed panel does not lose the text (UL-841).
+  const [replyEdits, setReplyEdits] = useState<Partial<Record<string, ReplyEdit | null>>>({});
+  // Before the effect below: on leaving the channel it stops following the open thread first, so
+  // closing the thread does not touch the next page's address.
+  const threadLink = useThreadLink(channelId);
   // A thread belongs to its channel: leaving the channel closes it (UL-243), so coming back
   // later does not reopen a thread from long ago.
   useEffect(
@@ -127,6 +149,8 @@ export function ChannelView({
   }
   const channelDisplayName = isConversation ? title : `# ${title}`;
   const isArchived = channel.data.archivedAt !== null;
+  const isProjectChannel = isPrivate || channel.data.type === 'PUBLIC';
+  const canOpenSettings = channel.data.canManageChannel && !isArchived;
   // Who may delete others' replies: the same rule as in the feed (UL-478, ADR-0002 §7).
   const canModerate = isConversation
     ? workspace.data?.role === 'OWNER' || workspace.data?.role === 'ADMIN'
@@ -164,65 +188,95 @@ export function ChannelView({
         <header className="flex shrink-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
             <Icon className="size-6 shrink-0 text-fg-muted" aria-hidden />
-            {/* Name and description are free text: a long word must wrap, not widen the page. */}
-            <Typography as="h1" size="h3" className="wrap-anywhere">
-              {title}
-            </Typography>
-            {isPrivate || channel.data.type === 'PUBLIC' ? (
-              <div className="ml-auto flex flex-wrap justify-end gap-2">
-                <VoiceRoomControls
-                  workspaceSlug={workspaceSlug}
-                  channelId={channelId}
-                  disabled={isArchived}
-                />
-                {/* Keyed: an open form never follows the user to another channel. */}
-                <CallSummary
-                  key={channelId}
-                  channelId={channelId}
-                  disabled={isArchived}
-                  onSend={() => {
-                    setSendCount((count) => count + 1);
-                  }}
-                />
+            <div className="contents max-desktop-s:flex max-desktop-s:min-w-24 max-desktop-s:flex-1 max-desktop-s:items-center max-desktop-s:gap-1">
+              {/* Name and description are free text: a long word must wrap, not widen the page. */}
+              <Typography
+                as="h1"
+                size="h3"
+                tabIndex={-1}
+                // Two narrow lines are as high as the buttons beside them (44 px): a name that
+                // wraps when the muted mark appears moves nothing.
+                className="wrap-anywhere max-desktop-s:line-clamp-2 max-desktop-s:min-w-0 max-desktop-s:text-h5 max-desktop-s:leading-5.5"
+              >
+                {title}
+              </Typography>
+              {isProjectChannel ? (
+                <MutedChannelMark key={`muted-${channelId}`} channelId={channelId} />
+              ) : null}
+              {/* The chip would push a button to a second row; here the icon says it. */}
+              {isArchived ? (
+                <span role="img" aria-label={t('archived')} className="shrink-0 desktop-s:hidden">
+                  <Archive className="size-4 text-fg-muted" aria-hidden />
+                </span>
+              ) : null}
+            </div>
+            {isProjectChannel ? (
+              <div className={actionsClass}>
+                <div className={voiceClass}>
+                  <VoiceRoomControls
+                    workspaceSlug={workspaceSlug}
+                    channelId={channelId}
+                    disabled={isArchived}
+                  />
+                  {/* Keyed: an open form never follows the user to another channel. */}
+                  <CallSummary
+                    key={`call-${channelId}`}
+                    channelId={channelId}
+                    disabled={isArchived}
+                    onSend={() => {
+                      setSendCount((count) => count + 1);
+                    }}
+                  />
+                </div>
                 {pinnedMessages}
                 <ChannelMembers
-                  key={channelId}
+                  key={`members-${channelId}`}
                   workspaceSlug={workspaceSlug}
                   channelId={channelId}
                   canManagePublicChannel={
                     channel.data.type === 'PUBLIC' && channel.data.canManageChannel && !isArchived
                   }
+                  openRef={membersRef}
+                  triggerClassName={inMenuClass}
+                />
+                <NotificationLevelMenu
+                  key={`level-${channelId}`}
+                  channelId={channelId}
+                  channelName={title}
+                  triggerClassName={inMenuClass}
                 />
                 {isPrivate ? (
                   <ChannelLeaveDialog
                     key={`leave-${channelId}`}
                     workspaceSlug={workspaceSlug}
                     channelId={channelId}
+                    openRef={leaveRef}
+                    triggerClassName={inMenuClass}
                   />
                 ) : null}
               </div>
             ) : null}
-            {isDirectMessage ? (
-              <div className="ml-auto flex flex-wrap justify-end gap-2">{pinnedMessages}</div>
-            ) : null}
+            {isDirectMessage ? <div className={actionsClass}>{pinnedMessages}</div> : null}
             {isGroup ? (
-              <div className="ml-auto flex flex-wrap justify-end gap-2">
+              <div className={actionsClass}>
                 {pinnedMessages}
                 <ChannelLeaveDialog
                   key={`leave-${channelId}`}
                   workspaceSlug={workspaceSlug}
                   channelId={channelId}
                   kind="group"
+                  openRef={leaveRef}
+                  triggerClassName={inMenuClass}
                 />
               </div>
             ) : null}
             {isArchived ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-caption text-fg-muted">
+              <span className="inline-flex items-center gap-1 rounded-full border border-line bg-sunken px-2 py-0.5 text-caption text-fg-muted max-desktop-s:hidden">
                 <Archive className="size-3.5" aria-hidden />
                 {t('archived')}
               </span>
             ) : null}
-            {channel.data.canManageChannel && !isArchived ? (
+            {canOpenSettings ? (
               <ChannelSettingsDialog
                 workspaceSlug={workspaceSlug}
                 channelId={channelId}
@@ -230,10 +284,26 @@ export function ChannelView({
                   name: channel.data.name,
                   description: channel.data.description,
                 }}
+                openRef={settingsRef}
+                triggerClassName={inMenuClass}
               />
             ) : null}
+            {/* Last in the row, so nothing that loads later moves it. */}
+            <ChannelActionsMenu
+              key={`actions-${channelId}`}
+              channelId={channelId}
+              channelName={title}
+              withNotificationLevel={isProjectChannel}
+              membersRef={isProjectChannel ? membersRef : undefined}
+              settingsRef={canOpenSettings ? settingsRef : undefined}
+              leave={
+                isPrivate || isGroup
+                  ? { openRef: leaveRef, kind: isGroup ? 'group' : 'channel' }
+                  : undefined
+              }
+            />
           </div>
-          <Typography size="caption" color="text-secondary">
+          <Typography size="caption" color="text-secondary" className="max-desktop-s:hidden">
             {t('inWorkspace', { workspace: workspace.data?.name ?? workspaceSlug })}
           </Typography>
           {channel.data.description ? (
@@ -241,7 +311,7 @@ export function ChannelView({
               as="p"
               size="caption"
               color="text-secondary"
-              className="wrap-anywhere line-clamp-2"
+              className="wrap-anywhere line-clamp-2 max-desktop-s:line-clamp-1"
             >
               {channel.data.description}
             </Typography>
@@ -250,7 +320,7 @@ export function ChannelView({
         <VoiceParticipants channelId={channelId} />
         <ScreenShareStage channelId={channelId} />
         <FileDropZone
-          className="flex min-h-0 flex-1 flex-col gap-3"
+          className="flex min-h-0 flex-1 flex-col gap-2 desktop-s:gap-3"
           disabled={isArchived || (isDirectMessage && peer?.active !== true)}
           onFiles={(files) => {
             addFilesRef.current?.(files);
@@ -306,6 +376,12 @@ export function ChannelView({
           rootId={openRootId}
           isArchived={isArchived}
           canModerate={canModerate}
+          targetReplyId={threadLink?.rootId === openRootId ? threadLink.replyId : null}
+          mentionSource={mentionSource}
+          editing={replyEdits[openRootId] ?? null}
+          onEditChange={(change) => {
+            setReplyEdits((all) => ({ ...all, [openRootId]: change(all[openRootId] ?? null) }));
+          }}
         />
       ) : null}
     </div>

@@ -40,7 +40,7 @@ function CompactWorkspaceSwitcher({ onClick }: { onClick: () => void }) {
       variant="secondary"
       size="s"
       onClick={onClick}
-      className="max-w-[96px] truncate desktop-s:hidden"
+      className="max-w-[96px] min-w-0 shrink truncate px-2 desktop-s:hidden"
       aria-label={slug ? t('current', { slug }) : t('choose')}
     >
       <span className="truncate">{slug ?? t('fallback')}</span>
@@ -52,9 +52,11 @@ interface AppHeaderProps {
   onOpenMobileSidebar?: () => void;
   /** The bell and the notification center (UL-341), a widget of its own passed in by the shell. */
   notificationCenter?: ReactNode;
+  /** The AI panel's button (UL-401); the shell passes it only inside a workspace. */
+  aiPanel?: ReactNode;
 }
 
-export function AppHeader({ onOpenMobileSidebar, notificationCenter }: AppHeaderProps) {
+export function AppHeader({ onOpenMobileSidebar, notificationCenter, aiPanel }: AppHeaderProps) {
   const router = useRouter();
   const params = useParams();
   const workspaceSlug = isWorkspaceSlug(params.workspaceSlug) ? params.workspaceSlug : undefined;
@@ -100,13 +102,14 @@ export function AppHeader({ onOpenMobileSidebar, notificationCenter }: AppHeader
         </Suspense>
       ) : null}
 
-      <div className="flex items-center gap-2">
+      <div className="flex min-w-0 items-center gap-1 desktop-s:gap-2">
         {onOpenMobileSidebar ? <CompactWorkspaceSwitcher onClick={onOpenMobileSidebar} /> : null}
 
         {/* On a phone the header has no room for it: the mobile menu carries the switcher. */}
         <LocaleSwitcher className={onOpenMobileSidebar ? 'hidden desktop-s:flex' : undefined} />
         {notificationCenter}
         <DndSwitcher />
+        {aiPanel}
         <ThemeSwitcher />
 
         <Dropdown>

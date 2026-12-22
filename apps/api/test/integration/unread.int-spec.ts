@@ -667,6 +667,26 @@ describe('unread mentions in the lists (UL-236)', () => {
     });
   });
 
+  it('leaves the counters alone for a mention in a thread reply (UL-841)', async () => {
+    const scope = await setup();
+    const channel = await createChannel(scope, 'general');
+    const root = await send(DEFAULT_AUTHOR_ID, channel.id, `<@${scope.member.id}> root`);
+    const reply = await api(
+      DEFAULT_AUTHOR_ID,
+      `/channels/${channel.id}/messages/${root.id}/replies`,
+      { body: { clientMsgId: randomUUIDv7(), body: `<@${scope.member.id}> reply` } },
+    );
+    expect(reply.status).toBe(201);
+    expect(await stand.prisma.mention.count({ where: { userId: scope.member.id } })).toBe(2);
+
+    const [listed] = await listChannels(scope.member.id);
+    expect(listed).toMatchObject({ unreadCount: 1, mentionCount: 1 });
+    expect(await markRead(scope.member.id, channel.id, root.seq)).toMatchObject({
+      unreadCount: 0,
+      mentionCount: 0,
+    });
+  });
+
   it('counts each channel apart, in one list', async () => {
     const scope = await setup();
     const general = await createChannel(scope, 'general');
