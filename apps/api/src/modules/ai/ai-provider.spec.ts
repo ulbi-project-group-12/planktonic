@@ -12,6 +12,7 @@ import {
   AiProvider,
   aiProviderConfigFromEnv,
 } from './ai-provider.js';
+import { type ProviderGate, ProviderGateBusyError } from './provider-gate.js';
 
 // Unique and long, so a leak cannot hide behind a common word.
 const PROMPT = 'unit-prompt-text-ul382-7c1e: summarise the channel';
@@ -111,9 +112,17 @@ const openrouter = new FakeProvider('/api/v1', { prompt_tokens: 340, completion_
 let openaiUrl = '';
 let openrouterUrl = '';
 
+const gate = {
+  acquire: vi.fn<ProviderGate['acquire']>(),
+  throttled: vi.fn<ProviderGate['throttled']>(),
+  succeeded: vi.fn<ProviderGate['succeeded']>(),
+};
+const gateStub = gate as unknown as ProviderGate;
+
 /** The provider exactly as the worker builds it: from the validated environment. */
 function providerFor(env: Record<string, string>): AiProvider {
-  return new AiProvider(aiProviderConfigFromEnv(validateWorkerEnv({ ...BASE_ENV, ...env })));
+  const config = aiProviderConfigFromEnv(validateWorkerEnv({ ...BASE_ENV, ...env }));
+  return new AiProvider(config, gateStub);
 }
 
 const ask = (provider: AiProvider, extra: Partial<Parameters<AiProvider['chat']>[0]> = {}) =>
@@ -124,6 +133,7 @@ const ask = (provider: AiProvider, extra: Partial<Parameters<AiProvider['chat']>
     ],
     schema: summarySchema,
     schemaName: 'channel_summary',
+    priority: 1,
     ...extra,
   });
 
@@ -153,6 +163,9 @@ afterAll(async () => {
 
 // Every test captures the Nest logger: the log tests read it, the rest stay quiet.
 beforeEach(() => {
+  gate.acquire.mockReset().mockResolvedValue({ allowed: true });
+  gate.throttled.mockReset().mockImplementation((_key, ms) => Promise.resolve(ms ?? 1000));
+  gate.succeeded.mockReset().mockResolvedValue(undefined);
   for (const method of ['log', 'warn', 'error', 'debug', 'verbose'] as const) {
     vi.spyOn(Logger.prototype, method).mockImplementation(() => undefined);
   }
@@ -305,12 +318,36 @@ describe('AiProvider.chat rejects a malformed answer', () => {
     await expect(ask(provider())).rejects.toMatchObject({ problem: 'empty' });
   });
 
-  it('does not retry a 429 itself: the job owns the retry policy', async () => {
+  it('does not retry a 429 itself: it pauses the gate and the job waits', async () => {
     openai.reply = () => ({ status: 429, json: { error: { message: 'rate limited' } } });
 
-    await expect(ask(provider())).rejects.toMatchObject({ status: 429 });
+    await expect(ask(provider())).rejects.toMatchObject({ reason: 'cooldown', retryInMs: 1000 });
     expect(openai.requests).toHaveLength(1);
+    expect(gate.throttled).toHaveBeenCalledWith('chat:shared', undefined);
+    expect(gate.succeeded).not.toHaveBeenCalled();
     expect(loggedText()).toContain('status=429 error=RateLimitError');
+  });
+});
+
+describe('AiProvider and the provider gate', () => {
+  const provider = () =>
+    providerFor({ OPENAI_BASE_URL: openaiUrl, AI_CHAT_MODEL: 'gpt-unit-mini' });
+
+  it('takes a slot with the priority of the job before it sends', async () => {
+    await ask(provider(), { priority: 10 });
+
+    expect(gate.acquire).toHaveBeenCalledWith('chat:shared', 10);
+    expect(gate.succeeded).toHaveBeenCalledWith('chat:shared');
+  });
+
+  it('sends nothing when the gate refuses', async () => {
+    gate.acquire.mockResolvedValue({ allowed: false, reason: 'minute', retryInMs: 5000 });
+
+    const error = await ask(provider()).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ProviderGateBusyError);
+    expect(error).toMatchObject({ reason: 'minute', retryInMs: 5000 });
+    expect(openai.requests).toHaveLength(0);
   });
 });
 
@@ -345,9 +382,14 @@ describe('AiProvider without a provider', () => {
   it('is off when the worker has no OPENAI_* variables', async () => {
     const withoutAi: Record<string, string> = { ...BASE_ENV };
     delete withoutAi.OPENAI_API_KEY;
-    const provider = new AiProvider(aiProviderConfigFromEnv(validateWorkerEnv(withoutAi)));
+    const provider = new AiProvider(
+      aiProviderConfigFromEnv(validateWorkerEnv(withoutAi)),
+      gateStub,
+    );
 
     expect(provider.configured).toBe(false);
     await expect(ask(provider)).rejects.toBeInstanceOf(AiNotConfiguredError);
+    // No slot is taken for a call that cannot be made.
+    expect(gate.acquire).not.toHaveBeenCalled();
   });
 });

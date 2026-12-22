@@ -2,7 +2,8 @@
 import { APIConnectionError, APIConnectionTimeoutError, APIError } from 'openai';
 import { describe, expect, it } from 'vitest';
 import { AiResponseInvalidError } from './ai-errors.js';
-import { classifyAiFailure, spentTokens } from './ai-failure.js';
+import { asProviderThrottle, classifyAiFailure, spentTokens } from './ai-failure.js';
+import { ProviderGateUnavailableError } from './provider-gate.js';
 
 function httpError(status: number, body: object = {}): APIError {
   return APIError.generate(
@@ -27,9 +28,31 @@ describe('classifyAiFailure', () => {
     [new APIConnectionTimeoutError(), 'ai.provider_timeout', true],
     [new APIConnectionError({ message: 'socket hang up' }), 'ai.provider_unreachable', true],
     [new AiResponseInvalidError('not_json', 'm', 10, 5), 'ai.generation_failed', false],
+    [new ProviderGateUnavailableError(), 'ai.generation_failed', true],
     [new Error('bug'), 'ai.generation_failed', false],
   ])('%s → %s (retryable: %s)', (error, code, retryable) => {
     expect(classifyAiFailure(error)).toEqual({ code, retryable });
+  });
+});
+
+describe('asProviderThrottle', () => {
+  it('reads the Retry-After of a 429', () => {
+    const headers = new Headers({ 'retry-after': '7' });
+    expect(asProviderThrottle(APIError.generate(429, {}, 'slow down', headers))).toEqual({
+      retryAfterMs: 7000,
+    });
+    expect(asProviderThrottle(httpError(429))).toEqual({ retryAfterMs: undefined });
+  });
+
+  it('is not a spent account or any other failure', () => {
+    for (const error of [
+      httpError(429, { code: 'insufficient_quota' }),
+      httpError(503),
+      new APIConnectionError({ message: 'socket hang up' }),
+      new Error('bug'),
+    ]) {
+      expect(asProviderThrottle(error)).toBeNull();
+    }
   });
 });
 

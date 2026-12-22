@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { collectDefaultMetrics, Gauge, Histogram, Registry } from 'prom-client';
+import { collectDefaultMetrics, Counter, Gauge, Histogram, Registry } from 'prom-client';
 
 export type HttpMetricLabel = 'method' | 'route' | 'status';
 
@@ -55,6 +55,23 @@ export class MetricsService {
     name: 'message_send_latency_seconds',
     help: 'Time from receiving a message send to its commit and message:new emit, in seconds',
     buckets: MESSAGE_SEND_LATENCY_BUCKETS,
+    registers: [this.registry],
+  });
+
+  /** AI jobs put back to wait by the provider gate (UL-539), by gate key and reason. */
+  readonly aiGateDelayed = new Counter<'key' | 'reason'>({
+    name: 'ai_gate_delayed_total',
+    help: 'AI jobs delayed by the provider gate',
+    labelNames: ['key', 'reason'],
+    registers: [this.registry],
+  });
+
+  /** From storing an AI request to its first start. */
+  readonly aiQueueWait = new Histogram<'key'>({
+    name: 'ai_queue_wait_seconds',
+    help: 'Time an AI request waited in the queue before its first start, in seconds',
+    labelNames: ['key'],
+    buckets: [0.1, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600, 1800, 3600, 14_400, 86_400],
     registers: [this.registry],
   });
 

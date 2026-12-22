@@ -106,6 +106,28 @@ export class AiRequestsRepository {
     return { row, created: count === 1 };
   }
 
+  /**
+   * The row's place among the QUEUED ones, in the order the queue runs them (priority, then age),
+   * from 1; null once it is not QUEUED.
+   */
+  async queuePosition(row: AiRequestRow): Promise<number | null> {
+    const { id, priority, createdAt } = row;
+    const [queued, ahead] = await Promise.all([
+      this.prisma.aiRequest.count({ where: { id, status: 'QUEUED' } }),
+      this.prisma.aiRequest.count({
+        where: {
+          status: 'QUEUED',
+          OR: [
+            { priority: { lt: priority } },
+            { priority, createdAt: { lt: createdAt } },
+            { priority, createdAt, id: { lt: id } },
+          ],
+        },
+      }),
+    ]);
+    return queued === 0 ? null : ahead + 1;
+  }
+
   /** QUEUED → RUNNING: the only way a generation starts, so a repeated job never starts a second. */
   async claim(id: string): Promise<boolean> {
     return this.move(id, 'QUEUED', { status: 'RUNNING', startedAt: new Date() });
@@ -114,6 +136,14 @@ export class AiRequestsRepository {
   /** RUNNING → QUEUED after a retryable failure, so the job's next attempt may claim it again. */
   async requeue(id: string, tokens: AiTokens): Promise<boolean> {
     return this.move(id, 'RUNNING', { status: 'QUEUED', ...this.spent(tokens) });
+  }
+
+  /**
+   * RUNNING → QUEUED when the provider gate refused the call. `startedAt` goes back to what it was,
+   * so a request that never reached the model still counts as waiting for its first start.
+   */
+  async putBack(id: string, startedAt: Date | null): Promise<boolean> {
+    return this.move(id, 'RUNNING', { status: 'QUEUED', startedAt });
   }
 
   async finish(id: string, result: Prisma.InputJsonValue, tokens: AiTokens): Promise<boolean> {

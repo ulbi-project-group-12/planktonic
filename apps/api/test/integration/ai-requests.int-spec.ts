@@ -16,6 +16,7 @@ import { APIError, APIUserAbortError } from 'openai';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AiRequest, RateLimitedResponse } from '@app/contracts';
 import { AccessService } from '../../src/core/access/access.service.js';
+import { MetricsService } from '../../src/core/metrics/metrics.service.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
 import type { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
@@ -26,6 +27,7 @@ import type { AiHandler, AiHandlerContext } from '../../src/modules/ai/ai-handle
 import type { AiGenerateJob } from '../../src/modules/ai/ai-priority.js';
 import { AiRequestsRepository } from '../../src/modules/ai/ai-requests.repository.js';
 import { AiScopeAccess } from '../../src/modules/ai/ai-scope-access.js';
+import { ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { EVENT_TIMEOUT_MS } from './support/events.js';
 import { authorization } from './support/http.js';
@@ -207,7 +209,12 @@ describe('POST/GET/cancel /api/ai/requests on the stand (UL-384)', () => {
 
     const own = await call('GET', `/${request.id}`, DEFAULT_AUTHOR_ID);
     expect(own.status).toBe(200);
-    expect(AiRequest.parse(own.body)).toEqual(request);
+    // QUEUED: reading it also says where it stands.
+    expect(AiRequest.parse(own.body)).toMatchObject({
+      ...request,
+      position: 1,
+      etaMs: 60_000,
+    });
 
     const foreign = await call('GET', `/${request.id}`, outsider);
     expect(foreign.status).toBe(404);
@@ -329,6 +336,8 @@ function worker(handler: Partial<AiHandler> & Pick<AiHandler, 'run'>) {
     publisher,
     bus,
     [{ kind: 'CATCHUP', ...handler }],
+    app.get(ProviderGate),
+    new MetricsService(),
   );
   return { processor, emitted };
 }
