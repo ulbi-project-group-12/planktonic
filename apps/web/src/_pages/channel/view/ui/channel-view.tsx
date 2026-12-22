@@ -194,7 +194,9 @@ export function ChannelView({
                 as="h1"
                 size="h3"
                 tabIndex={-1}
-                className="wrap-anywhere max-desktop-s:line-clamp-2 max-desktop-s:min-w-0 max-desktop-s:text-h5"
+                // Two narrow lines are as high as the buttons beside them (44 px): a name that
+                // wraps when the muted mark appears moves nothing.
+                className="wrap-anywhere max-desktop-s:line-clamp-2 max-desktop-s:min-w-0 max-desktop-s:text-h5 max-desktop-s:leading-5.5"
               >
                 {title}
               </Typography>

@@ -41,8 +41,13 @@ export async function expectRoomForTheFeed(
   };
   expect(await height(feed)).toBeGreaterThanOrEqual(130);
   expect(await height(bar)).toBeLessThanOrEqual(52);
-  // One row of buttons; a long channel name takes two lines of the title.
-  expect(await height(page.locator('main header'))).toBeLessThanOrEqual(58);
+  // One row of buttons, also with a name on two lines: a wrap must not move the buttons.
+  const header = page.locator('main header');
+  expect(await height(header)).toBeLessThanOrEqual(45);
+  await page.evaluate(
+    "document.querySelector('main header h1').textContent = 'long-name-'.repeat(20)",
+  );
+  expect(await height(header)).toBeLessThanOrEqual(45);
   // A string: this package compiles without the DOM types.
   expect(
     await page.evaluate<number>(

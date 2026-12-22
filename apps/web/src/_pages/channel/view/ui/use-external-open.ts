@@ -48,4 +48,14 @@ export function useExternalOpen(
     if (returnToRef.current) returnFocus(returnToRef.current);
     returnToRef.current = null;
   }, [open]);
+
+  // Archiving takes the settings dialog away while it is open. If the control is gone too
+  // (another channel, another page), this does nothing.
+  useEffect(
+    () => () => {
+      if (returnToRef.current) returnFocus(returnToRef.current);
+      returnToRef.current = null;
+    },
+    [],
+  );
 }

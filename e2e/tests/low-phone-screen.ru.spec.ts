@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
 import { expectRoomForTheFeed, MESSAGES } from '../support/low-phone-screen.js';
-import { submitPasswordLogin } from '../support/login.js';
 import { translator } from '../support/messages.js';
 import { seedUsers } from '../support/seed-users.js';
 import { createChannel, disposeUnreadChannels } from '../support/unread-channel.js';
@@ -18,13 +17,13 @@ test.use({
 
 test.afterEach(disposeUnreadChannels);
 
-test('360×560: the feed and Send fit in Russian', async ({ page, baseURL, request }) => {
+test('360×560: the feed and Send fit in Russian', async ({ page, baseURL }) => {
   const channel = await createChannel(baseURL!);
   await channel.fillTo(MESSAGES);
   // A sign-in saves its language on an account that has none (UL-451), and the other tests read
-  // this seed user's screens in English: sign in once in English first, then show the profile as
-  // Russian to this page only.
-  const saved = await request.post('/api/auth/login', {
+  // this seed user's screens in English: sign in through the api in English, then show the profile
+  // as Russian to this page only.
+  const saved = await page.request.post('/api/auth/login', {
     data: { email: seedUsers.member.email, password: seedUsers.member.password },
     headers: { 'accept-language': 'en' },
   });
@@ -37,8 +36,5 @@ test('360×560: the feed and Send fit in Russian', async ({ page, baseURL, reque
     await route.fulfill({ response, json: { ...me, locale: 'ru' } });
   });
 
-  await page.goto('/login');
-  await submitPasswordLogin(page, seedUsers.member, ru);
-  await expect(page).not.toHaveURL(/\/login/);
   await expectRoomForTheFeed(page, channel, ru, 'ru');
 });

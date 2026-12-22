@@ -23,6 +23,11 @@ import {
 
 const LEVEL_KEYS = { ALL: 'all', MENTIONS: 'mentions', NONE: 'none' } as const;
 
+/** False when the level is not the user's to see (an impersonation session), or is gone. */
+function isLevelAvailable(error: unknown): boolean {
+  return !hasApiStatus(error, 403) && !hasApiStatus(error, 404);
+}
+
 /**
  * The level of one channel and the change of it, shared by the bell menu and the narrow header's
  * `⋯` menu (UL-853). Both use one query and one mutation key, so one change runs at a time.
@@ -49,8 +54,7 @@ export function useNotificationLevelControl(
     level,
     changing,
     isPending: query.isPending,
-    // Not the user's to see (an impersonation session) or gone: there is nothing to offer.
-    available: !hasApiStatus(query.error, 403) && !hasApiStatus(query.error, 404),
+    available: isLevelAvailable(query.error),
     retry: () => {
       void query.refetch();
     },
@@ -121,7 +125,8 @@ export function MutedChannelMark({ channelId }: { channelId: string }) {
   const t = useTranslations('channel.notificationLevel');
   const query = useChannelNotificationLevel(channelId);
 
-  if (query.data?.level !== 'NONE') return null;
+  // A refused refetch leaves the old level in the cache.
+  if (query.data?.level !== 'NONE' || !isLevelAvailable(query.error)) return null;
 
   return (
     <span

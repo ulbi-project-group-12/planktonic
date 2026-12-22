@@ -3,6 +3,7 @@ import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { delay, HttpResponse, http } from 'msw';
 import { VirtuosoMockContext } from 'react-virtuoso';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { getNotificationLevelGetQueryKey } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { ChannelView } from './channel-view';
@@ -47,12 +48,12 @@ function open(channel: Record<string, unknown> = {}) {
       }),
     ),
   );
-  renderWithApi(
+  const { queryClient } = renderWithApi(
     <VirtuosoMockContext value={{ viewportHeight: 300, itemHeight: 60 }}>
       <ChannelView workspaceSlug={SLUG} channelId={CHANNEL_ID} />
     </VirtuosoMockContext>,
   );
-  return userEvent.setup();
+  return Object.assign(userEvent.setup(), { queryClient });
 }
 
 const more = () => screen.findByRole('button', { name: 'More channel actions' });
@@ -241,5 +242,36 @@ describe('ChannelActionsMenu (UL-853)', () => {
     expect(screen.queryAllByRole('img', { name: 'Channel notifications: Nothing' })).toHaveLength(
       marks,
     );
+  });
+
+  it.each([403, 404])(
+    'takes the mark away when the level is refused later (%i)',
+    async (status) => {
+      level = 'NONE';
+      const { queryClient } = open();
+      const mark = { name: 'Channel notifications: Nothing' };
+      expect(await screen.findByRole('img', mark)).toBeInTheDocument();
+
+      server.use(
+        http.get('*/api/channels/:channelId/notification-level', () =>
+          HttpResponse.json({ statusCode: status, code: 'common.forbidden' }, { status }),
+        ),
+      );
+      await queryClient.refetchQueries({ queryKey: getNotificationLevelGetQueryKey(CHANNEL_ID) });
+
+      await waitFor(() => {
+        expect(screen.queryByRole('img', mark)).not.toBeInTheDocument();
+      });
+    },
+  );
+
+  it('keeps two lines of the title as high as the buttons beside it', async () => {
+    // jsdom has no layout; low-phone-screen.spec.ts measures it. 2 × 22 px = the 44 px buttons.
+    open();
+    expect(await screen.findByRole('heading', { name: 'general' })).toHaveClass(
+      'max-desktop-s:line-clamp-2',
+      'max-desktop-s:leading-5.5',
+    );
+    expect(await more()).toHaveClass('size-11');
   });
 });
