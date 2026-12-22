@@ -84,6 +84,12 @@ export default defineConfig([
     rules: { 'fsd/insignificant-slice': 'off' },
   },
   {
+    // The board is the one consumer today; the move menu without dragging (UL-203) sends the same
+    // mutation from the card, so moving stays a feature of its own.
+    files: ['./src/features/move-task/**'],
+    rules: { 'fsd/insignificant-slice': 'off' },
+  },
+  {
     // The FSD Next.js guide renames app/pages to _app/_pages so they cannot clash with Next's
     // routing folders (D-17); @feature-sliced/filesystem maps them, but this rule compares raw names.
     files: ['./src/_app/**', './src/_pages/**'],

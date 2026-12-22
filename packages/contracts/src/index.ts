@@ -3,19 +3,25 @@ export {
   type CreateDecisionRequest,
   CreateDecisionRequestSchema,
   DECISION_BODY_MAX_LENGTH,
+  DECISION_SUPERSEDE_REASON_MAX_LENGTH,
   DECISION_TITLE_MAX_LENGTH,
   DecisionBodySchema,
   type DecisionIdParams,
   DecisionIdParamsSchema,
+  type DecisionLink,
+  DecisionLinkSchema,
   type DecisionResponse,
   DecisionResponseSchema,
   type DecisionSourceMessage,
   DecisionSourceMessageSchema,
   type DecisionStatus,
   DecisionStatusSchema,
+  DecisionSupersedeReasonSchema,
   DecisionTitleSchema,
   type ListDecisionsResponse,
   ListDecisionsResponseSchema,
+  type SupersedeDecisionRequest,
+  SupersedeDecisionRequestSchema,
 } from './decision.js';
 export {
   CHANNEL_DESCRIPTION_MAX_LENGTH,
@@ -406,12 +412,23 @@ export {
 } from './thread.js';
 export {
   HERE_MENTION,
+  type ListMyMentionsQuery,
+  ListMyMentionsQuerySchema,
+  type ListMyMentionsResponse,
+  ListMyMentionsResponseSchema,
   MENTION_KINDS,
   MENTION_PATTERN,
   MentionKind,
   mentionedUserIds,
   mentionsHere,
   mentionToken,
+  MY_MENTION_EXCERPT_LENGTH,
+  MY_MENTIONS_PAGE_DEFAULT_LIMIT,
+  MY_MENTIONS_PAGE_LIMIT,
+  type MyMention,
+  MyMentionSchema,
+  myMentionsCursor,
+  parseMyMentionsCursor,
 } from './mention.js';
 export {
   ChannelScheduledMessagesParams,
@@ -1002,3 +1019,12 @@ export {
   StandupReminderNotificationPayload,
   type StandupReminderNotificationPayloadInput,
 } from './notification.js';
+export {
+  DEFAULT_NOTIFICATION_LEVEL,
+  NOTIFICATION_LEVELS,
+  NotificationLevel,
+  type NotificationLevelResponse,
+  NotificationLevelResponseSchema,
+  type SetNotificationLevelRequest,
+  SetNotificationLevelRequestSchema,
+} from './notification-level.js';

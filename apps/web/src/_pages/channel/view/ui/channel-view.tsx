@@ -19,6 +19,7 @@ import { ChannelMessages, type JumpRequest } from './channel-messages';
 import { ChannelSettingsDialog } from './channel-settings-dialog';
 import { closeThread, useOpenThread } from '../model/thread';
 import { MessageComposer, type MentionSource } from './message-composer';
+import { NotificationLevelMenu } from './notification-level-menu';
 import { ScheduledMessagesPanel } from './scheduled-messages-panel';
 import { TypingIndicator } from './typing-indicator';
 import { ThreadPanel } from './thread-panel';
@@ -192,6 +193,11 @@ export function ChannelView({
                   canManagePublicChannel={
                     channel.data.type === 'PUBLIC' && channel.data.canManageChannel && !isArchived
                   }
+                />
+                <NotificationLevelMenu
+                  key={`level-${channelId}`}
+                  channelId={channelId}
+                  channelName={title}
                 />
                 {isPrivate ? (
                   <ChannelLeaveDialog

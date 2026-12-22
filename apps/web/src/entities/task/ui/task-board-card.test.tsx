@@ -14,6 +14,7 @@ function task(extra: Partial<BoardTask> = {}): BoardTask {
     priority: 'HIGH',
     assignee: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec3', name: 'Ann Lee' },
     dueAt: null,
+    version: 1,
     ...extra,
   };
 }

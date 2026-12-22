@@ -46,7 +46,13 @@
     "loadFailed": "Couldn’t load the board",
     "refreshFailed": "Couldn’t refresh the board",
     "refreshFailedHint": "Showing the last loaded board. Check your connection and try again.",
-    "backToProject": "Back to project"
+    "backToProject": "Back to project",
+    "move": {
+      "failed": "Couldn’t move {key}",
+      "noAnswer": "No answer from the server. Check your connection: the move may not have been saved.",
+      "moving": "Moving {key}…",
+      "moved": "{key} moved"
+    }
   },
   "view": {
     "loading": "Loading the task",
@@ -223,7 +229,7 @@
   },
   "myWork": {
     "title": "My work",
-    "subtitle": "Your tasks across the projects of this workspace.",
+    "subtitle": "Your tasks and mentions in this workspace.",
     "tasksSection": "Tasks",
     "loading": "Loading your tasks",
     "empty": "No open tasks assigned to you in this workspace yet.",
@@ -232,6 +238,16 @@
     "notFoundHint": "The workspace was deleted, or you no longer have access to it.",
     "backToWorkspaces": "All workspaces",
     "refreshFailed": "Couldn’t refresh your tasks",
-    "tableCaption": "My tasks in {project}"
+    "tableCaption": "My tasks in {project}",
+    "mentionsSection": "Mentions",
+    "mentionsLoading": "Loading your mentions",
+    "mentionsEmpty": "Nobody has mentioned you in this workspace yet.",
+    "mentionsLoadFailed": "Couldn’t load your mentions.",
+    "mentionsRefreshFailed": "Couldn’t refresh your mentions",
+    "mentionsMoreFailed": "Couldn’t load older mentions",
+    "mentionsLoadMore": "Show older mentions",
+    "mentionHere": "Mentioned everyone in the channel",
+    "mentionDirect": "Direct message",
+    "mentionGroup": "Group conversation"
   }
 }
