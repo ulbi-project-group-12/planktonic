@@ -462,6 +462,7 @@ describe('MessagesRepository.delete', () => {
         message: { updateMany, findUnique },
         pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        standupAnswer: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
       };
       return callback(tx);
     });
@@ -480,6 +481,7 @@ describe('MessagesRepository.delete', () => {
           message: { updateMany: ReturnType<typeof vi.fn>; findUnique: ReturnType<typeof vi.fn> };
           pin: { deleteMany: ReturnType<typeof vi.fn> };
           mention: { deleteMany: ReturnType<typeof vi.fn> };
+          standupAnswer: { deleteMany: ReturnType<typeof vi.fn> };
         }
       | undefined;
     const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
@@ -490,6 +492,7 @@ describe('MessagesRepository.delete', () => {
         message: { updateMany, findUnique },
         pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        standupAnswer: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
       };
       return callback(capturedTx);
     });
@@ -517,6 +520,9 @@ describe('MessagesRepository.delete', () => {
     });
     // The pins of the deleted message go in the same transaction (UL-248).
     expect(capturedTx?.pin.deleteMany).toHaveBeenCalledWith({ where: { messageId: row.id } });
+    expect(capturedTx?.standupAnswer.deleteMany).toHaveBeenCalledWith({
+      where: { messageId: row.id },
+    });
     // And its mentions (UL-235), so no mention counter keeps counting it.
     expect(capturedTx?.mention.deleteMany).toHaveBeenCalledWith({ where: { messageId: row.id } });
   });
@@ -592,6 +598,7 @@ describe('MessagesRepository.delete', () => {
           message: { updateMany, findUnique: vi.fn().mockResolvedValue(currentRow) },
           pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
           mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+          standupAnswer: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         }),
       );
       return { updateMany, repository: setup(vi.fn(), $transaction) };
@@ -636,6 +643,7 @@ describe('MessagesRepository.delete', () => {
           message: { updateMany, findUnique: vi.fn().mockResolvedValue(deletedRow) },
           pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
           mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+          standupAnswer: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         }),
       );
       const repository = setup(vi.fn(), $transaction);

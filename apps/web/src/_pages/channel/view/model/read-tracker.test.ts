@@ -344,6 +344,25 @@ describe('createReadTracker (UL-231, UL-788)', () => {
     expect(send.mock.calls).toEqual([['11'], ['12'], ['12']]);
   });
 
+  it('sends further marks with a growing pause while the server refuses all of them', async () => {
+    const send = vi.fn<(seq: string) => Promise<void>>(() => Promise.reject(new Error('refused')));
+    const tracker = createReadTracker(send, {
+      active: true,
+      readThroughSeq: '10',
+      canRetry: () => false,
+    });
+    // A message a second, all of them read.
+    for (let seq = 11; seq <= 190; seq += 1) {
+      tracker.update({}, String(seq), true);
+      await vi.advanceTimersByTimeAsync(1_000);
+    }
+    // After 2, 4, 8 and 16 seconds, then every 30: not 180 times.
+    expect(send.mock.calls.length).toBeLessThanOrEqual(10);
+    send.mockImplementation(() => Promise.resolve());
+    await vi.advanceTimersByTimeAsync(LONGEST_MARK_RETRY_MS);
+    expect(send).toHaveBeenLastCalledWith('190');
+  });
+
   it('on dispose sends a failed mark once more and then nothing', async () => {
     const send = vi.fn<(seq: string) => Promise<void>>(() => Promise.reject(new Error('down')));
     const tracker = trackerFor(send, '10');

@@ -3,7 +3,10 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { ChecklistItem, TaskResponse } from '@app/contracts';
 import { taskKeys } from '@/entities/task';
 import {
+  assertNotedSession,
+  getSessionStamp,
   hasApiStatus,
+  noteSessionStamp,
   taskChecklistAdd,
   taskChecklistDelete,
   taskChecklistUpdate,
@@ -90,6 +93,7 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
   };
 
   const send = async (action: ChecklistAction): Promise<ChecklistItem | null> => {
+    assertNotedSession(action);
     switch (action.kind) {
       case 'add':
         return taskChecklistAdd(workspaceSlug, projectKey, taskKey, { text: action.text });
@@ -116,8 +120,11 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
     // the last answer.
     scope: { id: `task-checklist:${detailKey.join('/')}` },
     onMutate: async (action) => {
+      const session = noteSessionStamp(action);
       // A refetch in flight would land after the optimistic change and wipe it from the card.
       await queryClient.cancelQueries({ queryKey: detailKey });
+      // The session ended during the wait: the card is the next person's, nothing will be sent.
+      if (session !== getSessionStamp()) return { session };
       if (action.kind === 'add') {
         updateItems((items) => [
           ...items,
@@ -132,8 +139,10 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
       } else {
         updateItems((items) => items.filter((item) => item.id !== action.item.id));
       }
+      return { session };
     },
-    onSuccess: async (item, action) => {
+    onSuccess: async (item, action, { session }) => {
+      if (session !== getSessionStamp()) return;
       if (action.kind === 'add' && item) {
         // A refetch that landed meanwhile may already carry the item, or may have dropped the
         // optimistic row with a snapshot from before the insert: keep exactly one copy either way.
@@ -153,12 +162,14 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
         // the task once more after the deletion.
         if (queryClient.isFetching({ queryKey: detailKey }) > 0) {
           await queryClient.cancelQueries({ queryKey: detailKey });
+          if (session !== getSessionStamp()) return;
           void queryClient.invalidateQueries({ queryKey: detailKey });
         }
         updateItems((items) => items.filter((row) => row.id !== action.item.id));
       }
     },
-    onError: (error, action) => {
+    onError: (error, action, context) => {
+      if (context && context.session !== getSessionStamp()) return;
       // Undo only this change, and only where the cache still shows it.
       if (action.kind === 'add') {
         updateItems((items) => items.filter((item) => item.id !== action.clientId));

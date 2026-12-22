@@ -106,4 +106,24 @@ describe('unsubscribeBrowser', () => {
     stubWorker(null);
     await expect(unsubscribeBrowser()).resolves.toBeUndefined();
   });
+  it('asks whether it may drop the subscription after reading it, not before', async () => {
+    const existing = fakeSubscription(base64UrlToBytes(KEY));
+    const pushManager = stubWorker(existing);
+    let read: () => void = () => undefined;
+    pushManager.getSubscription.mockReturnValue(
+      new Promise((resolve) => {
+        read = () => {
+          resolve(existing);
+        };
+      }),
+    );
+    let taken = false;
+    const dropped = unsubscribeBrowser(() => !taken);
+    // Somebody takes the subscription over while the browser is still reading it.
+    taken = true;
+    read();
+
+    await expect(dropped).resolves.toBeUndefined();
+    expect(existing.unsubscribe).not.toHaveBeenCalled();
+  });
 });

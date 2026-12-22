@@ -1,11 +1,12 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { sessionStore, setAccessTokenProvider } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { LinkedAccountsPage } from './linked-accounts-page';
+import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -158,5 +159,37 @@ describe('LinkedAccountsPage', () => {
 
     expect(await screen.findByText('Couldn’t link the account')).toBeInTheDocument();
     expect(screen.getByText((content) => content.includes(excerpt))).toBeInTheDocument();
+  });
+});
+
+describe('an answer after the session ended', () => {
+  it.each([
+    ['before anyone signs in', false],
+    ['after somebody else signed in', true],
+  ])('does not leave for GitHub %s', async (_name, nextUserSignsIn) => {
+    startTestSession();
+    listAccounts([]);
+    const assign = vi.fn();
+    const { origin, pathname, href, protocol } = window.location;
+    vi.stubGlobal('location', { origin, pathname, href, protocol, search: '', hash: '', assign });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const held = holdAnswer(() =>
+      HttpResponse.json({ authorizeUrl: 'https://github.com/login/oauth/authorize?state=x' }),
+    );
+    server.use(http.post('*/api/auth/github/link', held.handler));
+    const { queryClient } = renderWithApi(<LinkedAccountsPage />, { locale: 'en' });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Link account' }));
+    await held.asked;
+
+    await leaveFromAnotherTab({ nextUserSignsIn });
+    held.answer();
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+
+    expect(assign).not.toHaveBeenCalled();
   });
 });

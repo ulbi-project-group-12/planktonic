@@ -80,8 +80,9 @@ export function LoginForm({ next }: { next?: string } = {}) {
 
   const finishSignIn = async () => {
     // Answers cached for whoever used this tab before belong to another account: without
-    // this, a workspace list younger than the client's staleTime would be shown as ours.
-    queryClient.removeQueries();
+    // this, a workspace list younger than the client's staleTime would be shown as ours. Mutations
+    // still waiting (offline, or queued) are dropped too: they would be sent as the new account.
+    queryClient.clear();
     const destination = routes.afterLogin(next);
     if (destination !== routes.workspaces()) {
       consumeVerificationContinuation(destination);

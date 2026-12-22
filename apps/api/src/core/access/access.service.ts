@@ -66,6 +66,7 @@ export type Permission =
   | 'project.member.role.change'
   | 'project.leave'
   | 'project.standup.manage'
+  | 'project.standup.answer'
   | 'project.task.read'
   | 'project.task.write'
   | 'project.decision.read'
@@ -221,7 +222,10 @@ export class AccessService {
           ? this.canManageStandup(role, projectRole)
           : this.canUpdateProject(role, projectRole);
       }
-      case 'project.leave': {
+      // Leaving and answering the standup take membership itself: a workspace admin outside the
+      // project manages it but has nothing to leave and no standup of their own (UL-373).
+      case 'project.leave':
+      case 'project.standup.answer': {
         const { workspaceId, projectId } = scope;
         return !!workspaceId && !!projectId && this.isProjectMember(user, workspaceId, projectId);
       }

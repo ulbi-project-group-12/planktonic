@@ -83,7 +83,7 @@ export class ThreadsService {
     if (result === 'nested') throw apiError(409, 'thread.nested_reply');
     if (!result.created) return this.retried(result.row, channelId, rootId);
     const reply = toReplyResponse(result.row);
-    await this.publishReply(reply);
+    await this.announceReply(reply);
     return { reply, created: true };
   }
 
@@ -93,7 +93,7 @@ export class ThreadsService {
    * client keeps the summary with the greater `replyCount`, so the order of delivery does not
    * matter. A root gone by now (it cannot be hard-deleted, but be safe) publishes nothing.
    */
-  private async publishReply(reply: ThreadReplyResponse): Promise<void> {
+  async announceReply(reply: ThreadReplyResponse): Promise<void> {
     // The reply is committed: a failed read here must not turn its POST into a 500, since the
     // retry would be answered from the stored row and publish nothing. Delivery is at most once
     // anyway; clients catch up on reconnect and on a threadSeq gap.

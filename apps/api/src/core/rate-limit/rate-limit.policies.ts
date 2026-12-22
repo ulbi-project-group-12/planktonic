@@ -7,7 +7,7 @@ export interface RateLimitWindow {
 /**
  * Every per-user limit in one place (UL-417, STACK §4.7). A policy is a set of windows that all
  * have to pass, counted together in Redis (RateLimitStore), so the two api replicas share them.
- * UL-418 adds uploads and AI here.
+ * UL-418 adds uploads here. The AI request limit is a system setting (`rate_limits.ai_request`).
  *
  * - `message.send`: 5 per 5 s against bursts and 60 per minute against a steady flood.
  * - `typing`: 1 per 2 s; the socket drops the rest silently.

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '../../generated/prisma/client.js';
+import { type MessageKind, Prisma } from '../../generated/prisma/client.js';
 import type { MessageSendFacts } from '../../core/access/access.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { messagePlainText } from '../messages/message-plain-text.js';
@@ -13,9 +13,20 @@ import { type MessageRow, MessagesRepository } from '../messages/messages.reposi
 export type CreateReplyRepositoryResult =
   { row: MessageRow; created: boolean } | 'missing' | 'forbidden' | 'root_not_found' | 'nested';
 
-type CreateReplyTxResult =
-  | { status: 'missing' | 'forbidden' | 'root_not_found' | 'nested' }
-  | { status: 'created'; row: MessageRow };
+type InsertReplyResult =
+  { status: 'root_not_found' | 'nested' } | { status: 'created'; row: MessageRow };
+
+type CreateReplyTxResult = { status: 'missing' | 'forbidden' } | InsertReplyResult;
+
+export interface NewReply {
+  channelId: string;
+  rootId: string;
+  authorId: string;
+  clientMsgId: string;
+  body: string;
+  bodyText: string;
+  kind?: MessageKind;
+}
 
 /** Prisma's error code for a unique-constraint violation. */
 const UNIQUE_VIOLATION = 'P2002';
@@ -81,33 +92,14 @@ export class ThreadsRepository {
         const facts = await this.messages.readSendFacts(tx, channelId, authorId);
         if (facts === null) return { status: 'missing' };
         if (!canSend(facts)) return { status: 'forbidden' };
-        const roots = await tx.$queryRaw<{ reply_count: number; last_reply_at: Date }[]>`
-            UPDATE messages
-            SET reply_count = reply_count + 1, last_reply_at = clock_timestamp()
-            WHERE id = ${rootId}::uuid AND channel_id = ${channelId}::uuid AND parent_id IS NULL
-            RETURNING reply_count, last_reply_at`;
-        const root = roots[0];
-        if (root === undefined) {
-          // Not a root of this channel: either a reply (threads are one level deep) or nothing.
-          const target = await tx.message.findFirst({
-            where: { id: rootId, channelId },
-            select: { parentId: true },
-          });
-          return { status: target === null ? 'root_not_found' : 'nested' };
-        }
-        const row = await tx.message.create({
-          data: {
-            channelId,
-            authorId,
-            clientMsgId,
-            body,
-            bodyText,
-            parentId: rootId,
-            threadSeq: root.reply_count,
-            createdAt: root.last_reply_at,
-          },
+        return this.insertReplyIn(tx, {
+          channelId,
+          rootId,
+          authorId,
+          clientMsgId,
+          body,
+          bodyText,
         });
-        return { status: 'created', row };
       });
       if (outcome.status === 'created') return { row: outcome.row, created: true };
       return outcome.status;
@@ -118,5 +110,41 @@ export class ThreadsRepository {
       if (existing === null) throw error;
       return { row: existing, created: false };
     }
+  }
+
+  /**
+   * The insert of `createReply`, inside a transaction of the caller (UL-373: a standup answer is
+   * a reply too). The caller has locked the channel and checked the send with `readSendFacts`.
+   */
+  async insertReplyIn(tx: Prisma.TransactionClient, reply: NewReply): Promise<InsertReplyResult> {
+    const { channelId, rootId } = reply;
+    const roots = await tx.$queryRaw<{ reply_count: number; last_reply_at: Date }[]>`
+      UPDATE messages
+      SET reply_count = reply_count + 1, last_reply_at = clock_timestamp()
+      WHERE id = ${rootId}::uuid AND channel_id = ${channelId}::uuid AND parent_id IS NULL
+      RETURNING reply_count, last_reply_at`;
+    const root = roots[0];
+    if (root === undefined) {
+      // Not a root of this channel: either a reply (threads are one level deep) or nothing.
+      const target = await tx.message.findFirst({
+        where: { id: rootId, channelId },
+        select: { parentId: true },
+      });
+      return { status: target === null ? 'root_not_found' : 'nested' };
+    }
+    const row = await tx.message.create({
+      data: {
+        channelId,
+        authorId: reply.authorId,
+        clientMsgId: reply.clientMsgId,
+        body: reply.body,
+        bodyText: reply.bodyText,
+        kind: reply.kind,
+        parentId: rootId,
+        threadSeq: root.reply_count,
+        createdAt: root.last_reply_at,
+      },
+    });
+    return { status: 'created', row };
   }
 }

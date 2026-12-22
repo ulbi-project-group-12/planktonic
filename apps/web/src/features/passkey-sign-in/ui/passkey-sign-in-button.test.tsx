@@ -1,10 +1,11 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
+import { renderToString } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { sessionStore, setAccessTokenProvider } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
-import { renderWithApi } from '@/shared/lib/testing';
+import { IntlTestProvider, renderWithApi } from '@/shared/lib/testing';
 import { isPasskeyCancel } from '../model/passkey-sign-in';
 import { PasskeySignInButton } from './passkey-sign-in-button';
 
@@ -41,6 +42,29 @@ describe('PasskeySignInButton', () => {
     server.use(
       http.post('*/api/auth/login/passkey/options', () => HttpResponse.json({ options: OPTIONS })),
     );
+  });
+
+  it('holds its place, disabled, in the server render: appearing later moves the page', () => {
+    const element = document.createElement('div');
+    element.innerHTML = renderToString(
+      <IntlTestProvider>
+        <PasskeySignInButton onSignedIn={vi.fn()} onError={vi.fn()} />
+      </IntlTestProvider>,
+    );
+
+    const button = element.querySelector('button');
+    expect(button).toHaveTextContent('Sign in with a passkey');
+    expect(button).toBeDisabled();
+  });
+
+  it('is not offered by a browser without WebAuthn, but keeps its place', () => {
+    browser.browserSupportsWebAuthn.mockReturnValue(false);
+    const { container } = renderWithApi(
+      <PasskeySignInButton onSignedIn={vi.fn()} onError={vi.fn()} />,
+    );
+
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(container.firstElementChild).toHaveClass('invisible');
   });
 
   it('signs in with the browser’s passkey and starts the session', async () => {
