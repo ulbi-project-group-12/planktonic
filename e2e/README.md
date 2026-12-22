@@ -173,7 +173,8 @@ on the board the member has open on the other replica.
 
 `tests/thread-follow.multi.spec.ts` (UL-851): the owner replies in a thread the member has open on
 the other replica. At the end of the thread the member sees each reply; scrolled up, their place
-stays and "1 new reply" leads to it; a growing composer does not cover the last reply.
+stays and "1 new reply" leads to it; a growing composer does not cover the last reply. In a
+thread longer than a page the button leaves "Load more replies" free, at 1280 and 375 px.
 
 In CI the `e2e-multi` job runs `pnpm e2e:multi` under the same `e2e-changes` gate as `e2e` and
 uploads `playwright-e2e-multi-artifacts` (report, traces) and prints the stand's container logs

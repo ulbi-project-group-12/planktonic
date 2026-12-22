@@ -141,6 +141,7 @@ export function ThreadPanel({
     lastRowKey: rows.at(-1)?.key,
     currentUserId,
     isSeekingReply: isSeeking,
+    isEditing: editing !== null,
   });
 
   const isEditing = editing !== null;
@@ -358,7 +359,8 @@ export function ThreadPanel({
       <div className="relative flex min-h-0 flex-1 flex-col">
         <div
           ref={follow.scrollerRef}
-          className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+          // At its end a wheel must not go on to the page and take the panel out of view.
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain"
           role="log"
         >
           {/* Its own box, so that a reply that gets taller is noticed (`useThreadFollow`). */}
@@ -405,7 +407,8 @@ export function ThreadPanel({
                     type="button"
                     variant="subtle"
                     size="s"
-                    className="self-center"
+                    // Room for the "new replies" button and its error, whether they show or not.
+                    className="mb-20 self-center"
                     loading={thread.isFetchingNextPage}
                     onClick={() => {
                       follow.stayInPlace();
@@ -421,7 +424,7 @@ export function ThreadPanel({
         </div>
         {follow.newCount > 0 ? (
           // Over the list, not in it: it must not move a row as it comes and goes.
-          <div className="absolute bottom-3 left-1/2 flex -translate-x-1/2 flex-col items-center gap-1">
+          <div className="absolute bottom-3 left-1/2 flex w-max max-w-full -translate-x-1/2 flex-col items-center gap-1">
             {follow.endLoad === 'failed' ? (
               <Typography
                 as="p"
@@ -434,6 +437,7 @@ export function ThreadPanel({
               </Typography>
             ) : null}
             <Button
+              ref={follow.endButtonRef}
               type="button"
               size="s"
               className="shadow-md"

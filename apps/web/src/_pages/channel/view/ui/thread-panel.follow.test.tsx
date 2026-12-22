@@ -167,13 +167,26 @@ const gap = () => list().scrollHeight - list().clientHeight - list().scrollTop;
 const pill = () => screen.queryByRole('button', { name: /new repl/ });
 const rowOf = (text: string) => screen.getByText(text).closest('article');
 
+/** Where the messages stand in the window: the list starts at 0. */
+function layOutRows() {
+  return vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: Element,
+  ) {
+    if (isList(this)) return new DOMRect(0, 0, 100, layout.viewport);
+    const rows = [...list().querySelectorAll('[data-message-id]')];
+    const index = rows.findIndex((row) => row.contains(this));
+    // Whatever is not in a message is below them all.
+    return new DOMRect(0, (index < 0 ? rows.length : index) * ROW - list().scrollTop, 100, ROW);
+  });
+}
+
 function scrollTo(top: number) {
   list().scrollTop = top;
   fireEvent.scroll(list());
 }
 
 async function openThread(lastLoaded: number, targetReplyId: string | null = null) {
-  const panel = (target: string | null) => (
+  const panel = (target: string | null, edited: ThreadReplyResponse | null = null) => (
     <ThreadPanel
       workspaceSlug="team"
       channelId={CHANNEL}
@@ -181,7 +194,7 @@ async function openThread(lastLoaded: number, targetReplyId: string | null = nul
       isArchived={false}
       canModerate={false}
       targetReplyId={target}
-      editing={null}
+      editing={edited && { reply: edited, text: edited.body, picks: [] }}
       onEditChange={() => undefined}
     />
   );
@@ -206,7 +219,18 @@ async function openThread(lastLoaded: number, targetReplyId: string | null = nul
   const link = (target: string) => {
     rerender(panel(target));
   };
-  return { queryClient, unmount, arrive, link };
+  /** Opens the editor of a reply. */
+  const openEditor = (edited: ThreadReplyResponse) => {
+    rerender(panel(null, edited));
+  };
+  /** The same, and the reader stands in the field. */
+  const edit = (edited: ThreadReplyResponse) => {
+    openEditor(edited);
+    act(() => {
+      screen.getByRole('textbox', { name: 'Edit message' }).focus();
+    });
+  };
+  return { queryClient, unmount, arrive, link, edit, openEditor };
 }
 
 const sendReply = async (user: ReturnType<typeof userEvent.setup>, body: string) => {
@@ -360,10 +384,22 @@ describe('ThreadPanel: following new replies (UL-851)', () => {
     await arrive(thread);
     thread.failing = true;
 
-    await user.click(pill()!);
+    act(() => {
+      pill()!.focus();
+    });
+    fireEvent.click(pill()!);
+    expect(pill()).toBeDisabled();
+    // A browser takes the focus from a disabled button, jsdom does not.
+    act(() => {
+      list().tabIndex = 0;
+      list().focus();
+      list().blur();
+    });
+    expect(document.body).toHaveFocus();
 
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load the thread.");
     expect(pill()).toBeEnabled();
+    expect(pill()).toHaveFocus();
     thread.failing = false;
     await user.click(pill()!);
     expect(await screen.findByText('reply 10')).toBeInTheDocument();
@@ -451,6 +487,117 @@ describe('ThreadPanel: following new replies (UL-851)', () => {
     await waitFor(() => {
       expect(gap()).toBe(0);
     });
+  });
+
+  it.each([
+    { of: 'an element', from: () => rowOf('reply 6')!, held: true },
+    { of: 'the window', from: () => window, held: false },
+  ])('after a blur of $of the press goes on: $held', async ({ from, held }) => {
+    const thread = serveThread(6);
+    const { arrive } = await openThread(6);
+    scrollTo(400);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+
+    fireEvent.pointerDown(rowOf('reply 6')!, { button: 0 });
+    // A mouse press takes the focus from where it was.
+    fireEvent.blur(from());
+    act(() => {
+      vi.advanceTimersByTime(1_000);
+    });
+    await arrive(thread);
+
+    expect(list().scrollTop).toBe(held ? 400 : 500);
+  });
+
+  it('shows no button over what is being pressed until the click is through', async () => {
+    const thread = serveThread(9, 4);
+    const { arrive } = await openThread(4);
+
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Load more replies' }), { button: 0 });
+    await arrive(thread);
+    expect(pill()).not.toBeInTheDocument();
+
+    fireEvent.pointerUp(window);
+    expect(pill()).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '1 new reply' })).toBeInTheDocument();
+  });
+
+  it('keeps a pressed button in place when a reply lands above it', async () => {
+    const thread = serveThread(6);
+    const { arrive } = await openThread(6);
+    const user = userEvent.setup();
+    server.use(
+      http.post('*/api/channels/:channelId/messages/:rootId/replies', () => HttpResponse.error()),
+    );
+    await sendReply(user, 'mine');
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    const rect = layOutRows();
+    try {
+      const { top } = retry.getBoundingClientRect();
+      fireEvent.pointerDown(retry, { button: 0 });
+      await arrive(thread);
+
+      expect(retry).toBeInTheDocument();
+      expect(retry.getBoundingClientRect().top).toBe(top);
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it('keeps the place of a reader whose press on "Load more" is just through', async () => {
+    serveThread(9, 4);
+    await openThread(4);
+    scrollTo(200);
+    const rect = layOutRows();
+    try {
+      const more = screen.getByRole('button', { name: 'Load more replies' });
+      fireEvent.pointerDown(more, { button: 0 });
+      fireEvent.pointerUp(more);
+      fireEvent.click(more);
+      await screen.findByText('reply 8');
+
+      expect(list().scrollTop).toBe(200);
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it('brings an editor that opens partly above the list into view', async () => {
+    serveThread(6);
+    const { openEditor } = await openThread(6);
+    scrollTo(350);
+    const rect = layOutRows();
+    try {
+      openEditor(reply(3));
+      expect(list().scrollTop).toBe(300);
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  it('does not move for an editor that opens', async () => {
+    serveThread(6);
+    const { openEditor } = await openThread(6);
+    scrollTo(400);
+
+    layout.extra = 80;
+    openEditor(reply(5));
+    resize({});
+
+    expect(list().scrollTop).toBe(400);
+  });
+
+  it('leaves the field of a reader who edits a reply where it is, and counts', async () => {
+    const thread = serveThread(6);
+    const { arrive, edit } = await openThread(6);
+    scrollTo(400);
+    edit(reply(5));
+
+    await arrive(thread);
+    resize({ extra: 60 });
+
+    expect(list().scrollTop).toBe(400);
+    expect(pill()).toHaveTextContent('1 new reply');
   });
 
   it('counts what came during a press that became a scroll up', async () => {

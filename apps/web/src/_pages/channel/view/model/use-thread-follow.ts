@@ -25,11 +25,15 @@ interface ThreadFollowOptions {
   currentUserId: string | undefined;
   /** The panel is being taken to a linked reply (UL-841): that scroll is the only one. */
   isSeekingReply: boolean;
+  /** A reply is open in its editor in the list. */
+  isEditing: boolean;
 }
 
 interface ThreadFollow {
   scrollerRef: RefObject<HTMLDivElement | null>;
   contentRef: RefObject<HTMLDivElement | null>;
+  /** The button that calls `goToEnd`. */
+  endButtonRef: RefObject<HTMLButtonElement | null>;
   /** Replies of other people below a reader who is not at the end; 0 while the panel follows. */
   newCount: number;
   endLoad: 'idle' | 'loading' | 'failed';
@@ -56,10 +60,12 @@ export function useThreadFollow({
   lastRowKey,
   currentUserId,
   isSeekingReply,
+  isEditing,
 }: ThreadFollowOptions): ThreadFollow {
   const queryClient = useQueryClient();
   const scrollerRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  const endButtonRef = useRef<HTMLButtonElement>(null);
   const isLoaded = root !== undefined;
   const replyCount = root?.thread?.replyCount ?? 0;
 
@@ -77,13 +83,18 @@ export function useThreadFollow({
     lastRowKey: string | undefined;
     replyCount: number;
     hasNextPage: boolean;
+    isEditing: boolean;
   } | null>(null);
   const seekingRef = useRef(isSeekingReply);
   const topRef = useRef(0);
-  const pressedRef = useRef(false);
+  /** What the reader is pressing, until it is clicked, and where it stood in the window. */
+  const pressedRef = useRef<{ element: Element | null; top: number } | null>(null);
+  const [isPressed, setIsPressed] = useState(false);
   /** A follow that waits for the end of a press. */
   const deferredRef = useRef(false);
   const focusLastRef = useRef(false);
+  /** The button had the focus when it was pressed; it loses it while it is loading. */
+  const refocusButtonRef = useRef(false);
   const mountedRef = useRef(false);
   const loadingRef = useRef(false);
 
@@ -101,6 +112,30 @@ export function useThreadFollow({
     setSeenCount((seen) => Math.max(seen ?? 0, shown.replyCount));
   }, []);
 
+  /** Keeps what is pressed where it was: a reply lands above an unsent one and pushes it down. */
+  const holdPressed = useCallback(() => {
+    const scroller = scrollerRef.current;
+    const pressed = pressedRef.current;
+    if (!scroller || !pressed?.element?.isConnected) return;
+    const moved = pressed.element.getBoundingClientRect().top - pressed.top;
+    if (Math.abs(moved) < 1) return;
+    scroller.scrollTop += moved;
+    topRef.current = scroller.scrollTop;
+  }, []);
+
+  /** The editor is taller than its reply: only what of it is out of view moves the list. */
+  const showEditor = useCallback(() => {
+    const scroller = scrollerRef.current;
+    const editor = contentRef.current?.querySelector('textarea')?.closest('[data-message-id]');
+    if (!scroller || !editor) return;
+    const view = scroller.getBoundingClientRect();
+    const { top, bottom } = editor.getBoundingClientRect();
+    if (top < view.top) scroller.scrollTop += top - view.top;
+    else if (bottom > view.bottom)
+      scroller.scrollTop += Math.min(bottom - view.bottom, top - view.top);
+    topRef.current = scroller.scrollTop;
+  }, []);
+
   const scrollToEnd = useCallback(() => {
     const scroller = scrollerRef.current;
     if (!scroller || seekingRef.current) return;
@@ -112,6 +147,16 @@ export function useThreadFollow({
     topRef.current = scroller.scrollTop;
     markSeen();
   }, [markSeen]);
+
+  /** To the end by itself, unless the reader is typing in the list: the field must stay put. */
+  const follow = useCallback(() => {
+    const active = document.activeElement;
+    if (active?.matches('textarea, input') && contentRef.current?.contains(active)) {
+      setFollowing(false);
+    } else {
+      scrollToEnd();
+    }
+  }, [scrollToEnd, setFollowing]);
 
   /** The list or its viewport changed size, or what is loaded did. */
   const settle = useCallback(() => {
@@ -154,19 +199,24 @@ export function useThreadFollow({
     if (!isLoaded) return;
     const before = shownRef.current;
     const wasSeeking = seekingRef.current;
-    shownRef.current = { rowCount, lastRowKey, replyCount, hasNextPage };
+    shownRef.current = { rowCount, lastRowKey, replyCount, hasNextPage, isEditing };
     seekingRef.current = isSeekingReply;
     if (isSeekingReply) {
       followingRef.current = false;
       focusLastRef.current = false;
       return;
     }
+    if (before?.rowCount !== rowCount) holdPressed();
     if (wasSeeking) topRef.current = scrollerRef.current?.scrollTop ?? 0;
+    if (isEditing && before?.isEditing === false) {
+      followingRef.current = false;
+      showEditor();
+    }
     if (!followingRef.current) {
       settle();
       return;
     }
-    if (before?.rowCount !== rowCount || before.lastRowKey !== lastRowKey) scrollToEnd();
+    if (before?.rowCount !== rowCount || before.lastRowKey !== lastRowKey) follow();
     else markSeen();
     // A thread longer than its page, read again, comes back without its newest replies.
     if (hasNextPage && before?.hasNextPage === false) void loadToEnd();
@@ -186,9 +236,12 @@ export function useThreadFollow({
     replyCount,
     hasNextPage,
     isSeekingReply,
+    isEditing,
     setFollowing,
     settle,
-    scrollToEnd,
+    follow,
+    holdPressed,
+    showEditor,
     markSeen,
     loadToEnd,
     focusLastReply,
@@ -203,6 +256,8 @@ export function useThreadFollow({
     const onScroll = () => {
       const previousTop = topRef.current;
       topRef.current = scroller.scrollTop;
+      const pressed = pressedRef.current;
+      if (pressed?.element) pressed.top = pressed.element.getBoundingClientRect().top;
       const shown = shownRef.current;
       if (!shown || seekingRef.current) return;
       const follows = followsAfterScroll({
@@ -219,23 +274,33 @@ export function useThreadFollow({
     let release: ReturnType<typeof setTimeout> | undefined;
     const onPress = (event: PointerEvent) => {
       // A press on the scrollbar goes to the scroller itself and may end without an event.
-      if (event.button !== 0 || event.target === scroller) return;
+      const { button, target } = event;
+      if (button !== 0 || target === scroller || !(target instanceof Element)) return;
       clearTimeout(release);
-      pressedRef.current = true;
+      pressedRef.current = { element: target, top: target.getBoundingClientRect().top };
+      setIsPressed(true);
     };
-    const onRelease = () => {
+    // Now it may go: a page that this click asks for comes in above the button.
+    const onClick = () => {
+      if (pressedRef.current) pressedRef.current.element = null;
+    };
+    const onRelease = (event: Event) => {
       if (!pressedRef.current) return;
+      // A mouse press moves the focus, and the `blur` of that element passes here too.
+      if (event.type === 'blur' && event.target instanceof Node) return;
       clearTimeout(release);
       release = setTimeout(() => {
-        pressedRef.current = false;
+        pressedRef.current = null;
+        setIsPressed(false);
         const deferred = deferredRef.current;
         deferredRef.current = false;
-        if (deferred && followingRef.current) scrollToEnd();
+        if (deferred && followingRef.current) follow();
       }, RELEASE_MS);
     };
 
     scroller.addEventListener('scroll', onScroll, { passive: true });
     scroller.addEventListener('pointerdown', onPress, { capture: true, passive: true });
+    window.addEventListener('click', onClick, { capture: true });
     for (const type of RELEASE_EVENTS) window.addEventListener(type, onRelease, { capture: true });
 
     // A growing composer or the phone's keyboard takes height from the list, a late picture makes a
@@ -244,7 +309,7 @@ export function useThreadFollow({
       typeof ResizeObserver === 'undefined' // jsdom
         ? undefined
         : new ResizeObserver(() => {
-            if (followingRef.current) scrollToEnd();
+            if (followingRef.current) follow();
             else settle();
           });
     observer?.observe(scroller);
@@ -252,16 +317,17 @@ export function useThreadFollow({
 
     return () => {
       mountedRef.current = false;
-      pressedRef.current = false;
+      pressedRef.current = null;
       clearTimeout(release);
       scroller.removeEventListener('scroll', onScroll);
       scroller.removeEventListener('pointerdown', onPress, { capture: true });
+      window.removeEventListener('click', onClick, { capture: true });
       for (const type of RELEASE_EVENTS) {
         window.removeEventListener(type, onRelease, { capture: true });
       }
       observer?.disconnect();
     };
-  }, [markSeen, scrollToEnd, setFollowing, settle]);
+  }, [follow, markSeen, setFollowing, settle]);
 
   const followOwnSend = useCallback(() => {
     if (seekingRef.current) return;
@@ -269,10 +335,23 @@ export function useThreadFollow({
     scrollToEnd();
   }, [scrollToEnd, setFollowing]);
 
+  // Before the focus is noticed missing: the button works again, and is where the reader left off.
+  useLayoutEffect(() => {
+    if (endLoad === 'loading') return;
+    const button = endButtonRef.current;
+    const active = document.activeElement;
+    const isLost = active === null || active === document.body || active === button;
+    if (endLoad === 'failed' && refocusButtonRef.current && isLost) {
+      button?.focus({ preventScroll: true });
+    }
+    refocusButtonRef.current = false;
+  }, [endLoad]);
+
   const goToEnd = useCallback(() => {
     followOwnSend();
     if (shownRef.current?.hasNextPage) {
       focusLastRef.current = true;
+      refocusButtonRef.current = document.activeElement === endButtonRef.current;
       void loadToEnd();
     } else {
       focusLastReply();
@@ -284,12 +363,17 @@ export function useThreadFollow({
   }, [setFollowing]);
 
   const isAway = isLoaded && !isSeekingReply && (!isFollowing || hasNextPage);
+  const count = isAway
+    ? newReplyCount(replyCount, seenCount ?? replyCount, replies, currentUserId)
+    : 0;
+  // The button waits for the end of a press too: over what is pressed it would take the click.
+  const [shownCount, setShownCount] = useState(count);
+  if (!isPressed && shownCount !== count) setShownCount(count);
   return {
     scrollerRef,
     contentRef,
-    newCount: isAway
-      ? newReplyCount(replyCount, seenCount ?? replyCount, replies, currentUserId)
-      : 0,
+    endButtonRef,
+    newCount: isPressed ? shownCount : count,
     endLoad,
     goToEnd,
     followOwnSend,
