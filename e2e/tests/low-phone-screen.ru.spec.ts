@@ -29,7 +29,7 @@ test('360×560: the feed and Send fit in Russian', async ({ page, baseURL, reque
     headers: { 'accept-language': 'en' },
   });
   expect(saved.status()).toBe(200);
-  await page.route('**/api/users/me', async (route) => {
+  await page.route('**/api/auth/me', async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
     const response = await route.fetch();
     if (!response.ok()) return route.fulfill({ response });
