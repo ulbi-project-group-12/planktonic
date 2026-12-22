@@ -171,6 +171,22 @@ describe('MyMentionsSection (UL-311)', () => {
     expect(screen.queryByText('Couldn’t load older mentions')).not.toBeInTheDocument();
   });
 
+  it('leaves the focus alone on a refresh after an empty older page', async () => {
+    servePages([mention(1, 'newest')], () => HttpResponse.json({ items: [], nextCursor: null }));
+    const { queryClient } = render();
+    await userEvent.click(await screen.findByRole('button', { name: 'Show older mentions' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Show older mentions' })).not.toBeInTheDocument();
+    });
+    expect(document.body).toHaveFocus();
+
+    serve([mention(2, 'brand new'), mention(1, 'newest')]);
+    await act(() => queryClient.invalidateQueries({ queryKey: getMentionListMineQueryKey(SLUG) }));
+
+    expect(await screen.findByRole('link', { name: /brand new/ })).toBeInTheDocument();
+    expect(document.body).toHaveFocus();
+  });
+
   it('offers a retry when the list fails to load', async () => {
     server.use(http.get(URL_PATTERN, () => HttpResponse.error()));
     render();

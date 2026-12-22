@@ -167,8 +167,10 @@ export function MyMentionsSection({ workspaceSlug }: MyMentionsSectionProps) {
           onClick={() => {
             loadedBeforeRef.current = count;
             void mentions.fetchNextPage().then((result) => {
-              // Nothing was added: a later refresh must not take the focus instead.
-              if (result.isFetchNextPageError) loadedBeforeRef.current = null;
+              // Nothing was added (a failure, or the rest is gone meanwhile): a later refresh must
+              // not take the focus instead.
+              const loaded = result.data?.pages.flatMap((page) => page.items).length ?? 0;
+              if (loaded <= count) loadedBeforeRef.current = null;
             });
           }}
         >

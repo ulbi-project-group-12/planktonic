@@ -10,7 +10,8 @@ export function isRefusal(error: unknown): boolean {
 
 /**
  * The messages of the workspace that mention the caller, newest first, page by page (UL-311). No
- * live updates: the list is read when the page opens and again on focus, like any query.
+ * live updates of new mentions: the list is read when the page opens and again on focus, like any
+ * query. A lost channel or project takes its rows at once (`entities/channel`, access events).
  *
  * A refusal drops the loaded pages, as for the tasks above them (UL-817): otherwise a later failure
  * of another kind would replace the refusal and bring the messages back on screen, although no
