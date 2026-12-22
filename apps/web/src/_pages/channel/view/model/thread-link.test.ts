@@ -72,15 +72,26 @@ describe('useThreadLink (UL-841)', () => {
     expect(result.current.open).toBe(OTHER_ROOT);
   });
 
-  it('does not touch the address of the page the user has gone to', () => {
+  it('leaves an address that names another thread by the time this one closes', () => {
+    visit(`${PAGE}?thread=${ROOT}`);
+    follow();
+    const next = `${PAGE}?thread=${OTHER_ROOT}`;
+    visit(next);
+
+    act(() => {
+      closeThread();
+    });
+
+    expect(address()).toBe(next);
+  });
+
+  it('stops following the thread once the page is left', () => {
     visit(`${PAGE}?thread=${ROOT}`);
     const { unmount } = follow();
-    const next = `/workspaces/team/channels/${OTHER_ROOT}?thread=${ROOT}`;
-    visit(next);
 
     unmount();
     closeThread();
 
-    expect(address()).toBe(next);
+    expect(address()).toBe(`${PAGE}?thread=${ROOT}`);
   });
 });
