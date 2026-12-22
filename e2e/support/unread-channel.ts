@@ -32,6 +32,8 @@ export interface UnreadChannel {
  */
 export async function markAllRead(page: Page, t: Translate): Promise<void> {
   const bar = page.getByRole('region', { name: t('chat.feed.unreadAbove.region') });
+  // The loop below takes a hidden bar for done, so the bar has to be there first.
+  await expect(bar).toBeVisible();
   await expect(async () => {
     if (await bar.isVisible()) {
       await bar.getByRole('button', { name: t('chat.feed.unreadAbove.markAll') }).click();
