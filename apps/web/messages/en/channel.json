@@ -31,6 +31,7 @@
     "groupConversation": "Group conversation",
     "directMessageUnavailable": "This person is no longer active in this workspace. You can still read the conversation.",
     "loading": "Loading the channel",
+    "more": "More channel actions",
     "inWorkspace": "In workspace {workspace}",
     "archived": "Archived",
     "notFound": {

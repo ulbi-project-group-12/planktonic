@@ -13,6 +13,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { useStore } from 'zustand';
+import { cn } from '@/shared/lib';
 import { Button, Typography } from '@/shared/ui';
 import {
   getVoiceRoomStore,
@@ -29,6 +30,11 @@ interface VoiceRoomControlsProps {
   /** Tests and stories pass their own store; the app uses the tab's one. */
   store?: VoiceRoomStore;
 }
+
+/** Icon only on a narrow screen (UL-853); the text stays the button's name. */
+const COMPACT_BUTTON = 'max-desktop-s:relative max-desktop-s:size-11 max-desktop-s:px-0';
+const COMPACT_ICON = 'size-5 desktop-s:size-3.5';
+const COMPACT_TEXT = 'max-desktop-s:sr-only';
 
 /**
  * The channel's voice room (UL-443): join, mute or unmute the microphone, leave. A call keeps
@@ -75,10 +81,11 @@ export function VoiceRoomControls({
           variant="solid"
           palette="danger"
           size="s"
+          className={COMPACT_BUTTON}
           onClick={() => void leave()}
         >
-          <PhoneOff aria-hidden />
-          {t('leave')}
+          <PhoneOff className={COMPACT_ICON} aria-hidden />
+          <span className={COMPACT_TEXT}>{t('leave')}</span>
         </Button>
       ) : (
         <Button
@@ -87,10 +94,14 @@ export function VoiceRoomControls({
           variant="secondary"
           size="s"
           disabled={disabled}
+          // A call in another channel is said in words: two icons would not.
+          className={elsewhere ? undefined : COMPACT_BUTTON}
           onClick={() => void join(workspaceSlug, channelId)}
         >
-          <Headphones aria-hidden />
-          {elsewhere ? t('switchHere') : t('join')}
+          <Headphones className={elsewhere ? undefined : COMPACT_ICON} aria-hidden />
+          <span className={elsewhere ? undefined : COMPACT_TEXT}>
+            {elsewhere ? t('switchHere') : t('join')}
+          </span>
         </Button>
       )}
       {here ? (
@@ -100,10 +111,15 @@ export function VoiceRoomControls({
           variant="secondary"
           size="s"
           disabled={status === 'connecting'}
+          className={COMPACT_BUTTON}
           onClick={() => void toggleMic()}
         >
-          {micEnabled ? <Mic aria-hidden /> : <MicOff aria-hidden />}
-          {micEnabled ? t('mute') : t('unmute')}
+          {micEnabled ? (
+            <Mic className={COMPACT_ICON} aria-hidden />
+          ) : (
+            <MicOff className={COMPACT_ICON} aria-hidden />
+          )}
+          <span className={COMPACT_TEXT}>{micEnabled ? t('mute') : t('unmute')}</span>
         </Button>
       ) : null}
       {here ? (
@@ -114,19 +130,31 @@ export function VoiceRoomControls({
           disabled={status === 'connecting'}
           // Not `disabled` while the picker is open: that would drop keyboard focus.
           aria-disabled={screenPending || undefined}
-          className="aria-disabled:cursor-default aria-disabled:opacity-45"
+          className={cn(COMPACT_BUTTON, 'aria-disabled:cursor-default aria-disabled:opacity-45')}
           onClick={() => {
             if (!screenPending) void toggleScreenShare();
           }}
         >
-          {screenSharing ? <MonitorOff aria-hidden /> : <MonitorUp aria-hidden />}
-          {screenSharing ? t('stopSharing') : t('shareScreen')}
+          {screenSharing ? (
+            <MonitorOff className={COMPACT_ICON} aria-hidden />
+          ) : (
+            <MonitorUp className={COMPACT_ICON} aria-hidden />
+          )}
+          <span className={COMPACT_TEXT}>
+            {screenSharing ? t('stopSharing') : t('shareScreen')}
+          </span>
         </Button>
       ) : null}
       {here && audioBlocked ? (
-        <Button type="button" variant="subtle" size="s" onClick={() => void startAudio()}>
-          <Volume2 aria-hidden />
-          {t('enableAudio')}
+        <Button
+          type="button"
+          variant="subtle"
+          size="s"
+          className={COMPACT_BUTTON}
+          onClick={() => void startAudio()}
+        >
+          <Volume2 className={COMPACT_ICON} aria-hidden />
+          <span className={COMPACT_TEXT}>{t('enableAudio')}</span>
         </Button>
       ) : null}
       {elsewhere ? (

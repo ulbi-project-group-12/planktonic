@@ -31,6 +31,7 @@
     "groupConversation": "Групповая переписка",
     "directMessageUnavailable": "Собеседник больше не активен в этом пространстве. История переписки доступна.",
     "loading": "Загружаем канал",
+    "more": "Ещё действия с каналом",
     "inWorkspace": "В пространстве {workspace}",
     "archived": "Архив",
     "notFound": {

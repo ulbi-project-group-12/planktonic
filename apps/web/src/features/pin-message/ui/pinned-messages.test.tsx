@@ -73,6 +73,16 @@ function renderPanel(canChange = true) {
 }
 
 describe('PinnedMessages', () => {
+  it('keeps its name and hides the count badge from screen readers (UL-853)', async () => {
+    useApi([FIRST, SECOND]);
+    renderWithApi(
+      <PinnedMessages workspaceSlug={SLUG} channelId={CHANNEL} canChange onJump={vi.fn()} />,
+    );
+
+    const button = await screen.findByRole('button', { name: 'Pinned (2)' });
+    expect(within(button).getByText('2')).toHaveAttribute('aria-hidden', 'true');
+  });
+
   it('shows the count, lists the pins and goes to the chosen message', async () => {
     useApi([SECOND, FIRST]);
     const { onJump } = renderPanel();

@@ -13,6 +13,7 @@ import { hasApiStatus } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
 import { CallSummary } from './call-summary';
+import { ChannelActionsMenu } from './channel-actions-menu';
 import { ChannelLeaveDialog } from './channel-leave-dialog';
 import { ChannelMembers } from './channel-members';
 import { ChannelMessages, type JumpRequest } from './channel-messages';
@@ -20,10 +21,11 @@ import { ChannelSettingsDialog } from './channel-settings-dialog';
 import { closeThread, useOpenThread } from '../model/thread';
 import { useThreadLink } from '../model/thread-link';
 import { MessageComposer, type MentionSource } from './message-composer';
-import { NotificationLevelMenu } from './notification-level-menu';
+import { MutedChannelMark, NotificationLevelMenu } from './notification-level-menu';
 import { ScheduledMessagesPanel } from './scheduled-messages-panel';
 import { TypingIndicator } from './typing-indicator';
 import { type ReplyEdit, ThreadPanel } from './thread-panel';
+import type { DialogOpener } from './use-external-open';
 
 interface ChannelViewProps {
   workspaceSlug: string;
@@ -36,7 +38,9 @@ interface ChannelViewProps {
 
 const columnClass = 'mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center gap-4 p-8';
 const chatColumnClass =
-  'mx-auto flex h-full w-full min-w-0 max-w-3xl flex-1 flex-col gap-3 px-4 py-4 desktop-s:px-8';
+  'mx-auto flex h-full w-full min-w-0 max-w-3xl flex-1 flex-col gap-2 px-4 py-2 desktop-s:gap-3 desktop-s:px-8 desktop-s:py-4';
+// The narrow header has these actions in its `⋯` menu (UL-853).
+const inMenuClass = 'max-desktop-s:hidden';
 
 /**
  * Channel page (UL-178/UL-180/UL-183/UL-192): the channel header, its newest messages, the
@@ -60,6 +64,10 @@ export function ChannelView({
   const composerInputRef = useRef<HTMLTextAreaElement>(null);
   // The composer's file queue: files dropped anywhere on the feed or composer join it (UL-271).
   const addFilesRef = useRef<((files: Iterable<File>) => void) | null>(null);
+  // The `⋯` menu opens the dialogs that are mounted next to their own buttons (UL-853).
+  const membersRef = useRef<DialogOpener | null>(null);
+  const settingsRef = useRef<DialogOpener | null>(null);
+  const leaveRef = useRef<DialogOpener | null>(null);
   const openRootId = useOpenThread(channelId);
   // Unfinished edits of replies by thread: a closed panel does not lose the text (UL-841).
   const [replyEdits, setReplyEdits] = useState<Partial<Record<string, ReplyEdit | null>>>({});
@@ -134,6 +142,8 @@ export function ChannelView({
   }
   const channelDisplayName = isConversation ? title : `# ${title}`;
   const isArchived = channel.data.archivedAt !== null;
+  const isProjectChannel = isPrivate || channel.data.type === 'PUBLIC';
+  const canOpenSettings = channel.data.canManageChannel && !isArchived;
   // Who may delete others' replies: the same rule as in the feed (UL-478, ADR-0002 §7).
   const canModerate = isConversation
     ? workspace.data?.role === 'OWNER' || workspace.data?.role === 'ADMIN'
@@ -171,11 +181,20 @@ export function ChannelView({
         <header className="flex shrink-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
             <Icon className="size-6 shrink-0 text-fg-muted" aria-hidden />
-            {/* Name and description are free text: a long word must wrap, not widen the page. */}
-            <Typography as="h1" size="h3" className="wrap-anywhere">
-              {title}
-            </Typography>
-            {isPrivate || channel.data.type === 'PUBLIC' ? (
+            <div className="contents max-desktop-s:flex max-desktop-s:min-w-24 max-desktop-s:flex-1 max-desktop-s:items-center max-desktop-s:gap-1">
+              {/* Name and description are free text: a long word must wrap, not widen the page. */}
+              <Typography
+                as="h1"
+                size="h3"
+                className="wrap-anywhere max-desktop-s:line-clamp-2 max-desktop-s:min-w-0 max-desktop-s:text-h5"
+              >
+                {title}
+              </Typography>
+              {isProjectChannel ? (
+                <MutedChannelMark key={`muted-${channelId}`} channelId={channelId} />
+              ) : null}
+            </div>
+            {isProjectChannel ? (
               <div className="ml-auto flex flex-wrap justify-end gap-2">
                 <VoiceRoomControls
                   workspaceSlug={workspaceSlug}
@@ -199,17 +218,22 @@ export function ChannelView({
                   canManagePublicChannel={
                     channel.data.type === 'PUBLIC' && channel.data.canManageChannel && !isArchived
                   }
+                  openRef={membersRef}
+                  triggerClassName={inMenuClass}
                 />
                 <NotificationLevelMenu
                   key={`level-${channelId}`}
                   channelId={channelId}
                   channelName={title}
+                  triggerClassName={inMenuClass}
                 />
                 {isPrivate ? (
                   <ChannelLeaveDialog
                     key={`leave-${channelId}`}
                     workspaceSlug={workspaceSlug}
                     channelId={channelId}
+                    openRef={leaveRef}
+                    triggerClassName={inMenuClass}
                   />
                 ) : null}
               </div>
@@ -225,6 +249,8 @@ export function ChannelView({
                   workspaceSlug={workspaceSlug}
                   channelId={channelId}
                   kind="group"
+                  openRef={leaveRef}
+                  triggerClassName={inMenuClass}
                 />
               </div>
             ) : null}
@@ -234,7 +260,7 @@ export function ChannelView({
                 {t('archived')}
               </span>
             ) : null}
-            {channel.data.canManageChannel && !isArchived ? (
+            {canOpenSettings ? (
               <ChannelSettingsDialog
                 workspaceSlug={workspaceSlug}
                 channelId={channelId}
@@ -242,10 +268,26 @@ export function ChannelView({
                   name: channel.data.name,
                   description: channel.data.description,
                 }}
+                openRef={settingsRef}
+                triggerClassName={inMenuClass}
               />
             ) : null}
+            {/* Last in the row, so nothing that loads later moves it. */}
+            <ChannelActionsMenu
+              key={`actions-${channelId}`}
+              channelId={channelId}
+              channelName={title}
+              withNotificationLevel={isProjectChannel}
+              membersRef={isProjectChannel ? membersRef : undefined}
+              settingsRef={canOpenSettings ? settingsRef : undefined}
+              leave={
+                isPrivate || isGroup
+                  ? { openRef: leaveRef, kind: isGroup ? 'group' : 'channel' }
+                  : undefined
+              }
+            />
           </div>
-          <Typography size="caption" color="text-secondary">
+          <Typography size="caption" color="text-secondary" className="max-desktop-s:hidden">
             {t('inWorkspace', { workspace: workspace.data?.name ?? workspaceSlug })}
           </Typography>
           {channel.data.description ? (
@@ -253,7 +295,7 @@ export function ChannelView({
               as="p"
               size="caption"
               color="text-secondary"
-              className="wrap-anywhere line-clamp-2"
+              className="wrap-anywhere line-clamp-2 max-desktop-s:line-clamp-1"
             >
               {channel.data.description}
             </Typography>
@@ -262,7 +304,7 @@ export function ChannelView({
         <VoiceParticipants channelId={channelId} />
         <ScreenShareStage channelId={channelId} />
         <FileDropZone
-          className="flex min-h-0 flex-1 flex-col gap-3"
+          className="flex min-h-0 flex-1 flex-col gap-2 desktop-s:gap-3"
           disabled={isArchived || (isDirectMessage && peer?.active !== true)}
           onFiles={(files) => {
             addFilesRef.current?.(files);
