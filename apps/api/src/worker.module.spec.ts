@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { AppModule } from './app.module.js';
 import { AiGenerateProcessor } from './modules/ai/ai-generate.processor.js';
 import { AiProvider } from './modules/ai/ai-provider.js';
+import { AiCatalogSyncProcessor } from './modules/ai/catalog/ai-catalog-sync.processor.js';
 import { ExpiredLinksSweepProcessor } from './modules/auth/expired-links/expired-links-sweep.processor.js';
 import { TwoFactorRecoveryProcessor } from './modules/auth/two-factor/two-factor-recovery.processor.js';
 import { OutboxRelayProcessor } from './core/outbox/outbox-relay.processor.js';
@@ -58,6 +59,7 @@ describe('processor registration', () => {
       FilePreviewProcessor,
       FileSweepProcessor,
       ExpiredLinksSweepProcessor,
+      AiCatalogSyncProcessor,
       StandupRemindProcessor,
       ScheduledMessagesProcessor,
       TwoFactorRecoveryProcessor,

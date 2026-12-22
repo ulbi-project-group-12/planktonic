@@ -7,6 +7,8 @@
 import type { DecisionGetById200Author } from './decisionGetById200Author';
 import type { DecisionGetById200SourceMessage } from './decisionGetById200SourceMessage';
 import type { DecisionGetById200Status } from './decisionGetById200Status';
+import type { DecisionGetById200SupersededBy } from './decisionGetById200SupersededBy';
+import type { DecisionGetById200Supersedes } from './decisionGetById200Supersedes';
 
 export type DecisionGetById200 = {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$ */
@@ -20,4 +22,10 @@ export type DecisionGetById200 = {
   createdAt: string;
   /** @nullable */
   sourceMessage: DecisionGetById200SourceMessage;
+  /** @nullable */
+  supersedes: DecisionGetById200Supersedes;
+  /** @nullable */
+  supersedeReason: string | null;
+  /** @nullable */
+  supersededBy: DecisionGetById200SupersededBy;
 };
