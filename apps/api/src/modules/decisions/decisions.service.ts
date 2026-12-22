@@ -6,6 +6,7 @@ import {
   type DecisionSourceMessage,
   type ListDecisionsResponse,
   ListDecisionsResponseSchema,
+  type SupersedeDecisionRequest,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
@@ -30,10 +31,13 @@ function toResponse(
     author: decision.author,
     createdAt: decision.createdAt.toISOString(),
     sourceMessage,
+    supersedes: decision.supersedes,
+    supersedeReason: decision.supersedeReason,
+    supersededBy: decision.supersededBy,
   };
 }
 
-/** Team decisions of a project (UL-377): save from a message, list, read one. */
+/** Team decisions of a project: save from a message, list, read one (UL-377), replace (UL-379). */
 @Injectable()
 export class DecisionsService {
   constructor(
@@ -179,5 +183,37 @@ export class DecisionsService {
         channelReadable: true,
       }),
     );
+  }
+
+  /**
+   * Replaces a decision with a new one and the reason for it (UL-379). Any project member may, not
+   * only the author. Only a current decision can be replaced: the end of a chain, never its middle.
+   */
+  async supersedeDecision(
+    slug: string,
+    key: string,
+    decisionId: string,
+    input: SupersedeDecisionRequest,
+    userId: string,
+  ): Promise<DecisionResponse> {
+    const { workspace, project } = await this.requireProject(
+      slug,
+      key,
+      userId,
+      'project.decision.write',
+    );
+    const decision = await this.repository.supersedeDecision(
+      workspace.id,
+      project.id,
+      decisionId,
+      input,
+      userId,
+      (workspaceRole, projectRole) => this.access.canWriteDecisionFacts(workspaceRole, projectRole),
+    );
+    if (decision === 'project_not_found') throw apiError(404, 'project.not_found');
+    if (decision === 'forbidden') throw apiError(403, 'decision.write_forbidden');
+    if (decision === 'decision_not_found') throw apiError(404, 'decision.not_found');
+    if (decision === 'already_superseded') throw apiError(409, 'decision.already_superseded');
+    return DecisionResponseSchema.parse(toResponse(decision, null));
   }
 }

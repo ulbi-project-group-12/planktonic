@@ -45,14 +45,26 @@ export function PinnedMessages({
       <Button
         type="button"
         variant="secondary"
+        className="max-desktop-s:relative max-desktop-s:size-11 max-desktop-s:px-0"
         onClick={() => {
           setOpen(true);
           // The list is shared by the channel: opening the panel brings in pins made by others.
           void pins.refetch();
         }}
       >
-        <Pin className="size-4" aria-hidden />
-        {count > 0 ? t('openWithCount', { count }) : t('open')}
+        <Pin className="size-5 desktop-s:size-4" aria-hidden />
+        <span className="max-desktop-s:sr-only">
+          {count > 0 ? t('openWithCount', { count }) : t('open')}
+        </span>
+        {/* Over the corner, not in line: the button keeps its width when the pins load. */}
+        {count > 0 ? (
+          <span
+            aria-hidden
+            className="absolute top-0.5 right-0.5 min-w-4 rounded-full bg-brand-primary px-1 text-micro leading-4 text-on-brand desktop-s:hidden"
+          >
+            {count}
+          </span>
+        ) : null}
       </Button>
       <Modal
         isShown={open}

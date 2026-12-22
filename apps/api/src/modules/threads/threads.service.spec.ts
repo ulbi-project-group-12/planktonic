@@ -282,6 +282,7 @@ describe('ThreadsService.update and delete', () => {
       1,
       expect.anything(),
       ROOT,
+      expect.any(Function),
     );
     expect(result).toMatchObject({ id: reply.id, parentId: ROOT, threadSeq: 1, version: 2 });
   });

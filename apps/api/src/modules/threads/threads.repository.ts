@@ -1,9 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { type MessageKind, Prisma } from '../../generated/prisma/client.js';
 import type { MessageSendFacts } from '../../core/access/access.service.js';
+import { OutboxService } from '../../core/outbox/outbox.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { messagePlainText } from '../messages/message-plain-text.js';
-import { type MessageRow, MessagesRepository } from '../messages/messages.repository.js';
+import {
+  type MessageMentions,
+  type MessageRow,
+  MessagesRepository,
+} from '../messages/messages.repository.js';
 
 /**
  * Outcome of an idempotent reply insert (UL-242): `created` only for the call that inserted it.
@@ -41,6 +46,7 @@ export class ThreadsRepository {
   constructor(
     private readonly prisma: PrismaService,
     private readonly messages: MessagesRepository,
+    private readonly outbox: OutboxService,
   ) {}
 
   /** The channel message `rootId` of this channel (a root: no parent), tombstone included, or null. */
@@ -76,6 +82,10 @@ export class ThreadsRepository {
    * A failed insert rolls the counter back. A retry with a used `(authorId, clientMsgId)` hits the
    * unique index, the whole transaction rolls back (no number spent), and the stored row is read
    * outside the aborted transaction, as in `MessagesRepository.create` (UL-126).
+   *
+   * `mentions` (UL-841): the people the reply names get their `mentions` rows and the
+   * `mention.created` event in the same transaction, as for a channel message. So does the
+   * `thread.reply.created` event that opens the thread's digest window (UL-347).
    */
   async createReply(
     channelId: string,
@@ -84,6 +94,7 @@ export class ThreadsRepository {
     clientMsgId: string,
     body: string,
     canSend: (facts: MessageSendFacts) => boolean,
+    mentions: MessageMentions,
   ): Promise<CreateReplyRepositoryResult> {
     // Search text of the reply (UL-363), computed before the transaction like a message's.
     const bodyText = messagePlainText(body);
@@ -92,7 +103,7 @@ export class ThreadsRepository {
         const facts = await this.messages.readSendFacts(tx, channelId, authorId);
         if (facts === null) return { status: 'missing' };
         if (!canSend(facts)) return { status: 'forbidden' };
-        return this.insertReplyIn(tx, {
+        const inserted = await this.insertReplyIn(tx, {
           channelId,
           rootId,
           authorId,
@@ -100,6 +111,15 @@ export class ThreadsRepository {
           body,
           bodyText,
         });
+        if (inserted.status !== 'created') return inserted;
+        const { workspaceId } = facts.channel;
+        await this.messages.insertMentions(tx, inserted.row, workspaceId, await mentions(tx));
+        await this.outbox.add(tx, 'thread.reply.created', {
+          // Lower case, as Postgres prints it: the digest window is keyed by this id.
+          rootMessageId: rootId.toLowerCase(),
+          replyId: inserted.row.id,
+        });
+        return inserted;
       });
       if (outcome.status === 'created') return { row: outcome.row, created: true };
       return outcome.status;
@@ -114,7 +134,8 @@ export class ThreadsRepository {
 
   /**
    * The insert of `createReply`, inside a transaction of the caller (UL-373: a standup answer is
-   * a reply too). The caller has locked the channel and checked the send with `readSendFacts`.
+   * a reply too). The caller has locked the channel and checked the send with `readSendFacts`. It
+   * mentions nobody and opens no digest by itself: a standup answer must not (UL-373).
    */
   async insertReplyIn(tx: Prisma.TransactionClient, reply: NewReply): Promise<InsertReplyResult> {
     const { channelId, rootId } = reply;

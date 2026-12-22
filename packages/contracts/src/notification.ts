@@ -87,6 +87,29 @@ export type StandupReminderNotificationPayloadInput = z.input<
   typeof StandupReminderNotificationPayload
 >;
 
+/** The most authors a `thread_replies` payload names. */
+export const THREAD_REPLIES_AUTHORS_LIMIT = 3;
+
+/**
+ * `payload` of a `thread_replies` digest (docs/notifications.md, "thread_replies"): the replies in one
+ * thread this person has not seen, without their text. Once they cannot read the channel (the item's
+ * `message` is `null`), only `channelId` and `rootMessageId` are sent.
+ */
+export const ThreadRepliesNotificationPayload = z.object({
+  channelId: z.uuid(),
+  rootMessageId: z.uuid(),
+  count: z.number().int().positive(),
+  /** The first and the last counted reply: a client opens the thread at the first one. */
+  firstReplyId: z.uuid(),
+  lastReplyId: z.uuid(),
+  /** `threadSeq` of the last counted reply: the person's next digest counts from there. */
+  lastThreadSeq: z.number().int().positive(),
+  /** Who wrote them, the latest first. */
+  authorIds: z.array(z.uuid()).min(1).max(THREAD_REPLIES_AUTHORS_LIMIT),
+});
+
+export type ThreadRepliesNotificationPayload = z.infer<typeof ThreadRepliesNotificationPayload>;
+
 /** How many notifications one page holds at most, and by default. */
 export const NOTIFICATIONS_PAGE_LIMIT = 30;
 

@@ -127,7 +127,7 @@ function ScheduledMessageItem({
   const tComposer = useTranslations('chat.composer');
   // What Save sends: the decoded `@Name` turns back into the longer `<@userId>`, so the limit is
   // checked on that, not on the text in the box.
-  const encoded = editing === null ? '' : encodeMentions(editing, keepPresentPicks(editing, picks));
+  const encoded = editing === null ? '' : encodeMentions(editing, picks);
   const overLimit = encoded.length > MESSAGE_BODY_MAX_LENGTH;
   const busy =
     item.status === 'sending' || update.isPending || sendNow.isPending || remove.isPending;
@@ -172,6 +172,7 @@ function ScheduledMessageItem({
             aria-invalid={overLimit || undefined}
             onChange={(event) => {
               setEditing(event.target.value);
+              setPicks(keepPresentPicks(event.target.value, picks));
             }}
           />
           <div className="flex gap-2">

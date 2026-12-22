@@ -264,12 +264,36 @@ export const StandupAnswerSchema = z
 
 export type StandupAnswer = z.infer<typeof StandupAnswerSchema>;
 
-/** One standup day with what concerns the caller alone (UL-373). */
+const StandupParticipantSchema = z
+  .object({ id: z.uuid(), name: z.string() })
+  .meta({ id: 'StandupParticipant' });
+
+export type StandupParticipant = z.infer<typeof StandupParticipantSchema>;
+
+/**
+ * Who has answered a standup day and who has not (UL-374). Together they are everybody the day
+ * waits for: the project's members as they are now, without deactivated accounts, and whoever
+ * answered and has left the project since.
+ */
+export const StandupParticipationSchema = z
+  .object({
+    /** By the time of the first answer. An answer whose message was deleted does not count. */
+    answered: z.array(StandupParticipantSchema),
+    /** By name. */
+    pending: z.array(StandupParticipantSchema),
+  })
+  .meta({ id: 'StandupParticipation' });
+
+export type StandupParticipation = z.infer<typeof StandupParticipationSchema>;
+
+/** One standup day as its own page shows it: with the caller's answer and who has answered. */
 export const StandupRunDetailSchema = StandupRunSchema.extend({
   /** The caller's answer, to edit; `null` when there is none (deleting its message removes it). */
   myAnswer: StandupAnswerSchema.nullable(),
   /** The caller is a project member and the day's thread takes replies. */
   canAnswer: z.boolean(),
+  /** `null` when the caller cannot read the standup channel, as `answerCount` (UL-374). */
+  participation: StandupParticipationSchema.nullable(),
 }).meta({ id: 'StandupRunDetail' });
 
 export type StandupRunDetail = z.infer<typeof StandupRunDetailSchema>;
