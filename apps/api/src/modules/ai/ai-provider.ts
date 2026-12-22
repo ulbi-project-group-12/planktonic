@@ -119,7 +119,8 @@ export class AiProvider {
       max_tokens: request.maxOutputTokens ?? AI_DEFAULT_MAX_OUTPUT_TOKENS,
       response_format: {
         type: 'json_schema',
-        json_schema: { name: request.schemaName, schema: jsonSchema },
+        // Strict wants every field in `required`: an optional one is `.nullable()`, never `.optional()`.
+        json_schema: { name: request.schemaName, schema: jsonSchema, strict: true },
       },
       // Not in the SDK's types: OpenRouter's switch for reasoning models, passed through as is.
       ...(request.reasoningEffort === undefined

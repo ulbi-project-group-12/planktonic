@@ -1,0 +1,114 @@
+import { Injectable } from '@nestjs/common';
+import {
+  AI_TASK_DRAFTS_MAX,
+  AiResult,
+  type AiTaskDraft,
+  TASK_DESCRIPTION_MAX_LENGTH,
+  TASK_TITLE_MAX_LENGTH,
+} from '@app/contracts';
+import { storedMessageCitation } from '../ai-citation-access.js';
+import type { AiHandler, AiHandlerContext, AiHandlerOutput } from '../ai-handler.js';
+import type { AiPriority } from '../ai-priority.js';
+import { AiProvider } from '../ai-provider.js';
+import { AiSourcesRepository } from '../ai-sources.repository.js';
+import {
+  AI_THREAD_MAX_REPLIES,
+  buildTaskDraftsPrompt,
+  type TaskDraftsAnswer,
+  taskDraftsAnswerSchema,
+} from './task-drafts.prompt.js';
+
+/** Ten tasks with descriptions, and what a reasoning model spends before it answers. */
+const MAX_OUTPUT_TOKENS = 6_000;
+
+const SUMMARY_MAX_LENGTH = 500;
+
+/**
+ * Task drafts from a thread (UL-409): the messages and the project's members go to the model, a
+ * checked draft comes back. It writes nothing and offers the model no tools; the user creates the
+ * tasks themselves. Safe to run again from the start: every run reads the thread anew and makes
+ * one model call.
+ */
+@Injectable()
+export class TaskDraftsHandler implements AiHandler {
+  readonly kind = 'TASKS';
+
+  constructor(
+    private readonly sources: AiSourcesRepository,
+    private readonly provider: AiProvider,
+  ) {}
+
+  async run({ request, signal }: AiHandlerContext): Promise<AiHandlerOutput> {
+    const { workspaceId, projectId, channelId, rootMessageId } = request;
+    if (projectId === null || channelId === null || rootMessageId === null) {
+      throw new Error(`AI request ${request.id}: task drafts need a thread of a project channel`);
+    }
+    // One more than the prompt takes, to know that some were left out.
+    const thread = await this.sources.findThread(
+      channelId,
+      rootMessageId,
+      AI_THREAD_MAX_REPLIES + 1,
+    );
+    if (thread === null) throw new Error(`AI request ${request.id}: its thread is gone`);
+    const prompt = buildTaskDraftsPrompt(
+      thread,
+      await this.sources.listProjectMembers(workspaceId, projectId),
+    );
+
+    const { data, ...usage } = await this.provider.chat({
+      messages: prompt.messages,
+      schema: taskDraftsAnswerSchema,
+      schemaName: 'task_drafts',
+      priority: request.priority as AiPriority,
+      maxOutputTokens: MAX_OUTPUT_TOKENS,
+      signal,
+    });
+
+    // Read again: the call takes up to minutes, and someone may have left the project meanwhile.
+    const current = await this.sources.listProjectMembers(workspaceId, projectId);
+    const assignable = new Set(current.map(({ id }) => id).filter((id) => prompt.members.has(id)));
+    return { result: checkedResult(data, prompt.sources, assignable), ...usage };
+  }
+}
+
+/** The model's answer under the server's rules; nothing in it is trusted (OWASP LLM01). */
+function checkedResult(
+  answer: TaskDraftsAnswer,
+  sources: ReadonlyMap<number, string>,
+  assignable: ReadonlySet<string>,
+): AiResult {
+  const tasks = answer.tasks
+    .map((task) => ({
+      ...task,
+      title: cut(task.title.replace(/\s+/g, ' '), TASK_TITLE_MAX_LENGTH),
+    }))
+    .filter(({ title }) => title !== '')
+    .slice(0, AI_TASK_DRAFTS_MAX);
+  const taskDrafts = tasks.map(({ title, description, assigneeId }): AiTaskDraft => {
+    const id = assigneeId?.trim().toLowerCase();
+    return {
+      title,
+      description: cut(description, TASK_DESCRIPTION_MAX_LENGTH),
+      assigneeId: id !== undefined && assignable.has(id) ? id : null,
+    };
+  });
+  const cited = new Set(tasks.flatMap((task) => task.sources));
+  return AiResult.parse({
+    text:
+      cut(answer.summary, SUMMARY_MAX_LENGTH) ||
+      (taskDrafts.length > 0 ? 'Tasks proposed from the thread' : 'No tasks found in the thread'),
+    sufficient: taskDrafts.length > 0,
+    citations: [...sources].flatMap(([n, id]) =>
+      cited.has(n) ? [storedMessageCitation(n, id)] : [],
+    ),
+    taskDrafts,
+  } satisfies AiResult);
+}
+
+/** Trimmed, at most `max` characters, and storable: Postgres takes no NUL and no half of a pair. */
+function cut(text: string, max: number): string {
+  const clean = text.replaceAll('\0', '').toWellFormed().trim();
+  if (clean.length <= max) return clean;
+  const end = /[\uD800-\uDBFF]/.test(clean.charAt(max - 1)) ? max - 1 : max;
+  return clean.slice(0, end).trimEnd();
+}

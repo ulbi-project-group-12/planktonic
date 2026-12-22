@@ -42,8 +42,8 @@ function requestError(code: string | null): AiRequest['error'] {
 }
 
 /**
- * The row as its author reads it; `place` only for a QUEUED one. Citations are returned as stored; checking them against the reader on every read
- * arrives with the handlers that produce them (UL-397).
+ * The row as its author reads it; `place` only for a QUEUED one. Citations are returned as stored:
+ * `AiCitationAccess` checks them against the reader.
  */
 export function toAiRequest(row: AiRequestRow, place: AiQueuePlace | null = null): AiRequest {
   const result = row.status === 'DONE' ? AiResult.safeParse(row.result) : null;

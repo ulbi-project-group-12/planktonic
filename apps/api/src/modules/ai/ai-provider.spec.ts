@@ -222,6 +222,7 @@ describe('AiProvider.chat against two OpenAI-compatible servers', () => {
           type: 'json_schema',
           json_schema: {
             name: 'channel_summary',
+            strict: true,
             schema: {
               type: 'object',
               properties: { summary: { type: 'string' }, points: { type: 'array' } },

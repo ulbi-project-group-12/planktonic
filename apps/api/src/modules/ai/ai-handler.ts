@@ -11,6 +11,7 @@ export interface AiHandlerContext {
 }
 
 export interface AiHandlerOutput {
+  /** Its citations are stored as `NO_ACCESS` pointers; `AiCitationAccess` fills them on a read. */
   result: AiResult;
   model: string;
   tokensIn: number;
@@ -29,7 +30,7 @@ export interface AiHandler {
 }
 
 /**
- * The handlers the worker knows, provided by `AiWorkerModule`. Empty until the scenarios land
- * (UL-397 and later): a request of a kind without a handler ends `ai.generation_failed`.
+ * The handlers the worker knows, provided by `AiWorkerModule`: a request of a kind without a
+ * handler ends `ai.generation_failed`.
  */
 export const AI_HANDLERS = Symbol('AI_HANDLERS');

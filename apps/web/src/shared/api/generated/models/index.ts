@@ -141,6 +141,7 @@ export * from './aiRequestKind';
 export * from './aiRequestStatus';
 export * from './aiResult';
 export * from './aiScope';
+export * from './aiTaskDraft';
 export * from './appUpdateRequiredResponse';
 export * from './appUpdateRequiredResponseCode';
 export * from './appUpdateRequiredResponseStatusCode';
