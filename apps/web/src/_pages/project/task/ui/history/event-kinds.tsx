@@ -2,11 +2,11 @@
 
 import type { ReactNode } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
-import { TaskStatusSchema } from '@app/contracts';
-import { TaskStatusChip } from '@/entities/task';
+import { TaskPrioritySchema, TaskStatusSchema } from '@app/contracts';
+import { priorityTranslationKey, TaskStatusChip } from '@/entities/task';
 
 /** Labels of the fields a history row can name; each has a `task.history.fields.*` message. */
-type FieldLabel = 'title' | 'description' | 'status' | 'assignee' | 'due';
+type FieldLabel = 'title' | 'description' | 'status' | 'assignee' | 'priority' | 'due' | 'blocked';
 
 /** How one history row of a kind looks. */
 interface TaskEventKind {
@@ -26,6 +26,13 @@ function StatusValue({ value }: { value: string }) {
   // the same chip as the card, and any other saved text (a custom column's name) as it is.
   const status = TaskStatusSchema.safeParse(value);
   return status.success ? <TaskStatusChip status={status.data} /> : value;
+}
+
+function PriorityValue({ value }: { value: string }) {
+  const t = useTranslations('task.priority');
+  // The api saves the English label (`High`): show it in the reader's language.
+  const priority = TaskPrioritySchema.safeParse(value.toUpperCase());
+  return priority.success ? t(priorityTranslationKey[priority.data]) : value;
 }
 
 /** A calendar day, possibly saved as UTC midnight (what a `Date` column serializes to). */
@@ -59,7 +66,9 @@ export const TASK_EVENT_KINDS: Readonly<Record<string, TaskEventKind>> = {
   DESCRIPTION: { label: 'description', layout: 'block' },
   STATUS: { label: 'status', layout: 'inline', Value: StatusValue },
   ASSIGNEE: { label: 'assignee', layout: 'inline' },
-  DUE: { label: 'due', layout: 'inline', Value: DueValue },
+  PRIORITY: { label: 'priority', layout: 'inline', Value: PriorityValue },
+  DUE_AT: { label: 'due', layout: 'inline', Value: DueValue },
+  BLOCKED: { label: 'blocked', layout: 'block' },
 };
 
 interface EventValueProps {

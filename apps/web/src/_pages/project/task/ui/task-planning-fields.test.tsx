@@ -25,6 +25,7 @@ const taskBody = {
   createdAt: '2026-11-30T14:05:00.000Z',
   priority: 'MEDIUM',
   dueAt: null as string | null,
+  blockedReason: null,
   sourceMessage: null,
 };
 
