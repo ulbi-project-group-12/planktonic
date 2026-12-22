@@ -3,6 +3,7 @@ import { ProjectKeyParamsSchema } from './project.js';
 
 export const DECISION_TITLE_MAX_LENGTH = 120;
 export const DECISION_BODY_MAX_LENGTH = 4_000;
+export const DECISION_SUPERSEDE_REASON_MAX_LENGTH = 1_000;
 
 const NUL = '\u0000';
 
@@ -31,6 +32,17 @@ export const DecisionBodySchema = z
     params: { code: 'validation.null_character' },
   });
 
+/** Why a decision replaces an earlier one (UL-379): required, so the history explains itself. */
+export const DecisionSupersedeReasonSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(DECISION_SUPERSEDE_REASON_MAX_LENGTH)
+  .refine((reason) => !reason.includes(NUL), {
+    error: 'Reason must not contain a null character',
+    params: { code: 'validation.null_character' },
+  });
+
 /**
  * The ADR lifecycle (UL-377). A saved decision starts ACCEPTED; SUPERSEDED arrives with the
  * replacement flow (UL-379), PROPOSED with drafts (UL-411). The log is append-only: a decision
@@ -52,6 +64,23 @@ export const CreateDecisionRequestSchema = z.object({
 });
 
 export type CreateDecisionRequest = z.infer<typeof CreateDecisionRequestSchema>;
+
+/**
+ * Body of `POST /workspaces/:slug/projects/:key/decisions/:decisionId/supersede` (UL-379): the
+ * new decision and why it replaces the one in the path.
+ */
+export const SupersedeDecisionRequestSchema = z.object({
+  title: DecisionTitleSchema,
+  body: DecisionBodySchema,
+  reason: DecisionSupersedeReasonSchema,
+});
+
+export type SupersedeDecisionRequest = z.infer<typeof SupersedeDecisionRequestSchema>;
+
+/** A neighbour in a chain of replacements: enough to name it and link to it. */
+export const DecisionLinkSchema = z.object({ id: z.uuidv7(), title: z.string() });
+
+export type DecisionLink = z.infer<typeof DecisionLinkSchema>;
 
 /**
  * The discussion a decision was saved from, as the requesting user may follow it. It carries no
@@ -79,6 +108,12 @@ export const DecisionResponseSchema = z.object({
   createdAt: z.iso.datetime(),
   /** `null` for a decision that was not saved from a single message. */
   sourceMessage: DecisionSourceMessageSchema.nullable(),
+  /** The decision this one replaced, or `null` (UL-379). */
+  supersedes: DecisionLinkSchema.nullable(),
+  /** Why this decision replaced `supersedes`; `null` exactly when that is. */
+  supersedeReason: z.string().nullable(),
+  /** The decision that replaced this one, or `null` while it is current. */
+  supersededBy: DecisionLinkSchema.nullable(),
 });
 
 export type DecisionResponse = z.infer<typeof DecisionResponseSchema>;
@@ -88,7 +123,7 @@ export const ListDecisionsResponseSchema = z.array(DecisionResponseSchema);
 
 export type ListDecisionsResponse = z.infer<typeof ListDecisionsResponseSchema>;
 
-/** Path params of `GET /workspaces/:slug/projects/:key/decisions/:decisionId`. */
+/** Path params of `/workspaces/:slug/projects/:key/decisions/:decisionId` and its actions. */
 export const DecisionIdParamsSchema = ProjectKeyParamsSchema.extend({ decisionId: z.uuid() });
 
 export type DecisionIdParams = z.infer<typeof DecisionIdParamsSchema>;

@@ -30,6 +30,8 @@ export const QUEUES = {
   expiredLinksSweep: 'auth.expired-links-sweep',
   /** Every chat call to the model (UL-384): one job per AI request, its id the request id. */
   aiGenerate: 'ai.generate',
+  /** Every 6 h: the free models of the provider's catalog → `ai_models` (UL-547). */
+  aiCatalogSync: 'ai.catalog_sync',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

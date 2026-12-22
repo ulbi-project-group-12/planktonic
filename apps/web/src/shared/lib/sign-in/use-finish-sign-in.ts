@@ -11,8 +11,9 @@ export function useFinishSignIn(next: string | undefined): () => Promise<void> {
   const router = useRouter();
   const queryClient = useQueryClient();
   return useCallback(async () => {
-    // Answers cached for whoever used this tab before belong to another account.
-    queryClient.removeQueries();
+    // Answers cached for whoever used this tab before belong to another account, and so do the
+    // mutations still waiting (offline, or queued): they would be sent as the new one.
+    queryClient.clear();
     const destination = routes.afterLogin(next);
     if (destination !== routes.workspaces()) {
       consumeVerificationContinuation(destination);

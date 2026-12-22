@@ -29,42 +29,49 @@ const payload: MentionCreatedPayload = {
 
 function setup(stillMentioned: string[]) {
   const notify = vi.fn().mockResolvedValue('created');
+  const levels = new Map([[BOB, 'MENTIONS' as const]]);
+  const channelLevels = vi.fn().mockResolvedValue(levels);
   const repository = {
     stillMentioned: vi.fn().mockResolvedValue(new Set(stillMentioned)),
   } as unknown as NotificationsRepository;
   const processor = new MentionNotificationProcessor(
-    { notify } as unknown as NotificationService,
+    { notify, channelLevels } as unknown as NotificationService,
     repository,
   );
   const job = { id: 'outbox-id', data: payload } as unknown as Job<
     MentionCreatedPayload,
     MentionNotificationResult
   >;
-  return { processor, notify, job };
+  return { processor, notify, channelLevels, levels, job };
 }
 
 describe('MentionNotificationProcessor (UL-341)', () => {
   it('notifies each mentioned person with the message key and the author as the actor', async () => {
-    const { processor, notify, job } = setup([BOB, CAT]);
+    const { processor, notify, channelLevels, levels, job } = setup([BOB, CAT]);
 
     await expect(processor.process(job)).resolves.toEqual({ created: 2 });
 
-    expect(notify).toHaveBeenCalledWith({
-      userId: BOB,
-      actorId: ANN,
-      workspaceId: WORKSPACE,
-      type: 'mention',
-      entityType: 'MESSAGE',
-      entityId: MESSAGE,
-      payload: {
+    expect(channelLevels).toHaveBeenCalledExactlyOnceWith(CHANNEL, [BOB, CAT]);
+    expect(notify).toHaveBeenCalledWith(
+      {
+        userId: BOB,
+        actorId: ANN,
+        workspaceId: WORKSPACE,
+        type: 'mention',
+        entityType: 'MESSAGE',
+        entityId: MESSAGE,
+        payload: {
+          channelId: CHANNEL,
+          messageId: MESSAGE,
+          parentId: null,
+          authorId: ANN,
+          kind: 'USER',
+        },
+        dedupeKey: `mention:${MESSAGE}`,
         channelId: CHANNEL,
-        messageId: MESSAGE,
-        parentId: null,
-        authorId: ANN,
-        kind: 'USER',
       },
-      dedupeKey: `mention:${MESSAGE}`,
-    });
+      levels,
+    );
     expect(notify.mock.calls[1]?.[0]).toMatchObject({ userId: CAT, payload: { kind: 'HERE' } });
   });
 
@@ -73,6 +80,6 @@ describe('MentionNotificationProcessor (UL-341)', () => {
 
     await expect(processor.process(job)).resolves.toEqual({ created: 1 });
     expect(notify).toHaveBeenCalledTimes(1);
-    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ userId: CAT }));
+    expect(notify).toHaveBeenCalledWith(expect.objectContaining({ userId: CAT }), expect.any(Map));
   });
 });

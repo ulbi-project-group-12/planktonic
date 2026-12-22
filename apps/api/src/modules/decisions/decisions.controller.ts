@@ -12,6 +12,8 @@ import {
   ListDecisionsResponseSchema,
   type ProjectKeyParams,
   ProjectKeyParamsSchema,
+  type SupersedeDecisionRequest,
+  SupersedeDecisionRequestSchema,
   ValidationErrorResponse,
 } from '@app/contracts';
 import { RequireAccess } from '../../core/access/access.decorator.js';
@@ -83,5 +85,29 @@ export class DecisionsController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<DecisionResponse> {
     return this.decisionsService.getDecision(slug, key, decisionId, user.id);
+  }
+
+  @Post('projects/:key/decisions/:decisionId/supersede')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({
+    summary: 'Replace a decision with a new one and explain why',
+    operationId: 'Decision_supersede',
+  })
+  @ApiZodResponse(201, 'The new decision', DecisionResponseSchema)
+  @ApiZodResponse(
+    400,
+    'Invalid decision fields, reason, workspace slug, project key or decision id',
+    ValidationErrorResponse,
+  )
+  @ApiZodResponse(401, 'Authentication required', Unauthorized)
+  @ApiZodResponse(403, 'Saving decisions is forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Project or decision not found', HttpErrorResponse)
+  @ApiZodResponse(409, 'The decision has already been replaced', HttpErrorResponse)
+  supersedeDecision(
+    @Param({ schema: DecisionIdParamsSchema }) { slug, key, decisionId }: DecisionIdParams,
+    @Body({ schema: SupersedeDecisionRequestSchema }) body: SupersedeDecisionRequest,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<DecisionResponse> {
+    return this.decisionsService.supersedeDecision(slug, key, decisionId, body, user.id);
   }
 }
