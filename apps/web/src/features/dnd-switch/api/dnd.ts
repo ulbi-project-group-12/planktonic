@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   type DndGet200,
   getDndGetQueryKey,
-  getSessionGeneration,
+  getSessionStamp,
   useDndClear,
   useDndGet,
   useDndSet,
@@ -20,17 +20,17 @@ export function useDndStatus() {
 function useStoreStatus() {
   const queryClient = useQueryClient();
   return {
-    onMutate: () => ({ generation: getSessionGeneration() }),
+    onMutate: () => ({ session: getSessionStamp() }),
     onSuccess: async (
       status: DndGet200,
       _variables: unknown,
-      sent: { generation: number } | undefined,
+      sent: { session: string } | undefined,
     ) => {
-      if (sent?.generation !== getSessionGeneration()) return;
+      if (sent?.session !== getSessionStamp()) return;
       const queryKey = getDndGetQueryKey();
       // A GET in flight would land after this and overwrite the new status.
       await queryClient.cancelQueries({ queryKey });
-      if (sent.generation !== getSessionGeneration()) return;
+      if (sent.session !== getSessionStamp()) return;
       queryClient.setQueryData(queryKey, status);
     },
   };

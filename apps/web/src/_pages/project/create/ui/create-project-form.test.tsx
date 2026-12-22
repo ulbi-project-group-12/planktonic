@@ -8,6 +8,7 @@ import { server } from '@/shared/api-mocks-node';
 import { ensureSessionHandlers, sessionStore } from '@/shared/api';
 import { renderWithApi } from '@/shared/lib/testing';
 import { CreateProjectForm } from './create-project-form';
+import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
 
 const SLUG = 'proj-form';
 const push = vi.fn();
@@ -510,5 +511,31 @@ describe('CreateProjectForm — validation messages', () => {
 
     expect(await screen.findByText('Enter a project name')).toBeVisible();
     expect(screen.getByText('Description must be 1000 characters or fewer')).toBeVisible();
+  });
+});
+
+describe('an answer after the session ended', () => {
+  it.each([
+    ['before anyone signs in', false],
+    ['after somebody else signed in', true],
+  ])('does not navigate %s', async (_name, nextUserSignsIn) => {
+    startTestSession();
+    const held = holdAnswer(() => HttpResponse.json({ key: 'PL' }, { status: 201 }));
+    server.use(http.post(`*/api/workspaces/${SLUG}/projects`, held.handler));
+    const { queryClient } = renderWithApi(<CreateProjectForm workspaceSlug={SLUG} />, {
+      locale: 'ru',
+    });
+    const user = userEvent.setup();
+    await user.type(nameField(), 'Platform');
+    await user.click(submitButton());
+    await held.asked;
+
+    await leaveFromAnotherTab({ nextUserSignsIn });
+    held.answer();
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+
+    expect(push).not.toHaveBeenCalled();
   });
 });

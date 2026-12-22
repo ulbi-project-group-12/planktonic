@@ -1,7 +1,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { TaskFile, TaskResponse } from '@app/contracts';
 import { taskKeys } from '@/entities/task';
-import { isApiError, taskFilesAttach, taskFilesDetach } from '@/shared/api';
+import {
+  assertSessionStamp,
+  getSessionStamp,
+  isApiError,
+  taskFilesAttach,
+  taskFilesDetach,
+} from '@/shared/api';
 
 interface UseTaskFilesOptions {
   workspaceSlug: string;
@@ -34,7 +40,11 @@ export function useTaskFiles({ workspaceSlug, projectKey, taskKey }: UseTaskFile
   // and would bring the detached row back or drop the just attached one. Cancelling it before
   // touching the cache leaves the invalidation on settling to refill the truth.
   const attachMutation = useMutation({
-    mutationFn: (fileId: string) => taskFilesAttach(workspaceSlug, projectKey, taskKey, { fileId }),
+    mutationFn: ({ fileId, session }: { fileId: string; session: string }) => {
+      // A retry after a sign-out would be sent as whoever signed in meanwhile.
+      assertSessionStamp(session);
+      return taskFilesAttach(workspaceSlug, projectKey, taskKey, { fileId });
+    },
     // An attach is idempotent on the server (a repeat answers the stored row), so a dropped
     // connection or a 5xx is worth retrying — the answer may have been lost after the commit;
     // a 4xx is a verdict and never changes on a retry.
@@ -52,9 +62,14 @@ export function useTaskFiles({ workspaceSlug, projectKey, taskKey }: UseTaskFile
   });
 
   const detachMutation = useMutation({
-    mutationFn: (fileId: string) => taskFilesDetach(workspaceSlug, projectKey, taskKey, fileId),
-    onMutate: async (fileId) => {
+    mutationFn: ({ fileId, session }: { fileId: string; session: string }) => {
+      // The session may have ended while `onMutate` waited.
+      assertSessionStamp(session);
+      return taskFilesDetach(workspaceSlug, projectKey, taskKey, fileId);
+    },
+    onMutate: async ({ fileId, session }) => {
       await queryClient.cancelQueries({ queryKey: detailKey });
+      if (session !== getSessionStamp()) return;
       updateFiles((files) => files.filter((item) => item.id !== fileId));
     },
     // Success or failure, the card rereads the server: the row stays gone when the commit
@@ -65,8 +80,10 @@ export function useTaskFiles({ workspaceSlug, projectKey, taskKey }: UseTaskFile
   });
 
   return {
-    attach: attachMutation.mutateAsync,
-    detach: detachMutation.mutate,
+    attach: (fileId: string) => attachMutation.mutateAsync({ fileId, session: getSessionStamp() }),
+    detach: (fileId: string) => {
+      detachMutation.mutate({ fileId, session: getSessionStamp() });
+    },
     attachError: attachMutation.error,
     detachError: detachMutation.error,
   };

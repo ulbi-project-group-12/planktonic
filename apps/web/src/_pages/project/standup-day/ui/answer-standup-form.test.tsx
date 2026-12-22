@@ -1,17 +1,18 @@
+import { onlineManager } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, http, HttpResponse } from 'msw';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import type { StandupAnswer, StandupRunDetail } from '@/shared/api';
-import {
-  ensureSessionHandlers,
-  getStandupGetRunQueryKey,
-  sessionStore,
-  signOut,
-} from '@/shared/api';
+import { getStandupGetRunQueryKey, refreshAccessToken, signOut } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { toast } from '@/shared/ui/toast';
-import { renderWithApi } from '@/shared/lib/testing';
+import {
+  holdAnswer,
+  leaveFromAnotherTab,
+  renderWithApi,
+  startTestSession,
+} from '@/shared/lib/testing';
 import { resetAnswerDrafts } from '../model/drafts';
 import { StandupDay } from './standup-day';
 
@@ -151,12 +152,12 @@ it('asks before the page closes only while something is unsent', async () => {
 it('forgets the drafts when the session ends', async () => {
   const user = userEvent.setup();
   serve(day(null));
-  sessionStore.setState({ accessToken: 'token' });
+  startTestSession();
   const first = show();
   await user.type(await field(), 'mine only');
   first.unmount();
 
-  sessionStore.setState({ accessToken: undefined });
+  await leaveFromAnotherTab();
 
   show();
   expect(await field()).toHaveValue('');
@@ -173,6 +174,31 @@ it('keeps the text of a failed send and says why', async () => {
 
   expect(await screen.findByText('The answer was not sent')).toBeInTheDocument();
   expect(await field()).toHaveValue('offline text');
+});
+
+it('fails a send while offline, keeps the text and sends it again', async () => {
+  const user = userEvent.setup();
+  const state = serve(day(null));
+  server.use(http.put(`${runUrl()}/answer`, () => HttpResponse.error()));
+  onTestFinished(() => {
+    onlineManager.setOnline(true);
+  });
+  show();
+  await user.type(await field(), 'offline text');
+  onlineManager.setOnline(false);
+  await user.click(button('Send'));
+
+  expect(await screen.findByText('The answer was not sent')).toBeInTheDocument();
+  expect(await field()).toHaveValue('offline text');
+
+  onlineManager.setOnline(true);
+  accept(state, answer('offline text'));
+  await user.click(button('Send'));
+
+  expect(await screen.findByRole('button', { name: 'Save changes' })).toBeInTheDocument();
+  expect(state.sent).toEqual([
+    { answers: [{ questionId: done, text: 'offline text' }], base: null },
+  ]);
 });
 
 it('sends once for two clicks', async () => {
@@ -349,17 +375,12 @@ it('points at an answer that is too long and sends nothing', async () => {
 
 /** Holds the PUT until `open()`, then answers with `response`. */
 function hold(response: () => Response) {
-  const gate = { sent: 0, open: () => {} };
-  const opened = new Promise<void>((resolve) => {
-    gate.open = () => {
-      resolve();
-    };
-  });
+  const held = holdAnswer(response);
+  const gate = { sent: 0, asked: held.asked, open: held.answer };
   server.use(
-    http.put(`${runUrl()}/answer`, async () => {
+    http.put(`${runUrl()}/answer`, () => {
       gate.sent += 1;
-      await opened;
-      return response();
+      return held.handler();
     }),
   );
   return gate;
@@ -377,20 +398,17 @@ it.each([
   const user = userEvent.setup();
   serve(day(null));
   const gate = hold(response);
-  sessionStore.setState({ accessToken: 'a' });
+  startTestSession();
   const screenOfB = <StandupDay workspaceSlug={slug} projectKey={key} localDate="2026-12-10" />;
   const view = renderWithApi(screenOfB);
   await user.type(await field(), 'SECRET OF A');
   await user.click(button('Send'));
-  await waitFor(() => {
-    expect(gate.sent).toBe(1);
-  });
+  await gate.asked;
+  const [sendOfA] = view.queryClient.getMutationCache().getAll();
 
-  // Signed out in another tab: only the token goes. Then B signs in and opens the same day.
-  sessionStore.setState({ accessToken: undefined });
+  // Signed out in another tab. Then B signs in here and opens the same day.
   view.rerender(<div />);
-  view.queryClient.clear();
-  sessionStore.setState({ accessToken: 'b' });
+  await leaveFromAnotherTab({ queryClient: view.queryClient, nextUserSignsIn: true });
   view.rerender(screenOfB);
   await user.type(await field(), 'text of B');
   const cached = () =>
@@ -400,15 +418,46 @@ it.each([
   server.use(http.get(runUrl(), () => delay('infinite')));
   vi.mocked(toast).mockClear();
   gate.open();
-  // The mutation left the cache with the client, so wait for the response itself.
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  // The mutation left the cache with the client, so it is watched itself.
+  await waitFor(() => {
+    expect(sendOfA?.state.status).toMatch(/success|error/);
+  });
 
   expect(await field()).toHaveValue('text of B');
   expect(cached()).toEqual(readOfB);
   expect(screen.queryByText('SECRET OF A')).not.toBeInTheDocument();
   expect(screen.queryByText(/while you were typing/)).not.toBeInTheDocument();
   expect(toast).not.toHaveBeenCalled();
-  sessionStore.setState({ accessToken: undefined });
+});
+
+it('keeps the send of the next account single when the one before ends late', async () => {
+  const user = userEvent.setup();
+  serve(day(null));
+  const gateOfA = hold(() => HttpResponse.json(answer('of A')));
+  startTestSession();
+  const form = <StandupDay workspaceSlug={slug} projectKey={key} localDate="2026-12-10" />;
+  const view = renderWithApi(form);
+  await user.type(await field(), 'of A');
+  await user.click(button('Send'));
+  await gateOfA.asked;
+  const [sendOfA] = view.queryClient.getMutationCache().getAll();
+  view.rerender(<div />);
+  await leaveFromAnotherTab({ queryClient: view.queryClient, nextUserSignsIn: true });
+  view.rerender(form);
+  const gateOfB = hold(() => HttpResponse.json(answer('of B')));
+  await user.type(await field(), 'of B');
+  await user.click(button('Send'));
+  await gateOfB.asked;
+
+  gateOfA.open();
+  await waitFor(() => {
+    expect(sendOfA?.state.status).toBe('success');
+  });
+  fireEvent.submit((await field()).closest('form')!);
+  gateOfB.open();
+  await settledMutations(view.queryClient);
+
+  expect(gateOfB.sent).toBe(1);
 });
 
 it('takes a send through a token refresh', async () => {
@@ -418,16 +467,18 @@ it('takes a send through a token refresh', async () => {
     state.run = day(answer('kept'));
     return HttpResponse.json(answer('kept'));
   });
-  sessionStore.setState({ accessToken: 'old' });
+  startTestSession();
+  server.use(
+    http.post('*/api/auth/refresh', () => HttpResponse.json({ accessToken: 'second-token' })),
+  );
   const { queryClient } = show();
   await user.type(await field(), 'kept');
   await user.click(button('Send'));
-  sessionStore.setState({ accessToken: 'new' });
+  await expect(refreshAccessToken()).resolves.toBe('refreshed');
   gate.open();
   await settledMutations(queryClient);
 
   expect(await screen.findByRole('button', { name: 'Save changes' })).toBeInTheDocument();
-  sessionStore.setState({ accessToken: undefined });
 });
 
 it('keeps what is typed while a send is on its way', async () => {
@@ -584,21 +635,10 @@ it('does not bring back an answer that was sent here and then deleted', async ()
 it('drops the response that arrives while this tab is signing out', async () => {
   const user = userEvent.setup();
   serve(day(null));
-  ensureSessionHandlers();
-  let loggedOut = () => {};
-  const logout = new Promise<void>((resolve) => {
-    loggedOut = () => {
-      resolve();
-    };
-  });
-  server.use(
-    http.post('/api/auth/logout', async () => {
-      await logout;
-      return HttpResponse.json({ status: 'ok' });
-    }),
-  );
+  startTestSession();
+  const logout = holdAnswer(() => HttpResponse.json({ ok: true }));
+  server.use(http.post('*/api/auth/logout', logout.handler));
   const gate = hold(() => HttpResponse.json(answer('of the leaving account')));
-  sessionStore.setState({ accessToken: 'a', restoreStatus: 'done' });
   const { queryClient } = show();
   await user.type(await field(), 'of the leaving account');
   await user.click(button('Send'));
@@ -613,9 +653,8 @@ it('drops the response that arrives while this tab is signing out', async () => 
     queryClient.getQueryData<StandupRunDetail>(getStandupGetRunQueryKey(slug, key, '2026-12-10'))
       ?.myAnswer,
   ).toBeNull();
-  loggedOut();
+  logout.answer();
   await signedOut;
-  localStorage.clear();
 });
 
 it('reads nothing again for a refusal that arrives after the session ended', async () => {
@@ -627,19 +666,17 @@ it('reads nothing again for a refusal that arrives after the session ended', asy
       { status: 409 },
     ),
   );
-  sessionStore.setState({ accessToken: 'a' });
+  startTestSession();
   const { queryClient } = show();
   await user.type(await field(), 'mine');
   await user.click(button('Send'));
   const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
 
-  sessionStore.setState({ accessToken: undefined });
-  sessionStore.setState({ accessToken: 'b' });
+  await leaveFromAnotherTab({ nextUserSignsIn: true });
   gate.open();
   await settledMutations(queryClient);
 
   expect(invalidate).not.toHaveBeenCalled();
-  sessionStore.setState({ accessToken: undefined });
 });
 
 it('sends once when the form is submitted twice', async () => {

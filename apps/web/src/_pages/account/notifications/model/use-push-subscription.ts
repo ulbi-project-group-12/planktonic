@@ -2,7 +2,14 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { usePushConfig, usePushSubscribe, usePushTest, usePushUnsubscribe } from '@/shared/api';
+import {
+  getSessionStamp,
+  isBrowserSignedOut,
+  usePushConfig,
+  usePushSubscribe,
+  usePushTest,
+  usePushUnsubscribe,
+} from '@/shared/api';
 import type { PushTestResponse } from '@/shared/api';
 import {
   currentBrowserSubscription,
@@ -29,7 +36,9 @@ export type PushActionResult =
   | { kind: 'disabled' }
   | { kind: 'denied' }
   | { kind: 'tested'; result: PushTestResponse }
-  | { kind: 'failed'; error: unknown };
+  | { kind: 'failed'; error: unknown }
+  /** The session ended while the action ran: there is nobody to tell. */
+  | { kind: 'stale' };
 
 const BROWSER_STATE_KEY = ['push', 'browser-state'] as const;
 
@@ -44,6 +53,19 @@ async function readBrowserState(): Promise<BrowserState> {
   if (support !== 'supported') return { support, permission: undefined, subscribed: false };
   const subscription = await currentBrowserSubscription().catch(() => null);
   return { support, permission: Notification.permission, subscribed: subscription !== null };
+}
+
+/**
+ * The session an action started in. When it has ended, the browser's subscription may already
+ * serve the next account (here or in another tab), so the action drops it only while nobody is
+ * signed in in this browser: the next account must not inherit one it never asked for. After an
+ * expired session it stays: the api sends nothing for an ended session, and the next sign-in
+ * takes the subscription over (`ensurePushBinding`).
+ */
+function currentSession() {
+  const session = getSessionStamp();
+  const isStale = () => session !== getSessionStamp();
+  return { isStale, mayDrop: () => !isStale() || isBrowserSignedOut() };
 }
 
 export function usePushSubscription() {
@@ -81,9 +103,10 @@ export function usePushSubscription() {
   useEffect(() => {
     if (state !== 'on' || !publicKey || syncedRef.current) return;
     syncedRef.current = true;
+    const session = getSessionStamp();
     void subscribeBrowser(publicKey).then(
       (data) => {
-        saveSubscription({ data });
+        if (session === getSessionStamp()) saveSubscription({ data });
       },
       () => undefined,
     );
@@ -97,21 +120,28 @@ export function usePushSubscription() {
     const publicKey = config.data?.publicKey;
     if (!publicKey) return { kind: 'failed', error: new Error('Web push is not configured') };
     setBusy(true);
+    const { isStale, mayDrop } = currentSession();
     try {
       const permission = await Notification.requestPermission();
+      if (isStale()) return { kind: 'stale' };
       if (permission !== 'granted') return { kind: 'denied' };
       const data = await subscribeBrowser(publicKey);
+      if (isStale()) {
+        await unsubscribeBrowser(mayDrop).catch(() => undefined);
+        return { kind: 'stale' };
+      }
       try {
         await subscribe.mutateAsync({ data });
       } catch (error) {
         // A browser subscription the api does not know would show "on" and never get a push.
-        await unsubscribeBrowser().catch(() => undefined);
+        await unsubscribeBrowser(mayDrop).catch(() => undefined);
         throw error;
       }
+      if (isStale()) return { kind: 'stale' };
       syncedRef.current = true;
       return { kind: 'enabled' };
     } catch (error) {
-      return { kind: 'failed', error };
+      return isStale() ? { kind: 'stale' } : { kind: 'failed', error };
     } finally {
       setBusy(false);
       await refresh();
@@ -121,13 +151,16 @@ export function usePushSubscription() {
   /** Unsubscribes the browser first: once it is, no push can reach it whatever the api holds. */
   async function disable(): Promise<PushActionResult> {
     setBusy(true);
+    const { isStale, mayDrop } = currentSession();
     try {
-      const endpoint = await unsubscribeBrowser();
+      const endpoint = await unsubscribeBrowser(mayDrop);
+      // The request would go out as the next account; the api drops the ended session's row itself.
+      if (isStale()) return { kind: 'stale' };
       syncedRef.current = false;
       if (endpoint) await unsubscribe.mutateAsync({ data: { endpoint } });
-      return { kind: 'disabled' };
+      return isStale() ? { kind: 'stale' } : { kind: 'disabled' };
     } catch (error) {
-      return { kind: 'failed', error };
+      return isStale() ? { kind: 'stale' } : { kind: 'failed', error };
     } finally {
       setBusy(false);
       await refresh();
@@ -135,10 +168,12 @@ export function usePushSubscription() {
   }
 
   async function sendTest(): Promise<PushActionResult> {
+    const session = getSessionStamp();
     try {
-      return { kind: 'tested', result: await test.mutateAsync() };
+      const result = await test.mutateAsync();
+      return session === getSessionStamp() ? { kind: 'tested', result } : { kind: 'stale' };
     } catch (error) {
-      return { kind: 'failed', error };
+      return session === getSessionStamp() ? { kind: 'failed', error } : { kind: 'stale' };
     }
   }
 

@@ -6,6 +6,9 @@ import { server } from '@/shared/api-mocks-node';
 import { sessionStore } from '@/shared/api';
 import { renderWithApi } from '@/shared/lib/testing';
 import { SaveDecisionDialog } from './save-decision-dialog';
+import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
+import { toast } from '@/shared/ui/toast';
+vi.mock('@/shared/ui/toast', () => ({ toast: vi.fn() }));
 
 const SLUG = 'team';
 const MESSAGE = {
@@ -133,5 +136,37 @@ describe('SaveDecisionDialog', () => {
       screen.getByText('This message cannot be saved as a decision of the project.'),
     ).toBeInTheDocument();
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('an answer after the session ended', () => {
+  it.each([
+    ['before anyone signs in', false],
+    ['after somebody else signed in', true],
+  ])('raises no toast %s', async (_name, nextUserSignsIn) => {
+    startTestSession();
+    useApi();
+    const held = holdAnswer(() => HttpResponse.json({ id: 'decision' }, { status: 201 }));
+    server.use(http.post(`/api/workspaces/${SLUG}/projects/WEB/decisions`, held.handler));
+    const { queryClient } = renderWithApi(
+      <SaveDecisionDialog
+        workspaceSlug={SLUG}
+        projectKey="WEB"
+        sourceMessage={MESSAGE}
+        isShown
+        onClose={vi.fn()}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Save decision' }));
+    await held.asked;
+
+    await leaveFromAnotherTab({ nextUserSignsIn });
+    held.answer();
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+
+    expect(toast).not.toHaveBeenCalled();
   });
 });

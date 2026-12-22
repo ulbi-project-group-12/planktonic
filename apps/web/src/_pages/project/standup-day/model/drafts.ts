@@ -1,6 +1,6 @@
 import { createStore, useStore } from 'zustand';
 import type { StandupAnswer } from '@app/contracts';
-import { getSessionGeneration, sessionStore, type StandupRunDetail } from '@/shared/api';
+import { getSessionStamp, sessionStore, type StandupRunDetail } from '@/shared/api';
 
 /**
  * The saved answer as the form saw it: its message and version, `null` when there was none. The
@@ -45,26 +45,14 @@ const empty: DraftsState = { drafts: {}, sent: {}, sending: {} };
 const draftsStore = createStore<DraftsState>()(() => empty);
 
 // A draft belongs to the signed-in session: the next user must never see it (as composer drafts).
-let endedSessions = 0;
-let generation = getSessionGeneration();
-sessionStore.subscribe((state, previous) => {
-  const ended = previous.accessToken !== undefined && state.accessToken === undefined;
-  if (ended || generation !== getSessionGeneration()) {
-    generation = getSessionGeneration();
-    endedSessions += 1;
-    draftsStore.setState(empty);
-  }
+// Everything that ends a session also updates the session store, a sign-out here once the server
+// has answered. An ordinary token refresh keeps the stamp, and the drafts.
+let session = getSessionStamp();
+sessionStore.subscribe(() => {
+  if (session === getSessionStamp()) return;
+  session = getSessionStamp();
+  draftsStore.setState(empty);
 });
-
-/**
- * Names the session a request starts in: what it brings back belongs to nobody once the stamp has
- * changed. The generation alone misses a sign-out in another tab and a rejected refresh, which
- * only take the token; the count alone lags behind a sign-out of this tab until the server answers
- * it. A token refresh keeps the stamp. (As the AI panel's drafts, UL-401; UL-839 shares it.)
- */
-export function answerSessionStamp(): string {
-  return `${String(getSessionGeneration())}:${String(endedSessions)}`;
-}
 
 // Closing or reloading the page is the one way a draft is lost: the browser asks first.
 function warnBeforeUnload(event: BeforeUnloadEvent): void {

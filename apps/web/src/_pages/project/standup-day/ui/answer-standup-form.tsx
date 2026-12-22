@@ -3,11 +3,16 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import { formatStandupDate, useSubmitStandupAnswer } from '@/entities/standup';
-import { getApiIssues, isApiError, type StandupRunDetail, useApiErrorText } from '@/shared/api';
+import {
+  getApiIssues,
+  getSessionStamp,
+  isApiError,
+  type StandupRunDetail,
+  useApiErrorText,
+} from '@/shared/api';
 import { toast } from '@/shared/ui/toast';
 import { filledAnswers, sameAnswer, textsOf, tooLong } from '../model/answers';
 import {
-  answerSessionStamp,
   dropAnswerDraft,
   finishSend,
   forgetSent,
@@ -49,7 +54,7 @@ export function AnswerStandupForm({
   const tCommon = useTranslations('common');
   const locale = useLocale();
   const errorText = useApiErrorText();
-  const submitAnswer = useSubmitStandupAnswer(workspaceSlug, projectKey, run, answerSessionStamp);
+  const submitAnswer = useSubmitStandupAnswer(workspaceSlug, projectKey, run);
   const draft = useAnswerDraft(run.id);
   const [error, setError] = useState<string>();
   const [tooLongIds, setTooLongIds] = useState<readonly string[]>([]);
@@ -117,7 +122,7 @@ export function AnswerStandupForm({
   };
 
   const send = async (answers: ReturnType<typeof filledAnswers>) => {
-    const session = answerSessionStamp();
+    const session = getSessionStamp();
     startSending(run.id);
     setError(undefined);
     try {
@@ -128,7 +133,7 @@ export function AnswerStandupForm({
         data: { answers, base },
       });
       // Signed out or another account since: nothing here is the sender's any more.
-      if (answerSessionStamp() !== session) return;
+      if (getSessionStamp() !== session) return;
       // Text typed while the request was on its way was not sent: it stays a draft.
       const current = getAnswerDraft(run.id);
       const left =
@@ -145,7 +150,7 @@ export function AnswerStandupForm({
       else dropAnswerDraft(run.id);
       toast({ title: t(myAnswer ? 'saved' : 'sent') });
     } catch (failure) {
-      if (answerSessionStamp() !== session) return;
+      if (getSessionStamp() !== session) return;
       const issue = getApiIssues(failure).find((entry) => entry.code !== undefined);
       const reason = isApiError(failure)
         ? errorText(issue?.code ? { code: issue.code, params: issue.params } : failure)
@@ -160,7 +165,7 @@ export function AnswerStandupForm({
       }
     } finally {
       // A session that ended has cleared the store, and the next one may be sending.
-      if (answerSessionStamp() === session) stopSending(run.id);
+      if (getSessionStamp() === session) stopSending(run.id);
     }
   };
 

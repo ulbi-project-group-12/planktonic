@@ -1,5 +1,6 @@
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  getSessionStamp,
   getStandupGetRunQueryKey,
   getStandupGetSettingsQueryKey,
   getStandupListRunsQueryKey,
@@ -34,10 +35,14 @@ export function useUpdateStandupSettings(slug: string, key: string) {
   const queryKey = standupKeys.settings(slug, key);
   return useStandupUpdateSettings({
     mutation: {
-      onSuccess: async (saved) => {
+      onMutate: () => ({ session: getSessionStamp() }),
+      onSuccess: async (saved, _variables, sent) => {
+        // Before the cancel too: it would stop the next person's first load.
+        if (sent.session !== getSessionStamp()) return;
         // A GET that started before the save would land afterwards with the older settings and
         // remount the form from them; cancelled first, it cannot overwrite the saved answer.
         await queryClient.cancelQueries({ queryKey });
+        if (sent.session !== getSessionStamp()) return;
         queryClient.setQueryData<StandupGetSettings200>(queryKey, saved);
       },
       onError: async (error) => {
@@ -91,13 +96,7 @@ export function useStandupRun(slug: string, key: string, localDate: string) {
  * thread and the history are then read again. A refusal (403, 404, 409) means the page shows
  * something that is no longer true, so the day and the thread are read again too.
  */
-export function useSubmitStandupAnswer(
-  slug: string,
-  key: string,
-  run: StandupRunDetail,
-  /** Changes when the session ends or another one starts, not on a token refresh. */
-  sessionStamp: () => string,
-) {
+export function useSubmitStandupAnswer(slug: string, key: string, run: StandupRunDetail) {
   const queryClient = useQueryClient();
   const runKey = getStandupGetRunQueryKey(slug, key, run.localDate);
   const refresh = () =>
@@ -114,11 +113,14 @@ export function useSubmitStandupAnswer(
     ]);
   return useStandupSubmitAnswer({
     mutation: {
+      // By default React Query pauses a mutation while offline: no request, no error, and the form
+      // would wait for as long as the connection is gone.
+      networkMode: 'always',
       // The answer of a session that has ended since belongs to nobody: it must not reach the
       // cache of whoever is signed in now.
-      onMutate: () => ({ session: sessionStamp() }),
+      onMutate: () => ({ session: getSessionStamp() }),
       onSuccess: (saved, _variables, sent) => {
-        if (sent.session !== sessionStamp()) return;
+        if (sent.session !== getSessionStamp()) return;
         queryClient.setQueryData<StandupRunDetail>(
           runKey,
           (current) => current && { ...current, myAnswer: saved },
@@ -127,7 +129,7 @@ export function useSubmitStandupAnswer(
         void refresh();
       },
       onError: (error, _variables, sent) => {
-        if (sent?.session !== sessionStamp()) return;
+        if (sent?.session !== getSessionStamp()) return;
         if (hasApiStatus(error, 403) || hasApiStatus(error, 404) || hasApiStatus(error, 409)) {
           void refresh();
         }
