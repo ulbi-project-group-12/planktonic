@@ -291,3 +291,18 @@ it('settles a catch-up whose page is closed before its read', async () => {
   expect(settled).toHaveBeenCalled();
   expect(server.reads).toBe(0);
 });
+
+it('starts no second read while a slow one is on its way', async () => {
+  const { server, emit, answer, shown } = open();
+  emit('thread:reply:new', replyIn());
+  server.answered = 1;
+  emit('thread:reply:new', replyIn());
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(server.reads).toBe(1);
+
+  await answer();
+  await answer();
+
+  expect(server.reads).toBe(2);
+  expect(shown()).toBe(1);
+});
