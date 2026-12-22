@@ -996,6 +996,8 @@ export {
   NotificationKey,
   NotificationMessage,
   NotificationType,
+  StandupReminderNotificationPayload,
+  type StandupReminderNotificationPayloadInput,
 } from './notification.js';
 export {
   DEFAULT_NOTIFICATION_LEVEL,

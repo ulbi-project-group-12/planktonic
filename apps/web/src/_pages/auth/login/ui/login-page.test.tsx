@@ -37,6 +37,13 @@ describe('the GitHub sign-in button', () => {
     expect(within(terms!.parentElement!).queryByRole('dialog')).not.toBeInTheDocument();
   });
 
+  it('renders no block for a provider the server does not offer', () => {
+    renderWithApi(<LoginPage providers={{ google: false, apple: false }} />, { locale: 'en' });
+
+    expect(screen.queryByTestId('google-sign-in')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sign in with Apple' })).not.toBeInTheDocument();
+  });
+
   it('omits the return address when there is none', () => {
     renderWithApi(<LoginPage />, { locale: 'en' });
 

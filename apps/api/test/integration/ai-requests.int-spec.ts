@@ -1,23 +1,25 @@
 // The AI request pipeline (UL-384) on real Postgres and Redis. Run with `pnpm test:integration`.
 //
-// The api half goes through HTTP: a request over a readable scope is stored QUEUED and queued as
-// one `ai.generate` job (its id the request id) with a priority; a retry with the same
-// clientRequestId adds neither a row nor a job; a scope the author cannot see answers 404 and a
-// project they see but cannot read answers 403; only the author reads or cancels a request.
+// The api half goes through HTTP on two instances: a request over a readable scope is stored QUEUED
+// and queued as one `ai.generate` job (its id the request id) with a priority; a retry with the
+// same clientRequestId adds neither a row nor a job; a scope the author cannot see answers 404 and
+// a project they see but cannot read answers 403; only the author reads or cancels a request.
 // The worker half runs AiGenerateProcessor on the same database with stub handlers in place of a
 // model: a run emits ai:status and ai:delta to the author's room and stores the outcome once,
 // whatever happens to the job afterwards.
+// UL-385: the per-user request limit is counted in Redis for both instances.
 import { randomUUID } from 'node:crypto';
 import { getQueueToken } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import type { Job, Queue } from 'bullmq';
 import { APIError, APIUserAbortError } from 'openai';
-import { afterEach, describe, expect, it } from 'vitest';
-import { AiRequest } from '@app/contracts';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { AiRequest, RateLimitedResponse } from '@app/contracts';
 import { AccessService } from '../../src/core/access/access.service.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
 import type { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
+import { SettingsService } from '../../src/core/settings/settings.service.js';
 import { AiCancelBus } from '../../src/modules/ai/ai-cancel.bus.js';
 import { AiGenerateProcessor } from '../../src/modules/ai/ai-generate.processor.js';
 import type { AiHandler, AiHandlerContext } from '../../src/modules/ai/ai-handler.js';
@@ -29,7 +31,14 @@ import { EVENT_TIMEOUT_MS } from './support/events.js';
 import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
 
-const stand = useStand({ instances: ['test-api-1'], realtime: false });
+const stand = useStand({ instances: ['test-api-1', 'test-api-2'], realtime: false });
+
+async function reloadSettings(): Promise<void> {
+  await Promise.all(stand.apps.map((app) => app.get(SettingsService).reload()));
+}
+
+// Registered after useStand, so it runs after the stand's reset has emptied system_settings.
+beforeEach(reloadSettings);
 
 async function user(name: string): Promise<string> {
   const created = await stand.prisma.user.create({
@@ -87,6 +96,12 @@ async function team() {
   return { slug, channelId: channel.id, outsider, admin };
 }
 
+/** Makes a workspace member a member of the team's project, so they may read its channel. */
+async function joinProject(userId: string): Promise<void> {
+  const { id } = await stand.prisma.project.findFirstOrThrow({ select: { id: true } });
+  await stand.prisma.projectMember.create({ data: { userId, projectId: id, role: 'MEMBER' } });
+}
+
 function body(slug: string, channelId: string) {
   return {
     kind: 'CATCHUP',
@@ -95,8 +110,13 @@ function body(slug: string, channelId: string) {
   };
 }
 
-async function call(method: string, path: string, userId: string, json?: unknown) {
-  const app = stand.apps[0]!;
+async function call(
+  method: string,
+  path: string,
+  userId: string,
+  json?: unknown,
+  app = stand.apps[0]!,
+) {
   const response = await fetch(`${await app.getUrl()}/api/ai/requests${path}`, {
     method,
     headers: {
@@ -105,7 +125,7 @@ async function call(method: string, path: string, userId: string, json?: unknown
     },
     body: json === undefined ? undefined : JSON.stringify(json),
   });
-  return { status: response.status, body: await response.json() };
+  return { status: response.status, headers: response.headers, body: await response.json() };
 }
 
 async function create(input: object, userId = DEFAULT_AUTHOR_ID) {
@@ -195,6 +215,23 @@ describe('POST/GET/cancel /api/ai/requests on the stand (UL-384)', () => {
     expect((await call('POST', `/${request.id}/cancel`, outsider)).status).toBe(404);
   });
 
+  it('keeps two users who send the same clientRequestId apart', async () => {
+    const { slug, channelId, outsider } = await team();
+    await joinProject(outsider);
+    const input = body(slug, channelId);
+    const mine = await create(input);
+    const theirs = await create(input, outsider);
+
+    expect(theirs.id).not.toBe(mine.id);
+    expect(await stand.prisma.aiRequest.count()).toBe(2);
+    expect(await jobCount()).toBe(2);
+    // A retry answers each author with their own request.
+    expect((await create(input)).id).toBe(mine.id);
+    expect((await create(input, outsider)).id).toBe(theirs.id);
+    expect((await call('GET', `/${theirs.id}`, DEFAULT_AUTHOR_ID)).status).toBe(404);
+    expect((await call('GET', `/${mine.id}`, outsider)).status).toBe(404);
+  });
+
   it('cancels a QUEUED request once and removes its job', async () => {
     const { slug, channelId } = await team();
     const request = await create(body(slug, channelId));
@@ -207,6 +244,58 @@ describe('POST/GET/cancel /api/ai/requests on the stand (UL-384)', () => {
     const again = await call('POST', `/${request.id}/cancel`, DEFAULT_AUTHOR_ID);
     expect(again.status).toBe(409);
     expect(again.body).toMatchObject({ code: 'ai.request_already_finished' });
+  });
+});
+
+/** `count` new requests of the seeded author, alternating between the two instances. */
+async function ask(slug: string, channelId: string, count: number): Promise<void> {
+  for (let i = 0; i < count; i += 1) {
+    const response = await call(
+      'POST',
+      '',
+      DEFAULT_AUTHOR_ID,
+      body(slug, channelId),
+      stand.apps[i % 2],
+    );
+    expect(response.status).toBe(201);
+  }
+}
+
+describe('per-user limit of POST /api/ai/requests (UL-385)', () => {
+  it('refuses the 11th request in 10 minutes, counted across both instances', async () => {
+    const { slug, channelId, outsider } = await team();
+    const first = body(slug, channelId);
+    const stored = await create(first);
+    await ask(slug, channelId, 9);
+
+    const refused = await call('POST', '', DEFAULT_AUTHOR_ID, body(slug, channelId), stand.apps[1]);
+    expect(refused.status).toBe(429);
+    const { code, retryAfterMs } = RateLimitedResponse.parse(refused.body);
+    expect(code).toBe('request.rate_limited');
+    expect(retryAfterMs).toBeLessThanOrEqual(10 * 60_000);
+    expect(refused.headers.get('retry-after')).toBe(String(Math.ceil(retryAfterMs / 1000)));
+    expect(await stand.prisma.aiRequest.count()).toBe(10);
+    expect(await jobCount()).toBe(10);
+
+    // A retry of a stored request asks nothing new.
+    expect((await create(first)).id).toBe(stored.id);
+    // A refused scope is still answered as such, and the limit is per user.
+    expect((await call('POST', '', outsider, body(slug, channelId))).status).toBe(404);
+    await joinProject(outsider);
+    await create(body(slug, channelId), outsider);
+  });
+
+  it('applies the numbers of the system setting', async () => {
+    const { slug, channelId } = await team();
+    await stand.prisma.systemSetting.create({
+      data: { key: 'rate_limits.ai_request', value: [{ limit: 2, windowMs: 60_000 }] },
+    });
+    await reloadSettings();
+    await ask(slug, channelId, 2);
+
+    const refused = await call('POST', '', DEFAULT_AUTHOR_ID, body(slug, channelId));
+    expect(refused.status).toBe(429);
+    expect(RateLimitedResponse.parse(refused.body).retryAfterMs).toBeLessThanOrEqual(60_000);
   });
 });
 

@@ -1,12 +1,13 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { getChannelListQueryKey } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { sessionStore } from '@/shared/api';
 import { renderWithApi } from '@/shared/lib/testing';
 import { CreateChannelForm } from './create-channel-form';
+import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
 
 const SLUG = 'chan-form';
 const KEY = 'WEB';
@@ -325,5 +326,43 @@ describe('CreateChannelForm', () => {
     });
     expect(posts).toBe(1);
     expect(nameField()).not.toHaveAttribute('aria-invalid', 'true');
+  });
+});
+
+describe('an answer after the session ended', () => {
+  it.each([
+    ['before anyone signs in', false],
+    ['after somebody else signed in', true],
+  ])('does not navigate %s', async (_name, nextUserSignsIn) => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    startTestSession();
+    const held = holdAnswer(() => HttpResponse.json({ id: CHANNEL_ID }, { status: 201 }));
+    server.use(http.post(`*${createUrl}`, held.handler));
+    const { queryClient } = renderWithApi(
+      <CreateChannelForm workspaceSlug={SLUG} projectKey={KEY} />,
+      { locale: 'ru' },
+    );
+    const user = userEvent.setup();
+    await user.type(nameField(), 'design');
+    await user.click(submitButton());
+    await held.asked;
+
+    await leaveFromAnotherTab({ nextUserSignsIn });
+    held.answer();
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+
+    expect(push).not.toHaveBeenCalled();
   });
 });

@@ -9,6 +9,7 @@ import { server } from '@/shared/api-mocks-node';
 import { uuidv7 } from '@/shared/lib';
 import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
 import { AdminJournalPage } from './admin-journal-page';
+import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
 
 const ADMIN_ID = '3f5f0f3e-9c4f-4a54-9b47-3f2c8c10b001';
 const SUBJECT_ID = '7a1c6f3d-2b0e-4f3a-8d21-9e2c3a5b6d7e';
@@ -274,5 +275,31 @@ describe('AdminJournalPage', () => {
     expect(await screen.findByText('Before')).toBeInTheDocument();
     expect(screen.getByText('After')).toBeInTheDocument();
     expect(screen.getByText(/"value": 48/)).toBeInTheDocument();
+  });
+});
+
+describe('an export answered after the session ended', () => {
+  it.each([
+    ['before anyone signs in', false],
+    ['after somebody else signed in', true],
+  ])('saves no file %s', async (_name, nextUserSignsIn) => {
+    startTestSession();
+    asAdmin([entry()]);
+    const saved = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+    const held = holdAnswer(() => HttpResponse.json({ csv: 'a,b', filename: 'audit.csv' }));
+    server.use(http.post('*/api/admin/audit/export', held.handler));
+    const { queryClient } = renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: /CSV/ }));
+    await held.asked;
+
+    await leaveFromAnotherTab({ nextUserSignsIn });
+    held.answer();
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+
+    expect(saved).not.toHaveBeenCalled();
   });
 });

@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { type SyntheticEvent, useEffect, useRef, useState } from 'react';
 import { TwoFactorRateLimitResponseSchema } from '@app/contracts';
 import {
+  getSessionStamp,
   getAdminModeQueryKey,
   hasApiStatus,
   isApiError,
@@ -28,9 +29,12 @@ export function AdminModePage() {
   const queryClient = useQueryClient();
   const enter = useAdminEnterMode({
     mutation: {
-      onSuccess: async (result) => {
+      onMutate: () => ({ session: getSessionStamp() }),
+      onSuccess: async (result, _variables, sent) => {
+        if (sent.session !== getSessionStamp()) return;
         // A probe that read `active:false` before the POST must not land after it.
         await queryClient.cancelQueries({ queryKey: getAdminModeQueryKey() });
+        if (sent.session !== getSessionStamp()) return;
         queryClient.setQueryData(getAdminModeQueryKey(), result);
       },
     },

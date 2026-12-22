@@ -72,10 +72,16 @@ export async function subscribeBrowser(publicKey: string): Promise<PushSubscript
   return { endpoint: json.endpoint, keys: { p256dh, auth } };
 }
 
-/** Unsubscribes this browser; returns the endpoint it had, for the api to forget. */
-export async function unsubscribeBrowser(): Promise<string | undefined> {
+/**
+ * Unsubscribes this browser; returns the endpoint it had, for the api to forget. All tabs and
+ * accounts of the browser share one subscription, so `mayDrop` is asked once it has been read,
+ * right before it goes: whose it is may have changed during the wait.
+ */
+export async function unsubscribeBrowser(
+  mayDrop: () => boolean = () => true,
+): Promise<string | undefined> {
   const subscription = await currentBrowserSubscription();
-  if (!subscription) return undefined;
+  if (!subscription || !mayDrop()) return undefined;
   const { endpoint } = subscription;
   await subscription.unsubscribe();
   return endpoint;

@@ -21,6 +21,7 @@ import {
   CreateWorkspaceRequestSchema,
   CreateProjectRequestSchema,
   CreateTaskRequestSchema,
+  MoveTaskRequestSchema,
   type InviteRole,
   type DirectMessagePeer,
   OpenDirectMessageRequestSchema,
@@ -615,7 +616,14 @@ function createProjectHandlers(
 
 // `priority` and `dueAt` are optional: tasks persisted in localStorage before UL-279 lack them.
 type MockTask = Omit<TaskResponse, 'priority' | 'dueAt'> &
-  Partial<Pick<TaskResponse, 'priority' | 'dueAt'>> & { workspaceSlug: string; projectKey: string };
+  Partial<Pick<TaskResponse, 'priority' | 'dueAt'>> & {
+    workspaceSlug: string;
+    projectKey: string;
+    /** The place in the column once a move has set it; until then the number orders. */
+    rank?: number;
+  };
+
+const byBoardOrder = (a: MockTask, b: MockTask) => (a.rank ?? a.number) - (b.rank ?? b.number);
 
 /** The base board of every mock project (UL-280), in board order, like the api's base columns. */
 const MOCK_BASE_COLUMNS: readonly { category: TaskStatus; name: string }[] = [
@@ -812,8 +820,8 @@ function createTaskHandlers(
         return HttpResponse.json(mockColumns(storeId(slug, key)));
       },
     ),
-    // UL-293: the board in board order. The mock keeps no positions: a column lists its tasks
-    // by number, which is the api's order until a task changes status.
+    // UL-293: the board in board order. A column lists its tasks by number until one is moved
+    // on the board (UL-296), which numbers the places of its column.
     http.get<{ slug: string; key: string }>(
       '*/api/workspaces/:slug/projects/:key/board',
       ({ params }) => {
@@ -824,7 +832,7 @@ function createTaskHandlers(
         const { slug, key } = parsedParams.data;
         if (!findProject(slug, key)) return projectNotFound();
         const tasks = [...(tasksByProject.get(storeId(slug, key)) ?? [])]
-          .sort((a, b) => a.number - b.number)
+          .sort(byBoardOrder)
           .map(toTaskResponse);
         const board: BoardResponse = {
           columns: mockColumns(storeId(slug, key)).map((column, index) => ({
@@ -841,6 +849,7 @@ function createTaskHandlers(
                 priority: task.priority,
                 assignee: task.assignee,
                 dueAt: task.dueAt,
+                version: task.version,
               })),
           })),
         };
@@ -1025,6 +1034,93 @@ function createTaskHandlers(
         );
         saveTasks();
         return HttpResponse.json(toDetailedTaskResponse(updated));
+      },
+    ),
+    // UL-296: a move on the board, with the neighbours that name the slot.
+    http.post<{ slug: string; key: string; taskKey: string }>(
+      '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/move',
+      async ({ params, request }) => {
+        const parsedParams = TaskKeyParamsSchema.safeParse(params);
+        if (!parsedParams.success) {
+          return validationFailed(parsedParams.error.issues);
+        }
+        const parsed = MoveTaskRequestSchema.safeParse(await request.json(), {
+          reportInput: true,
+        });
+        if (!parsed.success) {
+          return validationFailed(parsed.error.issues);
+        }
+        const { slug, key, taskKey } = parsedParams.data;
+        if (!findProject(slug, key)) return projectNotFound();
+        const id = storeId(slug, key);
+        const list = tasksByProject.get(id) ?? [];
+        const task = findTask(slug, key, taskKey);
+        if (!task) return taskNotFound();
+        const { toColumnId, beforeId, afterId, version } = parsed.data;
+        if (task.version !== version) {
+          return HttpResponse.json(
+            {
+              statusCode: 409,
+              code: 'task.version_conflict',
+              message: 'The task has been changed by someone else',
+              error: 'Conflict',
+              task: toDetailedTaskResponse(task),
+            },
+            { status: 409 },
+          );
+        }
+        const refused = (code: string, message: string) =>
+          HttpResponse.json(
+            { statusCode: 400, code, message, error: 'Bad Request' },
+            { status: 400 },
+          );
+        const column = mockColumns(id).find((item) => item.id === toColumnId);
+        if (!column) {
+          return refused(
+            'task.column_not_in_project',
+            'The column does not belong to the project of the task',
+          );
+        }
+        const others = list
+          .filter((item) => item.number !== task.number && columnOf(item).id === column.id)
+          .sort(byBoardOrder);
+        const neighbours = [beforeId, afterId].filter((neighbour) => neighbour !== null);
+        if (neighbours.some((neighbour) => !others.some((item) => item.id === neighbour))) {
+          return refused(
+            'task.move_neighbor_invalid',
+            'A move neighbor is not a task of the target column',
+          );
+        }
+        // Like the api: the neighbours named stand next to each other, and a side left empty is the
+        // edge of the column.
+        const slot = beforeId !== null ? others.findIndex((item) => item.id === beforeId) + 1 : 0;
+        if ((others[slot]?.id ?? null) !== afterId) {
+          return refused(
+            'task.move_neighbors_not_adjacent',
+            'The move neighbors are not next to each other',
+          );
+        }
+        const moved: MockTask = {
+          ...task,
+          status: column.category,
+          column,
+          version: task.version + 1,
+        };
+        others.splice(slot, 0, moved);
+        const places = new Map(others.map((item, index) => [item.number, index + 1]));
+        tasksByProject.set(
+          id,
+          list.map((item) => {
+            const rank = places.get(item.number);
+            if (rank === undefined) return item;
+            return { ...(item.number === moved.number ? moved : item), rank };
+          }),
+        );
+        saveTasks();
+        return HttpResponse.json({
+          ...toDetailedTaskResponse(moved),
+          position: `a${String(slot)}`,
+        });
       },
     ),
     // Task files (UL-286): the mock attaches any well-formed file id and answers the row the

@@ -9,10 +9,12 @@ import { server } from '@/shared/api-mocks-node';
 import {
   addPendingEdit,
   clearPendingTaskEdits,
+  pendingEditsEpoch,
   removePendingEdit,
   withPendingEdits,
 } from './pending-task-edits';
 import { taskKeys, useTask } from './tasks';
+import { leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
 
 const SLUG = 'pending-edits';
 const KEY = 'WEB';
@@ -152,4 +154,18 @@ describe('pending task edits (UL-817)', () => {
     });
     expect(queryClient.getQueryData(detailKey)).toEqual(loaded);
   });
+});
+
+it('forgets the unsaved values at once after a sign-out in another tab', async () => {
+  startTestSession();
+  const queryClient = createQueryClient();
+  const card = { id: 'task', title: 'Before', version: 1 } as TaskResponse;
+  const edit = { key: 'title' } as const;
+  const epoch = pendingEditsEpoch(queryClient);
+  addPendingEdit(queryClient, ['task'], card, edit, (task) => ({ ...task, title: 'Unsaved' }));
+
+  await leaveFromAnotherTab();
+
+  expect(pendingEditsEpoch(queryClient)).not.toBe(epoch);
+  expect(removePendingEdit(queryClient, ['task'], edit)).toBeUndefined();
 });

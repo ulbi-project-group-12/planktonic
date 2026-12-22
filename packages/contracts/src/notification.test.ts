@@ -5,6 +5,7 @@ import {
   NOTIFICATIONS_PAGE_LIMIT,
   NotificationItem,
   NotificationKey,
+  StandupReminderNotificationPayload,
 } from './notification.js';
 
 const ID = '0193b3a0-7c1e-7000-8000-000000000001';
@@ -35,6 +36,32 @@ describe('notifications (UL-341)', () => {
       message: null,
     };
     expect(NotificationItem.parse(item)).toEqual(item);
+  });
+
+  it('checks the standup reminder payload', () => {
+    const payload = {
+      configId: ID,
+      runId: ID,
+      projectId: ID,
+      localDate: '2026-12-10',
+      workspaceSlug: 'team',
+      projectKey: 'WEB',
+    };
+    expect(StandupReminderNotificationPayload.parse(payload)).toEqual(payload);
+    // Ids of the thread and its channel are not part of it, so they are never passed on.
+    expect(
+      StandupReminderNotificationPayload.parse({ ...payload, channelId: ID, threadRootId: ID }),
+    ).toEqual(payload);
+    for (const broken of [
+      { localDate: '2026-02-30' },
+      { workspaceSlug: '../admin' },
+      { projectKey: 'web/x' },
+      { runId: undefined },
+    ]) {
+      expect(StandupReminderNotificationPayload.safeParse({ ...payload, ...broken }).success).toBe(
+        false,
+      );
+    }
   });
 
   it('checks the mention payload', () => {
