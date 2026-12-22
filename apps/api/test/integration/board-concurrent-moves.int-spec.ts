@@ -35,6 +35,8 @@ const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
 const ALL_SEEDS = [301, 302, 303, 304, 305, 306, 307, 308, 309, 310];
 const CARDS = 12;
 const MOVES_PER_CLIENT = 25;
+/** Over all seeds together, see the last test. */
+const MIN_REFUSALS = 10;
 const RUN_TIMEOUT_MS = 30_000;
 
 function chosenSeeds(): number[] {
@@ -150,6 +152,13 @@ class ClientBoard {
       const next = column.tasks.findIndex(({ position }) => position > card.position);
       column.tasks.splice(next === -1 ? column.tasks.length : next, 0, card);
     }
+  }
+
+  /** The version at which each card stands where this client shows it. */
+  versions(): Map<string, number> {
+    return new Map(
+      this.columns.flatMap(({ tasks }) => tasks).map((card) => [card.id, latestVersion(card)]),
+    );
   }
 
   /** Column by column, the cards in the order this client shows them. */
@@ -305,6 +314,8 @@ async function walk(mover: Mover, seed: number, cards: Fixture['cards']): Promis
     const shown = board.find(moving.id);
     if (!shown) throw new Error(`${where}: the card is not on this client's board`);
 
+    // Taken now: what the client learns while the request is on its way still explains a refusal.
+    const known = board.versions();
     const response = await mover.sendMove(moving.key, {
       toColumnId,
       beforeId: others[slot - 1]?.id ?? null,
@@ -332,14 +343,22 @@ async function walk(mover: Mover, seed: number, cards: Fixture['cards']): Promis
         shown.version,
       );
       mover.refused.conflict += 1;
-    } else {
-      expect(
-        { status: response.status, body },
-        `${where}: neither moved nor refused for a board that is behind`,
-      ).toMatchObject({ status: 400, body: { code: expect.toBeOneOf(SLOT_GONE) as string } });
-      mover.refused.slot += 1;
+      board.read(await mover.readBoard());
+      continue;
     }
-    board.read(await mover.readBoard());
+    expect(
+      { status: response.status, body },
+      `${where}: neither moved nor refused for a board that is behind`,
+    ).toMatchObject({ status: 400, body: { code: expect.toBeOneOf(SLOT_GONE) as string } });
+    mover.refused.slot += 1;
+    const current = await mover.readBoard();
+    // On the board as it was sent the slot existed, so only a move of another card can have taken
+    // it. The moving card itself does not count: were it the stale one, the answer would be a 409.
+    const newer = current.columns
+      .flatMap(({ tasks }) => tasks)
+      .filter(({ id, version }) => id !== moving.id && version > (known.get(id) ?? 0));
+    expect(newer.length, `${where}: a 400 though no other card has moved`).toBeGreaterThan(0);
+    board.read(current);
   }
 }
 
@@ -486,10 +505,14 @@ describe('two clients on two instances move cards at the same time (UL-301)', ()
     RUN_TIMEOUT_MS,
   );
 
-  // Without a single refusal the two walks never met, and the runs above prove nothing about a
-  // race. One seed alone may be lucky, so this looks at all of them.
-  it.skipIf(seeds.length < ALL_SEEDS.length)('really races: some moves were refused', () => {
-    expect(refusals.size, 'seeds that finished').toBe(seeds.length);
-    expect([...refusals.values()].reduce((sum, count) => sum + count, 0)).toBeGreaterThan(0);
+  // With hardly a refusal the two walks never met, and the runs above prove nothing about a race.
+  // One late event can refuse a move without one, hence the margin; a CI run has about a hundred.
+  // One seed alone may be lucky, and a seed that failed has said so itself: then nothing to add.
+  it.skipIf(seeds.length < ALL_SEEDS.length)('really races: many moves were refused', (context) => {
+    context.skip(refusals.size < seeds.length, 'a seed did not finish');
+    expect(
+      [...refusals.values()].reduce((sum, count) => sum + count, 0),
+      'refused moves over all seeds',
+    ).toBeGreaterThan(MIN_REFUSALS);
   });
 });
