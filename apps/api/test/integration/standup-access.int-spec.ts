@@ -67,6 +67,8 @@ const TABLE = {
     'project admin': OK,
     'project member': OK,
     'workspace admin outside the project': OK,
+    // The 200 is right, but the body still carries the private channel's id and name: a known
+    // defect, UL-856. Not asserted here, so the suite neither locks it in nor fails on it.
     'project member, standup channel private without them': OK,
   },
   'PUT /api/workspaces/{slug}/projects/{key}/standup': {
@@ -223,6 +225,8 @@ async function fixture() {
     questionId,
     settings,
     answered: { messageId, version },
+    /** What a run without its channel must not carry anywhere in the body. */
+    channelTraces: [answer, channel.name!, channel.id, run.threadRootId!],
     /** What a refusal must not say: nothing that names the project, its standup or its people. */
     secrets: [project.name, channel.name!, ...questions, answer, ...people.map((p) => p.name)],
   };
@@ -344,9 +348,7 @@ describe('access to the standup of a project (UL-376)', () => {
     const { paths } = createOpenApiDocument(stand.apps[0]!);
     const routes = Object.entries(paths).flatMap(([path, item]) =>
       Object.entries(item as Record<string, { operationId?: string }>)
-        .filter(
-          ([, op]) => (op.operationId?.startsWith('Standup') ?? false) || path.includes('/standup'),
-        )
+        .filter(([, op]) => /standup/i.test(path) || /standup/i.test(op.operationId ?? ''))
         .map(([method]) => `${method.toUpperCase()} ${path}`),
     );
 
@@ -372,6 +374,9 @@ describe('access to the standup of a project (UL-376)', () => {
       expect(response.status, text).toBe(expected.status);
       if (expected.status === 200) {
         expectChannelFields(endpoint, JSON.parse(text), expected.channelHidden === true);
+        if (expected.channelHidden) {
+          for (const trace of f.channelTraces) expect(text).not.toContain(trace);
+        }
         return;
       }
       if (expected.code) expect(JSON.parse(text)).toMatchObject({ code: expected.code });
