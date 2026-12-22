@@ -1,12 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import { ThreadRepliesNotificationPayload } from '@app/contracts';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
-import { type DigestRecipient, type DigestReply, threadGroupKey } from './thread-digest.js';
+import {
+  type DigestRecipient,
+  type DigestReply,
+  THREAD_DIGEST_LOOK_BACK_MS,
+  threadGroupKey,
+} from './thread-digest.js';
 
 export interface DigestThread {
   channelId: string;
   workspaceId: string;
-  /** Replies of the window that still exist, in `threadSeq` order. */
+  /** Replies of the window and the hour before it that still exist, in `threadSeq` order. */
   replies: DigestReply[];
   /** The root's author and everyone who replied, with the `threadSeq` of their last reply or 0. */
   participants: ReadonlyMap<string, number>;
@@ -20,7 +25,10 @@ const COUNTED = { kind: 'USER', deletedAt: null } as const;
 export class ThreadDigestRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** The thread from the reply that opened the window on; null when the thread is gone. */
+  /**
+   * The thread from `THREAD_DIGEST_LOOK_BACK_MS` before the reply that opened the window on; null
+   * when the thread is gone.
+   */
   async readThread(rootId: string, firstReplyId: string): Promise<DigestThread | null> {
     const [root, first] = await Promise.all([
       this.prisma.message.findUnique({
@@ -30,13 +38,14 @@ export class ThreadDigestRepository {
       // Deleted or not: the tombstone keeps its number.
       this.prisma.message.findFirst({
         where: { id: firstReplyId, parentId: rootId },
-        select: { threadSeq: true },
+        select: { createdAt: true },
       }),
     ]);
-    if (root === null || first?.threadSeq == null) return null;
+    if (root === null || first === null) return null;
+    const since = new Date(first.createdAt.getTime() - THREAD_DIGEST_LOOK_BACK_MS);
     const [replies, repliers] = await Promise.all([
       this.prisma.message.findMany({
-        where: { parentId: rootId, threadSeq: { gte: first.threadSeq }, ...COUNTED },
+        where: { parentId: rootId, createdAt: { gte: since }, ...COUNTED },
         orderBy: { threadSeq: 'asc' },
         select: { id: true, authorId: true, threadSeq: true },
       }),

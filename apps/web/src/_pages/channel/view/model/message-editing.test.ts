@@ -55,13 +55,47 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+const ANN = '00000000-0000-7000-8000-0000000000aa';
+
 let editing: MessageEditing | undefined;
 function Probe({ channelId }: { channelId: string }) {
-  editing = useMessageEditing(channelId);
+  editing = useMessageEditing(channelId, (id) => (id === ANN ? 'Ann' : undefined));
   return null;
 }
 
 describe('useMessageEditing', () => {
+  it('shows mentions as names, in a newer version too, and saves them as mentions (UL-841)', async () => {
+    const token = `<@${ANN}>`;
+    const bodies: unknown[] = [];
+    vi.mocked(fetchLatestMessage)
+      .mockReset()
+      .mockResolvedValue({ ...MESSAGE, body: `${token} newer`, version: 2 });
+    server.use(
+      http.patch(`*/api/channels/${CHANNEL}/messages/${MESSAGE.id}`, async ({ request }) => {
+        bodies.push(await request.json());
+        return conflict();
+      }),
+    );
+    renderWithApi(createElement(Probe, { channelId: CHANNEL }));
+
+    act(() => {
+      editing?.start({ ...MESSAGE, body: `hi ${token}`, version: 1 });
+    });
+    expect(editing?.draft?.text).toBe('hi @Ann');
+    act(() => {
+      editing?.setText('hello @Ann');
+    });
+    expect(editing?.bodyLength).toBe(`hello ${token}`.length);
+    act(() => {
+      editing?.save();
+    });
+
+    await waitFor(() => {
+      expect(editing?.draft?.latest).toEqual({ body: '@Ann newer', version: 2 });
+    });
+    expect(bodies).toEqual([{ body: `hello ${token}`, version: 1 }]);
+  });
+
   it('keeps the newest stored version when reads of it answer out of order', async () => {
     // The first read answers with version 2 after the second one answered with version 3.
     const first = deferred<MessageResponse | null>();

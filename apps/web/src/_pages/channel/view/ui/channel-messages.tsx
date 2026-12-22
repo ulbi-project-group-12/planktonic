@@ -336,10 +336,17 @@ export function ChannelMessages({
   const canModerate = isConversation
     ? workspaceRole === 'OWNER' || workspaceRole === 'ADMIN'
     : canManageChannel;
+  // Mentions in the feed (UL-253) show the name a user has now; the body keeps only the id.
+  const mentionDirectory = useMemo<MentionDirectory>(() => {
+    const names = new Map(
+      (members.data ?? []).map((member) => [member.userId.toLowerCase(), member.name]),
+    );
+    return { currentUserId, nameOf: (userId) => names.get(userId.toLowerCase()) };
+  }, [members.data, currentUserId]);
   // The inline edit lives here, not in the editor: the virtual list unmounts rows scrolled out of
   // view and the feed may pass through its error state, and neither may lose the draft or the
   // outcome of a save. Switching channels leaves the draft behind.
-  const editing = useMessageEditing(channelId);
+  const editing = useMessageEditing(channelId, mentionDirectory.nameOf);
   const editingId = editing.draft?.messageId;
   const { close: closeEditor } = editing;
   const [deletingMessage, setDeletingMessage] = useState<MessageResponse | null>(null);
@@ -990,13 +997,6 @@ export function ChannelMessages({
     [members.data],
   );
   const ownName = me.data?.name ?? t('unknownAuthor');
-  // Mentions in the feed (UL-253) show the name a user has now; the body keeps only the id.
-  const mentionDirectory = useMemo<MentionDirectory>(() => {
-    const names = new Map(
-      (members.data ?? []).map((member) => [member.userId.toLowerCase(), member.name]),
-    );
-    return { currentUserId, nameOf: (userId) => names.get(userId.toLowerCase()) };
-  }, [members.data, currentUserId]);
 
   // The clicked row button is about to disappear (the row turns pending or leaves the feed).
   const focusComposer = () => {

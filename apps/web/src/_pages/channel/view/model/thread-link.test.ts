@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { closeThread, openThread, useOpenThread } from './thread';
+import { closeThread, onOpenThreadChange, openThread, useOpenThread } from './thread';
 import { useThreadLink } from './thread-link';
 
 vi.mock('next/navigation', () => ({
@@ -70,6 +70,35 @@ describe('useThreadLink (UL-841)', () => {
 
     expect(address()).toBe(PAGE);
     expect(result.current.open).toBe(OTHER_ROOT);
+  });
+
+  it('closes the thread when the address goes back to the channel without it', () => {
+    visit(`${PAGE}?thread=${ROOT}`);
+    const { result, rerender } = follow();
+    expect(result.current.open).toBe(ROOT);
+
+    // Browser Back, then Forward.
+    visit(PAGE);
+    rerender();
+    expect(result.current.open).toBeNull();
+    expect(address()).toBe(PAGE);
+    visit(`${PAGE}?thread=${ROOT}`);
+    rerender();
+    expect(result.current.open).toBe(ROOT);
+  });
+
+  it('keeps the thread open when only the linked reply changes', () => {
+    visit(`${PAGE}?thread=${ROOT}&message=${REPLY}`);
+    const { result, rerender } = follow();
+    const changes: unknown[] = [];
+    const unsubscribe = onOpenThreadChange((open) => changes.push(open));
+
+    visit(`${PAGE}?thread=${ROOT}`);
+    rerender();
+    unsubscribe();
+
+    expect(result.current).toEqual({ link: { rootId: ROOT, replyId: null }, open: ROOT });
+    expect(changes).toEqual([]);
   });
 
   it('leaves an address that names another thread by the time this one closes', () => {

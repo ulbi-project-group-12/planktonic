@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
@@ -28,7 +28,7 @@ const root: GetThreadResponse['root'] = {
 const replyId = (threadSeq: number) =>
   `00000000-0000-7000-8000-0000000001${String(threadSeq).padStart(2, '0')}`;
 
-function reply(threadSeq: number): ThreadReplyResponse {
+function reply(threadSeq: number, body = `reply ${String(threadSeq)}`): ThreadReplyResponse {
   return {
     channelId: CHANNEL,
     authorId: AUTHOR,
@@ -39,7 +39,7 @@ function reply(threadSeq: number): ThreadReplyResponse {
     deletedByModerator: false,
     id: replyId(threadSeq),
     clientMsgId: replyId(threadSeq + 50),
-    body: `reply ${String(threadSeq)}`,
+    body,
     parentId: ROOT,
     threadSeq,
   };
@@ -53,7 +53,7 @@ function serveThread(total: number, failFrom = Infinity) {
       const after = Number(new URL(request.url).searchParams.get('afterThreadSeq') ?? 0);
       asked.push(after);
       if (after >= failFrom) return new HttpResponse(null, { status: 500 });
-      const replies = [after + 1, after + 2].filter((seq) => seq <= total).map(reply);
+      const replies = [after + 1, after + 2].filter((seq) => seq <= total).map((seq) => reply(seq));
       return HttpResponse.json({ root, replies, hasMore: after + 2 < total });
     }),
   );
@@ -128,6 +128,41 @@ describe('ThreadPanel: a linked reply (UL-841)', () => {
     expect(await screen.findByText('reply 2')).toBeInTheDocument();
     expect(asked).toEqual([0]);
     expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('shows a mention by name, in the reply and in its editor, and saves it as a mention', async () => {
+    const token = `<@${AUTHOR}>`;
+    const bodies: unknown[] = [];
+    server.use(
+      http.get('*/api/auth/me', () =>
+        HttpResponse.json({ id: AUTHOR, name: 'Boris', email: 'b@example.com' }),
+      ),
+      http.get('*/api/workspaces/:slug/members', () =>
+        HttpResponse.json([{ userId: AUTHOR, name: 'Boris', role: 'MEMBER' }]),
+      ),
+      http.get('*/api/channels/:channelId/messages/:rootId/replies', () =>
+        HttpResponse.json({ root, replies: [reply(1, `hi ${token}`)], hasMore: false }),
+      ),
+      http.patch('*/api/channels/:channelId/messages/:rootId/replies/:id', async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ ...reply(1, `hello ${token}`), version: 2 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(panel(null));
+
+    const row = (await screen.findByText('@Boris')).closest('article');
+    if (!row) throw new Error('no reply row');
+    await user.hover(row);
+    await user.click(within(row).getByRole('button', { name: 'Message actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    const editor = screen.getByDisplayValue('hi @Boris');
+    await user.type(editor, 'hello', { initialSelectionStart: 0, initialSelectionEnd: 2 });
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(bodies).toEqual([{ body: `hello ${token}`, version: 1 }]);
+    });
   });
 
   it('offers the people of the channel in the reply composer', async () => {

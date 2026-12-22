@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ChannelId } from '@app/contracts';
-import { onOpenThreadChange, openThread } from './thread';
+import { closeThread, onOpenThreadChange, openThread } from './thread';
 
 /** An id from the address, or null: a malformed one is ignored, as `?message=` is. */
 function idOf(params: URLSearchParams, name: string): string | null {
@@ -24,7 +24,7 @@ function dropThreadFromAddress(rootId: string): void {
  *
  * Once the user closes the thread or opens another one, the address drops it: a reload does not
  * bring it back, and the same link opens it again (without that, the address would not change and
- * nothing would happen).
+ * nothing would happen). The other way round, browser Back out of the link closes the thread.
  */
 export function useThreadLink(
   channelId: string,
@@ -36,11 +36,18 @@ export function useThreadLink(
   useEffect(() => {
     if (rootId === null) return undefined;
     openThread(channelId, rootId);
-    return onOpenThreadChange((open) => {
+    let isOpen = true;
+    const unsubscribe = onOpenThreadChange((open) => {
       if (open?.channelId === channelId && open.rootId === rootId) return;
+      isOpen = false;
       dropThreadFromAddress(rootId);
     });
-  }, [channelId, rootId, replyId]);
+    return () => {
+      unsubscribe();
+      // The address moved on by itself (browser Back): the panel it opened goes with it.
+      if (isOpen) closeThread();
+    };
+  }, [channelId, rootId]);
 
   return rootId === null ? null : { rootId, replyId };
 }

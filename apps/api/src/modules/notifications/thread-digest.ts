@@ -13,11 +13,27 @@ export const THREAD_DIGEST_WINDOW_MS = 10 * 60 * 1000;
  */
 export const THREAD_DIGEST_GRACE_MS = 5_000;
 
+/**
+ * How far before the reply that opened the window a digest looks. Windows can open out of order (two
+ * workers, a retried event), and the job of one can be lost: the next digest of the thread then
+ * brings what was missed. Nobody is told twice, `seenThreadSeq` drops what they had already.
+ */
+export const THREAD_DIGEST_LOOK_BACK_MS = 60 * 60 * 1000;
+
+/**
+ * Attempts of both jobs of the queue: pauses of 5 s doubling to about 5 minutes, some 10 minutes in
+ * all, so a restart of Postgres or a deploy does not cost a digest.
+ */
+export const THREAD_DIGEST_RETRIES = {
+  attempts: 8,
+  backoff: { type: 'exponential', delay: 5_000 },
+} as const;
+
 /** Job names of the `notify.digest` queue: the outbox event, and the end of a window. */
 export const THREAD_REPLY_JOB = 'reply';
 export const THREAD_DIGEST_JOB = 'digest';
 
-/** The delayed job of one window, keyed by the reply that opened it. */
+/** The delayed job of one window, named by the reply that opened it. */
 export interface ThreadDigestJobData {
   rootMessageId: string;
   firstReplyId: string;
@@ -46,7 +62,7 @@ export type ThreadDigest = Pick<
 
 /**
  * The digest of one recipient (UL-347), or null when there is nothing to tell: the replies of the
- * window by other people that they have not seen and were not mentioned in. `replies` is in
+ * digest by other people that they have not seen and were not mentioned in. `replies` is in
  * `threadSeq` order.
  */
 export function digestFor(
@@ -70,6 +86,18 @@ export function digestFor(
     lastThreadSeq: last.threadSeq,
     authorIds: [...authors].slice(0, THREAD_REPLIES_AUTHORS_LIMIT),
   };
+}
+
+/**
+ * The `dedupeKey` of one person's digest: the first reply it counts, not the one that opened the
+ * window, which a repeated event could use for a second window and so lose its replies as duplicates.
+ *
+ * Still one row per digest. Runs at the same time read the same `seenThreadSeq`, so they count from
+ * the same reply and the second insert is a duplicate. A run after the row exists starts past its
+ * `lastThreadSeq`: it counts nothing, or only replies nobody was told of, under a new key.
+ */
+export function threadDedupeKey(rootMessageId: string, firstCountedReplyId: string): string {
+  return `${threadGroupKey(rootMessageId)}:${firstCountedReplyId}`;
 }
 
 export function threadGroupKey(rootMessageId: string): string {

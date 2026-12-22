@@ -8,7 +8,16 @@ import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { useWorkspaceMembers } from '@/entities/workspace';
 import { getApiErrorCode, hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
 import { cn } from '@/shared/lib';
-import { Alert, Button, Modal, Spinner, Textarea, Typography } from '@/shared/ui';
+import {
+  Alert,
+  Button,
+  Modal,
+  Spinner,
+  Textarea,
+  Typography,
+  type MentionDirectory,
+  MentionsProvider,
+} from '@/shared/ui';
 import {
   removePendingChannelSend,
   retryPendingChannelSend,
@@ -24,6 +33,12 @@ import {
   useThread,
   useThreadCatchUp,
 } from '../model/thread';
+import {
+  decodeMentions,
+  encodeMentions,
+  keepPresentPicks,
+  type MentionPick,
+} from '../model/mention-input';
 import { MessageComposer, type MentionSource } from './message-composer';
 
 type ReplyRow = FeedRow<ThreadReplyResponse>;
@@ -79,13 +94,22 @@ export function ThreadPanel({
   useEffect(() => {
     panelRef.current?.focus({ preventScroll: true });
   }, []);
-  const [editing, setEditing] = useState<{ reply: ThreadReplyResponse; text: string } | null>(null);
+  // The mentions of the edited reply show as `@Name`; `picks` turns them back on save (UL-841).
+  const [editing, setEditing] = useState<{
+    reply: ThreadReplyResponse;
+    text: string;
+    picks: MentionPick[];
+  } | null>(null);
   const [deleting, setDeleting] = useState<ThreadReplyResponse | null>(null);
   const memberNames = useMemo(
     () => new Map((members.data ?? []).map((member) => [member.userId, member.name])),
     [members.data],
   );
   const ownName = me.data?.name ?? tFeed('unknownAuthor');
+  const mentionDirectory = useMemo<MentionDirectory>(
+    () => ({ currentUserId, nameOf: (userId) => memberNames.get(userId.toLowerCase()) }),
+    [memberNames, currentUserId],
+  );
   const nameOf = (userId: string) => memberNames.get(userId) ?? tFeed('unknownAuthor');
 
   const replies = thread.data?.replies;
@@ -106,7 +130,9 @@ export function ThreadPanel({
         visible: ({ isOwnMessage }) => isOwnMessage && !isArchived,
         onSelect: ({ message }) => {
           const reply = replies?.find((item) => item.id === message.id);
-          if (reply) setEditing({ reply, text: reply.body });
+          if (reply) {
+            setEditing({ reply, ...decodeMentions(reply.body, mentionDirectory.nameOf) });
+          }
         },
       },
       {
@@ -121,7 +147,7 @@ export function ThreadPanel({
         },
       },
     ],
-    [tFeed, isArchived, canModerate, replies],
+    [tFeed, isArchived, canModerate, replies, mentionDirectory],
   );
 
   const failureText = (row: Extract<ReplyRow, { status: 'failed' }>) =>
@@ -144,8 +170,9 @@ export function ThreadPanel({
             rootId={rootId}
             reply={editing.reply}
             text={editing.text}
+            picks={editing.picks}
             onChange={(text) => {
-              setEditing({ reply: editing.reply, text });
+              setEditing({ ...editing, text });
             }}
             onDone={() => {
               setEditing(null);
@@ -307,7 +334,7 @@ export function ThreadPanel({
             )}
           </div>
         ) : root ? (
-          <>
+          <MentionsProvider value={mentionDirectory}>
             <MessageRow
               message={root}
               workspaceSlug={workspaceSlug}
@@ -335,7 +362,7 @@ export function ThreadPanel({
                 {t('loadMore')}
               </Button>
             ) : null}
-          </>
+          </MentionsProvider>
         ) : null}
       </div>
       {root ? (
@@ -415,18 +442,29 @@ interface ReplyEditorProps {
   rootId: string;
   reply: ThreadReplyResponse;
   text: string;
+  /** The mentions `text` shows as `@Name`. */
+  picks: readonly MentionPick[];
   onChange: (text: string) => void;
   onDone: () => void;
 }
 
 /** Inline editor of one reply: saves on the version read, keeps the text on any error. */
-function ReplyEditor({ channelId, rootId, reply, text, onChange, onDone }: ReplyEditorProps) {
+function ReplyEditor({
+  channelId,
+  rootId,
+  reply,
+  text,
+  picks,
+  onChange,
+  onDone,
+}: ReplyEditorProps) {
   const t = useTranslations('chat.editor');
   const tCommon = useTranslations('common.actions');
   const errorText = useApiErrorText();
   const edit = useEditReply();
   const empty = text.trim() === '';
-  const overLimit = text.length > MESSAGE_BODY_MAX_LENGTH;
+  const body = encodeMentions(text, keepPresentPicks(text, picks));
+  const overLimit = body.length > MESSAGE_BODY_MAX_LENGTH;
   const conflict = getApiErrorCode(edit.error)?.code === 'message.version_conflict';
   const error = overLimit
     ? t('tooLong', { max: MESSAGE_BODY_MAX_LENGTH })
@@ -457,7 +495,7 @@ function ReplyEditor({ channelId, rootId, reply, text, onChange, onDone }: Reply
           loading={edit.isPending}
           onClick={() => {
             edit.mutate(
-              { channelId, rootId, replyId: reply.id, body: text, version: reply.version },
+              { channelId, rootId, replyId: reply.id, body, version: reply.version },
               { onSuccess: onDone },
             );
           }}

@@ -124,7 +124,8 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
   rather than never. The job data carries `firstReplyId`.
 - The job's `delay` is 10 minutes **and 5 seconds**. While the deduplication key lives a reply is
   dropped; the job reads the thread after the key is gone, so no reply falls between two windows.
-- When the job runs, the worker reads the thread from `firstReplyId` on. The recipients are the
+- When the job runs, the worker reads the thread from one hour before `firstReplyId` on: events can
+  be handled out of order, and a window's job can be lost. The recipients are the
   root author and everyone with a reply in the thread, if they can read the channel at that moment.
   For each it counts the replies that are not deleted, are not their own, do not mention them
   (those were already a `mention`), and came after what they have seen: their own last reply in the
@@ -133,9 +134,14 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
 - Three replies in 10 minutes give one notification. A fourth reply 11 minutes after the first
   opens a new window and, 10 minutes later, a new row with its own `firstReplyId` (UL-347
   question 3): a new row, not an edit of the old one.
-- A retried digest job computes the same key from `firstReplyId`, so it never writes twice.
-- A window whose job Redis loses, or whose three attempts all fail, is not made up for: its replies
-  are in no digest unless a later window of the same thread counts them. They stay in the thread.
+- The `<firstReplyId>` of `dedupeKey` is the first reply this person's digest counts, not the one
+  that opened the window: a repeated event can open a second window with the same reply, and its
+  later replies must not be dropped as duplicates. Parallel runs count from the same reply, so they
+  share a key; a run after the row exists starts past its `lastThreadSeq`.
+- Both jobs are tried 8 times over about 10 minutes. A window whose job is lost anyway is made up
+  for by the next digest of the thread, if that opens within the hour; otherwise its replies are in
+  no digest. For the same reason someone who turns the channel's level back to `ALL` can be told
+  of replies up to an hour older.
 - A standup answer (UL-373) is a thread reply too, but it opens no window, is not counted and does
   not make its author a recipient: a standup day would otherwise notify the whole team.
 - `groupKey = thread:<rootMessageId>` lets the center show or collapse the rows of one thread

@@ -65,7 +65,8 @@ describe('ThreadDigestProcessor (UL-347)', () => {
       expect.objectContaining({
         deduplication: { id: `thread:${ROOT}`, ttl: 600_000 },
         delay: 605_000,
-        attempts: 3,
+        attempts: 8,
+        backoff: { type: 'exponential', delay: 5_000 },
       }),
     );
     expect(notify).not.toHaveBeenCalled();
@@ -101,6 +102,25 @@ describe('ThreadDigestProcessor (UL-347)', () => {
         channelId: CHANNEL,
       },
       levels,
+    );
+  });
+
+  it('keys a digest by the first reply the person has not seen, not by the window', async () => {
+    const earlier = '0193b3a0-7c1e-7000-8000-000000000019';
+    const { notify, run } = setup({
+      ...thread,
+      replies: [{ id: earlier, authorId: BOB, threadSeq: 3 }, ...thread.replies],
+    });
+
+    await run('digest', { rootMessageId: ROOT, firstReplyId: REPLY });
+
+    expect(notify).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        userId: ANN,
+        dedupeKey: `thread:${ROOT}:${earlier}`,
+        payload: expect.objectContaining({ count: 2, firstReplyId: earlier }) as unknown,
+      }),
+      expect.anything(),
     );
   });
 

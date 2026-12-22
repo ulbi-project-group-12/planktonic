@@ -10,8 +10,10 @@ import {
   digestFor,
   THREAD_DIGEST_GRACE_MS,
   THREAD_DIGEST_JOB,
+  THREAD_DIGEST_RETRIES,
   THREAD_DIGEST_WINDOW_MS,
   THREAD_REPLY_JOB,
+  threadDedupeKey,
   type ThreadDigestJobData,
   threadGroupKey,
 } from './thread-digest.js';
@@ -33,9 +35,9 @@ export interface ThreadDigestResult {
  *   each of them has seen. Nobody is told twice about a reply: a mention went out by itself, and a
  *   later digest counts from where the last one ended.
  *
- * At least once: `dedupeKey` names the reply that opened the window, so a second run writes nothing.
- * A window whose job Redis lost is not made up for; the next reply opens a new one. A provider of
- * `WorkerModule` only.
+ * At least once: a second run writes nothing (`threadDedupeKey`). A window whose job Redis lost is
+ * made up for by the next one of the thread within the hour (`THREAD_DIGEST_LOOK_BACK_MS`). A
+ * provider of `WorkerModule` only.
  */
 @Processor(QUEUES.notifyDigest)
 export class ThreadDigestProcessor extends QueueProcessor {
@@ -65,8 +67,7 @@ export class ThreadDigestProcessor extends QueueProcessor {
     await this.queue.add(THREAD_DIGEST_JOB, data, {
       delay: THREAD_DIGEST_WINDOW_MS + THREAD_DIGEST_GRACE_MS,
       deduplication: { id: threadGroupKey(rootMessageId), ttl: THREAD_DIGEST_WINDOW_MS },
-      attempts: 3,
-      backoff: { type: 'exponential', delay: 5_000 },
+      ...THREAD_DIGEST_RETRIES,
     });
   }
 
@@ -92,7 +93,7 @@ export class ThreadDigestProcessor extends QueueProcessor {
           entityType: 'MESSAGE',
           entityId: rootMessageId,
           payload,
-          dedupeKey: `${threadGroupKey(rootMessageId)}:${firstReplyId}`,
+          dedupeKey: threadDedupeKey(rootMessageId, digest.firstReplyId),
           groupKey: threadGroupKey(rootMessageId),
           channelId,
         },

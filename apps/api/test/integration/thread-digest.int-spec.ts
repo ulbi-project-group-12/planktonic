@@ -316,14 +316,58 @@ describe('thread digests (UL-347)', () => {
     expect(await stand.prisma.outbox.count({ where: { type: 'thread.reply.created' } })).toBe(1);
   });
 
-  it('goes on with the next reply when Redis lost the job of a window', async () => {
+  it('brings the replies of a lost window with the next digest of the thread', async () => {
     const t = await team();
     await reply(t, t.ann);
     await queue.obliterate({ force: true });
     await reply(t, t.ann);
     await endWindow(t);
 
-    // The accepted loss: the first reply is in no digest.
+    expect(await digests(t.root)).toEqual([2]);
+  });
+
+  it('counts a reply older than an hour before the window in no digest', async () => {
+    const t = await team();
+    const old = await reply(t, t.ann);
+    await queue.obliterate({ force: true });
+    await stand.prisma.message.update({
+      where: { id: old.id },
+      data: { createdAt: new Date(Date.now() - 2 * 60 * 60 * 1000) },
+    });
+    await reply(t, t.ann);
+    await endWindow(t);
+
     expect(await digests(t.root)).toEqual([1]);
+  });
+
+  it('loses no reply when the event of a later one is handled first', async () => {
+    const t = await team();
+    const send = async () => {
+      const sent = await postReply(stand.apps[0]!, t.channelId, t.rootId, 'x', undefined, t.ann);
+      expect(sent.status).toBe(201);
+    };
+    await send();
+    await send();
+    const events = await stand.prisma.outbox.findMany({ orderBy: { id: 'desc' } });
+    expect(events).toHaveLength(2);
+    const { digest } = processors();
+    for (const { id, payload } of events) {
+      await digest.process({ id, name: 'reply', data: payload } as unknown as Job);
+    }
+    await endWindow(t);
+
+    expect(await digests(t.root)).toEqual([2]);
+  });
+
+  it('loses no reply when a repeated event opens a second window with the same reply', async () => {
+    const t = await team();
+    const first = await reply(t, t.ann);
+    await endWindow(t);
+    const data = { rootMessageId: t.rootId, replyId: first.id };
+    await processors().digest.process({ id: 'again', name: 'reply', data } as unknown as Job);
+    await reply(t, t.ann);
+    await endWindow(t);
+
+    expect(await digests(t.root)).toEqual([1, 1]);
   });
 });

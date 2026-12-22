@@ -140,13 +140,13 @@ export const OUTBOX_EVENTS = {
   }),
   /**
    * A thread reply (UL-347): opens the digest window of its thread, or joins the open one. Retried
-   * for a Redis hiccup; adding the delayed job twice is a no-op inside the window.
+   * over some 10 minutes; adding the delayed job twice is a no-op inside the window.
    */
   'thread.reply.created': route({
     queue: QUEUES.notifyDigest,
     job: 'reply',
     payload: ThreadReplyCreatedPayloadSchema,
-    options: { attempts: 3, backoff: { type: 'exponential', delay: 5_000 } },
+    options: { attempts: 8, backoff: { type: 'exponential', delay: 5_000 } },
   }),
   /**
    * Delayed two-factor recovery finished (UL-486): the owner must hear that the account's second
