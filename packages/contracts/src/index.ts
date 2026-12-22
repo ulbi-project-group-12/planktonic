@@ -996,4 +996,6 @@ export {
   NotificationKey,
   NotificationMessage,
   NotificationType,
+  StandupReminderNotificationPayload,
+  type StandupReminderNotificationPayloadInput,
 } from './notification.js';

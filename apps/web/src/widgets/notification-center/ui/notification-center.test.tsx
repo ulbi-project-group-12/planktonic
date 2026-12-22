@@ -66,6 +66,48 @@ describe('NotificationCenter (UL-341)', () => {
     expect(screen.getByText('5 minutes ago')).toBeInTheDocument();
   });
 
+  const reminder = (id: string, payload: Record<string, unknown>) =>
+    mention(id, {
+      type: 'standup_reminder',
+      entityType: 'STANDUP_RUN',
+      payload,
+      actor: null,
+      message: null,
+    });
+
+  it('lists a standup reminder with a link to its day', async () => {
+    serve({
+      items: [
+        reminder('00000000-0000-7000-8000-00000000000d', {
+          configId: ANN,
+          runId: ANN,
+          projectId: ANN,
+          localDate: '2026-12-10',
+          workspaceSlug: 'team',
+          projectKey: 'WEB',
+        }),
+      ],
+      nextCursor: null,
+    });
+    await openCenter();
+
+    const row = await screen.findByRole('menuitem', {
+      name: /Time to fill in the standup: WEB, Thu, December 10, 2026/,
+    });
+    expect(row).toHaveAttribute('href', '/workspaces/team/projects/WEB/standups/2026-12-10');
+  });
+
+  it('shows a reminder with an unreadable payload as a plain row with no link', async () => {
+    serve({
+      items: [reminder('00000000-0000-7000-8000-00000000000e', { localDate: 'tomorrow' })],
+      nextCursor: null,
+    });
+    await openCenter();
+
+    const row = await screen.findByRole('menuitem', { name: /New notification/ });
+    expect(row).not.toHaveAttribute('href');
+  });
+
   it('shows the fallback view for a type this build does not know', async () => {
     serve({
       items: [
