@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   CreateDecisionRequestSchema,
   DECISION_BODY_MAX_LENGTH,
+  DECISION_SUPERSEDE_REASON_MAX_LENGTH,
   DECISION_TITLE_MAX_LENGTH,
   DecisionIdParamsSchema,
   DecisionResponseSchema,
   DecisionStatusSchema,
+  SupersedeDecisionRequestSchema,
 } from './decision.js';
 import { toValidationIssue } from './validation-issue.js';
 
@@ -25,6 +27,9 @@ const decision = {
     deleted: false,
     channelReadable: true,
   },
+  supersedes: null,
+  supersedeReason: null,
+  supersededBy: null,
 } as const;
 
 describe('decision contracts', () => {
@@ -99,6 +104,29 @@ describe('decision contracts', () => {
     expect(DecisionResponseSchema.parse({ ...decision, sourceMessage: null }).sourceMessage).toBe(
       null,
     );
+  });
+
+  it('requires a trimmed reason of limited length for a replacement', () => {
+    const base = { title: 'Use MySQL', body: 'Because.' };
+    const parse = (reason?: string) =>
+      SupersedeDecisionRequestSchema.safeParse({ ...base, reason });
+    expect(parse(' The licence changed ').data).toEqual({ ...base, reason: 'The licence changed' });
+    expect(parse('r'.repeat(DECISION_SUPERSEDE_REASON_MAX_LENGTH)).success).toBe(true);
+    expect(parse('r'.repeat(DECISION_SUPERSEDE_REASON_MAX_LENGTH + 1)).success).toBe(false);
+    expect(parse().success).toBe(false);
+    expect(parse('').success).toBe(false);
+    expect(parse(' \n ').success).toBe(false);
+    expect(parse('a\u0000b').error?.issues.map(toValidationIssue)).toEqual([
+      expect.objectContaining({ path: 'reason', code: 'validation.null_character' }),
+    ]);
+  });
+
+  it('links a replacement and the decision it replaced', () => {
+    const other = { id: messageId, title: 'Use MySQL' };
+    const replacement = { ...decision, supersedes: other, supersedeReason: 'The licence changed' };
+    expect(DecisionResponseSchema.parse(replacement)).toEqual(replacement);
+    const replaced = { ...decision, status: 'SUPERSEDED', supersededBy: other };
+    expect(DecisionResponseSchema.parse(replaced)).toEqual(replaced);
   });
 
   it('validates the decision id in the path', () => {

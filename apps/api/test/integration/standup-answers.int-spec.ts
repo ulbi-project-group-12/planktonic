@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
+  mentionToken,
   StandupAnswerSchema,
   StandupRunDetailSchema,
   THREAD_REPLY_NEW_EVENT,
@@ -395,6 +396,27 @@ describe('PUT …/standup/runs/:localDate/answer (UL-373)', () => {
     },
   );
 
+  it('mentions nobody, sent or edited in the thread (UL-841)', async () => {
+    const f = await fixture();
+    const body = `with ${mentionToken(f.admin.id)}`;
+    const answer = StandupAnswerSchema.parse(
+      await (await submit(f, f.member.id, [{ questionId: f.done, text: body }])).json(),
+    );
+    const edited = await patchReply(
+      stand.apps[0]!,
+      f.channel.id,
+      f.rootId,
+      answer.messageId,
+      `${body} again`,
+      answer.version,
+      f.member.id,
+    );
+    expect(edited.status).toBe(200);
+
+    expect(await stand.prisma.mention.count()).toBe(0);
+    expect(await stand.prisma.outbox.count()).toBe(0);
+  });
+
   it('leaves ordinary replies next to the answers as they were', async () => {
     const f = await fixture();
     expect((await submit(f, f.member.id, [{ questionId: f.done, text: 'one' }])).status).toBe(200);
@@ -507,5 +529,115 @@ describe('PUT …/standup/runs/:localDate/answer (UL-373)', () => {
     ]);
     expect(await replies(f.rootId)).toMatchObject([{ body: '**What did you do?**\n\n> tenth' }]);
     expect(await stand.prisma.standupAnswer.count()).toBe(2);
+  });
+});
+
+describe('who has answered a standup day (UL-374)', () => {
+  const person = ({ id, name }: { id: string; name: string }) => ({ id, name });
+  const leaveProject = (f: Fixture, userId: string) =>
+    stand.prisma.projectMember.delete({
+      where: { projectId_userId: { projectId: f.project.id, userId } },
+    });
+  const answerAs = async (f: Fixture, userId: string) => {
+    const response = await submit(f, userId, [{ questionId: f.done, text: 'done' }]);
+    expect(response.status).toBe(200);
+    return StandupAnswerSchema.parse(await response.json());
+  };
+
+  it('moves a member from pending to answered, by the time of the answer', async () => {
+    const f = await fixture();
+    expect((await getDay(f, f.member.id)).participation).toEqual({
+      answered: [],
+      pending: [person(f.admin), person(f.member)],
+    });
+
+    await answerAs(f, f.member.id);
+    expect((await getDay(f, f.admin.id)).participation).toEqual({
+      answered: [person(f.member)],
+      pending: [person(f.admin)],
+    });
+
+    await answerAs(f, f.admin.id);
+    expect((await getDay(f, f.member.id)).participation).toEqual({
+      answered: [person(f.member), person(f.admin)],
+      pending: [],
+    });
+  });
+
+  it('keeps an edited answer, drops a deleted one and does not count a plain reply', async () => {
+    const f = await fixture();
+    const app = stand.apps[0]!;
+    const { messageId } = await answerAs(f, f.member.id);
+    const chat = await postReply(app, f.channel.id, f.rootId, 'hi', undefined, f.admin.id);
+    expect(chat.status).toBe(201);
+    const edited = await patchReply(
+      app,
+      f.channel.id,
+      f.rootId,
+      messageId,
+      'by hand',
+      1,
+      f.member.id,
+    );
+    expect(edited.status).toBe(200);
+    expect((await getDay(f, f.member.id)).participation).toEqual({
+      answered: [person(f.member)],
+      pending: [person(f.admin)],
+    });
+
+    // As an older replica deletes it: the message only, the answer's row stays.
+    await stand.prisma.message.update({
+      where: { id: messageId },
+      data: { deletedAt: new Date() },
+    });
+    expect((await getDay(f, f.member.id)).participation?.answered).toEqual([]);
+    await stand.prisma.message.update({ where: { id: messageId }, data: { deletedAt: null } });
+
+    const removed = await deleteReply(app, f.channel.id, f.rootId, messageId, f.member.id);
+    expect(removed.status).toBe(200);
+    expect((await getDay(f, f.member.id)).participation).toEqual({
+      answered: [],
+      pending: [person(f.admin), person(f.member)],
+    });
+  });
+
+  it('follows the project: a leaver stays only with an answer, a deactivated member is not awaited', async () => {
+    const f = await fixture();
+    await answerAs(f, f.member.id);
+    await leaveProject(f, f.member.id);
+    await stand.prisma.projectMember.create({
+      data: { projectId: f.project.id, userId: f.outsider.id, role: 'MEMBER' },
+    });
+    expect((await getDay(f, f.admin.id)).participation).toEqual({
+      answered: [person(f.member)],
+      pending: [person(f.admin), person(f.outsider)],
+    });
+
+    await stand.prisma.user.update({
+      where: { id: f.outsider.id },
+      data: { deactivatedAt: new Date() },
+    });
+    expect((await getDay(f, f.admin.id)).participation?.pending).toEqual([person(f.admin)]);
+  });
+
+  it('names nobody to a reader outside the channel or the project', async () => {
+    const f = await fixture();
+    await answerAs(f, f.member.id);
+    for (const userId of [f.outsider.id, f.stranger.id]) {
+      await expectRefusal(await call(f, userId, `runs/${DAY}`), 404, 'project.not_found');
+    }
+    // A workspace owner sees the project, but not the channels of a project they are not in.
+    expect((await getDay(f, f.owner.id)).participation).toBeNull();
+
+    await stand.prisma.channel.update({
+      where: { id: f.channel.id },
+      data: { type: 'PRIVATE', members: { create: { userId: f.admin.id, role: 'ADMIN' } } },
+    });
+
+    const response = await call(f, f.member.id, `runs/${DAY}`);
+    const text = await response.text();
+    expect(StandupRunDetailSchema.parse(JSON.parse(text)).participation).toBeNull();
+    expect(text).not.toContain(f.admin.name);
+    expect((await getDay(f, f.admin.id)).participation?.answered).toEqual([person(f.member)]);
   });
 });

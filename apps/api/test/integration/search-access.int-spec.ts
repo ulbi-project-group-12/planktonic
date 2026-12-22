@@ -7,9 +7,9 @@
 // The table is meant to be reused by the access audit (UL-423).
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { PlatformRole } from '../../src/generated/prisma/client.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
-import { authorization, deleteMessage, openAdminMode } from './support/http.js';
+import { deleteMessage } from './support/http.js';
+import { impersonate } from './support/impersonate.js';
 import { type SearchFixture, type SearchParams, searchHelpers } from './support/search.js';
 import { useStand } from './support/stand.js';
 
@@ -132,42 +132,6 @@ const CASES: [string, Arrange][] = [
 ];
 
 /**
- * An impersonation session as `userId` (ADR-0007): a platform admin with 2FA, in Admin Mode,
- * starts it with a reason and a ticket, and the handoff is exchanged for the session's token.
- */
-async function impersonate(userId: string): Promise<string> {
-  const app = stand.apps[0]!;
-  const base = `${await app.getUrl()}/api`;
-  const support = await stand.prisma.user.create({
-    data: {
-      name: `support-${randomUUID()}`,
-      email: `support-${randomUUID()}@users.invalid`,
-      passwordHash: '!',
-      emailVerifiedAt: new Date(),
-      totpEnabledAt: new Date(),
-      platformRole: PlatformRole.PLATFORM_ADMIN,
-    },
-  });
-  const header = await authorization(app, support.id);
-  await openAdminMode(stand.prisma, header);
-  const started = await fetch(`${base}/admin/impersonations`, {
-    method: 'POST',
-    headers: { authorization: header, 'content-type': 'application/json' },
-    body: JSON.stringify({ userId, reason: 'search access check', ticketRef: 'SUP-369' }),
-  });
-  expect(started.status).toBe(201);
-  const { handoff } = (await started.json()) as { handoff: string };
-  const exchanged = await fetch(`${base}/auth/impersonation/exchange`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ handoff }),
-  });
-  expect(exchanged.status).toBe(200);
-  const { accessToken } = (await exchanged.json()) as { accessToken: string };
-  return `Bearer ${accessToken}`;
-}
-
-/**
  * A word no other message in the database has, so a hit can only be the case's message. It mixes
  * letters and digits, so the parser keeps it whole as one token and does not stem it.
  */
@@ -226,7 +190,7 @@ describe('search access (UL-369)', () => {
       const own = await search(f.slug, q, insider);
       expect(own.items.map((hit) => hit.id).sort()).toEqual([hidden.id, shown.id].sort());
 
-      const session = await impersonate(insider);
+      const session = await impersonate(stand, insider);
       const response = await searchRaw(f.slug, { q }, undefined, session);
       expect(response.status).toBe(200);
       const page = (await response.json()) as { items: { id: string }[] };

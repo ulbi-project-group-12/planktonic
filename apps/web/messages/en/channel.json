@@ -46,7 +46,7 @@
   "notificationLevel": {
     "title": "Channel notifications",
     "trigger": "Channel notifications: {level}",
-    "all": "All (only mentions for now)",
+    "all": "All",
     "mentions": "Mentions only",
     "none": "Nothing",
     "loadFailed": "Couldn't load the setting.",

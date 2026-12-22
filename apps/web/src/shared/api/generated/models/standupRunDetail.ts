@@ -5,6 +5,7 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { StandupAnswer } from './standupAnswer';
+import type { StandupParticipation } from './standupParticipation';
 import type { StandupRunDetailQuestionsItem } from './standupRunDetailQuestionsItem';
 
 export interface StandupRunDetail {
@@ -36,4 +37,5 @@ export interface StandupRunDetail {
   createdAt: string;
   myAnswer: StandupAnswer | null;
   canAnswer: boolean;
+  participation: StandupParticipation | null;
 }

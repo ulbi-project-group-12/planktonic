@@ -7,6 +7,8 @@
 import type { DecisionList200ItemAuthor } from './decisionList200ItemAuthor';
 import type { DecisionList200ItemSourceMessage } from './decisionList200ItemSourceMessage';
 import type { DecisionList200ItemStatus } from './decisionList200ItemStatus';
+import type { DecisionList200ItemSupersededBy } from './decisionList200ItemSupersededBy';
+import type { DecisionList200ItemSupersedes } from './decisionList200ItemSupersedes';
 
 export type DecisionList200Item = {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$ */
@@ -20,4 +22,10 @@ export type DecisionList200Item = {
   createdAt: string;
   /** @nullable */
   sourceMessage: DecisionList200ItemSourceMessage;
+  /** @nullable */
+  supersedes: DecisionList200ItemSupersedes;
+  /** @nullable */
+  supersedeReason: string | null;
+  /** @nullable */
+  supersededBy: DecisionList200ItemSupersededBy;
 };

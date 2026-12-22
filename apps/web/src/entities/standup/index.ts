@@ -5,6 +5,7 @@ export {
   useStandupHistory,
   useStandupRun,
   useStandupSettings,
+  useStandupThread,
   useSubmitStandupAnswer,
   useUpdateStandupSettings,
 } from './api/standup';

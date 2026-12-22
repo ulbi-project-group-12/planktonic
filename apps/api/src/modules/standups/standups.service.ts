@@ -4,6 +4,7 @@ import {
   type ListStandupRunsQuery,
   type ListStandupRunsResponse,
   ListStandupRunsResponseSchema,
+  type StandupParticipation,
   StandupQuestionSchema,
   type StandupRunDetail,
   StandupRunDetailSchema,
@@ -146,17 +147,35 @@ export class StandupsService {
     const [run] = await this.toRuns(user, [row]);
     // `threadRootId` is null for a channel the caller cannot read: nothing of it leaves then.
     const readable = run?.threadRootId != null;
-    const [answer, mayAnswer] = readable
+    const [answer, mayAnswer, participation] = readable
       ? await Promise.all([
           this.answers.findAnswer(row.id, userId),
           this.access.can(user, 'project.standup.answer', scope),
+          this.participation(row.id, scope),
         ])
-      : [null, false];
+      : [null, false, null];
     return StandupRunDetailSchema.parse({
       ...run,
       myAnswer: answer && toStandupAnswer(answer),
       canAnswer: mayAnswer && row.threadRoot?.channel.archivedAt === null,
+      participation,
     });
+  }
+
+  /**
+   * "Answered N of M" (UL-374). M follows the project as it is now, not as it was when the day
+   * opened; an answer stays counted after its author has left the project.
+   */
+  private async participation(
+    runId: string,
+    { workspaceId, projectId }: { workspaceId: string; projectId: string },
+  ): Promise<StandupParticipation> {
+    const [answered, expected] = await Promise.all([
+      this.repository.listAnswered(runId),
+      this.repository.listExpected(projectId, workspaceId),
+    ]);
+    const done = new Set(answered.map(({ id }) => id));
+    return { answered, pending: expected.filter(({ id }) => !done.has(id)) };
   }
 
   /**

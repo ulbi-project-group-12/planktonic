@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { AppModule } from './app.module.js';
 import { AiGenerateProcessor } from './modules/ai/ai-generate.processor.js';
 import { AiProvider } from './modules/ai/ai-provider.js';
+import { AiCatalogSyncProcessor } from './modules/ai/catalog/ai-catalog-sync.processor.js';
 import { ExpiredLinksSweepProcessor } from './modules/auth/expired-links/expired-links-sweep.processor.js';
 import { TwoFactorRecoveryProcessor } from './modules/auth/two-factor/two-factor-recovery.processor.js';
 import { OutboxRelayProcessor } from './core/outbox/outbox-relay.processor.js';
@@ -16,6 +17,7 @@ import { FilePreviewProcessor } from './modules/files/file-preview.processor.js'
 import { FileSweepProcessor } from './modules/files/file-sweep.processor.js';
 import { GithubWebhookProcessor } from './modules/github/github-webhook.processor.js';
 import { MentionNotificationProcessor } from './modules/notifications/mention-notification.processor.js';
+import { ThreadDigestProcessor } from './modules/notifications/thread-digest.processor.js';
 import { PushMessageProcessor } from './modules/push/push-message.processor.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
 import { ScheduledMessagesProcessor } from './modules/scheduled-messages/scheduled-messages.processor.js';
@@ -57,12 +59,14 @@ describe('processor registration', () => {
       FilePreviewProcessor,
       FileSweepProcessor,
       ExpiredLinksSweepProcessor,
+      AiCatalogSyncProcessor,
       StandupRemindProcessor,
       ScheduledMessagesProcessor,
       TwoFactorRecoveryProcessor,
       GithubWebhookProcessor,
       PushMessageProcessor,
       MentionNotificationProcessor,
+      ThreadDigestProcessor,
       AiGenerateProcessor,
     ]);
   });

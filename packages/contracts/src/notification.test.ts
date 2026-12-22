@@ -6,6 +6,7 @@ import {
   NotificationItem,
   NotificationKey,
   StandupReminderNotificationPayload,
+  ThreadRepliesNotificationPayload,
 } from './notification.js';
 
 const ID = '0193b3a0-7c1e-7000-8000-000000000001';
@@ -68,6 +69,24 @@ describe('notifications (UL-341)', () => {
     const payload = { channelId: ID, messageId: ID, parentId: null, authorId: ID, kind: 'USER' };
     expect(MentionNotificationPayload.parse(payload)).toEqual(payload);
     expect(MentionNotificationPayload.safeParse({ ...payload, kind: 'ALL' }).success).toBe(false);
+  });
+
+  it('checks the thread digest payload (UL-347)', () => {
+    const payload = {
+      channelId: ID,
+      rootMessageId: ID,
+      count: 3,
+      firstReplyId: ID,
+      lastReplyId: ID,
+      lastThreadSeq: 7,
+      authorIds: [ID],
+    };
+    expect(ThreadRepliesNotificationPayload.parse(payload)).toEqual(payload);
+    for (const broken of [{ count: 0 }, { authorIds: [] }, { authorIds: [ID, ID, ID, ID] }]) {
+      expect(ThreadRepliesNotificationPayload.safeParse({ ...payload, ...broken }).success).toBe(
+        false,
+      );
+    }
   });
 
   it('keeps keys ASCII, short and without spaces', () => {

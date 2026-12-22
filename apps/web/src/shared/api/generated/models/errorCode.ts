@@ -174,6 +174,7 @@ export const ErrorCode = {
   decisionread_forbidden: 'decision.read_forbidden',
   decisionwrite_forbidden: 'decision.write_forbidden',
   decisionsource_message_forbidden: 'decision.source_message_forbidden',
+  decisionalready_superseded: 'decision.already_superseded',
   ticketkey_invalid: 'ticket.key_invalid',
   standupmanage_forbidden: 'standup.manage_forbidden',
   standupchannel_invalid: 'standup.channel_invalid',
