@@ -19,7 +19,9 @@ export function StandupParticipants({ answered, pending }: StandupParticipation)
 
   return (
     <div className="flex flex-col gap-2">
-      <Typography role="status">{t('answeredOf', { answered: answered.length, total })}</Typography>
+      <Typography role="status" size="body" weight="700">
+        {t('answeredOf', { answered: answered.length, total })}
+      </Typography>
       {total > 0 && (
         <details
           open={open}
