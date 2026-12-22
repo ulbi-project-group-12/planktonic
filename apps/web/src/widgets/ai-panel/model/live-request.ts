@@ -1,0 +1,169 @@
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useEffect, useSyncExternalStore } from 'react';
+import { useStore } from 'zustand';
+import {
+  AI_DELTA_EVENT,
+  AI_STATUS_EVENT,
+  AiDeltaEvent,
+  AiStatusEvent,
+  isAiTerminalStatus,
+} from '@app/contracts';
+import {
+  getAiRequestGetQueryKey,
+  getSessionStamp,
+  getSocket,
+  registerCatchUp,
+  runCatchUp,
+  sessionStore,
+  type AiRequest,
+  type AppSocket,
+} from '@/shared/api';
+import {
+  addAnswerPiece,
+  breakAnswerPreview,
+  FOLLOWED_LIMITS,
+  keepAnswerPreview,
+  restartAnswerPreview,
+  UNNAMED_LIMITS,
+} from './answer-preview';
+import { getAskDraft } from './ask-drafts';
+import { readStoredRequestId } from './stored-request';
+
+/** What the panel is busy with, asked anew at every event. */
+export interface FollowedQuestion {
+  /** The question on screen. */
+  requestId: () => string | null;
+  /** A question is on its way: its id is not known yet, and its events may come first. */
+  isSending: () => boolean;
+}
+
+/** Reads the request, whatever read is under way: that one may be older than what is known now. */
+async function readAgain(
+  queryClient: QueryClient,
+  requestId: string,
+  session: string,
+): Promise<void> {
+  if (session !== getSessionStamp()) return;
+  const filters = { queryKey: getAiRequestGetQueryKey(requestId), exact: true };
+  await queryClient.cancelQueries(filters);
+  // Again after the wait: the session may end during it.
+  if (session !== getSessionStamp()) return;
+  await queryClient.refetchQueries({ ...filters, type: 'active' });
+}
+
+/**
+ * `ai:status`. Only a request this tab has asked for is touched, and never one that has ended.
+ *
+ * | Event               | Cached              | Action                                          |
+ * |---------------------|---------------------|-------------------------------------------------|
+ * | any                 | nothing, no read    | ignored                                         |
+ * | any                 | terminal            | ignored                                         |
+ * | terminal            | anything else       | read: the event carries no answer               |
+ * | `QUEUED`            | `RUNNING`           | read: a late event, or the api runs it again    |
+ * | `QUEUED`, `RUNNING` | `QUEUED`, `RUNNING` | written; a read under way is replaced           |
+ * | `QUEUED`, `RUNNING` | first read under way| that read is replaced: it may be older          |
+ */
+export function applyAiStatus(queryClient: QueryClient, payload: unknown, session: string): void {
+  if (session !== getSessionStamp()) return;
+  const parsed = AiStatusEvent.safeParse(payload);
+  if (!parsed.success) {
+    console.warn('ai:status: ignored an invalid payload', parsed.error);
+    return;
+  }
+  const { requestId, ...state } = parsed.data;
+  const queryKey = getAiRequestGetQueryKey(requestId);
+  const query = queryClient.getQueryCache().find<AiRequest>({ queryKey });
+  const cached = query?.state.data;
+  if (cached && isAiTerminalStatus(cached.status)) return;
+  if (state.status === 'QUEUED') restartAnswerPreview(requestId);
+  if (!query) return;
+
+  const isReading = query.state.fetchStatus !== 'idle';
+  const isNews =
+    isAiTerminalStatus(state.status) || (state.status === 'QUEUED' && cached?.status === 'RUNNING');
+  if (cached && !isNews) {
+    queryClient.setQueryData<AiRequest>(queryKey, (request) =>
+      request ? { ...request, etaMs: undefined, ...state } : undefined,
+    );
+  }
+  if (isNews || isReading) void runCatchUp(() => readAgain(queryClient, requestId, session));
+}
+
+/** `ai:delta`: a piece for the question on screen, or for one whose id is not known yet. */
+export function applyAiDelta(
+  queryClient: QueryClient,
+  payload: unknown,
+  session: string,
+  followed: FollowedQuestion,
+): void {
+  if (session !== getSessionStamp()) return;
+  const parsed = AiDeltaEvent.safeParse(payload);
+  if (!parsed.success) {
+    console.warn('ai:delta: ignored an invalid payload', parsed.error);
+    return;
+  }
+  const { requestId, ...piece } = parsed.data;
+  if (requestId === followed.requestId()) {
+    const cached = queryClient.getQueryData<AiRequest>(getAiRequestGetQueryKey(requestId));
+    if (cached && isAiTerminalStatus(cached.status)) return;
+    addAnswerPiece(requestId, piece, FOLLOWED_LIMITS);
+  } else if (followed.isSending()) {
+    addAnswerPiece(requestId, piece, UNNAMED_LIMITS);
+  }
+}
+
+/**
+ * Listens to the events of the session it is called in, and after every `connect` reads the
+ * question on screen: what was sent meanwhile is never repeated.
+ */
+export function subscribeToAiEvents(
+  queryClient: QueryClient,
+  socket: Pick<AppSocket, 'on' | 'off'>,
+  followed: FollowedQuestion,
+): () => void {
+  const session = getSessionStamp();
+  const onStatus = (payload: unknown) => {
+    applyAiStatus(queryClient, payload, session);
+  };
+  const onDelta = (payload: unknown) => {
+    applyAiDelta(queryClient, payload, session, followed);
+  };
+  const unregister = registerCatchUp(async () => {
+    const requestId = followed.requestId();
+    if (requestId === null || session !== getSessionStamp()) return;
+    const cached = queryClient.getQueryData<AiRequest>(getAiRequestGetQueryKey(requestId));
+    if (cached && isAiTerminalStatus(cached.status)) return;
+    breakAnswerPreview(requestId);
+    await readAgain(queryClient, requestId, session);
+  });
+  socket.on(AI_STATUS_EVENT, onStatus);
+  socket.on(AI_DELTA_EVENT, onDelta);
+  return () => {
+    unregister();
+    socket.off(AI_STATUS_EVENT, onStatus);
+    socket.off(AI_DELTA_EVENT, onDelta);
+    // Nobody hears the pieces from here on.
+    keepAnswerPreview(null);
+  };
+}
+
+/**
+ * Follows the questions of a workspace over the socket while the panel is open and somebody is
+ * signed in. Tied to the session and not only to "signed in": an account can follow another one
+ * without a sign-out between them.
+ */
+export function useAiLiveRequest(workspaceSlug: string): void {
+  const queryClient = useQueryClient();
+  const signedIn = useStore(sessionStore, (state) => state.accessToken !== undefined);
+  const session = useSyncExternalStore(sessionStore.subscribe, getSessionStamp, () => '');
+  useEffect(
+    () =>
+      signedIn
+        ? subscribeToAiEvents(queryClient, getSocket(), {
+            requestId: () => readStoredRequestId(workspaceSlug),
+            isSending: () => getAskDraft(workspaceSlug).sending,
+          })
+        : undefined,
+    [queryClient, signedIn, session, workspaceSlug],
+  );
+}

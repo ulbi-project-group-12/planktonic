@@ -1,5 +1,6 @@
 import { createStore, useStore } from 'zustand';
 import { getSessionStamp, sessionStore, tokenSessionId } from '@/shared/api';
+import { keepAnswerPreview } from './answer-preview';
 import type { RateLimitWait } from './rate-limit-wait';
 import { claimStoredRequestIds, clearAllStoredRequestIds } from './stored-request';
 
@@ -29,6 +30,7 @@ sessionStore.subscribe(() => {
     session = getSessionStamp();
     resetAskDrafts();
     clearAllStoredRequestIds();
+    keepAnswerPreview(null);
   }
   claimIds();
 });
