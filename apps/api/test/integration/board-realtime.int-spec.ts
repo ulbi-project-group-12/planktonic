@@ -12,7 +12,9 @@ import {
   BoardColumnsChangedEvent,
   type MoveTaskRequest,
   MoveTaskResponseSchema,
+  PROJECT_REMOVED_EVENT,
   ProjectKey,
+  ProjectRemovedEvent,
   TASK_MOVED_EVENT,
   TASK_UPDATED_EVENT,
   TaskMovedEvent,
@@ -151,6 +153,7 @@ async function listenOnSecond(label: string, userId: string) {
   const publisher = apps[0]!.get(RealtimePublisher);
   return {
     updated: recordEvents(client, TASK_UPDATED_EVENT, TaskUpdatedEvent.parse),
+    removed: recordEvents(client, PROJECT_REMOVED_EVENT, ProjectRemovedEvent.parse),
     /** Exactly these moves have arrived, and none is still on its way. */
     async expectMoves(expected: TaskMovedEvent[]) {
       const control: TaskMovedEvent = {
@@ -177,6 +180,42 @@ async function listenOnSecond(label: string, userId: string) {
       expect(columns.events).toEqual([...expected, control]);
     },
   };
+}
+
+/**
+ * The member sees a move and a column change, then `end` takes their access away through the real
+ * route, on instance 1, while the socket on instance 2 stays open: the next ones pass them by.
+ */
+async function expectSilenceAfter(
+  context: Team,
+  end: { path: string; method: 'DELETE' | 'POST'; userId?: string },
+) {
+  const { slug, projectId, member, todo, one, two } = context;
+  const former = await listenOnSecond('member', member.id);
+  const columnsChanged = () =>
+    apps[0]!.get(TasksService).publishColumnsChanged(slug, { id: projectId, key: WEB });
+  const before = await moveOneToDone(context);
+  await columnsChanged();
+
+  const response = await fetch(`${await apps[0]!.getUrl()}/api${end.path}`, {
+    method: end.method,
+    headers: { authorization: await authorization(apps[0]!, end.userId) },
+  });
+  expect(response.status).toBe(204);
+  // Back to another column, so this move would send `task:updated` as well.
+  const moved = await requestMove(slug, one.key, {
+    toColumnId: todo,
+    beforeId: null,
+    afterId: two.id,
+    version: before.version,
+  });
+  expect(moved.status).toBe(200);
+  await columnsChanged();
+
+  await former.expectMoves([before]);
+  await former.expectColumns([{ workspaceSlug: slug, projectKey: WEB }]);
+  expect(former.updated.events).toMatchObject([{ version: before.version }]);
+  return former;
 }
 
 describe('live board (UL-299)', () => {
@@ -283,6 +322,41 @@ describe('live board (UL-299)', () => {
 
     await former.expectMoves([]);
     await former.expectColumns([]);
+  });
+
+  it('stops at the removal of a member from the project (UL-300)', async () => {
+    const context = await team();
+    const { slug, member } = context;
+
+    const former = await expectSilenceAfter(context, {
+      path: `/workspaces/${slug}/projects/WEB/members/${member.id}`,
+      method: 'DELETE',
+    });
+
+    expect(former.removed.events).toMatchObject([{ workspaceSlug: slug, projectKey: WEB }]);
+  });
+
+  it('stops when a member leaves the project (UL-300)', async () => {
+    const context = await team();
+    const { slug, member } = context;
+
+    const former = await expectSilenceAfter(context, {
+      path: `/workspaces/${slug}/projects/WEB/leave`,
+      method: 'POST',
+      userId: member.id,
+    });
+
+    expect(former.removed.events).toMatchObject([{ workspaceSlug: slug, projectKey: WEB }]);
+  });
+
+  it('stops at the removal of a member from the workspace (UL-300)', async () => {
+    const context = await team();
+    const { slug, member } = context;
+
+    await expectSilenceAfter(context, {
+      path: `/workspaces/${slug}/members/${member.id}`,
+      method: 'DELETE',
+    });
   });
 
   it('sends moves to somebody added to the project while their socket was open', async () => {
