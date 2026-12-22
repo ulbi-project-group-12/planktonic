@@ -386,6 +386,20 @@ function hold(response: () => Response) {
   return gate;
 }
 
+const cachedDay = (queryClient: ReturnType<typeof show>['queryClient']) =>
+  queryClient.getQueryData<StandupRunDetail>(getStandupGetRunQueryKey(slug, key, '2026-12-10'));
+
+const refuseDay = () => {
+  server.use(
+    http.get(runUrl(), () =>
+      HttpResponse.json(
+        { statusCode: 404, code: 'project.not_found', message: 'Project not found' },
+        { status: 404 },
+      ),
+    ),
+  );
+};
+
 const settledMutations = (queryClient: ReturnType<typeof show>['queryClient']) =>
   waitFor(() => {
     expect(queryClient.isMutating()).toBe(0);
@@ -579,7 +593,8 @@ it.each([0, 5])('keeps no sent answer over a re-read that answers %i ms later', 
   await user.click(button('Send'));
   server.use(
     http.get(runUrl(), async () => {
-      await delay(ms);
+      // Even a delay of 0 is a timer, and the page would hear of the send's own update first.
+      if (ms > 0) await delay(ms);
       return HttpResponse.json(state.run);
     }),
   );
@@ -714,6 +729,126 @@ it('forgets a draft that turns out to be saved already', async () => {
     expect(screen.queryByRole('button', { name: 'Discard my changes' })).not.toBeInTheDocument();
   });
   expect(screen.queryByText(/while you were typing/)).not.toBeInTheDocument();
+  expect(screen.queryByText('The answer was not sent')).not.toBeInTheDocument();
+});
+
+it('keeps the error and the text when a re-read does not confirm the send', async () => {
+  const user = userEvent.setup();
+  const state = serve(day(answer('old')));
+  server.use(http.put(`${runUrl()}/answer`, () => HttpResponse.error()));
+  const { queryClient } = show();
+  await user.type(await field(), ' new');
+  await user.click(button('Save changes'));
+  await screen.findByText('The answer was not sent');
+  state.run = day(answer('old'), { answerCount: 7 });
+  comeBack();
+  await waitFor(() => {
+    expect(cachedDay(queryClient)?.answerCount).toBe(7);
+  });
+
+  expect(await field()).toHaveValue('old new');
+  expect(screen.getByText('The answer was not sent')).toBeInTheDocument();
+});
+
+it('marks no field too long after the saved answer is chosen', async () => {
+  const user = userEvent.setup();
+  const state = serve(day(answer('old')));
+  show();
+  await user.click(await field());
+  await user.paste('x'.repeat(2001));
+  await user.click(button('Save changes'));
+  expect(await field()).toHaveAccessibleDescription('Keep an answer within 2000 characters.');
+
+  state.run = day(answer('newer', { version: 2 }));
+  comeBack();
+  await user.click(await screen.findByRole('button', { name: 'Use the saved answer' }));
+
+  expect(await field()).toHaveValue('newer');
+  expect(await field()).not.toHaveAccessibleDescription();
+});
+
+it.each([
+  [
+    'a newer version',
+    answer('newer', { version: 3 }),
+    'Your saved answer changed while you were typing',
+  ],
+  [
+    'a message posted later',
+    answer('newer', { messageId: otherMessageId, createdAt: '2026-12-10T02:00:00.000Z' }),
+    'Your saved answer changed while you were typing',
+  ],
+  ['a deletion', null, 'Your saved answer was deleted while you were typing'],
+])('lets a late response not replace %s read meanwhile', async (_name, read, alert) => {
+  const user = userEvent.setup();
+  const state = serve(day(answer('old')));
+  const gate = hold(() => HttpResponse.json(answer('old one', { version: 2 })));
+  const { queryClient } = show();
+  await user.type(await field(), ' one');
+  await user.click(button('Save changes'));
+  await gate.asked;
+  await user.type(await field(), ' two');
+  state.run = day(read);
+  comeBack();
+  await waitFor(() => {
+    expect(cachedDay(queryClient)?.myAnswer).toEqual(read);
+  });
+  // No later read comes to the rescue.
+  server.use(http.get(runUrl(), () => HttpResponse.error()));
+  gate.open();
+  await settledMutations(queryClient);
+
+  expect(await screen.findByText(alert)).toBeInTheDocument();
+  expect(cachedDay(queryClient)?.myAnswer).toEqual(read);
+  expect(screen.queryByText('old one')).not.toBeInTheDocument();
+  expect(await field()).toHaveValue('old one two');
+});
+
+it('shows the newer answer when nothing was typed after the send', async () => {
+  const user = userEvent.setup();
+  const state = serve(day(answer('old')));
+  const gate = hold(() => HttpResponse.json(answer('old one', { version: 2 })));
+  const { queryClient } = show();
+  await user.type(await field(), ' one');
+  await user.click(button('Save changes'));
+  await gate.asked;
+  state.run = day(answer('newer', { version: 3 }));
+  comeBack();
+  await waitFor(() => {
+    expect(cachedDay(queryClient)?.myAnswer?.version).toBe(3);
+  });
+  server.use(http.get(runUrl(), () => HttpResponse.error()));
+  gate.open();
+  await settledMutations(queryClient);
+
+  expect(await field()).toHaveValue('newer');
+});
+
+it('asks before the rest of a draft goes over the same text posted anew', async () => {
+  const user = userEvent.setup();
+  const state = serve(day(answer('old')));
+  // Deleted and posted again in another tab: the api answers with that message, writing nothing.
+  const anew = answer('old one', {
+    messageId: otherMessageId,
+    createdAt: '2026-12-10T02:00:00.000Z',
+  });
+  const gate = hold(() => {
+    state.run = day(anew);
+    return HttpResponse.json(anew);
+  });
+  const { queryClient } = show();
+  await user.type(await field(), ' one');
+  await user.click(button('Save changes'));
+  await gate.asked;
+  await user.type(await field(), ' two');
+  gate.open();
+  await settledMutations(queryClient);
+
+  expect(
+    await screen.findByText('Your saved answer changed while you were typing'),
+  ).toBeInTheDocument();
+  expect(await field()).toHaveValue('old one two');
+  expect(button('Save changes')).toBeDisabled();
 });
 
 it('names a thread edit under a draft and keeps the focus in the form', async () => {
@@ -757,25 +892,112 @@ it('tells about a send that fails after the day was left', async () => {
   });
 });
 
-it('leaves unsent text readable when access to the day is lost', async () => {
+it('leaves only unsent text readable when access to the day is lost', async () => {
   const user = userEvent.setup();
-  serve(day(null));
-  show();
-  await user.type(await field(), 'copy me');
-
-  server.use(
-    http.get(runUrl(), () =>
-      HttpResponse.json(
-        { statusCode: 404, code: 'project.not_found', message: 'Project not found' },
-        { status: 404 },
-      ),
+  serve(
+    day(
+      answer('saved earlier', {
+        answers: [
+          { questionId: done, text: 'saved earlier' },
+          { questionId: blocked, text: 'nothing' },
+        ],
+      }),
     ),
   );
+  show();
+  await user.clear(await field('What is blocking you?'));
+  await user.type(await field('What is blocking you?'), 'copy me');
+
+  refuseDay();
   comeBack();
 
   expect(await screen.findByText('Project not found')).toBeInTheDocument();
-  expect(await field()).toHaveValue('copy me');
-  expect(await field()).toHaveAttribute('readonly');
+  expect(await field('Answer 2')).toHaveValue('copy me');
+  expect(await field('Answer 2')).toHaveAttribute('readonly');
+  expect(screen.getAllByRole('textbox')).toHaveLength(1);
+  expect(screen.getByRole('main')).not.toHaveTextContent(
+    /saved earlier|What did you do|What is blocking|December/,
+  );
   await user.click(button('Discard my changes'));
-  expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Back to the standup' })).toHaveFocus();
+});
+
+it('shows no field after lost access when the draft only repeats the saved answers', async () => {
+  const user = userEvent.setup();
+  const state = serve(
+    day(
+      answer('first', {
+        answers: [
+          { questionId: done, text: 'first' },
+          { questionId: blocked, text: 'second' },
+        ],
+      }),
+    ),
+  );
+  show();
+  // One field is typed to what another tab saves; the other still says what was saved before.
+  await user.type(await field(), ' more');
+  state.run = day(
+    answer('first more', {
+      version: 2,
+      answers: [
+        { questionId: done, text: 'first more' },
+        { questionId: blocked, text: 'changed' },
+      ],
+    }),
+  );
+  comeBack();
+  await screen.findByText('Your saved answer changed while you were typing');
+
+  refuseDay();
+  comeBack();
+
+  expect(await screen.findByText('Project not found')).toBeInTheDocument();
+  expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+});
+
+it('keeps a refusal of the day through a late response and a lost connection', async () => {
+  const user = userEvent.setup();
+  serve(day(null));
+  const gate = hold(() => HttpResponse.json(answer('sent')));
+  const { queryClient } = show();
+  await user.type(await field(), 'sent');
+  await user.click(button('Send'));
+  await gate.asked;
+  refuseDay();
+  comeBack();
+  await screen.findByText('Project not found');
+
+  let reads = 0;
+  server.use(
+    http.get(runUrl(), () => {
+      reads += 1;
+      return HttpResponse.error();
+    }),
+  );
+  gate.open();
+  await settledMutations(queryClient);
+  await waitFor(() => {
+    expect(reads).toBe(1);
+    expect(queryClient.isFetching()).toBe(0);
+  });
+
+  expect(screen.getByText('Project not found')).toBeInTheDocument();
+  expect(screen.queryByText('What did you do?')).not.toBeInTheDocument();
+  expect(cachedDay(queryClient)?.myAnswer).toBeNull();
+});
+
+it('shows the day again once a read succeeds after a refusal', async () => {
+  serve(day(null));
+  show();
+  await field();
+  refuseDay();
+  comeBack();
+  await screen.findByText('Project not found');
+
+  serve(day(null));
+  comeBack();
+
+  expect(await field()).toBeInTheDocument();
 });

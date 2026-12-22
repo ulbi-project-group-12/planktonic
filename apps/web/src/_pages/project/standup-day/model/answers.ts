@@ -22,6 +22,17 @@ export function sameAnswer(questions: readonly { id: string }[], a: Texts, b: Te
   );
 }
 
+/** The questions whose field holds text of its own, not what the saved answer said or says. */
+export function unsentIds(
+  questions: readonly { id: string }[],
+  texts: Texts,
+  ...saved: readonly Texts[]
+): string[] {
+  return filledAnswers(questions, texts)
+    .filter(({ questionId, text }) => saved.every((one) => (one[questionId] ?? '').trim() !== text))
+    .map((answer) => answer.questionId);
+}
+
 /** Ids of the fields longer than one answer may be. */
 export function tooLong(questions: readonly { id: string }[], texts: Texts): string[] {
   return filledAnswers(questions, texts)

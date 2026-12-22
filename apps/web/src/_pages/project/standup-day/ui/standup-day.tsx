@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useMemo, useRef } from 'react';
 import { MessageRow } from '@/entities/message';
-import { formatStandupDate, useStandupRun } from '@/entities/standup';
+import { formatStandupDate, isStandupRunRefused, useStandupRun } from '@/entities/standup';
 import { useWorkspaceMembers } from '@/entities/workspace';
 import {
   getApiErrorCode,
@@ -16,6 +16,7 @@ import {
 import { routes } from '@/shared/config';
 import { Alert, type MentionDirectory, MentionsProvider, Spinner, Typography } from '@/shared/ui';
 import { AnswerStandupForm } from './answer-standup-form';
+import { UnsentAnswer } from './unsent-answer';
 
 /** Answers shown on the day page; the rest are read in the thread itself. */
 const ANSWERS_LIMIT = 100;
@@ -39,6 +40,7 @@ export function StandupDay({ workspaceSlug, projectKey, localDate }: StandupDayP
   const run = useStandupRun(workspaceSlug, projectKey, localDate);
   const back = routes.projectStandups(workspaceSlug, projectKey);
   // Where the focus goes when the form disappears from under it.
+  const backRef = useRef<HTMLAnchorElement>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const focusHeading = () => {
     headingRef.current?.focus();
@@ -54,7 +56,7 @@ export function StandupDay({ workspaceSlug, projectKey, localDate }: StandupDayP
 
   // A failed re-read (lost connection) keeps the page and what is typed in it; a day the reader
   // may no longer see does not.
-  if (!run.data || hasApiStatus(run.error, 403) || hasApiStatus(run.error, 404)) {
+  if (!run.data || isStandupRunRefused(run.error)) {
     return (
       <main className={columnClass}>
         <Alert
@@ -67,22 +69,11 @@ export function StandupDay({ workspaceSlug, projectKey, localDate }: StandupDayP
                 : t('notFound')
           }
         />
-        {/* Access lost: the unsent text of a day read before stays readable, to copy. */}
-        {run.data ? (
-          <>
-            <Typography as="h1" size="h3" ref={headingRef} tabIndex={-1}>
-              {formatStandupDate(run.data.localDate, locale)}
-            </Typography>
-            <AnswerStandupForm
-              key={run.data.id}
-              workspaceSlug={workspaceSlug}
-              projectKey={projectKey}
-              run={{ ...run.data, myAnswer: null, canAnswer: false }}
-              onGone={focusHeading}
-            />
-          </>
-        ) : null}
-        <Link href={back}>{t('backToStandup')}</Link>
+        {/* Access lost: only the reader's own unsent text of a day read before stays, to copy. */}
+        {run.data ? <UnsentAnswer run={run.data} onGone={() => backRef.current?.focus()} /> : null}
+        <Link ref={backRef} href={back}>
+          {t('backToStandup')}
+        </Link>
       </main>
     );
   }

@@ -2,7 +2,7 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
-import { formatStandupDate, useSubmitStandupAnswer } from '@/entities/standup';
+import { formatStandupDate, laterAnswer, useSubmitStandupAnswer } from '@/entities/standup';
 import {
   getApiIssues,
   getSessionStamp,
@@ -25,6 +25,7 @@ import {
   shownRun,
   startSending,
   stopSending,
+  storedBySend,
   useAnswerDraft,
   useSending,
   useSentAnswer,
@@ -100,6 +101,8 @@ export function AnswerStandupForm({
     sameAnswer(questions, draft.texts, saved);
   // While a send is on its way the change is our own, and so is what looks settled.
   const stale = moved && !settled && !sending;
+  // The send that looked failed was stored after all: only its response was lost.
+  if (settled && !sending && error !== undefined) setError(undefined);
 
   useEffect(() => {
     if (settled && !sending) dropAnswerDraft(run.id);
@@ -112,13 +115,14 @@ export function AnswerStandupForm({
     setTooLongIds((ids) => ids.filter((id) => id !== questionId));
     const next = { ...texts, [questionId]: value };
     const draftBase = draft ? draft.base : base;
+    const baseTexts = draft ? draft.baseTexts : saved;
     // Compared as typed: trimming here would take the space out from under the cursor.
     const untouched =
       sameBase(draftBase, base) &&
       questions.every(({ id }) => (next[id] ?? '') === (saved[id] ?? ''));
     // While a send is on its way, the saved text is about to change: keep what is typed.
     if (untouched && !isSending(run.id)) dropAnswerDraft(run.id);
-    else setAnswerDraft(run.id, { texts: next, base: draftBase });
+    else setAnswerDraft(run.id, { texts: next, base: draftBase, baseTexts });
   };
 
   const send = async (answers: ReturnType<typeof filledAnswers>) => {
@@ -136,16 +140,23 @@ export function AnswerStandupForm({
       if (getSessionStamp() !== session) return;
       // Text typed while the request was on its way was not sent: it stays a draft.
       const current = getAnswerDraft(run.id);
+      const rest =
+        current && !sameAnswer(questions, current.texts, textsOf(answers)) ? current : undefined;
+      // It goes on from what this send stored. If somebody else stored the same text (the answer
+      // was deleted and posted again in another tab), it keeps its base and the person is asked.
       const left =
-        current && !sameAnswer(questions, current.texts, textsOf(answers))
+        rest && storedBySend(base, stored)
           ? {
-              texts: current.texts,
+              texts: rest.texts,
               base: { messageId: stored.messageId, version: stored.version },
+              baseTexts: textsOf(stored.answers),
             }
-          : undefined;
+          : rest;
       // The form on screen now, which may be a later one than the one that sent.
       const onScreen = shownRun(run.id);
-      if (onScreen) finishSend(run.id, { run: onScreen, answer: stored }, left);
+      const later = onScreen && laterAnswer(onScreen.myAnswer, stored, base);
+      // The day on screen may already show something later than this response.
+      if (onScreen && later === stored) finishSend(run.id, { run: onScreen, answer: stored }, left);
       else if (left) setAnswerDraft(run.id, left);
       else dropAnswerDraft(run.id);
       toast({ title: t(myAnswer ? 'saved' : 'sent') });
@@ -207,9 +218,10 @@ export function AnswerStandupForm({
               onUseSaved: () => {
                 dropAnswerDraft(run.id);
                 setError(undefined);
+                setTooLongIds([]);
               },
               onKeepMine: () => {
-                setAnswerDraft(run.id, { texts: draft.texts, base });
+                setAnswerDraft(run.id, { texts: draft.texts, base, baseTexts: saved });
                 setError(undefined);
               },
             }

@@ -7,6 +7,7 @@ import {
   getThreadsListQueryKey,
   hasApiStatus,
   type StandupGetSettings200,
+  standupGetRun,
   standupListRuns,
   useStandupGetRun,
   useStandupGetSettings,
@@ -14,6 +15,7 @@ import {
   useStandupUpdateSettings,
   type StandupRunDetail,
 } from '@/shared/api';
+import { laterAnswer } from '../lib/later-answer';
 
 /** Generated query keys (UL-370), under the entity's names for cache work outside hooks. */
 export const standupKeys = {
@@ -80,20 +82,39 @@ export function useStandupHistory(slug: string, key: string) {
   });
 }
 
+/** Whether the api refused the day itself: the caller may not see it, or it is not there. */
+export function isStandupRunRefused(error: unknown): boolean {
+  return hasApiStatus(error, 403) || hasApiStatus(error, 404);
+}
+
 /**
  * One standup day of a project: its questions, the caller's answer and, if the caller may read it,
  * its thread. The answer can be rewritten in another tab or in the thread, so the day is read
- * again whenever the page is opened or focused.
+ * again whenever the page is opened or focused. A refusal stands until a read succeeds: a lost
+ * connection after it must not bring the cached day back.
  */
 export function useStandupRun(slug: string, key: string, localDate: string) {
+  const queryClient = useQueryClient();
   return useStandupGetRun(slug, key, localDate, {
-    query: { refetchOnMount: 'always', refetchOnWindowFocus: 'always' },
+    query: {
+      refetchOnMount: 'always',
+      refetchOnWindowFocus: 'always',
+      queryFn: async ({ signal, queryKey }) => {
+        try {
+          return await standupGetRun(slug, key, localDate, { signal });
+        } catch (error) {
+          const before = queryClient.getQueryState(queryKey)?.error;
+          throw isStandupRunRefused(before) && !isStandupRunRefused(error) ? before : error;
+        }
+      },
+    },
   });
 }
 
 /**
- * Sends the caller's answer to one day. The answer replaces the cached one at once; the day, its
- * thread and the history are then read again. A refusal (403, 404, 409) means the page shows
+ * Sends the caller's answer to one day. The answer replaces the cached one at once, unless a later
+ * one, or a refusal of the day, has been read meanwhile; the day, its thread and the history are
+ * then read again. A refusal (403, 404, 409) means the page shows
  * something that is no longer true, so the day and the thread are read again too.
  */
 export function useSubmitStandupAnswer(slug: string, key: string, run: StandupRunDetail) {
@@ -119,12 +140,16 @@ export function useSubmitStandupAnswer(slug: string, key: string, run: StandupRu
       // The answer of a session that has ended since belongs to nobody: it must not reach the
       // cache of whoever is signed in now.
       onMutate: () => ({ session: getSessionStamp() }),
-      onSuccess: (saved, _variables, sent) => {
+      onSuccess: (saved, { data: { base } }, sent) => {
         if (sent.session !== getSessionStamp()) return;
-        queryClient.setQueryData<StandupRunDetail>(
-          runKey,
-          (current) => current && { ...current, myAnswer: saved },
-        );
+        // Writing data would also clear the refusal and show the day again.
+        if (!isStandupRunRefused(queryClient.getQueryState(runKey)?.error)) {
+          queryClient.setQueryData<StandupRunDetail>(
+            runKey,
+            (current) =>
+              current && { ...current, myAnswer: laterAnswer(current.myAnswer, saved, base) },
+          );
+        }
         // Also cancels a read that started before the send and would bring the old answer back.
         void refresh();
       },

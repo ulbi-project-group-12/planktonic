@@ -11,6 +11,7 @@ import {
   resetAnswerDrafts,
   setAnswerDraft,
   startSending,
+  storedBySend,
 } from './drafts';
 
 /** A token shaped like the api's; `n` tells two tokens of one user apart. */
@@ -21,7 +22,7 @@ const refreshWith = (accessToken: string) => {
   server.use(http.post('*/api/auth/refresh', () => HttpResponse.json({ accessToken })));
 };
 
-const draft = { texts: { q: 'mine' }, base: null };
+const draft = { texts: { q: 'mine' }, base: null, baseTexts: {} };
 
 beforeEach(() => {
   startTestSession();
@@ -89,4 +90,16 @@ it('empties the drafts of one session only once', async () => {
   await expect(refreshAccessToken()).resolves.toBe('refreshed');
 
   expect(getAnswerDraft('run')).toEqual(draft);
+});
+
+it.each([
+  ['a first answer', null, 'a', 1, true],
+  ['a first answer rewritten since', null, 'a', 2, false],
+  ['a rewrite', 1, 'a', 2, true],
+  ['the same text sent again', 1, 'a', 1, true],
+  ['a rewrite after somebody else’s', 1, 'a', 3, false],
+  ['another message', 1, 'b', 1, false],
+])('tells whether the send stored %s', (_name, baseVersion, messageId, version, own) => {
+  const base = baseVersion === null ? null : { messageId: 'a', version: baseVersion };
+  expect(storedBySend(base, { messageId, version })).toBe(own);
 });

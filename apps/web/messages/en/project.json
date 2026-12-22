@@ -181,6 +181,7 @@
       "editedUnderDraft": "Your message was edited in the thread while you were typing",
       "lastSent": "The text last sent from this form (the edit is in the thread)",
       "useLastSent": "Use the last sent text",
+      "unsentLabel": "Answer {number}",
       "notSentFor": "The standup answer for {date} was not sent"
     }
   }

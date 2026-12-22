@@ -8,6 +8,16 @@ import { getSessionStamp, sessionStore, type StandupRunDetail } from '@/shared/a
  */
 export type AnswerBase = { messageId: string; version: number } | null;
 
+/**
+ * Whether a send based on `base` is what made `stored`. The api also accepts a send whose text is
+ * stored already, whoever stored it: another message, or a version further on, is not ours.
+ */
+export function storedBySend(base: AnswerBase, stored: NonNullable<AnswerBase>): boolean {
+  return base === null
+    ? stored.version === 1
+    : stored.messageId === base.messageId && stored.version <= base.version + 1;
+}
+
 export function sameBase(a: AnswerBase, b: AnswerBase): boolean {
   return a?.messageId === b?.messageId && a?.version === b?.version;
 }
@@ -18,6 +28,8 @@ export interface AnswerDraft {
   texts: Readonly<Record<string, string>>;
   /** The saved answer the text was typed over. */
   base: AnswerBase;
+  /** What that answer said: a field that still says it holds nothing unsent. */
+  baseTexts: Readonly<Record<string, string>>;
 }
 
 /** What a send has just stored, while the day on screen may still show what it replaced. */
