@@ -29,7 +29,7 @@ export function AskAi({ workspaceSlug }: { workspaceSlug: string }) {
             onChange={ai.setDraft}
             sending={ai.sending}
             error={ai.sendError}
-            retryAt={ai.retryAt}
+            wait={ai.wait}
             onSend={ai.send}
           />
         </>

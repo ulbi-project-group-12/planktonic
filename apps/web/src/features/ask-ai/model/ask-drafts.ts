@@ -1,5 +1,6 @@
 import { createStore, useStore } from 'zustand';
 import { getSessionStamp, sessionStore } from '@/shared/api';
+import type { RateLimitWait } from './rate-limit-wait';
 import { clearAllStoredRequestIds } from './stored-request';
 
 /**
@@ -12,11 +13,11 @@ export interface AskDraft {
   attempt: { question: string; clientRequestId: string } | null;
   sending: boolean;
   error: unknown;
-  /** When the rate limit lets the next question through, in ms since the epoch. */
-  retryAt: number | null;
+  /** Set while the rate limit is the error: how long until the next question may go. */
+  wait: RateLimitWait | null;
 }
 
-const EMPTY: AskDraft = { text: '', attempt: null, sending: false, error: null, retryAt: null };
+const EMPTY: AskDraft = { text: '', attempt: null, sending: false, error: null, wait: null };
 
 const store = createStore<Record<string, AskDraft>>()(() => ({}));
 

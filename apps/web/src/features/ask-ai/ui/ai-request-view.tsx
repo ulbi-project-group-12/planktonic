@@ -1,8 +1,10 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
+import { useEffect, useRef } from 'react';
 import { useApiErrorText, type AiRequest } from '@/shared/api';
 import { Button, Markdown, Spinner } from '@/shared/ui';
+import { focusIfLost } from '../model/focus-if-lost';
 
 interface AiRequestViewProps {
   /** `null`: nothing asked yet; only the (empty) live region is rendered. */
@@ -30,6 +32,17 @@ export function AiRequestView({
   const errorText = useApiErrorText();
   const status = request?.status;
   const waiting = status === 'QUEUED' || status === 'RUNNING';
+
+  // The form that had the focus is gone once the question is accepted, and Cancel loses it while
+  // it is loading. A panel opened on a stored question is left to the dialog.
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const previousRef = useRef({ requestId, cancelling });
+  useEffect(() => {
+    const previous = previousRef.current;
+    previousRef.current = { requestId, cancelling };
+    const accepted = previous.requestId === null && requestId !== null;
+    if (accepted || (previous.cancelling && !cancelling)) focusIfLost(buttonRef.current);
+  }, [requestId, cancelling]);
 
   return (
     <>
@@ -76,12 +89,18 @@ export function AiRequestView({
         </p>
       ) : null}
       {waiting ? (
-        <Button variant="secondary" className="self-end" loading={cancelling} onClick={onCancel}>
+        <Button
+          ref={buttonRef}
+          variant="secondary"
+          className="self-end"
+          loading={cancelling}
+          onClick={onCancel}
+        >
           {t('cancel')}
         </Button>
       ) : requestId !== null ? (
         // Also while nothing has loaded yet, so an unreachable request never traps the panel.
-        <Button variant="secondary" className="self-end" onClick={onNewQuestion}>
+        <Button ref={buttonRef} variant="secondary" className="self-end" onClick={onNewQuestion}>
           {t('newQuestion')}
         </Button>
       ) : null}

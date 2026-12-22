@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { AI_REQUEST_MOCK_ID, aiRequestHandlers, startApiMocks } from '@/shared/api-mocks';
 import type { AiRequestMockScenario } from '@/shared/api-mocks';
+import { updateAskDraft } from '../model/ask-drafts';
+import { startRateLimitWait } from '../model/rate-limit-wait';
 import { clearStoredRequestId, storeRequestId } from '../model/stored-request';
 import { AskAi } from './ask-ai';
 
@@ -52,3 +54,25 @@ export const Queued: Story = state('queued', id('1'));
 export const Running: Story = state('running', id('2'));
 export const Done: Story = state('done', id('3'));
 export const Failed: Story = state('error', id('4'));
+
+/** The form after the per-user limit refused the question, with `ms` left to wait. */
+function rateLimited(name: string, ms: number): Pick<Story, 'loaders' | 'args'> {
+  const workspaceSlug = `story-rate-limited-${name}`;
+  return {
+    args: { workspaceSlug },
+    loaders: [
+      () => {
+        clearStoredRequestId(workspaceSlug);
+        updateAskDraft(workspaceSlug, {
+          text: 'What did we decide about the launch?',
+          wait: startRateLimitWait(ms),
+        });
+        return {};
+      },
+    ],
+  };
+}
+
+export const RateLimitedShort: Story = rateLimited('short', 45_000);
+export const RateLimitedLong: Story = rateLimited('long', 7 * 24 * 60 * 60_000);
+export const RateLimitedOver: Story = rateLimited('over', 0);

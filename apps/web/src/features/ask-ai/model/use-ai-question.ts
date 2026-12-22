@@ -16,6 +16,7 @@ import {
   type AiRequest,
 } from '@/shared/api';
 import { getAskDraft, updateAskDraft, useAskDraft } from './ask-drafts';
+import { remainingWaitMs, startRateLimitWait, type RateLimitWait } from './rate-limit-wait';
 import {
   clearStoredRequestId,
   readStoredRequestId,
@@ -25,6 +26,8 @@ import {
 
 export const AI_POLL_INTERVAL_MS = 1500;
 const AI_POLL_MAX_INTERVAL_MS = 15_000;
+/** The longest wait of a `429` a poll follows: a timer over 2^31-1 ms would fire at once. */
+const AI_POLL_MAX_WAIT_MS = 5 * 60_000;
 /** Failed reads in a row after which the panel says so. */
 const AI_POLL_FAILURES_SHOWN = 3;
 
@@ -41,10 +44,10 @@ function retryAfterMs(error: unknown): number {
 }
 
 /** When the per-user limit lets the next question through; the daily quota has its own text. */
-function rateLimitedUntil(error: unknown): number | null {
+function rateLimitWait(error: unknown): RateLimitWait | null {
   const wait = retryAfterMs(error);
   if (wait === 0 || getApiErrorCode(error)?.code !== RATE_LIMITED_CODE) return null;
-  return Date.now() + wait;
+  return startRateLimitWait(wait);
 }
 
 /**
@@ -85,7 +88,7 @@ export function useAiQuestion(workspaceSlug: string) {
       },
       onError: (error, _variables, sent) => {
         if (sent?.session !== getSessionStamp()) return;
-        updateAskDraft(workspaceSlug, { error, retryAt: rateLimitedUntil(error), sending: false });
+        updateAskDraft(workspaceSlug, { error, wait: rateLimitWait(error), sending: false });
       },
     },
   });
@@ -124,7 +127,8 @@ export function useAiQuestion(workspaceSlug: string) {
           AI_POLL_INTERVAL_MS * 2 ** failedInARow(),
           AI_POLL_MAX_INTERVAL_MS,
         );
-        return Math.max(backoff, retryAfterMs(query.state.error));
+        const asked = Math.min(retryAfterMs(query.state.error), AI_POLL_MAX_WAIT_MS);
+        return Math.max(backoff, asked);
       },
     },
   });
@@ -164,17 +168,17 @@ export function useAiQuestion(workspaceSlug: string) {
     },
     sending: draft.sending,
     sendError: draft.error,
-    retryAt: draft.retryAt,
+    wait: draft.wait,
     send: (question: string) => {
       // Read from the store: two key presses can arrive before the form reacts.
       const current = getAskDraft(workspaceSlug);
       if (current.sending) return;
-      if (current.retryAt !== null && Date.now() < current.retryAt) return;
+      if (current.wait !== null && remainingWaitMs(current.wait) > 0) return;
       const attempt =
         current.attempt?.question === question
           ? current.attempt
           : { question, clientRequestId: crypto.randomUUID() };
-      updateAskDraft(workspaceSlug, { attempt, sending: true, error: null, retryAt: null });
+      updateAskDraft(workspaceSlug, { attempt, sending: true, error: null, wait: null });
       create.mutate({
         data: {
           kind: 'QA',

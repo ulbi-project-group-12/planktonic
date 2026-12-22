@@ -719,6 +719,119 @@ describe('AskAi', () => {
     expect(calls.posts()[1]?.body).toEqual(calls.posts()[0]?.body);
   });
 
+  it.each([
+    ['en', 7_200_000, 'in 120 minutes.'],
+    ['en', 7_201_000, 'in 3 hours.'],
+    ['en', 7 * 86_400_000, 'in 7 days.'],
+    ['ru', 21 * 60_000, 'через 21 минуту.'],
+    ['ru', 22 * 3_600_000, 'через 22 часа.'],
+    ['ru', 7 * 86_400_000, 'через 7 дней.'],
+  ] as const)('tells a wait in a readable unit (%s, %i ms)', async (locale, ms, text) => {
+    // The clock stands still, so the wait does not shrink before it is read.
+    vi.useFakeTimers({ toFake: ['Date', 'performance'] });
+    server.use(http.post('*/api/ai/requests', () => rateLimited(ms)));
+    renderWithApi(<AskAi workspaceSlug={SLUG} />, { locale });
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: QUESTION } });
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', ctrlKey: true });
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+  });
+
+  it('never waits longer than it was asked to when the clock is set back', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    server.use(http.post('*/api/ai/requests', () => rateLimited(60_000)));
+    render();
+    await ask(userEvent.setup({ advanceTimers: vi.advanceTimersByTime }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/in 1 minute|less than a minute/);
+
+    vi.setSystemTime(Date.now() - 3_600_000);
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(screen.getByRole('alert')).toHaveTextContent('less than a minute');
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(screen.getByRole('alert')).toHaveTextContent('You can ask again now.');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+
+  it('does not poll in a loop when a 429 asks for a wait no timer can hold', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let reads = 0;
+    server.use(
+      http.get('*/api/ai/requests/:requestId', () => {
+        reads += 1;
+        return rateLimited(2 ** 31);
+      }),
+    );
+    window.sessionStorage.setItem(KEY, AI_REQUEST_MOCK_ID);
+    render();
+    await act(() => vi.advanceTimersByTimeAsync(290_000));
+    expect(reads).toBe(1);
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(reads).toBe(2);
+  });
+
+  describe('focus after sending from the keyboard', () => {
+    /** Sends with the button in a dialog, which takes the focus of a button that disables itself. */
+    async function sendInDialog(respond: () => Response) {
+      const post = holdAnswer(respond);
+      server.use(
+        http.post('*/api/ai/requests', post.handler),
+        http.get('*/api/ai/requests/:requestId', () => HttpResponse.json(aiRequestMock('queued'))),
+      );
+      renderWithApi(
+        <div role="dialog" tabIndex={-1}>
+          <AskAi workspaceSlug={SLUG} />
+          <button type="button">Elsewhere</button>
+        </div>,
+      );
+      const user = userEvent.setup();
+      await user.type(screen.getByRole('textbox'), QUESTION);
+      await user.tab();
+      expect(screen.getByRole('button', { name: 'Send' })).toHaveFocus();
+      await user.keyboard('{Enter}');
+      await post.asked;
+      act(() => {
+        screen.getByRole('dialog').focus();
+      });
+      return post;
+    }
+
+    const accepted = () => HttpResponse.json(aiRequestMock('queued'), { status: 201 });
+
+    it('goes to the question after an error', async () => {
+      const post = await sendInDialog(() => HttpResponse.error());
+      act(() => {
+        post.answer();
+      });
+      await screen.findByRole('alert');
+      expect(screen.getByRole('textbox')).toHaveFocus();
+    });
+
+    it('goes to Cancel once the question is accepted', async () => {
+      const post = await sendInDialog(accepted);
+      act(() => {
+        post.answer();
+      });
+      expect(await screen.findByRole('button', { name: 'Cancel' })).toHaveFocus();
+    });
+
+    it.each([
+      ['an error', () => HttpResponse.error(), 'Send'],
+      ['an accepted question', accepted, 'Cancel'],
+    ])('stays where the person moved it after %s', async (_name, respond, button) => {
+      const post = await sendInDialog(respond);
+      const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+      act(() => {
+        elsewhere.focus();
+      });
+      act(() => {
+        post.answer();
+      });
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: button })).toBeEnabled();
+      });
+      expect(elsewhere).toHaveFocus();
+    });
+  });
+
   it('creates one question when the answer to the first send was lost', async () => {
     const stored = new Set<string>();
     server.use(
