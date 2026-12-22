@@ -10,7 +10,10 @@ import {
 } from '@app/contracts';
 import { apiError, statusText } from '../../core/errors/api-error.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
+import { RateLimiter } from '../../core/rate-limit/rate-limiter.js';
+import { rateLimitedException } from '../../core/rate-limit/user-rate-limits.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { SettingsService } from '../../core/settings/settings.service.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
 import {
   AI_GENERATE_JOB,
@@ -39,23 +42,34 @@ export class AiRequestsService {
     private readonly scopeAccess: AiScopeAccess,
     private readonly publisher: RealtimePublisher,
     private readonly cancelBus: AiCancelBus,
+    private readonly limiter: RateLimiter,
+    private readonly settings: SettingsService,
     @InjectQueue(QUEUES.aiGenerate) private readonly queue: Queue<AiGenerateJob>,
     private readonly gate: ProviderGate,
   ) {}
 
   async createRequest(body: CreateAiRequest, userId: string): Promise<AiRequest> {
     const scope = await this.scopeAccess.resolve(userId, body.scope);
+    // A retry of a stored request is answered before both limits: it asks nothing new, so a lost
+    // response stays recoverable on a spent day and however many requests the user has made since.
+    const earlier = await this.repository.findByClientRequestId(userId, body.clientRequestId);
     const priority = AI_KIND_PRIORITY[body.kind];
-    await this.refuseSpentDay(userId, body.clientRequestId, priority);
-    const { row, created } = await this.repository.insertOrFind({
-      userId,
-      ...scope,
-      kind: body.kind,
-      scope: body.scope,
-      question: body.question ?? null,
-      clientRequestId: body.clientRequestId,
-      priority,
-    });
+    if (!earlier) {
+      // The spent day first: a request it refuses must not count against the user's own limit.
+      await this.refuseSpentDay(priority);
+      await this.enforceRequestLimit(userId);
+    }
+    const { row, created } = earlier
+      ? { row: earlier, created: false }
+      : await this.repository.insertOrFind({
+          userId,
+          ...scope,
+          kind: body.kind,
+          scope: body.scope,
+          question: body.question ?? null,
+          clientRequestId: body.clientRequestId,
+          priority,
+        });
     // A new row, or a retry of one whose job may never have reached Redis or failed before it
     // touched the row: adding it again under the same job id is a no-op while a live job exists,
     // and the repair otherwise. The stored priority wins over this retry's kind.
@@ -94,21 +108,16 @@ export class AiRequestsService {
   /**
    * `429 ai.quota_exhausted` for a new interactive request once the shared daily quota is spent, or
    * the provider asked for a pause longer than such a request may wait (one that crosses midnight
-   * UTC outlasts the day's mark): nobody waits that long for an answer on screen. Other priorities are stored and wait, and
-   * a retry of a stored request gets that request. Fails open without Redis (unlike the per-user
-   * limit): the worker's gate still protects the provider.
+   * UTC outlasts the day's mark): nobody waits that long for an answer on screen. Other priorities
+   * are stored and wait. Fails open without Redis (unlike the per-user limit): the worker's gate
+   * still protects the provider.
    */
-  private async refuseSpentDay(
-    userId: string,
-    clientRequestId: string,
-    priority: AiPriority,
-  ): Promise<void> {
+  private async refuseSpentDay(priority: AiPriority): Promise<void> {
     if (priority !== AI_PRIORITY.INTERACTIVE) return;
     const gate = await this.gate.peek(AI_CHAT_GATE_KEY, priority).catch(() => null);
     if (gate === null || gate.allowed) return;
     const longPause = gate.reason === 'cooldown' && gate.retryInMs > AI_QUEUE_MAX_WAIT_MS;
     if (gate.reason !== 'day' && !longPause) return;
-    if (await this.repository.findByClientRequestId(userId, clientRequestId)) return;
     const body: AiQuotaExhaustedResponse = {
       statusCode: 429,
       code: AI_QUOTA_EXHAUSTED_CODE,
@@ -118,6 +127,22 @@ export class AiRequestsService {
       resetAt: new Date(gate.resetAt ?? Date.now() + gate.retryInMs).toISOString(),
     };
     throw new HttpException(body, 429);
+  }
+
+  /**
+   * The per-user limit (UL-385), counted in Redis for all replicas: over it, 429 with
+   * retryAfterMs at once; nothing is stored or queued.
+   */
+  private async enforceRequestLimit(userId: string): Promise<void> {
+    const decision = await this.limiter.consume(
+      this.settings.get('rate_limits.ai_request').map(({ limit, windowMs }) => ({
+        scope: `ai:request:${String(windowMs)}`,
+        subject: userId,
+        limit,
+        windowMs,
+      })),
+    );
+    if (!decision.allowed) throw rateLimitedException(decision.retryAfterMs);
   }
 
   /** A job that failed keeps its id in Redis for 14 days and would block the repair. */

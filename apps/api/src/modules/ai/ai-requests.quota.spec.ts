@@ -2,7 +2,9 @@
 import type { Queue } from 'bullmq';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiQuotaExhaustedResponse, CreateAiRequestSchema } from '@app/contracts';
+import type { RateLimiter } from '../../core/rate-limit/rate-limiter.js';
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { settingsStub } from '../../core/settings/settings.testing.js';
 import type { AiCancelBus } from './ai-cancel.bus.js';
 import { AI_QUEUE_MAX_WAIT_MS, type AiGenerateJob } from './ai-priority.js';
 import type { AiRequestRow, AiRequestsRepository } from './ai-requests.repository.js';
@@ -42,12 +44,16 @@ const repository = {
   insertOrFind: vi.fn(),
 };
 const gate = { peek: vi.fn<ProviderGate['peek']>() };
+const limiter = { consume: vi.fn<RateLimiter['consume']>() };
+const queue = { add: vi.fn(), getJob: vi.fn() };
 const service = new AiRequestsService(
   repository as unknown as AiRequestsRepository,
   { resolve: () => Promise.resolve({}) } as unknown as AiScopeAccess,
   {} as RealtimePublisher,
   {} as AiCancelBus,
-  {} as Queue<AiGenerateJob>,
+  limiter as unknown as RateLimiter,
+  settingsStub(),
+  queue as unknown as Queue<AiGenerateJob>,
   gate as unknown as ProviderGate,
 );
 
@@ -59,6 +65,9 @@ beforeEach(() => {
   repository.findByClientRequestId.mockReset().mockResolvedValue(null);
   repository.insertOrFind.mockReset().mockResolvedValue({ row: stored, created: true });
   gate.peek.mockReset();
+  limiter.consume.mockReset().mockResolvedValue({ allowed: true });
+  queue.add.mockReset().mockResolvedValue(undefined);
+  queue.getJob.mockReset().mockResolvedValue(undefined);
 });
 
 describe('AiRequestsService.createRequest and the shared quota', () => {
@@ -95,15 +104,55 @@ describe('AiRequestsService.createRequest and the shared quota', () => {
     expect(repository.insertOrFind).toHaveBeenCalled();
   });
 
-  it('answers a retry of a stored request, and fails open without Redis', async () => {
-    gate.peek.mockResolvedValue(closed('day', 3_600_000));
-    repository.findByClientRequestId.mockResolvedValue(stored);
-    await service.createRequest(body(), 'user-1');
-
+  it('fails open without Redis', async () => {
     gate.peek.mockRejectedValue(new Error('down'));
-    repository.findByClientRequestId.mockResolvedValue(null);
+
     await service.createRequest(body(), 'user-1');
 
-    expect(repository.insertOrFind).toHaveBeenCalledTimes(2);
+    expect(repository.insertOrFind).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AiRequestsService.createRequest: the spent day and the per-user limit together', () => {
+  const overLimit = { allowed: false, retryAfterMs: 5_000 } as const;
+
+  it('refuses for the spent day without counting against the user limit', async () => {
+    gate.peek.mockResolvedValue(closed('day', 3_600_000));
+    limiter.consume.mockResolvedValue(overLimit);
+
+    await expect(service.createRequest(body(), 'user-1')).rejects.toMatchObject({
+      response: { code: 'ai.quota_exhausted' },
+    });
+    expect(limiter.consume).not.toHaveBeenCalled();
+  });
+
+  it('counts a draft on a spent day against the user limit', async () => {
+    gate.peek.mockResolvedValue(closed('day', 3_600_000));
+    limiter.consume.mockResolvedValue(overLimit);
+
+    await expect(service.createRequest(body('TASKS'), 'user-1')).rejects.toMatchObject({
+      response: { code: 'request.rate_limited' },
+    });
+    expect(repository.insertOrFind).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['on a spent day', closed('day', 3_600_000), { allowed: true as const }],
+    ['over the user limit', { allowed: true as const }, overLimit],
+    ['with both spent', closed('day', 3_600_000), overLimit],
+  ])('answers a repeat %s for free and queues it again', async (_name, decision, limit) => {
+    gate.peek.mockResolvedValue(decision);
+    limiter.consume.mockResolvedValue(limit);
+    repository.findByClientRequestId.mockResolvedValue({ ...stored, status: 'QUEUED' });
+
+    await expect(service.createRequest(body(), 'user-1')).resolves.toMatchObject({
+      id: stored.id,
+      status: 'QUEUED',
+    });
+
+    expect(repository.findByClientRequestId).toHaveBeenCalledTimes(1);
+    expect(limiter.consume).not.toHaveBeenCalled();
+    expect(repository.insertOrFind).not.toHaveBeenCalled();
+    expect(queue.add).toHaveBeenCalledTimes(1);
   });
 });

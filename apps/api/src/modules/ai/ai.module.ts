@@ -5,6 +5,7 @@ import type { WorkerEnv } from '../../core/config/worker-env.js';
 import { MetricsModule } from '../../core/metrics/metrics.module.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueModule } from '../../core/queue/queue.module.js';
+import { RateLimitModule } from '../../core/rate-limit/rate-limit.module.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
 import { AiGenerateProcessor } from './ai-generate.processor.js';
@@ -29,7 +30,7 @@ const providerGate = {
  * worker side is `AiWorkerModule` below.
  */
 @Module({
-  imports: [AccessModule, QueueModule.forFeature(QUEUES.aiGenerate)],
+  imports: [AccessModule, QueueModule.forFeature(QUEUES.aiGenerate), RateLimitModule],
   controllers: [AiRequestsController],
   providers: [AiRequestsService, AiRequestsRepository, AiScopeAccess, AiCancelBus, providerGate],
 })

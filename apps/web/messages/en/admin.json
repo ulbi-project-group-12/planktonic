@@ -166,6 +166,7 @@
         "email_link": "Sign-in link requests and code checks.",
         "password_reset": "Password reset letters and link confirmations.",
         "email_verification": "Address confirmation letter resends.",
+        "ai_request": "AI assistant requests per user.",
         "github_oauth": "GitHub sign-in starts and completions per IP.",
         "api": "General API requests per minute by IP and by user; null means no limit."
       },
