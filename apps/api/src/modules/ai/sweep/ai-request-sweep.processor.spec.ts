@@ -165,10 +165,23 @@ describe('AiRequestSweepProcessor', () => {
   });
 
   it('does not end a request at the cap when another sweep has just put its job back', async () => {
-    const { processor, jobs, expectUntouched } = setup('QUEUED', 'failed', { repairs: 2 });
-    jobs.getJobState.mockResolvedValueOnce('failed').mockResolvedValue('prioritized');
-    await expect(processor.process()).resolves.toEqual(NOTHING);
-    expectUntouched();
+    for (const now of ['prioritized', 'completed', 'unknown']) {
+      const { processor, jobs, expectUntouched } = setup('QUEUED', 'failed', { repairs: 2 });
+      jobs.getJobState.mockResolvedValueOnce('failed').mockResolvedValue(now);
+      await expect(processor.process()).resolves.toEqual(NOTHING);
+      expectUntouched();
+    }
+  });
+
+  it('counts a repair whose job was gone before its number was written', async () => {
+    const gone = Object.assign(new Error('Missing key'), { code: ErrorCode.JobNotExist });
+    const { processor, repository, job } = setup('QUEUED', 'failed');
+    job.updateData.mockRejectedValue(gone);
+    await expect(processor.process()).resolves.toEqual({ ...NOTHING, requeued: 1 });
+    expect(repository.fail).not.toHaveBeenCalled();
+
+    job.updateData.mockRejectedValue(new Error('redis is away'));
+    await expect(processor.process()).rejects.toThrow('redis is away');
   });
 
   it.each(['failed', 'completed', 'unknown'])(

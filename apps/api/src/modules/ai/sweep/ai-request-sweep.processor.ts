@@ -177,7 +177,7 @@ export class AiRequestSweepProcessor
     const repairs = job.data.repairs ?? 0;
     if (repairs >= AI_REQUEST_MAX_REPAIRS) {
       // An overlapping sweep may have made the last repair since the state was read.
-      return (await this.lostState(requestId)) === null ? null : this.fail(row, 'QUEUED');
+      return (await this.lostState(requestId)) === state ? this.fail(row, 'QUEUED') : null;
     }
     return (await this.retry(job, state, repairs + 1)) ? 'requeued' : null;
   }
