@@ -821,6 +821,28 @@ describe('moves of other people on the open board (UL-299)', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('sends the version of the picture the user saw when a change of the card was missed', async () => {
+    const api = serve(refusal(409, 'task.version_conflict'));
+    await renderSignedIn();
+    const held = holdAnswer(() => HttpResponse.json(start));
+    server.use(http.get(boardUrl, held.handler));
+
+    // Version 4 (another assignee, say) never came; version 5 is a move inside the column.
+    moveArrives(first, { columnId: todoId, version: 5 });
+    await held.asked;
+    await waitFor(() => {
+      expect(titles('To do')).toEqual(['Task 2', 'Task 1']);
+    });
+    dragTo(cardLink(/Task 1/), region('Done'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('changed elsewhere');
+    expect(api.moves.map(({ body }) => (body as MoveTaskRequest).version)).toEqual([3]);
+    held.answer();
+    await waitFor(() => {
+      expect(cardLink(/Task 1/)).not.toHaveAttribute('aria-busy');
+    });
+  });
+
   it('lets a drag, the scroll and the focus be when another card moves', async () => {
     const api = serve(accepted);
     await renderSignedIn();

@@ -388,6 +388,33 @@ describe('applyTaskMoved (UL-299)', () => {
     stop();
   });
 
+  it('reads the board once more for a series of events that skip versions', async () => {
+    const reads: ((board: BoardResponse) => void)[] = [];
+    const { queryClient, queryFn, observer, stop } = openBoard(
+      boardWith('todo', 3),
+      () => new Promise((resolve) => reads.push(resolve)),
+    );
+
+    applyTaskMoved(queryClient, { ...moved, version: 5 });
+    expect(observer.getCurrentResult().data?.columns[1]?.tasks[0]).toMatchObject({ version: 3 });
+    await vi.waitFor(() => {
+      expect(queryFn).toHaveBeenCalledOnce();
+    });
+    for (let version = 7; version < 47; version += 2) {
+      applyTaskMoved(queryClient, { ...moved, version });
+    }
+    reads[0]!(boardWith('done', 5));
+    await vi.waitFor(() => {
+      expect(queryFn).toHaveBeenCalledTimes(2);
+    });
+    reads[1]!(boardWith('done', 45));
+    await Promise.all(connectionMocks.runCatchUp.mock.results.map(({ value }) => value as unknown));
+
+    expect(observer.getCurrentResult().data).toEqual(boardWith('done', 45));
+    expect(queryFn).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
   it('reads the board again when it is still loading: that read may predate the move', async () => {
     const queryClient = createQueryClient({ retry: false });
     const queryFn = vi

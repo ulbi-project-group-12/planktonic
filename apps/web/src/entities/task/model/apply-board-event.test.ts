@@ -1,6 +1,6 @@
 import type { BoardResponse, BoardTask } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
-import { applyBoardEvent, type BoardEvent, keepNewerMoves } from './apply-board-event';
+import { applyBoardEvent, type BoardEvent, keepNewerMoves, needsRead } from './apply-board-event';
 
 const card = (id: string, position: string, version = 1): BoardTask => ({
   id,
@@ -83,6 +83,27 @@ describe('applyBoardEvent', () => {
     expect(applyBoardEvent(newest, event({ version: 4, columnId: 'todo' }))).toBe(newest);
   });
 
+  it('keeps the version of the picture when the event skips one, and asks for a read', () => {
+    const next = applyBoardEvent(start, event({ version: 5 }));
+    if (!next) throw new Error('a board expected');
+
+    expect(order(next)).toEqual([['two'], ['x', 'one', 'y']]);
+    expect(next.columns[1]?.tasks[1]).toMatchObject({ version: 3, position: 'a1' });
+    expect(needsRead(next, 'one')).toBe(true);
+    // The move after it does not close the gap.
+    const later = applyBoardEvent(next, event({ version: 6, position: 'a3' }));
+    expect(later?.columns[1]?.tasks[2]).toMatchObject({ id: 'one', version: 3 });
+  });
+
+  it('needs no read after a series of moves that skips nothing', () => {
+    let next = start;
+    for (const version of [4, 5, 6]) {
+      next = applyBoardEvent(next, event({ version })) ?? next;
+    }
+    expect(next.columns[1]?.tasks[1]?.version).toBe(6);
+    expect(needsRead(next, 'one')).toBe(false);
+  });
+
   it('asks for a read when the board has no such task or column', () => {
     expect(applyBoardEvent(start, event({ taskId: 'new' }))).toBeUndefined();
     expect(applyBoardEvent(start, event({ columnId: 'new' }))).toBeUndefined();
@@ -98,6 +119,24 @@ describe('keepNewerMoves', () => {
 
     expect(order(kept)).toEqual([['two'], ['one']]);
     expect(kept.columns[1]?.tasks[0]).toEqual({ ...card('one', 'a5', 4), title: 'Renamed' });
+  });
+
+  it('follows moves the read has missed, however many', () => {
+    const shown = board([], [card('one', 'a5', 6)]);
+    const kept = keepNewerMoves(shown, board([card('one', 'a0', 3)]));
+
+    expect(kept.columns[1]?.tasks[0]).toEqual(card('one', 'a5', 6));
+  });
+
+  it('closes a gap only when the read holds the change that was missed', () => {
+    const shown = applyBoardEvent(start, event({ version: 5 }));
+    const after = (version: number) =>
+      keepNewerMoves(shown, board([card('one', 'a0', version)], [])).columns[1]?.tasks[0];
+
+    expect(after(4)).toEqual(card('one', 'a1', 5));
+    expect(after(3)).toMatchObject({ position: 'a1', version: 3 });
+    const read = board([card('one', 'a0', 5)]);
+    expect(keepNewerMoves(shown, read)).toBe(read);
   });
 
   it('takes the read as it is when it is as new, newer or the first', () => {
