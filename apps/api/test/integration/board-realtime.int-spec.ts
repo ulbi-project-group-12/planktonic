@@ -12,7 +12,9 @@ import {
   BoardColumnsChangedEvent,
   type MoveTaskRequest,
   MoveTaskResponseSchema,
+  PROJECT_ADDED_EVENT,
   PROJECT_REMOVED_EVENT,
+  ProjectAddedEvent,
   ProjectKey,
   ProjectRemovedEvent,
   TASK_MOVED_EVENT,
@@ -150,10 +152,25 @@ async function listenOnSecond(label: string, userId: string) {
   const client = await stand.connect(apps[1]!, label, { as: userId });
   const moved = recordEvents(client, TASK_MOVED_EVENT, TaskMovedEvent.parse);
   const columns = recordEvents(client, BOARD_COLUMNS_CHANGED_EVENT, BoardColumnsChangedEvent.parse);
+  const removed = recordEvents(client, PROJECT_REMOVED_EVENT, ProjectRemovedEvent.parse);
   const publisher = apps[0]!.get(RealtimePublisher);
   return {
+    client,
     updated: recordEvents(client, TASK_UPDATED_EVENT, TaskUpdatedEvent.parse),
-    removed: recordEvents(client, PROJECT_REMOVED_EVENT, ProjectRemovedEvent.parse),
+    removed,
+    /** Exactly these projects were announced as lost, each with the time it ended. */
+    async expectRemoved(expected: Pick<ProjectRemovedEvent, 'workspaceSlug' | 'projectKey'>[]) {
+      const control: ProjectRemovedEvent = {
+        workspaceSlug: WorkspaceSlug.parse('control'),
+        projectKey: ProjectKey.parse('CTL'),
+      };
+      publisher.publish(userRoom(userId), PROJECT_REMOVED_EVENT, control);
+      await removed.waitForCount(expected.length + 1);
+      expect(removed.events).toEqual([
+        ...expected.map((project) => ({ ...project, removedAt: expect.any(String) as string })),
+        control,
+      ]);
+    },
     /** Exactly these moves have arrived, and none is still on its way. */
     async expectMoves(expected: TaskMovedEvent[]) {
       const control: TaskMovedEvent = {
@@ -180,6 +197,20 @@ async function listenOnSecond(label: string, userId: string) {
       expect(columns.events).toEqual([...expected, control]);
     },
   };
+}
+
+/** One more project of the workspace, with the seeded author as its only member. */
+async function addProject(slug: string, key: string) {
+  const response = await post(`/workspaces/${slug}/projects`, { name: key, key });
+  expect(response.status).toBe(201);
+}
+
+async function removeFromWorkspace(slug: string, userId: string) {
+  const response = await fetch(
+    `${await apps[0]!.getUrl()}/api/workspaces/${slug}/members/${userId}`,
+    { method: 'DELETE', headers: { authorization: await authorization(apps[0]!) } },
+  );
+  expect(response.status).toBe(204);
 }
 
 /**
@@ -349,14 +380,61 @@ describe('live board (UL-299)', () => {
     expect(former.removed.events).toMatchObject([{ workspaceSlug: slug, projectKey: WEB }]);
   });
 
-  it('stops at the removal of a member from the workspace (UL-300)', async () => {
+  it('stops at the removal of a member from the workspace and names their project (UL-300)', async () => {
     const context = await team();
     const { slug, member } = context;
+    await addProject(slug, 'OPS');
 
-    await expectSilenceAfter(context, {
+    const former = await expectSilenceAfter(context, {
       path: `/workspaces/${slug}/members/${member.id}`,
       method: 'DELETE',
     });
+
+    // OPS is a project they never had: a MEMBER of the workspace does not hear of it.
+    await former.expectRemoved([{ workspaceSlug: slug, projectKey: WEB }]);
+  });
+
+  it('names every project to a removed workspace admin, who read them by role (UL-300)', async () => {
+    const context = await team();
+    const { slug, member, outsider } = context;
+    await addProject(slug, 'OPS');
+    await stand.prisma.workspaceMember.updateMany({
+      where: { userId: outsider.id, workspace: { slug } },
+      data: { role: WsRole.ADMIN },
+    });
+    const admin = await listenOnSecond('admin', outsider.id);
+    const colleague = await listenOnSecond('colleague', member.id);
+
+    await removeFromWorkspace(slug, outsider.id);
+
+    await admin.expectRemoved([
+      { workspaceSlug: slug, projectKey: ProjectKey.parse('OPS') },
+      { workspaceSlug: slug, projectKey: WEB },
+    ]);
+    await colleague.expectRemoved([]);
+  });
+
+  it('dates the end of a workspace membership before a new project membership (UL-300)', async () => {
+    const { slug, member } = await team();
+    const former = await listenOnSecond('member', member.id);
+    const added = recordEvents(former.client, PROJECT_ADDED_EVENT, ProjectAddedEvent.parse);
+
+    await removeFromWorkspace(slug, member.id);
+    await stand.prisma.workspaceMember.create({
+      data: {
+        user: { connect: { id: member.id } },
+        workspace: { connect: { slug } },
+        role: WsRole.MEMBER,
+      },
+    });
+    const response = await post(`/workspaces/${slug}/projects/WEB/members`, { userId: member.id });
+    expect(response.status).toBe(201);
+
+    await former.removed.waitForCount(1);
+    await added.waitForCount(1);
+    expect(Date.parse(former.removed.events[0]!.removedAt!)).toBeLessThanOrEqual(
+      Date.parse(added.events[0]!.addedAt!),
+    );
   });
 
   it('sends moves to somebody added to the project while their socket was open', async () => {

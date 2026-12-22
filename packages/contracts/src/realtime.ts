@@ -575,6 +575,9 @@ export type ProjectAddedEvent = z.infer<typeof ProjectAddedEvent>;
  * not necessarily that the project disappears entirely. At most once: the list is also read on
  * connect.
  *
+ * A removal from the workspace sends one per project the user could read there (UL-300), also for
+ * an owner or admin who read it without a membership.
+ *
  * `removedAt` is when that membership ended, by the database clock (UL-772). The event may arrive
  * after the `project:added` of a newer membership: one with `removedAt` earlier than the last
  * `addedAt` is about an ended membership. A client then asks the server what the user may read

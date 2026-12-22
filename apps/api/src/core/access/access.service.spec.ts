@@ -289,6 +289,7 @@ describe('AccessService', () => {
       const projectScope = { ...scope, projectId: 'project' };
 
       await expect(service.projectReadScope(user, workspaceId)).resolves.toBe(visibility);
+      expect(service.projectReadScopeOf(role)).toBe(visibility);
       await expect(service.can(user, 'project.read', projectScope)).resolves.toBe(allowed);
       if (role === MEMBER) {
         expect(repository.findProjectRole).toHaveBeenCalledWith(user.id, workspaceId, 'project');
