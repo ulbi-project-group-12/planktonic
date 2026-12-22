@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import {
-  getSessionGeneration,
+  getSessionStamp,
   getWorkHoursGetQueryKey,
   useWorkHoursGet,
   useWorkHoursSet,
@@ -19,12 +19,12 @@ export function useSaveWorkHours() {
   const queryClient = useQueryClient();
   return useWorkHoursSet({
     mutation: {
-      onMutate: () => ({ generation: getSessionGeneration() }),
+      onMutate: () => ({ session: getSessionStamp() }),
       onSuccess: async (saved, _variables, sent) => {
-        if (sent.generation !== getSessionGeneration()) return;
+        if (sent.session !== getSessionStamp()) return;
         const queryKey = getWorkHoursGetQueryKey();
         await queryClient.cancelQueries({ queryKey });
-        if (sent.generation !== getSessionGeneration()) return;
+        if (sent.session !== getSessionStamp()) return;
         queryClient.setQueryData(queryKey, saved);
       },
     },

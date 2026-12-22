@@ -23,6 +23,7 @@ function task(
     priority: 'MEDIUM' as const,
     assignee: null,
     dueAt: null,
+    version: 1,
     ...extra,
   };
 }
@@ -70,3 +71,19 @@ type Story = StoryObj<typeof meta>;
 export const WithTasks: Story = {};
 
 export const Empty: Story = { args: { board: board([]) } };
+
+/** A card picked up and held over «In progress»: the column is highlighted. */
+export const DraggingOver: Story = {
+  play: ({ canvasElement }) => {
+    const [card] = canvasElement.querySelectorAll('a');
+    const column = canvasElement.querySelectorAll('section')[1];
+    const dataTransfer = new DataTransfer();
+    for (const [target, type] of [
+      [card, 'dragstart'],
+      [column, 'dragenter'],
+      [column, 'dragover'],
+    ] as const) {
+      target?.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+    }
+  },
+};

@@ -2,7 +2,7 @@
 
 import { useFormatter, useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
-import { isApiError, useApiErrorText } from '@/shared/api';
+import { getSessionStamp, isApiError, useApiErrorText } from '@/shared/api';
 import { Alert, Button, Modal, Skeleton, Typography } from '@/shared/ui';
 import {
   useCompleteGithubLink,
@@ -53,8 +53,10 @@ export function LinkedAccountsPage() {
 
   const onStartLink = async () => {
     setActionError(undefined);
+    const session = getSessionStamp();
     try {
       const { authorizeUrl } = await startLink.mutateAsync();
+      if (session !== getSessionStamp()) return;
       // A full navigation: the flow continues on GitHub and returns to this very screen.
       window.location.assign(authorizeUrl);
     } catch (error) {

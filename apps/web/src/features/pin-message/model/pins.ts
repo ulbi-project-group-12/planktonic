@@ -1,7 +1,13 @@
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import type { GetPinsResponse, PinResponse } from '@app/contracts';
-import { getPinsListQueryKey, usePinsList, usePinsPin, usePinsUnpin } from '@/shared/api';
+import {
+  getSessionStamp,
+  getPinsListQueryKey,
+  usePinsList,
+  usePinsPin,
+  usePinsUnpin,
+} from '@/shared/api';
 
 const NO_PINS: ReadonlySet<string> = new Set();
 
@@ -42,9 +48,13 @@ export function usePinActions(channelId: string) {
   const queryClient = useQueryClient();
   const queryKey = getPinsListQueryKey(channelId);
   const refetch = () => queryClient.invalidateQueries({ queryKey });
+  // An answer of an ended session writes nothing: `withPin` would make a list out of nothing.
+  const onMutate = () => ({ session: getSessionStamp() });
   const pin = usePinsPin({
     mutation: {
-      onSuccess: (pinned) => {
+      onMutate,
+      onSuccess: (pinned, _variables, sent) => {
+        if (sent.session !== getSessionStamp()) return;
         queryClient.setQueryData<GetPinsResponse>(queryKey, (list) => withPin(list, pinned));
       },
       onSettled: refetch,
@@ -52,7 +62,9 @@ export function usePinActions(channelId: string) {
   });
   const unpin = usePinsUnpin({
     mutation: {
-      onSuccess: (_, { messageId }) => {
+      onMutate,
+      onSuccess: (_, { messageId }, sent) => {
+        if (sent.session !== getSessionStamp()) return;
         queryClient.setQueryData<GetPinsResponse>(queryKey, (list) => withoutPin(list, messageId));
       },
       onSettled: refetch,

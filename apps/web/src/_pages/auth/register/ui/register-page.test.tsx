@@ -30,6 +30,13 @@ describe('the GitHub sign-up button', () => {
     return terms!;
   }
 
+  it('renders no block for a provider the server does not offer', () => {
+    renderWithApi(<RegisterPage providers={{ google: false, apple: false }} />, { locale: 'en' });
+
+    expect(screen.queryByTestId('google-sign-in')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Sign up with Apple' })).not.toBeInTheDocument();
+  });
+
   it('is a plain link to the api start with the return address', () => {
     renderWithApi(<RegisterPage next="/invite/abc" />, { locale: 'en' });
 

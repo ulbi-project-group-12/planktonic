@@ -5,6 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { ForwardMessageDialog } from './forward-message-dialog';
+import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
+import { toast } from '@/shared/ui/toast';
+vi.mock('@/shared/ui/toast', () => ({ toast: vi.fn() }));
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
 
@@ -95,5 +98,41 @@ describe('ForwardMessageDialog (UL-200)', () => {
       expect(onClose).toHaveBeenCalledOnce();
     });
     expect(posted).toEqual([expect.objectContaining({ targetChannelId: SECRET, note: 'FYI' })]);
+  });
+});
+
+describe('an answer after the session ended', () => {
+  it.each([
+    ['before anyone signs in', false],
+    ['after somebody else signed in', true],
+  ])('raises no toast %s', async (_name, nextUserSignsIn) => {
+    startTestSession();
+    useApi();
+    const held = holdAnswer(() =>
+      HttpResponse.json({ channelId: SECRET, id: MESSAGE.id }, { status: 201 }),
+    );
+    server.use(http.post(`*/api/channels/${SOURCE}/messages/${MESSAGE.id}/forward`, held.handler));
+    const { queryClient } = renderWithApi(
+      <ForwardMessageDialog
+        workspaceSlug={SLUG}
+        source={{ channelId: SOURCE, type: 'PRIVATE', projectKey: 'WEB' }}
+        message={MESSAGE}
+        isShown
+        onClose={vi.fn()}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Send to' }));
+    await user.click(await screen.findByRole('option', { name: '# secret' }));
+    await user.click(screen.getByRole('button', { name: 'Forward' }));
+    await held.asked;
+
+    await leaveFromAnotherTab({ nextUserSignsIn });
+    held.answer();
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+
+    expect(toast).not.toHaveBeenCalled();
   });
 });

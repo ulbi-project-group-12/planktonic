@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useForm, type FieldError } from 'react-hook-form';
 import { DECISION_BODY_MAX_LENGTH, DECISION_TITLE_MAX_LENGTH } from '@app/contracts';
 import { useSaveDecision } from '@/entities/decision';
-import { isApiError, useApiErrorText } from '@/shared/api';
+import { getSessionStamp, isApiError, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Field, Input, Modal, Textarea } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
@@ -83,6 +83,7 @@ export function SaveDecisionDialog({
     if (submitting) return;
     setSubmitting(true);
     setSubmitError(undefined);
+    const session = getSessionStamp();
     try {
       await saveDecision.mutateAsync({
         slug: workspaceSlug,
@@ -90,7 +91,8 @@ export function SaveDecisionDialog({
         data: { title: values.title, body: values.body, sourceMessageId: sourceMessage.id },
       });
       // The decision exists whatever happened to the window: the toast is the sign of it even
-      // when the user closed the window while the request was in flight.
+      // when the user closed the window while the request was in flight. Not after a sign-out.
+      if (session !== getSessionStamp()) return;
       toast({
         title: t('save.saved'),
         action: {

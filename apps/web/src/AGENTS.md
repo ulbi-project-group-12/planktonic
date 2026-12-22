@@ -33,6 +33,12 @@ Examples to follow: `features/save-decision`, `entities/message`, `_pages/projec
   `pnpm gen:api` and commit `src/shared/api/generated/` in the same PR. Never write `fetch` by hand.
 - Validation schemas for forms come from `@app/contracts`; do not copy them.
 - Hooks work in client components only.
+- A late answer must not reach the next account. A callback that writes to the cache, cookies,
+  storage or a store, shows a toast or navigates after an `await` takes `getSessionStamp()` before
+  the request (in `onMutate` for a mutation) and returns if it has changed, before a
+  `cancelQueries` too. A request that waits (a queue of your own, a retry) checks
+  `assertSessionStamp()` before it is sent; so does a mutation whose `onMutate` awaits
+  (`noteSessionStamp` there, `assertNotedSession` in `mutationFn`).
 - Create a client only with `createQueryClient()`; ESLint rejects `new QueryClient`.
 - Handle errors with `hasApiStatus`, `getApiIssues`, `getApiErrorCode` and `useApiErrorText`.
   Show each validation issue next to its field and a general message for everything else.
@@ -56,6 +62,10 @@ Examples to follow: `features/save-decision`, `entities/message`, `_pages/projec
 - A new kit component needs a story (`*.stories.tsx`, CSF 3) and a test. The required `storybook`
   check builds all stories.
 - Make the screen usable with a keyboard: focus order, labels, and visible focus.
+- Nothing may appear, vanish or change height on hydration or after a request where it moves a link
+  or button: the target moves between press and release and the click is lost (UL-836). In a
+  centred container a block **below** the target moves it too. Let the server decide what to
+  render, or keep the block's place (`invisible`).
 
 ## Text
 
