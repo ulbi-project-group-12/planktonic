@@ -171,6 +171,22 @@ describe('the scan for near deadlines', () => {
     expect(await reminders()).toBe(0);
   });
 
+  it('skips a deactivated assignee, and announces once the account is active again', async () => {
+    const { bob, addTask } = await board();
+    await addTask(inHours(23));
+    const setDeactivated = (deactivatedAt: Date | null) =>
+      stand.prisma.user.update({ where: { id: bob.id }, data: { deactivatedAt } });
+
+    await setDeactivated(new Date());
+    expect(await scan()).toMatchObject({ announced: 0 });
+    expect(await events()).toEqual([]);
+    expect(await reminders()).toBe(0);
+
+    await setDeactivated(null);
+    expect(await scan()).toMatchObject({ announced: 1 });
+    expect(await events()).toHaveLength(1);
+  });
+
   it('announces a deadline moved to another UTC date again, once', async () => {
     const { bob, addTask } = await board();
     const dueAt = inHours(23);

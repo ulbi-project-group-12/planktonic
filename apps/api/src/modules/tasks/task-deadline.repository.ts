@@ -45,6 +45,8 @@ export class TaskDeadlineRepository {
    * task over if the first one rolled back. Rows go in by task id, so two scans wait for each other
    * in one direction only.
    *
+   * A deactivated assignee is skipped and gets no row, so a reactivated one can still be told.
+   *
    * The window is measured by the database clock, the same for every worker.
    */
   announceDueSoon(limit: number): Promise<AnnouncedBatch> {
@@ -62,6 +64,7 @@ export class TaskDeadlineRepository {
               JOIN users u ON u.id = t.assignee_id
               WHERE t.due_at > now() AND t.due_at <= now() + interval '24 hours'
                 AND c.category <> 'DONE'
+                AND u.deactivated_at IS NULL
                 AND NOT EXISTS (
                   SELECT 1 FROM task_due_reminders r
                   WHERE r.task_id = t.id AND r.assignee_id = t.assignee_id
