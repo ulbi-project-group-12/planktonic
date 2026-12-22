@@ -929,7 +929,7 @@ export function ChannelMessages({
    * unread bar or a growing composer takes more than the slack, and the browser cuts the offset
    * when rows turn out shorter in the same frame, so the feed can look scrolled up. A scroll up of
    * the reader's wins: with other input just before (a scrollbar, a click) the offset must be
-   * exactly at that end.
+   * at that end, up to rounding.
    */
   const onlyLostHeight = (list: HTMLElement): boolean => {
     const size = knownSizeRef.current;
@@ -937,7 +937,7 @@ export function ChannelMessages({
       return false;
     const byReader = performance.now() - readerInputAtRef.current < READER_SCROLL_MS;
     const gapBefore = list.scrollHeight - list.scrollTop - size.viewport;
-    return gapBefore <= (byReader ? 1 : AT_BOTTOM_SLACK_PX);
+    return byReader ? gapBefore < 1 : gapBefore <= AT_BOTTOM_SLACK_PX;
   };
 
   /** Notes a scroll of the reader's since the offset was last known: up, they have left the end. */
@@ -1210,7 +1210,11 @@ export function ChannelMessages({
     const observer = new ResizeObserver(() => {
       if (scrollerElement.clientHeight === height) return;
       height = scrollerElement.clientHeight;
-      if (!atBottomRef.current || readerIsLeaving()) return;
+      if (!atBottomRef.current || readerIsLeaving()) {
+        // This height explains no later scroll (`onlyLostHeight`).
+        noteSize(scrollerElement);
+        return;
+      }
       followedAtRef.current = performance.now();
       scrollToEnd(scrollerElement);
     });
@@ -1218,7 +1222,7 @@ export function ChannelMessages({
     return () => {
       observer.disconnect();
     };
-  }, [scrollerElement]);
+  }, [noteSize, scrollerElement]);
 
   useEffect(
     () => () => {

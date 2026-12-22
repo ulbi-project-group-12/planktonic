@@ -418,6 +418,91 @@ describe('ChannelMessages scroll (UL-830)', () => {
     }
   });
 
+  it.each([
+    { how: 'keeps a drag of one pixel up', top: 699, expected: 699 },
+    { how: 'takes a part of a pixel for rounding, not for a drag', top: 699.6, expected: 754 },
+  ])('$how in the frame the unread bar appears', async ({ top, expected }) => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      fireEvent.pointerDown(view.feed);
+      view.resizeTo(246);
+      view.scrollTo(top);
+      expect(view.feed.scrollTop).toBe(expected);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('does not pull the feed down while a wheel step up is on its way and the bar appears', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      // The wheel is known before it has moved the feed.
+      fireEvent.wheel(view.feed, { deltaY: -40 });
+      view.resizeTo(246);
+      view.scrollTo(700);
+      expect(view.feed.scrollTop).toBe(700);
+      view.scrollTo(660);
+      expect(view.feed.scrollTop).toBe(660);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('keeps a small scroll without input in a feed of the same height', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      view.scrollTo(670);
+      expect(view.feed.scrollTop).toBe(670);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('keeps a small scroll without input long after the feed lost height', async () => {
+    const observers: { callback: () => void; targets: Element[] }[] = [];
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        private readonly targets: Element[] = [];
+        constructor(callback: () => void) {
+          observers.push({ callback, targets: this.targets });
+        }
+        observe(target: Element) {
+          this.targets.push(target);
+        }
+        unobserve() {
+          this.targets.length = 0;
+        }
+        disconnect() {
+          this.targets.length = 0;
+        }
+      },
+    );
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      // A touch of the wheel that moves nothing, and the unread bar while it still counts.
+      fireEvent.wheel(view.feed, { deltaY: -1 });
+      view.resizeTo(246);
+      const watching = observers.filter(({ targets }) => targets.includes(view.feed));
+      expect(watching).not.toHaveLength(0);
+      act(() => {
+        for (const { callback } of watching) callback();
+      });
+      expect(view.feed.scrollTop).toBe(700);
+      view.wait(2_000);
+      // A find in the page: the height was lost long ago and does not explain this scroll.
+      view.scrollTo(660);
+      expect(view.feed.scrollTop).toBe(660);
+    } finally {
+      view.restore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('follows in a channel opened right after scrolling up in another one', async () => {
     const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
     const view = await openAtEnd(channel.id);
