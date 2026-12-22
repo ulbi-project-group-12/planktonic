@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import type { StandupQuestion, UpdateStandupConfigRequest } from '@app/contracts';
+import type {
+  StandupParticipant,
+  StandupQuestion,
+  UpdateStandupConfigRequest,
+} from '@app/contracts';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import type { ChannelType, Prisma, ProjectRole, WsRole } from '../../generated/prisma/client.js';
 
@@ -215,5 +219,28 @@ export class StandupsRepository {
         parentId === null ? [] : [[parentId, _count._all] as const],
       ),
     );
+  }
+
+  /** Who answered the day, first answer first; an answer whose message is deleted is none. */
+  async listAnswered(runId: string): Promise<StandupParticipant[]> {
+    const rows = await this.prisma.standupAnswer.findMany({
+      where: { runId, message: { deletedAt: null } },
+      select: { user: { select: { id: true, name: true } } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    return rows.map(({ user }) => user);
+  }
+
+  /** The project's members a standup day waits for, by name: the ones its reminder goes to. */
+  async listExpected(projectId: string, workspaceId: string): Promise<StandupParticipant[]> {
+    const rows = await this.prisma.projectMember.findMany({
+      where: {
+        projectId,
+        user: { deactivatedAt: null, workspaceMemberships: { some: { workspaceId } } },
+      },
+      select: { user: { select: { id: true, name: true } } },
+      orderBy: [{ user: { name: 'asc' } }, { userId: 'asc' }],
+    });
+    return rows.map(({ user }) => user);
   }
 }

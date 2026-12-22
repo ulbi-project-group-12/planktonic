@@ -1,0 +1,164 @@
+import { type QueryClient, useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
+import {
+  CHANNEL_REMOVED_EVENT,
+  ChannelRemovedEvent,
+  THREAD_REPLY_DELETED_EVENT,
+  THREAD_REPLY_NEW_EVENT,
+  THREAD_REPLY_UPDATED_EVENT,
+  ThreadReplyChangedEvent,
+} from '@app/contracts';
+import {
+  type AppSocket,
+  getSessionStamp,
+  getSocket,
+  getStandupGetRunQueryKey,
+  getThreadsListQueryKey,
+  registerCatchUp,
+  type StandupRunDetail,
+} from '@/shared/api';
+
+export interface StandupDayAddress {
+  workspaceSlug: string;
+  projectKey: string;
+  localDate: string;
+}
+
+/** After this long without a read the next event is read at once. */
+const QUIET_MS = 5_000;
+/** Otherwise a read waits this long, plus a random part of the same length. */
+const PAUSE_MS = 1_000;
+/** Every page reconnects at once when the server restarts: their reads are spread over this. */
+const CATCH_UP_SPREAD_MS = 1_000;
+
+/**
+ * Keeps an open standup day live (UL-374): a new, edited or deleted reply in its thread, a lost
+ * channel and every `connect` read the day and its thread again. The events only say that something
+ * changed: who has answered comes from the api, behind its own access check.
+ *
+ * One read at a time, and answers that come one after another share reads: the first is read at
+ * once, the ones after it together, one to two seconds later. An event always has a read that
+ * starts after it. A read by somebody else (a send, the window's focus) may predate the event, so
+ * it is replaced.
+ */
+export function subscribeToStandupDay(
+  { workspaceSlug, projectKey, localDate }: StandupDayAddress,
+  queryClient: QueryClient,
+  socket: Pick<AppSocket, 'on' | 'off'>,
+): () => void {
+  const session = getSessionStamp();
+  const queryKey = getStandupGetRunQueryKey(workspaceSlug, projectKey, localDate);
+  const day = () => queryClient.getQueryData<StandupRunDetail>(queryKey);
+  let stopped = false;
+  let reading = false;
+  let lastReadAt = -Infinity;
+  /** When the next read is due; there is a timer for it unless a read is running. */
+  let due: number | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  /** Catch-ups waiting for the end of a read that starts after them. */
+  let waiting: (() => void)[] = [];
+
+  const release = (served: readonly (() => void)[]) => {
+    for (const resolve of served) resolve();
+  };
+  const pause = () => PAUSE_MS + Math.random() * PAUSE_MS;
+
+  const read = async () => {
+    due = undefined;
+    const served = waiting;
+    waiting = [];
+    if (session !== getSessionStamp()) {
+      release(served);
+      return;
+    }
+    reading = true;
+    const before = day();
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey }),
+      ...(before?.channelId && before.threadRootId
+        ? [
+            queryClient.invalidateQueries({
+              queryKey: getThreadsListQueryKey(before.channelId, before.threadRootId),
+            }),
+          ]
+        : []),
+    ]);
+    reading = false;
+    lastReadAt = Date.now();
+    // React Query joins the first load instead of replacing it, and it may predate the event: one
+    // more read follows. A catch-up waits for that one, and the "syncing" banner with it, so it
+    // comes without the pause: the catch-up was spread before its first read.
+    if (!stopped && before === undefined && day() !== undefined) {
+      waiting.push(...served);
+      readIn(served.length > 0 ? 0 : pause());
+    } else {
+      release(served);
+      plan();
+    }
+  };
+  /** Starts the timer of the read that is due, if any. */
+  const plan = () => {
+    clearTimeout(timer);
+    if (stopped || reading || due === undefined) return;
+    const delay = due - Date.now();
+    if (delay <= 0) void read();
+    else timer = setTimeout(() => void read(), delay);
+  };
+  /** Asks for a read in `delay` ms, or earlier if one is due by then. */
+  const readIn = (delay: number) => {
+    due = Math.min(due ?? Infinity, Date.now() + delay);
+    plan();
+  };
+  const readSoon = () => {
+    readIn(reading || Date.now() - lastReadAt < QUIET_MS ? pause() : 0);
+  };
+  const catchUp = () =>
+    new Promise<void>((resolve) => {
+      waiting.push(resolve);
+      readIn(Math.random() * CATCH_UP_SPREAD_MS);
+    });
+
+  const onReply = (payload: unknown) => {
+    // `thread:reply:new` carries the reply too, and only its thread matters here.
+    const parsed = ThreadReplyChangedEvent.safeParse(payload);
+    if (!parsed.success) return;
+    const { channelId, parentId } = parsed.data.reply;
+    const shown = day();
+    // While the day loads, its thread is not known yet: the reply may be one of it.
+    const isOurs = shown
+      ? shown.channelId === channelId && shown.threadRootId === parentId
+      : queryClient.getQueryState(queryKey)?.fetchStatus === 'fetching';
+    if (isOurs) readSoon();
+  };
+  const onChannelRemoved = (payload: unknown) => {
+    const parsed = ChannelRemovedEvent.safeParse(payload);
+    const channelId = day()?.channelId;
+    // At once: names the reader may no longer see are on screen.
+    if (parsed.success && channelId && parsed.data.channelIds.includes(channelId)) readIn(0);
+  };
+
+  const unregisterCatchUp = registerCatchUp(catchUp);
+  socket.on(THREAD_REPLY_NEW_EVENT, onReply);
+  socket.on(THREAD_REPLY_UPDATED_EVENT, onReply);
+  socket.on(THREAD_REPLY_DELETED_EVENT, onReply);
+  socket.on(CHANNEL_REMOVED_EVENT, onChannelRemoved);
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+    release(waiting);
+    unregisterCatchUp();
+    socket.off(THREAD_REPLY_NEW_EVENT, onReply);
+    socket.off(THREAD_REPLY_UPDATED_EVENT, onReply);
+    socket.off(THREAD_REPLY_DELETED_EVENT, onReply);
+    socket.off(CHANNEL_REMOVED_EVENT, onChannelRemoved);
+  };
+}
+
+/** Subscribes the open day to live updates while the page is mounted. */
+export function useLiveStandupDay({ workspaceSlug, projectKey, localDate }: StandupDayAddress) {
+  const queryClient = useQueryClient();
+  useEffect(
+    () => subscribeToStandupDay({ workspaceSlug, projectKey, localDate }, queryClient, getSocket()),
+    [workspaceSlug, projectKey, localDate, queryClient],
+  );
+}
