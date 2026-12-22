@@ -713,6 +713,8 @@ describe('dropping a card between two cards (UL-297)', () => {
     over(cardLink(/Task 3/), 226, 'dragenter');
     over(cardLink(/Task 3/), 226);
     expect(lines(container)).toEqual([['Task 3', 'top']]);
+    // A token of the theme: an unknown colour would leave the line transparent.
+    expect(container.querySelector('[data-drop-edge]')).toHaveClass('bg-brand-primary');
     over(cardLink(/Task 2/), 200, 'dragenter');
     over(cardLink(/Task 2/), 200);
     expect(lines(container)).toEqual([['Task 2', 'bottom']]);
@@ -743,8 +745,11 @@ describe('dropping a card between two cards (UL-297)', () => {
     over(target, 104, 'dragenter');
     over(target, 104);
     expect(lines(container)).toEqual([['Task 1', 'bottom']]);
+    expect(target).not.toHaveAttribute('data-drop-end');
     over(target, 500);
     expect(lines(container)).toEqual([]);
+    // The column says it: the line is drawn under its last card.
+    expect(target).toHaveAttribute('data-drop-end', 'true');
     over(target, 500, 'drop');
     vi.useRealTimers();
 
@@ -786,6 +791,40 @@ describe('dropping a card between two cards (UL-297)', () => {
       expect(api.reads).toBe(3);
     });
     expect(api.moves).toEqual([]);
+  });
+
+  it('names no place from the old board when the read after the move fails', async () => {
+    const { api } = await renderThree();
+    vi.useRealTimers();
+    server.use(http.get(boardUrl, () => HttpResponse.error()));
+
+    // To the end of its own column: the board still shows it first.
+    dragTo(cardLink(/Task 1/), cardLink(/Task 1/));
+    drag('dragstart', cardLink(/Task 1/));
+    drag('dragenter', cardLink(/Task 3/));
+    drag('drop', cardLink(/Task 3/));
+
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent(/^WEB-1 moved$/);
+    });
+    expect(api.moves).toHaveLength(1);
+  });
+
+  it('keeps the focus on a card that the move takes to another column', async () => {
+    const api = serve(accepted);
+    await renderLive();
+    const card = cardLink(/Task 1/);
+    act(() => {
+      card.focus();
+    });
+    api.current = moved;
+
+    dragTo(card, region('In progress'));
+
+    await waitFor(() => {
+      expect(within(region('In progress')).getByRole('link', { name: /Task 1/ })).toHaveFocus();
+    });
+    expect(cardLink(/Task 1/)).not.toBe(card);
   });
 
   it('does not let the page follow a card that somebody else moves', async () => {

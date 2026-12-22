@@ -1,6 +1,7 @@
 'use client';
 
 import { dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter';
+import type { DragLocationHistory } from '@atlaskit/pragmatic-drag-and-drop/types';
 import { type ComponentProps, useEffect, useRef, useState } from 'react';
 import { cn } from '@/shared/lib';
 import {
@@ -20,6 +21,8 @@ type TaskDropColumnProps = Omit<ComponentProps<'section'>, 'ref'> & {
 export function TaskDropColumn({ boardId, onDropTask, className, ...props }: TaskDropColumnProps) {
   const ref = useRef<HTMLElement>(null);
   const [isOver, setIsOver] = useState(false);
+  /** Over the column but beside no card: the drop would go to the end. */
+  const [atEnd, setAtEnd] = useState(false);
   const onDropRef = useRef(onDropTask);
   useEffect(() => {
     onDropRef.current = onDropTask;
@@ -28,11 +31,13 @@ export function TaskDropColumn({ boardId, onDropTask, className, ...props }: Tas
   useEffect(() => {
     const element = ref.current;
     if (!element) return;
-    const over = () => {
+    const over = ({ location }: { location: DragLocationHistory }) => {
       setIsOver(true);
+      setAtEnd(!location.current.dropTargets.some(({ data }) => readDropPlace(data)));
     };
     const left = () => {
       setIsOver(false);
+      setAtEnd(false);
     };
     return dropTargetForElements({
       element,
@@ -40,6 +45,7 @@ export function TaskDropColumn({ boardId, onDropTask, className, ...props }: Tas
       // The column the drag starts in is under the card from the start and gets no «enter».
       onDragStart: over,
       onDragEnter: over,
+      onDrag: over,
       onDragLeave: left,
       // The cards are targets too, but only say where: the column alone handles the drop.
       onDrop: ({ source, self, location }) => {
@@ -59,6 +65,7 @@ export function TaskDropColumn({ boardId, onDropTask, className, ...props }: Tas
       {...props}
       ref={ref}
       data-drag-over={isOver || undefined}
+      data-drop-end={atEnd || undefined}
       className={cn(className, isOver && 'bg-brand-subtle ring-2 ring-brand-ring ring-inset')}
     />
   );

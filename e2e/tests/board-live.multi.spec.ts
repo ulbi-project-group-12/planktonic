@@ -106,9 +106,17 @@ test.describe('the live board on two api instances', () => {
 
     // Onto the upper half of the second card: between the first and the second.
     const answered = page.waitForResponse((response) => response.url().endsWith('/move'));
-    await cardIn(page, todo, third).dragTo(cardIn(page, todo, second), {
-      targetPosition: { x: 20, y: 8 },
-    });
+    // Held by hand, to look at the line that shows the place.
+    await cardIn(page, todo, third).hover();
+    await page.mouse.down();
+    const target = cardIn(page, todo, second);
+    await target.hover({ position: { x: 20, y: 8 } });
+    await target.hover({ position: { x: 24, y: 8 } });
+    await expect(page.locator('[data-drop-edge="top"]')).not.toHaveCSS(
+      'background-color',
+      'rgba(0, 0, 0, 0)',
+    );
+    await page.mouse.up();
     expect((await answered).ok()).toBe(true);
     await expect(shown).toContainText([first, third, second]);
 

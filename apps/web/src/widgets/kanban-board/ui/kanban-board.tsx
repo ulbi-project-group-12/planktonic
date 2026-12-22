@@ -1,6 +1,6 @@
 'use client';
 
-import { type ComponentProps, useId, useRef } from 'react';
+import { type ComponentProps, useId, useLayoutEffect, useRef } from 'react';
 import { useTranslations } from 'next-intl';
 import type { BoardColumnWithTasks, BoardResponse } from '@app/contracts';
 import { columnLabel } from '@/entities/task';
@@ -36,6 +36,11 @@ export function KanbanBoard({ board, workspaceSlug, projectKey }: KanbanBoardPro
   const isDragging = useIsDraggingTask(boardId);
   /** Where the board stood when the drag started. */
   const pickupScrollRef = useRef(0);
+  const lostFocusRef = useRef<string | null>(null);
+  // After the cards' own effects: a focus not taken over in the same change is forgotten.
+  useLayoutEffect(() => {
+    lostFocusRef.current = null;
+  });
   let announcement = '';
   if (pendingTaskKey) {
     announcement = t('board.move.moving', { key: pendingTaskKey });
@@ -52,14 +57,17 @@ export function KanbanBoard({ board, workspaceSlug, projectKey }: KanbanBoardPro
   }
   return (
     <div className="flex min-w-0 flex-col gap-3">
+      {/* Laid over the page: it is seen however far the board is scrolled, and moves no card. */}
       {error ? (
-        <Alert
-          palette="danger"
-          title={t('board.move.failed', { key: error.taskKey })}
-          description={error.source ? errorText(error.source) : t('board.move.noAnswer')}
-          closable
-          onClose={dismiss}
-        />
+        <div className="fixed inset-x-4 bottom-4 z-40 mx-auto max-w-lg rounded-xl bg-surface shadow-elevation-5">
+          <Alert
+            palette="danger"
+            title={t('board.move.failed', { key: error.taskKey })}
+            description={error.source ? errorText(error.source) : t('board.move.noAnswer')}
+            closable
+            onClose={dismiss}
+          />
+        </div>
       ) : null}
       {/* Mounted all the time, so a screen reader announces the text when it appears. */}
       <p role="status" className="sr-only">
@@ -90,6 +98,7 @@ export function KanbanBoard({ board, workspaceSlug, projectKey }: KanbanBoardPro
             projectKey={projectKey}
             boardId={boardId}
             pendingTaskKey={pendingTaskKey}
+            lostFocus={lostFocusRef}
             canDrag={() => !isBusy()}
             onDropTask={(drag, element, nextTo) => {
               showColumn(element, pickupScrollRef.current);
@@ -122,6 +131,7 @@ interface KanbanColumnProps {
   boardId: string;
   pendingTaskKey: string | undefined;
   canDrag: () => boolean;
+  lostFocus: ComponentProps<typeof DraggableTask>['lostFocus'];
   onDropTask: ComponentProps<typeof TaskDropColumn>['onDropTask'];
 }
 
@@ -132,6 +142,7 @@ function KanbanColumn({
   boardId,
   pendingTaskKey,
   canDrag,
+  lostFocus,
   onDropTask,
 }: KanbanColumnProps) {
   const t = useTranslations('task');
@@ -142,7 +153,7 @@ function KanbanColumn({
       boardId={boardId}
       onDropTask={onDropTask}
       aria-labelledby={headingId}
-      className="flex w-72 shrink-0 snap-start flex-col gap-3 rounded-xl bg-sunken p-3"
+      className="group/column flex w-72 shrink-0 snap-start flex-col gap-3 rounded-xl bg-sunken p-3"
     >
       <header className="flex items-baseline justify-between gap-2 px-1">
         <Typography as="h2" size="body-s" weight="700" id={headingId} className="truncate">
@@ -159,12 +170,17 @@ function KanbanColumn({
       ) : (
         <ol className="flex flex-col gap-2">
           {column.tasks.map((task) => (
-            <li key={task.id} className="relative">
+            // The pseudo element: the line of a drop beside no card, under the last one.
+            <li
+              key={task.id}
+              className="relative after:absolute after:inset-x-0 after:-bottom-[5px] after:hidden after:h-0.5 after:bg-brand-primary last:group-data-drop-end/column:after:block"
+            >
               <DraggableTask
                 boardId={boardId}
                 columnId={column.id}
                 pending={task.key === pendingTaskKey}
                 canDrag={canDrag}
+                lostFocus={lostFocus}
                 task={task}
                 columnCategory={column.category}
                 workspaceSlug={workspaceSlug}

@@ -118,8 +118,9 @@ export function useMoveTask(workspaceSlug: string, projectKey: string) {
         const boardKey = taskKeys.board(slug, key);
         await whileOnline(refreshTaskQuery(queryClient, boardKey));
         if (error || context.stamp !== getSessionStamp()) return;
-        const read = queryClient.getQueryData<BoardResponse>(boardKey);
-        setLanded(placeOf(read, taskKey, data.toColumnId));
+        // A read that failed or waits for the connection leaves the old board: no place from it.
+        const read = queryClient.getQueryState<BoardResponse>(boardKey);
+        setLanded(read?.isInvalidated ? undefined : placeOf(read?.data, taskKey, data.toColumnId));
       },
     },
   });

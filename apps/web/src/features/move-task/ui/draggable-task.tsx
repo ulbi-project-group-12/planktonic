@@ -6,7 +6,14 @@ import {
 } from '@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter';
 import { combine } from '@atlaskit/pragmatic-drag-and-drop/combine';
 import { preventUnhandled } from '@atlaskit/pragmatic-drag-and-drop/utils/prevent-unhandled';
-import { type ComponentProps, useEffect, useRef, useState } from 'react';
+import {
+  type ComponentProps,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { TaskBoardCard } from '@/entities/task';
 import { cn } from '@/shared/lib';
 import {
@@ -27,6 +34,8 @@ type DraggableTaskProps = Omit<ComponentProps<typeof TaskBoardCard>, 'ref' | 'ar
     pending: boolean;
     /** Asked when a drag starts; `false` refuses it. */
     canDrag: () => boolean;
+    /** The card that had the focus when its element was taken away, for the one that replaces it. */
+    lostFocus: RefObject<string | null>;
   };
 
 /**
@@ -38,6 +47,7 @@ export function DraggableTask({
   columnId,
   pending,
   canDrag,
+  lostFocus,
   ...card
 }: DraggableTaskProps) {
   const ref = useRef<HTMLAnchorElement>(null);
@@ -50,6 +60,18 @@ export function DraggableTask({
   const [edge, setEdge] = useState<DropNextTo['edge'] | null>(null);
   // An api from before UL-296 (a rollback) answers cards without the version a move needs.
   const movable = typeof card.task.version === 'number';
+
+  // A card that changes columns is another element: the focus stays on the card, not on <body>.
+  // Layout effects: the old element is still in the page when its cleanup asks about the focus.
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (lostFocus.current === taskId && document.activeElement === document.body) {
+      element?.focus({ preventScroll: true });
+    }
+    return () => {
+      if (document.activeElement === element) lostFocus.current = taskId;
+    };
+  }, [lostFocus, taskId]);
 
   useEffect(() => {
     const element = ref.current;
@@ -116,7 +138,7 @@ export function DraggableTask({
           aria-hidden
           data-drop-edge={edge}
           className={cn(
-            'pointer-events-none absolute inset-x-0 h-0.5 bg-brand',
+            'pointer-events-none absolute inset-x-0 h-0.5 bg-brand-primary',
             edge === 'top' ? '-top-[5px]' : '-bottom-[5px]',
           )}
         />
