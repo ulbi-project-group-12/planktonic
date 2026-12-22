@@ -271,27 +271,62 @@ describe('moving a card by dragging (UL-296)', () => {
     expect(scroller()).toHaveClass('snap-x', 'snap-mandatory');
   });
 
-  it('scrolls the board to the column of a drop, and nowhere else', async () => {
+  /**
+   * jsdom has no layout: the board is scrolled by 101px and «Done» starts 250px into the view.
+   * `scrollTo` stands for the browser scrolling under the drag.
+   */
+  function layOutBoard() {
+    const scroller = region('Project board');
+    let left = 101;
+    const scrolled = vi.fn();
+    Object.defineProperty(scroller, 'scrollLeft', { get: () => left, set: scrolled });
+    vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 0));
+    vi.spyOn(region('Done'), 'getBoundingClientRect').mockReturnValue(new DOMRect(270, 0));
+    const scrollTo = (next: number) => {
+      left = next;
+    };
+    return { scrolled, scrollTo };
+  }
+
+  it('leaves the board where it is after a drag that did not scroll it, refused or not', async () => {
+    const api = serve(refusal(403, 'task.write_forbidden'));
+    await renderLive();
+    const { scrolled } = layOutBoard();
+
+    dragTo(cardLink(/Task 1/), region('Done'));
+
+    await screen.findByRole('alert');
+    await waitFor(() => {
+      expect(cardLink(/Task 1/)).not.toHaveAttribute('aria-busy');
+    });
+    expect(scrolled).not.toHaveBeenCalled();
+    expect(api.moves).toHaveLength(1);
+  });
+
+  it('shows the column of a drop after the drag has scrolled the board', async () => {
     const api = serve(accepted);
     await renderLive();
-    const scroller = region('Project board');
+    const { scrolled, scrollTo } = layOutBoard();
     const target = region('Done');
-    // jsdom has no layout: the board is scrolled by 101px and «Done» starts 250px into the view.
-    const scrolled = vi.fn();
-    Object.defineProperty(scroller, 'scrollLeft', { get: () => 101, set: scrolled });
-    vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue(new DOMRect(20, 0));
-    vi.spyOn(target, 'getBoundingClientRect').mockReturnValue(new DOMRect(270, 0));
+    const pickUp = () => {
+      scrollTo(101);
+      drag('dragstart', cardLink(/Task 1/));
+      scrollTo(180);
+    };
 
-    drag('dragstart', cardLink(/Task 1/));
+    // Escape and a drop outside the columns scroll nothing back.
+    pickUp();
     drag('dragenter', target);
     drag('dragend', cardLink(/Task 1/));
-    drag('dragstart', cardLink(/Task 1/));
+    pickUp();
     drag('dragenter', document.body);
     drag('drop', document.body);
     expect(scrolled).not.toHaveBeenCalled();
 
-    dragTo(cardLink(/Task 1/), target);
-    expect(scrolled.mock.calls).toEqual([[351]]);
+    pickUp();
+    drag('dragenter', target);
+    drag('drop', target);
+    expect(scrolled.mock.calls).toEqual([[430]]);
     // Let the move finish here: a request still on its way would reach the next test's api.
     await waitFor(() => {
       expect(api.moves).toHaveLength(1);
@@ -299,6 +334,21 @@ describe('moving a card by dragging (UL-296)', () => {
     await waitFor(() => {
       expect(cardLink(/Task 1/)).not.toHaveAttribute('aria-busy');
     });
+  });
+
+  it('never shows a refusal on another board', async () => {
+    serve(refusal(403, 'task.write_forbidden'));
+    const board = (projectKey: string) => (
+      <KanbanBoard board={start} workspaceSlug="alpha-team" projectKey={projectKey} />
+    );
+    const view = renderWithApi(board('WEB'));
+    dragTo(cardLink(/Task 1/), region('Done'));
+    await screen.findByRole('alert');
+
+    view.rerender(board('APP'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    view.rerender(board('WEB'));
+    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t move WEB-1');
   });
 
   it('keeps the columns of another board closed to the card', async () => {

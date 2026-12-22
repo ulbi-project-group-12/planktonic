@@ -1984,5 +1984,10 @@ it('moves a task on the board and keeps it there (UL-296)', async () => {
     version: two?.version,
   });
   expect(gone.status).toBe(400);
+  // Both sides empty on a filled column, and a card that is not the last one with nothing below.
+  for (const slot of [{}, { beforeId: three?.id }]) {
+    const apart = await post('/tasks/WEB-2/move', { ...move, ...slot, version: two?.version });
+    expect(await apart.json()).toMatchObject({ code: 'task.move_neighbors_not_adjacent' });
+  }
   expect(await keys()).toEqual([['WEB-2'], ['WEB-3', 'WEB-1'], [], []]);
 });

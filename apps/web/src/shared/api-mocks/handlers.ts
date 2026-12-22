@@ -1089,13 +1089,15 @@ function createTaskHandlers(
             'A move neighbor is not a task of the target column',
           );
         }
-        const slot =
-          beforeId !== null
-            ? others.findIndex((item) => item.id === beforeId) + 1
-            : Math.max(
-                others.findIndex((item) => item.id === afterId),
-                0,
-              );
+        // Like the api: the neighbours named stand next to each other, and a side left empty is the
+        // edge of the column.
+        const slot = beforeId !== null ? others.findIndex((item) => item.id === beforeId) + 1 : 0;
+        if ((others[slot]?.id ?? null) !== afterId) {
+          return refused(
+            'task.move_neighbors_not_adjacent',
+            'The move neighbors are not next to each other',
+          );
+        }
         const moved: MockTask = {
           ...task,
           status: column.category,

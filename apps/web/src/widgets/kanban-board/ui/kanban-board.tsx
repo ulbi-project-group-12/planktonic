@@ -1,6 +1,6 @@
 'use client';
 
-import { type ComponentProps, useId } from 'react';
+import { type ComponentProps, useId, useRef } from 'react';
 import { useTranslations } from 'next-intl';
 import type { BoardColumnWithTasks, BoardResponse } from '@app/contracts';
 import { columnLabel } from '@/entities/task';
@@ -34,6 +34,8 @@ export function KanbanBoard({ board, workspaceSlug, projectKey }: KanbanBoardPro
   );
   const boardId = `${workspaceSlug}/${projectKey}`;
   const isDragging = useIsDraggingTask(boardId);
+  /** Where the board stood when the drag started. */
+  const pickupScrollRef = useRef(0);
   let announcement = '';
   if (pendingTaskKey) announcement = t('board.move.moving', { key: pendingTaskKey });
   else if (movedTaskKey) announcement = t('board.move.moved', { key: movedTaskKey });
@@ -59,6 +61,10 @@ export function KanbanBoard({ board, workspaceSlug, projectKey }: KanbanBoardPro
         // a card is dragged: snapping stops the browser from scrolling to the column off screen.
         className={cn('flex gap-4 overflow-x-auto pb-2', !isDragging && 'snap-x snap-mandatory')}
         tabIndex={0}
+        // Before snapping is off and before anything has scrolled.
+        onDragStart={(event) => {
+          pickupScrollRef.current = event.currentTarget.scrollLeft;
+        }}
       >
         {board.columns.map((column) => (
           <KanbanColumn
@@ -70,7 +76,7 @@ export function KanbanBoard({ board, workspaceSlug, projectKey }: KanbanBoardPro
             pendingTaskKey={pendingTaskKey}
             canDrag={() => !isBusy()}
             onDropTask={(drag, element) => {
-              showColumn(element);
+              showColumn(element, pickupScrollRef.current);
               move(board, drag, column.id);
             }}
           />
@@ -81,13 +87,14 @@ export function KanbanBoard({ board, workspaceSlug, projectKey }: KanbanBoardPro
 }
 
 /**
- * Scrolls the board sideways to the column a card was dropped on. Snapping comes back right after
- * the drop and would otherwise jump to the column nearest to where the drag had scrolled, maybe
- * another one. Only the board moves, not the page, and at once, so there is no motion to reduce.
+ * After a drag that scrolled the board, scrolls it sideways to the column the card was dropped on:
+ * snapping comes back right after the drop and would otherwise jump to the column nearest to where
+ * the drag had scrolled, maybe another one. A board the drag did not scroll stays where it is.
+ * Only the board moves, not the page, and at once, so there is no motion to reduce.
  */
-function showColumn(column: Element) {
+function showColumn(column: Element, scrolledAtPickup: number) {
   const scroller = column.parentElement;
-  if (!scroller) return;
+  if (!scroller || scroller.scrollLeft === scrolledAtPickup) return;
   scroller.scrollLeft +=
     column.getBoundingClientRect().left - scroller.getBoundingClientRect().left;
 }
