@@ -7,6 +7,9 @@ import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import type { ProfileMe } from '../api/profile';
 import { ProfileForm } from './profile-form';
+import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
+import { toast } from '@/shared/ui/toast';
+vi.mock('@/shared/ui/toast', () => ({ toast: vi.fn() }));
 
 const refresh = vi.hoisted(() => vi.fn());
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
@@ -325,5 +328,33 @@ describe('ProfileForm in English', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Couldn’t save your profile')).toBeVisible();
     expect(screen.getByText('Check your internet connection and try again.')).toBeVisible();
+  });
+});
+
+describe('ProfileForm answered after the session ended', () => {
+  it.each([
+    ['before anyone signs in', false],
+    ['after somebody else signed in', true],
+  ])('writes nothing and says nothing %s', async (_name, nextUserSignsIn) => {
+    startTestSession();
+    const held = holdAnswer(() => HttpResponse.json({ ...ada, name: 'Vlad' }));
+    server.use(http.patch('*/api/users/me', held.handler));
+    const { queryClient } = renderWithApi(<ProfileForm initial={ada} />, { locale: 'ru' });
+    const user = userEvent.setup();
+    await user.clear(nameInput());
+    await user.type(nameInput(), 'Vlad');
+    await user.click(submitButton());
+    await held.asked;
+
+    await leaveFromAnotherTab({ nextUserSignsIn });
+    held.answer();
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+
+    expect(queryClient.getQueryData(getAuthMeQueryKey())).toBeUndefined();
+    expect(document.cookie).not.toContain('locale=ru');
+    expect(toast).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
   });
 });

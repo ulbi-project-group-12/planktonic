@@ -23,6 +23,7 @@ import { MobileModule } from './modules/mobile/mobile.module.js';
 import { MentionsModule } from './modules/mentions/mentions.module.js';
 import { MessagesModule } from './modules/messages/messages.module.js';
 import { NotificationCenterModule } from './modules/notifications/notification-center.module.js';
+import { NotificationLevelModule } from './modules/notifications/notification-level.module.js';
 import { NotificationsModule } from './modules/notifications/notifications.module.js';
 import { PinsModule } from './modules/pins/pins.module.js';
 import { PushDevicesModule } from './modules/push-devices/push-devices.module.js';
@@ -76,6 +77,7 @@ import { WorkspaceModule } from './modules/workspace/workspace.module.js';
     MessagesModule,
     NotificationsModule,
     NotificationCenterModule,
+    NotificationLevelModule,
     PinsModule,
     PushDevicesModule,
     PushModule,

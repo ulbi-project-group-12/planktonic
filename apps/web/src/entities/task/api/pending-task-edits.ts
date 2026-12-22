@@ -1,6 +1,6 @@
 import { hashKey, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import type { TaskResponse, UpdateTaskRequest } from '@app/contracts';
-import { getSessionGeneration } from '@/shared/api';
+import { getSessionStamp } from '@/shared/api';
 
 /** An optimistic value still waiting for its answer, re-applied over every server task. */
 type PendingOverlay = (task: TaskResponse) => TaskResponse;
@@ -24,8 +24,8 @@ interface CardEdits {
 
 /** The pending edits of one client, bound to the session they were made in. */
 interface ClientEdits {
-  /** The session generation the cards belong to (`@/shared/api`: sign-in, sign-out, takeover). */
-  generation: number;
+  /** The session the cards belong to (`getSessionStamp`). */
+  session: string;
   /** How many times `clearPendingTaskEdits` ran for this client. */
   clears: number;
   cards: Map<string, CardEdits>;
@@ -46,18 +46,18 @@ const pendingEdits = new WeakMap<QueryClient, ClientEdits>();
  * removed (a revoked project, `queryClient.clear()`) drops its entry too.
  */
 function clientEditsOf(queryClient: QueryClient): ClientEdits {
-  const generation = getSessionGeneration();
+  const session = getSessionStamp();
   let edits = pendingEdits.get(queryClient);
   if (!edits) {
-    const created: ClientEdits = { generation, clears: 0, cards: new Map() };
+    const created: ClientEdits = { session, clears: 0, cards: new Map() };
     queryClient.getQueryCache().subscribe((event) => {
       if (event.type === 'removed') created.cards.delete(event.query.queryHash);
     });
     pendingEdits.set(queryClient, created);
     edits = created;
   }
-  if (edits.generation !== generation) {
-    edits.generation = generation;
+  if (edits.session !== session) {
+    edits.session = session;
     edits.cards.clear();
   }
   return edits;
@@ -68,8 +68,8 @@ function clientEditsOf(queryClient: QueryClient): ClientEdits {
  * must not write its answer into the cache or the pending edits of the next one.
  */
 export function pendingEditsEpoch(queryClient: QueryClient): string {
-  const { generation, clears } = clientEditsOf(queryClient);
-  return `${String(generation)}:${String(clears)}`;
+  const { session, clears } = clientEditsOf(queryClient);
+  return `${session}:${String(clears)}`;
 }
 
 /**

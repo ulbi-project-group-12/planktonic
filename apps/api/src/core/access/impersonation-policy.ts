@@ -85,6 +85,8 @@ export const FORBIDDEN_GET: readonly string[] = [
   // The user's own notification settings: do-not-disturb and working hours (UL-351, UL-352).
   'GET /api/users/me/dnd',
   'GET /api/users/me/work-hours',
+  // The user's own notification level of a channel (UL-348).
+  'GET /api/channels/{channelId}/notification-level',
   // The notification center (UL-341): the user's own inbox, with rows from closed channels and DMs
   // that the closed-channel filter of the readable routes does not remove.
   'GET /api/notifications',

@@ -12,7 +12,7 @@ import {
 } from '@app/contracts';
 import { useProjects } from '@/entities/project';
 import { useCreateTaskInProject } from '@/entities/task';
-import { isApiError, useApiErrorText } from '@/shared/api';
+import { getSessionStamp, isApiError, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Field, Input, Modal, Select, Textarea } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
@@ -119,6 +119,7 @@ export function CreateTaskFromMessageDialog({
     inFlightRef.current = current;
     setSubmittingOpening(current);
     setSubmitError(undefined);
+    const session = getSessionStamp();
     try {
       const task = await createTask.mutateAsync({
         slug: workspaceSlug,
@@ -132,7 +133,8 @@ export function CreateTaskFromMessageDialog({
       // The task exists by now whatever happened to the dialog: if the user closed it while the
       // request was in flight, the toast is the only sign of the created task — and it carries
       // the link. Only closing is limited to the opening that sent the request, so a late answer
-      // never shuts the dialog the user opened since.
+      // never shuts the dialog the user opened since. After a sign-out there is nobody to tell.
+      if (session !== getSessionStamp()) return;
       onCreated?.({
         key: task.key,
         projectKey: values.projectKey,

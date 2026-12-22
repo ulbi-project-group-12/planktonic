@@ -12,6 +12,7 @@ function task(extra: Partial<BoardTask> = {}): BoardTask {
     priority: 'MEDIUM',
     assignee: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec3', name: 'Ann Lee' },
     dueAt: null,
+    version: 1,
     ...extra,
   };
 }
@@ -57,4 +58,9 @@ export const LongTitle: Story = {
         'A_title_that_is_one_very_long_word_without_spaces_to_check_wrapping_on_the_card_and_it_keeps_going',
     }),
   },
+};
+
+/** A move of the card waits for the server (UL-296). */
+export const Moving: Story = {
+  args: { 'aria-busy': true },
 };

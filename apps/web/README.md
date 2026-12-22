@@ -307,6 +307,14 @@ What the repository needs for source maps (GitHub → Settings → Secrets and v
 a layer). Without the secret the build skips the upload silently. On the server, each stack's
 `.env` sets `SENTRY_WEB_DSN` and `SENTRY_ENVIRONMENT` (docs/prod-compose.md).
 
+## Sign-in providers
+
+The sign-in and sign-up pages render Google and Apple only where the web server's environment says
+so: `GOOGLE_OAUTH_WEB_CLIENT_ID` and `APPLE_SIGNIN_SERVICES_ID` (the api's own names;
+`compose.prod.yml` passes them to both). Set means shown, empty means not rendered. Unset
+(`pnpm dev`, tests) means unknown: the button asks the api and, if the provider is off, turns
+invisible without giving up its place (UL-836).
+
 ## FSD lint (Steiger)
 
 `pnpm --filter @app/web lint:fsd` runs `steiger ./src --fail-on-warnings` with the recommended

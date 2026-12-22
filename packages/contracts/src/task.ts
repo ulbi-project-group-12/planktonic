@@ -255,6 +255,8 @@ export const BoardTaskSchema = z.object({
   priority: TaskPrioritySchema,
   assignee: TaskPersonSchema.nullable(),
   dueAt: z.iso.datetime().nullable(),
+  /** The task's optimistic lock: a move from the board sends it back (UL-296). */
+  version: z.number().int().positive(),
 });
 
 export type BoardTask = z.infer<typeof BoardTaskSchema>;

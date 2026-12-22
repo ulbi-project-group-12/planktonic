@@ -1,14 +1,21 @@
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  getSessionStamp,
+  getStandupGetRunQueryKey,
   getStandupGetSettingsQueryKey,
   getStandupListRunsQueryKey,
+  getThreadsListQueryKey,
   hasApiStatus,
   type StandupGetSettings200,
+  standupGetRun,
   standupListRuns,
   useStandupGetRun,
   useStandupGetSettings,
+  useStandupSubmitAnswer,
   useStandupUpdateSettings,
+  type StandupRunDetail,
 } from '@/shared/api';
+import { laterAnswer } from '../lib/later-answer';
 
 /** Generated query keys (UL-370), under the entity's names for cache work outside hooks. */
 export const standupKeys = {
@@ -30,10 +37,14 @@ export function useUpdateStandupSettings(slug: string, key: string) {
   const queryKey = standupKeys.settings(slug, key);
   return useStandupUpdateSettings({
     mutation: {
-      onSuccess: async (saved) => {
+      onMutate: () => ({ session: getSessionStamp() }),
+      onSuccess: async (saved, _variables, sent) => {
+        // Before the cancel too: it would stop the next person's first load.
+        if (sent.session !== getSessionStamp()) return;
         // A GET that started before the save would land afterwards with the older settings and
         // remount the form from them; cancelled first, it cannot overwrite the saved answer.
         await queryClient.cancelQueries({ queryKey });
+        if (sent.session !== getSessionStamp()) return;
         queryClient.setQueryData<StandupGetSettings200>(queryKey, saved);
       },
       onError: async (error) => {
@@ -71,7 +82,83 @@ export function useStandupHistory(slug: string, key: string) {
   });
 }
 
-/** One standup day of a project: its questions and, if the caller may read it, its thread. */
+/** Whether the api refused the day itself: the caller may not see it, or it is not there. */
+export function isStandupRunRefused(error: unknown): boolean {
+  return hasApiStatus(error, 403) || hasApiStatus(error, 404);
+}
+
+/**
+ * One standup day of a project: its questions, the caller's answer and, if the caller may read it,
+ * its thread. The answer can be rewritten in another tab or in the thread, so the day is read
+ * again whenever the page is opened or focused. A refusal stands until a read succeeds: a lost
+ * connection after it must not bring the cached day back.
+ */
 export function useStandupRun(slug: string, key: string, localDate: string) {
-  return useStandupGetRun(slug, key, localDate);
+  const queryClient = useQueryClient();
+  return useStandupGetRun(slug, key, localDate, {
+    query: {
+      refetchOnMount: 'always',
+      refetchOnWindowFocus: 'always',
+      queryFn: async ({ signal, queryKey }) => {
+        try {
+          return await standupGetRun(slug, key, localDate, { signal });
+        } catch (error) {
+          const before = queryClient.getQueryState(queryKey)?.error;
+          throw isStandupRunRefused(before) && !isStandupRunRefused(error) ? before : error;
+        }
+      },
+    },
+  });
+}
+
+/**
+ * Sends the caller's answer to one day. The answer replaces the cached one at once, unless a later
+ * one, or a refusal of the day, has been read meanwhile; the day, its thread and the history are
+ * then read again. A refusal (403, 404, 409) means the page shows
+ * something that is no longer true, so the day and the thread are read again too.
+ */
+export function useSubmitStandupAnswer(slug: string, key: string, run: StandupRunDetail) {
+  const queryClient = useQueryClient();
+  const runKey = getStandupGetRunQueryKey(slug, key, run.localDate);
+  const refresh = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: runKey }),
+      queryClient.invalidateQueries({ queryKey: getStandupListRunsQueryKey(slug, key) }),
+      ...(run.channelId !== null && run.threadRootId !== null
+        ? [
+            queryClient.invalidateQueries({
+              queryKey: getThreadsListQueryKey(run.channelId, run.threadRootId),
+            }),
+          ]
+        : []),
+    ]);
+  return useStandupSubmitAnswer({
+    mutation: {
+      // By default React Query pauses a mutation while offline: no request, no error, and the form
+      // would wait for as long as the connection is gone.
+      networkMode: 'always',
+      // The answer of a session that has ended since belongs to nobody: it must not reach the
+      // cache of whoever is signed in now.
+      onMutate: () => ({ session: getSessionStamp() }),
+      onSuccess: (saved, { data: { base } }, sent) => {
+        if (sent.session !== getSessionStamp()) return;
+        // Writing data would also clear the refusal and show the day again.
+        if (!isStandupRunRefused(queryClient.getQueryState(runKey)?.error)) {
+          queryClient.setQueryData<StandupRunDetail>(
+            runKey,
+            (current) =>
+              current && { ...current, myAnswer: laterAnswer(current.myAnswer, saved, base) },
+          );
+        }
+        // Also cancels a read that started before the send and would bring the old answer back.
+        void refresh();
+      },
+      onError: (error, _variables, sent) => {
+        if (sent?.session !== getSessionStamp()) return;
+        if (hasApiStatus(error, 403) || hasApiStatus(error, 404) || hasApiStatus(error, 409)) {
+          void refresh();
+        }
+      },
+    },
+  });
 }
