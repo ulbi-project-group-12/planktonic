@@ -5,6 +5,7 @@
  */
 export function focusIfLost(target: HTMLElement | null): boolean {
   const active = document.activeElement;
+  if (active === target) return false;
   if (active && !active.contains(target) && !active.matches(':disabled')) return false;
   target?.focus();
   return true;

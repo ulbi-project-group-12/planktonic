@@ -882,10 +882,13 @@ describe('AskAi', () => {
       server.use(http.post('*/api/ai/requests', () => HttpResponse.error()));
       const calls = watchCalls();
       render();
-      const field = screen.getByRole('textbox');
+      const field = screen.getByRole<HTMLTextAreaElement>('textbox');
       await userEvent.type(field, QUESTION);
+      field.setSelectionRange(4, 4);
       fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true });
       await screen.findByRole('alert');
+      // The field never lost the focus, so the caret stays too.
+      expect(field.selectionStart).toBe(4);
       fireEvent.keyDown(field, { key: 'Enter', ctrlKey: true, repeat: true });
       expect(screen.getByRole('alert')).toBeInTheDocument();
       expect(calls.posts()).toHaveLength(1);
