@@ -23,6 +23,7 @@ import {
   getDecisionListQueryKey,
   getMentionListMineQueryKey,
   getMessagesListQueryKey,
+  getPinsListQueryKey,
   getProjectGetByKeyQueryKey,
   getProjectListMembersQueryKey,
   getProjectListMemberCandidatesQueryKey,
@@ -105,13 +106,15 @@ function seeded() {
     lostMembers: getChannelListMembersQueryKey('team', LOST),
     lostSaved: getSavedMessageListInChannelQueryKey(LOST),
     keptSaved: getSavedMessageListInChannelQueryKey(KEPT),
+    lostPins: getPinsListQueryKey(LOST),
+    keptPins: getPinsListQueryKey(KEPT),
   };
   for (const key of Object.values(keys)) queryClient.setQueryData(key, { cached: true });
   return { queryClient, keys };
 }
 
 describe('applyChannelRemoved', () => {
-  it('refetches channel lists and the lost channel, and drops its feed, roster and saved marks', async () => {
+  it('refetches channel lists and the lost channel, and drops its feed, roster, pins and saved marks', async () => {
     const { queryClient, keys } = seeded();
 
     await applyChannelRemoved(queryClient, { channelIds: [LOST.toUpperCase()] });
@@ -123,10 +126,12 @@ describe('applyChannelRemoved', () => {
     expect(state(keys.lostFeed)).toBeUndefined();
     expect(state(keys.lostMembers)).toBeUndefined();
     expect(state(keys.lostSaved)).toBeUndefined();
+    expect(state(keys.lostPins)).toBeUndefined();
     // Other channels keep their cache.
     expect(state(keys.keptDetail)?.isInvalidated).toBe(false);
     expect(state(keys.keptFeed)?.isInvalidated).toBe(false);
     expect(state(keys.keptSaved)?.isInvalidated).toBe(false);
+    expect(state(keys.keptPins)?.isInvalidated).toBe(false);
   });
 
   it('ignores an invalid payload', async () => {

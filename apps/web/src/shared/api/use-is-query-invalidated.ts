@@ -1,3 +1,5 @@
+'use client';
+
 import { hashKey, notifyManager, type QueryKey, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useSyncExternalStore } from 'react';
 

@@ -212,11 +212,12 @@ async function refetchChannelQueries(
 /**
  * `channel:removed` (ADR-0006): the user lost read access to these channels. Every channel list
  * refetches (the sidebar drops them), and so does an open channel, whose api answer is now 404:
- * the page shows its "not found or no access" state. The cached feeds, rosters, threads and saved
- * marks of the lost channels are dropped once that refetch is done, so nothing of them stays in
- * memory. Their messages leave "My work" (UL-311), "Saved" and the search results (UL-854) at once,
- * and so do the names and the count of their standup days (UL-374); a closed thread of a standup day
- * goes too. The server already stopped sending their messages; this only tidies the UI.
+ * the page shows its "not found or no access" state. The cached feeds, unread windows, pins,
+ * rosters, threads and saved marks of the lost channels are dropped once that refetch is done, so
+ * nothing of them stays in memory. Their messages leave "My work" (UL-311), "Saved" and the search
+ * results (UL-854) at once, and so do the names and the count of their standup days (UL-374); a
+ * closed thread of a standup day goes too. The server already stopped sending their messages; this
+ * only tidies the UI.
  */
 export function applyChannelRemoved(queryClient: QueryClient, payload: unknown): Promise<void> {
   const parsed = ChannelRemovedEvent.safeParse(payload);
@@ -229,15 +230,17 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
     ids.some((id) => key.toLowerCase().endsWith(`/channels/${id}`));
   const isLostChannelData = (query: Query) => {
     const [scope, channelId] = query.queryKey;
-    // The thread panel's own key, `threadQueryKey` of the channel page, which this layer may not
-    // import: `['thread', channelId, rootId]`.
-    if (scope === 'thread') {
+    // The channel page's own keys, which this layer may not import:
+    // `threadQueryKey` is `['thread', channelId, rootId]`,
+    // `unreadWindowKey` is `['channel-unread-window', channelId, seq]`.
+    if (scope === 'thread' || scope === 'channel-unread-window') {
       return typeof channelId === 'string' && ids.includes(channelId.toLowerCase());
     }
     const key = firstKey(query).toLowerCase();
     return ids.some(
       (id) =>
         key === `/api/channels/${id}/messages` ||
+        key === `/api/channels/${id}/pins` ||
         key === `/api/channels/${id}/saved-messages` ||
         key.endsWith(`/channels/${id}/members`),
     );
@@ -420,9 +423,10 @@ async function recheckAccess(
  * too, so an open project overview updates its capabilities (e.g. the user may now be a MEMBER
  * with ADMIN rights). A request already in flight may have read before the addition committed,
  * so it is cancelled and sent again. So are the project's mounted queries without data, being read
- * now or whose last read failed (UL-772): an open task card that a `project:removed` just emptied, or the server refused,
- * comes back, so does a task mention in a message (UL-827), and a refusal from before the addition
- * cannot empty a loaded one. Other workspaces, and what is loaded and idle or closed, are left untouched.
+ * now or whose last read failed (UL-772): an open task card that a `project:removed` just emptied,
+ * or the server refused, comes back, so does a task mention in a message (UL-827), and a refusal
+ * from before the addition cannot empty a loaded one. Other workspaces, and what is loaded and idle
+ * or closed, are left untouched.
  */
 export function applyProjectAdded(queryClient: QueryClient, payload: unknown): Promise<void> {
   const parsed = ProjectAddedEvent.safeParse(payload);
@@ -524,11 +528,11 @@ export function applyProjectChanged(queryClient: QueryClient, payload: unknown):
  *
  * Every protected project-scoped subtree (tasks, board, assignees, members, decisions, standups,
  * etc., the task mentions in messages and the workspace's "My work" tasks and mentions, saved
- * messages and search results) is cleaned before the lists invalidate: inactive queries are removed from the cache, while
- * active ones (an open task list, task detail, board or history) are reset — clearing the data their
- * mounted QueryObserver still holds — and refetched at once, so the screen gets the server's fresh
- * 403/404 (or still-allowed data) instead of keeping the old protected data. Other workspaces,
- * other projects and channel lists are left untouched.
+ * messages and search results) is cleaned before the lists invalidate: inactive queries are removed
+ * from the cache, while active ones (an open task list, task detail, board or history) are reset —
+ * clearing the data their mounted QueryObserver still holds — and refetched at once, so the screen
+ * gets the server's fresh 403/404 (or still-allowed data) instead of keeping the old protected
+ * data. Other workspaces, other projects and channel lists are left untouched.
  *
  * A late event of a membership that ended before the current one began (UL-772) clears nothing up
  * front, so an open task card keeps its unsaved text; the server is still asked, and a refusal
