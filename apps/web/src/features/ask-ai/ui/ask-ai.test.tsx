@@ -51,6 +51,9 @@ function watchCalls() {
   };
 }
 
+/** The texts scrolled into view, in order. */
+const scrolledTo: string[] = [];
+
 /** jsdom has no `matchMedia`. */
 const touchScreen = (coarse: boolean) => {
   vi.stubGlobal('matchMedia', (query: string) => ({
@@ -87,6 +90,11 @@ describe('AskAi', () => {
     window.sessionStorage.clear();
     resetAskDrafts();
     touchScreen(false);
+    scrolledTo.length = 0;
+    // jsdom does not implement it.
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolledTo.push(this.textContent);
+    };
     sessionStore.setState({ accessToken: undefined });
   });
 
@@ -965,6 +973,32 @@ describe('AskAi', () => {
     });
   });
 
+  it('scrolls to a new error and leaves the focus in the field', async () => {
+    server.use(http.post('*/api/ai/requests', () => HttpResponse.error()));
+    render();
+    const user = await ask();
+    await screen.findByRole('alert');
+    expect(scrolledTo).toEqual([expect.stringContaining('Couldn’t send the question')]);
+    // The same text again is a new error.
+    await user.type(screen.getByRole('textbox'), '{Control>}{Enter}{/Control}');
+    await waitFor(() => {
+      expect(scrolledTo).toHaveLength(2);
+    });
+    expect(screen.getByRole('textbox')).toHaveFocus();
+  });
+
+  it('scrolls to the message about a failed cancellation', async () => {
+    server.use(
+      http.get('*/api/ai/requests/:requestId', () => HttpResponse.json(aiRequestMock('running'))),
+      http.post('*/api/ai/requests/:requestId/cancel', () => HttpResponse.error()),
+    );
+    window.sessionStorage.setItem(KEY, AI_REQUEST_MOCK_ID);
+    render();
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await screen.findByRole('alert');
+    expect(scrolledTo).toEqual([expect.stringContaining('Couldn’t cancel')]);
+  });
+
   it('takes a workspace called constructor', () => {
     renderWithApi(<AskAi workspaceSlug="constructor" />);
     expect(screen.getByRole('textbox')).toHaveValue('');
@@ -1040,6 +1074,33 @@ describe('AskAi', () => {
       press('New question');
       expect(back()).not.toBeInTheDocument();
       expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    it('can be forgotten when its state cannot be read', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      unreachableApi();
+      window.sessionStorage.setItem(KEY, FIRST);
+      render();
+      expect(screen.queryByRole('button', { name: 'Forget' })).not.toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(12_000));
+      press('Forget');
+      expect(screen.getByRole('textbox')).toHaveFocus();
+      expect(back()).not.toBeInTheDocument();
+      expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    it('keeps the focus when it can be read after all', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const up = unreachableApi();
+      window.sessionStorage.setItem(KEY, FIRST);
+      render();
+      await act(() => vi.advanceTimersByTimeAsync(12_000));
+      screen.getByRole('button', { name: 'Forget' }).focus();
+      up();
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(await screen.findByText(`Question ${FIRST}`)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Forget' })).not.toBeInTheDocument();
+      expect(screen.getByText('The answer is ready').closest('[role="status"]')).toHaveFocus();
     });
 
     it('is reached among several', async () => {

@@ -22,30 +22,32 @@ export function AskAi({ workspaceSlug }: { workspaceSlug: string }) {
         cancelError={ai.cancelError}
         onCancel={ai.cancel}
         onNewQuestion={ai.startNew}
+        onForget={ai.forget}
       />
       {ai.requestId === null ? (
-        <>
-          {ai.earlierCount > 0 ? (
-            // Not while a question is on its way: its answer would take the screen over.
-            <Button
-              variant="secondary"
-              size="s"
-              className="self-start"
-              disabled={ai.sending}
-              onClick={ai.returnToEarlier}
-            >
-              {t('earlier', { count: ai.earlierCount })}
-            </Button>
-          ) : null}
-          <AskAiForm
-            value={ai.draft}
-            onChange={ai.setDraft}
-            sending={ai.sending}
-            error={ai.sendError}
-            wait={ai.wait}
-            onSend={ai.send}
-          />
-        </>
+        <AskAiForm
+          earlier={
+            ai.earlierCount > 0 ? (
+              // Not while a question is on its way: its answer would take the screen over.
+              <Button
+                type="button"
+                variant="secondary"
+                size="s"
+                className="self-start"
+                disabled={ai.sending}
+                onClick={ai.returnToEarlier}
+              >
+                {t('earlier', { count: ai.earlierCount })}
+              </Button>
+            ) : null
+          }
+          value={ai.draft}
+          onChange={ai.setDraft}
+          sending={ai.sending}
+          error={ai.sendError}
+          wait={ai.wait}
+          onSend={ai.send}
+        />
       ) : null}
     </div>
   );

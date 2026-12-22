@@ -215,6 +215,11 @@ export function useAiQuestion(workspaceSlug: string) {
       if (request.data === undefined) setStoredRequestAside(workspaceSlug);
       else clearStoredRequestId(workspaceSlug);
     },
+    /** For a question whose state cannot be read: the person gives it up. */
+    forget: () => {
+      cancel.reset();
+      clearStoredRequestId(workspaceSlug);
+    },
     earlierCount,
     returnToEarlier: () => {
       returnToEarlierRequest(workspaceSlug);

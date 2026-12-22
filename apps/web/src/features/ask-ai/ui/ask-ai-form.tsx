@@ -1,7 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef, type KeyboardEvent, type SyntheticEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type ReactNode, type SyntheticEvent } from 'react';
 import { AI_QUESTION_MAX_LENGTH, AiQuestionSchema } from '@app/contracts';
 import { isApiError, useApiErrorText } from '@/shared/api';
 import { Button, Textarea } from '@/shared/ui';
@@ -15,6 +15,8 @@ const MINUTES_UP_TO_S = 2 * HOUR_S;
 const HOURS_UP_TO_S = 48 * HOUR_S;
 
 interface AskAiFormProps {
+  /** The way back to earlier questions, above the field; it scrolls with it. */
+  earlier?: ReactNode;
   value: string;
   onChange: (value: string) => void;
   sending: boolean;
@@ -25,7 +27,15 @@ interface AskAiFormProps {
   onSend: (question: string) => void;
 }
 
-export function AskAiForm({ value, onChange, sending, error, wait, onSend }: AskAiFormProps) {
+export function AskAiForm({
+  earlier,
+  value,
+  onChange,
+  sending,
+  error,
+  wait,
+  onSend,
+}: AskAiFormProps) {
   const t = useTranslations('ai.form');
   const errorText = useApiErrorText();
   const fieldRef = useRef<HTMLTextAreaElement>(null);
@@ -69,6 +79,12 @@ export function AskAiForm({ value, onChange, sending, error, wait, onSend }: Ask
     field.setSelectionRange(field.value.length, field.value.length);
   }, [sending, waiting]);
 
+  // On a short screen the message is below the fold. After the focus above, which scrolls too.
+  const messagesRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (error || wait) messagesRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [error, wait]);
+
   const question = AiQuestionSchema.safeParse(value);
   const length = value.trim().length;
   const tooLong = length > AI_QUESTION_MAX_LENGTH;
@@ -107,6 +123,7 @@ export function AskAiForm({ value, onChange, sending, error, wait, onSend }: Ask
   return (
     <form className="flex min-h-0 flex-1 flex-col gap-3" onSubmit={onSubmit}>
       <PanelScroll>
+        {earlier}
         <p>{t('hint')}</p>
         <Textarea
           ref={fieldRef}
@@ -121,16 +138,18 @@ export function AskAiForm({ value, onChange, sending, error, wait, onSend }: Ask
           message={problem}
           hint={t('counter', { count: length, max: AI_QUESTION_MAX_LENGTH })}
         />
+        <div ref={messagesRef} className="flex flex-col gap-1">
+          {errorMessage ? (
+            <p role="alert" className="text-danger">
+              {errorMessage}
+            </p>
+          ) : null}
+          {/* Always mounted, so that a screen reader hears each change. */}
+          <p role="status" className="empty:hidden">
+            {waitMessage}
+          </p>
+        </div>
       </PanelScroll>
-      {errorMessage ? (
-        <p role="alert" className="text-danger">
-          {errorMessage}
-        </p>
-      ) : null}
-      {/* Always mounted, so that a screen reader hears each change. */}
-      <p role="status" className="empty:hidden">
-        {waitMessage}
-      </p>
       <Button
         type="submit"
         className="self-end"

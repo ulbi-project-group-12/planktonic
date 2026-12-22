@@ -18,6 +18,8 @@ interface AiRequestViewProps {
   cancelError: unknown;
   onCancel: () => void;
   onNewQuestion: () => void;
+  /** Drops a question whose state cannot be read, for good. */
+  onForget: () => void;
 }
 
 export function AiRequestView({
@@ -28,6 +30,7 @@ export function AiRequestView({
   cancelError,
   onCancel,
   onNewQuestion,
+  onForget,
 }: AiRequestViewProps) {
   const t = useTranslations('ai.request');
   const errorText = useApiErrorText();
@@ -38,16 +41,24 @@ export function AiRequestView({
   // once the question ends: each takes the focus with it. It goes to the state and never to a
   // button: an Enter pressed twice or held would press that one too.
   const statusRef = useRef<HTMLDivElement>(null);
-  const previousRef = useRef({ requestId, cancelling, waiting });
+  const previousRef = useRef({ requestId, cancelling, waiting, unreachable });
   useEffect(() => {
     const previous = previousRef.current;
-    previousRef.current = { requestId, cancelling, waiting };
+    previousRef.current = { requestId, cancelling, waiting, unreachable };
     if (requestId === null) return;
     const accepted = previous.requestId === null;
     const cancelEnded = previous.cancelling && !cancelling;
     const questionEnded = previous.waiting && !waiting;
-    if (accepted || cancelEnded || questionEnded) focusIfLost(statusRef.current);
-  }, [requestId, cancelling, waiting]);
+    // "Forget" goes once the question can be read again.
+    const readAgain = previous.unreachable && !unreachable;
+    if (accepted || cancelEnded || questionEnded || readAgain) focusIfLost(statusRef.current);
+  }, [requestId, cancelling, waiting, unreachable]);
+
+  // Below a long question the message would be out of sight.
+  const cancelErrorRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (cancelError) cancelErrorRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [cancelError]);
 
   return (
     <>
@@ -96,12 +107,12 @@ export function AiRequestView({
           {status === 'DONE' && request?.result ? (
             <Markdown content={request.result.text} className="break-words text-fg-primary" />
           ) : null}
+          {cancelError && waiting ? (
+            <p ref={cancelErrorRef} role="alert" className="text-danger">
+              {t('cancelNotSent')}
+            </p>
+          ) : null}
         </PanelScroll>
-      ) : null}
-      {cancelError && waiting ? (
-        <p role="alert" className="text-danger">
-          {t('cancelNotSent')}
-        </p>
       ) : null}
       {waiting ? (
         <Button
@@ -116,9 +127,16 @@ export function AiRequestView({
         </Button>
       ) : requestId !== null ? (
         // Also while nothing has loaded yet, so an unreachable request never traps the panel.
-        <Button key="new" variant="secondary" className="self-end" onClick={onNewQuestion}>
-          {t('newQuestion')}
-        </Button>
+        <div key="new" className="flex justify-end gap-2">
+          {unreachable && !request ? (
+            <Button variant="secondary" onClick={onForget}>
+              {t('forget')}
+            </Button>
+          ) : null}
+          <Button variant="secondary" onClick={onNewQuestion}>
+            {t('newQuestion')}
+          </Button>
+        </div>
       ) : null}
     </>
   );
