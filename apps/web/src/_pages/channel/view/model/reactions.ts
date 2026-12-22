@@ -14,7 +14,9 @@ import {
 } from '@app/contracts';
 import { toggleReaction } from '@/features/react';
 import {
+  assertNotedSession,
   getSessionStamp,
+  noteSessionStamp,
   type AppSocket,
   getApiErrorCode,
   getSocket,
@@ -174,10 +176,16 @@ export function useToggleReaction(
   return useMutation({
     mutationKey: reactionsMutationKey(channelId),
     scope: { id: `reactions:${channelId}` },
-    mutationFn: ({ messageId, emoji, on }: ToggleReactionVariables) =>
-      on ? reactionsAdd(channelId, messageId, emoji) : reactionsRemove(channelId, messageId, emoji),
-    onMutate: async ({ messageId, emoji, on }) => {
-      const session = getSessionStamp();
+    mutationFn: (variables: ToggleReactionVariables) => {
+      assertNotedSession(variables);
+      const { messageId, emoji, on } = variables;
+      return on
+        ? reactionsAdd(channelId, messageId, emoji)
+        : reactionsRemove(channelId, messageId, emoji);
+    },
+    onMutate: async (variables) => {
+      const { messageId, emoji, on } = variables;
+      const session = noteSessionStamp(variables);
       await Promise.all([
         queryClient.cancelQueries({ queryKey: messagesQueryKey(channelId) }),
         queryClient.cancelQueries({ queryKey: unreadWindowsKey(channelId) }),
@@ -185,6 +193,8 @@ export function useToggleReaction(
       // Whether the reader had the emoji before this step: a second put queued behind the first
       // starts from "had it", so its rollback does not take back what the first one put.
       let hadIt = false;
+      // The session ended during the wait: the chips are the next reader's, nothing will be sent.
+      if (session !== getSessionStamp()) return { hadIt, session };
       updateMessageReactions(queryClient, channelId, messageId, (chips) => {
         hadIt = chips.some((chip) => chip.emoji === emoji && chip.mine);
         return toggleReaction(chips, emoji, on);

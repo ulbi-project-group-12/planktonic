@@ -79,6 +79,27 @@ export function assertSessionStamp(stamp: string): void {
   if (stamp !== getSessionStamp()) throw new ApiError(401, undefined);
 }
 
+const stampsByVariables = new WeakMap<object, string>();
+
+/**
+ * For a mutation whose `onMutate` awaits (or that has a `scope`): names the session it starts in,
+ * and keeps the name under its variables, because `mutationFn` is not given what `onMutate`
+ * returned. Call it before the first `await`; `mutationFn` then calls `assertNotedSession`.
+ */
+export function noteSessionStamp(variables: object): string {
+  const stamp = getSessionStamp();
+  stampsByVariables.set(variables, stamp);
+  return stamp;
+}
+
+/**
+ * Refuses to send a mutation once the session noted for it has ended. The queue of a `scope` is no
+ * protection: `queryClient.clear()` empties it, and a mutation still in `onMutate` then runs.
+ */
+export function assertNotedSession(variables: object): void {
+  assertSessionStamp(stampsByVariables.get(variables) ?? 'not noted');
+}
+
 let refreshPromise: Promise<RefreshResult> | undefined;
 let refreshPromiseGeneration: number | undefined;
 let sessionQueue: Promise<void> | undefined;
@@ -115,6 +136,15 @@ function getSignedOutFlag(): string | null {
 
 function hasSignedOutFlag(): boolean {
   return getSignedOutFlag() !== null;
+}
+
+/**
+ * Whether nobody is signed in in this browser, in any tab: the sign-out button was pressed and no
+ * sign-in has finished since. `false` after a session that merely expired: nothing tells that
+ * apart from an account signed in in another tab.
+ */
+export function isBrowserSignedOut(): boolean {
+  return hasSignedOutFlag();
 }
 
 function hasNewerSignedOutFlag(previous: string | null): boolean {

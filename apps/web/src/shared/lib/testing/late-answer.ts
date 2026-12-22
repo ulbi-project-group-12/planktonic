@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { onTestFinished } from 'vitest';
+import { onTestFinished, vi } from 'vitest';
 import {
   clearSignedOutFlag,
   ensureSessionHandlers,
@@ -57,4 +57,17 @@ export function holdAnswer(respond: () => Response) {
     return respond();
   };
   return { asked, answer, handler };
+}
+
+/**
+ * Test-only: keeps every `cancelQueries` of the client waiting until `release()`, so a mutation
+ * stays in its `onMutate`, between the click and the request.
+ */
+export function holdCancelQueries(queryClient: QueryClient) {
+  let release: () => void = () => undefined;
+  const released = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const cancel = vi.spyOn(queryClient, 'cancelQueries').mockReturnValue(released);
+  return { cancel, release };
 }

@@ -4,9 +4,10 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tansta
 import { useMemo } from 'react';
 import type { ChannelSavedMessageIdsResponse } from '@app/contracts';
 import {
-  assertSessionStamp,
+  assertNotedSession,
   getSessionStamp,
   getSavedMessageListInChannelQueryKey,
+  noteSessionStamp,
   savedMessageListInChannel,
   savedMessageRemove,
   savedMessageSave,
@@ -64,13 +65,8 @@ function inOrder<T>(queryClient: QueryClient, key: string, request: () => Promis
     inFlight.set(queryClient, queue);
   }
   const previous = queue.get(key) ?? Promise.resolve();
-  const session = getSessionStamp();
-  const send = () => {
-    assertSessionStamp(session);
-    return request();
-  };
   // The previous request's outcome is its own mutation's business: this one runs either way.
-  const next = previous.then(send, send);
+  const next = previous.then(request, request);
   queue.set(key, next);
   const forget = () => {
     if (queue.get(key) === next) queue.delete(key);
@@ -92,14 +88,22 @@ export interface SaveToggle {
 export function useToggleSavedMessage() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ channelId, messageId, saved }: SaveToggle) =>
-      inOrder(queryClient, `${channelId}:${messageId}`, () =>
-        saved ? savedMessageSave(channelId, messageId) : savedMessageRemove(channelId, messageId),
-      ),
-    onMutate: async ({ channelId, messageId, saved }: SaveToggle) => {
-      const session = getSessionStamp();
+    mutationFn: (variables: SaveToggle) => {
+      const { channelId, messageId, saved } = variables;
+      return inOrder(queryClient, `${channelId}:${messageId}`, () => {
+        assertNotedSession(variables);
+        return saved
+          ? savedMessageSave(channelId, messageId)
+          : savedMessageRemove(channelId, messageId);
+      });
+    },
+    onMutate: async (variables: SaveToggle) => {
+      const { channelId, messageId, saved } = variables;
+      const session = noteSessionStamp(variables);
       const queryKey = getSavedMessageListInChannelQueryKey(channelId);
       await queryClient.cancelQueries({ queryKey });
+      // The session ended during the wait: the list is the next person's, nothing will be sent.
+      if (session !== getSessionStamp()) return { previous: undefined, session };
       const previous = queryClient.getQueryData<ChannelSavedMessageIdsResponse>(queryKey);
       // Without a cached list (the channel was never opened, e.g. "Remove" on the Saved page)
       // there is nothing to flip: writing one would claim the channel has no other saves.

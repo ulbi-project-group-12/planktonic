@@ -62,9 +62,14 @@ export function useTaskFiles({ workspaceSlug, projectKey, taskKey }: UseTaskFile
   });
 
   const detachMutation = useMutation({
-    mutationFn: (fileId: string) => taskFilesDetach(workspaceSlug, projectKey, taskKey, fileId),
-    onMutate: async (fileId) => {
+    mutationFn: ({ fileId, session }: { fileId: string; session: string }) => {
+      // The session may have ended while `onMutate` waited.
+      assertSessionStamp(session);
+      return taskFilesDetach(workspaceSlug, projectKey, taskKey, fileId);
+    },
+    onMutate: async ({ fileId, session }) => {
       await queryClient.cancelQueries({ queryKey: detailKey });
+      if (session !== getSessionStamp()) return;
       updateFiles((files) => files.filter((item) => item.id !== fileId));
     },
     // Success or failure, the card rereads the server: the row stays gone when the commit
@@ -76,7 +81,9 @@ export function useTaskFiles({ workspaceSlug, projectKey, taskKey }: UseTaskFile
 
   return {
     attach: (fileId: string) => attachMutation.mutateAsync({ fileId, session: getSessionStamp() }),
-    detach: detachMutation.mutate,
+    detach: (fileId: string) => {
+      detachMutation.mutate({ fileId, session: getSessionStamp() });
+    },
     attachError: attachMutation.error,
     detachError: detachMutation.error,
   };

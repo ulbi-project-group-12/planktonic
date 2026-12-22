@@ -14,7 +14,12 @@ import {
   useToggleReaction,
 } from './reactions';
 import { unreadWindowKey } from './unread-window';
-import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
+import {
+  holdAnswer,
+  holdCancelQueries,
+  leaveFromAnotherTab,
+  startTestSession,
+} from '@/shared/lib/testing';
 
 const CHANNEL = '00000000-0000-7000-8000-0000000000c1';
 const ROUTE = '*/api/channels/:channelId/messages/:messageId/reactions/:emoji';
@@ -649,5 +654,36 @@ describe('the next reader after a failed toggle of an ended session', () => {
 
     expect(chipsOf(queryClient, message.id)).toEqual(mine);
     second.answer();
+  });
+});
+
+describe('a toggle whose session ends before it is sent', () => {
+  it('is not sent as the next reader and leaves their chips alone', async () => {
+    startTestSession();
+    const sent = vi.fn(() => HttpResponse.json({ reactions: [] }));
+    server.use(http.put(ROUTE, sent));
+    const message = msg(1);
+    const queryClient = seed([message]);
+    const onError = vi.fn();
+    const { result } = renderToggle(queryClient, onError);
+    const held = holdCancelQueries(queryClient);
+
+    const toggled = result.current.mutateAsync({ messageId: message.id, emoji: '👍', on: true });
+    const refused = expect(toggled).rejects.toMatchObject({ status: 401 });
+    await waitFor(() => {
+      expect(held.cancel).toHaveBeenCalled();
+    });
+    await leaveFromAnotherTab({ queryClient, nextUserSignsIn: true });
+    queryClient.setQueryData<Feed>(messagesQueryKey(CHANNEL), {
+      pages: [{ messages: [message], hasMore: false }],
+      pageParams: [null],
+    });
+    const chips = vi.spyOn(queryClient, 'setQueryData');
+    held.release();
+    await refused;
+
+    expect(sent).not.toHaveBeenCalled();
+    expect(chips).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
   });
 });

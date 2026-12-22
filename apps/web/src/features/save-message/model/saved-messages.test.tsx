@@ -6,7 +6,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { createQueryClient, getSavedMessageListInChannelQueryKey } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { useSavedMessageIds, useToggleSavedMessage } from './saved-messages';
-import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
+import {
+  holdAnswer,
+  holdCancelQueries,
+  leaveFromAnotherTab,
+  startTestSession,
+} from '@/shared/lib/testing';
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
 const SAVED = '00000000-0000-7000-8000-00000000000a';
@@ -183,4 +188,27 @@ it('does not send a queued request after the session ended', async () => {
   await refused;
 
   expect(removed).not.toHaveBeenCalled();
+});
+
+it('does not send a save, or mark it, when the session ends before the request', async () => {
+  startTestSession();
+  const sent = vi.fn(() => new HttpResponse(null, { status: 204 }));
+  server.use(http.put(`*/api/channels/${CHANNEL}/messages/${OTHER}/saved`, sent));
+  const { wrapper, queryClient } = wrapperWith();
+  const { result } = renderHook(() => useToggleSavedMessage(), { wrapper });
+  const held = holdCancelQueries(queryClient);
+
+  const save = result.current.mutateAsync({ channelId: CHANNEL, messageId: OTHER, saved: true });
+  const refused = expect(save).rejects.toMatchObject({ status: 401 });
+  await waitFor(() => {
+    expect(held.cancel).toHaveBeenCalled();
+  });
+  await leaveFromAnotherTab({ queryClient, nextUserSignsIn: true });
+  const theirs = { messageIds: [SAVED] };
+  queryClient.setQueryData(getSavedMessageListInChannelQueryKey(CHANNEL), theirs);
+  held.release();
+  await refused;
+
+  expect(sent).not.toHaveBeenCalled();
+  expect(queryClient.getQueryData(getSavedMessageListInChannelQueryKey(CHANNEL))).toEqual(theirs);
 });
