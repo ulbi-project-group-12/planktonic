@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import type { QueryClient } from '@tanstack/react-query';
 import type { Ref } from 'react';
 import { type VirtuosoHandle, VirtuosoMockContext, type VirtuosoProps } from 'react-virtuoso';
 import { HttpResponse, http } from 'msw';
@@ -7,7 +8,8 @@ import { server } from '@/shared/api-mocks-node';
 import { createQueryClient, sessionStore } from '@/shared/api';
 import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
-import { applyMessageNewEvent, returnToLatestMessages } from '../model/messages';
+import { applyMessageNewEvent, messagesQueryKey, returnToLatestMessages } from '../model/messages';
+import { getNewMessagesStore } from '../model/new-messages';
 import { ChannelMessages } from './channel-messages';
 
 const ROW = 50;
@@ -93,8 +95,8 @@ vi.mock('react-virtuoso', async (importOriginal) => {
 
 // The bar shows itself by the layout, which jsdom does not have. Here only its button matters.
 vi.mock('./channel-unread-above', () => ({
-  ChannelUnreadAbove: ({ onGo }: { onGo: () => void }) => (
-    <button type="button" onClick={onGo}>
+  ChannelUnreadAbove: (props: { onGo: () => void; liveReachesEnd: boolean }) => (
+    <button type="button" onClick={props.onGo} data-live={props.liveReachesEnd}>
       Go to first unread
     </button>
   ),
@@ -131,27 +133,38 @@ async function post<T>(url: string, body: unknown): Promise<T> {
   return (await response.json()) as T;
 }
 
-/** A channel of 40 foreign messages, whose live page starts at `liveFrom`. */
-async function serveChannel({ lastReadSeq = 40, liveFrom = 1 } = {}) {
+/**
+ * A channel of `count` foreign messages, whose live page starts at `liveFrom`. `grow` adds messages
+ * no live event tells of.
+ */
+async function serveChannel({
+  count = 40,
+  lastReadSeq = count,
+  liveFrom = 1,
+}: { count?: number; lastReadSeq?: number; liveFrom?: number } = {}) {
   const url = `${API}/${SLUG}/projects/${KEY}/channels`;
   const { id } = await post<{ id: string }>(url, { name: `link-${uuidv7()}` });
   const entry = ((await (await fetch(url)).json()) as { id: string }[]).find(
     (item) => item.id === id,
   );
-  const all = Array.from({ length: 40 }, (_, index) => message(index + 1, id));
+  let from = liveFrom;
+  const all = Array.from({ length: count }, (_, index) => message(index + 1, id));
   const asked = { around: [] as string[], before: [] as string[] };
+  /** What the answers with the latest page and with an older one wait for. */
+  const latest = { held: Promise.resolve() };
+  const older = { held: Promise.resolve() };
   server.use(
     http.get(`*/api/workspaces/${SLUG}/projects/${KEY}/channels`, () =>
       HttpResponse.json([
         {
           ...entry,
           lastReadSeq: String(lastReadSeq),
-          unreadCount: 40 - lastReadSeq,
+          unreadCount: all.length - lastReadSeq,
           mentionCount: 0,
         },
       ]),
     ),
-    http.get(`*/api/channels/${id}/messages`, ({ request }) => {
+    http.get(`*/api/channels/${id}/messages`, async ({ request }) => {
       const params = new URL(request.url).searchParams;
       const around = params.get('aroundSeq');
       const before = params.get('beforeSeq');
@@ -164,13 +177,29 @@ async function serveChannel({ lastReadSeq = 40, liveFrom = 1 } = {}) {
         });
       }
       if (before !== null) asked.before.push(before);
-      if (before !== null || params.get('afterSeq') !== null) {
-        return HttpResponse.json({ messages: [], hasMore: false });
+      if (before !== null) {
+        await older.held;
+        return HttpResponse.json({ messages: all.slice(0, Number(before) - 1), hasMore: false });
       }
-      return HttpResponse.json({ messages: all.slice(liveFrom - 1), hasMore: liveFrom > 1 });
+      const after = params.get('afterSeq');
+      if (after !== null) {
+        const rows = all.slice(Number(after));
+        return HttpResponse.json({ messages: rows.slice(0, 50), hasMore: rows.length > 50 });
+      }
+      await latest.held;
+      return HttpResponse.json({ messages: all.slice(from - 1), hasMore: from > 1 });
     }),
   );
-  return { channelId: id, asked };
+  const grow = (to: number, queryClient: QueryClient) => {
+    // The visit was long ago: the feed is still cached and gets refreshed, the list is read anew.
+    void queryClient.invalidateQueries({ queryKey: messagesQueryKey(id), refetchType: 'none' });
+    queryClient.removeQueries({
+      predicate: ({ queryKey }) => JSON.stringify(queryKey).includes('/projects/'),
+    });
+    while (all.length < to) all.push(message(all.length + 1, id));
+    from = to - 49;
+  };
+  return { channelId: id, asked, latest, older, grow };
 }
 
 const subject = (channelId: string, target?: number, sendCount = 0) => (
@@ -218,11 +247,15 @@ describe('a link to a message of the channel (UL-859)', () => {
     vi.restoreAllMocks();
   });
 
-  const open = (channelId: string, target?: number) => {
-    const view = renderWithApi(subject(channelId, target), {
-      queryClient: createQueryClient({ retry: false }),
-    });
+  const open = (
+    channelId: string,
+    target?: number,
+    queryClient = createQueryClient({ retry: false }),
+  ) => {
+    const view = renderWithApi(subject(channelId, target), { queryClient });
     return {
+      queryClient,
+      leave: view.unmount,
       go: (to?: number, sendCount?: number) => {
         view.rerender(subject(channelId, to, sendCount));
       },
@@ -231,9 +264,9 @@ describe('a link to a message of the channel (UL-859)', () => {
           returnToLatestMessages(view.queryClient, channelId);
         });
       },
-      arrive: () => {
+      arrive: (seq = 41) => {
         act(() => {
-          const arrived = message(41, channelId);
+          const arrived = message(seq, channelId);
           applyMessageNewEvent(view.queryClient, channelId, { message: arrived }, 'someone-else');
         });
       },
@@ -294,6 +327,22 @@ describe('a link to a message of the channel (UL-859)', () => {
       expect(asked.before).toEqual(['11']);
     });
     expect(highlighted()).toContain('foreign 11');
+  });
+
+  it('asks for the older messages again when a refresh took the place of the request', async () => {
+    const { channelId, asked, older } = await serveChannel({ liveFrom: 11 });
+    older.held = new Promise(() => {});
+    const view = open(channelId, 11);
+    await waitFor(() => {
+      expect(asked.before).toEqual(['11']);
+    });
+    older.held = Promise.resolve();
+    // A connect of the socket reads the latest page again.
+    act(() => {
+      void view.queryClient.invalidateQueries({ queryKey: messagesQueryKey(channelId) });
+    });
+    expect(await screen.findByText('foreign 1')).toBeInTheDocument();
+    expect(asked.before).toEqual(['11', '11']);
   });
 
   it('stays at the newest messages when the message is not loaded', async () => {
@@ -372,5 +421,76 @@ describe('a link to a message of the channel (UL-859)', () => {
     });
     await screen.findByText('foreign 15');
     await expectAt(END);
+  });
+
+  it('keeps the oldest message of a full page when a new one comes while it opens', async () => {
+    const { channelId } = await serveChannel({ count: 50 });
+    const view = open(channelId, 1);
+    await screen.findByText('foreign 1');
+    // The feed stands at its top from the start: no scroll event says it is not at its end.
+    view.arrive(51);
+    expect(await screen.findByRole('button', { name: /new message/ })).toBeInTheDocument();
+    expect(highlighted()).toContain('foreign 1');
+    expect(feed().scrollTop).toBe(0);
+  });
+
+  it('follows a new message at once after a link, the unread window and a reset', async () => {
+    const { channelId, latest } = await serveChannel({ lastReadSeq: 2, liveFrom: 11 });
+    const view = open(channelId, 25);
+    await screen.findByText('foreign 25');
+    await expectAt(middleOf(14));
+    fireEvent.click(screen.getByRole('button', { name: 'Go to first unread' }));
+    await screen.findByText('foreign 3');
+    // The latest page is read again under the window.
+    let answer = () => {};
+    latest.held = new Promise((resolve) => {
+      answer = resolve;
+    });
+    view.reset();
+    const bar = screen.getByRole('button', { name: 'Go to first unread' });
+    await waitFor(() => {
+      expect(bar).toHaveAttribute('data-live', 'false');
+    });
+    answer();
+    await waitFor(() => {
+      expect(bar).toHaveAttribute('data-live', 'true');
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to latest messages' }));
+    await screen.findByText('foreign 40');
+    // Before the list has made its first scroll.
+    view.arrive();
+    await screen.findByText('foreign 41');
+    expect(getNewMessagesStore(view.queryClient, channelId).getState().count).toBe(0);
+  });
+
+  it('keeps a message known from an earlier visit when a page of new ones came since', async () => {
+    const { channelId, grow } = await serveChannel({ count: 50 });
+    const visit = open(channelId);
+    await screen.findByText('foreign 50');
+    visit.leave();
+    grow(140, visit.queryClient);
+
+    open(channelId, 10, visit.queryClient);
+    await screen.findByText('foreign 10');
+    expect(await screen.findByRole('button', { name: /new messages/ })).toBeInTheDocument();
+    await expectAt(middleOf(9));
+    expect(highlighted()).toContain('foreign 10');
+  });
+
+  it('opens at the first unread message when the refresh drops the message of the link', async () => {
+    const { channelId, asked, grow } = await serveChannel({ count: 50 });
+    const visit = open(channelId);
+    await screen.findByText('foreign 50');
+    visit.leave();
+    grow(140, visit.queryClient);
+
+    // At the end of the cached page the feed goes on to the newest messages.
+    open(channelId, 50, visit.queryClient);
+    await waitFor(() => {
+      expect(asked.around).toEqual(['51']);
+    });
+    await waitFor(() => {
+      expect(highlighted()).toBeNull();
+    });
   });
 });
