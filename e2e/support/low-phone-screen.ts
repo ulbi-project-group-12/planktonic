@@ -57,6 +57,41 @@ export async function expectOneRowComposer(
 }
 
 /**
+ * Several files with a long name (UL-855): each keeps its Remove button inside the composer, the
+ * list scrolls instead of growing, and Send stays on the screen.
+ */
+export async function expectAttachmentsInside(page: Page, t: Translate): Promise<void> {
+  const composer = page.getByRole('form', { name: t('chat.composer.form') });
+  const longName = (file: number) =>
+    `Screenshot_20261222-150937_com.android.chrome.beta_original_${String(file)}.screenshot.txt`;
+  const names = [1, 2, 3, 4].map(longName);
+  await composer
+    .getByTestId('composer-file-input')
+    .setInputFiles(
+      names.map((name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from('text') })),
+    );
+  // Geometry, not visibility: scrolling to a button would also scroll the clipped box sideways
+  // and hide that the list is wider than the composer.
+  const box = await composer.boundingBox();
+  if (!box) throw new Error('the composer is not shown');
+  for (const name of names) {
+    const remove = composer.getByRole('button', {
+      name: t('chat.composer.removeFile', { name }),
+      exact: true,
+    });
+    await expect
+      .poll(async () => {
+        const button = await remove.boundingBox();
+        return button === null ? Infinity : button.x + button.width - (box.x + box.width);
+      })
+      .toBeLessThanOrEqual(0);
+  }
+  await expect(
+    composer.getByRole('button', { name: t('chat.composer.send'), exact: true }),
+  ).toBeInViewport({ ratio: 1 });
+}
+
+/**
  * With the unread bar shown, the channel still has two messages and the whole Send button on the
  * screen, and nothing is wider than the screen. jsdom has no layout: only a browser can tell.
  */

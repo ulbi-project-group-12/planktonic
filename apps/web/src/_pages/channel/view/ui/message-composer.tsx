@@ -479,7 +479,7 @@ export function MessageComposer({
           ) : null}
         </div>
         {filesAllowed ? (
-          <div className="max-desktop-s:order-1 max-desktop-s:basis-full">
+          <div className="max-desktop-s:order-1 max-desktop-s:min-w-0 max-desktop-s:basis-full">
             <ComposerAttachments uploads={uploads} onRemove={removeUpload} onRetry={retryUpload} />
           </div>
         ) : null}

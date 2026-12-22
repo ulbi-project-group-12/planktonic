@@ -6,6 +6,7 @@ import {
   bodyOf,
   createChannel,
   disposeUnreadChannels,
+  markAllRead,
   type UnreadChannel,
 } from '../support/unread-channel.js';
 
@@ -148,10 +149,7 @@ test('marking all read in one tab clears the bar and the badge in the other tabs
   await expect(message(sameChannel, 31)).toBeInViewport();
   await expect(unreadBadge(elsewhere, channel, 31)).toBeVisible();
 
-  await unreadBar(page)
-    .getByRole('button', { name: t('chat.feed.unreadAbove.markAll') })
-    .click();
-  await expect(unreadBar(page)).toBeHidden();
+  await markAllRead(page, t);
   await expect(unreadBar(sameChannel)).toBeHidden();
   await expect(sidebarEntry(elsewhere, channel)).toBeVisible();
   await expect(sidebarEntry(elsewhere, channel).getByText(/unread message/)).toHaveCount(0);
@@ -234,10 +232,7 @@ test('a reader at the end of a channel longer than one page sees each message th
   await page.goto(channel.path);
   await expect(message(page, 1)).toBeInViewport();
   await page.getByRole('button', { name: t('chat.feed.backToLatest') }).click();
-  await unreadBar(page)
-    .getByRole('button', { name: t('chat.feed.unreadAbove.markAll') })
-    .click();
-  await expect(unreadBar(page)).toBeHidden();
+  await markAllRead(page, t);
   // With nothing unread the channel opens at its end.
   await page.reload();
   await expect(message(page, total)).toBeInViewport({ ratio: 1 });

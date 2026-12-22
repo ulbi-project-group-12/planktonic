@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { type APIRequestContext, request as playwrightRequest } from '@playwright/test';
+import { type APIRequestContext, type Page, request as playwrightRequest } from '@playwright/test';
 import { newClientMsgId } from './client-msg-id.js';
+import type { Translate } from './messages.js';
 import { resetMessageSendQuota } from './rate-limits.js';
 import { seedUsers, seedWorkspace } from './seed-users.js';
 import { expect } from './test.js';
@@ -23,6 +24,20 @@ export interface UnreadChannel {
   path: string;
   /** The owner sends messages up to number `last`; the numbers are the messages' seqs. */
   fillTo: (last: number) => Promise<void>;
+}
+
+/**
+ * Presses "Mark all read" until the bar is gone: the bar ignores a pointer press for half a second
+ * after it appeared or moved (UL-855), and a test can be that fast.
+ */
+export async function markAllRead(page: Page, t: Translate): Promise<void> {
+  const bar = page.getByRole('region', { name: t('chat.feed.unreadAbove.region') });
+  await expect(async () => {
+    if (await bar.isVisible()) {
+      await bar.getByRole('button', { name: t('chat.feed.unreadAbove.markAll') }).click();
+    }
+    await expect(bar).toBeHidden({ timeout: 1000 });
+  }).toPass();
 }
 
 export function bodyOf(seq: number): string {

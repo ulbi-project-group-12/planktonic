@@ -1,6 +1,6 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithIntl } from '@/shared/lib/testing';
 import { UnreadAboveBar } from './unread-above-bar';
 
@@ -75,15 +75,6 @@ describe('UnreadAboveBar (UL-788)', () => {
     expect(await screen.findByText('Marked as read.')).toBeInTheDocument();
   });
 
-  // UL-855: a call that ends leaves the right edge of the narrow bar where the call summary
-  // button was, so the mark is drawn left of the jump. jsdom has no layout: the class holds it.
-  it('keeps Mark all read off the right edge of a narrow screen', () => {
-    renderWithIntl(<UnreadAboveBar {...props()} />);
-    const mark = screen.getByRole('button', { name: 'Mark all read' });
-    expect(mark.parentElement).toHaveClass('max-desktop-s:flex-row-reverse');
-    expect(mark.previousElementSibling).toHaveTextContent('Go to first unread');
-  });
-
   it('uses the Russian few and many plural forms', () => {
     const { rerender } = renderWithIntl(<UnreadAboveBar {...props({ count: 2 })} />, {
       locale: 'ru',
@@ -92,5 +83,91 @@ describe('UnreadAboveBar (UL-788)', () => {
 
     rerender(<UnreadAboveBar {...props({ count: 5 })} />);
     expect(screen.getByText('Выше 5 непрочитанных сообщений')).toBeInTheDocument();
+  });
+});
+
+// UL-855: jsdom has no layout, so the sizes the bar's area reports are played by hand.
+describe('UnreadAboveBar: a press right after the bar appeared or moved', () => {
+  let now = 0;
+  let resize: (height: number) => void = () => {};
+  const observed: Element[] = [];
+
+  function setUp(input: ReturnType<typeof props>) {
+    now = 1000;
+    observed.length = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          resize = (height) => {
+            callback([{ contentRect: { height } } as ResizeObserverEntry], this as never);
+          };
+        }
+        observe(element: Element) {
+          observed.push(element);
+        }
+        disconnect() {}
+      },
+    );
+    const view = renderWithIntl(
+      <div data-testid="area">
+        <div>
+          <UnreadAboveBar {...input} />
+        </div>
+      </div>,
+    );
+    resize(400);
+    return view;
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  const markAll = () => screen.getByRole('button', { name: 'Mark all read' });
+
+  it('ignores it just after the bar appeared and takes it later', async () => {
+    const user = userEvent.setup();
+    const input = props();
+    setUp(input);
+
+    now += 499;
+    await user.click(markAll());
+    expect(input.onMarkAllRead).not.toHaveBeenCalled();
+
+    now += 1;
+    await user.click(markAll());
+    expect(input.onMarkAllRead).toHaveBeenCalledOnce();
+  });
+
+  it('ignores it just after the area of the bar changed its height', async () => {
+    const user = userEvent.setup();
+    const input = props();
+    setUp(input);
+    expect(observed).toEqual([screen.getByTestId('area')]);
+
+    now += 10_000;
+    resize(452);
+    now += 300;
+    await user.click(markAll());
+    expect(input.onMarkAllRead).not.toHaveBeenCalled();
+
+    now += 200;
+    // The same height again is not a move.
+    resize(452);
+    await user.click(markAll());
+    expect(input.onMarkAllRead).toHaveBeenCalledOnce();
+  });
+
+  it('takes a keyboard press at once', async () => {
+    const user = userEvent.setup();
+    const input = props();
+    setUp(input);
+
+    markAll().focus();
+    await user.keyboard('{Enter}');
+    expect(input.onMarkAllRead).toHaveBeenCalledOnce();
   });
 });

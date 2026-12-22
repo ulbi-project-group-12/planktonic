@@ -103,7 +103,11 @@ export function ComposerAttachments({ uploads, onRemove, onRetry }: ComposerAtta
   if (uploads.length === 0) return null;
 
   return (
-    <ul aria-label={t('attachments')} className="flex flex-col gap-1 px-3 pb-2">
+    <ul
+      aria-label={t('attachments')}
+      // Below `desktop-s` several files scroll here, so that they do not push Send off (UL-855).
+      className="flex flex-col gap-1 px-3 pb-2 max-desktop-s:max-h-32 max-desktop-s:overflow-y-auto phone-short:max-h-16"
+    >
       {uploads.map((upload) => (
         <li
           key={upload.localId}

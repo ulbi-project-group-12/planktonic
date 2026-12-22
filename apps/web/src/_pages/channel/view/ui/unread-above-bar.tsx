@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useId, useState } from 'react';
+import { type MouseEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { ArrowUp, CheckCheck } from 'lucide-react';
 import { cn } from '@/shared/lib';
 import { Button, Typography } from '@/shared/ui';
 
 const MARKED_TEXT = { all: 'marked', part: 'markedPart', unknown: 'markedUnknown' } as const;
+
+/** How long after the bar appeared or moved a pointer press on "Mark all read" is ignored. */
+export const MOVED_PRESS_GUARD_MS = 500;
 
 interface UnreadAboveBarProps {
   /** Foreign unread messages above the first visible row; zero hides the bar. */
@@ -45,6 +48,33 @@ export function UnreadAboveBar({
   }, []);
 
   const shown = count > 0;
+  // The bar can come under a finger aimed at something else: it appears, or the header above it
+  // gets lower (a call ends) and it moves up. A tap meant for the button that was there must not
+  // mark the channel read (UL-855, UL-836). The bar's place is the top of the area under the
+  // header, its grandparent: that element changes size when the header does.
+  const barRef = useRef<HTMLDivElement>(null);
+  const movedAtRef = useRef(-Infinity);
+  useEffect(() => {
+    const area = barRef.current?.parentElement?.parentElement;
+    if (!shown || !area || typeof ResizeObserver === 'undefined') return undefined; // jsdom
+    movedAtRef.current = performance.now();
+    // The first report only says what the size is: the bar's appearance is stamped above.
+    let height: number | undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      const next = entry?.contentRect.height;
+      if (height !== undefined && next !== height) movedAtRef.current = performance.now();
+      height = next;
+    });
+    observer.observe(area);
+    return () => {
+      observer.disconnect();
+    };
+  }, [shown]);
+  const markAll = (event: MouseEvent) => {
+    // A keyboard press (`detail` 0) goes to the focused button, wherever it is.
+    if (event.detail > 0 && performance.now() - movedAtRef.current < MOVED_PRESS_GUARD_MS) return;
+    onMarkAllRead();
+  };
   useEffect(() => {
     if (!shown) return undefined;
     // A live region update is posted after the render that made the bar visible, so the
@@ -84,6 +114,7 @@ export function UnreadAboveBar({
       </p>
       {shown ? (
         <div
+          ref={barRef}
           role="region"
           // One row on a narrow screen (UL-853); a failed mark needs a row of its own.
           className={cn(
@@ -103,10 +134,7 @@ export function UnreadAboveBar({
               {t('markFailed')}
             </Typography>
           ) : null}
-          {/* Narrow: Mark all read is drawn left of the jump. At the right edge it would come to
-              where the header's call summary button was when a call ends, and a tap meant for
-              that button would mark the channel read (UL-855). */}
-          <div className="ml-auto flex flex-wrap items-center gap-2 max-desktop-s:flex-row-reverse">
+          <div className="ml-auto flex flex-wrap items-center gap-2">
             <Button
               type="button"
               size="s"
@@ -127,7 +155,7 @@ export function UnreadAboveBar({
                 'max-desktop-s:h-11',
                 markError == null && 'max-desktop-s:relative max-desktop-s:w-11 max-desktop-s:px-0',
               )}
-              onClick={onMarkAllRead}
+              onClick={markAll}
             >
               {/* While loading the spinner takes the icon's place in the square button. */}
               <CheckCheck
