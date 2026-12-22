@@ -924,15 +924,32 @@ export function ChannelMessages({
 
   const readerIsLeaving = () => performance.now() - readerLeavingAtRef.current < READER_SCROLL_MS;
 
+  /**
+   * Whether the feed only lost height at its end: by its height before, it still stands there. The
+   * unread bar or a growing composer takes more than the slack, and the browser cuts the offset
+   * when rows turn out shorter in the same frame, so the feed can look scrolled up. A scroll up of
+   * the reader's wins: with other input just before (a scrollbar, a click) the offset must be
+   * exactly at that end.
+   */
+  const onlyLostHeight = (list: HTMLElement): boolean => {
+    const size = knownSizeRef.current;
+    if (size?.list !== list || size.viewport <= list.clientHeight || readerIsLeaving())
+      return false;
+    const byReader = performance.now() - readerInputAtRef.current < READER_SCROLL_MS;
+    const gapBefore = list.scrollHeight - list.scrollTop - size.viewport;
+    return gapBefore <= (byReader ? 1 : AT_BOTTOM_SLACK_PX);
+  };
+
   /** Notes a scroll of the reader's since the offset was last known: up, they have left the end. */
   const noteReaderScroll = (list: HTMLElement) => {
     const known = knownTopRef.current;
     knownTopRef.current = list.scrollTop;
     const size = knownSizeRef.current;
+    const lostHeight = onlyLostHeight(list);
     noteSize(list);
     // Content that got shorter moves the offset up too: the old one lies beyond the end then.
     const cutOff = known > list.scrollHeight - list.clientHeight + 1;
-    if (list.scrollTop < known && !cutOff && !isAtBottom(list)) {
+    if (list.scrollTop < known && !cutOff && !lostHeight && !isAtBottom(list)) {
       atBottomRef.current = false;
       // Content that got shorter and grew again can look the same, and the list's repeat puts that
       // right. So only a scroll in a feed of the same size counts here, and not one to where the
@@ -959,6 +976,7 @@ export function ChannelMessages({
     const before = feedSizeRef.current;
     feedSizeRef.current = measureFeed(list);
     const now = performance.now();
+    const lostHeight = onlyLostHeight(list);
     noteReaderScroll(list);
     // A message can grow with no scroll to tell it by, so an old change of size says nothing.
     const resized =
@@ -968,7 +986,7 @@ export function ChannelMessages({
     const followed = now - followedAtRef.current < SETTLE_MS;
     const settling = resized || followed;
     const byReader = now - readerInputAtRef.current < READER_SCROLL_MS;
-    if (!atBottomRef.current || byReader || readerIsLeaving() || !settling) {
+    if (!atBottomRef.current || (!lostHeight && (byReader || readerIsLeaving() || !settling))) {
       const atEnd = isAtBottom(list);
       // The input that brought the reader to the end does not explain the scrolls after it. While
       // the feed is being followed, it was the list that came back, and the reader may be leaving.

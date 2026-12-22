@@ -303,6 +303,121 @@ describe('ChannelMessages scroll (UL-830)', () => {
     }
   });
 
+  // The unread bar takes 54 px, more than the slack: 246 px of the 300 px viewport are left.
+  it('follows on when rows measure shorter in the frame the unread bar appears', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      view.growTo(1030);
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      expect(view.feed.scrollTop).toBe(730);
+      // The browser cuts the offset to the new end before the bar takes its height.
+      view.growTo(1000);
+      view.resizeTo(246);
+      view.scrollTo(700);
+      view.arrive(22);
+      await screen.findByText('foreign 22');
+      expect(view.pill()).not.toBeInTheDocument();
+      expect(view.feed.scrollTop).toBe(754);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('shows the last message of a batch when the unread bar appears and nothing follows', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      view.growTo(1700);
+      act(() => {
+        for (let seq = 21; seq <= 30; seq += 1) {
+          const arrived = message(seq, channel.id);
+          applyMessageNewEvent(view.queryClient, channel.id, { message: arrived }, 'someone-else');
+        }
+      });
+      await screen.findByText('foreign 30');
+      expect(view.feed.scrollTop).toBe(1400);
+      // No later message would bring the feed back, and no pill says that one is hidden.
+      view.growTo(1678);
+      view.resizeTo(246);
+      view.scrollTo(1378);
+      expect(view.feed.scrollTop).toBe(1432);
+      expect(view.pill()).not.toBeInTheDocument();
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('stays at the end when the unread bar appears long after the last follow', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      // A slow device: the scroll event comes after the settle, at the offset of the follow.
+      view.wait(400);
+      view.resizeTo(246);
+      view.scrollTo(700);
+      expect(view.feed.scrollTop).toBe(754);
+      view.arrive(22);
+      await screen.findByText('foreign 22');
+      expect(view.pill()).not.toBeInTheDocument();
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('stays at the end while the composer grows line by line, also after a click', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      fireEvent.pointerDown(view.feed);
+      for (const viewport of [240, 180, 120]) {
+        view.resizeTo(viewport);
+        fireEvent.scroll(view.feed);
+        expect(view.feed.scrollTop).toBe(1000 - viewport);
+      }
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      expect(view.pill()).not.toBeInTheDocument();
+    } finally {
+      view.restore();
+    }
+  });
+
+  it.each([
+    {
+      how: 'a wheel step',
+      top: 660,
+      input: (feed: HTMLElement) => fireEvent.wheel(feed, { deltaY: -40 }),
+    },
+    {
+      how: 'a scrollbar drag',
+      top: 660,
+      input: (feed: HTMLElement) => fireEvent.pointerDown(feed),
+    },
+    { how: 'a jump with no input', top: 400, input: () => undefined },
+  ])('lets $how up win in the frame the unread bar appears', async ({ top, input }) => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      view.arrive(21);
+      await screen.findByText('foreign 21');
+      input(view.feed);
+      view.resizeTo(246);
+      view.scrollTo(top);
+      expect(view.feed.scrollTop).toBe(top);
+      view.arrive(22);
+      await waitFor(() => {
+        expect(view.pill()).toBeInTheDocument();
+      });
+      expect(view.feed.scrollTop).toBe(top);
+    } finally {
+      view.restore();
+    }
+  });
+
   it('follows in a channel opened right after scrolling up in another one', async () => {
     const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
     const view = await openAtEnd(channel.id);
