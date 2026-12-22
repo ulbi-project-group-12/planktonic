@@ -1,7 +1,7 @@
 // Removing a member from the workspace takes their tasks in every project off them (UL-771), the
 // tasks of people removed before that (UL-807), and task edits that deadlock with a removal.
 import { readdir, readFile } from 'node:fs/promises';
-import { TASK_UPDATED_EVENT, TaskUpdatedEvent } from '@app/contracts';
+import { TASK_MOVED_EVENT, TASK_UPDATED_EVENT, TaskUpdatedEvent } from '@app/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BASE_BOARD_COLUMNS } from '../../src/core/prisma/base-board-columns.js';
 import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
@@ -530,7 +530,7 @@ describe('a task edit that Postgres aborts as a deadlock victim (UL-807)', () =>
     expect(publish).toHaveBeenCalledOnce();
   });
 
-  it('repeats a board move with one history entry and one event', async () => {
+  it('repeats a board move with one history entry and one event of each type', async () => {
     const { workspaceId, editor, everyone } = await setup();
     const web = await createProject(workspaceId, 'WEB', everyone, [null]);
     const attempts = vi.spyOn(stand.apps[0]!.get(TasksRepository), 'moveTask');
@@ -549,7 +549,11 @@ describe('a task edit that Postgres aborts as a deadlock victim (UL-807)', () =>
     expect(attempts).toHaveBeenCalledTimes(2);
     expect(await stateOf(web.tasks[0]!)).toEqual({ assigneeId: null, version: 2 });
     expect(await eventsOf(web.tasks[0]!)).toHaveLength(1);
-    expect(publish).toHaveBeenCalledOnce();
+    // One of each, both of the attempt that was committed: the aborted one has published nothing.
+    expect(publish.mock.calls.map(([, event, payload]) => [event, payload])).toEqual([
+      [TASK_MOVED_EVENT, expect.objectContaining({ taskKey: 'WEB-1', version: 2 })],
+      [TASK_UPDATED_EVENT, expect.objectContaining({ version: 2 })],
+    ]);
   });
 
   it(
