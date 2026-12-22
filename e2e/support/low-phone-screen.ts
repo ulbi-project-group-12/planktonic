@@ -39,7 +39,8 @@ export async function expectRoomForTheFeed(
   };
   expect(await height(feed)).toBeGreaterThanOrEqual(130);
   expect(await height(bar)).toBeLessThanOrEqual(52);
-  expect(await height(page.locator('main header'))).toBeLessThanOrEqual(50);
+  // One row of buttons; a long channel name takes two lines of the title.
+  expect(await height(page.locator('main header'))).toBeLessThanOrEqual(58);
   // A string: this package compiles without the DOM types.
   expect(
     await page.evaluate<number>(
