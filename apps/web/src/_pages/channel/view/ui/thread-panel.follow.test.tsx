@@ -223,6 +223,9 @@ async function openThread(lastLoaded: number, targetReplyId: string | null = nul
   const openEditor = (edited: ThreadReplyResponse) => {
     rerender(panel(null, edited));
   };
+  const closeEditor = () => {
+    rerender(panel(null));
+  };
   /** The same, and the reader stands in the field. */
   const edit = (edited: ThreadReplyResponse) => {
     openEditor(edited);
@@ -230,7 +233,7 @@ async function openThread(lastLoaded: number, targetReplyId: string | null = nul
       screen.getByRole('textbox', { name: 'Edit message' }).focus();
     });
   };
-  return { queryClient, unmount, arrive, link, edit, openEditor };
+  return { queryClient, unmount, arrive, link, edit, openEditor, closeEditor };
 }
 
 const sendReply = async (user: ReturnType<typeof userEvent.setup>, body: string) => {
@@ -400,6 +403,9 @@ describe('ThreadPanel: following new replies (UL-851)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load the thread.");
     expect(pill()).toBeEnabled();
     expect(pill()).toHaveFocus();
+    // Enter still held from the press does not read again; a new press does.
+    expect(fireEvent.keyDown(pill()!, { key: 'Enter', repeat: true })).toBe(false);
+    expect(fireEvent.keyDown(pill()!, { key: 'Enter' })).toBe(true);
     thread.failing = false;
     await user.click(pill()!);
     expect(await screen.findByText('reply 10')).toBeInTheDocument();
@@ -585,6 +591,23 @@ describe('ThreadPanel: following new replies (UL-851)', () => {
     resize({});
 
     expect(list().scrollTop).toBe(400);
+  });
+
+  it('follows again once a reader at the end has saved an edit', async () => {
+    const thread = serveThread(6);
+    const { arrive, openEditor, closeEditor } = await openThread(6);
+    scrollTo(400);
+    layout.extra = 80;
+    openEditor(reply(6));
+    resize({});
+
+    // The saved reply is a line taller than it was.
+    layout.extra = 12;
+    closeEditor();
+    await arrive(thread);
+
+    expect(gap()).toBe(0);
+    expect(pill()).not.toBeInTheDocument();
   });
 
   it('leaves the field of a reader who edits a reply where it is, and counts', async () => {

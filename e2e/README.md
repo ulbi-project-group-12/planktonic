@@ -105,6 +105,9 @@ member still has it, with Retry, after the first tab loads again.
 to the login screen by itself, an answer to the member's request that arrives only then leaves no
 toast, name or language behind, and the owner who signs in there sees nothing of the member.
 
+`tests/long-sidebar.spec.ts` covers a sidebar longer than the screen with unread channels in it, at 1024
+and 1280 px: it scrolls inside itself and does not stretch the page (found with UL-851).
+
 `tests/standup-participation.spec.ts` covers two people on one standup day (UL-374): the owner has
 the day open, a colleague answers in a browser of their own, and the owner's counter and lists change
 without a reload. The day is opened by `apps/api/prisma/open-standup-day.ts` through `runApiScript`,

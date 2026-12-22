@@ -443,6 +443,10 @@ export function ThreadPanel({
               className="shadow-md"
               loading={follow.endLoad === 'loading'}
               onClick={follow.goToEnd}
+              onKeyDown={(event) => {
+                // After a failure the focus is here again: a held key would read without a pause.
+                if (event.key === 'Enter' && event.repeat) event.preventDefault();
+              }}
             >
               <ArrowDown className="size-4" aria-hidden />
               {t('newReplies', { count: follow.newCount })}

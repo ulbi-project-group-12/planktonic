@@ -159,15 +159,18 @@ export function useThreadFollow({
   }, [scrollToEnd, setFollowing]);
 
   /** The list or its viewport changed size, or what is loaded did. */
-  const settle = useCallback(() => {
-    const scroller = scrollerRef.current;
-    const shown = shownRef.current;
-    if (!scroller || !shown || seekingRef.current || followingRef.current) return;
-    // Everything fits, or the reader's place has become the end: nothing has to move.
-    const atEnd = isAtVeryEnd(scroller, shown.hasNextPage);
-    setFollowing(atEnd);
-    if (atEnd) markSeen();
-  }, [markSeen, setFollowing]);
+  const settle = useCallback(
+    (isAtEnd = isAtVeryEnd) => {
+      const scroller = scrollerRef.current;
+      const shown = shownRef.current;
+      if (!scroller || !shown || seekingRef.current || followingRef.current) return;
+      // Everything fits, or the reader's place has become the end: nothing has to move.
+      const atEnd = isAtEnd(scroller, shown.hasNextPage);
+      setFollowing(atEnd);
+      if (atEnd) markSeen();
+    },
+    [markSeen, setFollowing],
+  );
 
   /** Focuses the last reply, once the button that was pressed is about to go. */
   const focusLastReply = useCallback(() => {
@@ -213,7 +216,8 @@ export function useThreadFollow({
       showEditor();
     }
     if (!followingRef.current) {
-      settle();
+      // A saved reply is a little taller than it was ("edited"): its reader is still at the end.
+      settle(before?.isEditing && !isEditing ? isNearEnd : isAtVeryEnd);
       return;
     }
     if (before?.rowCount !== rowCount || before.lastRowKey !== lastRowKey) follow();
