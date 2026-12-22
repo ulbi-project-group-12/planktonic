@@ -561,8 +561,9 @@ export function invalidateChannelDetail(
 }
 
 /**
- * Refetches the channel lists after a connect. After a disconnect project channel lists and every
- * channel detail join them, because their change events may have been missed. The promise settles
+ * Refetches the conversation lists after a connect. When events may have been missed (a
+ * disconnect, or a subscription older than the first connect), project channel lists, project
+ * lists and details, channel details and protected project-scoped queries join them. The promise settles
  * when TanStack Query has finished the refetches the invalidation started, so the connection's
  * `syncing` state covers the whole catch-up.
  */
@@ -599,10 +600,12 @@ function invalidateChannelAccessQueries(
 
 /**
  * Listens to `channel:removed`, `direct-messages:changed`, `channel:changed` and
- * `channel:updated`. An event sent while the socket was down is lost (at most once), so the first
- * `connect` after a `disconnect` catches up the channel lists and every channel detail whose data
- * may predate a missed event. The connection transport runs that catch-up and owns the `syncing`
- * state; an open channel the user lost refetches on its own when its feed reconnects.
+ * `channel:updated`. An event sent while the socket was not connected is lost (at most once): after
+ * a `disconnect`, and before the first `connect` when the subscription is made earlier (UL-845).
+ * The `connect` that follows reads again what may predate a lost event: channel and project lists
+ * and details, and every protected project-scoped query (tasks, board, "My work" and the rest).
+ * The connection transport runs that catch-up and owns the `syncing` state; an open channel the
+ * user lost refetches on its own when its feed reconnects.
  *
  * An event that arrives while a catch-up runs cancels the catch-up's in-flight refetch of the
  * same query (it may have read before the change) and starts its own. The catch-up's promise then
@@ -620,7 +623,8 @@ export function subscribeToChannelAccess(
   queryClient: QueryClient,
   socket: Pick<AppSocket, 'on' | 'off'> & Partial<Pick<AppSocket, 'connected'>>,
 ): () => void {
-  let missedEvents = false;
+  // Before the first `connect` nothing was heard: what is cached by then is read again.
+  let missedEvents = socket.connected !== true;
   // Catch-ups of this subscription (and the event refetches that joined them) not yet settled.
   let catchingUp = 0;
   const counted = async (task: () => Promise<void>) => {

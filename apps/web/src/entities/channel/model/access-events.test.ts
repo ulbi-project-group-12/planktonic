@@ -1015,6 +1015,8 @@ describe('subscribeToChannelAccess', () => {
 
   it('refetches a cached DM, group and project channel details on a reconnect', async () => {
     const { socket, emit } = fakeSocket();
+    // Connected before anything was read: nothing to catch up until a disconnect (UL-845).
+    (socket as { connected: boolean }).connected = true;
     const { queryClient, keys } = seeded();
     const dm = getChannelGetByIdQueryKey('team', DM);
     const group = getChannelGetByIdQueryKey('team', GROUP);
@@ -1168,6 +1170,8 @@ describe('subscribeToChannelAccess', () => {
 
   it('refetches the channel lists on a reconnect, when a channel:removed may have been missed', async () => {
     const { socket, emit } = fakeSocket();
+    // Connected before anything was read: nothing to catch up until a disconnect (UL-845).
+    (socket as { connected: boolean }).connected = true;
     const { queryClient, keys } = seeded();
     const unsubscribe = subscribeToChannelAccess(queryClient, socket);
 
@@ -1272,6 +1276,8 @@ describe('subscribeToChannelAccess', () => {
 
   it('refetches the project list on a reconnect', async () => {
     const { socket, emit } = fakeSocket();
+    // Connected before anything was read: nothing to catch up until a disconnect (UL-845).
+    (socket as { connected: boolean }).connected = true;
     const queryClient = createQueryClient({ retry: false });
     const projects = getProjectListQueryKey('team');
     queryClient.setQueryData(projects, []);
@@ -1290,6 +1296,8 @@ describe('subscribeToChannelAccess', () => {
 
   it('refetches the project detail on a reconnect', async () => {
     const { socket, emit } = fakeSocket();
+    // Connected before anything was read: nothing to catch up until a disconnect (UL-845).
+    (socket as { connected: boolean }).connected = true;
     const queryClient = createQueryClient({ retry: false });
     const detail = getProjectGetByKeyQueryKey('team', 'WEB');
     queryClient.setQueryData(detail, { cached: true });
@@ -2027,5 +2035,158 @@ describe('subscribeToChannelAccess', () => {
       unsubscribe();
       stop();
     });
+  });
+});
+
+describe('first connect (UL-845)', () => {
+  /** The task screens' reads: board, list, card, history and "My tasks". */
+  const taskReads = [
+    getBoardGetQueryKey('team', 'WEB'),
+    getTaskListQueryKey('team', 'WEB'),
+    getTaskGetByKeyQueryKey('team', 'WEB', 'WEB-1'),
+    getTaskListEventsQueryKey('team', 'WEB', 'WEB-1'),
+    getTaskListMineQueryKey('team'),
+  ] as const;
+
+  /** `connected` left out: the parameter allows it, and it must count as not connected. */
+  function socketWith(connected?: boolean) {
+    const socket = { on: vi.fn(), off: vi.fn(), connected };
+    return socket as unknown as Pick<AppSocket, 'on' | 'off' | 'connected'>;
+  }
+
+  /** What the transport does on a `connect`: runs every registered catch-up. */
+  function connect(): Promise<unknown> {
+    return Promise.all([...connectionMocks.tasks].map((task) => task()));
+  }
+
+  /** A mounted read, answered by hand. */
+  function mounted(
+    queryClient: ReturnType<typeof createQueryClient>,
+    queryKey: readonly unknown[],
+  ) {
+    const reads: { signal: AbortSignal; answer: (value: unknown) => void }[] = [];
+    const observer = new QueryObserver(queryClient, {
+      queryKey,
+      queryFn: ({ signal }) =>
+        new Promise<unknown>((answer) => {
+          reads.push({ signal, answer });
+        }),
+    });
+    return { reads, stop: observer.subscribe(() => undefined) };
+  }
+
+  async function answered(
+    queryClient: ReturnType<typeof createQueryClient>,
+    queryKey: readonly unknown[],
+  ) {
+    const query = mounted(queryClient, queryKey);
+    query.reads[0]!.answer({ read: 'before the socket' });
+    await vi.waitFor(() => {
+      expect(queryClient.getQueryData(queryKey)).toBeDefined();
+    });
+    return query;
+  }
+
+  it.each([
+    ['not connected', false],
+    ['of unknown state', undefined],
+  ])(
+    'reads the mounted task screens once more when the socket was %s at subscribe',
+    async (_case, connected) => {
+      const queryClient = createQueryClient({ retry: false });
+      const queries = await Promise.all(taskReads.map((key) => answered(queryClient, key)));
+      const unsubscribe = subscribeToChannelAccess(queryClient, socketWith(connected));
+
+      let settled = false;
+      const catchUp = connect().then(() => {
+        settled = true;
+      });
+      await vi.waitFor(() => {
+        for (const query of queries) expect(query.reads).toHaveLength(2);
+      });
+      // `syncing` lasts as long as the catch-up: not before the last read is in.
+      for (const query of queries.slice(1)) query.reads[1]!.answer({ read: 'again' });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(settled).toBe(false);
+      queries[0]!.reads[1]!.answer({ read: 'again' });
+      await catchUp;
+      for (const key of taskReads) {
+        expect(queryClient.getQueryData(key)).toEqual({ read: 'again' });
+      }
+
+      unsubscribe();
+      for (const query of queries) query.stop();
+    },
+  );
+
+  it('reads nothing when nothing was read before the connect', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const unsubscribe = subscribeToChannelAccess(queryClient, socketWith(false));
+
+    await connect();
+    expect(queryClient.getQueryCache().getAll()).toHaveLength(0);
+
+    // A screen opened after the connect reads once.
+    const board = mounted(queryClient, taskReads[0]);
+    expect(board.reads).toHaveLength(1);
+
+    unsubscribe();
+    board.stop();
+  });
+
+  it('sends again a board read still in flight at the connect', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const board = mounted(queryClient, taskReads[0]);
+    const unsubscribe = subscribeToChannelAccess(queryClient, socketWith(false));
+    const signal = board.reads[0]!.signal;
+
+    const catchUp = connect();
+    await vi.waitFor(() => {
+      expect(board.reads).toHaveLength(2);
+    });
+    expect(signal.aborted).toBe(true);
+    board.reads[1]!.answer({ read: 'again' });
+    await catchUp;
+    expect(board.reads).toHaveLength(2);
+    expect(queryClient.getQueryData(taskReads[0])).toEqual({ read: 'again' });
+
+    unsubscribe();
+    board.stop();
+  });
+
+  it('reads once: not on a second connect, nor twice after a remount', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const board = await answered(queryClient, taskReads[0]);
+    // Strict mode: mounted, cleaned up, mounted again.
+    subscribeToChannelAccess(queryClient, socketWith(false))();
+    const unsubscribe = subscribeToChannelAccess(queryClient, socketWith(false));
+
+    const catchUp = connect();
+    await vi.waitFor(() => {
+      expect(board.reads).toHaveLength(2);
+    });
+    board.reads[1]!.answer({ read: 'again' });
+    await catchUp;
+    await connect();
+    expect(board.reads).toHaveLength(2);
+
+    unsubscribe();
+    board.stop();
+  });
+
+  it('leaves task screens alone when subscribed on a live connection', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const board = await answered(queryClient, taskReads[0]);
+    const directMessages = getChannelListDirectMessagesQueryKey('team');
+    queryClient.setQueryData(directMessages, []);
+
+    const unsubscribe = subscribeToChannelAccess(queryClient, socketWith(true));
+    await connect();
+
+    expect(board.reads).toHaveLength(1);
+    expect(queryClient.getQueryState(directMessages)?.isInvalidated).toBe(true);
+
+    unsubscribe();
+    board.stop();
   });
 });

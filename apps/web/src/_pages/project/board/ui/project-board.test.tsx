@@ -1,10 +1,21 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, delay, http } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { io } from 'socket.io-client';
+import { describe, expect, it, vi } from 'vitest';
 import type { BoardResponse } from '@app/contracts';
+import { useChannelAccessEvents } from '@/entities/channel';
+import {
+  getConnectionState,
+  getSocket,
+  resetConnectionStore,
+  resetSocket,
+  sessionStore,
+} from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { ProjectBoard } from './project-board';
+
+vi.mock('socket.io-client', () => ({ io: vi.fn() }));
 
 const SLUG = 'board-page';
 const KEY = 'WEB';
@@ -154,5 +165,72 @@ describe('ProjectBoard (UL-293)', () => {
     );
     renderWithApi(<ProjectBoard workspaceSlug={SLUG} projectKey={KEY} />);
     expect(await screen.findByRole('heading', { name: 'Project not found' })).toBeInTheDocument();
+  });
+});
+
+describe('ProjectBoard and the first connect of the socket (UL-845)', () => {
+  function LiveEvents() {
+    useChannelAccessEvents();
+    return null;
+  }
+
+  it('shows a move saved between its first read and the connect, with no event', async () => {
+    const listeners = new Map<string, Set<() => void>>();
+    const transport = {
+      on(event: string, listener: () => void) {
+        listeners.set(event, (listeners.get(event) ?? new Set()).add(listener));
+      },
+      off(event: string, listener: () => void) {
+        listeners.get(event)?.delete(listener);
+      },
+      io: { on: vi.fn(), off: vi.fn() },
+      connected: false,
+      active: true,
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    };
+    vi.mocked(io).mockImplementation((() => transport) as unknown as typeof io);
+    const moved = card(1, 'Moved meanwhile', 'a0');
+    let board = boardWith([[moved], [], [], []]);
+    let reads = 0;
+    server.use(
+      http.get(url, () => {
+        reads += 1;
+        return HttpResponse.json(board);
+      }),
+    );
+
+    try {
+      getSocket();
+      sessionStore.setState({ accessToken: 'token' });
+      renderWithApi(
+        <>
+          <LiveEvents />
+          <ProjectBoard workspaceSlug={SLUG} projectKey={KEY} />
+        </>,
+      );
+      const todo = await screen.findByRole('region', { name: 'To do' });
+      expect(within(todo).getByRole('link', { name: /Moved meanwhile/ })).toBeInTheDocument();
+
+      board = boardWith([[], [moved], [], []]);
+      act(() => {
+        transport.connected = true;
+        for (const listener of [...(listeners.get('connect') ?? [])]) listener();
+      });
+
+      const progress = screen.getByRole('region', { name: 'In progress' });
+      expect(
+        await within(progress).findByRole('link', { name: /Moved meanwhile/ }),
+      ).toBeInTheDocument();
+      await waitFor(() => {
+        expect(getConnectionState()).toBe('connected');
+      });
+      // The whole cost on this screen: the board is read once more.
+      expect(reads).toBe(2);
+    } finally {
+      sessionStore.setState({ accessToken: undefined });
+      resetConnectionStore();
+      resetSocket();
+    }
   });
 });
