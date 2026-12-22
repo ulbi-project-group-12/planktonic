@@ -1,3 +1,5 @@
+import type { DropPlace } from '../lib/move-target';
+
 /** What a dragged card carries. A symbol key: no other draggable of the app can pass for it. */
 const boardTask = Symbol('board-task');
 
@@ -20,4 +22,17 @@ export function toDragData(data: TaskDragData): Record<string | symbol, unknown>
 
 export function readDragData(data: Record<string | symbol, unknown>): TaskDragData | undefined {
   return data[boardTask] as TaskDragData | undefined;
+}
+
+/** What a card under the pointer adds to a drop: which card, and which half of it. */
+const dropPlace = Symbol('drop-place');
+
+export type DropNextTo = NonNullable<DropPlace['nextTo']>;
+
+export function toDropPlace(place: DropNextTo): Record<string | symbol, unknown> {
+  return { [dropPlace]: place };
+}
+
+export function readDropPlace(data: Record<string | symbol, unknown>): DropNextTo | undefined {
+  return data[dropPlace] as DropNextTo | undefined;
 }

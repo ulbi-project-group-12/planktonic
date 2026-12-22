@@ -23,12 +23,12 @@ interface KanbanBoardProps {
 /**
  * The kanban board of a project (UL-293): the columns side by side, each with its task cards.
  * The api answers both in board order (`position`), so nothing is sorted here. A card is a link to
- * the task, and can be dragged to the end of another column (UL-296).
+ * the task, and can be dragged to any place of any column (UL-296, UL-297).
  */
 export function KanbanBoard({ board, workspaceSlug, projectKey }: KanbanBoardProps) {
   const t = useTranslations('task');
   const errorText = useApiErrorText();
-  const { move, isBusy, pendingTaskKey, movedTaskKey, error, dismiss } = useMoveTask(
+  const { move, isBusy, pendingTaskKey, moved, error, dismiss } = useMoveTask(
     workspaceSlug,
     projectKey,
   );
@@ -37,8 +37,19 @@ export function KanbanBoard({ board, workspaceSlug, projectKey }: KanbanBoardPro
   /** Where the board stood when the drag started. */
   const pickupScrollRef = useRef(0);
   let announcement = '';
-  if (pendingTaskKey) announcement = t('board.move.moving', { key: pendingTaskKey });
-  else if (movedTaskKey) announcement = t('board.move.moved', { key: movedTaskKey });
+  if (pendingTaskKey) {
+    announcement = t('board.move.moving', { key: pendingTaskKey });
+  } else if (moved?.landed) {
+    const { column, place, count } = moved.landed;
+    announcement = t('board.move.movedTo', {
+      key: moved.taskKey,
+      column: columnLabel(column, (status) => t(`status.${status}`)),
+      place,
+      count,
+    });
+  } else if (moved) {
+    announcement = t('board.move.moved', { key: moved.taskKey });
+  }
   return (
     <div className="flex min-w-0 flex-col gap-3">
       {error ? (
@@ -59,7 +70,12 @@ export function KanbanBoard({ board, workspaceSlug, projectKey }: KanbanBoardPro
         aria-label={t('board.label')}
         // A board is wider than a phone: the columns scroll sideways and snap one by one. Not while
         // a card is dragged: snapping stops the browser from scrolling to the column off screen.
-        className={cn('flex gap-4 overflow-x-auto pb-2', !isDragging && 'snap-x snap-mandatory')}
+        // No scroll anchoring inside: when somebody else moves a card the browser must not scroll
+        // the page after it, above all after the focused or dragged one.
+        className={cn(
+          'flex gap-4 overflow-x-auto pb-2 [overflow-anchor:none]',
+          !isDragging && 'snap-x snap-mandatory',
+        )}
         tabIndex={0}
         // Before snapping is off and before anything has scrolled.
         onDragStart={(event) => {
@@ -75,9 +91,9 @@ export function KanbanBoard({ board, workspaceSlug, projectKey }: KanbanBoardPro
             boardId={boardId}
             pendingTaskKey={pendingTaskKey}
             canDrag={() => !isBusy()}
-            onDropTask={(drag, element) => {
+            onDropTask={(drag, element, nextTo) => {
               showColumn(element, pickupScrollRef.current);
-              move(board, drag, column.id);
+              move(board, drag, { columnId: column.id, nextTo });
             }}
           />
         ))}
@@ -143,7 +159,7 @@ function KanbanColumn({
       ) : (
         <ol className="flex flex-col gap-2">
           {column.tasks.map((task) => (
-            <li key={task.id}>
+            <li key={task.id} className="relative">
               <DraggableTask
                 boardId={boardId}
                 columnId={column.id}

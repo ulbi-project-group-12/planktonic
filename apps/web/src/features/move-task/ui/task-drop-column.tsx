@@ -3,11 +3,17 @@
 import { dropTargetForElements } from '@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter';
 import { type ComponentProps, useEffect, useRef, useState } from 'react';
 import { cn } from '@/shared/lib';
-import { readDragData, type TaskDragData } from '../model/drag-data';
+import {
+  type DropNextTo,
+  readDragData,
+  readDropPlace,
+  type TaskDragData,
+} from '../model/drag-data';
 
 type TaskDropColumnProps = Omit<ComponentProps<'section'>, 'ref'> & {
   boardId: string;
-  onDropTask: (drag: TaskDragData, column: Element) => void;
+  /** `nextTo` is the card the drop was on or beside; without it the place is the end. */
+  onDropTask: (drag: TaskDragData, column: Element, nextTo?: DropNextTo) => void;
 };
 
 /** A board column that takes a dragged card, highlighted while the card is over it. */
@@ -35,10 +41,15 @@ export function TaskDropColumn({ boardId, onDropTask, className, ...props }: Tas
       onDragStart: over,
       onDragEnter: over,
       onDragLeave: left,
-      onDrop: ({ source, self }) => {
+      // The cards are targets too, but only say where: the column alone handles the drop.
+      onDrop: ({ source, self, location }) => {
         left();
         const drag = readDragData(source.data);
-        if (drag) onDropRef.current(drag, self.element);
+        if (!drag) return;
+        const nextTo = location.current.dropTargets
+          .map(({ data }) => readDropPlace(data))
+          .find((place) => place !== undefined);
+        onDropRef.current(drag, self.element, nextTo);
       },
     });
   }, [boardId]);
