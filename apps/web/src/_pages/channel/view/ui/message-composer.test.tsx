@@ -787,7 +787,7 @@ describe('MessageComposer', () => {
     Object.defineProperty(file, 'size', { value: 25 * 1024 * 1024 + 1 });
     await user.upload(screen.getByTestId('composer-file-input'), file);
 
-    expect(await screen.findByText('The file is larger than 25 MB.')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The file is larger than 25 MB.');
     expect(asked).not.toHaveBeenCalled();
   });
 
@@ -916,6 +916,8 @@ describe('MessageComposer upload errors (UL-272)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The file is larger than 25 MB.');
     expect(screen.queryByRole('button', { name: 'Retry uploading huge.txt' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Remove huge.txt' })).toBeInTheDocument();
+    // On a phone the row may be scrolled away, the line under the list is not (UL-855).
+    expect(screen.getByTestId('failed-files')).toHaveTextContent('Not uploaded (1 of 1): huge.txt');
   });
 
   it('a type the api refuses (415): says so and offers only Remove', async () => {

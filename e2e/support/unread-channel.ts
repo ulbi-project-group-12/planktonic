@@ -36,10 +36,40 @@ export async function markAllRead(page: Page, t: Translate): Promise<void> {
   await expect(bar).toBeVisible();
   await expect(async () => {
     if (await bar.isVisible()) {
-      await bar.getByRole('button', { name: t('chat.feed.unreadAbove.markAll') }).click();
+      await bar
+        .getByRole('button', { name: t('chat.feed.unreadAbove.markAll') })
+        .click({ timeout: 1000 });
     }
     await expect(bar).toBeHidden({ timeout: 1000 });
   }).toPass();
+}
+
+/**
+ * Presses "Mark all read" once, after the bar has stood still for longer than it ignores a press
+ * (500 ms, UL-855). `markAllRead` presses again, so it would hide a button that needs two presses.
+ */
+export async function markAllReadWithOnePress(page: Page, t: Translate): Promise<void> {
+  const bar = page.getByRole('region', { name: t('chat.feed.unreadAbove.region') });
+  await expect(bar).toBeVisible();
+  await bar.evaluate(
+    (element: { getBoundingClientRect: () => { top: number } }) =>
+      new Promise<void>((done) => {
+        let top = element.getBoundingClientRect().top;
+        let since = performance.now();
+        const look = () => {
+          const next = element.getBoundingClientRect().top;
+          if (next !== top) {
+            top = next;
+            since = performance.now();
+          }
+          if (performance.now() - since < 700) setTimeout(look, 16);
+          else done();
+        };
+        look();
+      }),
+  );
+  await bar.getByRole('button', { name: t('chat.feed.unreadAbove.markAll') }).click();
+  await expect(bar).toBeHidden();
 }
 
 export function bodyOf(seq: number): string {

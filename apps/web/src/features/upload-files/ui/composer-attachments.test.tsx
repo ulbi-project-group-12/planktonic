@@ -61,3 +61,51 @@ describe('ComposerAttachments (UL-270)', () => {
     expect(screen.getByText('Uploaded')).toBeInTheDocument();
   });
 });
+
+describe('ComposerAttachments, the line of failed files (UL-855)', () => {
+  const refused = (localId: string): ComposerUpload => ({
+    localId,
+    name: `${localId}.exe`,
+    size: 5,
+    status: 'error',
+    failure: { reason: 'type', code: 'file.type_not_allowed' },
+  });
+  const offline: ComposerUpload = {
+    localId: 'c',
+    name: 'c.txt',
+    size: 5,
+    status: 'error',
+    failure: { reason: 'network' },
+  };
+
+  it('counts and names every failed file and gives each reason once', () => {
+    renderWithIntl(
+      <ComposerAttachments
+        uploads={[uploading, refused('b'), offline, refused('d')]}
+        onRemove={vi.fn()}
+        compact
+      />,
+    );
+
+    const line = screen.getByTestId('failed-files');
+    expect(line).toHaveTextContent('Not uploaded (3 of 4): b.exe, c.txt, d.exe');
+    expect(line.textContent.match(/Files of this type cannot be uploaded\./g)).toHaveLength(1);
+    expect(line).toHaveTextContent('No connection. Check the network and retry.');
+    // Each row has an alert of its own: the line must not be read out as well.
+    expect(line).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getAllByRole('alert')).toHaveLength(3);
+  });
+
+  it('is there only in the composer and only when a file failed', () => {
+    const { unmount } = renderWithIntl(
+      <ComposerAttachments uploads={[uploading]} onRemove={vi.fn()} compact />,
+    );
+    expect(screen.queryByTestId('failed-files')).not.toBeInTheDocument();
+    unmount();
+
+    // The task page: the list is not cut there.
+    renderWithIntl(<ComposerAttachments uploads={[uploading, refused('b')]} onRemove={vi.fn()} />);
+    expect(screen.queryByTestId('failed-files')).not.toBeInTheDocument();
+    expect(screen.getByRole('list').className).not.toContain('overflow');
+  });
+});

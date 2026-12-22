@@ -58,18 +58,30 @@ export async function expectOneRowComposer(
 
 /**
  * Several files with a long name (UL-855): each keeps its Remove button inside the composer, the
- * list scrolls instead of growing, and Send stays on the screen.
+ * list scrolls instead of growing, and Send stays on the screen. The last one is refused: its row
+ * is below the fold, but its name and the reason are in view.
  */
 export async function expectAttachmentsInside(page: Page, t: Translate): Promise<void> {
   const composer = page.getByRole('form', { name: t('chat.composer.form') });
   const longName = (file: number) =>
     `Screenshot_20261222-150937_com.android.chrome.beta_original_${String(file)}.screenshot.txt`;
   const names = [1, 2, 3, 4].map(longName);
-  await composer
-    .getByTestId('composer-file-input')
-    .setInputFiles(
-      names.map((name) => ({ name, mimeType: 'text/plain', buffer: Buffer.from('text') })),
-    );
+  await composer.getByTestId('composer-file-input').setInputFiles(
+    names.map((name, index) => ({
+      name,
+      mimeType: index === names.length - 1 ? 'application/x-msdownload' : 'text/plain',
+      buffer: Buffer.from('text'),
+    })),
+  );
+  // Before anything scrolls the list. The ratio also counts what the composer's boxes clip.
+  const failed = composer.getByTestId('failed-files');
+  for (const text of [
+    t('chat.composer.filesFailed', { failed: '1', total: '4', names: longName(4) }),
+    t('errors.api.file.type_not_allowed'),
+  ]) {
+    // Not 1: the clipped box of an inline text is rounded.
+    await expect(failed.getByText(text, { exact: true })).toBeInViewport({ ratio: 0.95 });
+  }
   // Geometry, not visibility: scrolling to a button would also scroll the clipped box sideways
   // and hide that the list is wider than the composer.
   const box = await composer.boundingBox();

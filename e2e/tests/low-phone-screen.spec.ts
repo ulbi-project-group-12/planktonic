@@ -11,7 +11,7 @@ import {
   bodyOf,
   createChannel,
   disposeUnreadChannels,
-  markAllRead,
+  markAllReadWithOnePress,
 } from '../support/unread-channel.js';
 
 /** UL-853: on a low phone screen the channel feed had no height and Send was cut off. */
@@ -37,7 +37,7 @@ for (const viewport of LOW_SCREENS) {
       await expect(dialog).toBeHidden();
       await expect(more).toBeFocused();
 
-      await markAllRead(page, t);
+      await markAllReadWithOnePress(page, t);
 
       const draft = Array.from({ length: 6 }, (_, line) => `Line ${String(line + 1)}`).join('\n');
       const input = page.getByRole('combobox', { name: t('chat.composer.label'), exact: true });

@@ -480,7 +480,12 @@ export function MessageComposer({
         </div>
         {filesAllowed ? (
           <div className="max-desktop-s:order-1 max-desktop-s:min-w-0 max-desktop-s:basis-full">
-            <ComposerAttachments uploads={uploads} onRemove={removeUpload} onRetry={retryUpload} />
+            <ComposerAttachments
+              uploads={uploads}
+              onRemove={removeUpload}
+              onRetry={retryUpload}
+              compact
+            />
           </div>
         ) : null}
         <div className="flex items-center justify-between gap-2 px-3 py-2 max-desktop-s:contents">
