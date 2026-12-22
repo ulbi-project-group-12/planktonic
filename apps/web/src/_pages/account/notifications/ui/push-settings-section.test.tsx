@@ -1,13 +1,14 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearSignedOutFlag } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { Toaster } from '@/shared/ui/toast';
 import { PushSettingsSection } from './push-settings-section';
-import { leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
-import { subscribeBrowser } from '../model/browser-push';
+import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
+import { subscribeBrowser, unsubscribeBrowser } from '../model/browser-push';
 
 const browser = vi.hoisted(
   (): { support: 'supported' | 'install' | 'unsupported'; subscribed: boolean } => ({
@@ -26,7 +27,8 @@ vi.mock('../model/browser-push', () => ({
       keys: { p256dh: 'p', auth: 'a' },
     });
   }),
-  unsubscribeBrowser: vi.fn(() => {
+  unsubscribeBrowser: vi.fn((mayDrop: () => boolean = () => true) => {
+    if (!browser.subscribed || !mayDrop()) return Promise.resolve(undefined);
     browser.subscribed = false;
     return Promise.resolve('https://push.example/abc');
   }),
@@ -221,5 +223,101 @@ describe('a permission answered after the session ended', () => {
     expect(subscribeBrowser).not.toHaveBeenCalled();
     expect(calls).toEqual([]);
     expect(screen.queryByText(/turned on/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('the subscription of an action that outlived its session', () => {
+  /** Who uses the browser once the first person has signed out in another tab. */
+  const next = [
+    ['is dropped while nobody is signed in', 'nobody', false],
+    ['stays for the person who signed in here', 'here', true],
+    ['stays for the person who signed in in another tab', 'other tab', true],
+  ] as const;
+
+  /** Toasts of the earlier tests are still on screen: only the number can tell a new one. */
+  const countOf = (text: string) => screen.queryAllByText(text).length;
+
+  /** Lets an action that is over report itself. */
+  const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
+
+  async function endSession(who: (typeof next)[number][1]) {
+    await leaveFromAnotherTab({ nextUserSignsIn: who === 'here' });
+    // A finished sign-in takes the shared sign-out marker away; this tab stays signed out.
+    if (who === 'other tab') clearSignedOutFlag();
+  }
+
+  it.each(next)('%s (the browser subscribed late)', async (_name, who, kept) => {
+    startTestSession();
+    let subscribed: () => void = () => undefined;
+    vi.mocked(subscribeBrowser).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          subscribed = () => {
+            browser.subscribed = true;
+            resolve({ endpoint: 'https://push.example/abc', keys: { p256dh: 'p', auth: 'a' } });
+          };
+        }),
+    );
+    renderSection();
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn on' }));
+    vi.mocked(unsubscribeBrowser).mockClear();
+
+    await endSession(who);
+    subscribed();
+    await waitFor(() => {
+      expect(unsubscribeBrowser).toHaveBeenCalledOnce();
+    });
+
+    expect(browser.subscribed).toBe(kept);
+  });
+
+  it.each(next)('%s (the api refused it late)', async (_name, who, kept) => {
+    startTestSession();
+    const held = holdAnswer(() => new HttpResponse(null, { status: 500 }));
+    server.use(http.put('/api/push/subscriptions', held.handler));
+    renderSection();
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn on' }));
+    await held.asked;
+    const failures = countOf('Could not change push notifications');
+    vi.mocked(unsubscribeBrowser).mockClear();
+
+    await endSession(who);
+    held.answer();
+    await waitFor(() => {
+      expect(unsubscribeBrowser).toHaveBeenCalledOnce();
+    });
+
+    await settle();
+    expect(browser.subscribed).toBe(kept);
+    expect(countOf('Could not change push notifications')).toBe(failures);
+  });
+
+  it.each(next)('%s (turned off late), and the api is not asked', async (_name, who, kept) => {
+    startTestSession();
+    browser.subscribed = true;
+    let read: () => void = () => undefined;
+    const reading = new Promise<void>((resolve) => {
+      read = resolve;
+    });
+    vi.mocked(unsubscribeBrowser).mockImplementationOnce(async (mayDrop = () => true) => {
+      await reading;
+      if (!mayDrop()) return undefined;
+      browser.subscribed = false;
+      return 'https://push.example/abc';
+    });
+    renderSection();
+    await userEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
+    const successes = countOf('Push notifications are off for this device');
+
+    await endSession(who);
+    read();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: kept ? 'Turn off' : 'Turn on' })).toBeEnabled();
+    });
+    await settle();
+
+    expect(browser.subscribed).toBe(kept);
+    expect(calls.filter(({ path }) => path === '/api/push/unsubscribe')).toEqual([]);
+    expect(countOf('Push notifications are off for this device')).toBe(successes);
   });
 });
