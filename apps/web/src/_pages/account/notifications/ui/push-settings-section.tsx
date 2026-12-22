@@ -24,6 +24,8 @@ export function PushSettingsSection() {
       case 'disabled':
         toast({ palette: 'success', title: t('disabledToast') });
         return;
+      case 'stale':
+        return;
       case 'denied':
         toast({ palette: 'warning', title: t('deniedToast') });
         return;

@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -155,6 +155,37 @@ describe('LoginForm', () => {
       expect(push).toHaveBeenCalledWith('/workspaces/create');
     });
     expect(queryClient.getQueryData(getWorkspaceListQueryKey())).toEqual([]);
+  });
+
+  it('never sends what another account left in a queue', async () => {
+    server.use(
+      http.post('*/api/auth/login', () => HttpResponse.json({ accessToken: 'test-access-token' })),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(<LoginForm />, { locale: 'ru' });
+    let release: () => void = () => undefined;
+    const send = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const options = { mutationFn: send, scope: { id: 'queue' } };
+    const first = queryClient.getMutationCache().build(queryClient, options).execute(undefined);
+    void queryClient.getMutationCache().build(queryClient, options).execute(undefined);
+
+    await fill(user);
+    await user.click(submit());
+    await waitFor(() => {
+      expect(push).toHaveBeenCalled();
+    });
+    // `act` lets what the first one wakes up run before the check.
+    await act(async () => {
+      release();
+      await first;
+    });
+
+    expect(send).toHaveBeenCalledOnce();
   });
 
   it('goes to the workspace list when the list cannot be loaded', async () => {

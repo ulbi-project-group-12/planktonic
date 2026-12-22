@@ -51,6 +51,55 @@ export const sessionStore = createStore<SessionState>()(() => ({
   restoreStatus: 'idle',
 }));
 
+let sessionsLost = 0;
+// The first subscriber of the store, so every later one already reads the new stamp.
+sessionStore.subscribe((state, previous) => {
+  if (previous.accessToken !== undefined && state.accessToken === undefined) sessionsLost += 1;
+});
+
+/**
+ * Names the session this tab is in now. Read it before a request (in `onMutate`, or before the
+ * first `await`) and compare afterwards: a late answer of another session must not reach the
+ * cache, cookies, storage, a store, a toast, a form or the address bar.
+ *
+ * It changes on sign-out here (at the click), sign-out in another tab, a rejected refresh and a
+ * change of account, and stays the same through an ordinary token refresh. The session
+ * generation alone misses a sign-out in another tab and a rejected refresh, which only take the
+ * token: they cannot bump it without aborting a sign-in under way (`startSession`).
+ */
+export function getSessionStamp(): string {
+  return `${String(getSessionGeneration())}:${String(sessionsLost)}`;
+}
+
+/**
+ * For a request that waited (in a queue, before a retry): refuses it once its session has ended,
+ * or it would go out with the next one's token. Thrown as a 401, which nothing retries.
+ */
+export function assertSessionStamp(stamp: string): void {
+  if (stamp !== getSessionStamp()) throw new ApiError(401, undefined);
+}
+
+const stampsByVariables = new WeakMap<object, string>();
+
+/**
+ * For a mutation whose `onMutate` awaits (or that has a `scope`): names the session it starts in,
+ * and keeps the name under its variables, because `mutationFn` is not given what `onMutate`
+ * returned. Call it before the first `await`; `mutationFn` then calls `assertNotedSession`.
+ */
+export function noteSessionStamp(variables: object): string {
+  const stamp = getSessionStamp();
+  stampsByVariables.set(variables, stamp);
+  return stamp;
+}
+
+/**
+ * Refuses to send a mutation once the session noted for it has ended. The queue of a `scope` is no
+ * protection: `queryClient.clear()` empties it, and a mutation still in `onMutate` then runs.
+ */
+export function assertNotedSession(variables: object): void {
+  assertSessionStamp(stampsByVariables.get(variables) ?? 'not noted');
+}
+
 let refreshPromise: Promise<RefreshResult> | undefined;
 let refreshPromiseGeneration: number | undefined;
 let sessionQueue: Promise<void> | undefined;
@@ -87,6 +136,15 @@ function getSignedOutFlag(): string | null {
 
 function hasSignedOutFlag(): boolean {
   return getSignedOutFlag() !== null;
+}
+
+/**
+ * Whether nobody is signed in in this browser, in any tab: the sign-out button was pressed and no
+ * sign-in has finished since. `false` after a session that merely expired: nothing tells that
+ * apart from an account signed in in another tab.
+ */
+export function isBrowserSignedOut(): boolean {
+  return hasSignedOutFlag();
 }
 
 function hasNewerSignedOutFlag(previous: string | null): boolean {

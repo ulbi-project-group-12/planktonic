@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useState } from 'react';
 import { useProjects } from '@/entities/project';
 import { TaskStatusChip } from '@/entities/task';
-import { isApiError, useApiErrorText, useTaskList } from '@/shared/api';
+import { getSessionStamp, isApiError, useApiErrorText, useTaskList } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Field, Input, Modal, Select, Typography } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
@@ -57,8 +57,10 @@ export function LinkMessageToTaskDialog({
     if (linkingKey !== undefined) return;
     setLinkingKey(taskKey);
     setError(undefined);
+    const session = getSessionStamp();
     try {
       await link.mutateAsync({ slug: workspaceSlug, key: projectKey, taskKey, messageId });
+      if (session !== getSessionStamp()) return;
       toast({
         title: t('linked', { key: taskKey }),
         action: {
