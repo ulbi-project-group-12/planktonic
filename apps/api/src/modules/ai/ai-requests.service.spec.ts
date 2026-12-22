@@ -12,6 +12,7 @@ import type { AiGenerateJob } from './ai-priority.js';
 import type { AiRequestRow, AiRequestsRepository, NewAiRequest } from './ai-requests.repository.js';
 import { AiRequestsService } from './ai-requests.service.js';
 import type { AiScopeAccess } from './ai-scope-access.js';
+import type { ProviderGate } from './provider-gate.js';
 
 function setup() {
   const rows = new Map<string, AiRequestRow>();
@@ -54,6 +55,7 @@ function setup() {
     { consume } as unknown as RateLimiter,
     settingsStub(),
     {} as Queue<AiGenerateJob>,
+    { peek: () => Promise.resolve({ allowed: true }) } as unknown as ProviderGate,
   );
   return { service, resolve, consume, insertOrFind };
 }

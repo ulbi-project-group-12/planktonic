@@ -10,7 +10,27 @@ import {
 } from '@app/contracts';
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
-import type { AiRequestRow } from './ai-requests.repository.js';
+import type { AiPriority } from './ai-priority.js';
+import type { AiRequestRow, AiRequestsRepository } from './ai-requests.repository.js';
+import { AI_CHAT_GATE_KEY, type ProviderGate } from './provider-gate.js';
+
+/** Where a QUEUED request stands. */
+export interface AiQueuePlace {
+  position: number;
+  etaMs?: number;
+}
+
+/** The place of a QUEUED row, or null once it is no longer queued. */
+export async function queuePlace(
+  repository: AiRequestsRepository,
+  gate: ProviderGate,
+  row: AiRequestRow,
+): Promise<AiQueuePlace | null> {
+  const position = await repository.queuePosition(row);
+  if (position === null) return null;
+  const etaMs = await gate.estimateWaitMs(AI_CHAT_GATE_KEY, row.priority as AiPriority, position);
+  return { position, ...(etaMs === undefined ? {} : { etaMs }) };
+}
 
 function requestError(code: string | null): AiRequest['error'] {
   if (code === null) return null;
@@ -22,11 +42,10 @@ function requestError(code: string | null): AiRequest['error'] {
 }
 
 /**
- * The row as its author reads it. `position` stays null until the provider gate computes it
- * (UL-539). Citations are returned as stored; checking them against the reader on every read
+ * The row as its author reads it; `place` only for a QUEUED one. Citations are returned as stored; checking them against the reader on every read
  * arrives with the handlers that produce them (UL-397).
  */
-export function toAiRequest(row: AiRequestRow): AiRequest {
+export function toAiRequest(row: AiRequestRow, place: AiQueuePlace | null = null): AiRequest {
   const result = row.status === 'DONE' ? AiResult.safeParse(row.result) : null;
   return {
     id: row.id,
@@ -35,6 +54,7 @@ export function toAiRequest(row: AiRequestRow): AiRequest {
     question: row.question,
     status: row.status,
     position: null,
+    ...(row.status === 'QUEUED' ? place : null),
     result: result?.success ? result.data : null,
     error: row.status === 'ERROR' ? requestError(row.errorCode) : null,
     createdAt: row.createdAt.toISOString(),
@@ -49,11 +69,13 @@ export function publishAiStatus(
   requestId: string,
   status: AiStatus,
   errorCode: AiRequestErrorCode | null = null,
+  place: AiQueuePlace | null = null,
 ): void {
   publisher.publish(userRoom(userId), AI_STATUS_EVENT, {
     requestId,
     status,
     position: null,
+    ...place,
     error: requestError(errorCode),
   });
 }
