@@ -1,5 +1,6 @@
 import { createStore, useStore } from 'zustand';
-import { getSessionGeneration, sessionStore } from '@/shared/api';
+import { getSessionStamp, sessionStore } from '@/shared/api';
+import { clearAllStoredRequestIds } from './stored-request';
 
 /**
  * What the form holds, per workspace, outside the component: closing the panel unmounts it, and
@@ -11,32 +12,23 @@ export interface AskDraft {
   attempt: { question: string; clientRequestId: string } | null;
   sending: boolean;
   error: unknown;
+  /** When the rate limit lets the next question through, in ms since the epoch. */
+  retryAt: number | null;
 }
 
-const EMPTY: AskDraft = { text: '', attempt: null, sending: false, error: null };
+const EMPTY: AskDraft = { text: '', attempt: null, sending: false, error: null, retryAt: null };
 
 const store = createStore<Record<string, AskDraft>>()(() => ({}));
 
-// The text belongs to the signed-in session only (the same rule as the composer drafts).
-let endedSessions = 0;
-let generation = getSessionGeneration();
-sessionStore.subscribe((state, prevState) => {
-  const sessionEnded = prevState.accessToken !== undefined && state.accessToken === undefined;
-  if (sessionEnded || generation !== getSessionGeneration()) {
-    generation = getSessionGeneration();
-    endedSessions += 1;
-    resetAskDrafts();
-  }
+// Everything the panel keeps outside the query cache belongs to the session it was made in: a
+// token refresh keeps it, any end of the session drops it (the cache is dropped by the gate).
+let session = getSessionStamp();
+sessionStore.subscribe(() => {
+  if (session === getSessionStamp()) return;
+  session = getSessionStamp();
+  resetAskDrafts();
+  clearAllStoredRequestIds();
 });
-
-/**
- * Names the session a request starts in: a late answer of another one is dropped. The generation
- * alone misses a sign-out in another tab and a rejected refresh, which only take the token; the
- * count alone lags behind a sign-out of this tab until the server answers it.
- */
-export function askSessionStamp(): string {
-  return `${String(getSessionGeneration())}:${String(endedSessions)}`;
-}
 
 export function resetAskDrafts(): void {
   store.setState({}, true);

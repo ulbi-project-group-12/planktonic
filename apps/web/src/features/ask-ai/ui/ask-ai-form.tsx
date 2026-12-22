@@ -5,6 +5,7 @@ import { useEffect, useRef, type KeyboardEvent, type SyntheticEvent } from 'reac
 import { AI_QUESTION_MAX_LENGTH, AiQuestionSchema } from '@app/contracts';
 import { isApiError, useApiErrorText } from '@/shared/api';
 import { Button, Textarea } from '@/shared/ui';
+import { useSecondsUntil } from '../model/use-seconds-until';
 
 interface AskAiFormProps {
   value: string;
@@ -12,10 +13,12 @@ interface AskAiFormProps {
   sending: boolean;
   /** Why the last attempt was refused; the question stays in the field. */
   error: unknown;
+  /** Set while a rate limit is the reason: when the next question may be sent. */
+  retryAt: number | null;
   onSend: (question: string) => void;
 }
 
-export function AskAiForm({ value, onChange, sending, error, onSend }: AskAiFormProps) {
+export function AskAiForm({ value, onChange, sending, error, retryAt, onSend }: AskAiFormProps) {
   const t = useTranslations('ai.form');
   const errorText = useApiErrorText();
   const fieldRef = useRef<HTMLTextAreaElement>(null);
@@ -23,6 +26,17 @@ export function AskAiForm({ value, onChange, sending, error, onSend }: AskAiForm
   useEffect(() => {
     fieldRef.current?.focus();
   }, []);
+
+  const seconds = useSecondsUntil(retryAt);
+  let errorMessage: string | undefined;
+  if (retryAt !== null) {
+    // Whole minutes and not a running clock: a screen reader reads the alert at every change.
+    if (seconds === 0) errorMessage = t('rateLimitedOver');
+    else if (seconds < 60) errorMessage = t('rateLimitedSoon');
+    else errorMessage = t('rateLimited', { minutes: Math.ceil(seconds / 60) });
+  } else if (error) {
+    errorMessage = isApiError(error) ? errorText(error) : t('notSent');
+  }
 
   const question = AiQuestionSchema.safeParse(value);
   const length = value.trim().length;
@@ -67,12 +81,17 @@ export function AskAiForm({ value, onChange, sending, error, onSend }: AskAiForm
         message={problem}
         hint={t('counter', { count: length, max: AI_QUESTION_MAX_LENGTH })}
       />
-      {error ? (
+      {errorMessage ? (
         <p role="alert" className="text-danger">
-          {isApiError(error) ? errorText(error) : t('notSent')}
+          {errorMessage}
         </p>
       ) : null}
-      <Button type="submit" className="self-end" loading={sending} disabled={!question.success}>
+      <Button
+        type="submit"
+        className="self-end"
+        loading={sending}
+        disabled={!question.success || seconds > 0}
+      >
         {t('submit')}
       </Button>
     </form>

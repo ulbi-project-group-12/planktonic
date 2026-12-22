@@ -10,7 +10,10 @@
     "counter": "{count} / {max}",
     "tooLong": "The question must be {max} characters or fewer",
     "submit": "Send",
-    "notSent": "Couldn’t send the question. Check the connection and try again."
+    "notSent": "Couldn’t send the question. Check the connection and try again.",
+    "rateLimited": "You have asked too many questions. You can ask again in {minutes, plural, one {# minute} other {# minutes}}.",
+    "rateLimitedSoon": "You have asked too many questions. You can ask again in less than a minute.",
+    "rateLimitedOver": "You have asked too many questions. You can ask again now."
   },
   "request": {
     "loading": "Loading your question",

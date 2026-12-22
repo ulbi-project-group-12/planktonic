@@ -2,10 +2,12 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { isAiTerminalStatus } from '@app/contracts';
+import { isAiTerminalStatus, RATE_LIMITED_CODE } from '@app/contracts';
 import {
   aiRequestGet,
+  getApiErrorCode,
   getAiRequestGetQueryKey,
+  getSessionStamp,
   hasApiStatus,
   isApiError,
   useAiRequestCancel,
@@ -13,7 +15,7 @@ import {
   useAiRequestGet,
   type AiRequest,
 } from '@/shared/api';
-import { askSessionStamp, getAskDraft, updateAskDraft, useAskDraft } from './ask-drafts';
+import { getAskDraft, updateAskDraft, useAskDraft } from './ask-drafts';
 import {
   clearStoredRequestId,
   readStoredRequestId,
@@ -38,6 +40,13 @@ function retryAfterMs(error: unknown): number {
   return typeof wait === 'number' && wait > 0 ? wait : 0;
 }
 
+/** When the per-user limit lets the next question through; the daily quota has its own text. */
+function rateLimitedUntil(error: unknown): number | null {
+  const wait = retryAfterMs(error);
+  if (wait === 0 || getApiErrorCode(error)?.code !== RATE_LIMITED_CODE) return null;
+  return Date.now() + wait;
+}
+
 /**
  * One question of the panel: sending it, following its status and cancelling it. The status
  * lives in the query cache under the key of `GET /ai/requests/:id`; only the id is kept outside.
@@ -59,9 +68,11 @@ export function useAiQuestion(workspaceSlug: string) {
   // The answer of a session that has ended since belongs to nobody, so each one checks.
   const create = useAiRequestCreate({
     mutation: {
-      onMutate: () => ({ session: askSessionStamp() }),
+      // Offline the request must fail and say so, not wait in silence for the network.
+      networkMode: 'always',
+      onMutate: () => ({ session: getSessionStamp() }),
       onSuccess: (created, { data }, sent) => {
-        if (sent.session !== askSessionStamp()) return;
+        if (sent.session !== getSessionStamp()) return;
         const { text } = getAskDraft(workspaceSlug);
         updateAskDraft(workspaceSlug, {
           // Text typed while the request was on its way was not sent: it stays.
@@ -73,8 +84,8 @@ export function useAiQuestion(workspaceSlug: string) {
         storeRequestId(workspaceSlug, created.id);
       },
       onError: (error, _variables, sent) => {
-        if (sent?.session !== askSessionStamp()) return;
-        updateAskDraft(workspaceSlug, { error, sending: false });
+        if (sent?.session !== getSessionStamp()) return;
+        updateAskDraft(workspaceSlug, { error, retryAt: rateLimitedUntil(error), sending: false });
       },
     },
   });
@@ -125,16 +136,19 @@ export function useAiQuestion(workspaceSlug: string) {
 
   const cancel = useAiRequestCancel({
     mutation: {
-      onMutate: () => ({ session: askSessionStamp() }),
+      networkMode: 'always',
+      onMutate: () => ({ session: getSessionStamp() }),
       onSuccess: async (cancelled, _variables, sent) => {
+        if (sent.session !== getSessionStamp()) return;
         // A poll still on its way must not bring the old status back.
         await queryClient.cancelQueries({ queryKey: getAiRequestGetQueryKey(cancelled.id) });
-        // Checked after the wait: the session may end during it.
-        if (sent.session !== askSessionStamp()) return;
+        // Again after the wait: the session may end during it.
+        if (sent.session !== getSessionStamp()) return;
         put(cancelled);
       },
       // Most often `409`: it finished first. The next read tells how.
-      onError: (_error, { requestId: id }) => {
+      onError: (_error, { requestId: id }, sent) => {
+        if (sent?.session !== getSessionStamp()) return;
         void queryClient.invalidateQueries({ queryKey: getAiRequestGetQueryKey(id) });
       },
     },
@@ -150,15 +164,17 @@ export function useAiQuestion(workspaceSlug: string) {
     },
     sending: draft.sending,
     sendError: draft.error,
+    retryAt: draft.retryAt,
     send: (question: string) => {
       // Read from the store: two key presses can arrive before the form reacts.
       const current = getAskDraft(workspaceSlug);
       if (current.sending) return;
+      if (current.retryAt !== null && Date.now() < current.retryAt) return;
       const attempt =
         current.attempt?.question === question
           ? current.attempt
           : { question, clientRequestId: crypto.randomUUID() };
-      updateAskDraft(workspaceSlug, { attempt, sending: true, error: null });
+      updateAskDraft(workspaceSlug, { attempt, sending: true, error: null, retryAt: null });
       create.mutate({
         data: {
           kind: 'QA',

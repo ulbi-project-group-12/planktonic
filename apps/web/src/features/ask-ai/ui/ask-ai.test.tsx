@@ -1,11 +1,24 @@
+import { onlineManager, type QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AI_REQUEST_MOCK_ID, aiRequestHandlers, aiRequestMock } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
-import { getAiRequestGetQueryKey, sessionStore, signOut } from '@/shared/api';
-import { renderWithApi } from '@/shared/lib/testing';
+import {
+  getAiRequestGetQueryKey,
+  refreshAccessToken,
+  sessionStore,
+  signIn,
+  signOut,
+} from '@/shared/api';
+import {
+  holdAnswer,
+  holdCancelQueries,
+  leaveFromAnotherTab,
+  renderWithApi,
+  startTestSession,
+} from '@/shared/lib/testing';
 import { resetAskDrafts } from '../model/ask-drafts';
 import { AskAi } from './ask-ai';
 
@@ -46,6 +59,22 @@ async function ask(user = userEvent.setup()) {
   return user;
 }
 
+/**
+ * Resolves once the mutation under way has settled, its callbacks included. Take it before the
+ * session ends: `queryClient.clear()` empties the mutation cache, so `isMutating()` is 0 at once.
+ */
+function lateMutation(queryClient: QueryClient) {
+  const mutation = queryClient
+    .getMutationCache()
+    .getAll()
+    .find(({ state }) => state.status === 'pending');
+  if (!mutation) throw new Error('No mutation is under way');
+  return () =>
+    waitFor(() => {
+      expect(mutation.state.status).not.toBe('pending');
+    });
+}
+
 describe('AskAi', () => {
   beforeEach(() => {
     window.sessionStorage.clear();
@@ -56,6 +85,7 @@ describe('AskAi', () => {
   afterEach(() => {
     server.events.removeAllListeners();
     vi.useRealTimers();
+    onlineManager.setOnline(true);
   });
 
   it('starts empty, with the question field focused and nothing to send', () => {
@@ -228,6 +258,7 @@ describe('AskAi', () => {
     const { queryClient } = render();
     await ask();
 
+    const settled = lateMutation(queryClient);
     await act(async () => {
       await signOut();
       queryClient.clear();
@@ -236,9 +267,7 @@ describe('AskAi', () => {
     await waitFor(() => {
       expect(answered).toBe(true);
     });
-    await waitFor(() => {
-      expect(queryClient.isMutating()).toBe(0);
-    });
+    await settled();
     expect(window.sessionStorage.getItem(KEY)).toBeNull();
     expect(queryClient.getQueryData(getAiRequestGetQueryKey(AI_REQUEST_MOCK_ID))).toBeUndefined();
   });
@@ -428,14 +457,13 @@ describe('AskAi', () => {
     const { queryClient } = render();
     await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
 
+    const settled = lateMutation(queryClient);
     await act(async () => {
       await signOut();
       queryClient.clear();
       answer();
     });
-    await waitFor(() => {
-      expect(queryClient.isMutating()).toBe(0);
-    });
+    await settled();
     expect(
       queryClient.getQueryData<{ status: string }>(getAiRequestGetQueryKey(AI_REQUEST_MOCK_ID))
         ?.status,
@@ -529,135 +557,87 @@ describe('AskAi', () => {
     expect(reads).toBe(2);
   });
 
-  /** What a sign-out in another tab and a rejected refresh do: the token goes, nothing else. */
-  function loseSession(queryClient: { clear: () => void }) {
-    sessionStore.setState({ accessToken: undefined });
-    // SessionGate drops the cache of the account that lost access.
-    queryClient.clear();
-  }
-
-  function hold() {
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    return {
-      held,
-      release: () => {
-        release();
-      },
-    };
-  }
-
   it('keeps a late answer to a send from the account that signs in next', async () => {
-    const post = hold();
-    server.use(
-      http.post('*/api/ai/requests', async () => {
-        await post.held;
-        return HttpResponse.json(aiRequestMock('queued'), { status: 201 });
-      }),
-    );
-    sessionStore.setState({ accessToken: 'account-a' });
+    const post = holdAnswer(() => HttpResponse.json(aiRequestMock('queued'), { status: 201 }));
+    server.use(http.post('*/api/ai/requests', post.handler));
+    startTestSession();
     const { queryClient } = render();
     await ask();
 
+    const settled = lateMutation(queryClient);
+    await act(() => leaveFromAnotherTab({ queryClient, nextUserSignsIn: true }));
     act(() => {
-      loseSession(queryClient);
-      post.release();
+      post.answer();
     });
-    await waitFor(() => {
-      expect(queryClient.isMutating()).toBe(0);
-    });
-    act(() => {
-      sessionStore.setState({ accessToken: 'account-b' });
-    });
+    await settled();
     expect(window.sessionStorage.getItem(KEY)).toBeNull();
     expect(queryClient.getQueryData(getAiRequestGetQueryKey(AI_REQUEST_MOCK_ID))).toBeUndefined();
   });
 
   it('keeps a late answer to a cancellation from the account that signs in next', async () => {
-    const cancel = hold();
+    const cancel = holdAnswer(() =>
+      HttpResponse.json({ ...aiRequestMock('cancelled'), question: 'Secret of A' }),
+    );
     server.use(
       http.get('*/api/ai/requests/:requestId', () => HttpResponse.json(aiRequestMock('running'))),
-      http.post('*/api/ai/requests/:requestId/cancel', async () => {
-        await cancel.held;
-        return HttpResponse.json({ ...aiRequestMock('cancelled'), question: 'Secret of A' });
-      }),
+      http.post('*/api/ai/requests/:requestId/cancel', cancel.handler),
     );
-    sessionStore.setState({ accessToken: 'account-a' });
+    startTestSession();
     window.sessionStorage.setItem(KEY, AI_REQUEST_MOCK_ID);
     const { queryClient, unmount } = render();
     await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
     // The gate takes the pages away with the session.
     unmount();
 
+    const settled = lateMutation(queryClient);
+    await act(() => leaveFromAnotherTab({ queryClient, nextUserSignsIn: true }));
     act(() => {
-      loseSession(queryClient);
-      cancel.release();
+      cancel.answer();
     });
-    await waitFor(() => {
-      expect(queryClient.isMutating()).toBe(0);
-    });
-    act(() => {
-      sessionStore.setState({ accessToken: 'account-b' });
-    });
+    await settled();
     expect(queryClient.getQueryData(getAiRequestGetQueryKey(AI_REQUEST_MOCK_ID))).toBeUndefined();
   });
 
   it('keeps a late failure of a send from the account that signs in next', async () => {
-    const post = hold();
-    server.use(
-      http.post('*/api/ai/requests', async () => {
-        await post.held;
-        return HttpResponse.error();
-      }),
-    );
-    sessionStore.setState({ accessToken: 'account-a' });
+    const post = holdAnswer(() => HttpResponse.error());
+    server.use(http.post('*/api/ai/requests', post.handler));
+    startTestSession();
     const first = render();
     await ask();
     first.unmount();
 
+    const settled = lateMutation(first.queryClient);
+    await act(() => leaveFromAnotherTab({ queryClient: first.queryClient, nextUserSignsIn: true }));
     act(() => {
-      loseSession(first.queryClient);
-      post.release();
+      post.answer();
     });
-    await waitFor(() => {
-      expect(first.queryClient.isMutating()).toBe(0);
-    });
-    sessionStore.setState({ accessToken: 'account-b' });
+    await settled();
     render();
     expect(screen.getByRole('textbox')).toHaveValue('');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('drops an answer that arrives while a sign-out waits for the server', async () => {
-    const post = hold();
-    const logout = hold();
+    const post = holdAnswer(() => HttpResponse.json(aiRequestMock('queued'), { status: 201 }));
+    const logout = holdAnswer(() => new HttpResponse(null, { status: 204 }));
     server.use(
-      http.post('*/api/ai/requests', async () => {
-        await post.held;
-        return HttpResponse.json(aiRequestMock('queued'), { status: 201 });
-      }),
-      http.post('*/api/auth/logout', async () => {
-        await logout.held;
-        return new HttpResponse(null, { status: 204 });
-      }),
+      http.post('*/api/ai/requests', post.handler),
+      http.post('*/api/auth/logout', logout.handler),
     );
-    sessionStore.setState({ accessToken: 'account-a' });
+    startTestSession();
     const { queryClient } = render();
     await ask();
 
+    const settled = lateMutation(queryClient);
     let leaving = Promise.resolve();
     act(() => {
       leaving = signOut();
-      post.release();
+      post.answer();
     });
-    await waitFor(() => {
-      expect(queryClient.isMutating()).toBe(0);
-    });
+    await settled();
     expect(window.sessionStorage.getItem(KEY)).toBeNull();
     await act(async () => {
-      logout.release();
+      logout.answer();
       await leaving;
     });
   });
@@ -680,21 +660,242 @@ describe('AskAi', () => {
   });
 
   it('keeps the text typed while the question was being sent', async () => {
-    const post = hold();
+    const post = holdAnswer(() => HttpResponse.json(aiRequestMock('done'), { status: 201 }));
     server.use(
       http.get('*/api/ai/requests/:requestId', () => HttpResponse.json(aiRequestMock('done'))),
-      http.post('*/api/ai/requests', async () => {
-        await post.held;
-        return HttpResponse.json(aiRequestMock('done'), { status: 201 });
-      }),
+      http.post('*/api/ai/requests', post.handler),
     );
     render();
     const user = await ask();
     await user.type(screen.getByRole('textbox'), ' And why?');
     act(() => {
-      post.release();
+      post.answer();
     });
     await user.click(await screen.findByRole('button', { name: 'New question' }));
     expect(screen.getByRole('textbox')).toHaveValue(`${QUESTION} And why?`);
+  });
+
+  const rateLimited = (retryAfterMs: number) =>
+    HttpResponse.json(
+      {
+        statusCode: 429,
+        code: 'request.rate_limited',
+        message: 'Too fast',
+        error: 'Too Many Requests',
+        retryAfterMs,
+      },
+      { status: 429 },
+    );
+
+  it('says how long the rate limit lasts, keeps the question and sends it after the wait', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    server.use(
+      http.post('*/api/ai/requests', () => rateLimited(150_000), { once: true }),
+      ...aiRequestHandlers('queued'),
+    );
+    const calls = watchCalls();
+    const first = render();
+    const user = await ask(userEvent.setup({ advanceTimers: vi.advanceTimersByTime }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('You can ask again in 3 minutes.');
+    expect(screen.getByRole('textbox')).toHaveValue(QUESTION);
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+    // The shortcut does not go round the disabled button.
+    await user.type(screen.getByRole('textbox'), '{Control>}{Enter}{/Control}');
+    expect(calls.posts()).toHaveLength(1);
+
+    // The wait goes on while the panel is closed.
+    first.unmount();
+    await act(() => vi.advanceTimersByTimeAsync(100_000));
+    render();
+    expect(screen.getByRole('alert')).toHaveTextContent('less than a minute');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+
+    await act(() => vi.advanceTimersByTimeAsync(51_000));
+    expect(screen.getByRole('alert')).toHaveTextContent('You can ask again now.');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Position in the queue: 3')).toBeInTheDocument();
+    expect(calls.posts()).toHaveLength(2);
+    expect(calls.posts()[1]?.body).toEqual(calls.posts()[0]?.body);
+  });
+
+  it('creates one question when the answer to the first send was lost', async () => {
+    const stored = new Set<string>();
+    server.use(
+      http.post('*/api/ai/requests', async ({ request }) => {
+        const { clientRequestId } = (await request.json()) as { clientRequestId: string };
+        const repeated = stored.has(clientRequestId);
+        stored.add(clientRequestId);
+        return repeated
+          ? HttpResponse.json(aiRequestMock('queued'), { status: 201 })
+          : HttpResponse.error();
+      }),
+      ...aiRequestHandlers('queued').slice(1),
+    );
+    render();
+    const user = await ask();
+    await screen.findByRole('alert');
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+
+    expect(await screen.findByText('Position in the queue: 3')).toBeInTheDocument();
+    expect(stored.size).toBe(1);
+  });
+
+  it('says so at once when a question is asked offline, and keeps it', async () => {
+    server.use(http.post('*/api/ai/requests', () => HttpResponse.error()));
+    onlineManager.setOnline(false);
+    render();
+    await ask();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t send the question');
+    expect(screen.getByRole('textbox')).toHaveValue(QUESTION);
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+
+  it('says so at once when a question is cancelled offline', async () => {
+    server.use(
+      http.get('*/api/ai/requests/:requestId', () => HttpResponse.json(aiRequestMock('running'))),
+      http.post('*/api/ai/requests/:requestId/cancel', () => HttpResponse.error()),
+    );
+    window.sessionStorage.setItem(KEY, AI_REQUEST_MOCK_ID);
+    render();
+    const cancel = await screen.findByRole('button', { name: 'Cancel' });
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    await userEvent.click(cancel);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t cancel');
+    expect(screen.getByText('Preparing the answer')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+  });
+
+  describe('when the session ends', () => {
+    const endings: [string, () => Promise<unknown>][] = [
+      ['a sign-out here', () => signOut()],
+      ['a sign-out in another tab', () => leaveFromAnotherTab()],
+      [
+        'an expired session',
+        () => {
+          // What a rejected refresh does.
+          sessionStore.setState({ accessToken: undefined });
+          return Promise.resolve();
+        },
+      ],
+      [
+        'a sign-in as somebody else',
+        () => signIn({ email: 'bob@example.com', password: 'password-123' }),
+      ],
+    ];
+
+    it.each(endings)('forgets the text and every question after %s', async (_name, end) => {
+      server.use(
+        http.post('*/api/auth/logout', () => HttpResponse.json({ ok: true })),
+        http.post('*/api/ai/requests', () => rateLimited(150_000)),
+      );
+      startTestSession();
+      const first = render();
+      await ask();
+      await screen.findByRole('alert');
+      first.unmount();
+      window.sessionStorage.setItem(KEY, AI_REQUEST_MOCK_ID);
+      window.sessionStorage.setItem('ai-panel:other', AI_REQUEST_MOCK_ID);
+      window.sessionStorage.setItem('not-of-the-panel', 'stays');
+
+      await act(async () => {
+        await end();
+      });
+
+      expect(window.sessionStorage.getItem(KEY)).toBeNull();
+      expect(window.sessionStorage.getItem('ai-panel:other')).toBeNull();
+      expect(window.sessionStorage.getItem('not-of-the-panel')).toBe('stays');
+      render();
+      expect(screen.getByRole('textbox')).toHaveValue('');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('keeps the text and follows the running question through a token refresh', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      let status: 'running' | 'done' = 'running';
+      server.use(
+        http.post('*/api/auth/refresh', () => HttpResponse.json({ accessToken: 'second-token' })),
+        http.get('*/api/ai/requests/:requestId', () => HttpResponse.json(aiRequestMock(status))),
+      );
+      startTestSession();
+      const other = renderWithApi(<AskAi workspaceSlug="other" />);
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Half a question' } });
+      other.unmount();
+      window.sessionStorage.setItem(KEY, AI_REQUEST_MOCK_ID);
+      const { unmount } = render();
+      await screen.findByText('Preparing the answer');
+
+      await act(async () => {
+        await expect(refreshAccessToken()).resolves.toBe('refreshed');
+      });
+      status = 'done';
+      await act(() => vi.advanceTimersByTimeAsync(1500));
+      expect(await screen.findByText('The answer is ready')).toBeInTheDocument();
+      unmount();
+
+      renderWithApi(<AskAi workspaceSlug="other" />);
+      expect(screen.getByRole('textbox')).toHaveValue('Half a question');
+    });
+
+    async function cancelLate(respond: () => Response) {
+      const cancel = holdAnswer(respond);
+      server.use(
+        http.get('*/api/ai/requests/:requestId', () => HttpResponse.json(aiRequestMock('running'))),
+        http.post('*/api/ai/requests/:requestId/cancel', cancel.handler),
+      );
+      startTestSession();
+      window.sessionStorage.setItem(KEY, AI_REQUEST_MOCK_ID);
+      const { queryClient } = render();
+      await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+      await cancel.asked;
+      return { queryClient, cancel, settled: lateMutation(queryClient) };
+    }
+
+    it('leaves the reads of the next account alone when a cancellation answers late', async () => {
+      const { queryClient, cancel, settled } = await cancelLate(() =>
+        HttpResponse.json(aiRequestMock('cancelled')),
+      );
+      await act(() => leaveFromAnotherTab({ queryClient, nextUserSignsIn: true }));
+      const cancelQueries = vi.spyOn(queryClient, 'cancelQueries');
+      act(() => {
+        cancel.answer();
+      });
+      await settled();
+      expect(cancelQueries).not.toHaveBeenCalled();
+    });
+
+    it('starts no read for the next account when a cancellation fails late', async () => {
+      const { queryClient, cancel, settled } = await cancelLate(() => HttpResponse.error());
+      await act(() => leaveFromAnotherTab({ queryClient, nextUserSignsIn: true }));
+      const invalidateQueries = vi.spyOn(queryClient, 'invalidateQueries');
+      act(() => {
+        cancel.answer();
+      });
+      await settled();
+      expect(invalidateQueries).not.toHaveBeenCalled();
+    });
+
+    it('drops a cancellation when the session ends while it stops the reads', async () => {
+      const { queryClient, cancel, settled } = await cancelLate(() =>
+        HttpResponse.json(aiRequestMock('cancelled')),
+      );
+      const reads = holdCancelQueries(queryClient);
+      act(() => {
+        cancel.answer();
+      });
+      await waitFor(() => {
+        expect(reads.cancel).toHaveBeenCalled();
+      });
+      await act(() => leaveFromAnotherTab({ queryClient }));
+      act(() => {
+        reads.release();
+      });
+      await settled();
+      expect(queryClient.getQueryData(getAiRequestGetQueryKey(AI_REQUEST_MOCK_ID))).toBeUndefined();
+    });
   });
 });
