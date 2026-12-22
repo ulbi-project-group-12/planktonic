@@ -20,7 +20,9 @@ import { Button, Link } from '@/shared/ui';
 /**
  * A lost project may mean the whole workspace is lost (UL-300): `project:removed` does not say
  * which, so the workspace is read again. A 404 closes every page of it at once; any other answer
- * leaves the open page, and the text typed there, as it is.
+ * leaves the open page, and the text typed there, as it is. The cancel ends a read sent before the
+ * removal: a first load is otherwise joined, and its late 200 would open the page. After a 404 there
+ * is nothing left to close, and another read would only flash the loading state over that page.
  */
 function useRecheckOnProjectRemoved(slug: string): void {
   const queryClient = useQueryClient();
@@ -31,7 +33,11 @@ function useRecheckOnProjectRemoved(slug: string): void {
     const onProjectRemoved = (payload: unknown) => {
       const parsed = ProjectRemovedEvent.safeParse(payload);
       if (!parsed.success || parsed.data.workspaceSlug !== slug) return;
-      void queryClient.invalidateQueries({ queryKey: getWorkspaceGetBySlugQueryKey(slug) });
+      const queryKey = getWorkspaceGetBySlugQueryKey(slug);
+      if (hasApiStatus(queryClient.getQueryState(queryKey)?.error, 404)) return;
+      void queryClient
+        .cancelQueries({ queryKey })
+        .then(() => queryClient.invalidateQueries({ queryKey }));
     };
     socket.on(PROJECT_REMOVED_EVENT, onProjectRemoved);
     return () => {

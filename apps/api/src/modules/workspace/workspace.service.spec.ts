@@ -61,6 +61,7 @@ function setup() {
     .mockResolvedValue(undefined);
   const online = vi.fn<PresenceService['online']>();
   const canUpdateProject = vi.fn<AccessService['canUpdateProject']>().mockReturnValue(true);
+  const projectReadScopeOf = vi.fn<AccessService['projectReadScopeOf']>();
   const service = new WorkspaceService(
     {
       createWithOwner,
@@ -86,6 +87,7 @@ function setup() {
       getWorkspaceRole,
       canRemoveWorkspaceMember,
       canUpdateProject,
+      projectReadScopeOf,
       listAllReadableChannelIds,
     } as unknown as AccessService,
     { publish, publishToChannel, publishToTaskReaders } as unknown as RealtimePublisher,
@@ -118,6 +120,7 @@ function setup() {
     changeProjectMemberRole,
     removeProjectMember,
     canUpdateProject,
+    projectReadScopeOf,
     publish,
     publishToChannel,
     publishToTaskReaders,
@@ -338,8 +341,15 @@ describe('WorkspaceService.removeMember', () => {
   const targetId = '019a8f00-0000-7000-8000-000000000005';
 
   it('authorizes with the target role, then removes from the role it checked', async () => {
-    const { service, findBySlug, can, getWorkspaceRole, removeMember, canRemoveWorkspaceMember } =
-      setup();
+    const {
+      service,
+      findBySlug,
+      can,
+      getWorkspaceRole,
+      removeMember,
+      canRemoveWorkspaceMember,
+      projectReadScopeOf,
+    } = setup();
     findBySlug.mockResolvedValue(workspace);
     can.mockResolvedValue(true);
     getWorkspaceRole.mockResolvedValue('ADMIN');
@@ -365,6 +375,12 @@ describe('WorkspaceService.removeMember', () => {
     canRemoveWorkspaceMember.mockReturnValue(false);
     expect(recheck('ADMIN')).toBe(false);
     expect(canRemoveWorkspaceMember).toHaveBeenCalledExactlyOnceWith('ADMIN', 'ADMIN');
+
+    // Which projects are named follows the access rule for the removed role (UL-300).
+    const readScope = removeMember.mock.calls[0]![5];
+    projectReadScopeOf.mockReturnValue('member');
+    expect(readScope('MEMBER')).toBe('member');
+    expect(projectReadScopeOf).toHaveBeenCalledExactlyOnceWith('MEMBER');
   });
 
   it('tells the removed member which of the channels they had they can no longer read', async () => {
