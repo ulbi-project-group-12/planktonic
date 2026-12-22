@@ -7,7 +7,7 @@
 //
 // Time is controlled, not waited for: the end of a window is its deduplication key removed and its
 // delayed job run by hand. No worker runs here.
-import { randomUUID } from 'node:crypto';
+import { randomUUID, randomUUIDv7 } from 'node:crypto';
 import { type Job, Queue } from 'bullmq';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -304,9 +304,15 @@ describe('thread digests (UL-347)', () => {
   it('writes no event for a retried or a refused reply', async () => {
     const t = await team();
     const app = stand.apps[0]!;
-    const key = randomUUID();
+    const key = randomUUIDv7();
     const send = (userId: string) => postReply(app, t.channelId, t.rootId, 'hello', key, userId);
-    await Promise.all([send(t.ann), send(t.ann)]);
+    const retried = await Promise.all([send(t.ann), send(t.ann)]);
+    expect(retried.map(({ ok }) => ok)).toEqual([true, true]);
+    // Refused: someone who cannot read the PRIVATE channel, then anyone once it is archived.
+    await stand.prisma.channelMember.deleteMany({
+      where: { channelId: t.channelId, userId: t.cat },
+    });
+    expect((await send(t.cat)).status).toBe(404);
     await stand.prisma.channel.update({
       where: { id: t.channelId },
       data: { archivedAt: new Date() },
