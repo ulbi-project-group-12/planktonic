@@ -1103,6 +1103,21 @@ describe('AskAi', () => {
       expect(screen.getByText('The answer is ready').closest('[role="status"]')).toHaveFocus();
     });
 
+    it('is loading again when returned to, whatever failed before', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      unreachableApi();
+      window.sessionStorage.setItem(KEY, FIRST);
+      render();
+      await act(() => vi.advanceTimersByTimeAsync(12_000));
+      expect(screen.getByRole('button', { name: 'Forget' })).toBeInTheDocument();
+      press('New question');
+      // The new read stays under way.
+      server.use(http.get('*/api/ai/requests/:requestId', () => new Promise<never>(() => {})));
+      press('Back to the earlier question');
+      expect(screen.getByText('Loading your question')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Forget' })).not.toBeInTheDocument();
+    });
+
     it('is reached among several', async () => {
       const up = unreachableApi();
       // Two were left already; a third is on screen.

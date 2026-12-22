@@ -222,6 +222,9 @@ export function useAiQuestion(workspaceSlug: string) {
     },
     earlierCount,
     returnToEarlier: () => {
+      // Its reads that failed before it was left say nothing about the read that starts now.
+      failuresRef.current = { requestId: null, count: 0 };
+      setFailures(failuresRef.current);
       returnToEarlierRequest(workspaceSlug);
     },
   };
