@@ -441,7 +441,9 @@ function useReplyTarget(
   useEffect(() => {
     if (!pending || found || !hasNextPage || isFetching || isFetchNextPageError) return;
     void fetchNextPage();
-  }, [pending, found, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
+    // `data`: on a fast answer the start and the end of a read reach React in one render, where
+    // nothing but the new page tells that another one may be needed.
+  }, [pending, found, data, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
 
   useEffect(() => {
     if (!pending || !found) return undefined;

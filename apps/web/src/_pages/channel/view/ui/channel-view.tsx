@@ -184,7 +184,7 @@ export function ChannelView({
                 />
                 {/* Keyed: an open form never follows the user to another channel. */}
                 <CallSummary
-                  key={channelId}
+                  key={`call-${channelId}`}
                   channelId={channelId}
                   disabled={isArchived}
                   onSend={() => {
@@ -193,7 +193,7 @@ export function ChannelView({
                 />
                 {pinnedMessages}
                 <ChannelMembers
-                  key={channelId}
+                  key={`members-${channelId}`}
                   workspaceSlug={workspaceSlug}
                   channelId={channelId}
                   canManagePublicChannel={
