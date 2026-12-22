@@ -28,20 +28,28 @@ function failingInsert(error: Error) {
   return { replace, update };
 }
 
-const prismaError = (code: string) =>
-  new Prisma.PrismaClientKnownRequestError('failed', { code, clientVersion: 'test' });
+const prismaError = (code: string, meta?: Record<string, unknown>) =>
+  new Prisma.PrismaClientKnownRequestError('failed', { code, clientVersion: 'test', meta });
+
+/** The shape the pg driver adapter gives a unique violation. */
+const uniqueViolation = (index: string) =>
+  prismaError('P2002', {
+    driverAdapterError: { cause: { kind: 'UniqueConstraintViolation', constraint: { index } } },
+  });
 
 describe('DecisionsRepository.supersedeDecision', () => {
   it('turns a violation of the unique supersedes_id into "already superseded"', async () => {
-    const { replace, update } = failingInsert(prismaError('P2002'));
+    const { replace, update } = failingInsert(uniqueViolation('decisions_supersedes_id_key'));
 
     await expect(replace()).resolves.toBe('already_superseded');
     expect(update).not.toHaveBeenCalled();
   });
 
-  it('rethrows any other database error', async () => {
-    const error = prismaError('P2003');
-
+  it.each([
+    ['another unique index', uniqueViolation('decisions_pkey')],
+    ['a unique index without a name', prismaError('P2002')],
+    ['another constraint', prismaError('P2003')],
+  ])('rethrows a violation of %s', async (_name, error) => {
     await expect(failingInsert(error).replace()).rejects.toBe(error);
   });
 });
