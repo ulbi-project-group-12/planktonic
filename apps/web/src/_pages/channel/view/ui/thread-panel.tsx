@@ -1,6 +1,6 @@
 'use client';
 
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Pencil, Trash2, X } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH, type ThreadReplyResponse } from '@app/contracts';
@@ -24,7 +24,7 @@ import {
   useThread,
   useThreadCatchUp,
 } from '../model/thread';
-import { MessageComposer } from './message-composer';
+import { MessageComposer, type MentionSource } from './message-composer';
 
 type ReplyRow = FeedRow<ThreadReplyResponse>;
 
@@ -37,6 +37,10 @@ interface ThreadPanelProps {
   isArchived: boolean;
   /** The channel's managers (or workspace admins in a DM or group) may delete others' replies. */
   canModerate: boolean;
+  /** A reply to scroll to and highlight (`?thread=…&message=…`, UL-841). */
+  targetReplyId?: string | null;
+  /** Whom the `@` suggestions of the reply composer offer: the channel's own (UL-841). */
+  mentionSource?: MentionSource;
 }
 
 /**
@@ -53,6 +57,8 @@ export function ThreadPanel({
   rootId,
   isArchived,
   canModerate,
+  targetReplyId = null,
+  mentionSource,
 }: ThreadPanelProps) {
   const t = useTranslations('chat.thread');
   const tFeed = useTranslations('chat.feed');
@@ -83,6 +89,7 @@ export function ThreadPanel({
   const nameOf = (userId: string) => memberNames.get(userId) ?? tFeed('unknownAuthor');
 
   const replies = thread.data?.replies;
+  const highlightedId = useReplyTarget(thread, targetReplyId, panelRef);
   // The feed's merge, reused: confirmed replies, then this client's unconfirmed ones. The row
   // types only need the fields replies share with channel messages.
   const rows = useMemo(
@@ -150,6 +157,11 @@ export function ThreadPanel({
         <MessageRow
           key={reply.id}
           message={reply}
+          tabIndex={-1}
+          className={cn(
+            'focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset',
+            reply.id === highlightedId && 'bg-brand-subtle',
+          )}
           workspaceSlug={workspaceSlug}
           authorName={nameOf(reply.authorId)}
           isOwnMessage={reply.authorId === currentUserId}
@@ -334,6 +346,7 @@ export function ThreadPanel({
           inputRef={composerRef}
           draftKey={draftKey}
           placeholder={t('placeholder')}
+          mentionSource={mentionSource}
           onSubmitMessage={(clientMsgId, body) => {
             send.mutate({ channelId, rootId, clientMsgId, body });
           }}
@@ -352,6 +365,49 @@ export function ThreadPanel({
       />
     </aside>
   );
+}
+
+/**
+ * Brings the reply a link names into view (UL-841): reads the thread's pages forward until it is
+ * loaded, scrolls to it once and returns its id for the highlight. A failed page stops the search,
+ * and a reply that is not in the thread leaves the panel as it is. The keyboard focus moves to the
+ * reply only from the panel itself, never away from where the user has put it.
+ */
+function useReplyTarget(
+  {
+    data,
+    hasNextPage,
+    isFetching,
+    isFetchNextPageError,
+    fetchNextPage,
+  }: ReturnType<typeof useThread>,
+  targetId: string | null,
+  panelRef: RefObject<HTMLElement | null>,
+): string | null {
+  const [shownId, setShownId] = useState<string | null>(null);
+  const found = data?.replies.some((reply) => reply.id === targetId) ?? false;
+  const pending = targetId !== null && shownId !== targetId;
+
+  useEffect(() => {
+    if (!pending || found || !hasNextPage || isFetching || isFetchNextPageError) return;
+    void fetchNextPage();
+  }, [pending, found, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
+
+  useEffect(() => {
+    if (!pending || !found) return undefined;
+    const frame = requestAnimationFrame(() => {
+      setShownId(targetId);
+      const panel = panelRef.current;
+      const row = panel?.querySelector<HTMLElement>(`[data-message-id="${targetId}"]`);
+      row?.scrollIntoView({ block: 'center' });
+      if (document.activeElement === panel) row?.focus({ preventScroll: true });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [pending, found, targetId, panelRef]);
+
+  return shownId === targetId ? shownId : null;
 }
 
 interface ReplyEditorProps {

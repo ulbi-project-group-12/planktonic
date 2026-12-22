@@ -18,6 +18,7 @@ import { ChannelMembers } from './channel-members';
 import { ChannelMessages, type JumpRequest } from './channel-messages';
 import { ChannelSettingsDialog } from './channel-settings-dialog';
 import { closeThread, useOpenThread } from '../model/thread';
+import { useThreadLink } from '../model/thread-link';
 import { MessageComposer, type MentionSource } from './message-composer';
 import { NotificationLevelMenu } from './notification-level-menu';
 import { ScheduledMessagesPanel } from './scheduled-messages-panel';
@@ -60,6 +61,9 @@ export function ChannelView({
   // The composer's file queue: files dropped anywhere on the feed or composer join it (UL-271).
   const addFilesRef = useRef<((files: Iterable<File>) => void) | null>(null);
   const openRootId = useOpenThread(channelId);
+  // Before the effect below: on leaving the channel it stops following the open thread first, so
+  // closing the thread does not touch the next page's address.
+  const threadLink = useThreadLink(channelId);
   // A thread belongs to its channel: leaving the channel closes it (UL-243), so coming back
   // later does not reopen a thread from long ago.
   useEffect(
@@ -312,6 +316,8 @@ export function ChannelView({
           rootId={openRootId}
           isArchived={isArchived}
           canModerate={canModerate}
+          targetReplyId={threadLink?.rootId === openRootId ? threadLink.replyId : null}
+          mentionSource={mentionSource}
         />
       ) : null}
     </div>
