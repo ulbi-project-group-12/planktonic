@@ -202,6 +202,7 @@ describe('pnpm openapi:export', () => {
       'post /api/workspaces/{slug}/projects Project_create',
       'post /api/workspaces/{slug}/projects/{key}/channels Channel_create',
       'post /api/workspaces/{slug}/projects/{key}/decisions Decision_create',
+      'post /api/workspaces/{slug}/projects/{key}/decisions/{decisionId}/supersede Decision_supersede',
       'post /api/workspaces/{slug}/projects/{key}/leave Project_leave',
       'post /api/workspaces/{slug}/projects/{key}/members Project_addMember',
       'post /api/workspaces/{slug}/projects/{key}/tasks Task_create',

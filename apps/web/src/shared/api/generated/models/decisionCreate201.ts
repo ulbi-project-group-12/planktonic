@@ -7,6 +7,8 @@
 import type { DecisionCreate201Author } from './decisionCreate201Author';
 import type { DecisionCreate201SourceMessage } from './decisionCreate201SourceMessage';
 import type { DecisionCreate201Status } from './decisionCreate201Status';
+import type { DecisionCreate201SupersededBy } from './decisionCreate201SupersededBy';
+import type { DecisionCreate201Supersedes } from './decisionCreate201Supersedes';
 
 export type DecisionCreate201 = {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12})$ */
@@ -20,4 +22,10 @@ export type DecisionCreate201 = {
   createdAt: string;
   /** @nullable */
   sourceMessage: DecisionCreate201SourceMessage;
+  /** @nullable */
+  supersedes: DecisionCreate201Supersedes;
+  /** @nullable */
+  supersedeReason: string | null;
+  /** @nullable */
+  supersededBy: DecisionCreate201SupersededBy;
 };
