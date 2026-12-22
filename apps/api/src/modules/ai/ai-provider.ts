@@ -37,6 +37,8 @@ export interface AiChatRequest<T> {
   maxOutputTokens?: number;
   /** Sent as `reasoning: { effort }` (OpenRouter); omitted when unset. */
   reasoningEffort?: AiReasoningEffort;
+  /** Runs once a slot is taken, right before the request goes out; a throw stops it unsent. */
+  beforeSend?: () => Promise<void>;
   /** Cancels the request (a cancelled AiRequest, UL-384). */
   signal?: AbortSignal;
 }
@@ -130,6 +132,7 @@ export class AiProvider {
 
     const slot = await this.gate.acquire(this.gateKey, request.priority);
     if (!slot.allowed) throw new ProviderGateBusyError(slot);
+    await request.beforeSend?.();
 
     let completion: OpenAI.Chat.Completions.ChatCompletion;
     try {

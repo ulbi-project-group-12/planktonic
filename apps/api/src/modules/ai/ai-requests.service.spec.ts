@@ -35,11 +35,14 @@ function setup() {
   });
   const repository = {
     insertOrFind,
+    findOwn: (id: string) =>
+      Promise.resolve([...rows.values()].find((row) => row.id === id) ?? null),
     findByClientRequestId: (_userId: string, key: string) => Promise.resolve(rows.get(key) ?? null),
   } as unknown as AiRequestsRepository;
   const resolve = vi.fn((): Promise<ResolvedAiScope> =>
     Promise.resolve({ workspaceId: 'w', projectId: null, channelId: 'c', rootMessageId: null }),
   );
+  const canStillRead = vi.fn<AiScopeAccess['canStillRead']>().mockResolvedValue(true);
   const forReader = vi.fn<AiCitationAccess['forReader']>();
   const consume = vi.fn((buckets: readonly RateLimitBucket[]) => {
     const [bucket] = buckets;
@@ -51,7 +54,7 @@ function setup() {
   });
   const service = new AiRequestsService(
     repository,
-    { resolve } as unknown as AiScopeAccess,
+    { resolve, canStillRead } as unknown as AiScopeAccess,
     {} as RealtimePublisher,
     {} as AiCancelBus,
     { consume } as unknown as RateLimiter,
@@ -60,7 +63,7 @@ function setup() {
     { peek: () => Promise.resolve({ allowed: true }) } as unknown as ProviderGate,
     { forReader } as unknown as AiCitationAccess,
   );
-  return { service, resolve, consume, insertOrFind, forReader, rows };
+  return { service, resolve, consume, insertOrFind, forReader, canStillRead, rows };
 }
 
 function body(): CreateAiRequest {
@@ -165,5 +168,26 @@ describe('AiRequestsService: task drafts (UL-409)', () => {
 
     expect(forReader).toHaveBeenCalledWith('user-1', [{ ...stored, state: 'NO_ACCESS' }]);
     expect(answer.result?.citations).toEqual([{ ...stored, state: 'DELETED' }]);
+  });
+
+  it('hides the whole result, cited or not, while the author cannot read the scope', async () => {
+    const { service, forReader, canStillRead, rows } = setup();
+    const input = body();
+    const { id } = await service.createRequest(input, 'user-1');
+    const result = { text: 'Launch.', sufficient: true, citations: [], taskDrafts: [] };
+    rows.get(input.clientRequestId)!.result = result;
+    forReader.mockResolvedValue([]);
+    canStillRead.mockResolvedValue(false);
+
+    for (const answer of [
+      await service.getRequest(id, 'user-1'),
+      await service.createRequest(input, 'user-1'),
+    ]) {
+      expect(answer).toMatchObject({ status: 'DONE', result: null });
+    }
+    expect(forReader).not.toHaveBeenCalled();
+
+    canStillRead.mockResolvedValue(true);
+    expect((await service.getRequest(id, 'user-1')).result).toEqual(result);
   });
 });

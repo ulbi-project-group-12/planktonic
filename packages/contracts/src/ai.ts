@@ -251,7 +251,8 @@ export const AiEtaMs = z.int().nonnegative();
  *   is `null` in every other status.
  * - `etaMs` is an estimate while `QUEUED` or `RUNNING` and may be absent at any time, e.g. while
  *   the provider asked to slow down and gave no exact wait.
- * - `result` is set only when `DONE`; `error` only when `ERROR`.
+ * - `result` is set only when `DONE`; `error` only when `ERROR`. A `DONE` request has `result: null`
+ *   while its author cannot read its scope (they left the project, the thread was deleted).
  * - `finishedAt` is set once the request reaches a terminal status.
  */
 export const AiRequest = z

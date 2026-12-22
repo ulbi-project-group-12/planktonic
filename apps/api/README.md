@@ -524,12 +524,16 @@ a new interactive `POST /ai/requests` answer 429 `ai.quota_exhausted`. Keys are 
 A handler must let `ProviderGateBusyError` through, and the whole job runs again after it, so a
 handler that makes several model calls must keep what it already has.
 
-**The AI assistant's handlers (UL-409).** One handler per `AiKind` in `modules/ai/handlers`,
-registered in `AI_HANDLERS`. A handler reads through `AiSourcesRepository`, never writes, and treats
+**The AI assistant's handlers (UL-409).** Handlers live in `modules/ai/handlers`, at most one per
+`AiKind`, and are registered in `AI_HANDLERS`. So far only `TASKS` has one: a request of any other
+kind is accepted and ends `ai.generation_failed`. A handler reads through `AiSourcesRepository`, never writes, and treats
 the model's answer as untrusted: ids are checked against what the prompt offered. `TASKS` turns one
 thread of a project channel (its root and the newest 100 replies, 20 000 characters) into at most
 10 task drafts; the user creates the tasks through the ordinary task API. Citations are stored
-without text (`storedMessageCitation`); `AiCitationAccess` fills them for the reader on every read.
+without text (`storedMessageCitation`); `AiCitationAccess` fills them for the reader on every read. An
+author who can no longer read the scope gets the request with `result: null`. A handler passes
+`confirmAccess` to `AiProvider.chat` as `beforeSend`, wraps its queries in `untilAborted`, and throws
+`AiAfterAnswerError` for a failure after the model answered, so that the tokens are counted.
 
 **Stopping the worker (UL-255).** On SIGTERM (`docker stop`, a release) or SIGINT the worker
 takes no new job, waits for the active ones, then closes the queues, Redis and Postgres,

@@ -37,6 +37,8 @@ const stand = useStand({ instances: ['test-api-1'], realtime: false });
 /** The bodies the fake provider got, and what it answers: JSON content, or nothing at all. */
 const sent: string[] = [];
 let answer: string | null = null;
+/** Runs once a request has arrived, before the answer goes back. */
+let onSent: () => Promise<unknown> = () => Promise.resolve();
 let server: Server;
 let baseURL = '';
 
@@ -47,18 +49,24 @@ beforeAll(async () => {
     request.on('end', () => {
       sent.push(Buffer.concat(chunks).toString('utf8'));
       if (answer === null) return;
-      response.writeHead(200, { 'content-type': 'application/json' });
-      response.end(
-        JSON.stringify({
-          id: 'chatcmpl-int',
-          object: 'chat.completion',
-          created: 0,
-          model: 'fake-model',
-          choices: [
-            { index: 0, message: { role: 'assistant', content: answer }, finish_reason: 'stop' },
-          ],
-          usage: { prompt_tokens: 70, completion_tokens: 30, total_tokens: 100 },
-        }),
+      const body = JSON.stringify({
+        id: 'chatcmpl-int',
+        object: 'chat.completion',
+        created: 0,
+        model: 'fake-model',
+        choices: [
+          { index: 0, message: { role: 'assistant', content: answer }, finish_reason: 'stop' },
+        ],
+        usage: { prompt_tokens: 70, completion_tokens: 30, total_tokens: 100 },
+      });
+      onSent().then(
+        () => {
+          response.writeHead(200, { 'content-type': 'application/json' });
+          response.end(body);
+        },
+        () => {
+          response.destroy();
+        },
       );
     });
   });
@@ -76,21 +84,30 @@ const buses: AiCancelBus[] = [];
 beforeEach(() => {
   sent.length = 0;
   answer = null;
+  onSent = () => Promise.resolve();
 });
 
 afterEach(() => {
   for (const bus of buses.splice(0)) bus.onApplicationShutdown();
 });
 
-/** The worker's processor with the handler it registers. */
-function worker(): AiGenerateProcessor {
+/** The worker's processor with the handler it registers; `onAcquire` runs as a slot is taken. */
+function worker({ onAcquire }: { onAcquire?: () => Promise<unknown> } = {}): AiGenerateProcessor {
   const app = stand.apps[0]!;
   const prisma = stand.prisma as unknown as PrismaService;
   const repository = new AiRequestsRepository(prisma);
   const gate = app.get(ProviderGate);
   const provider = new AiProvider(
     { baseURL, apiKey: 'int-test-key', defaultModel: 'fake-model' },
-    gate,
+    onAcquire
+      ? ({
+          acquire: async (...args: Parameters<ProviderGate['acquire']>) => {
+            const slot = await gate.acquire(...args);
+            await onAcquire();
+            return slot;
+          },
+        } as unknown as ProviderGate)
+      : gate,
   );
   const bus = new AiCancelBus(app.get(ConfigService));
   buses.push(bus);
@@ -214,6 +231,18 @@ async function create(scope: object, kind = 'TASKS'): Promise<string> {
 
 async function read(requestId: string): Promise<AiRequest> {
   return AiRequest.parse((await call('GET', `/${requestId}`, DEFAULT_AUTHOR_ID)).body);
+}
+
+/** `take` takes the right to read away and returns what gives it back. */
+async function expectHidden(
+  requestId: string,
+  take: () => Promise<() => Promise<unknown>>,
+): Promise<void> {
+  const before = await read(requestId);
+  const giveBack = await take();
+  expect(await read(requestId)).toEqual({ ...before, result: null });
+  await giveBack();
+  expect(await read(requestId)).toEqual(before);
 }
 
 async function expectNothingStored(): Promise<void> {
@@ -422,11 +451,59 @@ describe('access to the thread of a TASKS request', () => {
       { n: 1, state: 'AVAILABLE' },
       { n: 2, state: 'DELETED' },
     ]);
+  });
 
-    await stand.prisma.projectMember.deleteMany({ where: { userId: DEFAULT_AUTHOR_ID } });
-    const closed = (await read(requestId)).result?.citations;
-    expect(closed?.map(({ state }) => state)).toEqual(['NO_ACCESS', 'NO_ACCESS']);
-    expect(JSON.stringify(closed)).not.toContain('launch');
+  it('hides the answer and the drafts while the author cannot read the thread', async () => {
+    const stage = await team();
+    const requestId = await create(thread(stage));
+    // Cites nothing, so only the check of the thread itself can hide it.
+    answer = draft([task(null, [])]);
+    expect(await worker().process(job(requestId))).toBe('DONE');
+    expect((await read(requestId)).result?.taskDrafts).toHaveLength(1);
+
+    await expectHidden(requestId, async () => {
+      const where = { userId: DEFAULT_AUTHOR_ID };
+      const membership = await stand.prisma.projectMember.findFirstOrThrow({ where });
+      await stand.prisma.projectMember.deleteMany({ where });
+      return () => stand.prisma.projectMember.create({ data: membership });
+    });
+    await expectHidden(requestId, async () => {
+      const where = { userId: DEFAULT_AUTHOR_ID };
+      const membership = await stand.prisma.workspaceMember.findFirstOrThrow({ where });
+      await stand.prisma.workspaceMember.deleteMany({ where });
+      return () => stand.prisma.workspaceMember.create({ data: membership });
+    });
+    await expectHidden(requestId, async () => {
+      const where = { id: stage.rootId };
+      await stand.prisma.message.update({ where, data: { deletedAt: new Date() } });
+      return () => stand.prisma.message.update({ where, data: { deletedAt: null } });
+    });
+  });
+
+  it('hides them from the first read when access was lost during the model call', async () => {
+    const requestId = await create(thread(await team()));
+    answer = draft([task(null, [1])]);
+    onSent = () => stand.prisma.projectMember.deleteMany({ where: { userId: DEFAULT_AUTHOR_ID } });
+
+    expect(await worker().process(job(requestId))).toBe('DONE');
+    expect(sent).toHaveLength(1);
+    expect(await read(requestId)).toMatchObject({ status: 'DONE', result: null });
+  });
+
+  it('sends nothing when access is lost between the start of the run and the call', async () => {
+    const requestId = await create(thread(await team()));
+    answer = draft([task(null)]);
+    const processor = worker({
+      onAcquire: () =>
+        stand.prisma.projectMember.deleteMany({ where: { userId: DEFAULT_AUTHOR_ID } }),
+    });
+
+    expect(await processor.process(job(requestId))).toBe('ERROR');
+    expect(sent).toHaveLength(0);
+    expect(await read(requestId)).toMatchObject({
+      status: 'ERROR',
+      error: { code: 'ai.generation_failed' },
+    });
   });
 });
 

@@ -116,10 +116,17 @@ export class AiRequestsService {
     return toAiRequest(row);
   }
 
-  /** The request with its citations as the author may follow them now. */
+  /**
+   * The request as its author may read it now. The answer is a copy of what its scope says, so it
+   * goes with the right to read the scope (lead's decision 2026-12-22): without it the request
+   * stays `DONE` with no `result`. Nothing is erased, so regained access shows it again.
+   */
   private async view(row: AiRequestRow): Promise<AiRequest> {
     const request = toAiRequest(row);
     if (request.result === null) return request;
+    if (!(await this.scopeAccess.canStillRead(row.userId, row))) {
+      return { ...request, result: null };
+    }
     const citations = await this.citations.forReader(row.userId, request.result.citations);
     return { ...request, result: { ...request.result, citations } };
   }

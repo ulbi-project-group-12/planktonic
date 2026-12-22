@@ -43,7 +43,7 @@ function requestError(code: string | null): AiRequest['error'] {
 
 /**
  * The row as its author reads it; `place` only for a QUEUED one. Citations are returned as stored:
- * `AiCitationAccess` checks them against the reader.
+ * the service checks the result and its citations against the reader.
  */
 export function toAiRequest(row: AiRequestRow, place: AiQueuePlace | null = null): AiRequest {
   const result = row.status === 'DONE' ? AiResult.safeParse(row.result) : null;

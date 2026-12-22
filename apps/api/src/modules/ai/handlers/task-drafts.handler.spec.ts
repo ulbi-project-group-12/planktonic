@@ -74,10 +74,13 @@ function setup({
     sources as unknown as AiSourcesRepository,
     { chat } as unknown as AiProvider,
   );
-  const signal = new AbortController().signal;
-  const run = (row = request) => handler.run({ request: row, signal, emitDelta: () => undefined });
+  const controller = new AbortController();
+  const { signal } = controller;
+  const confirmAccess = vi.fn().mockResolvedValue(undefined);
+  const run = (row = request) =>
+    handler.run({ request: row, signal, confirmAccess, emitDelta: () => undefined });
   const prompt = () => chat.mock.calls[0]![0].messages[1]!.content;
-  return { run, chat, sources, signal, prompt };
+  return { run, chat, sources, signal, controller, confirmAccess, prompt };
 }
 
 describe('TaskDraftsHandler: the prompt', () => {
@@ -279,6 +282,44 @@ describe('TaskDraftsHandler: the answer', () => {
       citations: [],
       taskDrafts: [],
     });
+  });
+
+  it('asks for access again right before the call goes out', async () => {
+    const { run, chat, confirmAccess } = setup();
+    await run();
+    expect(confirmAccess).not.toHaveBeenCalled();
+
+    confirmAccess.mockRejectedValue(new Error('lost'));
+    await expect(chat.mock.calls[0]![0].beforeSend!()).rejects.toThrow('lost');
+  });
+
+  it('keeps the tokens of the call when the work after it fails', async () => {
+    const { run, sources } = setup();
+    sources.listProjectMembers.mockResolvedValueOnce([ANNA]).mockRejectedValueOnce(new Error('db'));
+
+    await expect(run()).rejects.toMatchObject({
+      name: 'AiAfterAnswerError',
+      model: 'stub',
+      tokensIn: 10,
+      tokensOut: 5,
+    });
+  });
+
+  it('stops waiting for the database once the run is aborted', async () => {
+    const never = new Promise<never>(() => undefined);
+    const before = setup();
+    before.sources.findThread.mockReturnValue(never);
+    const reading = before.run();
+    before.controller.abort('timed_out');
+    await expect(reading).rejects.toThrow('aborted');
+    expect(before.chat).not.toHaveBeenCalled();
+
+    const after = setup();
+    after.sources.listProjectMembers.mockResolvedValueOnce([ANNA]).mockImplementationOnce(() => {
+      after.controller.abort('timed_out');
+      return never;
+    });
+    await expect(after.run()).rejects.toMatchObject({ name: 'AiAfterAnswerError', tokensIn: 10 });
   });
 
   it('calls no model for a thread that is gone or a request without one', async () => {

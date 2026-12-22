@@ -6,11 +6,13 @@ import {
   TASK_DESCRIPTION_MAX_LENGTH,
   TASK_TITLE_MAX_LENGTH,
 } from '@app/contracts';
+import { AiAfterAnswerError } from '../ai-errors.js';
 import { storedMessageCitation } from '../ai-citation-access.js';
 import type { AiHandler, AiHandlerContext, AiHandlerOutput } from '../ai-handler.js';
 import type { AiPriority } from '../ai-priority.js';
 import { AiProvider } from '../ai-provider.js';
 import { AiSourcesRepository } from '../ai-sources.repository.js';
+import { untilAborted } from '../until-aborted.js';
 import {
   AI_THREAD_MAX_REPLIES,
   buildTaskDraftsPrompt,
@@ -38,21 +40,20 @@ export class TaskDraftsHandler implements AiHandler {
     private readonly provider: AiProvider,
   ) {}
 
-  async run({ request, signal }: AiHandlerContext): Promise<AiHandlerOutput> {
+  async run({ request, signal, confirmAccess }: AiHandlerContext): Promise<AiHandlerOutput> {
     const { workspaceId, projectId, channelId, rootMessageId } = request;
     if (projectId === null || channelId === null || rootMessageId === null) {
       throw new Error(`AI request ${request.id}: task drafts need a thread of a project channel`);
     }
     // One more than the prompt takes, to know that some were left out.
-    const thread = await this.sources.findThread(
-      channelId,
-      rootMessageId,
-      AI_THREAD_MAX_REPLIES + 1,
+    const thread = await untilAborted(
+      signal,
+      this.sources.findThread(channelId, rootMessageId, AI_THREAD_MAX_REPLIES + 1),
     );
     if (thread === null) throw new Error(`AI request ${request.id}: its thread is gone`);
     const prompt = buildTaskDraftsPrompt(
       thread,
-      await this.sources.listProjectMembers(workspaceId, projectId),
+      await untilAborted(signal, this.sources.listProjectMembers(workspaceId, projectId)),
     );
 
     const { data, ...usage } = await this.provider.chat({
@@ -62,12 +63,22 @@ export class TaskDraftsHandler implements AiHandler {
       priority: request.priority as AiPriority,
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       signal,
+      beforeSend: () => untilAborted(signal, confirmAccess()),
     });
 
-    // Read again: the call takes up to minutes, and someone may have left the project meanwhile.
-    const current = await this.sources.listProjectMembers(workspaceId, projectId);
-    const assignable = new Set(current.map(({ id }) => id).filter((id) => prompt.members.has(id)));
-    return { result: checkedResult(data, prompt.sources, assignable), ...usage };
+    try {
+      // Read again: the call takes up to minutes, and someone may have left the project meanwhile.
+      const current = await untilAborted(
+        signal,
+        this.sources.listProjectMembers(workspaceId, projectId),
+      );
+      const assignable = new Set(
+        current.map(({ id }) => id).filter((id) => prompt.members.has(id)),
+      );
+      return { result: checkedResult(data, prompt.sources, assignable), ...usage };
+    } catch (cause) {
+      throw new AiAfterAnswerError(usage.model, usage.tokensIn, usage.tokensOut, { cause });
+    }
   }
 }
 
