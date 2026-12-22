@@ -4,22 +4,20 @@ import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { useMemo, useRef } from 'react';
 import { MessageRow } from '@/entities/message';
-import { formatStandupDate, isStandupRunRefused, useStandupRun } from '@/entities/standup';
-import { useWorkspaceMembers } from '@/entities/workspace';
 import {
-  getApiErrorCode,
-  hasApiStatus,
-  type StandupRun,
-  useAuthMe,
-  useThreadsList,
-} from '@/shared/api';
+  formatStandupDate,
+  isStandupRunRefused,
+  useStandupRun,
+  useStandupThread,
+} from '@/entities/standup';
+import { useWorkspaceMembers } from '@/entities/workspace';
+import { getApiErrorCode, hasApiStatus, type StandupRun, useAuthMe } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, type MentionDirectory, MentionsProvider, Spinner, Typography } from '@/shared/ui';
+import { useLiveStandupDay } from '../model/live-day';
 import { AnswerStandupForm } from './answer-standup-form';
+import { StandupParticipants } from './standup-participants';
 import { UnsentAnswer } from './unsent-answer';
-
-/** Answers shown on the day page; the rest are read in the thread itself. */
-const ANSWERS_LIMIT = 100;
 
 interface StandupDayProps {
   workspaceSlug: string;
@@ -38,6 +36,7 @@ export function StandupDay({ workspaceSlug, projectKey, localDate }: StandupDayP
   const tStandups = useTranslations('project.standups');
   const locale = useLocale();
   const run = useStandupRun(workspaceSlug, projectKey, localDate);
+  useLiveStandupDay({ workspaceSlug, projectKey, localDate });
   const back = routes.projectStandups(workspaceSlug, projectKey);
   // Where the focus goes when the form disappears from under it.
   const backRef = useRef<HTMLAnchorElement>(null);
@@ -106,6 +105,10 @@ export function StandupDay({ workspaceSlug, projectKey, localDate }: StandupDayP
         <Typography as="h2" size="h4" id="standup-day-answers">
           {t('answers')}
         </Typography>
+        {/* Under the form, so that a name in the lists cannot move its buttons. */}
+        {run.data.participation && (
+          <StandupParticipants key={run.data.id} {...run.data.participation} />
+        )}
         <StandupAnswers workspaceSlug={workspaceSlug} projectKey={projectKey} run={run.data} />
       </section>
     </main>
@@ -122,13 +125,7 @@ function StandupAnswers({ workspaceSlug, projectKey, run }: StandupAnswersProps)
   const t = useTranslations('project.standupDay');
   const { channelId, threadRootId } = run;
   const visible = channelId !== null && threadRootId !== null;
-  const thread = useThreadsList(
-    channelId ?? '',
-    threadRootId ?? '',
-    { limit: String(ANSWERS_LIMIT) },
-    // Answers are rewritten and edited: the cached page is not good enough on a return.
-    { query: { enabled: visible, refetchOnMount: 'always' } },
-  );
+  const thread = useStandupThread(run);
   const members = useWorkspaceMembers(workspaceSlug, visible);
   const names = useMemo(
     () => new Map((members.data ?? []).map((member) => [member.userId, member.name])),
@@ -145,50 +142,54 @@ function StandupAnswers({ workspaceSlug, projectKey, run }: StandupAnswersProps)
   );
 
   if (!visible) return <Typography color="text-secondary">{t('answersHidden')}</Typography>;
+
+  let content;
   if (thread.isPending) {
-    return (
+    content = (
       <div role="status" aria-label={t('loading')}>
         <Spinner size="m" />
       </div>
     );
-  }
-  if (thread.isError) return <Alert palette="danger" title={t('answersFailed')} />;
-
-  const threadLink = (
-    <Link href={routes.channel(workspaceSlug, channelId, { thread: threadRootId })}>
-      {t('openThread')}
-    </Link>
-  );
-  // Deleted answers are left out, as in the day's count.
-  const answers = thread.data.replies.filter((reply) => reply.deletedAt === null);
-  if (answers.length === 0) {
-    return (
-      <>
+  } else if (!thread.data || isStandupRunRefused(thread.error)) {
+    // A failed re-read keeps the answers on screen, unless the channel is closed to the reader now.
+    content = <Alert palette="danger" title={t('answersFailed')} />;
+  } else {
+    // Deleted answers are left out, as in the day's count.
+    const answers = thread.data.replies.filter((reply) => reply.deletedAt === null);
+    content =
+      answers.length === 0 ? (
         <Typography color="text-secondary">{t('noAnswers')}</Typography>
-        {threadLink}
-      </>
-    );
+      ) : (
+        <>
+          {/* The rows of the thread itself, so task keys and links look as in any message. */}
+          <MentionsProvider value={directory}>
+            <ul className="flex flex-col gap-1">
+              {answers.map((reply) => (
+                <li key={reply.id}>
+                  <MessageRow
+                    message={reply}
+                    authorName={names.get(reply.authorId) ?? t('unknownAuthor')}
+                    workspaceSlug={workspaceSlug}
+                    projectKey={projectKey}
+                  />
+                </li>
+              ))}
+            </ul>
+          </MentionsProvider>
+          {thread.data.hasMore && (
+            <Typography color="text-secondary">{t('moreInThread')}</Typography>
+          )}
+        </>
+      );
   }
 
   return (
     <>
-      {/* The rows of the thread itself, so task keys and links look as in any message. */}
-      <MentionsProvider value={directory}>
-        <ul className="flex flex-col gap-1">
-          {answers.map((reply) => (
-            <li key={reply.id}>
-              <MessageRow
-                message={reply}
-                authorName={names.get(reply.authorId) ?? t('unknownAuthor')}
-                workspaceSlug={workspaceSlug}
-                projectKey={projectKey}
-              />
-            </li>
-          ))}
-        </ul>
-      </MentionsProvider>
-      {thread.data.hasMore && <Typography color="text-secondary">{t('moreInThread')}</Typography>}
-      {threadLink}
+      {/* Above the answers, so that one that arrives does not move it. */}
+      <Link href={routes.channel(workspaceSlug, channelId, { thread: threadRootId })}>
+        {t('openThread')}
+      </Link>
+      {content}
     </>
   );
 }

@@ -57,6 +57,7 @@ function day(myAnswer: StandupAnswer | null, over: Partial<StandupRunDetail> = {
     createdAt: '2026-12-10T00:00:00.000Z',
     myAnswer,
     canAnswer: true,
+    participation: null,
     ...over,
   } satisfies StandupRunDetail;
 }

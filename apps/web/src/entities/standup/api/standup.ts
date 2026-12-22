@@ -1,4 +1,9 @@
-import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  type QueryClient,
+  type QueryKey,
+  useInfiniteQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import {
   getSessionStamp,
   getStandupGetRunQueryKey,
@@ -14,6 +19,8 @@ import {
   useStandupSubmitAnswer,
   useStandupUpdateSettings,
   type StandupRunDetail,
+  threadsList,
+  useThreadsList,
 } from '@/shared/api';
 import { laterAnswer } from '../lib/later-answer';
 
@@ -88,10 +95,26 @@ export function isStandupRunRefused(error: unknown): boolean {
 }
 
 /**
+ * A read whose refusal stands until a read succeeds: a lost connection after it must not bring the
+ * cached data back.
+ */
+async function readKeepingRefusal<T>(
+  queryClient: QueryClient,
+  queryKey: QueryKey,
+  read: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    const before = queryClient.getQueryState(queryKey)?.error;
+    throw isStandupRunRefused(before) && !isStandupRunRefused(error) ? before : error;
+  }
+}
+
+/**
  * One standup day of a project: its questions, the caller's answer and, if the caller may read it,
  * its thread. The answer can be rewritten in another tab or in the thread, so the day is read
- * again whenever the page is opened or focused. A refusal stands until a read succeeds: a lost
- * connection after it must not bring the cached day back.
+ * again whenever the page is opened or focused.
  */
 export function useStandupRun(slug: string, key: string, localDate: string) {
   const queryClient = useQueryClient();
@@ -99,14 +122,34 @@ export function useStandupRun(slug: string, key: string, localDate: string) {
     query: {
       refetchOnMount: 'always',
       refetchOnWindowFocus: 'always',
-      queryFn: async ({ signal, queryKey }) => {
-        try {
-          return await standupGetRun(slug, key, localDate, { signal });
-        } catch (error) {
-          const before = queryClient.getQueryState(queryKey)?.error;
-          throw isStandupRunRefused(before) && !isStandupRunRefused(error) ? before : error;
-        }
-      },
+      queryFn: ({ signal, queryKey }) =>
+        readKeepingRefusal(queryClient, queryKey, () =>
+          standupGetRun(slug, key, localDate, { signal }),
+        ),
+    },
+  });
+}
+
+/** Answers shown on the day page; the rest are read in the thread itself. */
+const STANDUP_THREAD_PARAMS = { limit: '100' };
+
+/** The day's thread, with the channel's own access check; not read while it is hidden. */
+export function useStandupThread({
+  channelId,
+  threadRootId,
+}: Pick<StandupRunDetail, 'channelId' | 'threadRootId'>) {
+  const queryClient = useQueryClient();
+  const channel = channelId ?? '';
+  const root = threadRootId ?? '';
+  return useThreadsList(channel, root, STANDUP_THREAD_PARAMS, {
+    query: {
+      enabled: channel !== '' && root !== '',
+      // Answers are rewritten and edited: the cached page is not good enough on a return.
+      refetchOnMount: 'always',
+      queryFn: ({ signal, queryKey }) =>
+        readKeepingRefusal(queryClient, queryKey, () =>
+          threadsList(channel, root, STANDUP_THREAD_PARAMS, { signal }),
+        ),
     },
   });
 }
