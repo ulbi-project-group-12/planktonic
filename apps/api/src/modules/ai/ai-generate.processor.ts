@@ -8,6 +8,7 @@ import { QueueProcessor } from '../../core/queue/queue-processor.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
+import { AiAccessLostError } from './ai-errors.js';
 import { type AiFailure, classifyAiFailure, spentTokens } from './ai-failure.js';
 import { AI_HANDLERS, type AiHandler } from './ai-handler.js';
 import {
@@ -53,7 +54,7 @@ const TIMED_OUT = 'timed_out';
  *   lost lock): its outcome is unknown, so the request ends `ai.generation_failed` rather than
  *   billing the model a second time.
  * - Before the claim the author's access to the scope is checked again: the job may have waited
- *   while they left the channel.
+ *   while they left the channel. The handler asks once more right before the model call.
  * - A retryable failure (5xx, timeout of the call, lost connection) puts the row back to QUEUED and
  *   throws, so BullMQ's second attempt claims it again; any other failure, or the last attempt,
  *   stores ERROR with a contract code, never the provider's text.
@@ -219,16 +220,25 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       const output = await handler.run({
         request,
         signal: controller.signal,
+        confirmAccess: async () => {
+          if (!(await this.scopeAccess.canStillRead(request.userId, request))) {
+            throw new AiAccessLostError();
+          }
+        },
         emitDelta: (text) => {
           deltas.push(text);
         },
       });
-      deltas.flush();
       const tokens = {
         model: output.model,
         tokensIn: output.tokensIn,
         tokensOut: output.tokensOut,
       };
+      // The answer came after the deadline or a cancel: it is never stored as DONE.
+      if (controller.signal.aborted) {
+        return await this.failed(job, request, controller.signal, null, tokens);
+      }
+      deltas.flush();
       if (await this.repository.finish(request.id, output.result, tokens)) {
         publishAiStatus(this.publisher, request.userId, request.id, 'DONE');
         return 'DONE';
@@ -258,8 +268,8 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     request: AiRequestRow,
     signal: AbortSignal,
     error: unknown,
+    tokens: AiTokens = spentTokens(error),
   ): Promise<AiGenerateResult> {
-    const tokens = spentTokens(error);
     if (signal.reason === CANCELLED) {
       await this.repository.recordCancelledTokens(request.id, tokens);
       return 'CANCELLED';

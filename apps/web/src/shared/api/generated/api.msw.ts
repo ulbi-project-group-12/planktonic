@@ -17718,6 +17718,14 @@ export const getAiRequestCreateResponseMock = (
             },
           ]),
       ),
+      taskDrafts: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          title: faker.string.alpha({ length: { min: 1, max: 80 } }),
+          description: faker.string.alpha({ length: { min: 10, max: 1000 } }),
+          assigneeId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        })),
+        undefined,
+      ]),
     },
     null,
   ]),
@@ -17832,6 +17840,14 @@ export const getAiRequestCreateResponseMock201 = (
             },
           ]),
       ),
+      taskDrafts: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          title: faker.string.alpha({ length: { min: 1, max: 80 } }),
+          description: faker.string.alpha({ length: { min: 10, max: 1000 } }),
+          assigneeId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        })),
+        undefined,
+      ]),
     },
     null,
   ]),
@@ -18044,6 +18060,14 @@ export const getAiRequestGetResponseMock = (
             },
           ]),
       ),
+      taskDrafts: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          title: faker.string.alpha({ length: { min: 1, max: 80 } }),
+          description: faker.string.alpha({ length: { min: 10, max: 1000 } }),
+          assigneeId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        })),
+        undefined,
+      ]),
     },
     null,
   ]),
@@ -18158,6 +18182,14 @@ export const getAiRequestGetResponseMock200 = (
             },
           ]),
       ),
+      taskDrafts: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          title: faker.string.alpha({ length: { min: 1, max: 80 } }),
+          description: faker.string.alpha({ length: { min: 10, max: 1000 } }),
+          assigneeId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        })),
+        undefined,
+      ]),
     },
     null,
   ]),
@@ -18329,6 +18361,14 @@ export const getAiRequestCancelResponseMock = (
             },
           ]),
       ),
+      taskDrafts: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          title: faker.string.alpha({ length: { min: 1, max: 80 } }),
+          description: faker.string.alpha({ length: { min: 10, max: 1000 } }),
+          assigneeId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        })),
+        undefined,
+      ]),
     },
     null,
   ]),
@@ -18443,6 +18483,14 @@ export const getAiRequestCancelResponseMock200 = (
             },
           ]),
       ),
+      taskDrafts: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          title: faker.string.alpha({ length: { min: 1, max: 80 } }),
+          description: faker.string.alpha({ length: { min: 10, max: 1000 } }),
+          assigneeId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        })),
+        undefined,
+      ]),
     },
     null,
   ]),
