@@ -286,7 +286,7 @@ describe('GoogleSignIn', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('renders nothing when the server has no Google sign-in', async () => {
+  it('turns invisible, keeping its place, when the server has no Google sign-in', async () => {
     server.use(
       http.post('*/api/auth/google/nonce', () =>
         HttpResponse.json(
@@ -298,8 +298,9 @@ describe('GoogleSignIn', () => {
     const { container } = renderWithApi(<GoogleSignIn mode="signin" />, { locale: 'en' });
 
     await waitFor(() => {
-      expect(container).toBeEmptyDOMElement();
+      expect(container.firstElementChild).toHaveClass('invisible');
     });
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
     expect(gis.initialize).not.toHaveBeenCalled();
   });
 });
