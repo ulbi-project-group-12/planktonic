@@ -19,7 +19,10 @@ import { getAskDraft, updateAskDraft, useAskDraft } from './ask-drafts';
 import { remainingWaitMs, startRateLimitWait, type RateLimitWait } from './rate-limit-wait';
 import {
   clearStoredRequestId,
+  countEarlierRequests,
   readStoredRequestId,
+  returnToEarlierRequest,
+  setStoredRequestAside,
   storeRequestId,
   subscribeStoredRequestId,
 } from './stored-request';
@@ -60,6 +63,11 @@ export function useAiQuestion(workspaceSlug: string) {
     subscribeStoredRequestId,
     () => readStoredRequestId(workspaceSlug),
     () => null,
+  );
+  const earlierCount = useSyncExternalStore(
+    subscribeStoredRequestId,
+    () => countEarlierRequests(workspaceSlug),
+    () => 0,
   );
   const draft = useAskDraft(workspaceSlug);
 
@@ -149,6 +157,11 @@ export function useAiQuestion(workspaceSlug: string) {
         // Again after the wait: the session may end during it.
         if (sent.session !== getSessionStamp()) return;
         put(cancelled);
+        // The api has just answered for this question; no further read will say so.
+        if (failuresRef.current.requestId === cancelled.id) {
+          failuresRef.current = { requestId: cancelled.id, count: 0 };
+          setFailures(failuresRef.current);
+        }
       },
       // Most often `409`: it finished first. The next read tells how.
       onError: (_error, { requestId: id }, sent) => {
@@ -198,7 +211,13 @@ export function useAiQuestion(workspaceSlug: string) {
     },
     startNew: () => {
       cancel.reset();
-      clearStoredRequestId(workspaceSlug);
+      // Nothing is known of it yet: it may still be running, so the person can come back to it.
+      if (request.data === undefined) setStoredRequestAside(workspaceSlug);
+      else clearStoredRequestId(workspaceSlug);
+    },
+    earlierCount,
+    returnToEarlier: () => {
+      returnToEarlierRequest(workspaceSlug);
     },
   };
 }

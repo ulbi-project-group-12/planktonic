@@ -706,7 +706,10 @@ describe('AskAi', () => {
     const first = render();
     const user = await ask(userEvent.setup({ advanceTimers: vi.advanceTimersByTime }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('You can ask again in 3 minutes.');
+    const refusal = await screen.findByRole('alert');
+    expect(refusal).toHaveTextContent(/^You have asked too many questions\.$/);
+    // What changes with time is announced quietly, outside the alert.
+    expect(screen.getByText('You can ask again in 3 minutes.')).toHaveRole('status');
     expect(screen.getByRole('textbox')).toHaveValue(QUESTION);
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
     // The shortcut does not go round the disabled button.
@@ -717,11 +720,11 @@ describe('AskAi', () => {
     first.unmount();
     await act(() => vi.advanceTimersByTimeAsync(100_000));
     render();
-    expect(screen.getByRole('alert')).toHaveTextContent('less than a minute');
+    expect(screen.getByText(/less than a minute/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
 
     await act(() => vi.advanceTimersByTimeAsync(51_000));
-    expect(screen.getByRole('alert')).toHaveTextContent('You can ask again now.');
+    expect(screen.getByText('You can ask again now.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Send' }));
     expect(await screen.findByText('Position in the queue: 3')).toBeInTheDocument();
     expect(calls.posts()).toHaveLength(2);
@@ -742,7 +745,8 @@ describe('AskAi', () => {
     renderWithApi(<AskAi workspaceSlug={SLUG} />, { locale });
     fireEvent.change(screen.getByRole('textbox'), { target: { value: QUESTION } });
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter', ctrlKey: true });
-    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    await screen.findByRole('alert');
+    expect(screen.getByText(text, { exact: false })).toHaveRole('status');
   });
 
   it('never waits longer than it was asked to when the clock is set back', async () => {
@@ -750,13 +754,13 @@ describe('AskAi', () => {
     server.use(http.post('*/api/ai/requests', () => rateLimited(60_000)));
     render();
     await ask(userEvent.setup({ advanceTimers: vi.advanceTimersByTime }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/in 1 minute|less than a minute/);
+    expect(await screen.findByText(/in 1 minute|less than a minute/)).toBeInTheDocument();
 
     vi.setSystemTime(Date.now() - 3_600_000);
     await act(() => vi.advanceTimersByTimeAsync(2000));
-    expect(screen.getByRole('alert')).toHaveTextContent('less than a minute');
+    expect(screen.getByText(/less than a minute/)).toBeInTheDocument();
     await act(() => vi.advanceTimersByTimeAsync(60_000));
-    expect(screen.getByRole('alert')).toHaveTextContent('You can ask again now.');
+    expect(screen.getByText('You can ask again now.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
   });
 
@@ -958,6 +962,148 @@ describe('AskAi', () => {
         expect(screen.getByRole('button', { name: button })).toBeEnabled();
       });
       expect(elsewhere).toHaveFocus();
+    });
+  });
+
+  it('takes a workspace called constructor', () => {
+    renderWithApi(<AskAi workspaceSlug="constructor" />);
+    expect(screen.getByRole('textbox')).toHaveValue('');
+  });
+
+  it('drops the warning about failed reads once a cancellation is answered', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let reads = 0;
+    server.use(
+      http.get('*/api/ai/requests/:requestId', () => {
+        reads += 1;
+        return reads === 1
+          ? HttpResponse.json(aiRequestMock('running'))
+          : new HttpResponse(null, { status: 503 });
+      }),
+      http.post('*/api/ai/requests/:requestId/cancel', () =>
+        HttpResponse.json(aiRequestMock('cancelled')),
+      ),
+    );
+    window.sessionStorage.setItem(KEY, AI_REQUEST_MOCK_ID);
+    render();
+    await screen.findByText('Preparing the answer');
+    await act(() => vi.advanceTimersByTimeAsync(12_000));
+    expect(screen.getByText(/Can’t load the answer/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('The question was cancelled')).toBeInTheDocument();
+    expect(screen.queryByText(/Can’t load the answer/)).not.toBeInTheDocument();
+  });
+
+  describe('a question left before its state was known', () => {
+    const FIRST = AI_REQUEST_MOCK_ID;
+    const SECOND = AI_REQUEST_MOCK_ID.slice(0, -1) + '2';
+    const back = () => screen.queryByRole('button', { name: /^Back to/ });
+    const press = (name: string | RegExp) => {
+      fireEvent.click(screen.getByRole('button', { name }));
+    };
+
+    /** The reads fail until `up()`; then every question is done and answers with its id. */
+    function unreachableApi() {
+      let isUp = false;
+      server.use(
+        http.get('*/api/ai/requests/:requestId', ({ params }) =>
+          isUp
+            ? HttpResponse.json({
+                ...aiRequestMock('done'),
+                id: params.requestId,
+                question: `Question ${String(params.requestId)}`,
+              })
+            : new HttpResponse(null, { status: 503 }),
+        ),
+        http.post('*/api/ai/requests', () =>
+          HttpResponse.json({ ...aiRequestMock('queued'), id: SECOND }, { status: 201 }),
+        ),
+      );
+      return () => {
+        isUp = true;
+      };
+    }
+
+    it('can be returned to, also after the panel was closed, and is forgotten once seen', async () => {
+      const up = unreachableApi();
+      window.sessionStorage.setItem(KEY, FIRST);
+      const first = render();
+      press('New question');
+      expect(screen.getByRole('textbox')).toBeInTheDocument();
+      first.unmount();
+
+      render();
+      up();
+      press('Back to the earlier question');
+      expect(await screen.findByText(`Question ${FIRST}`)).toBeInTheDocument();
+      press('New question');
+      expect(back()).not.toBeInTheDocument();
+      expect(window.sessionStorage).toHaveLength(0);
+    });
+
+    it('is reached among several', async () => {
+      const up = unreachableApi();
+      // Two were left already; a third is on screen.
+      const third = AI_REQUEST_MOCK_ID.slice(0, -1) + '3';
+      window.sessionStorage.setItem(KEY, FIRST);
+      const { unmount } = render();
+      press('New question');
+      unmount();
+      window.sessionStorage.setItem(KEY, SECOND);
+      const second = render();
+      press('New question');
+      second.unmount();
+      window.sessionStorage.setItem(KEY, third);
+      render();
+      press('New question');
+      expect(back()).toHaveAccessibleName('Back to earlier questions (3)');
+
+      // Still unknown: it goes to the end of the line, and the next one comes up.
+      press(/^Back to/);
+      expect(window.sessionStorage.getItem(KEY)).toBe(FIRST);
+      press('New question');
+      up();
+      for (const id of [SECOND, third, FIRST]) {
+        press(/^Back to/);
+        expect(await screen.findByText(`Question ${id}`)).toBeInTheDocument();
+        press('New question');
+      }
+      expect(back()).not.toBeInTheDocument();
+    });
+
+    it('stays there while a new one is asked, and cannot be opened over one being sent', async () => {
+      unreachableApi();
+      const post = holdAnswer(() =>
+        HttpResponse.json({ ...aiRequestMock('done'), id: SECOND }, { status: 201 }),
+      );
+      server.use(http.post('*/api/ai/requests', post.handler));
+      window.sessionStorage.setItem(KEY, FIRST);
+      render();
+      press('New question');
+      await ask();
+      await post.asked;
+      expect(back()).toBeDisabled();
+      act(() => {
+        post.answer();
+      });
+      await screen.findByText('The answer is ready');
+      expect(window.sessionStorage.getItem(KEY)).toBe(SECOND);
+      press('New question');
+      press(/^Back to/);
+      expect(window.sessionStorage.getItem(KEY)).toBe(FIRST);
+    });
+
+    it('is forgotten when the session ends', async () => {
+      unreachableApi();
+      startTestSession();
+      window.sessionStorage.setItem(KEY, FIRST);
+      render();
+      press('New question');
+      expect(back()).toBeInTheDocument();
+      await act(() => leaveFromAnotherTab());
+      expect(back()).not.toBeInTheDocument();
+      expect(window.sessionStorage).toHaveLength(0);
     });
   });
 

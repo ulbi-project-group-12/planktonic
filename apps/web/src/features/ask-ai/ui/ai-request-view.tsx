@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useRef } from 'react';
 import { useApiErrorText, type AiRequest } from '@/shared/api';
 import { Button, Markdown, Spinner } from '@/shared/ui';
+import { PanelScroll } from './panel-scroll';
 import { focusIfLost } from '../model/focus-if-lost';
 
 interface AiRequestViewProps {
@@ -50,11 +51,6 @@ export function AiRequestView({
 
   return (
     <>
-      {request?.question ? (
-        <p className="border-l-2 border-line-strong pl-3 break-words whitespace-pre-wrap text-fg-primary">
-          {request.question}
-        </p>
-      ) : null}
       {/* Always mounted, so that a screen reader hears each change. */}
       <div
         ref={statusRef}
@@ -90,8 +86,17 @@ export function AiRequestView({
           <p className="text-danger">{errorText(request?.error, 'ai.generation_failed')}</p>
         ) : null}
       </div>
-      {status === 'DONE' && request?.result ? (
-        <Markdown content={request.result.text} className="break-words text-fg-primary" />
+      {requestId !== null ? (
+        <PanelScroll label={status === 'DONE' ? t('content') : undefined}>
+          {request?.question ? (
+            <p className="border-l-2 border-line-strong pl-3 break-words whitespace-pre-wrap text-fg-primary">
+              {request.question}
+            </p>
+          ) : null}
+          {status === 'DONE' && request?.result ? (
+            <Markdown content={request.result.text} className="break-words text-fg-primary" />
+          ) : null}
+        </PanelScroll>
       ) : null}
       {cancelError && waiting ? (
         <p role="alert" className="text-danger">

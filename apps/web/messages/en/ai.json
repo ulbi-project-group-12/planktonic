@@ -11,11 +11,13 @@
     "tooLong": "The question must be {max} characters or fewer",
     "submit": "Send",
     "notSent": "Couldn’t send the question. Check the connection and try again.",
-    "rateLimited": "You have asked too many questions. You can ask again in {minutes, plural, one {# minute} other {# minutes}}.",
-    "rateLimitedSoon": "You have asked too many questions. You can ask again in less than a minute.",
-    "rateLimitedOver": "You have asked too many questions. You can ask again now.",
-    "rateLimitedHours": "You have asked too many questions. You can ask again in {hours, plural, one {# hour} other {# hours}}.",
-    "rateLimitedDays": "You have asked too many questions. You can ask again in {days, plural, one {# day} other {# days}}."
+    "rateLimited": "You have asked too many questions.",
+    "waitMinutes": "You can ask again in {minutes, plural, one {# minute} other {# minutes}}.",
+    "waitSoon": "You can ask again in less than a minute.",
+    "waitOver": "You can ask again now.",
+    "waitHours": "You can ask again in {hours, plural, one {# hour} other {# hours}}.",
+    "waitDays": "You can ask again in {days, plural, one {# day} other {# days}}.",
+    "earlier": "{count, plural, one {Back to the earlier question} other {Back to earlier questions (#)}}"
   },
   "request": {
     "loading": "Loading your question",
@@ -27,6 +29,7 @@
     "cancel": "Cancel",
     "newQuestion": "New question",
     "cancelNotSent": "Couldn’t cancel. Check the connection and try again.",
-    "unreachable": "Can’t load the answer right now. Still trying."
+    "unreachable": "Can’t load the answer right now. Still trying.",
+    "content": "Question and answer"
   }
 }

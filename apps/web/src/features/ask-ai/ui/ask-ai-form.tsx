@@ -5,6 +5,7 @@ import { useEffect, useRef, type KeyboardEvent, type SyntheticEvent } from 'reac
 import { AI_QUESTION_MAX_LENGTH, AiQuestionSchema } from '@app/contracts';
 import { isApiError, useApiErrorText } from '@/shared/api';
 import { Button, Textarea } from '@/shared/ui';
+import { PanelScroll } from './panel-scroll';
 import { focusIfLost } from '../model/focus-if-lost';
 import { useSecondsLeft, type RateLimitWait } from '../model/rate-limit-wait';
 
@@ -35,16 +36,18 @@ export function AskAiForm({ value, onChange, sending, error, wait, onSend }: Ask
 
   const seconds = useSecondsLeft(wait);
   const waiting = seconds > 0;
+  // The refusal is an alert once; how long it lasts changes, so it is a quiet status next to it.
   let errorMessage: string | undefined;
+  let waitMessage: string | undefined;
   if (wait !== null) {
-    // Whole minutes and not a running clock: a screen reader reads the alert at every change.
-    if (seconds === 0) errorMessage = t('rateLimitedOver');
-    else if (seconds < 60) errorMessage = t('rateLimitedSoon');
+    errorMessage = t('rateLimited');
+    if (seconds === 0) waitMessage = t('waitOver');
+    else if (seconds < 60) waitMessage = t('waitSoon');
     else if (seconds <= MINUTES_UP_TO_S)
-      errorMessage = t('rateLimited', { minutes: Math.ceil(seconds / 60) });
+      waitMessage = t('waitMinutes', { minutes: Math.ceil(seconds / 60) });
     else if (seconds <= HOURS_UP_TO_S)
-      errorMessage = t('rateLimitedHours', { hours: Math.ceil(seconds / HOUR_S) });
-    else errorMessage = t('rateLimitedDays', { days: Math.ceil(seconds / (24 * HOUR_S)) });
+      waitMessage = t('waitHours', { hours: Math.ceil(seconds / HOUR_S) });
+    else waitMessage = t('waitDays', { days: Math.ceil(seconds / (24 * HOUR_S)) });
   } else if (error) {
     errorMessage = isApiError(error) ? errorText(error) : t('notSent');
   }
@@ -102,25 +105,32 @@ export function AskAiForm({ value, onChange, sending, error, wait, onSend }: Ask
   };
 
   return (
-    <form className="flex flex-col gap-3" onSubmit={onSubmit}>
-      <Textarea
-        ref={fieldRef}
-        label={t('question')}
-        placeholder={t('placeholder')}
-        value={value}
-        onChange={(event) => {
-          onChange(event.target.value);
-        }}
-        onKeyDown={onKeyDown}
-        status={problem ? 'error' : 'default'}
-        message={problem}
-        hint={t('counter', { count: length, max: AI_QUESTION_MAX_LENGTH })}
-      />
+    <form className="flex min-h-0 flex-1 flex-col gap-3" onSubmit={onSubmit}>
+      <PanelScroll>
+        <p>{t('hint')}</p>
+        <Textarea
+          ref={fieldRef}
+          label={t('question')}
+          placeholder={t('placeholder')}
+          value={value}
+          onChange={(event) => {
+            onChange(event.target.value);
+          }}
+          onKeyDown={onKeyDown}
+          status={problem ? 'error' : 'default'}
+          message={problem}
+          hint={t('counter', { count: length, max: AI_QUESTION_MAX_LENGTH })}
+        />
+      </PanelScroll>
       {errorMessage ? (
         <p role="alert" className="text-danger">
           {errorMessage}
         </p>
       ) : null}
+      {/* Always mounted, so that a screen reader hears each change. */}
+      <p role="status" className="empty:hidden">
+        {waitMessage}
+      </p>
       <Button
         type="submit"
         className="self-end"

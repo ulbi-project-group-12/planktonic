@@ -21,18 +21,36 @@ vi.mock('next/navigation', () => ({
 }));
 
 describe('AppShell', () => {
-  it.each([
-    ['inside a workspace', { workspaceSlug: 'my-team' }, 1],
-    ['outside a workspace', {}, 0],
-  ])('shows the AI button %s only', (_name, current, count) => {
+  const aiSlot = () => document.querySelector('[data-slot="ai-panel-slot"]');
+
+  it('keeps the place of the AI button until its code is there', async () => {
     pathname = '/workspaces';
-    params = current;
+    params = { workspaceSlug: 'my-team' };
     renderRu(
-      <AppShell>
+      <AppShell aiPanel>
         <main>content</main>
       </AppShell>,
     );
-    expect(screen.queryAllByRole('button', { name: 'ИИ-помощник' })).toHaveLength(count);
+    expect(aiSlot() ?? screen.getByRole('button', { name: 'ИИ-помощник' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'ИИ-помощник' })).toBeInTheDocument();
+    expect(aiSlot()).not.toBeInTheDocument();
+    params = {};
+  });
+
+  it.each([
+    ['outside a workspace', {}, true],
+    ['where the deployment does not offer it', { workspaceSlug: 'my-team' }, undefined],
+  ])('has no AI button %s', (_name, current, aiPanel) => {
+    pathname = '/workspaces';
+    params = current;
+    renderRu(
+      <AppShell aiPanel={aiPanel}>
+        <main>content</main>
+      </AppShell>,
+    );
+    // Neither the button nor its place: the panel is not even asked for.
+    expect(screen.queryByRole('button', { name: 'ИИ-помощник' })).not.toBeInTheDocument();
+    expect(aiSlot()).not.toBeInTheDocument();
     params = {};
   });
 
@@ -40,17 +58,17 @@ describe('AppShell', () => {
     pathname = '/workspaces/my-team';
     params = { workspaceSlug: 'my-team' };
     const shell = (
-      <AppShell>
+      <AppShell aiPanel>
         <main>content</main>
       </AppShell>
     );
     const { rerender } = renderRu(shell);
-    await userEvent.click(screen.getByRole('button', { name: 'ИИ-помощник' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'ИИ-помощник' }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
 
     params = { workspaceSlug: 'other-team' };
     rerender(
-      <AppShell>
+      <AppShell aiPanel>
         <main>content</main>
       </AppShell>,
     );

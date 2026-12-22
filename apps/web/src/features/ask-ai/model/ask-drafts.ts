@@ -35,8 +35,13 @@ export function resetAskDrafts(): void {
   store.setState({}, true);
 }
 
+/** Own entries only: `constructor` is a valid slug. */
+function draftOf(drafts: Record<string, AskDraft>, workspaceSlug: string): AskDraft {
+  return Object.hasOwn(drafts, workspaceSlug) ? (drafts[workspaceSlug] ?? EMPTY) : EMPTY;
+}
+
 export function getAskDraft(workspaceSlug: string): AskDraft {
-  return store.getState()[workspaceSlug] ?? EMPTY;
+  return draftOf(store.getState(), workspaceSlug);
 }
 
 export function updateAskDraft(workspaceSlug: string, change: Partial<AskDraft>): void {
@@ -44,5 +49,5 @@ export function updateAskDraft(workspaceSlug: string, change: Partial<AskDraft>)
 }
 
 export function useAskDraft(workspaceSlug: string): AskDraft {
-  return useStore(store, (state) => state[workspaceSlug] ?? EMPTY);
+  return useStore(store, (state) => draftOf(state, workspaceSlug));
 }

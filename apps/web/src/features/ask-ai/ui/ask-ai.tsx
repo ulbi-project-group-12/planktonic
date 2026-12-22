@@ -1,6 +1,7 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
+import { Button } from '@/shared/ui';
 import { useAiQuestion } from '../model/use-ai-question';
 import { AiRequestView } from './ai-request-view';
 import { AskAiForm } from './ask-ai-form';
@@ -11,7 +12,8 @@ export function AskAi({ workspaceSlug }: { workspaceSlug: string }) {
   const ai = useAiQuestion(workspaceSlug);
 
   return (
-    <div className="flex flex-col gap-3">
+    // One height for every state: the centred dialog would move its close button otherwise.
+    <div className="flex h-[min(24rem,60dvh)] flex-col gap-3">
       <AiRequestView
         requestId={ai.requestId}
         request={ai.request}
@@ -23,7 +25,18 @@ export function AskAi({ workspaceSlug }: { workspaceSlug: string }) {
       />
       {ai.requestId === null ? (
         <>
-          <p>{t('hint')}</p>
+          {ai.earlierCount > 0 ? (
+            // Not while a question is on its way: its answer would take the screen over.
+            <Button
+              variant="secondary"
+              size="s"
+              className="self-start"
+              disabled={ai.sending}
+              onClick={ai.returnToEarlier}
+            >
+              {t('earlier', { count: ai.earlierCount })}
+            </Button>
+          ) : null}
           <AskAiForm
             value={ai.draft}
             onChange={ai.setDraft}

@@ -22,6 +22,12 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+const mockApi = (scenario: AiRequestMockScenario) =>
+  startApiMocks({
+    workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
+    handlers: aiRequestHandlers(scenario),
+  });
+
 /**
  * A story per state: mocks of one scenario, and the panel as it reopens on a stored question.
  * Every state has an id of its own, so no story shows another one's cached answer.
@@ -35,10 +41,7 @@ function state(
     args: { workspaceSlug },
     loaders: [
       async () => {
-        await startApiMocks({
-          workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
-          handlers: aiRequestHandlers(scenario),
-        });
+        await mockApi(scenario);
         if (requestId === null) clearStoredRequestId(workspaceSlug);
         else storeRequestId(workspaceSlug, requestId);
         return {};
@@ -61,7 +64,8 @@ function rateLimited(name: string, ms: number): Pick<Story, 'loaders' | 'args'> 
   return {
     args: { workspaceSlug },
     loaders: [
-      () => {
+      async () => {
+        await mockApi('queued');
         clearStoredRequestId(workspaceSlug);
         updateAskDraft(workspaceSlug, {
           text: 'What did we decide about the launch?',
