@@ -103,7 +103,10 @@ export function UnreadAboveBar({
               {t('markFailed')}
             </Typography>
           ) : null}
-          <div className="ml-auto flex flex-wrap items-center gap-2">
+          {/* Narrow: Mark all read is drawn left of the jump. At the right edge it would come to
+              where the header's call summary button was when a call ends, and a tap meant for
+              that button would mark the channel read (UL-855). */}
+          <div className="ml-auto flex flex-wrap items-center gap-2 max-desktop-s:flex-row-reverse">
             <Button
               type="button"
               size="s"

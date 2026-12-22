@@ -76,6 +76,9 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* A phone in landscape, or any narrow screen that low (UL-855). */
+@custom-variant phone-short (@media (width < 1024px) and (height <= 480px));
+
 @layer base {
   * {
     @apply border-line;
