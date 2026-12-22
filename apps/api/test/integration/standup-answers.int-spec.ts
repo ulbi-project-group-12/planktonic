@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
+  mentionToken,
   StandupAnswerSchema,
   StandupRunDetailSchema,
   THREAD_REPLY_NEW_EVENT,
@@ -394,6 +395,27 @@ describe('PUT …/standup/runs/:localDate/answer (UL-373)', () => {
       expect(await replies(f.rootId)).toMatchObject([{ body: '' }, { version: 1 }]);
     },
   );
+
+  it('mentions nobody, sent or edited in the thread (UL-841)', async () => {
+    const f = await fixture();
+    const body = `with ${mentionToken(f.admin.id)}`;
+    const answer = StandupAnswerSchema.parse(
+      await (await submit(f, f.member.id, [{ questionId: f.done, text: body }])).json(),
+    );
+    const edited = await patchReply(
+      stand.apps[0]!,
+      f.channel.id,
+      f.rootId,
+      answer.messageId,
+      `${body} again`,
+      answer.version,
+      f.member.id,
+    );
+    expect(edited.status).toBe(200);
+
+    expect(await stand.prisma.mention.count()).toBe(0);
+    expect(await stand.prisma.outbox.count()).toBe(0);
+  });
 
   it('leaves ordinary replies next to the answers as they were', async () => {
     const f = await fixture();
