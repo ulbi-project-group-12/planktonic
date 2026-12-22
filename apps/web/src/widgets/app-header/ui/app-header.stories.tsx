@@ -1,6 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import type { RequestHandler } from 'msw';
+import { Sparkles } from 'lucide-react';
 import { startApiMocks } from '@/shared/api-mocks';
+import { Button } from '@/shared/ui';
 import { AppHeader } from './app-header';
 
 const meta = {
@@ -34,4 +36,16 @@ const withApiMocks = (...handlers: RequestHandler[]): NonNullable<Story['loaders
 
 export const Default: Story = {
   loaders: withApiMocks(),
+};
+
+/** Inside a workspace the shell adds the AI panel's button; a widget may not import another. */
+export const WithAiButton: Story = {
+  loaders: withApiMocks(),
+  args: {
+    aiPanel: (
+      <Button variant="secondary" size="icon" aria-label="AI assistant">
+        <Sparkles className="size-5" />
+      </Button>
+    ),
+  },
 };
