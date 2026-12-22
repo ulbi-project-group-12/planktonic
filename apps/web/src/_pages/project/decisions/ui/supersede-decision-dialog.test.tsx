@@ -148,6 +148,61 @@ describe('SupersedeDecisionDialog', () => {
     expect(bodies).toHaveLength(1);
   });
 
+  it('locks the fields while the request runs, keeps the focus and opens them after a refusal', async () => {
+    const { bodies, answer } = useApi(refused(409, 'decision.already_superseded'), { hold: true });
+    const { user } = renderDialog();
+    const title = screen.getByLabelText(/^Decision/);
+    const fields = [title, screen.getByLabelText(/^Context and reasons/), reasonField()];
+    await user.type(reasonField(), 'because');
+    await user.type(title, ' 18{Enter}');
+    await waitFor(() => {
+      expect(bodies).toHaveLength(1);
+    });
+
+    for (const field of fields) expect(field).toHaveAttribute('readonly');
+    // A success would close the window and drop these letters.
+    await user.keyboard('lost');
+    expect(title).toHaveFocus();
+    expect(title).toHaveValue('Use PostgreSQL 18');
+
+    answer();
+    await screen.findByRole('alert');
+    for (const field of fields) expect(field).not.toHaveAttribute('readonly');
+    expect(reasonField()).toHaveValue('because');
+    await user.keyboard('.1');
+    expect(title).toHaveValue('Use PostgreSQL 18.1');
+  });
+
+  it('keeps the height of the form when a refusal comes and goes', async () => {
+    // jsdom has no layout: 600 stands for the height of the form without the message.
+    const box = vi
+      .spyOn(HTMLFormElement.prototype, 'getBoundingClientRect')
+      .mockReturnValue(new DOMRect(0, 0, 560, 600));
+    onTestFinished(() => {
+      box.mockRestore();
+    });
+    useApi(refused(409, 'decision.already_superseded'));
+    const { onClose, user } = renderDialog();
+    const form = submitButton().closest('form')!;
+    await user.type(reasonField(), 'because');
+    await user.click(submitButton());
+
+    expect(form).toContainElement(await screen.findByRole('alert'));
+    expect(form).toHaveStyle({ height: '600px' });
+
+    // The second attempt takes the message away while it waits.
+    const { answer } = useApi(created, { hold: true });
+    await user.click(submitButton());
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+    expect(form).toHaveStyle({ height: '600px' });
+    answer();
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalledOnce();
+    });
+  });
+
   it.each([
     [
       'somebody was faster',

@@ -43,10 +43,20 @@ export function SupersedeDecisionDialog({
   // State is not enough against a double click: both clicks may read it before it is set.
   const inFlightRef = useRef(false);
 
-  // On a phone the refusal pushes itself and the buttons below the edge of the window.
+  // A refusal must not move the buttons or the cross (UL-836): the form keeps the height it had,
+  // and the message takes its room from the fields, which then scroll.
+  const formRef = useRef<HTMLFormElement>(null);
+  const fieldsRef = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
+  const [formHeight, setFormHeight] = useState<number>();
   useEffect(() => {
-    if (submitError) actionsRef.current?.scrollIntoView({ block: 'nearest' });
+    if (!submitError) return;
+    // Sent with Enter from a field on a phone: the buttons, and the message above them, may be
+    // below the edge of the window.
+    actionsRef.current?.scrollIntoView({ block: 'nearest' });
+    // Show the end of the fields, the reason, next to the message; a field in use stays in view.
+    const fields = fieldsRef.current;
+    if (fields && !fields.contains(document.activeElement)) fields.scrollTop = fields.scrollHeight;
   }, [submitError]);
 
   const {
@@ -81,6 +91,7 @@ export function SupersedeDecisionDialog({
       onClose();
     } catch (error) {
       if (session !== getSessionStamp()) return;
+      setFormHeight(formRef.current?.getBoundingClientRect().height);
       setSubmitError({
         text: isApiError(error) ? errorText(error) : tCommon('errors.network'),
         conflict: hasApiStatus(error, 409),
@@ -101,44 +112,73 @@ export function SupersedeDecisionDialog({
 
   return (
     <Modal isShown onClose={close} title={t('replace.title')} size="m">
-      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
-        <Typography as="p" size="caption" color="text-secondary" className="wrap-anywhere">
-          {t('replace.intro', { title: decision.title })}
-        </Typography>
-        <Field
-          label={t('form.title')}
-          required
-          error={fieldError(
-            errors.title,
-            t('form.validation.titleRequired'),
-            t('form.validation.titleTooLong', { max: DECISION_TITLE_MAX_LENGTH }),
-          )}
+      <form
+        ref={formRef}
+        onSubmit={onSubmit}
+        noValidate
+        style={{ height: formHeight }}
+        className="flex flex-col gap-5"
+      >
+        {/* The padding leaves room for the focus rings, which a scrolling box cuts off. */}
+        <div
+          ref={fieldsRef}
+          className="-m-1 flex min-h-32 flex-auto flex-col gap-5 overflow-y-auto p-1"
         >
-          <Input placeholder={t('form.titlePlaceholder')} autoFocus {...register('title')} />
-        </Field>
-        <Field
-          label={t('form.body')}
-          required
-          hint={t('form.bodyHint')}
-          error={fieldError(
-            errors.body,
-            t('form.validation.bodyRequired'),
-            t('form.validation.bodyTooLong', { max: DECISION_BODY_MAX_LENGTH }),
-          )}
-        >
-          <Textarea placeholder={t('form.bodyPlaceholder')} rows={6} {...register('body')} />
-        </Field>
-        <Field
-          label={t('replace.reason')}
-          required
-          error={fieldError(
-            errors.reason,
-            t('replace.validation.reasonRequired'),
-            t('replace.validation.reasonTooLong', { max: DECISION_SUPERSEDE_REASON_MAX_LENGTH }),
-          )}
-        >
-          <Textarea placeholder={t('replace.reasonPlaceholder')} rows={3} {...register('reason')} />
-        </Field>
+          <Typography as="p" size="caption" color="text-secondary" className="wrap-anywhere">
+            {t('replace.intro', { title: decision.title })}
+          </Typography>
+          {/* Read-only while the request runs: a success would drop what is typed meanwhile, and
+            `disabled` would take the focus away. */}
+          <Field
+            label={t('form.title')}
+            required
+            error={fieldError(
+              errors.title,
+              t('form.validation.titleRequired'),
+              t('form.validation.titleTooLong', { max: DECISION_TITLE_MAX_LENGTH }),
+            )}
+          >
+            <Input
+              placeholder={t('form.titlePlaceholder')}
+              autoFocus
+              readOnly={submitting}
+              {...register('title')}
+            />
+          </Field>
+          <Field
+            label={t('form.body')}
+            required
+            hint={t('form.bodyHint')}
+            error={fieldError(
+              errors.body,
+              t('form.validation.bodyRequired'),
+              t('form.validation.bodyTooLong', { max: DECISION_BODY_MAX_LENGTH }),
+            )}
+          >
+            <Textarea
+              placeholder={t('form.bodyPlaceholder')}
+              rows={6}
+              readOnly={submitting}
+              {...register('body')}
+            />
+          </Field>
+          <Field
+            label={t('replace.reason')}
+            required
+            error={fieldError(
+              errors.reason,
+              t('replace.validation.reasonRequired'),
+              t('replace.validation.reasonTooLong', { max: DECISION_SUPERSEDE_REASON_MAX_LENGTH }),
+            )}
+          >
+            <Textarea
+              placeholder={t('replace.reasonPlaceholder')}
+              rows={3}
+              readOnly={submitting}
+              {...register('reason')}
+            />
+          </Field>
+        </div>
         {submitError ? (
           <Alert
             role="alert"

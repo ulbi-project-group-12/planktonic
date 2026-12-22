@@ -141,10 +141,16 @@ function DecisionCard({
       </Typography>
       {current.status === 'SUPERSEDED' ? <ReplacedLabel /> : null}
       <DecisionMeta decision={current} />
-      {current.supersedes ? (
+      {current.supersedes && predecessors.length > 0 ? (
         <a href={`#${anchorId(current.supersedes.id)}`} className={anchorClass}>
           {t('chain.replaces', { title: current.supersedes.title })}
         </a>
+      ) : null}
+      {/* The old decision is not on the page: a link would lead nowhere. */}
+      {current.supersedes && predecessors.length === 0 ? (
+        <Typography size="body-s" color="text-secondary" className="wrap-anywhere">
+          {t('chain.replaces', { title: current.supersedes.title })}
+        </Typography>
       ) : null}
       <DecisionText workspaceSlug={workspaceSlug} decision={current} />
       {current.status === 'ACCEPTED' ? (
@@ -185,7 +191,7 @@ function DecisionCard({
 export function ProjectDecisions({ workspaceSlug, projectKey }: ProjectDecisionsProps) {
   const [replacing, setReplacing] = useState<DecisionResponse | null>(null);
   // The kit's Modal has no Dialog.Trigger, so the focus is given back here once it is closed: to
-  // the button, or to the title if the list has changed and the button is gone.
+  // the button, or to the page title if the button is gone: the list has changed or was refused.
   const openerRef = useRef<HTMLElement | null>(null);
   const titleRef = useRef<HTMLHeadingElement | null>(null);
   useEffect(() => {
@@ -248,7 +254,7 @@ function DecisionList({
   if (decisions.isError && (decisions.data === undefined || notFound || forbidden)) {
     return (
       <main className={columnClass}>
-        <Typography as="h1" size="h3">
+        <Typography as="h1" size="h3" ref={titleRef} tabIndex={-1} className="outline-none">
           {notFound ? t('list.notFound') : forbidden ? t('list.forbidden') : t('list.loadFailed')}
         </Typography>
         <Typography color="text-secondary">

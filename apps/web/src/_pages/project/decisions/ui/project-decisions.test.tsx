@@ -152,6 +152,14 @@ describe('replacing a decision (UL-379)', () => {
     expect(within(old).getByText('Open the discussion')).toBeInTheDocument();
   });
 
+  it('names the replaced decision without a link when it is not on the page', async () => {
+    server.use(http.get(url, () => HttpResponse.json(replacedPair().slice(0, 1))));
+    renderWithApi(<ProjectDecisions workspaceSlug={SLUG} projectKey={KEY} />);
+
+    expect(await screen.findByText('Replaces “Use PostgreSQL”')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /^Replaces/ })).not.toBeInTheDocument();
+  });
+
   it('gives the focus back to the button on Escape', async () => {
     server.use(http.get(url, () => HttpResponse.json([decision()])));
     const user = userEvent.setup();
@@ -200,6 +208,7 @@ describe('replacing a decision (UL-379)', () => {
       'decision.already_superseded',
       () => HttpResponse.json(replacedPair()),
       'Use MySQL',
+      () => screen.getByRole('button', { name: 'Replace the decision “Use MySQL”' }),
     ],
     [
       'the list gives way to a refusal',
@@ -211,8 +220,9 @@ describe('replacing a decision (UL-379)', () => {
           { status: 403 },
         ),
       'You can’t see the decisions of this project',
+      () => screen.getByRole('heading', { level: 1 }),
     ],
-  ])('keeps the typed text when %s', async (_name, status, code, nextList, heading) => {
+  ])('keeps the typed text when %s', async (_name, status, code, nextList, heading, focused) => {
     let refused = false;
     server.use(
       http.get(url, () => (refused ? nextList() : HttpResponse.json([decision()]))),
@@ -235,5 +245,11 @@ describe('replacing a decision (UL-379)', () => {
     expect(await screen.findByRole('heading', { name: heading, hidden: true })).toBeInTheDocument();
     expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(screen.getByLabelText(/^Why the decision changed/)).toHaveValue('My long reason');
+
+    // The focus goes back to the button, or to the heading if the button is gone.
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(focused()).toHaveFocus();
+    });
   });
 });
