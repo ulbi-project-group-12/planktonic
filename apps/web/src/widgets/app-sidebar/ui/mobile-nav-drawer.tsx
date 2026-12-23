@@ -3,7 +3,6 @@
 import { Dialog as DialogPrimitive } from 'radix-ui';
 import { X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { LocaleSwitcher } from '@/features/locale-switch';
 import { cn } from '@/shared/lib';
 import { AppSidebar } from './app-sidebar';
 
@@ -52,10 +51,6 @@ export function MobileNavDrawer({ open, onOpenChange }: MobileNavDrawerProps) {
                   onOpenChange(false);
                 }}
               />
-            </div>
-            {/* The header hides the language switch on a phone; it lives here instead. */}
-            <div className="border-t border-line p-3">
-              <LocaleSwitcher className="w-fit" />
             </div>
           </div>
         </DialogPrimitive.Content>
