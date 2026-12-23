@@ -1,0 +1,184 @@
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { type QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, createQueryClient } from '@/shared/api';
+import { useChannelRefused } from './channel-access';
+import { linkedMessagesKey } from './linked-message';
+import { messagesQueryKey } from './messages';
+import { unreadWindowKey } from './unread-window';
+
+const CHANNEL = '019a8f00-0000-7000-8000-0000000000c1';
+const OTHER = '019a8f00-0000-7000-8000-0000000000c2';
+
+const keysOf = (channelId: string) => ({
+  live: messagesQueryKey(channelId),
+  window: unreadWindowKey(channelId, '3'),
+  lookup: [...linkedMessagesKey(channelId), 'm'] as const,
+});
+type Read = keyof ReturnType<typeof keysOf>;
+const READS: Read[] = ['live', 'window', 'lookup'];
+
+const refusal = (status: number, code: string) =>
+  new ApiError(status, { statusCode: status, code, message: 'no' });
+
+let queryClient: QueryClient;
+
+/** The hook over three reads whose requests the test answers one by one. */
+function setup() {
+  queryClient = createQueryClient({ retry: false });
+  const requests: { read: Read; ok: () => void; fail: (error: Error) => void }[] = [];
+  const useRead = (read: Read, channelId: string) =>
+    useQuery({
+      queryKey: keysOf(channelId)[read],
+      enabled: false,
+      queryFn: () =>
+        new Promise((resolve, reject) => {
+          requests.push({
+            read,
+            ok: () => {
+              resolve({ pages: [], pageParams: [] });
+            },
+            fail: reject,
+          });
+        }),
+    });
+  const hook = renderHook(
+    ({ channelId }: { channelId: string }) => {
+      const reads = {
+        live: useRead('live', channelId),
+        window: useRead('window', channelId),
+        lookup: useRead('lookup', channelId),
+      };
+      return { refused: useChannelRefused(channelId), reads };
+    },
+    {
+      initialProps: { channelId: CHANNEL },
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  const flush = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+  /** Sends a request; the answer settles it. */
+  const ask = async (read: Read) => {
+    act(() => {
+      void hook.result.current.reads[read].refetch();
+    });
+    await flush();
+    const request = requests.at(-1);
+    if (request?.read !== read) throw new Error('not sent');
+    return {
+      ok: async () => {
+        request.ok();
+        await flush();
+      },
+      fail: async (error: Error) => {
+        request.fail(error);
+        await flush();
+      },
+    };
+  };
+  return { ask, hook, refused: () => hook.result.current.refused };
+}
+
+describe('useChannelRefused', () => {
+  afterEach(() => {
+    queryClient.clear();
+  });
+
+  it.each(READS)('is set by a refusal of the %s read, and only by one', async (read) => {
+    const { ask, refused } = setup();
+    for (const error of [
+      refusal(500, 'internal.unexpected'),
+      refusal(404, 'message.not_found'),
+      new TypeError('Failed to fetch'),
+    ]) {
+      await (await ask(read)).fail(error);
+      expect(refused()).toBe(false);
+    }
+    for (const status of [401, 403, 404]) {
+      await (await ask(read)).fail(refusal(status, 'channel.not_found'));
+      expect(refused()).toBe(true);
+      await (await ask(read)).ok();
+      expect(refused()).toBe(false);
+    }
+  });
+
+  it.each(READS.flatMap((first) => READS.map((second) => [first, second] as const)))(
+    'a refusal of the %s read outlives what the %s one had asked before, and its failures',
+    async (first, second) => {
+      const { ask, refused } = setup();
+      const late = first === second ? null : await ask(second);
+      await (await ask(first)).fail(refusal(403, 'channel.forbidden'));
+      await late?.ok();
+      expect(refused()).toBe(true);
+      await (await ask(second)).fail(refusal(500, 'internal.unexpected'));
+      expect(refused()).toBe(true);
+      await (await ask(second)).fail(new TypeError('Failed to fetch'));
+      expect(refused()).toBe(true);
+      // The feed and a window answer for themselves; a lookup is not repeated while refused.
+      await (await ask(second)).ok();
+      expect(refused()).toBe(first !== 'lookup' && first !== second);
+      await (await ask(first)).ok();
+      expect(refused()).toBe(false);
+    },
+  );
+
+  it('keeps each refusal until its own read succeeds, in whatever order they come', async () => {
+    const { ask, refused } = setup();
+    await (await ask('live')).fail(refusal(403, 'channel.forbidden'));
+    const live = await ask('live');
+    await (await ask('window')).fail(refusal(403, 'channel.forbidden'));
+    // Sent after the refusal of the feed: that one is over.
+    await live.ok();
+    expect(refused()).toBe(true);
+    await (await ask('window')).ok();
+    expect(refused()).toBe(false);
+  });
+
+  it('is ended by any later read once the refused window is gone', async () => {
+    const { ask, refused } = setup();
+    await (await ask('window')).fail(refusal(403, 'channel.forbidden'));
+    act(() => {
+      queryClient.removeQueries({ queryKey: keysOf(CHANNEL).window });
+    });
+    expect(refused()).toBe(true);
+    await (await ask('live')).ok();
+    expect(refused()).toBe(false);
+  });
+
+  it('takes a write into the refused feed for no answer, and reads the feed again', async () => {
+    const { ask, refused } = setup();
+    await (await ask('live')).fail(refusal(403, 'channel.forbidden'));
+    const readAgain = vi.spyOn(queryClient, 'invalidateQueries');
+    act(() => {
+      queryClient.setQueryData(keysOf(CHANNEL).live, { pages: [], pageParams: [] });
+    });
+    await waitFor(() => {
+      expect(readAgain).toHaveBeenCalledWith({ queryKey: keysOf(CHANNEL).live, exact: true });
+    });
+    expect(refused()).toBe(true);
+  });
+
+  it('counts a request that took the place of one from before the refusal', async () => {
+    const { ask, refused } = setup();
+    await (await ask('live')).ok();
+    await ask('live');
+    await (await ask('lookup')).fail(refusal(403, 'channel.forbidden'));
+    await (await ask('live')).ok();
+    expect(refused()).toBe(false);
+  });
+
+  it('is of its own channel, and knows a refusal from an earlier visit', async () => {
+    const { ask, hook, refused } = setup();
+    await (await ask('live')).fail(refusal(403, 'channel.forbidden'));
+    hook.rerender({ channelId: OTHER });
+    expect(refused()).toBe(false);
+    hook.rerender({ channelId: CHANNEL });
+    expect(refused()).toBe(true);
+  });
+});

@@ -17,6 +17,7 @@ import {
   UpdateScheduledMessageBody,
   MarkChannelReadParams,
   MarkChannelReadRequestSchema,
+  aroundSplit,
   GetMessagesQuery,
   CreateWorkspaceRequestSchema,
   CreateProjectRequestSchema,
@@ -2374,6 +2375,46 @@ function createMessageHandlers(
       const beforeSeq = query.data.beforeSeq ?? null;
 
       const sorted = [...(messagesByChannel.get(channelId) ?? [])].sort((a, b) => a.seq - b.seq);
+      const respond = (page: MockMessage[], more: { hasMore: boolean; hasMoreAfter?: boolean }) =>
+        HttpResponse.json({
+          messages: page.map((message) => {
+            const reactions = message.deletedAt === null ? reactionChips(message.id) : [];
+            return reactions.length > 0
+              ? { ...toMessageResponse(message), reactions }
+              : toMessageResponse(message);
+          }),
+          ...more,
+        });
+
+      const { aroundSeq, aroundMessageId } = query.data;
+      if (aroundSeq !== undefined || aroundMessageId !== undefined) {
+        const seq =
+          aroundMessageId === undefined
+            ? Number(aroundSeq)
+            : sorted.find((message) => message.id === aroundMessageId.toLowerCase())?.seq;
+        if (seq === undefined) {
+          return HttpResponse.json(
+            {
+              statusCode: 404,
+              code: 'message.not_found',
+              message: 'Message not found',
+              error: 'Not Found',
+            },
+            { status: 404 },
+          );
+        }
+        const { before, after } = aroundSplit(limit);
+        const older = sorted.filter((message) => message.seq < seq);
+        const newer = sorted.filter((message) => message.seq >= seq);
+        return respond(
+          [...older.slice(Math.max(0, older.length - before)), ...newer.slice(0, after)],
+          {
+            hasMore: older.length > before,
+            hasMoreAfter: newer.length > after,
+          },
+        );
+      }
+
       let rows = sorted;
       if (afterSeq !== null) rows = rows.filter((message) => message.seq > Number(afterSeq));
       if (beforeSeq !== null) rows = rows.filter((message) => message.seq < Number(beforeSeq));
@@ -2381,15 +2422,7 @@ function createMessageHandlers(
         afterSeq === null && rows.length > limit
           ? rows.slice(rows.length - limit)
           : rows.slice(0, limit);
-      return HttpResponse.json({
-        messages: page.map((message) => {
-          const reactions = message.deletedAt === null ? reactionChips(message.id) : [];
-          return reactions.length > 0
-            ? { ...toMessageResponse(message), reactions }
-            : toMessageResponse(message);
-        }),
-        hasMore: rows.length > limit,
-      });
+      return respond(page, { hasMore: rows.length > limit });
     }),
 
     http.post<{ channelId: string }>(

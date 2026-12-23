@@ -1,6 +1,12 @@
 import { useCallback, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { getSessionStamp, hasApiStatus, messagesList, type MessagesList200 } from '@/shared/api';
+import {
+  getApiErrorCode,
+  getSessionStamp,
+  isAccessRefusal,
+  messagesList,
+  type MessagesList200,
+} from '@/shared/api';
 import { UNREAD_WINDOW_LIMIT } from './unread-window';
 
 /** The window around the message of a link: the answer to `aroundMessageId`, and the row's `seq`. */
@@ -9,6 +15,11 @@ export interface LinkedMessage {
   page: MessagesList200;
   /** The session the answer belongs to: a sign-out in another tab can come before it is used. */
   sessionStamp: ReturnType<typeof getSessionStamp>;
+}
+
+/** Every lookup in one channel. */
+export function linkedMessagesKey(channelId: string) {
+  return ['channel-linked-message', channelId] as const;
 }
 
 async function fetchLinkedMessage(
@@ -36,6 +47,8 @@ interface LinkState {
   seq: string | null;
   /** The reader closed the notice, or went somewhere else before the answer came. */
   closed: boolean;
+  /** How many times Retry was pressed. */
+  retries: number;
 }
 
 /**
@@ -46,6 +59,9 @@ interface LinkState {
  * `shown`: the live feed holds the message and shows it by itself (UL-859), nothing is asked.
  * `feedReady`: the feed has its newest page, so a message missing there is really not in it.
  *
+ * `refused`: the api refuses the channel (`useChannelRefused`). Nothing is asked until that is over,
+ * and an answer from before it waits as well.
+ *
  * What came of a link is kept until the address changes, so a refetch of everything (a reconnect)
  * does not ask again, and a feed that reaches the message later does not pull the reader to it.
  */
@@ -55,25 +71,34 @@ export function useLinkedMessage({
   shown,
   feedLoaded,
   feedReady,
+  refused,
 }: {
   channelId: string;
   messageId: string | null;
   shown: boolean;
   feedLoaded: boolean;
   feedReady: boolean;
+  refused: boolean;
 }) {
   const key = messageId === null ? null : `${channelId}:${messageId}`;
-  const opened: LinkState = { key, asked: false, outcome: null, seq: null, closed: false };
+  const opened: LinkState = {
+    key,
+    asked: false,
+    outcome: null,
+    seq: null,
+    closed: false,
+    retries: 0,
+  };
   const [state, setState] = useState<LinkState>(opened);
   let current = state.key === key ? state : opened;
   const open = key !== null && !shown && current.seq === null && !current.closed;
-  if (open && feedReady && !current.asked) current = { ...current, asked: true };
+  if (open && !refused && feedReady && !current.asked) current = { ...current, asked: true };
 
   const query = useQuery({
-    queryKey: ['channel-linked-message', channelId, messageId ?? ''],
+    queryKey: [...linkedMessagesKey(channelId), messageId ?? ''],
     // Not switched off by a failure: a request paused offline has not been sent, and is only sent
     // later while somebody still wants it.
-    enabled: open && current.asked && current.outcome !== 'notFound',
+    enabled: open && !refused && current.asked && current.outcome !== 'notFound',
     queryFn: ({ signal }) => fetchLinkedMessage(channelId, messageId ?? '', signal),
     staleTime: Number.POSITIVE_INFINITY,
     // The same link opened again asks again: the message can have changed since.
@@ -82,8 +107,10 @@ export function useLinkedMessage({
     refetchOnReconnect: false,
   });
   if (open && current.asked && current.outcome !== 'notFound') {
-    if (hasApiStatus(query.error, 404)) {
+    if (getApiErrorCode(query.error)?.code === 'message.not_found') {
       current = { ...current, outcome: 'notFound' };
+    } else if (isAccessRefusal(query.error)) {
+      // Says nothing about the message: it is looked up once the channel can be read again.
     } else if ((query.failureCount > 0 || query.isPaused) && current.outcome === null) {
       // Said at the first failure: the attempts after it can take a minute, and a channel that is
       // being opened waits for the link. They go on by themselves, and so does a request paused
@@ -97,7 +124,8 @@ export function useLinkedMessage({
   const resolving = open && feedLoaded && current.outcome === null;
   // Read at the call, so `giveUp` keeps its identity: effects of the feed depend on it.
   const waitingRef = useRef(false);
-  waitingRef.current = resolving || (open && (query.isFetching || query.isPaused));
+  const offline = open && query.isPaused;
+  waitingRef.current = resolving || offline || (open && query.isFetching);
   const close = useCallback(() => {
     setState((previous) => ({ ...previous, closed: true }));
   }, []);
@@ -107,9 +135,10 @@ export function useLinkedMessage({
     /** What to tell the reader about the link. */
     notice: open ? current.outcome : null,
     retrying: open && query.isFetching,
-    offline: query.isPaused,
+    /** The lookup waits for a connection. */
+    offline,
     /** The answer, until `markOpened` says that the window was opened with it. */
-    found: open ? query.data : undefined,
+    found: open && !refused ? query.data : undefined,
     /** Where the window for this link was opened, `null` before that. */
     seq: current.seq,
     /** The link has led somewhere, or the reader is done with it: the live feed leaves it alone. */
@@ -117,7 +146,12 @@ export function useLinkedMessage({
     markOpened: useCallback((seq: string) => {
       setState((previous) => ({ ...previous, seq }));
     }, []),
-    retry: useCallback(() => void refetch(), [refetch]),
+    retry: useCallback(() => {
+      setState((previous) => ({ ...previous, retries: previous.retries + 1 }));
+      void refetch();
+    }, [refetch]),
+    /** Changes with every press of Retry. */
+    retries: current.retries,
     close,
     /**
      * The reader went on to something else in the feed: a late answer must not take them away.

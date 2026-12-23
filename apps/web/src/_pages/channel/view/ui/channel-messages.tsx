@@ -43,13 +43,7 @@ import { useSavedMessageIds, useToggleSavedMessage } from '@/features/save-messa
 import { firstUnreadPosition, readFeedPosition, type ReadingPosition } from '../model/unread-above';
 import { useMarkRead } from '../model/use-mark-read';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
-import {
-  getApiErrorCode,
-  getSessionStamp,
-  hasApiStatus,
-  useApiErrorText,
-  useAuthMe,
-} from '@/shared/api';
+import { getApiErrorCode, getSessionStamp, useApiErrorText, useAuthMe } from '@/shared/api';
 import {
   Button,
   MentionsProvider,
@@ -93,6 +87,7 @@ import { FeedRowFrame, UnreadWindowFeed, useJumpHighlight } from './unread-windo
 import { LinkedMessageNotice } from './linked-message-notice';
 import { showStartOfTallRow } from './tall-row';
 import { useLinkedMessage } from '../model/linked-message';
+import { useChannelRefused } from '../model/channel-access';
 import { useReaderScroll } from '../model/reader-scroll';
 import { useUnreadWindow, useUnreadWindowTarget } from '../model/unread-window';
 
@@ -303,8 +298,8 @@ export function ChannelMessages({
     unconfirmed: boolean;
   } | null>(null);
   const targetKey = targetMessageId === undefined ? null : `${channelId}:${targetMessageId}`;
-  /** The channel whose messages the api refuses, from `accessDenied` below. */
-  const [deniedIn, setDeniedIn] = useState<string | null>(null);
+  // One decision for the live feed, the window and the link: whichever is refused, all of them are.
+  const accessDenied = useChannelRefused(channelId);
   const link = useLinkedMessage({
     channelId,
     messageId: jumpToSeq === null ? (targetMessageId ?? null) : null,
@@ -312,15 +307,15 @@ export function ChannelMessages({
     feedLoaded: messages.data !== undefined,
     feedReady:
       messages.data !== undefined &&
-      deniedIn !== channelId &&
       (!messages.isFetching || messages.isFetchingNextPage) &&
       !messages.data.messages.some((message) => message.id === targetMessageId),
+    refused: accessDenied,
   });
   // Until the api has said where the link leads, a channel that is only being opened shows neither
   // its newest messages nor its unread window: they would flash by. One already open stays, and so
-  // does a window that was refused: without it the refusal would be forgotten.
+  // does a window that was refused: Retry reads it again.
   const feedShownRef = useRef<string | null>(null);
-  const holdsFeed = link.resolving && feedShownRef.current !== channelId && deniedIn !== channelId;
+  const holdsFeed = link.resolving && feedShownRef.current !== channelId && !accessDenied;
   const windowSeq = holdsFeed ? null : unreadTarget.aroundSeq;
   const unreadWindow = useUnreadWindow(channelId, windowSeq);
   const inUnreadWindow = windowSeq !== null;
@@ -539,11 +534,6 @@ export function ChannelMessages({
   const deferredOlderRef = useRef<{ channelId: string; oldestSeq?: string } | undefined>(undefined);
   const { fetchNextPage, hasNextPage, isFetching, isFetchingNextPage, isFetchNextPageError } =
     messages;
-  // The window asks for the same channel: a refusal there says as much as one of the live feed.
-  const accessDenied = [messages.error, inUnreadWindow ? unreadWindow.error : null].some(
-    (error) => hasApiStatus(error, 401) || hasApiStatus(error, 403) || hasApiStatus(error, 404),
-  );
-  if (accessDenied !== (deniedIn === channelId)) setDeniedIn(accessDenied ? channelId : null);
   const hasFeedError = messages.isLoadingError || accessDenied;
   // A first load that failed or was paused offline stays "failed" for this channel until data
   // arrives: a retry (or the resume when the network is back) keeps the failed screen with a busy
@@ -603,9 +593,9 @@ export function ChannelMessages({
   // Live rows shown in place of a window that has not loaded are not read either: a mark there
   // would skip the unread messages the window is for. The same while a link is being looked up: the
   // reader asked for another place, not for the messages on screen until then (UL-861). That holds
-  // through the attempts after a failure too.
+  // through the attempts after a failure and the wait for a connection too.
   const activeReadScroller =
-    unreadTarget.pending || link.resolving || link.retrying
+    unreadTarget.pending || link.resolving || link.retrying || link.offline
       ? null
       : inUnreadWindow
         ? showWindow
@@ -1511,11 +1501,11 @@ export function ChannelMessages({
     heldRef.current = holdsFeed;
   }, [confirmed, holdsFeed, takeAsKnown]);
 
-  // After a failed attempt the feed is there to read while the next ones go on (UL-861): whoever
-  // scrolls it is not taken away by a late answer. A press of Retry starts over.
+  // An open feed is there to read while a link is looked up (UL-861): whoever scrolls it is not taken
+  // away by a late answer. A press of Retry starts over.
   useReaderScroll(
     showWindow ? windowScroller : scrollerElement,
-    link.notice === 'failed' ? String(link.retrying) : null,
+    link.resolving || link.notice === 'failed' ? String(link.retries) : null,
     () => {
       const inNotice = document.activeElement?.closest('[data-link-notice]') != null;
       // The notice goes away with the link, and the focus of a pressed Retry with it.
@@ -1996,10 +1986,7 @@ export function ChannelMessages({
 
   // A first load that TanStack Query paused (the browser is offline) is not "loading": it falls
   // through to the error state below and resumes by itself when the network is back.
-  if (
-    (messages.isPending && !firstLoadFailed && rows.length === 0) ||
-    (holdsFeed && !accessDenied)
-  ) {
+  if ((messages.isPending && !firstLoadFailed && rows.length === 0) || holdsFeed) {
     return withStatus(
       // Announced by the feed status region above.
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2">

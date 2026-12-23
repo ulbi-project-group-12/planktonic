@@ -168,13 +168,13 @@ async function serveChannel({
   const asked = { around: [] as string[], before: [] as string[], byId: [] as string[] };
   /** What the answers with the latest page and with an older one wait for. */
   const latest = { held: Promise.resolve(), status: 200 };
-  /** The status the unread window is answered with. */
-  const window = { status: 200 };
+  /** The status the unread window is answered with, and its next pages. */
+  const window = { status: 200, next: Promise.resolve(200) };
   const older = { held: Promise.resolve() };
   /** What the channel list, which tells how much is unread, waits for. */
   const list = { held: Promise.resolve() };
   /** The answer around a message id waits for `held`, and is `status` instead of the page if set. */
-  const byId = { held: Promise.resolve(), status: 200 };
+  const byId = { held: Promise.resolve(), status: 200, code: 'message.not_found' };
   const reads: unknown[] = [];
   server.use(
     http.post(`*/api/channels/${id}/read`, async ({ request }) => {
@@ -203,7 +203,7 @@ async function serveChannel({
         asked.byId.push(target);
         await byId.held;
         if (byId.status !== 200) {
-          const code = byId.status === 404 ? 'message.not_found' : 'internal.unexpected';
+          const code = byId.status === 404 ? byId.code : 'internal.unexpected';
           return HttpResponse.json(
             { statusCode: byId.status, code, message: 'refused', error: 'refused' },
             { status: byId.status },
@@ -233,6 +233,8 @@ async function serveChannel({
       }
       const after = params.get('afterSeq');
       if (after !== null) {
+        const status = await window.next;
+        if (status !== 200) return refuse(status);
         const rows = all.slice(Number(after));
         return HttpResponse.json({ messages: rows.slice(0, 50), hasMore: rows.length > 50 });
       }
@@ -1123,6 +1125,110 @@ describe('a link to a message of the channel (UL-859)', () => {
       await expectAt(END);
       expect(screen.getByText('foreign 80')).toBeInTheDocument();
       expect(screen.queryByText('foreign 12')).not.toBeInTheDocument();
+    });
+
+    it.each([
+      [404, 'channel.not_found'],
+      [403, 'channel.forbidden'],
+    ])('hides the channel when the lookup is refused (%i)', async (status, code) => {
+      const { channelId, asked, byId, latest } = await serveChannel({ count: 80, liveFrom: 41 });
+      const view = open(channelId);
+      await screen.findByText('foreign 80');
+      Object.assign(byId, { status, code });
+      view.go(12);
+      const retry = await screen.findByRole('button', { name: 'Retry' });
+      expect(screen.queryByText('foreign 80')).not.toBeInTheDocument();
+      expect(screen.queryByText(NOT_FOUND)).not.toBeInTheDocument();
+
+      // Neither a live event nor another refusal proves that the channel can be read again.
+      view.arrive(81);
+      latest.status = 403;
+      fireEvent.click(retry);
+      await settle();
+      expect(screen.queryByText('foreign 80')).not.toBeInTheDocument();
+      expect(asked.byId).toHaveLength(1);
+
+      latest.status = 200;
+      byId.status = 200;
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await waitFor(() => {
+        expect(jumpedTo()).toContain('foreign 12');
+      });
+    });
+
+    it('keeps the refusal of the window when the answer to the link comes after it', async () => {
+      const { channelId, asked, byId, window } = await serveChannel({
+        count: 80,
+        lastReadSeq: 2,
+        liveFrom: 41,
+      });
+      const { promise: next, resolve: refuse } = Promise.withResolvers<number>();
+      window.next = next;
+      const view = open(channelId);
+      await screen.findByText('foreign 3');
+      const { held, release } = gate();
+      byId.held = held;
+      view.go(25);
+      await waitFor(() => {
+        expect(asked.byId).toHaveLength(1);
+      });
+      refuse(403);
+      const retry = await screen.findByRole('button', { name: 'Retry' });
+      release();
+      await settle();
+      expect(screen.queryByText('foreign 25')).not.toBeInTheDocument();
+      expect(retry).toBeInTheDocument();
+
+      window.next = Promise.resolve(200);
+      fireEvent.click(retry);
+      await waitFor(() => {
+        expect(jumpedTo()).toContain('foreign 25');
+      });
+      // The refused window was read again first.
+      expect(asked.around).toEqual(['3', '3']);
+    });
+
+    it('marks nothing read while the lookup waits for a connection, but does once given up', async () => {
+      readEverythingShown();
+      const { channelId, reads } = await serveChannel({ count: 80, liveFrom: 41 });
+      const view = open(channelId);
+      await screen.findByText('foreign 80');
+      act(() => {
+        onlineManager.setOnline(false);
+      });
+      view.go(12);
+      const dismiss = await screen.findByRole('button', { name: 'Dismiss' });
+      view.arrive(81);
+      await screen.findByText('foreign 81');
+      await settle();
+      expect(reads).toEqual([]);
+
+      fireEvent.click(dismiss);
+      await waitFor(
+        () => {
+          expect(reads).toEqual([{ seq: '81' }]);
+        },
+        { timeout: 3_000 },
+      );
+    });
+
+    it('stays where the reader scrolled during the first lookup', async () => {
+      const { channelId, asked, byId } = await serveChannel({ count: 80, liveFrom: 41 });
+      const view = open(channelId);
+      await screen.findByText('foreign 80');
+      await expectAt(END);
+      const { held, release } = gate();
+      byId.held = held;
+      view.go(12);
+      await waitFor(() => {
+        expect(asked.byId).toHaveLength(1);
+      });
+      fireEvent.wheel(feed(), { deltaY: -200 });
+      scrollBy(-200);
+      release();
+      await settle();
+      expect(screen.queryByText('foreign 12')).not.toBeInTheDocument();
+      expect(feed().scrollTop).toBe(END - 200);
     });
 
     it('writes nothing into the next channel when the answer comes after a switch', async () => {
