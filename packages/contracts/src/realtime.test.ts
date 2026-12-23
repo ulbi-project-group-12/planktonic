@@ -43,6 +43,8 @@ import {
   TYPING_SEND_INTERVAL_MS,
   TypingEvent,
   TypingRequest,
+  WORKSPACE_CHANGED_EVENT,
+  WorkspaceChangedEvent,
 } from './realtime.js';
 
 const message = {
@@ -397,6 +399,23 @@ describe('ProjectChangedEvent', () => {
   });
 });
 
+describe('WorkspaceChangedEvent (UL-877)', () => {
+  const event = { workspaceSlug: 'team', kind: 'role', at: '2026-12-23T10:00:00.000Z' };
+
+  it('is named workspace:changed and says what changed and when', () => {
+    expect(WORKSPACE_CHANGED_EVENT).toBe('workspace:changed');
+    expect(WorkspaceChangedEvent.parse(event)).toEqual(event);
+    expect(WorkspaceChangedEvent.parse({ ...event, kind: 'removed' }).kind).toBe('removed');
+  });
+
+  it.each([{ workspaceSlug: 'Not A Slug' }, { kind: 'name' }, { at: 'yesterday' }])(
+    'rejects %o',
+    (field) => {
+      expect(WorkspaceChangedEvent.safeParse({ ...event, ...field }).success).toBe(false);
+    },
+  );
+});
+
 describe('TaskMovedEvent (UL-299)', () => {
   const event = {
     workspaceSlug: 'team',
@@ -466,6 +485,7 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         PROJECT_ADDED_EVENT,
         PROJECT_CHANGED_EVENT,
         PROJECT_REMOVED_EVENT,
+        WORKSPACE_CHANGED_EVENT,
         'ai:status',
         'ai:delta',
       ].sort(),

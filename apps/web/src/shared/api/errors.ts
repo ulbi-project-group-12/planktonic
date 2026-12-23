@@ -51,6 +51,14 @@ export function hasApiStatus(error: unknown, status: number): boolean {
 }
 
 /**
+ * Whether the api refused to show the data (401, 403, 404). What is on screen must then go, while
+ * any other failure of a refresh (no connection, a 5xx, a 429) may keep it.
+ */
+export function isAccessRefusal(error: unknown): boolean {
+  return [401, 403, 404].some((status) => hasApiStatus(error, status));
+}
+
+/**
  * The field issues the api sent with an error (`issues: [{ path, message }]`), for showing each
  * message next to its form field. Empty when the error is not an HTTP error or carries no issues:
  * show a general message then.

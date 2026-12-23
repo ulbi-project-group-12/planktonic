@@ -149,6 +149,8 @@ export {
   TASK_TITLE_MAX_LENGTH,
   type TaskAssigneeEventValue,
   TaskAssigneeEventValueSchema,
+  TASK_BLOCKED_REASON_MAX_LENGTH,
+  TaskBlockedReasonSchema,
   TaskDescriptionSchema,
   type ChecklistItemParams,
   ChecklistItemParamsSchema,
@@ -535,6 +537,8 @@ export {
   TYPING_SEND_INTERVAL_MS,
   TypingEvent,
   TypingRequest,
+  WORKSPACE_CHANGED_EVENT,
+  WorkspaceChangedEvent,
 } from './realtime.js';
 export {
   PRESENCE_OFFLINE_GRACE_MS,
@@ -1009,6 +1013,27 @@ export {
   type UpdateSystemSettingRequest,
   UpdateSystemSettingRequestSchema,
 } from './admin.js';
+export {
+  ADMIN_USERS_DEFAULT_PAGE_SIZE,
+  ADMIN_USERS_MAX_OFFSET,
+  ADMIN_USERS_PAGE_LIMIT,
+  ADMIN_USERS_QUERY_MAX_LENGTH,
+  ADMIN_USERS_QUERY_MIN_LENGTH,
+  type AdminStatsResponse,
+  AdminStatsResponseSchema,
+  type AdminUser,
+  type AdminUserDetailsResponse,
+  AdminUserDetailsResponseSchema,
+  type AdminUserParams,
+  AdminUserParamsSchema,
+  AdminUserSchema,
+  AdminUserSort,
+  type AdminUsersQuery,
+  type AdminUsersQueryInput,
+  AdminUsersQuerySchema,
+  type AdminUsersResponse,
+  AdminUsersResponseSchema,
+} from './admin-overview.js';
 export {
   ListNotificationsQuery,
   type ListNotificationsQueryInput,

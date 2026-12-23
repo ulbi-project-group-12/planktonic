@@ -260,6 +260,12 @@ function saveMap<V>(key: string, map: Map<string, V>): boolean {
   }
 }
 
+/** The signed-in user's role in the stored roster: OWNER until they transfer the workspace. */
+function mockViewerRole(slug: string): WorkspaceMember['role'] {
+  const roster = loadMap<WorkspaceMember[]>(MEMBERS_KEY).get(slug);
+  return roster?.find(({ userId }) => userId === currentUser.id)?.role ?? 'OWNER';
+}
+
 function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
   const invites = loadMap<MockInvite>(INVITES_KEY);
 
@@ -270,7 +276,7 @@ function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
       if (workspace)
         return HttpResponse.json({
           ...workspace,
-          role: isMember(request) ? 'MEMBER' : 'OWNER',
+          role: isMember(request) ? 'MEMBER' : mockViewerRole(params.slug),
           canCreateProject: !isMember(request),
         });
       return HttpResponse.json(
@@ -615,8 +621,9 @@ function createProjectHandlers(
 }
 
 // `priority` and `dueAt` are optional: tasks persisted in localStorage before UL-279 lack them.
-type MockTask = Omit<TaskResponse, 'priority' | 'dueAt'> &
-  Partial<Pick<TaskResponse, 'priority' | 'dueAt'>> & {
+// So is `blockedReason`, before UL-304.
+type MockTask = Omit<TaskResponse, 'priority' | 'dueAt' | 'blockedReason'> &
+  Partial<Pick<TaskResponse, 'priority' | 'dueAt' | 'blockedReason'>> & {
     workspaceSlug: string;
     projectKey: string;
     /** The place in the column once a move has set it; until then the number orders. */
@@ -742,6 +749,7 @@ function createTaskHandlers(
     // Tasks persisted before UL-279 have neither field: they read as the api's defaults.
     priority: task.priority ?? 'MEDIUM',
     dueAt: task.dueAt ?? null,
+    blockedReason: task.blockedReason ?? null,
   });
   // The detail representation (GET one, PATCH answers, the 409's task) resolves the source
   // block per requesting user; the mock links no messages, so it is always null there.
@@ -799,6 +807,7 @@ function createTaskHandlers(
           createdAt: new Date().toISOString(),
           priority: 'MEDIUM',
           dueAt: null,
+          blockedReason: null,
           workspaceSlug: slug,
           projectKey: key,
         };
@@ -849,6 +858,7 @@ function createTaskHandlers(
                 priority: task.priority,
                 assignee: task.assignee,
                 dueAt: task.dueAt,
+                blockedReason: task.blockedReason,
                 version: task.version,
               })),
           })),
@@ -1005,6 +1015,10 @@ function createTaskHandlers(
             : parsed.data.dueAt === null
               ? null
               : new Date(parsed.data.dueAt).toISOString();
+        const blockedReason =
+          parsed.data.blockedReason === undefined
+            ? current.blockedReason
+            : parsed.data.blockedReason;
         // A no-op writes nothing and does not increment the version: it represents a state
         // change, and incrementing it would conflict other editors even though nothing changed.
         if (
@@ -1013,7 +1027,8 @@ function createTaskHandlers(
           column.id === columnOf(task).id &&
           assigneeId === currentAssigneeId &&
           priority === current.priority &&
-          dueAt === current.dueAt
+          dueAt === current.dueAt &&
+          blockedReason === current.blockedReason
         ) {
           return HttpResponse.json(toDetailedTaskResponse(task));
         }
@@ -1026,6 +1041,7 @@ function createTaskHandlers(
           assignee: assigneeId === null ? null : { id: user.id, name: user.name },
           priority,
           dueAt,
+          blockedReason,
           version: task.version + 1,
         };
         tasksByProject.set(
@@ -1346,6 +1362,45 @@ function createMemberHandlers(workspaces: Map<string, MockWorkspace>) {
         member.role = newRole;
         saveMap(MEMBERS_KEY, members);
         return HttpResponse.json(member);
+      },
+    ),
+    // UL-877: like the api, only the owner transfers the workspace, and a repeat by the former
+    // owner answers the same. The mock never asks to confirm the identity.
+    http.post<{ slug: string; userId: string }>(
+      '*/api/workspaces/:slug/members/:userId/ownership',
+      ({ params, request }) => {
+        if (!workspaces.get(params.slug)) return workspaceNotFound();
+        const list = membersOf(params.slug);
+        const viewer = list.find((item) => item.userId === currentUser.id);
+        const target = list.find((item) => item.userId === params.userId.toLowerCase());
+        if (!target) {
+          return HttpResponse.json(
+            {
+              statusCode: 404,
+              code: 'workspace.member_not_found',
+              message: 'Workspace member not found',
+              error: 'Not Found',
+            },
+            { status: 404 },
+          );
+        }
+        const repeated = viewer?.role === 'ADMIN' && target.role === 'OWNER';
+        const allowed = viewer?.role === 'OWNER' && target !== viewer;
+        if (!viewer || isMember(request) || !(allowed || repeated)) {
+          return HttpResponse.json(
+            {
+              statusCode: 403,
+              code: 'workspace.transfer_forbidden',
+              message: 'Only the owner can transfer the workspace to another member',
+              error: 'Forbidden',
+            },
+            { status: 403 },
+          );
+        }
+        viewer.role = 'ADMIN';
+        target.role = 'OWNER';
+        saveMap(MEMBERS_KEY, members);
+        return HttpResponse.json(target);
       },
     ),
   ];
