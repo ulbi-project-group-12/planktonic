@@ -102,6 +102,15 @@ describe('TransferWorkspaceDialog', () => {
     });
   });
 
+  it('changes nothing on Cancel and returns the focus to the role button', async () => {
+    mockServer();
+    await press(await openDialog(), 'Cancel');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Role: Admin, Мария Соколова' })).toHaveFocus();
+    });
+    expect(calls).toEqual([]);
+  });
+
   it('confirms the identity when the api asks for it, then transfers', async () => {
     let proved = false;
     mockServer(() => (proved ? undefined : refuse(403, 'auth.reauth_required')));

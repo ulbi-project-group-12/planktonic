@@ -10,6 +10,7 @@ const SLUG = 'alpha-team';
 const meta = {
   title: 'pages/WorkspaceMembersSection',
   component: WorkspaceMembersSection,
+  parameters: { nextjs: { appDirectory: true } },
   args: { workspaceSlug: SLUG },
 } satisfies Meta<typeof WorkspaceMembersSection>;
 

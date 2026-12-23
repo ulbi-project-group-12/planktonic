@@ -38,18 +38,21 @@ export function WorkspaceMembersSection({ workspaceSlug }: WorkspaceMembersSecti
   const headingRef = useRef<HTMLHeadingElement>(null);
   const viewerRole = workspace.data?.role;
   const transferShown = transfer?.isShown ?? false;
-  const wasOwnerRef = useRef(false);
-  // The role buttons go together with the ownership, and the focus with them: the closed transfer
-  // window returns it to one of them, or still holds it while it fades out.
+  const openerRef = useRef<HTMLElement>(undefined);
+  // The window does not return the focus by itself. The role button that opened it goes with the
+  // ownership or with the member who left, before or after the window: then the heading takes it.
   useEffect(() => {
-    if (viewerRole === 'OWNER') wasOwnerRef.current = true;
-    if (viewerRole === 'OWNER' || transferShown || !wasOwnerRef.current) return;
-    wasOwnerRef.current = false;
+    const opener = openerRef.current;
+    if (!opener || transferShown) return;
     const active = document.activeElement;
-    if (!active || active === document.body || active.closest('[role="dialog"]')) {
+    if (active && active !== document.body && !active.closest('[role="dialog"]')) return;
+    if (opener.isConnected) {
+      opener.focus();
+    } else {
+      openerRef.current = undefined;
       headingRef.current?.focus();
     }
-  }, [viewerRole, transferShown]);
+  }, [viewerRole, members.data, transferShown]);
   const memberCount = members.isSuccess ? members.data.length : 0;
   const noRights = hasApiStatus(members.error, 403) || hasApiStatus(members.error, 404);
 
@@ -103,6 +106,9 @@ export function WorkspaceMembersSection({ workspaceSlug }: WorkspaceMembersSecti
             onError={setActionError}
             onTransfer={(member) => {
               setActionError(undefined);
+              if (document.activeElement instanceof HTMLElement) {
+                openerRef.current = document.activeElement;
+              }
               setTransfer({ member, isShown: true });
             }}
           />

@@ -3,6 +3,7 @@
 import type { WorkspaceRole } from '@app/contracts';
 import { Check, ChevronDown } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { useRef } from 'react';
 import {
   Dropdown,
   DropdownContent,
@@ -37,10 +38,13 @@ export function MemberRoleSelect({
   onTransfer,
 }: MemberRoleSelectProps) {
   const t = useTranslations('members');
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const transferChosenRef = useRef(false);
   return (
     <Dropdown>
       <DropdownTrigger>
         <button
+          ref={triggerRef}
           type="button"
           disabled={disabled}
           aria-label={t('roster.roleButton', { role: t(`roles.${role}`), name: memberName })}
@@ -54,7 +58,19 @@ export function MemberRoleSelect({
           <ChevronDown className="size-3" aria-hidden />
         </button>
       </DropdownTrigger>
-      <DropdownContent align="end" className="w-60">
+      <DropdownContent
+        align="end"
+        className="w-60"
+        // The window opens once the menu is gone and the button has the focus: opened from the
+        // menu item, it would have no element to return the focus to.
+        onCloseAutoFocus={(event) => {
+          if (!transferChosenRef.current) return;
+          transferChosenRef.current = false;
+          event.preventDefault();
+          triggerRef.current?.focus();
+          onTransfer();
+        }}
+      >
         {ASSIGNABLE_ROLES.map((option) => {
           const current = option === role;
           return (
@@ -79,7 +95,12 @@ export function MemberRoleSelect({
           );
         })}
         <DropdownSeparator />
-        <DropdownItem className="h-auto py-1.5 whitespace-normal" onSelect={onTransfer}>
+        <DropdownItem
+          className="h-auto py-1.5 whitespace-normal"
+          onSelect={() => {
+            transferChosenRef.current = true;
+          }}
+        >
           {t('transfer.action')}
         </DropdownItem>
       </DropdownContent>
