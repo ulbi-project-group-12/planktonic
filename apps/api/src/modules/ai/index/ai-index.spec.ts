@@ -113,6 +113,7 @@ const gate = {
 const updateData = vi.fn<(data: unknown) => Promise<void>>();
 const moveToDelayed = vi.fn<(timestamp: number, token?: string) => Promise<void>>();
 let aiEnabled: () => boolean;
+let settingsLoaded: boolean;
 let data: Record<string, string>;
 
 function run({ batchSize = 10, configured = true } = {}): Promise<AiIndexResult> {
@@ -128,7 +129,7 @@ function run({ batchSize = 10, configured = true } = {}): Promise<AiIndexResult>
       : null,
     gate as unknown as ProviderGate,
   );
-  const settings = settingsStub();
+  const settings = Object.assign(settingsStub(), { loaded: settingsLoaded });
   vi.spyOn(settings, 'get').mockImplementation(() => aiEnabled());
   const repository = new AiChunkRepository(prisma as unknown as PrismaService);
   const processor = new AiIndexProcessor(
@@ -175,6 +176,7 @@ beforeEach(() => {
   chunks = new Map();
   writeError = undefined;
   aiEnabled = () => true;
+  settingsLoaded = true;
   data = { channelId: CHANNEL };
   gate.acquire.mockReset().mockResolvedValue({ allowed: true, day: 1 });
   gate.throttled.mockReset().mockImplementation((_key, ms) => Promise.resolve(ms ?? 1000));
@@ -323,6 +325,58 @@ describe('ai.index reindex-channel', () => {
     expect(fake.requests).toHaveLength(1);
   });
 
+  it('waits, and sends nothing, until the system settings are read', async () => {
+    post(5);
+    settingsLoaded = false;
+    const now = Date.now();
+
+    expect(await failure()).toBeInstanceOf(DelayedError);
+
+    expect(moveToDelayed.mock.calls[0]?.[0]).toBeGreaterThan(now);
+    expect(fake.requests).toHaveLength(0);
+    settingsLoaded = true;
+    expect(await run()).toMatchObject({ outcome: 'DONE', counts: { embedded: 1 } });
+  });
+
+  it('does not send a message deleted between two batches of a page', async () => {
+    post(35);
+    edit(32, 'deleted later');
+    fake.whileOpen = () => {
+      if (fake.requests.length === 1) remove(32);
+    };
+
+    expect(await run({ batchSize: 1 })).toMatchObject({ counts: { embedded: 3, stale: 0 } });
+
+    expect(fake.requests).toHaveLength(3);
+    expect(fake.inputs.flat().join('\n')).not.toContain('deleted later');
+    expect(chunks.get('21:0')?.messageIds).not.toContain('m32');
+  });
+
+  it('sends every part of windows that need more than one call', async () => {
+    post(35, 'w'.repeat(1500));
+
+    expect(await run({ batchSize: 4 })).toMatchObject({ outcome: 'DONE', counts: { stale: 0 } });
+
+    // Each part went out once.
+    expect(chunks.size).toBeGreaterThan(4);
+    expect(fake.inputs.flat()).toHaveLength(chunks.size);
+    expect(await rerun()).toEqual([]);
+  });
+
+  it('sends a part that changes under every call once and goes on with the rest', async () => {
+    const long = 'w'.repeat(1500);
+    post(5, long);
+    fake.whileOpen = () => {
+      if (fake.requests.length > 10) throw new Error('the same part is sent again and again');
+      edit(1, `${String(fake.requests.length)} ${long}`);
+    };
+
+    expect(await run({ batchSize: 1 })).toMatchObject({ outcome: 'DONE', counts: { stale: 1 } });
+
+    expect(chunks.has('1:0')).toBe(false);
+    expect(chunks.size).toBe(fake.requests.length - 1);
+  });
+
   it('waits for the gate without losing what it has written', async () => {
     post(35);
     gate.acquire
@@ -394,6 +448,36 @@ describe('ai.index reindex-channel', () => {
 
     fake.whileOpen = undefined;
     expect(await run()).toMatchObject({ outcome: 'DONE', counts: { windows: 1, embedded: 1 } });
+  });
+
+  it('pauses in the middle of a page and sends only the rest afterwards', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    post(35);
+    fake.whileOpen = () => {
+      vi.setSystemTime(Date.now() + AI_INDEX_SLICE_MS);
+    };
+
+    expect(await failure({ batchSize: 1 })).toBeInstanceOf(DelayedError);
+    expect(moveToDelayed).toHaveBeenCalledExactlyOnceWith(Date.now(), 'token');
+    // The page is not done, so the job starts it again.
+    expect(data).toEqual({ channelId: CHANNEL });
+    expect([...chunks.keys()]).toEqual(['1:0']);
+
+    fake.reset();
+    expect(await run()).toMatchObject({ outcome: 'DONE', counts: { embedded: 2, unchanged: 1 } });
+    expect(fake.inputs.flat()).toHaveLength(2);
+  });
+
+  it.each([
+    ['APIConnectionTimeoutError', 400, true],
+    ['APIConnectionTimeoutError', 503, false],
+    ['APIConnectionTimeoutError', undefined, false],
+    ['APIUserAbortError', undefined, true],
+  ])('decides by the status before the kind: %s with %s', async (kind, status, final) => {
+    post(5);
+    vi.spyOn(AiEmbedder.prototype, 'embed').mockRejectedValue(new AiEmbedFailedError(kind, status));
+
+    expect((await failure()) instanceof UnrecoverableError).toBe(final);
   });
 
   it('keeps message text out of logs, the job and the error of a failed write', async () => {

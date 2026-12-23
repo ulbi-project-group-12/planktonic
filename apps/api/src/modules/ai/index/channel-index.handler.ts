@@ -70,8 +70,7 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
       const last = windows.at(-1);
       if (last === undefined) return end('DONE');
 
-      const messages = await this.chunks.readMessages(channelId, windows);
-      const built = buildChannelChunks(channel.name, windows, messages, model);
+      const built = await this.build(channelId, channel.name, windows, model);
       const missing = await this.withoutStored(channelId, built);
       counts.windows += windows.length;
       counts.unchanged += built.length - missing.length;
@@ -81,26 +80,46 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
         (row) => !keys.has(chunkKey(row)),
       );
       if (gone.length > 0) {
-        const seqs = [...new Set(gone.map(({ windowSeq }) => windowSeq))];
+        const seqs = windowsOf(gone);
         counts.deleted += (await this.chunks.write(channelId, model, seqs, [])).deleted;
       }
 
-      for (let start = 0; start < missing.length; start += this.embedder.batchSize) {
+      // Once per page and chunk: one that changes under every call is left to the next run.
+      const sent = new Set<string>();
+      let pending = windowsOf(missing);
+      while (pending.length > 0) {
         if (!enabled()) return end('DISABLED');
-        // Another worker may have indexed the same channel while the last batch was out.
-        const batch = await this.withoutStored(
-          channelId,
-          missing.slice(start, start + this.embedder.batchSize),
+        // Read again right before each call: a page takes a while to send, and a message deleted
+        // meanwhile must not go out. Another worker may have indexed some of it, too.
+        const channelNow = await this.chunks.findChannel(channelId);
+        if (!isIndexed(channelNow)) return end('SKIPPED');
+        const next = pending.slice(0, this.embedder.batchSize);
+        const current = await this.build(channelId, channelNow.name, next, model);
+        const unsent = (await this.withoutStored(channelId, current)).filter(
+          (chunk) => !sent.has(chunkKey(chunk)),
         );
+        const batch = unsent.slice(0, this.embedder.batchSize);
         if (batch.length > 0) await this.embedAndWrite(channelId, model, batch, counts);
-        const more = start + this.embedder.batchSize < missing.length;
-        if (more && Date.now() >= deadline) return end('PAUSED');
+        for (const chunk of batch) sent.add(chunkKey(chunk));
+        // Windows in many parts may need more than one call.
+        pending = [...windowsOf(unsent.slice(batch.length)), ...pending.slice(next.length)];
+        if (pending.length > 0 && Date.now() >= deadline) return end('PAUSED');
       }
 
       from = last + BigInt(AI_WINDOW_STEP);
       await save({ channelId, cursor: String(from) });
       if (Date.now() >= deadline) return end('PAUSED');
     }
+  }
+
+  private async build(
+    channelId: string,
+    name: string,
+    windows: readonly bigint[],
+    model: string,
+  ): Promise<ChannelChunk[]> {
+    const messages = await this.chunks.readMessages(channelId, windows);
+    return buildChannelChunks(name, windows, messages, model);
   }
 
   private async embedAndWrite(
@@ -117,8 +136,7 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
       const vector = vectors[index];
       return vector === undefined ? [] : [{ chunk, vector }];
     });
-    const windows = [...new Set(batch.map(({ windowSeq }) => windowSeq))];
-    const result = await this.chunks.write(channelId, model, windows, embedded);
+    const result = await this.chunks.write(channelId, model, windowsOf(batch), embedded);
     counts.embedded += result.written;
     counts.stale += result.stale;
     counts.deleted += result.deleted;
@@ -126,15 +144,18 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
 
   /** The chunks whose current text is not in the index yet. */
   private async withoutStored(channelId: string, chunks: ChannelChunk[]): Promise<ChannelChunk[]> {
-    const windows = [...new Set(chunks.map(({ windowSeq }) => windowSeq))];
     const stored = new Map(
-      (await this.chunks.storedChunks(channelId, windows)).map((row) => [
+      (await this.chunks.storedChunks(channelId, windowsOf(chunks))).map((row) => [
         chunkKey(row),
         row.contentHash,
       ]),
     );
     return chunks.filter((chunk) => stored.get(chunkKey(chunk)) !== chunk.contentHash);
   }
+}
+
+function windowsOf(chunks: readonly { windowSeq: bigint }[]): bigint[] {
+  return [...new Set(chunks.map(({ windowSeq }) => windowSeq))];
 }
 
 function isIndexed(channel: IndexChannel | null): channel is IndexChannel & { name: string } {

@@ -23,6 +23,7 @@ export function settingsStub(values: SettingValues = {}, env: Env = DEFAULT_ENV)
       ? { value: values[key], source: 'db', lockedByEnv: false, isSet: true, override: null }
       : resolveSetting(key, env, {}, undefined);
   const stub = {
+    loaded: true,
     get: <K extends SettingKey>(key: K) => describe(key).value as SettingValue<K>,
     describe,
     onChange: () => () => undefined,

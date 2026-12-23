@@ -532,11 +532,13 @@ handler that makes several model calls must keep what it already has.
 **The AI search index (UL-387).** An `ai.index` job cuts the messages of a public or private channel
 into windows of up to 20, 10 apart by `seq`, embeds their text and stores each as a row of
 `ai_chunks`. A window whose `content_hash` is stored is not sent again, so a retry or a second run
-only does what is missing. The model runs outside any transaction: before a write the windows are
-read again under a lock on the channel, and a vector whose text has changed is dropped. Calls go
+only does what is missing. The messages of a batch are read right before its call, so a deletion can
+miss at most the call in flight. The model runs outside any transaction: before a write the windows
+are read again under a lock on the channel, and a vector whose text has changed is dropped. Calls go
 through `AiEmbedder` and the gate key `embed:shared`, whose day window counts tokens
 (`AI_SHARED_EMBED_TPD`); a job that finds the gate closed moves to the delayed set. Without the
 `EMBED_*` variables, or with `ai.enabled` off, a job ends `DISABLED` and no text leaves the server.
+Until the worker has read the settings, a job waits.
 Direct and group conversations are not indexed. Indexing starts from the server CLI
 ([docs/platform-admin.md](../../docs/platform-admin.md#index-a-channel-for-the-ai-search)). A new
 source is a handler in `AI_INDEX_JOBS`; its jobs carry ids only, and every one names a priority.

@@ -65,8 +65,9 @@ export async function runAiCommand(
 }
 
 /**
- * Runs one `platform-admin` command and returns the exit code. A PlatformAdminError is the operator's to fix: its message and hint go to stderr.
- * Anything else propagates to cli.ts, which prints it and exits with 1.
+ * Runs one `platform-admin` command and returns the exit code. A PlatformAdminError is the
+ * operator's to fix: its message and hint go to stderr. Anything else propagates to cli.ts, which
+ * prints it and exits with 1.
  */
 export async function runCommand(
   command: Extract<CliCommand, { kind: `platform-admin.${string}` }>,

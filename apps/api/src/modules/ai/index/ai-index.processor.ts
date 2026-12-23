@@ -7,12 +7,19 @@ import { QueueProcessor } from '../../../core/queue/queue-processor.js';
 import { SettingsService } from '../../../core/settings/settings.service.js';
 import { AiEmbedder } from '../ai-embedder.js';
 import { AiEmbedFailedError, AiEmbedResponseInvalidError } from '../ai-errors.js';
-import { AI_EMBED_GATE_KEY, ProviderGateBusyError } from '../provider-gate.js';
+import {
+  AI_EMBED_GATE_KEY,
+  ProviderGateBusyError,
+  type ProviderGateReason,
+} from '../provider-gate.js';
 import { AiChunkWriteError } from './ai-chunk.repository.js';
 import { AI_INDEX_JOBS, type AiIndexJobHandler, type AiIndexResult } from './ai-index-job.js';
 
 /** Spreads the jobs that wake for the same window. */
 const DELAY_JITTER_MS = 250;
+
+/** How long a job waits when the worker has not read the system settings yet. */
+const SETTINGS_WAIT_MS = 5_000;
 
 /**
  * Worker side of `ai.index` (UL-387): keeps the search index `ai_chunks` in step with its sources.
@@ -21,7 +28,8 @@ const DELAY_JITTER_MS = 250;
  * - Without the EMBED_* variables, or with `ai.enabled` off, a job ends `DISABLED` and nothing
  *   leaves the server.
  * - While the provider gate is closed the job moves to the delayed set and spends no attempt.
- * - An answer that cannot be stored, or a request the provider refuses for good, is not retried: the
+ * - An answer that cannot be stored, or a request the provider refuses for good, is not retried:
+ * the
  *   next one would be billed for the same result.
  *
  * A job's data, result and failure reason stay in Redis for days: ids and numbers only.
@@ -41,7 +49,10 @@ export class AiIndexProcessor extends QueueProcessor {
   }
 
   async process(job: Job<Record<string, string>>, token?: string): Promise<AiIndexResult> {
-    const enabled = () => this.embedder.configured && this.settings.get('ai.enabled');
+    if (!this.embedder.configured) return { outcome: 'DISABLED' };
+    // Until the settings are read, `ai.enabled` is its default, on: the admin may have said off.
+    if (!this.settings.loaded) return this.delay(job, token, SETTINGS_WAIT_MS);
+    const enabled = () => this.settings.get('ai.enabled');
     if (!enabled()) return { outcome: 'DISABLED' };
     const handler = this.handlers.get(job.name);
     if (!handler) throw new UnrecoverableError(`AI index: no handler for the job ${job.name}`);
@@ -56,22 +67,34 @@ export class AiIndexProcessor extends QueueProcessor {
     } catch (error) {
       if (error instanceof ProviderGateBusyError) {
         const jitter = Math.floor(Math.random() * DELAY_JITTER_MS);
-        await job.moveToDelayed(Date.now() + error.retryInMs + jitter, token);
-        this.metrics.aiGateDelayed.inc({ key: AI_EMBED_GATE_KEY, reason: error.reason });
-        throw new DelayedError();
+        return await this.delay(job, token, error.retryInMs + jitter, error.reason);
       }
       if (isPermanent(error)) throw new UnrecoverableError(error.message);
       throw error;
     }
-    if (result.outcome !== 'PAUSED') return result;
-    await job.moveToDelayed(Date.now(), token);
+    return result.outcome === 'PAUSED' ? this.delay(job, token, 0) : result;
+  }
+
+  /** Puts the job back without spending an attempt; BullMQ learns it from the DelayedError. */
+  private async delay(
+    job: Job,
+    token: string | undefined,
+    ms: number,
+    gateReason?: ProviderGateReason,
+  ): Promise<never> {
+    await job.moveToDelayed(Date.now() + ms, token);
+    if (gateReason) {
+      this.metrics.aiGateDelayed.inc({ key: AI_EMBED_GATE_KEY, reason: gateReason });
+    }
     throw new DelayedError();
   }
 }
 
 /**
- * A 408 or a 5xx may pass, and so may a request without an answer unless we cancelled it; any other
- * status will not. A 429 gets here only as a spent quota: the gate takes the rest.
+ * The status decides first: a time limit can also end the reading of a 400. A 408 or a 5xx may
+ * pass,
+ * any other status will not; without a status only our own cancel is final. A 429 gets here only as
+ * a spent quota: the gate takes the rest.
  */
 function isPermanent(error: unknown): error is Error {
   if (error instanceof AiEmbedResponseInvalidError) return true;

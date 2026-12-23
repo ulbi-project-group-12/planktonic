@@ -10,7 +10,8 @@ import { PlatformAdminService } from './platform-admin/platform-admin.service.js
 
 /**
  * The server CLI (cli.ts, UL-543): the validated environment, Prisma, the audit journal and the
- * outbox, nothing else: a job is an outbox row that the worker picks up. Started as an application context, so it opens no HTTP port, no Socket.IO and no Redis.
+ * outbox, nothing else: a job is an outbox row that the worker picks up. Started as an application
+ * context, so it opens no HTTP port, no Socket.IO and no Redis.
  */
 @Module({
   imports: [appConfigModule(), PrismaModule, AuditModule, OutboxModule],
