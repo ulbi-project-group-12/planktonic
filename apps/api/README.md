@@ -539,9 +539,17 @@ through `AiEmbedder` and the gate key `embed:shared`, whose day window counts to
 (`AI_SHARED_EMBED_TPD`); a job that finds the gate closed moves to the delayed set. Without the
 `EMBED_*` variables, or with `ai.enabled` off, a job ends `DISABLED` and no text leaves the server.
 Until the worker has read the settings, a job waits.
-Direct and group conversations are not indexed. Indexing starts from the server CLI
+Direct and group conversations are not indexed. A whole channel is indexed from the server CLI
 ([docs/platform-admin.md](../../docs/platform-admin.md#index-a-channel-for-the-ai-search)). A new
 source is a handler in `AI_INDEX_JOBS`; its jobs carry ids only, and every one names a priority.
+
+Deleting a message deletes the `ai_chunks` rows that name it in the same transaction (UL-389), so a
+worker that is behind or switched off never leaves deleted text in the index. A deletion and an edit
+also write `ai.index.windows`, whose job builds the one or two windows around that message again at
+the priority `BACKGROUND`; until it runs, an edited window keeps its old text, so a search must read
+the text from the live messages, never from `content`. The job also runs in a channel
+nobody indexed yet and embeds only those windows. If indexing is off when the job runs, it ends
+without building them, and `ai reindex-channel` fills the gap later.
 
 **AI requests whose job is lost (UL-847).** Every minute `ai.request_sweep` looks at the open
 `ai_requests` older than 2 minutes. The state of the `ai.generate` job in Redis decides, not the

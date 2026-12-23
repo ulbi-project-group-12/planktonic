@@ -18,6 +18,7 @@ import { AiChunkRepository } from './ai-chunk.repository.js';
 import type { AiIndexResult } from './ai-index-job.js';
 import { AiIndexProcessor } from './ai-index.processor.js';
 import { AI_INDEX_SLICE_MS, ChannelIndexHandler } from './channel-index.handler.js';
+import { ChannelWindowsHandler } from './channel-windows.handler.js';
 
 const CHANNEL = '0198c1a2-0000-7000-8000-00000000000a';
 // Unique and long, so a leak cannot hide behind a common word.
@@ -116,7 +117,11 @@ let aiEnabled: () => boolean;
 let settingsLoaded: boolean;
 let data: Record<string, string>;
 
-function run({ batchSize = 10, configured = true } = {}): Promise<AiIndexResult> {
+function run({
+  batchSize = 10,
+  configured = true,
+  job: name = 'reindex-channel',
+} = {}): Promise<AiIndexResult> {
   const embedder = new AiEmbedder(
     configured
       ? {
@@ -133,12 +138,15 @@ function run({ batchSize = 10, configured = true } = {}): Promise<AiIndexResult>
   vi.spyOn(settings, 'get').mockImplementation(() => aiEnabled());
   const repository = new AiChunkRepository(prisma as unknown as PrismaService);
   const processor = new AiIndexProcessor(
-    [new ChannelIndexHandler(repository, embedder)],
+    [
+      new ChannelIndexHandler(repository, embedder),
+      new ChannelWindowsHandler(repository, embedder),
+    ],
     embedder,
     settings,
     new MetricsService(),
   );
-  const job = { name: 'reindex-channel', data, updateData, moveToDelayed };
+  const job = { name, data, updateData, moveToDelayed };
   return processor.process(job as unknown as Job<Record<string, string>>, 'token');
 }
 const failure = (options?: Parameters<typeof run>[0]) =>
@@ -539,6 +547,88 @@ describe('ai.index reindex-channel', () => {
   });
 });
 
-it('gives the outbox route the priority of bulk work', () => {
+describe('ai.index reindex-windows', () => {
+  const windows = (seq: string, options: { batchSize?: number; configured?: boolean } = {}) => {
+    data = { channelId: CHANNEL, seq };
+    return run({ ...options, job: 'reindex-windows' });
+  };
+
+  it('embeds only the windows that hold the message, ahead of bulk work', async () => {
+    post(45);
+
+    expect(await windows('15')).toEqual({
+      outcome: 'DONE',
+      counts: { windows: 2, embedded: 2, unchanged: 0, deleted: 0, stale: 0 },
+    });
+
+    expect([...chunks.keys()]).toEqual(['1:0', '11:0']);
+    expect(gate.acquire.mock.calls.map(([, priority]) => priority)).toEqual([
+      AI_PRIORITY.BACKGROUND,
+    ]);
+    fake.reset();
+    await windows('15');
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it('builds the windows without a deleted message', async () => {
+    post(25);
+    await run();
+    remove(15);
+    fake.reset();
+
+    expect(await windows('15')).toMatchObject({ outcome: 'DONE', counts: { embedded: 2 } });
+
+    expect([...chunks.values()].flatMap(({ messageIds }) => messageIds)).not.toContain('m15');
+  });
+
+  it('leaves no row for a window whose messages are all deleted', async () => {
+    post(2);
+    await run();
+    remove(1);
+    remove(2);
+    fake.reset();
+
+    expect(await windows('1')).toMatchObject({ outcome: 'DONE', counts: { deleted: 1 } });
+
+    expect(chunks.size).toBe(0);
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it.each([
+    ['missing', null],
+    ['direct', { type: 'DM', name: null, lastSeq: 5n }],
+    ['group', { type: 'GROUP', name: null, lastSeq: 5n }],
+  ])('skips a %s channel', async (_name, value) => {
+    post(5);
+    channel = value;
+
+    expect(await windows('1')).toEqual({ outcome: 'SKIPPED' });
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it('ends without a call when indexing is off or has no provider', async () => {
+    post(5);
+
+    expect(await windows('1', { configured: false })).toEqual({ outcome: 'DISABLED' });
+    aiEnabled = () => false;
+    expect(await windows('1')).toEqual({ outcome: 'DISABLED' });
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it('keeps message text out of its log lines and result', async () => {
+    post(5);
+
+    const result = await windows('1');
+
+    const logged = (['log', 'warn', 'error', 'debug', 'verbose'] as const).flatMap(
+      (method) => vi.mocked(Logger.prototype[method]).mock.calls,
+    );
+    expect(logged.length).toBeGreaterThan(0);
+    expect(JSON.stringify([logged, result])).not.toContain(SECRET);
+  });
+});
+
+it('gives the outbox routes the priorities of their work', () => {
   expect(OUTBOX_EVENTS['ai.index.channel'].options?.priority).toBe(AI_PRIORITY.BULK);
+  expect(OUTBOX_EVENTS['ai.index.windows'].options?.priority).toBe(AI_PRIORITY.BACKGROUND);
 });

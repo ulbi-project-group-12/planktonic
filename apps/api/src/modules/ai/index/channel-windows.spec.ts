@@ -3,8 +3,10 @@ import { AI_EMBED_MAX_INPUT_CHARS } from '../ai-embedder.js';
 import {
   AI_CHUNK_MESSAGE_CHARS,
   buildChannelChunks,
+  windowEnd,
   type WindowMessage,
   windowSeqs,
+  windowsOfSeq,
 } from './channel-windows.js';
 
 const message = (seq: number, fields: Partial<WindowMessage> = {}): WindowMessage => ({
@@ -38,6 +40,33 @@ describe('windowSeqs', () => {
   it('pages from a cursor', () => {
     expect(windowSeqs(1000n, 501n, 2)).toEqual([501n, 511n]);
     expect(windowSeqs(1000n, 991n, 2)).toEqual([]);
+  });
+});
+
+describe('windowsOfSeq', () => {
+  it.each([
+    [1, 1, [1n]],
+    [5, 5, [1n]],
+    [10, 40, [1n]],
+    [11, 20, [1n]],
+    [11, 21, [1n, 11n]],
+    [15, 25, [1n, 11n]],
+    [20, 25, [1n, 11n]],
+    [21, 25, [11n]],
+    [31, 31, [21n]],
+    [31, 41, [21n, 31n]],
+  ])('seq %i of a channel at %i', (seq, lastSeq, expected) => {
+    expect(windowsOfSeq(BigInt(seq), BigInt(lastSeq))).toEqual(expected);
+  });
+
+  it('finds every existing window that holds the message, and no other', () => {
+    for (let lastSeq = 1n; lastSeq <= 45n; lastSeq += 1n) {
+      const all = windowSeqs(lastSeq, 1n, 50);
+      for (let seq = 1n; seq <= lastSeq; seq += 1n) {
+        const holding = all.filter((from) => from <= seq && seq <= windowEnd(from));
+        expect(windowsOfSeq(seq, lastSeq)).toEqual(holding);
+      }
+    }
   });
 });
 

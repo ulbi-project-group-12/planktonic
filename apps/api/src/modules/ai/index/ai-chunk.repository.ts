@@ -53,7 +53,7 @@ export const chunkKey = ({ windowSeq, part }: { windowSeq: bigint; part: number 
   `${String(windowSeq)}:${String(part)}`;
 
 /**
- * The only place that writes `ai_chunks`. It reads messages without a user: a reader's rights are
+ * With `removeMessageFromIndex` below, all that writes `ai_chunks`. It reads messages without a user: a reader's rights are
  * applied where the chunks are searched, never here.
  */
 @Injectable()
@@ -159,6 +159,23 @@ export class AiChunkRepository {
       throw new AiChunkWriteError(typeof code === 'string' ? code : name);
     }
   }
+}
+
+/**
+ * Deletes every row that names a message, in the transaction that deletes the message (UL-389): its
+ * text must be out of the index when that commits, however far behind the worker is. Not a read for
+ * a user. By `message_ids` alone, so it covers rows of any source.
+ *
+ * The caller holds the channel row `FOR UPDATE`, so no index write is half-way: one that came first
+ * is visible here, one that comes later no longer finds the message. Lock order: channel, then
+ * `ai_chunks`, as in `write`.
+ */
+export function removeMessageFromIndex(
+  tx: Prisma.TransactionClient,
+  messageId: string,
+): Promise<number> {
+  return tx.$executeRaw`
+    DELETE FROM ai_chunks WHERE message_ids @> ARRAY[${messageId}::uuid]`;
 }
 
 type Reader = Pick<Prisma.TransactionClient, 'message' | 'aiChunk'>;

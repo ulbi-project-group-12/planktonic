@@ -234,7 +234,9 @@ describe('MessagesRepository.update', () => {
       );
 
       expect(result).toEqual({ ...updatedRow, newMentions: [] });
-      expect(outbox.add).not.toHaveBeenCalled();
+      expect(outbox.add.mock.calls.map(([, type]) => type as unknown)).toEqual([
+        'ai.index.windows',
+      ]);
       expect(mention.deleteMany).not.toHaveBeenCalled();
       expect(mention.updateMany).not.toHaveBeenCalled();
       expect(mention.createMany).not.toHaveBeenCalled();
@@ -513,6 +515,7 @@ describe('MessagesRepository.delete', () => {
         pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         standupAnswer: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        $executeRaw: vi.fn().mockResolvedValue(0),
       };
       return callback(tx);
     });
@@ -532,6 +535,7 @@ describe('MessagesRepository.delete', () => {
           pin: { deleteMany: ReturnType<typeof vi.fn> };
           mention: { deleteMany: ReturnType<typeof vi.fn> };
           standupAnswer: { deleteMany: ReturnType<typeof vi.fn> };
+          $executeRaw: ReturnType<typeof vi.fn>;
         }
       | undefined;
     const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
@@ -543,6 +547,7 @@ describe('MessagesRepository.delete', () => {
         pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         standupAnswer: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        $executeRaw: vi.fn().mockResolvedValue(0),
       };
       return callback(capturedTx);
     });
@@ -649,6 +654,7 @@ describe('MessagesRepository.delete', () => {
           pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
           mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
           standupAnswer: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+          $executeRaw: vi.fn().mockResolvedValue(0),
         }),
       );
       return { updateMany, repository: setup(vi.fn(), $transaction) };
@@ -694,6 +700,7 @@ describe('MessagesRepository.delete', () => {
           pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
           mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
           standupAnswer: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+          $executeRaw: vi.fn().mockResolvedValue(0),
         }),
       );
       const repository = setup(vi.fn(), $transaction);
@@ -712,5 +719,108 @@ describe('MessagesRepository.delete', () => {
 
       await expect(repository.delete(CHANNEL, row.id, ADMIN, moderator)).resolves.toBe('not_found');
     });
+  });
+});
+
+describe('the AI search index (UL-389)', () => {
+  const access = {
+    canRead: () => true,
+    canSend: () => true,
+    canDelete: () => true,
+    canModerate: () => false,
+  };
+
+  function transaction(type: string, stored: Partial<MessageRow> = {}, count = 1) {
+    const [channels, ...rest] = publicChannelFacts;
+    // DM: the caller's and the peer's workspace rows, the caller's membership, the peer.
+    const direct = [
+      rest[0],
+      [
+        { user_id: AUTHOR, role: 'MEMBER' },
+        { user_id: PROJECT, role: 'MEMBER' },
+      ],
+      [{ role: 'MEMBER' }],
+      [{ user_id: PROJECT }],
+    ];
+    const deleteMany = vi.fn().mockResolvedValue({ count: 0 });
+    const $executeRaw = vi.fn().mockResolvedValue(0);
+    const tx = {
+      $queryRaw: mockQueryRaw([
+        [{ ...channels?.[0], type, project_id: type === 'PUBLIC' ? PROJECT : null }],
+        ...(type === 'PUBLIC' ? rest : direct),
+      ]),
+      $executeRaw,
+      message: {
+        updateMany: vi.fn().mockResolvedValue({ count }),
+        findUnique: vi.fn().mockResolvedValue({ ...row, ...stored }),
+      },
+      pin: { deleteMany },
+      mention: { deleteMany },
+      standupAnswer: { deleteMany },
+    };
+    const repository = setup(
+      vi.fn(),
+      vi.fn((callback: (tx: unknown) => Promise<unknown>) => callback(tx)),
+    );
+    return { tx, $executeRaw, repository };
+  }
+
+  beforeEach(() => {
+    outbox.add.mockClear();
+  });
+
+  it('removes the rows and queues the windows with the delete', async () => {
+    const { tx, $executeRaw, repository } = transaction('PUBLIC', { seq: 9007199254740993n });
+
+    await repository.delete(CHANNEL, row.id, AUTHOR, access);
+
+    expect($executeRaw).toHaveBeenCalledOnce();
+    expect($executeRaw.mock.calls[0]?.[1]).toBe(row.id);
+    expect(outbox.add.mock.calls).toEqual([
+      [tx, 'ai.index.windows', { channelId: CHANNEL, seq: '9007199254740993' }],
+    ]);
+  });
+
+  it('queues the windows of an edit and removes nothing', async () => {
+    const { tx, $executeRaw, repository } = transaction('PUBLIC');
+
+    await repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, access);
+
+    expect($executeRaw).not.toHaveBeenCalled();
+    expect(outbox.add.mock.calls).toEqual([
+      [tx, 'ai.index.windows', { channelId: CHANNEL, seq: '1' }],
+    ]);
+  });
+
+  it.each<[string, string, Partial<MessageRow>]>([
+    ['a reply', 'PUBLIC', { seq: null, parentId: KEY }],
+    ['a direct message', 'DM', {}],
+    ['a group message', 'GROUP', {}],
+  ])('removes the rows of %s and queues nothing', async (_name, type, stored) => {
+    const { $executeRaw, repository } = transaction(type, stored);
+
+    await repository.delete(CHANNEL, row.id, AUTHOR, access, stored.parentId ?? null);
+    expect($executeRaw).toHaveBeenCalledOnce();
+
+    const edit = transaction(type, stored).repository;
+    await edit.update(CHANNEL, row.id, AUTHOR, 'edited', 1, access, stored.parentId ?? null);
+    expect(outbox.add).not.toHaveBeenCalled();
+  });
+
+  it('does nothing when the delete or the edit changed no row', async () => {
+    const { $executeRaw, repository } = transaction('PUBLIC', { deletedAt: new Date() }, 0);
+
+    await repository.delete(CHANNEL, row.id, AUTHOR, access);
+    await transaction('PUBLIC', { version: 2 }, 0).repository.update(
+      CHANNEL,
+      row.id,
+      AUTHOR,
+      'edited',
+      1,
+      access,
+    );
+
+    expect($executeRaw).not.toHaveBeenCalled();
+    expect(outbox.add).not.toHaveBeenCalled();
   });
 });
