@@ -10,9 +10,14 @@ import {
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
+import { namedPlainText } from '../messages/mention-names.js';
 import { type MentionRow, MentionsRepository } from './mentions.repository.js';
 
-function toItem({ id, kind, createdAt, message, channel }: MentionRow): MyMention {
+function toItem(
+  { id, kind, createdAt, message, channel }: MentionRow,
+  names: ReadonlyMap<string, string>,
+): MyMention {
+  const text = namedPlainText(message.body, message.bodyText, names);
   return {
     id,
     kind,
@@ -23,7 +28,7 @@ function toItem({ id, kind, createdAt, message, channel }: MentionRow): MyMentio
       seq: message.seq?.toString() ?? null,
       threadRootId: message.parentId,
       // By code points: a cut through a surrogate pair would send half an emoji.
-      excerpt: Array.from(message.bodyText).slice(0, MY_MENTION_EXCERPT_LENGTH).join(''),
+      excerpt: Array.from(text).slice(0, MY_MENTION_EXCERPT_LENGTH).join(''),
       author: message.author,
     },
     channel,
@@ -59,7 +64,12 @@ export class MentionsService {
     const before = query.cursor === undefined ? undefined : parseMyMentionsCursor(query.cursor);
     // One row more than the page tells whether a next page exists without a count query.
     const rows = await this.repository.listInChannels(userId, channelIds, query.limit + 1, before);
-    const items = rows.slice(0, query.limit).map(toItem);
+    const page = rows.slice(0, query.limit);
+    const names = await this.repository.findMentionNames(
+      workspace.id,
+      page.map(({ message }) => message.body),
+    );
+    const items = page.map((row) => toItem(row, names));
     const last = items.at(-1);
     return ListMyMentionsResponseSchema.parse({
       items,

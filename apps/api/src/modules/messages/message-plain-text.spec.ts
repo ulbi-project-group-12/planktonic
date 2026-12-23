@@ -128,6 +128,44 @@ describe('messagePlainText', () => {
     });
   });
 
+  describe('names of mentioned people (UL-846)', () => {
+    const ann = '0193a6f2-7c1e-7d4b-9a2f-3e5c8b1d0f42';
+    const other = '0193a6f2-7c1e-7d4b-9a2f-3e5c8b1d0f43';
+    const named = (body: string, names: Record<string, string> = { [ann]: 'Ann' }) =>
+      messagePlainText(body, { mentionName: (id) => names[id] });
+
+    it('names a mention outside code, in any letter case', () => {
+      expect(named(`**<@${ann}>**, _<@${ann.toUpperCase()}>_ and <!here>`)).toBe(
+        '@Ann, @Ann and @here',
+      );
+    });
+
+    it('keeps the token inside a code span and a fenced block', () => {
+      expect(named(`\`<@${ann}>\` <@${ann}>\n\`\`\`\n<@${ann}>\n\`\`\``)).toBe(
+        `<@${ann}> @Ann\n<@${ann}>`,
+      );
+    });
+
+    it.each(['*Ann*', '<b>Ann</b>', '[x](https://y.z)', '__a__ `b` \\*', '$& $1', 'a  |  b\tc'])(
+      'puts the name %j in literally',
+      (name) => {
+        expect(named(`hi <@${ann}>!`, { [ann]: name })).toBe(`hi @${name}!`);
+      },
+    );
+
+    it('leaves a person it cannot name as a bare @', () => {
+      expect(named(`<@${ann}> <@${other}>`)).toBe('@Ann @');
+    });
+
+    it('removes a forged placeholder, so it cannot point at a name', () => {
+      expect(named(`\uE0000\uE001 <@${ann}>`)).toBe('0 @Ann');
+    });
+
+    it('changes nothing in a text without the option', () => {
+      expect(messagePlainText(`\uE0000\uE001 <@${ann}>`)).toBe('\uE0000\uE001 @');
+    });
+  });
+
   it('is empty for a body of markup only', () => {
     expect(messagePlainText('<div></div>')).toBe('');
     expect(messagePlainText('***')).toBe('');

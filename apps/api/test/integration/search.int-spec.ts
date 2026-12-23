@@ -4,6 +4,7 @@
 import { randomUUID, randomUUIDv7 } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
+  mentionToken,
   MessageResponse,
   type SearchMessagesResponse,
   SearchMessagesResponseSchema,
@@ -583,6 +584,84 @@ describe('GET /workspaces/:slug/search/messages', () => {
       const page = await search(f.slug, 'мигрция');
       expect(page.approximate).toBe(true);
       expect(page.items[0]?.fragments).toEqual([{ text: 'Сегодня миграция базы', match: false }]);
+    });
+  });
+
+  describe('names of mentioned people (UL-846)', () => {
+    const rename = (id: string, name: string) =>
+      stand.prisma.user.update({ where: { id }, data: { name } });
+
+    async function found(slug: string, q: string) {
+      const [hit] = (await search(slug, q)).items;
+      return {
+        text: hit?.text,
+        shown: hit?.fragments.map((part) => part.text).join(''),
+        marked: hit?.fragments.filter((part) => part.match).map((part) => part.text),
+      };
+    }
+
+    it('shows the current name in the text and the fragments, and keeps the match marked', async () => {
+      const f = await fixture();
+      const ann = await member(f);
+      await rename(ann, 'Ann <b>*Lee*</b>');
+      await send(f.publicChannelId, `${mentionToken(ann)} please deploy`);
+
+      const text = '@Ann <b>*Lee*</b> please deploy';
+      expect(await found(f.slug, 'deploy')).toEqual({ text, shown: text, marked: ['deploy'] });
+
+      // The next answer has the new name; a deactivated person keeps theirs.
+      await stand.prisma.user.update({
+        where: { id: ann },
+        data: { name: 'Anna', deactivatedAt: new Date() },
+      });
+      expect((await found(f.slug, 'deploy')).text).toBe('@Anna please deploy');
+    });
+
+    it('shows the name inside the passage of a long message', async () => {
+      const f = await fixture();
+      const ann = await member(f);
+      await rename(ann, 'Anna');
+      const filler = (word: string) => Array.from({ length: 80 }, () => word).join(' ');
+      await send(
+        f.publicChannelId,
+        `${filler('lorem')} ${mentionToken(ann)} rollback ${filler('ipsum')}`,
+      );
+
+      const hit = await found(f.slug, 'rollback');
+      expect(hit.marked).toEqual(['rollback']);
+      expect(hit.shown).toContain('@Anna rollback');
+      expect(hit.shown?.length).toBeLessThan(hit.text?.length ?? 0);
+    });
+
+    it('shows the name in a similarity-fallback hit', async () => {
+      const f = await fixture();
+      const ann = await member(f);
+      await rename(ann, 'Anna');
+      await send(f.publicChannelId, `${mentionToken(ann)} миграция базы`);
+
+      const page = await search(f.slug, 'мигрция');
+      expect(page.approximate).toBe(true);
+      expect(page.items[0]?.fragments).toEqual([{ text: '@Anna миграция базы', match: false }]);
+    });
+
+    it('never names a person of another workspace, or one removed from this one', async () => {
+      const [f, elsewhere] = [await fixture(), await fixture()];
+      const stranger = await member(elsewhere);
+      const removed = await member(f);
+      await rename(stranger, 'Secret Stranger');
+      await rename(removed, 'Gone Person');
+      await send(
+        f.publicChannelId,
+        `deploy ${mentionToken(stranger)} ${mentionToken(removed)} now`,
+      );
+      expect((await found(f.slug, 'deploy')).text).toBe('deploy @ @Gone Person now');
+      await stand.prisma.workspaceMember.delete({
+        where: { workspaceId_userId: { workspaceId: f.workspaceId, userId: removed } },
+      });
+
+      const answer = JSON.stringify(await search(f.slug, 'deploy'));
+      expect(answer).not.toMatch(/Secret Stranger|Gone Person/);
+      expect((await found(f.slug, 'deploy')).text).toBe('deploy @ @ now');
     });
   });
 });

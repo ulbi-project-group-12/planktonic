@@ -163,8 +163,9 @@ export const SearchMessageHitSchema = z.object({
   /** ISO 8601 timestamp of the last edit, or `null` for a message never edited. */
   editedAt: z.iso.datetime().nullable(),
   /**
-   * The message as plain text, without Markdown markup and link addresses: the text the search
-   * matched against. Render it as text, never as HTML.
+   * The message as plain text, without Markdown markup and link addresses, a mention as `@` with
+   * the person's current name (a bare `@` for someone who is not in the workspace). The search
+   * matched the text without names. Render it as text, never as HTML.
    */
   text: z.string(),
   /**

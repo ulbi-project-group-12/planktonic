@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { type ChannelType, Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
+import { findMentionNames } from '../messages/mention-names.js';
 
 /** One found message with what a result row shows: its channel and author. */
 
@@ -19,6 +20,8 @@ export interface MessageHitRow {
   project_key: string | null;
   author_id: string;
   author_name: string;
+  /** The Markdown as typed: where the mention tokens still are (UL-846). */
+  body: string;
   body_text: string;
   created_at: Date;
   edited_at: Date | null;
@@ -46,6 +49,18 @@ const HEADLINE_WHOLE_MAX = 280;
 const HEADLINE_MARKERS = `StartSel="${HIGHLIGHT_START}", StopSel="${HIGHLIGHT_STOP}"`;
 const HEADLINE_WHOLE = `HighlightAll=true, ${HEADLINE_MARKERS}`;
 const HEADLINE_FRAGMENTS = `MaxFragments=2, MaxWords=30, MinWords=12, ShortWord=2, FragmentDelimiter=" … ", ${HEADLINE_MARKERS}`;
+
+/**
+ * `text` with the words `query` matches between the highlight markers, whole when short and cut to
+ * fragments when long.
+ */
+function headlineOf(text: Prisma.Sql, query: string): Prisma.Sql {
+  const clean = Prisma.sql`translate(${text}, ${HIGHLIGHT_START + HIGHLIGHT_STOP}, '')`;
+  return Prisma.sql`CASE WHEN char_length(${text}) <= ${HEADLINE_WHOLE_MAX}
+    THEN ts_headline('russian', ${clean}, websearch_to_tsquery('russian', ${query}), ${HEADLINE_WHOLE})
+    ELSE ts_headline('russian', ${clean}, websearch_to_tsquery('russian', ${query}), ${HEADLINE_FRAGMENTS})
+  END`;
+}
 
 /** Where the previous page ended: its last hit's rank and id. */
 export interface SearchKeyset {
@@ -110,7 +125,7 @@ export class SearchRepository {
 
   /**
    * The hits of one branch, joined with what a result row shows and cut to one keyset page.
-   * `hits` must select `id, seq, channel_id, author_id, body_text, created_at, edited_at, rank`.
+   * `hits` must select `id, seq, channel_id, author_id, body, body_text, created_at, edited_at, rank`.
    *
    * `headlineQuery` (the user's text, for the full-text branch) adds the highlighted headline. It
    * is computed in the outer query, over the page only: `ts_headline` parses the text again and is
@@ -127,19 +142,16 @@ export class SearchRepository {
       after === null
         ? Prisma.empty
         : Prisma.sql`AND (hit.rank, hit.id) < (${after.rank}::real, ${after.id}::uuid)`;
-    const clean = Prisma.sql`translate(page.body_text, ${HIGHLIGHT_START + HIGHLIGHT_STOP}, '')`;
     const headline =
       headlineQuery === null
         ? Prisma.sql`NULL::text`
-        : Prisma.sql`CASE WHEN char_length(page.body_text) <= ${HEADLINE_WHOLE_MAX}
-            THEN ts_headline('russian', ${clean}, websearch_to_tsquery('russian', ${headlineQuery}), ${HEADLINE_WHOLE})
-            ELSE ts_headline('russian', ${clean}, websearch_to_tsquery('russian', ${headlineQuery}), ${HEADLINE_FRAGMENTS})
-          END`;
+        : headlineOf(Prisma.sql`page.body_text`, headlineQuery);
     return client.$queryRaw<MessageHitRow[]>`
       WITH hit AS (${hits}),
       page AS (
         SELECT hit.id, hit.seq, hit.channel_id, c.name AS channel_name, c.type AS channel_type,
-               p.key AS project_key, hit.author_id, u.name AS author_name, hit.body_text,
+               p.key AS project_key, hit.author_id, u.name AS author_name, hit.body,
+               hit.body_text,
                hit.created_at, hit.edited_at, hit.rank
         FROM hit
         JOIN channels c ON c.id = hit.channel_id
@@ -152,6 +164,25 @@ export class SearchRepository {
       SELECT page.*, ${headline} AS headline
       FROM page
       ORDER BY page.rank DESC, page.id DESC`;
+  }
+
+  findMentionNames(workspaceId: string, bodies: readonly string[]) {
+    return findMentionNames(this.prisma, workspaceId, bodies);
+  }
+
+  /**
+   * The headlines of texts the service built from hits it already has, by id (UL-846): the same
+   * highlighting as `page`, over a text with names. It reads no table, so it grants nothing.
+   */
+  async headlines(
+    hits: readonly { id: string; text: string }[],
+    query: string,
+  ): Promise<Map<string, string>> {
+    const rows = await this.prisma.$queryRaw<{ id: string; headline: string }[]>`
+      SELECT t.id, ${headlineOf(Prisma.sql`t.text`, query)} AS headline
+      FROM unnest(${hits.map((hit) => hit.id)}::uuid[], ${hits.map((hit) => hit.text)}::text[])
+        AS t(id, text)`;
+    return new Map(rows.map(({ id, headline }) => [id, headline]));
   }
 
   /**
@@ -171,7 +202,7 @@ export class SearchRepository {
     if (readableChannelIds.length === 0) return [];
     return this.page(
       Prisma.sql`
-        SELECT m.id, m.seq, m.channel_id, m.author_id, m.body_text, m.created_at, m.edited_at,
+        SELECT m.id, m.seq, m.channel_id, m.author_id, m.body, m.body_text, m.created_at, m.edited_at,
                ts_rank_cd(m.search_tsv, query.tsquery) AS rank
         FROM messages m,
              (SELECT websearch_to_tsquery('russian', ${text}) AS tsquery) query
@@ -215,7 +246,7 @@ export class SearchRepository {
         SELECT set_config('pg_trgm.word_similarity_threshold', ${WORD_SIMILARITY_THRESHOLD}, true)`;
       return this.page(
         Prisma.sql`
-          SELECT m.id, m.seq, m.channel_id, m.author_id, m.body_text, m.created_at, m.edited_at,
+          SELECT m.id, m.seq, m.channel_id, m.author_id, m.body, m.body_text, m.created_at, m.edited_at,
                  word_similarity(${text}::text, m.body_text) AS rank
           FROM messages m
           WHERE ${this.accessible(readableChannelIds)}

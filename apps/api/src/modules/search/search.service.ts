@@ -9,6 +9,7 @@ import {
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
+import { namedPlainText } from '../messages/mention-names.js';
 import { headlineFragments } from './headline-fragments.js';
 import { type MessageHitRow, type MessageSearch, SearchRepository } from './search.repository.js';
 
@@ -110,13 +111,49 @@ export class SearchService {
 
     const page = rows.slice(0, query.limit);
     const last = page.at(-1);
+    const named = await this.withMentionNames(workspace.id, page, query.q);
     return SearchMessagesResponseSchema.parse({
-      items: page.map(toHit),
+      items: named.map(toHit),
       nextCursor:
         rows.length > query.limit && last !== undefined
           ? encodeSearchCursor(mode, last.rank, last.id)
           : null,
       approximate: mode === 'trigram',
     });
+  }
+
+  /**
+   * The rows as the reader sees them: a mention shows the person's current name (UL-846). Only the
+   * hits whose text changes are highlighted again, all in one query; the order stays.
+   */
+  private async withMentionNames(
+    workspaceId: string,
+    rows: MessageHitRow[],
+    q: string,
+  ): Promise<MessageHitRow[]> {
+    const names = await this.repository.findMentionNames(
+      workspaceId,
+      rows.map((row) => row.body),
+    );
+    if (names.size === 0) return rows;
+    const named = rows.map((row) => ({
+      row,
+      text: namedPlainText(row.body, row.body_text, names),
+    }));
+    const highlighted = named.filter(
+      ({ row, text }) => row.headline !== null && text !== row.body_text,
+    );
+    const headlines =
+      highlighted.length === 0
+        ? new Map<string, string>()
+        : await this.repository.headlines(
+            highlighted.map(({ row, text }) => ({ id: row.id, text })),
+            q,
+          );
+    return named.map(({ row, text }) => ({
+      ...row,
+      body_text: text,
+      headline: headlines.get(row.id) ?? row.headline,
+    }));
   }
 }
