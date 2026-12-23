@@ -18,7 +18,9 @@ function subscribe(onChange: () => void): () => void {
  * Every `format.dateTime` below formats in the zone of the reader's device (UL-871). Hydration
  * uses the zone the server rendered with (the `time_zone` cookie, see `shared/i18n/request.ts`),
  * so the markup matches; right after it the browser's own zone takes over. The two differ only on
- * a first visit, after a journey, or when the cookie is unusable.
+ * a first visit, after a journey, or when the cookie is unusable. Not covered then: a time inside
+ * a streamed `<Suspense>` that arrives after this has hydrated. It meets the browser's zone, does
+ * not match (React #418), and React renders that boundary again on the client.
  */
 export function ViewerTimeZone({ children }: Readonly<{ children: ReactNode }>) {
   const serverTimeZone = useTimeZone();

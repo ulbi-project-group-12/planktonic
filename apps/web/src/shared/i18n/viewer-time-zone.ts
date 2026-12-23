@@ -26,8 +26,16 @@ export function parseTimeZone(value: string | null | undefined): string | undefi
   }
 }
 
-/** Saves the browser's zone for the next request. Written blindly: the old value may be broken. */
+/**
+ * Saves the browser's zone for the next request. Written blindly: the old value may be broken.
+ * A browser that refuses cookies by throwing loses only this hint, not the page.
+ */
 export function rememberBrowserTimeZone(): void {
   const timeZone = parseTimeZone(getBrowserTimeZone());
-  if (timeZone) writeCookie(TIME_ZONE_COOKIE, timeZone, LOCALE_COOKIE_MAX_AGE);
+  if (!timeZone) return;
+  try {
+    writeCookie(TIME_ZONE_COOKIE, timeZone, LOCALE_COOKIE_MAX_AGE);
+  } catch {
+    // The time on screen is right without the cookie: `ViewerTimeZone` uses the browser's zone.
+  }
 }

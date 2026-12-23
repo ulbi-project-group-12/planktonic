@@ -39,6 +39,16 @@ describe('rememberBrowserTimeZone', () => {
     expect(document.cookie).toBe(`${TIME_ZONE_COOKIE}=Asia%2FTokyo`);
   });
 
+  it('does not throw when the browser refuses cookies', () => {
+    vi.mocked(timeZones.getBrowserTimeZone).mockReturnValue('Asia/Tokyo');
+    const setCookie = vi.spyOn(document, 'cookie', 'set').mockImplementation(() => {
+      throw new DOMException('The operation is insecure.', 'SecurityError');
+    });
+    expect(rememberBrowserTimeZone).not.toThrow();
+    expect(setCookie).toHaveBeenCalledOnce();
+    setCookie.mockRestore();
+  });
+
   it('writes nothing when the browser does not know its zone', () => {
     vi.mocked(timeZones.getBrowserTimeZone).mockReturnValue(undefined as unknown as string);
     rememberBrowserTimeZone();
