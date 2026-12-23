@@ -8,6 +8,7 @@ import { QueueProcessor } from '../../core/queue/queue-processor.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
+import { AiAccessLostError, AiRunLostError } from './ai-errors.js';
 import { type AiFailure, classifyAiFailure, spentTokens } from './ai-failure.js';
 import { AI_HANDLERS, type AiHandler } from './ai-handler.js';
 import {
@@ -51,9 +52,10 @@ const TIMED_OUT = 'timed_out';
  *   starts a second generation.
  * - A RUNNING row at the start of a job means an earlier attempt died mid-generation (a crash, a
  *   lost lock): its outcome is unknown, so the request ends `ai.generation_failed` rather than
- *   billing the model a second time.
+ *   billing the model a second time. The earlier run may still be alive (it only lost its lock):
+ *   right before the model call it checks that the row is still its own, and sends nothing if not.
  * - Before the claim the author's access to the scope is checked again: the job may have waited
- *   while they left the channel.
+ *   while they left the channel. The handler asks once more right before the model call.
  * - A retryable failure (5xx, timeout of the call, lost connection) puts the row back to QUEUED and
  *   throws, so BullMQ's second attempt claims it again; any other failure, or the last attempt,
  *   stores ERROR with a contract code, never the provider's text.
@@ -122,9 +124,10 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       }
       return this.delay(job, token, request, gate);
     }
-    if (!(await this.repository.claim(request.id))) return 'SKIPPED';
+    const claimedAt = new Date();
+    if (!(await this.repository.claim(request.id, claimedAt))) return 'SKIPPED';
     publishAiStatus(this.publisher, request.userId, request.id, 'RUNNING');
-    return this.generate(job, token, request, handler);
+    return this.generate(job, token, request, handler, claimedAt);
   }
 
   /**
@@ -199,6 +202,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     token: string | undefined,
     request: AiRequestRow,
     handler: AiHandler,
+    claimedAt: Date,
   ): Promise<AiGenerateResult> {
     // Observed once: a run the gate refuses has not started, and comes back here.
     const waitedMs = request.startedAt === null ? Date.now() - request.createdAt.getTime() : null;
@@ -219,21 +223,34 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       const output = await handler.run({
         request,
         signal: controller.signal,
+        confirmAccess: async () => {
+          if (!(await this.scopeAccess.canStillRead(request.userId, request))) {
+            throw new AiAccessLostError();
+          }
+          // Last, so that as little time as possible passes between it and the call.
+          if (!(await this.repository.isRunning(request.id, claimedAt))) {
+            throw new AiRunLostError();
+          }
+        },
         emitDelta: (text) => {
           deltas.push(text);
         },
       });
-      deltas.flush();
       const tokens = {
         model: output.model,
         tokensIn: output.tokensIn,
         tokensOut: output.tokensOut,
       };
+      // The answer came after the deadline or a cancel: it is never stored as DONE.
+      if (controller.signal.aborted) {
+        return await this.failed(job, request, controller.signal, null, tokens);
+      }
+      deltas.flush();
       if (await this.repository.finish(request.id, output.result, tokens)) {
         publishAiStatus(this.publisher, request.userId, request.id, 'DONE');
         return 'DONE';
       }
-      await this.repository.recordCancelledTokens(request.id, tokens);
+      await this.repository.recordLateTokens(request.id, tokens);
       return 'CANCELLED';
     } catch (error) {
       // Another job took the last slot, or the provider said 429.
@@ -241,6 +258,10 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
         refused = true;
         if (!(await this.repository.putBack(request.id, request.startedAt))) return 'CANCELLED';
         return await this.delay(job, token, request, error);
+      }
+      if (error instanceof AiRunLostError) {
+        this.logger.warn(`AI request ${request.id}: it ended during its run, nothing was sent`);
+        return 'SKIPPED';
       }
       return await this.failed(job, request, controller.signal, error);
     } finally {
@@ -258,10 +279,10 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     request: AiRequestRow,
     signal: AbortSignal,
     error: unknown,
+    tokens: AiTokens = spentTokens(error),
   ): Promise<AiGenerateResult> {
-    const tokens = spentTokens(error);
     if (signal.reason === CANCELLED) {
-      await this.repository.recordCancelledTokens(request.id, tokens);
+      await this.repository.recordLateTokens(request.id, tokens);
       return 'CANCELLED';
     }
     const failure: AiFailure =
@@ -276,7 +297,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     }
     this.logger.warn(`AI request ${request.id} failed: ${failure.code}`);
     if (!(await this.fail(request, 'RUNNING', failure.code, tokens))) {
-      await this.repository.recordCancelledTokens(request.id, tokens);
+      await this.repository.recordLateTokens(request.id, tokens);
     }
     return 'ERROR';
   }

@@ -259,7 +259,7 @@
       "title": "Confirm it’s you",
       "failed": "Could not confirm",
       "submit": "Confirm",
-      "passwordBody": "Enter your password to change your security settings. You won’t be asked again for 10 minutes.",
+      "passwordBody": "Enter your password to continue. You won’t be asked again for 10 minutes.",
       "password": "Password",
       "emailBody": "Your account has no password, so we’ll email you a 6-digit code to confirm it’s you.",
       "codeSentBody": "We emailed you a 6-digit code. It works once, for 10 minutes.",

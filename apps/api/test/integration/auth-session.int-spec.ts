@@ -9,8 +9,11 @@ import {
 } from '@app/contracts';
 import { JwtService } from '@nestjs/jwt';
 import { afterAll, expect, it, vi } from 'vitest';
+import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
+import { SessionRepository } from '../../src/modules/auth/session/session.repository.js';
 import { useStand } from './support/stand.js';
+import { LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
 
 const passwordBreach = vi
   .spyOn(PasswordBreachService.prototype, 'isBlocked')
@@ -107,7 +110,8 @@ function signRefresh(claims: Record<string, unknown>, secret = process.env.JWT_R
   return jwt.sign(claims, { secret, algorithm: 'HS256' });
 }
 
-const inAWeek = () => Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60;
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const inAWeek = () => Math.floor((Date.now() + WEEK_MS) / 1000);
 
 it('logs out only the session identified by the refresh cookie', async () => {
   const laptop = await signUpAndIn('ada@example.com');
@@ -291,14 +295,122 @@ it('ends both tokens of a revoked session at once and leaves the other device al
 
 it('ends both tokens when the session has expired', async () => {
   const signedIn = await signUpAndIn('ada@example.com');
-  await stand.prisma.session.update({
-    where: { id: signedIn.sid },
-    data: { expiresAt: new Date(Date.now() - 1000) },
-  });
+  const expiresAt = new Date(Date.now() - 1000);
+  await stand.prisma.session.update({ where: { id: signedIn.sid }, data: { expiresAt } });
 
   await expectUnauthorized(await me(signedIn.accessToken));
   await expectRefreshRefused(await refresh(asCookie(signedIn.refreshToken)));
+  // UL-874: a refresh extends a live session only.
+  const row = await stand.prisma.session.findUniqueOrThrow({ where: { id: signedIn.sid } });
+  expect(row.expiresAt).toEqual(expiresAt);
 });
+
+it('counts the life of a session from its last refresh, not from the sign-in (UL-874)', async () => {
+  const signedIn = await signUpAndIn('ada@example.com');
+  const other = await signUpAndIn('ada@example.com');
+  // Signed in almost seven days ago: one hour is left.
+  const anHourLeft = new Date(Date.now() + 60 * 60 * 1000);
+  await stand.prisma.session.updateMany({ data: { expiresAt: anHourLeft } });
+
+  const before = Date.now();
+  const refreshed = await refresh(asCookie(signedIn.refreshToken), 1);
+  expect(refreshed.status).toBe(200);
+
+  const row = await stand.prisma.session.findUniqueOrThrow({ where: { id: signedIn.sid } });
+  expect(row.expiresAt.getTime()).toBeGreaterThanOrEqual(before + WEEK_MS);
+  expect(row.expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + WEEK_MS);
+  const { exp } = jwt.decode<{ exp: number }>(refreshTokenOf(refreshed));
+  expect(exp).toBe(Math.floor(row.expiresAt.getTime() / 1000));
+  // The device that was not used keeps its own end.
+  const unused = await stand.prisma.session.findUniqueOrThrow({ where: { id: other.sid } });
+  expect(unused.expiresAt).toEqual(anHourLeft);
+});
+
+it('does not revive a session whose revoke commits while its refresh waits (UL-874)', async () => {
+  const signedIn = await signUpAndIn('ada@example.com');
+  const { expiresAt } = await stand.prisma.session.findUniqueOrThrow({
+    where: { id: signedIn.sid },
+  });
+  const revokedAt = new Date();
+
+  const { refreshed } = await stand.prisma.$transaction(
+    async (tx) => {
+      const [holder] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      await tx.session.update({ where: { id: signedIn.sid }, data: { revokedAt } });
+      // It still reads the session as live, then its UPDATE queues behind the revoke.
+      const pending = refresh(asCookie(signedIn.refreshToken), 1);
+      pending.catch(() => undefined);
+      await waitFor(async () => {
+        const blocked = await stand.prisma.$queryRaw<unknown[]>`
+          SELECT pid FROM pg_stat_activity WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))`;
+        expect(blocked).toHaveLength(1);
+      });
+      // Wrapped: returning the promise itself would wait for it inside the transaction.
+      return { refreshed: pending };
+    },
+    { timeout: LOCK_HOLD_TIMEOUT_MS },
+  );
+
+  await expectRefreshRefused(await refreshed);
+  const row = await stand.prisma.session.findUniqueOrThrow({ where: { id: signedIn.sid } });
+  expect(row).toMatchObject({ revokedAt, expiresAt });
+});
+
+it.each(['the rotation', 'the retry window'])(
+  'does not revive through %s a session that expires while it waits for the row (UL-874)',
+  async (path) => {
+    const { userId } = await signUpAndIn('ada@example.com');
+    const repository = new SessionRepository(stand.prisma as unknown as PrismaService);
+    const now = new Date();
+    const inWeek = new Date(now.getTime() + WEEK_MS);
+    // Long enough to queue on the lock while the session is still live.
+    const expiresAt = new Date(now.getTime() + 3_000);
+    const { id } = await stand.prisma.session.create({
+      data: {
+        userId,
+        client: 'IOS',
+        refreshTokenHash: 'current',
+        previousRefreshTokenHash: 'previous',
+        refreshRotatedAt: now,
+        expiresAt,
+      },
+    });
+
+    const { rotated } = await stand.prisma.$transaction(
+      async (tx) => {
+        const [holder] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        // Locked and left unchanged, as a push registration does: Postgres does not evaluate the
+        // WHERE of a waiting UPDATE again then.
+        await tx.$queryRaw`SELECT 1 FROM sessions WHERE id = ${id}::uuid FOR NO KEY UPDATE`;
+        const pending =
+          path === 'the rotation'
+            ? repository.rotateRefreshToken(id, 'current', 'next', now, inWeek)
+            : repository.rotateWithinGrace(id, 'previous', 'next', now, now, inWeek);
+        pending.catch(() => undefined);
+        await waitFor(async () => {
+          const [state] = await stand.prisma.$queryRaw<{ queued: boolean; live: boolean }[]>`
+            SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                           WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))) AS queued,
+                   expires_at > clock_timestamp() AS live
+            FROM sessions WHERE id = ${id}::uuid`;
+          expect(state).toEqual({ queued: true, live: true });
+        });
+        await waitFor(async () => {
+          const [state] = await stand.prisma.$queryRaw<{ live: boolean }[]>`
+            SELECT expires_at > clock_timestamp() AS live FROM sessions WHERE id = ${id}::uuid`;
+          expect(state).toEqual({ live: false });
+        });
+        // Wrapped: returning the promise itself would wait for it inside the transaction.
+        return { rotated: pending };
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
+
+    await expect(rotated).resolves.toBe(false);
+    const row = await stand.prisma.session.findUniqueOrThrow({ where: { id } });
+    expect(row).toMatchObject({ refreshTokenHash: 'current', expiresAt });
+  },
+);
 
 it('refuses to refresh for a deactivated account', async () => {
   const signedIn = await signUpAndIn('ada@example.com');

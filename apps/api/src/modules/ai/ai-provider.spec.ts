@@ -222,6 +222,7 @@ describe('AiProvider.chat against two OpenAI-compatible servers', () => {
           type: 'json_schema',
           json_schema: {
             name: 'channel_summary',
+            strict: true,
             schema: {
               type: 'object',
               properties: { summary: { type: 'string' }, points: { type: 'array' } },
@@ -236,6 +237,21 @@ describe('AiProvider.chat against two OpenAI-compatible servers', () => {
       expect(other.requests).toHaveLength(0);
     },
   );
+
+  it('runs beforeSend after the slot is taken, and sends nothing when it throws', async () => {
+    const provider = providerFor({ OPENAI_BASE_URL: openaiUrl, AI_CHAT_MODEL: 'm' });
+    const lost = new Error('lost');
+    const beforeSend = vi.fn(() => {
+      expect(gate.acquire).toHaveBeenCalledTimes(1);
+      expect(openai.requests).toHaveLength(0);
+      return Promise.reject(lost);
+    });
+
+    await expect(ask(provider, { beforeSend })).rejects.toBe(lost);
+
+    expect(beforeSend).toHaveBeenCalledTimes(1);
+    expect(openai.requests).toHaveLength(0);
+  });
 
   it('takes the model, the output cap and the reasoning effort from the call', async () => {
     const provider = providerFor({

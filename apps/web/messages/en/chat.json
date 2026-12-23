@@ -134,6 +134,7 @@
     "uploadingPercent": "Uploading {percent}%",
     "uploadProgress": "Upload of {name}",
     "uploaded": "Uploaded",
+    "filesFailed": "Not uploaded ({failed} of {total}): {names}",
     "removeFile": "Remove {name}",
     "dropFiles": "Drop files to attach them",
     "retry": "Retry",

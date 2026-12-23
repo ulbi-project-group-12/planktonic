@@ -8,10 +8,11 @@ import type { RateLimiter } from '../../core/rate-limit/rate-limiter.js';
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { settingsStub } from '../../core/settings/settings.testing.js';
 import type { AiCancelBus } from './ai-cancel.bus.js';
+import type { AiCitationAccess } from './ai-citation-access.js';
 import type { AiGenerateJob } from './ai-priority.js';
 import type { AiRequestRow, AiRequestsRepository, NewAiRequest } from './ai-requests.repository.js';
 import { AiRequestsService } from './ai-requests.service.js';
-import type { AiScopeAccess } from './ai-scope-access.js';
+import type { AiScopeAccess, ResolvedAiScope } from './ai-scope-access.js';
 import type { ProviderGate } from './provider-gate.js';
 
 function setup() {
@@ -34,11 +35,15 @@ function setup() {
   });
   const repository = {
     insertOrFind,
+    findOwn: (id: string) =>
+      Promise.resolve([...rows.values()].find((row) => row.id === id) ?? null),
     findByClientRequestId: (_userId: string, key: string) => Promise.resolve(rows.get(key) ?? null),
   } as unknown as AiRequestsRepository;
-  const resolve = vi.fn(() =>
+  const resolve = vi.fn((): Promise<ResolvedAiScope> =>
     Promise.resolve({ workspaceId: 'w', projectId: null, channelId: 'c', rootMessageId: null }),
   );
+  const canStillRead = vi.fn<AiScopeAccess['canStillRead']>().mockResolvedValue(true);
+  const forReader = vi.fn<AiCitationAccess['forReader']>();
   const consume = vi.fn((buckets: readonly RateLimitBucket[]) => {
     const [bucket] = buckets;
     const key = `${bucket!.scope}:${bucket!.subject}`;
@@ -49,15 +54,16 @@ function setup() {
   });
   const service = new AiRequestsService(
     repository,
-    { resolve } as unknown as AiScopeAccess,
+    { resolve, canStillRead } as unknown as AiScopeAccess,
     {} as RealtimePublisher,
     {} as AiCancelBus,
     { consume } as unknown as RateLimiter,
     settingsStub(),
     {} as Queue<AiGenerateJob>,
     { peek: () => Promise.resolve({ allowed: true }) } as unknown as ProviderGate,
+    { forReader } as unknown as AiCitationAccess,
   );
-  return { service, resolve, consume, insertOrFind };
+  return { service, resolve, consume, insertOrFind, forReader, canStillRead, rows };
 }
 
 function body(): CreateAiRequest {
@@ -103,5 +109,85 @@ describe('AiRequestsService.createRequest limit (UL-385)', () => {
 
     await expect(service.createRequest(body(), 'user-1')).rejects.toMatchObject({ status: 404 });
     expect(consume).not.toHaveBeenCalled();
+  });
+});
+
+describe('AiRequestsService: task drafts (UL-409)', () => {
+  function tasksBody(): CreateAiRequest {
+    return CreateAiRequestSchema.parse({
+      ...body(),
+      kind: 'TASKS',
+      scope: {
+        type: 'THREAD',
+        workspaceSlug: 'team',
+        channelId: randomUUID(),
+        rootMessageId: randomUUID(),
+      },
+    });
+  }
+  const thread = { workspaceId: 'w', projectId: 'p', channelId: 'c', rootMessageId: 'm' };
+
+  it.each([
+    ['a thread outside a project', { ...thread, projectId: null }],
+    ['a channel', { ...thread, rootMessageId: null }],
+    ['a project', { ...thread, channelId: null, rootMessageId: null }],
+  ])('refuses %s before the limits, storing nothing', async (_name, scope) => {
+    const { service, resolve, consume, insertOrFind } = setup();
+    resolve.mockResolvedValue(scope);
+
+    await expect(service.createRequest(tasksBody(), 'user-1')).rejects.toMatchObject({
+      status: 400,
+      response: { code: 'validation.failed', issues: [{ path: 'scope' }] },
+    });
+    expect(consume).not.toHaveBeenCalled();
+    expect(insertOrFind).not.toHaveBeenCalled();
+  });
+
+  it('takes a thread of a project channel, and any scope for another kind', async () => {
+    const { service, resolve, insertOrFind } = setup();
+    await service.createRequest(body(), 'user-1');
+    resolve.mockResolvedValue(thread);
+    await service.createRequest(tasksBody(), 'user-1');
+
+    expect(insertOrFind).toHaveBeenCalledTimes(2);
+  });
+
+  it('answers a stored result with its citations checked for the author', async () => {
+    const { service, forReader, rows } = setup();
+    const input = body();
+    await service.createRequest(input, 'user-1');
+    const stored = { n: 1, sourceType: 'MESSAGE', sourceId: randomUUID() } as const;
+    rows.get(input.clientRequestId)!.result = {
+      text: 'Launch.',
+      sufficient: true,
+      citations: [{ ...stored, state: 'NO_ACCESS' }],
+    };
+    forReader.mockResolvedValue([{ ...stored, state: 'DELETED' }]);
+
+    const answer = await service.createRequest(input, 'user-1');
+
+    expect(forReader).toHaveBeenCalledWith('user-1', [{ ...stored, state: 'NO_ACCESS' }]);
+    expect(answer.result?.citations).toEqual([{ ...stored, state: 'DELETED' }]);
+  });
+
+  it('hides the whole result, cited or not, while the author cannot read the scope', async () => {
+    const { service, forReader, canStillRead, rows } = setup();
+    const input = body();
+    const { id } = await service.createRequest(input, 'user-1');
+    const result = { text: 'Launch.', sufficient: true, citations: [], taskDrafts: [] };
+    rows.get(input.clientRequestId)!.result = result;
+    forReader.mockResolvedValue([]);
+    canStillRead.mockResolvedValue(false);
+
+    for (const answer of [
+      await service.getRequest(id, 'user-1'),
+      await service.createRequest(input, 'user-1'),
+    ]) {
+      expect(answer).toMatchObject({ status: 'DONE', result: null });
+    }
+    expect(forReader).not.toHaveBeenCalled();
+
+    canStillRead.mockResolvedValue(true);
+    expect((await service.getRequest(id, 'user-1')).result).toEqual(result);
   });
 });

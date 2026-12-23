@@ -134,6 +134,7 @@
     "uploadingPercent": "Загрузка {percent}%",
     "uploadProgress": "Загрузка {name}",
     "uploaded": "Загружен",
+    "filesFailed": "Не загружено ({failed} из {total}): {names}",
     "removeFile": "Убрать {name}",
     "dropFiles": "Отпустите файлы, чтобы прикрепить их",
     "retry": "Повторить",
