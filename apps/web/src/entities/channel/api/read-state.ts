@@ -74,8 +74,8 @@ const leftMarks = new WeakMap<QueryClient, LeftMarks>();
 
 /**
  * Takes over the last mark of a visit when it failed while the reader was leaving the channel
- * (UL-808): it is sent again until the server has it (`createLeftMarks`). The returned function is
- * stable.
+ * (UL-808): it is sent again until the server has it, and once more when the page is closed
+ * (`createLeftMarks`). The returned function is stable.
  */
 export function useKeepLeftMark(): LeftMarks['keep'] {
   const queryClient = useQueryClient();
@@ -83,8 +83,11 @@ export function useKeepLeftMark(): LeftMarks['keep'] {
     (channelId, seq, error) => {
       let marks = leftMarks.get(queryClient);
       if (!marks) {
-        marks = createLeftMarks(queryClient, (id, position, signal) =>
-          markRead(queryClient, id, position, signal),
+        marks = createLeftMarks(
+          queryClient,
+          (id, position, signal) => markRead(queryClient, id, position, signal),
+          // `keepalive`: the browser finishes the request although its page is gone.
+          (id, position) => channelMarkRead(id, { seq: position }, { keepalive: true }),
         );
         leftMarks.set(queryClient, marks);
       }
