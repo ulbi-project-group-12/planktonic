@@ -413,6 +413,29 @@ describe('a link to a message of the channel (UL-859)', () => {
     await expectAt(middleOf(14));
   });
 
+  it('goes to a message that came while the reader was away', async () => {
+    const { channelId, grow, latest } = await serveChannel();
+    const first = open(channelId);
+    await screen.findByText('foreign 40');
+    await expectAt(END);
+    first.leave();
+    grow(50, first.queryClient);
+    let answer = () => {};
+    latest.held = new Promise((resolve) => {
+      answer = resolve;
+    });
+
+    // The rows of the visit before are shown at their end until the answer brings the message.
+    open(channelId, 45, first.queryClient);
+    await screen.findByText('foreign 40');
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(50 * ROW);
+    answer();
+    await screen.findByText('foreign 45');
+    await expectAt(middleOf(44));
+    expect(highlighted()).toContain('foreign 45');
+    expect(screen.queryByRole('button', { name: /new message/ })).not.toBeInTheDocument();
+  });
+
   it('goes to the end for an own message', async () => {
     const { channelId } = await serveChannel();
     const view = open(channelId, 15);
