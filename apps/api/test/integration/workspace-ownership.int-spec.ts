@@ -451,6 +451,24 @@ describe('POST /api/workspaces/:slug/members/:userId/ownership', () => {
     expect(await create()).toMatchObject({ key: 'WEB' });
   });
 
+  it('does not let an account deactivated after the check edit a project', async () => {
+    const { workspaceId, admin } = await setup();
+    const { id } = await stand.prisma.project.create({
+      data: { workspaceId, name: 'Web', key: 'WEB' },
+      select: { id: true },
+    });
+    const repository = stand.apps[0]!.get(WorkspaceRepository);
+    const input = { name: 'Renamed', description: '' };
+    const update = () => repository.updateProject(workspaceId, id, admin, input, () => true);
+    const name = async () => (await stand.prisma.project.findUniqueOrThrow({ where: { id } })).name;
+
+    await setDeactivated(admin, new Date());
+    expect(await update()).toBeUndefined();
+    expect(await name()).toBe('Web');
+    await setDeactivated(admin, null);
+    expect(await update()).toMatchObject({ name: 'Renamed' });
+  });
+
   it('gives the new owner the rights of an owner and takes them from the former one', async () => {
     const { admin, member } = await setup();
     const [former, next] = [await confirmed(owner), await confirmed(member)];

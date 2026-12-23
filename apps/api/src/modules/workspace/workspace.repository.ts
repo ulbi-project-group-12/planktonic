@@ -317,9 +317,11 @@ export class WorkspaceRepository {
     return this.prisma.$transaction(async (tx) => {
       // Match the lock order of workspace member removal.
       const [workspaceMember] = await tx.$queryRaw<{ role: WsRole }[]>`
-        SELECT role FROM workspace_members
-        WHERE workspace_id = ${workspaceId}::uuid AND user_id = ${userId}::uuid
-        FOR UPDATE
+        SELECT wm.role FROM workspace_members wm
+        JOIN users u ON u.id = wm.user_id
+        WHERE wm.workspace_id = ${workspaceId}::uuid AND wm.user_id = ${userId}::uuid
+          AND u.deactivated_at IS NULL
+        FOR UPDATE OF wm
       `;
       if (!workspaceMember) return undefined;
       const [projectMember] = await tx.$queryRaw<{ role: ProjectRole }[]>`
