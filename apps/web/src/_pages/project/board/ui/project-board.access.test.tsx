@@ -40,6 +40,7 @@ const board = {
           priority: 'MEDIUM',
           assignee: null,
           dueAt: null,
+          blockedReason: null,
           version: 1,
         },
       ],
