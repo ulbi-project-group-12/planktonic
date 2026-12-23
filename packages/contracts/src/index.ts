@@ -149,6 +149,8 @@ export {
   TASK_TITLE_MAX_LENGTH,
   type TaskAssigneeEventValue,
   TaskAssigneeEventValueSchema,
+  TASK_BLOCKED_REASON_MAX_LENGTH,
+  TaskBlockedReasonSchema,
   TaskDescriptionSchema,
   type ChecklistItemParams,
   ChecklistItemParamsSchema,
@@ -535,6 +537,8 @@ export {
   TYPING_SEND_INTERVAL_MS,
   TypingEvent,
   TypingRequest,
+  WORKSPACE_CHANGED_EVENT,
+  WorkspaceChangedEvent,
 } from './realtime.js';
 export {
   PRESENCE_OFFLINE_GRACE_MS,

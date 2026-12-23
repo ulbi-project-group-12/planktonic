@@ -32,14 +32,14 @@ interface HeaderResponse {
   setHeader(name: string, value: string): unknown;
 }
 
-interface ReauthHttpRequest {
+export interface ReauthHttpRequest {
   id?: unknown;
   ip?: string;
   headers: { 'user-agent'?: string; 'accept-language'?: string };
 }
 
 /** pino-http's request id, the client IP and User-Agent: what the audit row of a proof keeps. */
-function requestFacts(request: ReauthHttpRequest): ReauthRequestFacts {
+export function requestFacts(request: ReauthHttpRequest): ReauthRequestFacts {
   return {
     requestId:
       typeof request.id === 'string' || typeof request.id === 'number' ? String(request.id) : null,

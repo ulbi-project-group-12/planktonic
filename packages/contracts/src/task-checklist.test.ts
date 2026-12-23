@@ -65,6 +65,7 @@ describe('TaskResponseSchema checklist', () => {
     createdAt: '2026-12-10T10:00:00.000Z',
     priority: 'MEDIUM',
     dueAt: null,
+    blockedReason: null,
   };
 
   it('is optional and carries items when present', () => {
