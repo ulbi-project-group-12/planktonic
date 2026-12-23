@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { z } from 'zod';
 import { validateWorkerEnv } from '../../core/config/worker-env.js';
 import { AiNotConfiguredError, AiResponseInvalidError } from './ai-errors.js';
+import { AiModelUnavailableError } from './ai-failure.js';
 import {
   AI_DEFAULT_MAX_OUTPUT_TOKENS,
   AiProvider,
@@ -342,6 +343,51 @@ describe('AiProvider.chat rejects a malformed answer', () => {
     expect(gate.throttled).toHaveBeenCalledWith('chat:shared', undefined);
     expect(gate.succeeded).not.toHaveBeenCalled();
     expect(loggedText()).toContain('status=429 error=RateLimitError');
+  });
+});
+
+describe('AiProvider.chat on a 429 of the model’s upstream (UL-548)', () => {
+  const upstream429 = () => ({
+    status: 429,
+    json: {
+      error: { message: PROMPT, code: 429, metadata: { provider_name: 'Upstream', raw: PROMPT } },
+    },
+  });
+  const provider = () => providerFor({ OPENAI_BASE_URL: openaiUrl, AI_CHAT_MODEL: 'env-model' });
+
+  it('names the model and leaves the key alone when the caller has another model', async () => {
+    openai.reply = upstream429;
+
+    const error = await ask(provider(), { model: 'one', fallback: true }).catch(
+      (caught: unknown) => caught,
+    );
+
+    expect(error).toBeInstanceOf(AiModelUnavailableError);
+    expect(error).toMatchObject({ model: 'one', status: 429 });
+    expect((error as Error).cause).toBeUndefined();
+    expect(gate.throttled).not.toHaveBeenCalled();
+    expect((error as Error).message).not.toContain(PROMPT);
+    expect(loggedText()).not.toContain(PROMPT);
+  });
+
+  it('pauses the key as before when the caller has none', async () => {
+    openai.reply = upstream429;
+
+    await expect(ask(provider())).rejects.toBeInstanceOf(ProviderGateBusyError);
+    expect(gate.throttled).toHaveBeenCalledTimes(1);
+  });
+
+  it('pauses the key on its own limit, another model or not', async () => {
+    openai.reply = () => ({ status: 429, json: { error: { message: 'rate limited' } } });
+
+    await expect(ask(provider(), { fallback: true })).rejects.toBeInstanceOf(ProviderGateBusyError);
+    expect(gate.throttled).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes an error inside a 200 body for an empty answer', async () => {
+    openai.reply = () => ({ status: 200, json: { error: { code: 502, message: PROMPT } } });
+
+    await expect(ask(provider())).rejects.toMatchObject({ problem: 'empty', tokensIn: 0 });
   });
 });
 

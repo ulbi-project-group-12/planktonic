@@ -10,12 +10,49 @@ export interface AiFailure {
 }
 
 /**
+ * A 429 of the model's upstream, not of our key: this model is overloaded, the others are not.
+ * Thrown only to a caller that has another model to ask (`AiChatRequest.fallback`). It carries no
+ * provider text and no cause: either may echo the prompt.
+ */
+export class AiModelUnavailableError extends Error {
+  readonly status = 429;
+
+  constructor(
+    readonly model: string,
+    /** The response's `Retry-After`, when it named one. */
+    readonly retryAfterMs?: number,
+  ) {
+    super(`AI model ${model} is rate-limited by its upstream provider`);
+    this.name = 'AiModelUnavailableError';
+  }
+}
+
+/**
+ * A failure (`cause`) after another model of the chain had answered with something unusable: the
+ * tokens of that answer were spent, so they travel with the error that ends the run.
+ */
+export class AiTokensSpentError extends Error {
+  constructor(
+    readonly model: string | null,
+    readonly tokensIn: number,
+    readonly tokensOut: number,
+    options: { cause: unknown },
+  ) {
+    super('AI model chain failed after a rejected answer', options);
+    this.name = 'AiTokensSpentError';
+  }
+}
+
+/**
  * The stored outcome of a failed generation: a contract code, never the provider's own message
  * (it may echo the prompt). 400/401/403/404/402 and `insufficient_quota` do not get better with a
  * retry (lead's decision 2026-12-09). A 429 never gets here from `AiProvider`: the provider gate
- * takes it ({@link asProviderThrottle}).
+ * takes it ({@link asProviderThrottle}), or the model chain does ({@link AiModelUnavailableError}).
  */
 export function classifyAiFailure(error: unknown): AiFailure {
+  if (error instanceof AiTokensSpentError) return classifyAiFailure(error.cause);
+  if (error instanceof AiModelUnavailableError)
+    return { code: 'ai.generation_failed', retryable: true };
   if (error instanceof AiResponseInvalidError)
     return { code: 'ai.generation_failed', retryable: false };
   // Nothing was sent: our Redis did not answer.
@@ -54,13 +91,63 @@ export function asProviderThrottle(error: unknown): { retryAfterMs?: number } | 
   return { retryAfterMs: parseRetryAfter(headers?.get('retry-after'), Date.now()) };
 }
 
+/**
+ * Whether a 429 is the refusal of the model's own provider, passed on by OpenRouter, and not our
+ * key's limit: its body then names that provider in `error.metadata`. The fields come from
+ * OpenRouter's documentation and are not verified on a live answer, so they are read as unknown
+ * data. A null counts as absent; without any of them the 429 is our key's, and the job waits.
+ */
+export function isUpstreamThrottle(error: unknown): boolean {
+  if (asProviderThrottle(error) === null) return false;
+  // The SDK keeps the `error` object of the body in `APIError.error`.
+  const metadata = field((error as APIError).error, 'metadata');
+  return ['provider_name', 'provider_code', 'raw'].some((name) => {
+    const value = field(metadata, name);
+    return value !== undefined && value !== null && value !== '';
+  });
+}
+
+function field(value: unknown, name: string): unknown {
+  return typeof value === 'object' && value !== null
+    ? (value as Record<string, unknown>)[name]
+    : undefined;
+}
+
+/**
+ * What a failed call says about its model (UL-548):
+ *
+ * - `upstream_throttled`: its upstream refuses, for a while.
+ * - `unavailable`: the model or the route to it is down (5xx, 408, a lost connection).
+ * - `timeout`: the same, but the call's whole time is gone.
+ * - `bad_answer`: it answered, with something that is not the JSON we asked for.
+ * - `other`: not the model's fault (our limit, our configuration, the account, too small an output
+ *   cap, a run that ended): another model would not help.
+ */
+export type AiModelFailure =
+  'upstream_throttled' | 'unavailable' | 'timeout' | 'bad_answer' | 'other';
+
+export function classifyModelFailure(error: unknown): AiModelFailure {
+  if (error instanceof AiModelUnavailableError) return 'upstream_throttled';
+  if (error instanceof AiResponseInvalidError)
+    return error.problem === 'truncated' ? 'other' : 'bad_answer';
+  if (error instanceof APIConnectionTimeoutError) return 'timeout';
+  if (error instanceof APIConnectionError) return 'unavailable';
+  if (error instanceof APIError && error.code !== 'insufficient_quota') {
+    const status = (error as { status?: number }).status ?? 0;
+    if (status === 408 || status >= 500) return 'unavailable';
+  }
+  return 'other';
+}
+
 /** Tokens a failed call spent anyway, when the error knows them. */
 export function spentTokens(error: unknown): {
   model: string | null;
   tokensIn: number;
   tokensOut: number;
 } {
-  return error instanceof AiResponseInvalidError || error instanceof AiAfterAnswerError
+  return error instanceof AiResponseInvalidError ||
+    error instanceof AiAfterAnswerError ||
+    error instanceof AiTokensSpentError
     ? { model: error.model, tokensIn: error.tokensIn, tokensOut: error.tokensOut }
     : { model: null, tokensIn: 0, tokensOut: 0 };
 }

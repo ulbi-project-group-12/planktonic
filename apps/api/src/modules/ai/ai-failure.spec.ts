@@ -1,9 +1,22 @@
 // UL-384: what a failed generation stores, and whether the job's second attempt may run.
-import { APIConnectionError, APIConnectionTimeoutError, APIError } from 'openai';
+import { APIConnectionError, APIConnectionTimeoutError, APIError, APIUserAbortError } from 'openai';
 import { describe, expect, it } from 'vitest';
-import { AiAfterAnswerError, AiResponseInvalidError } from './ai-errors.js';
-import { asProviderThrottle, classifyAiFailure, spentTokens } from './ai-failure.js';
-import { ProviderGateUnavailableError } from './provider-gate.js';
+import {
+  AiAccessLostError,
+  AiAfterAnswerError,
+  AiResponseInvalidError,
+  AiRunLostError,
+} from './ai-errors.js';
+import {
+  AiModelUnavailableError,
+  AiTokensSpentError,
+  asProviderThrottle,
+  classifyAiFailure,
+  classifyModelFailure,
+  isUpstreamThrottle,
+  spentTokens,
+} from './ai-failure.js';
+import { ProviderGateBusyError, ProviderGateUnavailableError } from './provider-gate.js';
 
 function httpError(status: number, body: object = {}): APIError {
   return APIError.generate(
@@ -30,6 +43,13 @@ describe('classifyAiFailure', () => {
     [new AiResponseInvalidError('not_json', 'm', 10, 5), 'ai.generation_failed', false],
     [new ProviderGateUnavailableError(), 'ai.generation_failed', true],
     [new Error('bug'), 'ai.generation_failed', false],
+    [new AiModelUnavailableError('m'), 'ai.generation_failed', true],
+    [new AiTokensSpentError('m', 1, 1, { cause: httpError(503) }), 'ai.generation_failed', true],
+    [
+      new AiTokensSpentError('m', 1, 1, { cause: httpError(401) }),
+      'ai.provider_unauthorized',
+      false,
+    ],
   ])('%s → %s (retryable: %s)', (error, code, retryable) => {
     expect(classifyAiFailure(error)).toEqual({ code, retryable });
   });
@@ -56,6 +76,68 @@ describe('asProviderThrottle', () => {
   });
 });
 
+describe('isUpstreamThrottle (UL-548)', () => {
+  it.each([
+    { provider_name: 'Google AI Studio' },
+    { provider_code: 'upstream_provider_shared_pool' },
+    { raw: 'temporarily rate-limited upstream' },
+    { raw: { code: 1 }, provider_name: null },
+  ])('is the refusal of the model’s own provider: %j', (metadata) => {
+    expect(isUpstreamThrottle(httpError(429, { code: 429, metadata }))).toBe(true);
+  });
+
+  it.each([
+    ['no body', APIError.generate(429, undefined, 'slow down', new Headers())],
+    ['no metadata', httpError(429, { code: 429 })],
+    ['a text instead of metadata', httpError(429, { metadata: 'provider_name' })],
+    [
+      'the limits of our key',
+      httpError(429, {
+        metadata: { headers: { 'X-RateLimit-Remaining': '0' }, provider_name: null, raw: '' },
+      }),
+    ],
+    [
+      'a spent account',
+      httpError(429, { code: 'insufficient_quota', metadata: { provider_name: 'x' } }),
+    ],
+    ['another status', httpError(503, { metadata: { provider_name: 'x' } })],
+    ['no provider error', new Error('bug')],
+  ])('is not: %s', (_name, error) => {
+    expect(isUpstreamThrottle(error)).toBe(false);
+  });
+});
+
+describe('classifyModelFailure (UL-548)', () => {
+  it.each([
+    [new AiModelUnavailableError('m'), 'upstream_throttled'],
+    [httpError(408), 'unavailable'],
+    [httpError(500), 'unavailable'],
+    [httpError(502), 'unavailable'],
+    [httpError(503), 'unavailable'],
+    [httpError(504), 'unavailable'],
+    [new APIConnectionError({ message: 'socket hang up' }), 'unavailable'],
+    [new APIConnectionTimeoutError(), 'timeout'],
+    [new AiResponseInvalidError('not_json', 'm', 1, 1), 'bad_answer'],
+    [new AiResponseInvalidError('schema', 'm', 1, 1), 'bad_answer'],
+    [new AiResponseInvalidError('empty', 'm', 1, 1), 'bad_answer'],
+    [new AiResponseInvalidError('truncated', 'm', 1, 1), 'other'],
+    [httpError(400), 'other'],
+    [httpError(401), 'other'],
+    [httpError(402), 'other'],
+    [httpError(403), 'other'],
+    [httpError(404), 'other'],
+    [httpError(429), 'other'],
+    [httpError(503, { code: 'insufficient_quota' }), 'other'],
+    [new ProviderGateBusyError({ reason: 'cooldown', retryInMs: 1 }), 'other'],
+    [new ProviderGateUnavailableError(), 'other'],
+    [new APIUserAbortError(), 'other'],
+    [new AiAccessLostError(), 'other'],
+    [new AiRunLostError(), 'other'],
+  ])('%s → %s', (error, failure) => {
+    expect(classifyModelFailure(error)).toBe(failure);
+  });
+});
+
 describe('spentTokens', () => {
   it('keeps the tokens of an answer the schema rejected, and counts none otherwise', () => {
     expect(spentTokens(new AiResponseInvalidError('schema', 'm', 10, 5))).toEqual({
@@ -67,6 +149,8 @@ describe('spentTokens', () => {
     expect(spentTokens(late)).toEqual({ model: 'm', tokensIn: 10, tokensOut: 5 });
     // A second run would be billed again.
     expect(classifyAiFailure(late)).toEqual({ code: 'ai.generation_failed', retryable: false });
+    const chain = new AiTokensSpentError('m', 10, 5, { cause: httpError(503) });
+    expect(spentTokens(chain)).toEqual({ model: 'm', tokensIn: 10, tokensOut: 5 });
     expect(spentTokens(httpError(500))).toEqual({ model: null, tokensIn: 0, tokensOut: 0 });
   });
 });

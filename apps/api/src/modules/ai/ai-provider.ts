@@ -4,7 +4,7 @@ import type { ChatCompletionCreateParamsNonStreaming } from 'openai/resources/ch
 import { z } from 'zod';
 import type { AiEnv } from '../../core/config/worker-env.js';
 import { AiNotConfiguredError, AiResponseInvalidError } from './ai-errors.js';
-import { asProviderThrottle } from './ai-failure.js';
+import { AiModelUnavailableError, asProviderThrottle, isUpstreamThrottle } from './ai-failure.js';
 import type { AiPriority } from './ai-priority.js';
 import { AI_CHAT_GATE_KEY, type ProviderGate, ProviderGateBusyError } from './provider-gate.js';
 
@@ -32,8 +32,13 @@ export interface AiChatRequest<T> {
   schemaName: string;
   /** The priority of the job that asks: background work gets a smaller share of the limits. */
   priority: AiPriority;
-  /** The model of this call; AI_CHAT_MODEL when omitted (the admin's chain picks it, UL-548). */
+  /** The model of this call; AI_CHAT_MODEL when omitted. `AiModelChain` picks it (UL-548). */
   model?: string;
+  /**
+   * The caller can ask another model: a 429 of this model's upstream is thrown as
+   * `AiModelUnavailableError` and does not pause the key. Without it every 429 pauses the key.
+   */
+  fallback?: boolean;
   maxOutputTokens?: number;
   /** Sent as `reasoning: { effort }` (OpenRouter); omitted when unset. */
   reasoningEffort?: AiReasoningEffort;
@@ -66,8 +71,8 @@ export function aiProviderConfigFromEnv(env: AiEnv): AiProviderConfig | null {
 }
 
 /**
- * The only way the code calls a chat model (UL-382, architecture §7.1). The provider is whatever
- * OpenAI-compatible endpoint OPENAI_BASE_URL names; nothing here knows which one it is.
+ * One call to one chat model (UL-382, architecture §7.1); handlers ask `AiModelChain` instead.
+ * The provider is whatever OpenAI-compatible endpoint OPENAI_BASE_URL names; nothing here knows which one it is.
  *
  * Every call takes a slot from the {@link ProviderGate} first (UL-539): over the limit, or on the
  * provider's 429, `chat` throws {@link ProviderGateBusyError} and the job waits.
@@ -145,6 +150,9 @@ export class AiProvider {
       );
       const throttle = asProviderThrottle(error);
       if (throttle === null) throw error;
+      if (request.fallback === true && isUpstreamThrottle(error)) {
+        throw new AiModelUnavailableError(model, throttle.retryAfterMs);
+      }
       const retryInMs = await this.gate.throttled(this.gateKey, throttle.retryAfterMs);
       throw new ProviderGateBusyError({ reason: 'cooldown', retryInMs });
     }
@@ -152,7 +160,8 @@ export class AiProvider {
 
     const tokensIn = completion.usage?.prompt_tokens ?? 0;
     const tokensOut = completion.usage?.completion_tokens ?? 0;
-    const choice = completion.choices[0];
+    // An error inside a 200 body has no `choices`, whatever the SDK's type says: an empty answer.
+    const choice = (completion.choices as typeof completion.choices | undefined)?.[0];
     const usage = `model=${model} tokensIn=${String(tokensIn)} tokensOut=${String(tokensOut)} durationMs=${durationSince(startedAt)}`;
     const reject = (problem: AiResponseInvalidError['problem'], issues: string[] = []) => {
       this.logger.warn(`chat rejected problem=${problem} ${usage}`);
