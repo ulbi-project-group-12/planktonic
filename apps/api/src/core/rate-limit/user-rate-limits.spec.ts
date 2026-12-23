@@ -38,6 +38,13 @@ describe('UserRateLimits', () => {
     expect(RATE_LIMIT_POLICIES.typing).toEqual([{ limit: 1, windowMs: 2_000 }]);
   });
 
+  it('limits upload links to 30 per minute and 300 per hour', () => {
+    expect(RATE_LIMIT_POLICIES.upload).toEqual([
+      { limit: 30, windowMs: 60_000 },
+      { limit: 300, windowMs: 3_600_000 },
+    ]);
+  });
+
   it('enforce throws the contract 429 with retryAfterMs', async () => {
     const { limits } = limitsAnswering({ allowed: false, retryAfterMs: 1_234 });
     const error = await limits.enforce('message.send', USER).catch((e: unknown) => e);

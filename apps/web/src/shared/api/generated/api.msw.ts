@@ -8643,6 +8643,17 @@ export const getFilesCreateUploadUrlResponseMock415 = (
   ...overrideResponse,
 });
 
+export const getFilesCreateUploadUrlResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
 export const getFilesCompleteResponseMock = (
   overrideResponse: Partial<Extract<FilesComplete200, object>> = {},
 ): FilesComplete200 => ({
@@ -32113,6 +32124,30 @@ export const getFilesCreateUploadUrlMockHandler415 = (
             : overrideResponse
           : getFilesCreateUploadUrlResponseMock415(),
         { status: 415 },
+      );
+    },
+    options,
+  );
+};
+
+export const getFilesCreateUploadUrlMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, FilesCreateUploadUrlBody>>[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, FilesCreateUploadUrlBody>(
+    '*/api/files/upload-url',
+    async (info: Parameters<HttpResponseResolver<PathParams, FilesCreateUploadUrlBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getFilesCreateUploadUrlResponseMock429(),
+        { status: 429 },
       );
     },
     options,
