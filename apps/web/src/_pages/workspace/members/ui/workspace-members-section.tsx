@@ -1,12 +1,17 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { hasApiStatus, useWorkspaceListMembers } from '@/shared/api';
+import {
+  hasApiStatus,
+  useWorkspaceListMembers,
+  type WorkspaceListMembers200Item,
+} from '@/shared/api';
 import { useWorkspace } from '@/entities/workspace';
 import { Alert, Badge, Skeleton, Typography } from '@/shared/ui';
 import { orderMembers } from '../model/order';
 import { MembersTable } from './members-table';
+import { TransferWorkspaceDialog } from './transfer-workspace-dialog';
 
 interface WorkspaceMembersSectionProps {
   workspaceSlug: string;
@@ -25,13 +30,40 @@ export function WorkspaceMembersSection({ workspaceSlug }: WorkspaceMembersSecti
   const members = useWorkspaceListMembers(workspaceSlug);
   const workspace = useWorkspace(workspaceSlug);
   const [actionError, setActionError] = useState<string>();
+  // The member stays set while the window closes, so its text does not blank out.
+  const [transfer, setTransfer] = useState<{
+    member: WorkspaceListMembers200Item;
+    isShown: boolean;
+  }>();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const viewerRole = workspace.data?.role;
+  const transferShown = transfer?.isShown ?? false;
+  const wasOwnerRef = useRef(false);
+  // The role buttons go together with the ownership, and the focus with them: the closed transfer
+  // window returns it to one of them, or still holds it while it fades out.
+  useEffect(() => {
+    if (viewerRole === 'OWNER') wasOwnerRef.current = true;
+    if (viewerRole === 'OWNER' || transferShown || !wasOwnerRef.current) return;
+    wasOwnerRef.current = false;
+    const active = document.activeElement;
+    if (!active || active === document.body || active.closest('[role="dialog"]')) {
+      headingRef.current?.focus();
+    }
+  }, [viewerRole, transferShown]);
   const memberCount = members.isSuccess ? members.data.length : 0;
   const noRights = hasApiStatus(members.error, 403) || hasApiStatus(members.error, 404);
 
   return (
     <section className="flex flex-col gap-4" aria-labelledby="workspace-members-heading">
       <div className="flex items-center gap-2">
-        <Typography as="h2" size="h4" id="workspace-members-heading">
+        <Typography
+          as="h2"
+          size="h4"
+          id="workspace-members-heading"
+          ref={headingRef}
+          tabIndex={-1}
+          className="outline-none"
+        >
           {t('heading')}
         </Typography>
         {memberCount > 0 ? (
@@ -67,11 +99,26 @@ export function WorkspaceMembersSection({ workspaceSlug }: WorkspaceMembersSecti
           <MembersTable
             members={orderMembers(members.data, locale)}
             workspaceSlug={workspaceSlug}
-            viewerRole={workspace.data?.role}
+            viewerRole={viewerRole}
             onError={setActionError}
+            onTransfer={(member) => {
+              setActionError(undefined);
+              setTransfer({ member, isShown: true });
+            }}
           />
         </>
       )}
+      {/* Outside the states above: a failed refresh of the roster must not close the window. */}
+      {transfer ? (
+        <TransferWorkspaceDialog
+          workspaceSlug={workspaceSlug}
+          member={transfer.member}
+          isShown={transfer.isShown}
+          onClose={() => {
+            setTransfer({ ...transfer, isShown: false });
+          }}
+        />
+      ) : null}
     </section>
   );
 }

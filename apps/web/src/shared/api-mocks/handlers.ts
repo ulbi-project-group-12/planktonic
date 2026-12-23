@@ -260,6 +260,12 @@ function saveMap<V>(key: string, map: Map<string, V>): boolean {
   }
 }
 
+/** The signed-in user's role in the stored roster: OWNER until they transfer the workspace. */
+function mockViewerRole(slug: string): WorkspaceMember['role'] {
+  const roster = loadMap<WorkspaceMember[]>(MEMBERS_KEY).get(slug);
+  return roster?.find(({ userId }) => userId === currentUser.id)?.role ?? 'OWNER';
+}
+
 function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
   const invites = loadMap<MockInvite>(INVITES_KEY);
 
@@ -270,7 +276,7 @@ function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
       if (workspace)
         return HttpResponse.json({
           ...workspace,
-          role: isMember(request) ? 'MEMBER' : 'OWNER',
+          role: isMember(request) ? 'MEMBER' : mockViewerRole(params.slug),
           canCreateProject: !isMember(request),
         });
       return HttpResponse.json(
@@ -1346,6 +1352,45 @@ function createMemberHandlers(workspaces: Map<string, MockWorkspace>) {
         member.role = newRole;
         saveMap(MEMBERS_KEY, members);
         return HttpResponse.json(member);
+      },
+    ),
+    // UL-877: like the api, only the owner transfers the workspace, and a repeat by the former
+    // owner answers the same. The mock never asks to confirm the identity.
+    http.post<{ slug: string; userId: string }>(
+      '*/api/workspaces/:slug/members/:userId/ownership',
+      ({ params, request }) => {
+        if (!workspaces.get(params.slug)) return workspaceNotFound();
+        const list = membersOf(params.slug);
+        const viewer = list.find((item) => item.userId === currentUser.id);
+        const target = list.find((item) => item.userId === params.userId.toLowerCase());
+        if (!target) {
+          return HttpResponse.json(
+            {
+              statusCode: 404,
+              code: 'workspace.member_not_found',
+              message: 'Workspace member not found',
+              error: 'Not Found',
+            },
+            { status: 404 },
+          );
+        }
+        const repeated = viewer?.role === 'ADMIN' && target.role === 'OWNER';
+        const allowed = viewer?.role === 'OWNER' && target !== viewer;
+        if (!viewer || isMember(request) || !(allowed || repeated)) {
+          return HttpResponse.json(
+            {
+              statusCode: 403,
+              code: 'workspace.transfer_forbidden',
+              message: 'Only the owner can transfer the workspace to another member',
+              error: 'Forbidden',
+            },
+            { status: 403 },
+          );
+        }
+        viewer.role = 'ADMIN';
+        target.role = 'OWNER';
+        saveMap(MEMBERS_KEY, members);
+        return HttpResponse.json(target);
       },
     ),
   ];
