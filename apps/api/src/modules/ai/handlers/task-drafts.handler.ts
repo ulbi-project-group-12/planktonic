@@ -61,6 +61,7 @@ export class TaskDraftsHandler implements AiHandler {
       schema: taskDraftsAnswerSchema,
       schemaName: 'task_drafts',
       priority: request.priority as AiPriority,
+      askedAt: request.createdAt,
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       signal,
       beforeSend: () => untilAborted(signal, confirmAccess()),

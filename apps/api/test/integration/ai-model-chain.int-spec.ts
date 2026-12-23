@@ -76,10 +76,10 @@ afterEach(async () => {
 const prisma = () => stand.prisma as unknown as PrismaService;
 const redisUrl = () => stand.apps[0]!.get(ConfigService).getOrThrow<string>('REDIS_URL');
 
-function gate(): ProviderGate {
+function gate(rpm = 1000): ProviderGate {
   // A window no real minute boundary can cross, and limits no test reaches.
   const settings = settingsStub({
-    'ai.shared_limits': { rpm: 1000, rpd: 1000, backgroundShare: 0.3 },
+    'ai.shared_limits': { rpm, rpd: 1000, backgroundShare: 0.3 },
   });
   const created = new ProviderGate(redisUrl(), settings, { windowMs: 10_000_000_000_000 });
   cleanups.push(() => {
@@ -88,16 +88,16 @@ function gate(): ProviderGate {
   return created;
 }
 
-function provider(baseURL = shared.baseURL, gateKey?: string): AiProvider {
+function provider(baseURL = shared.baseURL, gateKey?: string, rpm?: number): AiProvider {
   return new AiProvider(
     { baseURL, apiKey: 'int-test-key', defaultModel: ENV_MODEL },
-    gate(),
+    gate(rpm),
     gateKey,
   );
 }
 
 /** A chain as one worker has it: with Redis clients of its own. */
-function chain(breakerUrl = redisUrl()): AiModelChain {
+function chain(breakerUrl = redisUrl(), rpm?: number): AiModelChain {
   const settings = settingsStub({
     'ai.breaker': { failureThreshold: 5, cooldownSeconds: COOLDOWN_MS / 1000 },
   });
@@ -105,7 +105,11 @@ function chain(breakerUrl = redisUrl()): AiModelChain {
   cleanups.push(() => {
     breaker.onApplicationShutdown();
   });
-  return new AiModelChain(provider(), new AiModelChainRepository(prisma()), breaker);
+  return new AiModelChain(
+    provider(undefined, undefined, rpm),
+    new AiModelChainRepository(prisma()),
+    breaker,
+  );
 }
 
 function ask(from: AiModelChain, own?: AiProvider, signal?: AbortSignal) {
@@ -115,6 +119,7 @@ function ask(from: AiModelChain, own?: AiProvider, signal?: AbortSignal) {
       schema: z.object({ text: z.string() }),
       schemaName: 'answer',
       priority: AI_PRIORITY.INTERACTIVE,
+      askedAt: new Date(),
       signal,
     },
     own,
@@ -175,6 +180,7 @@ function processor(using: AiModelChain, own?: AiProvider): AiGenerateProcessor {
               schema: z.object({ text: z.string() }),
               schemaName: 'answer',
               priority: request.priority as AiPriority,
+              askedAt: request.createdAt,
               signal,
               beforeSend: confirmAccess,
             },
@@ -301,6 +307,50 @@ describe('a refusal of the model’s upstream', () => {
   });
 });
 
+describe('an upstream refusal with no other model left', () => {
+  it(
+    'leaves the request in the queue until the breaker ends, without spending an attempt',
+    async () => {
+      await model(ONE);
+      shared.script(ONE, upstream429());
+      startWorker(chain());
+
+      const id = await enqueue();
+      await expect.poll(async () => (await queue().getJobs(['delayed'])).length, WAIT).toBe(1);
+      expect(await statusOf(id)).toBe('QUEUED');
+      const waiting = (await queue().getJob(id))!;
+      expect(waiting.attemptsMade).toBe(0);
+      // Only the model is paused, not the key.
+      expect(await stand.redis.exists(`ai:gate:${AI_CHAT_GATE_KEY}:cooldown`)).toBe(0);
+
+      await elapse(ONE);
+      await waiting.promote();
+      await expect.poll(() => statusOf(id), WAIT).toBe('DONE');
+      expect(shared.asked).toEqual([ONE, ONE]);
+    },
+    caseTimeout(2),
+  );
+
+  it('waits for the shortest breaker, and hardly at all for a model not asked yet', async () => {
+    const names = [ONE, TWO, 'vendor/three:free'];
+    for (const [i, name] of names.entries()) {
+      await model(name);
+      shared.script(name, upstream429('busy', 300 - i * 100), upstream429('busy', 300));
+    }
+    const worker = chain();
+
+    const error = await ask(worker).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ reason: 'cooldown' });
+    const { retryInMs } = error as { retryInMs: number };
+    expect(retryInMs).toBeGreaterThan(50_000);
+    expect(retryInMs).toBeLessThanOrEqual(100_000);
+
+    await model('vendor/four:free');
+    for (const name of names) await elapse(name);
+    await expect(ask(worker)).rejects.toMatchObject({ retryInMs: 1_000 });
+  });
+});
+
 describe('the limit of our own key', () => {
   it(
     'leaves the request waiting in the queue and asks no other model',
@@ -357,6 +407,24 @@ describe('an answer that is not the JSON we asked for', () => {
       errorCode: 'ai.generation_failed',
       tokensIn: 2 * FAKE_USAGE.prompt_tokens,
       tokensOut: 2 * FAKE_USAGE.completion_tokens,
+    });
+  });
+});
+
+describe('a bad answer with no slot left for the next model', () => {
+  it('ends the request with its tokens instead of asking the same model again', async () => {
+    await model(ONE);
+    await model(TWO);
+    shared.script(ONE, NOT_JSON);
+    const id = await request();
+
+    expect(await processor(chain(undefined, 1)).process(job(id))).toBe('ERROR');
+
+    expect(shared.asked).toEqual([ONE]);
+    expect(await stored(id)).toMatchObject({
+      errorCode: 'ai.generation_failed',
+      model: ONE,
+      tokensIn: FAKE_USAGE.prompt_tokens,
     });
   });
 });

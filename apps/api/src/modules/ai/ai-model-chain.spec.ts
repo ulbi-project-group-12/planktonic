@@ -7,7 +7,18 @@ import { z } from 'zod';
 import { AiAccessLostError, AiResponseInvalidError, AiRunLostError } from './ai-errors.js';
 import { AiModelUnavailableError, AiTokensSpentError } from './ai-failure.js';
 import type { AiModelBreaker, BreakerPass } from './ai-model-breaker.js';
-import { AI_CHAIN_MAX_MODELS, AiModelChain } from './ai-model-chain.js';
+import {
+  AI_CHAIN_MAX_MODELS,
+  AI_CHAIN_MAX_WAIT_MS,
+  AI_CHAIN_MIN_TIME_MS,
+  AiModelChain,
+} from './ai-model-chain.js';
+import {
+  AI_GENERATION_TIMEOUT_MS,
+  AI_PRIORITY,
+  type AiPriority,
+  AI_QUEUE_MAX_WAIT_MS,
+} from './ai-priority.js';
 import type { AiProvider } from './ai-provider.js';
 import { AI_CHAT_GATE_KEY, ProviderGateBusyError } from './provider-gate.js';
 
@@ -36,6 +47,7 @@ function setup(models: string[], script: Step[], passes: Record<string, BreakerP
     failed: vi.fn<AiModelBreaker['failed']>().mockResolvedValue('closed'),
     succeeded: vi.fn<AiModelBreaker['succeeded']>().mockResolvedValue('closed'),
     release: vi.fn<AiModelBreaker['release']>().mockResolvedValue(undefined),
+    nextFreeIn: vi.fn<AiModelBreaker['nextFreeIn']>().mockResolvedValue(45_000),
   };
   const list = vi
     .fn()
@@ -44,13 +56,19 @@ function setup(models: string[], script: Step[], passes: Record<string, BreakerP
   const chain = new AiModelChain(shared, { list } as never, breaker as unknown as AiModelBreaker);
   const beforeSend = vi.fn().mockResolvedValue(undefined);
   const controller = new AbortController();
-  const ask = (provider?: AiProvider) =>
+  /** `waitedMs`: how long ago the user asked. */
+  const ask = (
+    provider?: AiProvider,
+    waitedMs = 0,
+    priority: AiPriority = AI_PRIORITY.USER_ACTION,
+  ) =>
     chain.chat(
       {
         messages: [{ role: 'user', content: PROMPT }],
         schema: z.string(),
         schemaName: 'answer',
-        priority: 1,
+        priority,
+        askedAt: new Date(Date.now() - waitedMs),
         beforeSend,
         signal: controller.signal,
       },
@@ -146,13 +164,126 @@ describe('AiModelChain: a bad answer', () => {
     expect(asked()).toEqual(['one', 'two']);
   });
 
-  it('does not hide from the processor that the job must wait or is not its own', async () => {
-    for (const error of [
-      new ProviderGateBusyError({ reason: 'minute', retryInMs: 1 }),
-      new AiRunLostError(),
-    ]) {
-      await expect(setup(['one', 'two'], [invalid('one'), error]).ask()).rejects.toBe(error);
+  it('ends the call when no slot is left for another model, instead of starting again', async () => {
+    const busy = new ProviderGateBusyError({ reason: 'minute', retryInMs: 1 });
+    const { ask, asked, breaker } = setup(['one', 'two'], [invalid('one'), busy]);
+
+    const error = await ask().catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(AiResponseInvalidError);
+    expect(error).toMatchObject({ model: 'one', tokensIn: 10, tokensOut: 5 });
+    expect(asked()).toEqual(['one', 'two']);
+    expect(breaker.nextFreeIn).not.toHaveBeenCalled();
+  });
+
+  it('keeps its tokens when the run is cancelled while the next slot is refused', async () => {
+    const cause = new ProviderGateBusyError({ reason: 'minute', retryInMs: 1 });
+    const { ask, controller, beforeSend } = setup(['one', 'two'], [invalid('one'), cause]);
+    beforeSend.mockResolvedValueOnce(undefined).mockImplementationOnce(() => {
+      controller.abort();
+      return Promise.resolve();
+    });
+
+    await expect(ask()).rejects.toMatchObject({ model: 'one', tokensIn: 10, tokensOut: 5, cause });
+  });
+});
+
+describe('AiModelChain: a run that lost its row after a bad answer', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('is a cancel when the message of the cancel follows, and keeps the tokens', async () => {
+    const cause = new AiRunLostError();
+    const { ask, controller } = setup(['one', 'two'], [invalid('one'), cause]);
+    setTimeout(() => {
+      controller.abort('cancelled');
+    }, 100);
+
+    const failed = expect(ask()).rejects.toMatchObject({
+      name: 'AiTokensSpentError',
+      tokensIn: 10,
+      cause,
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    await failed;
+  });
+
+  it('is not its own any more when no message comes', async () => {
+    const lost = new AiRunLostError();
+    const { ask } = setup(['one', 'two'], [invalid('one'), lost]);
+
+    const failed = expect(ask()).rejects.toBe(lost);
+    await vi.advanceTimersByTimeAsync(2_000);
+    await failed;
+  });
+});
+
+describe('AiModelChain: every model is overloaded upstream', () => {
+  const overloaded = (model: string) => new AiModelUnavailableError(model);
+
+  it('makes the job wait for the first breaker to end, one model or several', async () => {
+    for (const models of [['one'], ['one', 'two']]) {
+      const { ask, asked } = setup(models, models.map(overloaded));
+
+      const error = await ask().catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(ProviderGateBusyError);
+      expect(error).toMatchObject({ reason: 'cooldown', retryInMs: 45_000 });
+      expect(asked()).toEqual(models);
     }
+  });
+
+  it('waits too when the gate has no slot for the next model', async () => {
+    const busy = new ProviderGateBusyError({ reason: 'minute', retryInMs: 1 });
+    const { ask, breaker } = setup(['one', 'two'], [overloaded('one'), busy]);
+    breaker.nextFreeIn.mockResolvedValue(0);
+
+    await expect(ask()).rejects.toMatchObject({ reason: 'cooldown', retryInMs: 1_000 });
+  });
+
+  it.each([
+    [AI_PRIORITY.USER_ACTION, AI_CHAIN_MAX_WAIT_MS],
+    [AI_PRIORITY.INTERACTIVE, AI_QUEUE_MAX_WAIT_MS],
+  ])('waits no longer than its bound (priority %i)', async (priority, bound) => {
+    const last = overloaded('one');
+    const near = setup(['one'], [last]);
+    const error = await near.ask(undefined, bound - 10_000, priority).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ProviderGateBusyError);
+    expect((error as ProviderGateBusyError).retryInMs).toBeLessThanOrEqual(10_000);
+
+    await expect(setup(['one'], [last]).ask(undefined, bound, priority)).rejects.toBe(last);
+  });
+
+  it('fails as before without Redis, or when a model failed otherwise', async () => {
+    const last = overloaded('two');
+    const blind = setup(['one', 'two'], [overloaded('one'), last]);
+    blind.breaker.nextFreeIn.mockResolvedValue(undefined);
+    await expect(blind.ask()).rejects.toBe(last);
+
+    await expect(setup(['one', 'two'], [down(), last]).ask()).rejects.toBe(last);
+  });
+});
+
+describe('AiModelChain: a slow failure', () => {
+  it.each([
+    ['asks the next model while there is time for it', 0, 2],
+    ['leaves the retry to the job when there is not', 1, 1],
+  ])('%s', async (_name, late, calls) => {
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const error = down();
+    const { ask, asked, beforeSend } = setup(['one', 'two'], [error, error]);
+    beforeSend.mockImplementationOnce(() => {
+      now = AI_GENERATION_TIMEOUT_MS - AI_CHAIN_MIN_TIME_MS + late;
+      return Promise.resolve();
+    });
+
+    await expect(ask()).rejects.toBe(error);
+    expect(asked()).toHaveLength(calls);
   });
 });
 
@@ -243,6 +374,7 @@ describe('AiModelChain without a chain', () => {
     expect((await ask()).model).toBe('env');
     expect(chat.mock.calls[0]![0]).not.toHaveProperty('model');
     expect(chat.mock.calls[0]![0]).not.toHaveProperty('fallback');
+    expect(chat.mock.calls[0]![0]).not.toHaveProperty('askedAt');
     expect(breaker.enter).not.toHaveBeenCalled();
     expect(breaker.succeeded).not.toHaveBeenCalled();
   });

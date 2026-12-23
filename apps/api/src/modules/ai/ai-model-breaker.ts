@@ -101,6 +101,18 @@ const RELEASE_SCRIPT = `
   return 0
 `;
 
+// KEYS: open and step of each model in turn. The ms until the first of them may be tried: 0 when one
+// is closed, -1 when none is open or closed (its time ended just now).
+const NEXT_FREE_SCRIPT = `
+  local least = -1
+  for i = 1, #KEYS, 2 do
+    local left = redis.call('PTTL', KEYS[i])
+    if left < 0 and redis.call('EXISTS', KEYS[i + 1]) == 0 then return 0 end
+    if left >= 0 and (least < 0 or left < least) then least = left end
+  end
+  return least
+`;
+
 /**
  * The circuit breaker of every chain model (UL-548), shared by all workers through Redis. A model
  * that keeps failing is left alone for a while, then one job tries it (half-open): its success
@@ -183,6 +195,13 @@ export class AiModelBreaker implements OnApplicationShutdown {
     await this.run((client) =>
       client.eval(RELEASE_SCRIPT, { keys: [keysOf(model).probe], arguments: [token] }),
     );
+  }
+
+  /** How long until one of the models may be tried again; undefined without Redis. */
+  async nextFreeIn(models: readonly ChainModel[]): Promise<number | undefined> {
+    const keys = models.flatMap((model) => [keysOf(model).open, keysOf(model).step]);
+    const left = await this.run((client) => client.eval(NEXT_FREE_SCRIPT, { keys }));
+    return left === undefined ? undefined : Math.max(0, Number(left));
   }
 
   /** One command with a deadline; undefined when it failed. The next call opens a new client. */

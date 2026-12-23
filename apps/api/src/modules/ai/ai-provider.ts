@@ -72,7 +72,8 @@ export function aiProviderConfigFromEnv(env: AiEnv): AiProviderConfig | null {
 
 /**
  * One call to one chat model (UL-382, architecture §7.1); handlers ask `AiModelChain` instead.
- * The provider is whatever OpenAI-compatible endpoint OPENAI_BASE_URL names; nothing here knows which one it is.
+ * The provider is whatever OpenAI-compatible endpoint OPENAI_BASE_URL names; nothing here knows
+ * which one it is.
  *
  * Every call takes a slot from the {@link ProviderGate} first (UL-539): over the limit, or on the
  * provider's 429, `chat` throws {@link ProviderGateBusyError} and the job waits.

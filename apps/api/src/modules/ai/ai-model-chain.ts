@@ -9,14 +9,34 @@ import {
 } from './ai-failure.js';
 import { AiModelBreaker, type BreakerPass, type BreakerState } from './ai-model-breaker.js';
 import { AiModelChainRepository, type ChainModel } from './ai-model-chain.repository.js';
+import {
+  AI_GENERATION_TIMEOUT_MS,
+  AI_PRIORITY,
+  AI_QUEUE_MAX_WAIT_MS,
+  type AiPriority,
+} from './ai-priority.js';
 import { type AiChatRequest, type AiChatResult, AiProvider } from './ai-provider.js';
 import type { AiTokens } from './ai-requests.repository.js';
 import { AI_CHAT_GATE_KEY, ProviderGateBusyError } from './provider-gate.js';
+import { untilAborted } from './until-aborted.js';
 
 /** Models one job may ask: each try takes a slot of the shared minute limit. */
 export const AI_CHAIN_MAX_MODELS = 3;
 
-export type AiChainRequest<T> = Omit<AiChatRequest<T>, 'model' | 'fallback'>;
+/** A run with less time left than this asks no further model: it would end in a timeout. */
+export const AI_CHAIN_MIN_TIME_MS = 60_000;
+
+/** How long after it was asked for a request may still wait for overloaded models. */
+export const AI_CHAIN_MAX_WAIT_MS = 30 * 60_000;
+
+const MIN_WAIT_MS = 1_000;
+/** A cancel moves the row first and then tells the worker: how long to wait for that message. */
+const CANCEL_GRACE_MS = 2_000;
+
+export type AiChainRequest<T> = Omit<AiChatRequest<T>, 'model' | 'fallback'> & {
+  /** When the user asked (`AiRequest.createdAt`): bounds the wait for overloaded models. */
+  askedAt: Date;
+};
 
 interface Candidate {
   model: ChainModel;
@@ -40,6 +60,8 @@ const NEXT_MODEL: ReadonlySet<AiModelFailure> = new Set([
  * - The model's upstream is overloaded, the model is down or the route to it is: the next model,
  *   in the same job. {@link AiModelBreaker} remembers it, so later jobs skip the model for a while.
  * - An answer that is not the JSON we asked for: one more try, on the next model.
+ * - Every model asked is overloaded upstream: the job waits for the first breaker to end, as it
+ *   does for our key's limit, but not for ever ({@link AI_CHAIN_MAX_WAIT_MS}).
  * - Anything else ends the call at once. Our own key's limit is one of these: it is shared by all
  *   models, so the job waits ({@link ProviderGateBusyError}).
  *
@@ -61,7 +83,7 @@ export class AiModelChain {
    * not reach the shared provider.
    */
   async chat<T>(
-    request: AiChainRequest<T>,
+    { askedAt, ...request }: AiChainRequest<T>,
     provider: AiProvider = this.provider,
   ): Promise<AiChatResult<T>> {
     if (provider.gateKey !== AI_CHAT_GATE_KEY) return provider.chat(request);
@@ -69,9 +91,11 @@ export class AiModelChain {
     const models = await this.repository.list();
     if (models.length === 0) return provider.chat(request);
 
+    const startedAt = performance.now();
     const spent: AiTokens = { model: null, tokensIn: 0, tokensOut: 0 };
     let tries = 0;
     let answeredBadly = false;
+    let onlyThrottled = true;
     let last: unknown;
     for await (const candidate of this.candidates(models)) {
       const attempt = await this.attempt(provider, request, candidate);
@@ -83,16 +107,45 @@ export class AiModelChain {
           tokensOut: spent.tokensOut + answer.tokensOut,
         };
       }
-      const { model, tokensIn, tokensOut } = spentTokens(attempt.error);
-      last = withEarlierTokens(attempt.error, spent, request.signal);
+      const { error, failure } = attempt;
+      // No slot for another model: the failure before it decides. Waiting for a slot would start
+      // the job again at the first model, and pay for the same bad answer again.
+      if (tries > 0 && error instanceof ProviderGateBusyError && !request.signal?.aborted) break;
+      const { model, tokensIn, tokensOut } = spentTokens(error);
+      last = await withEarlierTokens(error, spent, request.signal);
       spent.model = model ?? spent.model;
       spent.tokensIn += tokensIn;
       spent.tokensOut += tokensOut;
       tries += 1;
-      if (answeredBadly || tries === AI_CHAIN_MAX_MODELS || !NEXT_MODEL.has(attempt.failure)) break;
-      answeredBadly = attempt.failure === 'bad_answer';
+      onlyThrottled &&= failure === 'upstream_throttled';
+      const timeLeft = AI_GENERATION_TIMEOUT_MS - (performance.now() - startedAt);
+      if (answeredBadly || tries === AI_CHAIN_MAX_MODELS || !NEXT_MODEL.has(failure)) break;
+      if (timeLeft < AI_CHAIN_MIN_TIME_MS) break;
+      answeredBadly = failure === 'bad_answer';
     }
+    if (onlyThrottled) await this.waitForModel(models, askedAt, request.priority);
     throw last;
+  }
+
+  /**
+   * Sends the job back to the queue until a model may be free. Returns when it has waited long
+   * enough, or when Redis cannot say how long: the failure then counts as any other.
+   */
+  private async waitForModel(
+    models: readonly ChainModel[],
+    askedAt: Date,
+    priority: AiPriority,
+  ): Promise<void> {
+    // The processor wakes an interactive job no later than its queue limit: past it, a wait would
+    // be no wait at all.
+    const maxWaitMs =
+      priority === AI_PRIORITY.INTERACTIVE ? AI_QUEUE_MAX_WAIT_MS : AI_CHAIN_MAX_WAIT_MS;
+    const leftMs = askedAt.getTime() + maxWaitMs - Date.now();
+    if (leftMs <= 0) return;
+    const freeInMs = await this.breaker.nextFreeIn(models);
+    if (freeInMs === undefined) return;
+    const retryInMs = Math.min(Math.max(freeInMs, MIN_WAIT_MS), leftMs);
+    throw new ProviderGateBusyError({ reason: 'cooldown', retryInMs });
   }
 
   /**
@@ -118,7 +171,7 @@ export class AiModelChain {
   /** One model, its outcome given to its breaker. */
   private async attempt<T>(
     provider: AiProvider,
-    request: AiChainRequest<T>,
+    request: Omit<AiChainRequest<T>, 'askedAt'>,
     { model, pass }: Candidate,
   ): Promise<Attempt<T>> {
     const startedAt = performance.now();
@@ -155,11 +208,11 @@ export class AiModelChain {
 }
 
 /** `error`, carrying the tokens of the tries before it as well as its own. */
-function withEarlierTokens(
+async function withEarlierTokens(
   error: unknown,
   earlier: Readonly<AiTokens>,
   signal: AbortSignal | undefined,
-): unknown {
+): Promise<unknown> {
   if (earlier.tokensIn === 0 && earlier.tokensOut === 0) return error;
   if (error instanceof AiResponseInvalidError) {
     return new AiResponseInvalidError(
@@ -170,12 +223,21 @@ function withEarlierTokens(
       error.issues,
     );
   }
-  // The processor tells these two by their class: the job waits, or the row is not its own.
-  if (error instanceof AiRunLostError) return error;
-  if (error instanceof ProviderGateBusyError && !signal?.aborted) return error;
+  // The row is no longer this run's. If a cancel took it, its message is on the way, and the
+  // processor then stores the tokens; otherwise nothing of the row may be touched.
+  if (error instanceof AiRunLostError && !(await abortsSoon(signal))) return error;
   return new AiTokensSpentError(earlier.model, earlier.tokensIn, earlier.tokensOut, {
     cause: error,
   });
+}
+
+async function abortsSoon(signal: AbortSignal | undefined): Promise<boolean> {
+  if (signal === undefined) return false;
+  const grace = new Promise<void>((resolve) => {
+    setTimeout(resolve, CANCEL_GRACE_MS);
+  });
+  await untilAborted(signal, grace).catch(() => undefined);
+  return signal.aborted;
 }
 
 function statusOf(error: unknown): string {

@@ -542,8 +542,14 @@ The breaker of a model (`ai:breaker:<provider>:<model id>:*` in Redis, shared by
 after `ai.breaker.failureThreshold` failures within 5 minutes, for `cooldownSeconds`, or for the
 `Retry-After` of an upstream 429. Then one job may try the model: a success closes the breaker, a
 failure opens it for twice as long, up to 15 minutes (30 after an upstream 429). When every model
-is held back, the first one is tried anyway; without Redis the models are asked in order. A
-provider with a gate key of its own (a workspace's, UL-537) gets one call and never falls back.
+is held back, the first one is tried anyway; without Redis the models are asked in order.
+
+When upstream 429s are all a job got, it waits for the first breaker to end as it does for our key's
+limit: until 30 minutes after the request was made (10 for an interactive one), then it fails. No
+further model is asked when less than 60 s of the run are left, or when the gate has no slot after a
+failure of another kind: that failure then ends the call.
+
+A provider with a gate key of its own (a workspace's, UL-537) gets one call and never falls back.
 
 **AI requests whose job is lost (UL-847).** Every minute `ai.request_sweep` looks at the open
 `ai_requests` older than 2 minutes. The state of the `ai.generate` job in Redis decides, not the
