@@ -1,6 +1,8 @@
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
+import type { ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateMetadata, RootLayout, viewport } from './root-layout';
+import { ViewerTimeZone } from './viewer-time-zone';
 
 const state = vi.hoisted((): { locale: 'en' | 'ru'; headers: Headers } => ({
   locale: 'en',
@@ -47,6 +49,14 @@ describe('RootLayout', () => {
     expect(await htmlLang()).toBe('en');
     state.locale = 'ru';
     expect(await htmlLang()).toBe('ru');
+  });
+
+  it('shows the whole app in the time zone of the reader’s device (UL-871)', async () => {
+    const [, body] = ((await renderLayout()).props as { children: ReactElement[] }).children as [
+      ReactElement,
+      ReactElement<{ children: [ReactElement<{ children: ReactElement }>, ReactElement] }>,
+    ];
+    expect(body.props.children[0].props.children.type).toBe(ViewerTimeZone);
   });
 
   it('hands the runtime Sentry config to the browser only when the server has a DSN', async () => {
