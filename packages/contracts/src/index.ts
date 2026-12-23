@@ -1031,6 +1031,22 @@ export {
   AdminUsersResponseSchema,
 } from './admin-overview.js';
 export {
+  ADMIN_WORKSPACES_DEFAULT_PAGE_SIZE,
+  ADMIN_WORKSPACES_PAGE_LIMIT,
+  type AdminWorkspace,
+  type AdminWorkspaceDetailsResponse,
+  AdminWorkspaceDetailsResponseSchema,
+  type AdminWorkspaceParams,
+  AdminWorkspaceParamsSchema,
+  AdminWorkspaceSchema,
+  AdminWorkspaceSort,
+  type AdminWorkspacesQuery,
+  type AdminWorkspacesQueryInput,
+  AdminWorkspacesQuerySchema,
+  type AdminWorkspacesResponse,
+  AdminWorkspacesResponseSchema,
+} from './admin-workspaces.js';
+export {
   ListNotificationsQuery,
   type ListNotificationsQueryInput,
   ListNotificationsResponse,

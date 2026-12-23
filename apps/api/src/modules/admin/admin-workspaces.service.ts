@@ -1,0 +1,117 @@
+import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  type AdminWorkspace,
+  type AdminWorkspaceDetailsResponse,
+  type AdminWorkspacesQuery,
+  type AdminWorkspacesResponse,
+  fieldConflictIssue,
+  type ValidationErrorResponse,
+} from '@app/contracts';
+import { AuditService } from '../../core/audit/audit.service.js';
+import { apiError } from '../../core/errors/api-error.js';
+import type { AdminRequestFacts } from './admin-mode.service.js';
+import {
+  type AdminWorkspaceRow,
+  AdminWorkspacesRepository,
+} from './admin-workspaces.repository.js';
+
+interface Caller {
+  userId: string;
+  sessionId: string;
+  request: AdminRequestFacts;
+}
+
+function item(row: AdminWorkspaceRow): AdminWorkspace {
+  return {
+    id: row.id,
+    name: row.name,
+    slug: row.slug,
+    createdAt: row.createdAt.toISOString(),
+    // Nothing can suspend a workspace before UL-567.
+    state: 'active',
+    memberCount: row.memberCount,
+    projectCount: row.projectCount,
+    fileBytes: row.fileBytes,
+  };
+}
+
+function unknownCursor(): BadRequestException {
+  const body: ValidationErrorResponse = {
+    statusCode: 400,
+    code: 'validation.failed',
+    message: 'Validation failed',
+    issues: [fieldConflictIssue('cursor', 'validation.invalid_value')],
+  };
+  return new BadRequestException(body);
+}
+
+/** The admin's workspaces (UL-564): the list and one workspace's card, both journaled. */
+@Injectable()
+export class AdminWorkspacesService {
+  constructor(
+    private readonly repository: AdminWorkspacesRepository,
+    private readonly audit: AuditService,
+  ) {}
+
+  /**
+   * One page. Every answered page is journaled, an empty one too, in the transaction of the read:
+   * no record, no data. The record holds ids, never the search text (ADR-0007 §6).
+   */
+  async list(
+    query: AdminWorkspacesQuery,
+    { userId, sessionId, request }: Caller,
+  ): Promise<AdminWorkspacesResponse> {
+    const { page, nextCursor } = await this.repository.transaction(async (tx) => {
+      // The next page is found by the values of the cursor's row, so the row has to be there.
+      if (query.cursor !== undefined && !(await this.repository.exists(tx, query.cursor))) {
+        throw unknownCursor();
+      }
+      const rows = await this.repository.list(tx, query);
+      const shown = rows.slice(0, query.limit);
+      await this.audit.record(tx, {
+        actor: { kind: 'user', userId, sessionId },
+        action: 'admin.workspace.list',
+        request,
+        meta: {
+          workspaceIds: shown.map((row) => row.id),
+          searched: query.q !== undefined,
+          filters: { createdFrom: query.createdFrom, createdTo: query.createdTo },
+          sort: query.sort,
+          cursor: query.cursor,
+          limit: query.limit,
+        },
+      });
+      return {
+        page: shown,
+        nextCursor: rows.length > query.limit ? (shown.at(-1)?.id ?? null) : null,
+      };
+    });
+    return { items: page.map(item), nextCursor };
+  }
+
+  /** One workspace's card. An unknown id writes no record. */
+  async card(
+    workspaceId: string,
+    { userId, sessionId, request }: Caller,
+  ): Promise<AdminWorkspaceDetailsResponse> {
+    const found = await this.repository.transaction(async (tx) => {
+      const workspace = await this.repository.card(tx, workspaceId);
+      if (!workspace) throw apiError(404, 'admin.workspace_not_found');
+      await this.audit.record(tx, {
+        actor: { kind: 'user', userId, sessionId },
+        action: 'admin.workspace.view',
+        target: { type: 'workspace', id: workspace.id },
+        request,
+        meta: { ownerIds: workspace.owners.map((owner) => owner.id) },
+      });
+      return workspace;
+    });
+    return {
+      ...item(found),
+      owners: found.owners.map((owner) => ({
+        ...owner,
+        deactivatedAt: owner.deactivatedAt?.toISOString() ?? null,
+      })),
+    };
+  }
+}
