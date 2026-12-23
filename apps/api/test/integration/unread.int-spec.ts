@@ -19,7 +19,9 @@ import {
 } from '../../src/generated/prisma/client.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { authorization } from './support/http.js';
+import { raceUnderChannelLock } from './support/locks.js';
 import { useStand } from './support/stand.js';
+import { caseTimeout } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
 
@@ -403,6 +405,41 @@ describe("a sender's own messages (UL-787)", () => {
     expect(await storedPointer(scope.member.id, channel.id)).toBe(1n);
     expect((await listChannels(scope.member.id))[0]).toMatchObject({ unreadCount: 1 });
   });
+
+  it(
+    'a send and the first read mark of its author at once: both succeed, no deadlock (UL-895)',
+    async () => {
+      const scope = await setup();
+      const channel = await createChannel(scope, 'general');
+      await send(DEFAULT_AUTHOR_ID, channel.id, 'foreign'); // seq 1, and no read state of member.
+      const app = stand.apps[0]!;
+      const headers = {
+        'content-type': 'application/json',
+        authorization: await authorization(app, scope.member.id),
+      };
+      const url = `${await app.getUrl()}/api/channels/${channel.id}`;
+      const post = (path: string, body: unknown) =>
+        fetch(`${url}/${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
+      const clientMsgId = randomUUIDv7();
+
+      const { write, other } = await raceUnderChannelLock(
+        stand.prisma,
+        scope.member.id,
+        () => post('messages', { clientMsgId, body: 'mine' }),
+        () => post('read', { seq: '1' }),
+      );
+
+      expect({ send: write.status, read: other.status }).toEqual({ send: 201, read: 200 });
+      expect(MessageResponse.parse(await write.json())).toMatchObject({ seq: '2', clientMsgId });
+      expect(await stand.prisma.message.count({ where: { channelId: channel.id } })).toBe(2);
+      expect(await storedPointer(scope.member.id, channel.id)).toBe(2n);
+      expect((await listChannels(scope.member.id))[0]).toMatchObject({
+        lastReadSeq: '2',
+        unreadCount: 0,
+      });
+    },
+    caseTimeout(2),
+  );
 
   it('parallel own sends with nothing foreign between end at the newest own seq', async () => {
     const scope = await setup();
