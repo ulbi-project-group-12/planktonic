@@ -596,6 +596,20 @@ describe('useFileUploads with a limit, and retryAll (UL-867)', () => {
     expect(add(2)).toEqual({ added: 2, skipped: 0 });
   });
 
+  it('does not bring the rows of a channel back with it', () => {
+    const { result, rerender } = setUp(transport({ createUploadUrl: vi.fn(never) }), 2);
+    act(() => {
+      result.current.add(files(2));
+    });
+    rerender({ id: OTHER });
+    rerender({ id: CHANNEL });
+    expect(result.current.uploads).toEqual([]);
+    act(() => {
+      result.current.add(files(3));
+    });
+    expect(result.current.uploads).toHaveLength(2);
+  });
+
   it('has no limit by default', () => {
     const { result } = setUp(transport({ createUploadUrl: vi.fn(never) }));
     act(() => {

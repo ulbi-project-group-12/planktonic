@@ -131,11 +131,12 @@ export function MessageComposer({
   } = useFileUploads({ channelId }, undefined, { max: MESSAGE_ATTACHMENTS_MAX });
   // How many files of the last pick or drop did not fit into the message (UL-867), per channel:
   // the composer is not remounted when the channel changes.
-  const [skipped, setSkipped] = useState({ channelId, count: 0 });
+  const [skipped, setSkipped] = useState({ channelId, count: 0, pick: 0 });
   const skippedCount = skipped.channelId === channelId ? skipped.count : 0;
   const addFiles = useCallback(
     (files: Iterable<File>) => {
-      setSkipped({ channelId, count: addUploads(files).skipped });
+      const { skipped: count } = addUploads(files);
+      setSkipped(({ pick }) => ({ channelId, count, pick: pick + 1 }));
     },
     [addUploads, channelId],
   );
@@ -300,7 +301,7 @@ export function MessageComposer({
         },
       });
       clearUploads();
-      setSkipped({ channelId, count: 0 });
+      setSkipped({ channelId, count: 0, pick: 0 });
     }
     // Receivers drop the indicator on this message's `message:new`; the next keystroke starts anew.
     typing.sent();
@@ -514,20 +515,27 @@ export function MessageComposer({
               uploads={uploads}
               onRemove={(localId) => {
                 removeUpload(localId);
-                setSkipped({ channelId, count: 0 });
+                setSkipped({ channelId, count: 0, pick: 0 });
               }}
               onRetry={retryUpload}
               onRetryAll={retryAllUploads}
               compact
             />
-            {skippedCount > 0 ? (
-              <p
-                role="status"
-                className="px-3 pb-1 text-caption text-warning-hover dark:text-warning"
-              >
-                {t('tooManyFiles', { max: MESSAGE_ATTACHMENTS_MAX, count: skippedCount })}
-              </p>
-            ) : null}
+            {/* Mounted before it has a text, and the text anew for every pick: a screen reader
+                also reads out the same count twice. */}
+            <p
+              role="status"
+              className={cn(
+                'px-3 text-caption text-warning-hover dark:text-warning',
+                skippedCount > 0 && 'pb-1',
+              )}
+            >
+              {skippedCount > 0 ? (
+                <span key={skipped.pick}>
+                  {t('tooManyFiles', { max: MESSAGE_ATTACHMENTS_MAX, count: skippedCount })}
+                </span>
+              ) : null}
+            </p>
           </div>
         ) : null}
         <div className="flex items-center justify-between gap-2 px-3 py-2 max-desktop-s:contents">

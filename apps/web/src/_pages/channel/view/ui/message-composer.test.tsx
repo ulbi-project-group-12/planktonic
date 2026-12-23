@@ -997,7 +997,7 @@ describe('MessageComposer upload errors (UL-272)', () => {
     );
     await pick(notes());
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Retry in 2 s');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Retry in 2 s:');
     const retry = screen.getByRole('button', { name: 'Retry uploading notes.txt' });
     expect(retry).toBeDisabled();
 
@@ -1158,7 +1158,18 @@ describe('MessageComposer and files that did not upload (UL-867)', () => {
     expect(rows()).toHaveLength(10);
     expect(notice(3)).toBeInTheDocument();
 
+    // The same count again is a new text in the same live region: it is read out again.
+    const said = notice(3)!;
+    const region = said.closest('[role="status"]');
+    act(() => {
+      addFilesRef.current?.(names.slice(0, 3).map(text));
+    });
+    expect(notice(3)).not.toBe(said);
+    expect(notice(3)!.closest('[role="status"]')).toBe(region);
+
     await user.click(screen.getByRole('button', { name: 'Remove f1.txt' }));
+    expect(region).toBeInTheDocument();
+    expect(region).toBeEmptyDOMElement();
     expect(notice(3)).not.toBeInTheDocument();
     await pick(user, ['f11.txt']);
     expect(rows()).toHaveLength(10);

@@ -286,6 +286,8 @@ export function useFileUploads(
     items: [],
   });
   const uploads = state.ownerKey === ownerKey ? state.items : [];
+  // Forget the rows of the owner left: their files are gone, so coming back must not show them.
+  if (state.ownerKey !== ownerKey) setState({ ownerKey, items: [] });
   // The running uploads by localId, to abort one on remove and all of them on a channel switch.
   const runningRef = useRef(new Map<string, AbortController>());
   // The picked files by localId, so "Retry" can send the same File again (UL-272).

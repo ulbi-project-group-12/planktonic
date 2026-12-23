@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, createEvent, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -171,8 +171,13 @@ describe.each([{ compact: false }, { compact: true }])(
       renderWithIntl(<List />);
       return { onRetry, onRemove };
     }
-    const press = (name: string, detail: number) =>
-      fireEvent.click(screen.getByRole('button', { name }), { detail });
+    /** A click made at `at`; the page may handle it later, at `now`. */
+    const press = (name: string, detail: number, at = now) => {
+      const button = screen.getByRole('button', { name });
+      const click = createEvent.click(button, { detail });
+      Object.defineProperty(click, 'timeStamp', { value: at });
+      fireEvent(button, click);
+    };
 
     it('removes neither this file nor its neighbour', () => {
       const { onRetry, onRemove } = setUp();
@@ -186,6 +191,14 @@ describe.each([{ compact: false }, { compact: true }])(
       now += 400;
       press('Remove a.txt', 1);
       expect(onRemove).toHaveBeenCalledExactlyOnceWith('a');
+    });
+
+    it('removes nothing when a busy page handles the second tap late', () => {
+      const { onRemove } = setUp();
+      press('Retry uploading a.txt', 1);
+      now += 3000;
+      press('Remove a.txt', 2, 1200);
+      expect(onRemove).not.toHaveBeenCalled();
     });
 
     it('removes nothing after Retry all either', () => {
@@ -235,7 +248,7 @@ describe('ComposerAttachments, Retry all and the wait (UL-867)', () => {
       />,
       { locale },
     );
-  const retryAll = () => screen.queryByRole('button', { name: 'Retry all' });
+  const retryAll = () => screen.queryByRole('button', { name: /^Retry all/ });
 
   it('is offered only when a retry can help two files', () => {
     show([failedRow('a'), tooLarge]);
@@ -245,10 +258,20 @@ describe('ComposerAttachments, Retry all and the wait (UL-867)', () => {
   it('waits while a rate limit holds every file', () => {
     show([failedRow('a', NOW + 40_000), failedRow('b', NOW + 30_000)]);
     expect(retryAll()).toBeDisabled();
+    // The texts around it may be cut on a phone.
+    expect(retryAll()).toHaveTextContent('All in 30 s');
     act(() => {
       vi.advanceTimersByTime(31_000);
     });
     expect(retryAll()).toBeEnabled();
+    expect(retryAll()).toHaveTextContent(/^Retry all$/);
+  });
+
+  it('names the wait before the other reasons under the list', () => {
+    show([tooLarge, failedRow('a', NOW + 3_400_000)]);
+    expect(screen.getByTestId('failed-files').lastElementChild?.lastElementChild).toHaveTextContent(
+      /^Retry in 57 min/,
+    );
   });
 
   it('is enabled when one of the files need not wait', () => {
@@ -257,12 +280,12 @@ describe('ComposerAttachments, Retry all and the wait (UL-867)', () => {
   });
 
   it.each([
-    [3_400_000, 'en', 'Retry in 57 min.'],
-    [3_400_000, 'ru', 'через 57 минут.'],
-    [120_000, 'ru', 'через 2 минуты.'],
-    [60_001, 'en', 'Retry in 2 min.'],
-    [60_000, 'en', 'Retry in 60 s.'],
-    [45_000, 'en', 'Retry in 45 s.'],
+    [3_400_000, 'en', 'Retry in 57 min:'],
+    [3_400_000, 'ru', 'Повтор через 57 мин:'],
+    [45_000, 'ru', 'Повтор через 45 с:'],
+    [60_001, 'en', 'Retry in 2 min:'],
+    [60_000, 'en', 'Retry in 60 s:'],
+    [45_000, 'en', 'Retry in 45 s:'],
   ] as const)('names a wait of %i ms in %s', (wait, locale, text) => {
     show([failedRow('a', NOW + wait)], locale);
     expect(screen.getByRole('alert')).toHaveTextContent(text);
@@ -274,11 +297,11 @@ describe('ComposerAttachments, Retry all and the wait (UL-867)', () => {
     act(() => {
       vi.advanceTimersByTime(3_340_000);
     });
-    expect(screen.getByRole('alert')).toHaveTextContent('Retry in 60 s.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Retry in 60 s:');
     act(() => {
       vi.advanceTimersByTime(55_000);
     });
-    expect(screen.getByRole('alert')).toHaveTextContent('Retry in 5 s.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Retry in 5 s:');
     expect(retry).toBeDisabled();
     act(() => {
       vi.advanceTimersByTime(5000);

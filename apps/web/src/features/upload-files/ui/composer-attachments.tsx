@@ -19,7 +19,8 @@ interface ComposerAttachmentsProps {
   onRetryAll?: () => void;
   /**
    * Below `desktop-s` the files scroll in a box of limited height, so that they do not push Send
-   * off the screen, and a line under them, always in view, names the failed ones (UL-855).
+   * off the screen, and a line under them, always in view, names the failed ones (UL-855). On a
+   * wide screen the list is limited too, by the height of the window.
    */
   compact?: boolean;
 }
@@ -128,20 +129,22 @@ function RetryButton({
       type="button"
       size="s"
       variant="secondary"
-      className={className}
+      // Only the icon on a narrow screen, or no room is left for the name of the file.
+      className={cn('max-desktop-s:size-9 max-desktop-s:px-0', className)}
       disabled={seconds > 0}
       aria-label={t('retryUpload', { name })}
       onClick={onClick}
     >
       <RotateCw aria-hidden />
-      {t('retry')}
+      <span className="max-desktop-s:hidden">{t('retry')}</span>
     </Button>
   );
 }
 
 /**
  * "Retry all" (UL-867), above the list, or next to the line of failed files under it on a narrow
- * screen. Waits only while a rate limit holds every file; `retryAt` is the first to be free.
+ * screen, where the button itself names the wait: the texts around it are cut there. Waits only
+ * while a rate limit holds every file; `retryAt` is the first to be free.
  */
 function RetryAll({
   retryAt,
@@ -175,7 +178,18 @@ function RetryAll({
         onClick={onClick}
       >
         <RotateCw aria-hidden />
-        {t('retryAll')}
+        {compact && seconds > 0 ? (
+          <>
+            <span className="max-desktop-s:hidden">{t('retryAll')}</span>
+            <span className="desktop-s:hidden">
+              {seconds > 60
+                ? t('retryAllInMinutes', { minutes: Math.ceil(seconds / 60) })
+                : t('retryAllInSeconds', { seconds })}
+            </span>
+          </>
+        ) : (
+          t('retryAll')
+        )}
       </Button>
     </>
   );
@@ -218,8 +232,11 @@ function SendWaitsLine({
       </p>
     );
   }
+  // The wait of a rate limit first: the end of the line may be cut.
   const reasons = new Map(
-    failed.map(({ failure }) => [failure.code ?? failure.reason, failure] as const),
+    failed
+      .toSorted((a, b) => (b.failure.retryAt ?? 0) - (a.failure.retryAt ?? 0))
+      .map(({ failure }) => [failure.code ?? failure.reason, failure] as const),
   );
 
   return (
@@ -277,7 +294,8 @@ export function ComposerAttachments({
     retry();
   };
   const removePressed = (event: MouseEvent, localId: string) => {
-    if (event.detail > 0 && performance.now() - retriedAtRef.current < MOVED_PRESS_GUARD_MS) return;
+    // By the time of the press itself: a busy page may handle a quick second tap much later.
+    if (event.detail > 0 && event.timeStamp - retriedAtRef.current < MOVED_PRESS_GUARD_MS) return;
     onRemove(localId);
   };
   const retryable = uploads.flatMap((upload) =>
@@ -311,7 +329,9 @@ export function ComposerAttachments({
         aria-label={t('attachments')}
         className={cn(
           'flex flex-col gap-1 px-3 pb-2',
-          compact && 'max-desktop-s:min-h-0 max-desktop-s:overflow-y-auto phone-short:pb-1',
+          // Ten files must not push Send and the reason it waits off a wide screen either.
+          compact &&
+            'overflow-y-auto max-desktop-s:min-h-0 desktop-s:max-h-[30vh] phone-short:pb-1',
         )}
       >
         {uploads.map((upload) => (
@@ -352,7 +372,7 @@ export function ComposerAttachments({
                 <RetryButton
                   name={upload.name}
                   failure={upload.failure}
-                  className={cn(compact && 'max-desktop-s:px-2.5 phone-short:order-2')}
+                  className={cn(compact && 'phone-short:order-2')}
                   onClick={(event) => {
                     retryPressed(event, () => {
                       onRetry(upload.localId);
