@@ -2,9 +2,11 @@
 // on, each with its embedding. Derived data: every row can be built again from its source, so it
 // goes with the workspace, project or channel it came from.
 //
-// - A search filters by the reader's channels and projects AND by `model = <current model>`: after
-//   the model changes, rows of the old one stay until their source is indexed again, and vectors of
-//   two models cannot be compared.
+// - A row with a `channelId` is for the readers of that channel only: a search filters it by the
+//   channel and never by its project, as a private channel's chunk names its project too.
+//   `projectId` gives access only to a row whose `channelId` is null.
+// - A search also filters by `model = <current model>`: after the model changes, rows of the old one
+//   stay until their source is indexed again, and vectors of two models cannot be compared.
 // - `embedding` is a required `Unsupported` column, so the client has no `create` or `upsert` here:
 //   rows are written with raw SQL in a repository. Its size is AI_CHUNK_DIM in
 //   src/core/config/worker-env.ts; another size needs a migration and a full re-index.

@@ -20,7 +20,7 @@ import {
 /** The longest text of one input (string length). bge-m3 reads 8192 tokens, so it always fits. */
 export const AI_EMBED_MAX_INPUT_CHARS = 4_000;
 
-/** One request's ceiling: a batch of short texts takes seconds. */
+/** One request's ceiling, its body included: a batch of short texts takes seconds. */
 export const AI_EMBED_TIMEOUT_MS = 60_000;
 
 export interface AiEmbedRequest {
@@ -46,6 +46,8 @@ export interface AiEmbedderConfig {
   batchSize: number;
   /** `rpd` is in tokens. */
   limits: AiSharedLimits;
+  /** Tests only; AI_EMBED_TIMEOUT_MS otherwise. */
+  timeoutMs?: number;
 }
 
 export function aiEmbedderConfigFromEnv(env: EmbedEnv): AiEmbedderConfig | null {
@@ -97,7 +99,6 @@ export class AiEmbedder {
             organization: null,
             project: null,
             maxRetries: 0,
-            timeout: AI_EMBED_TIMEOUT_MS,
             logLevel: 'off',
           });
   }
@@ -136,16 +137,21 @@ export class AiEmbedder {
     if (!slot.allowed) throw new ProviderGateBusyError(slot);
 
     const call = `model=${model} inputs=${String(inputs.length)}`;
+    // The SDK's own timeout ends with the headers: this one also covers a body that never comes.
+    const deadline = new AbortController();
+    const timer = setTimeout(() => {
+      deadline.abort();
+    }, this.config.timeoutMs ?? AI_EMBED_TIMEOUT_MS);
     let response: unknown;
     try {
       response = await this.client.embeddings.create(
         // The SDK asks for base64 when no format is named, which not every server knows.
         { model, input: [...inputs], encoding_format: 'float' },
-        { signal },
+        { signal: signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal },
       );
     } catch (error) {
       const status = error instanceof APIError ? (error as { status?: number }).status : undefined;
-      const kind = error instanceof Error ? error.constructor.name : 'unknown';
+      const kind = failureKind(error, signal, deadline.signal);
       this.logger.warn(
         `embed failed ${call} status=${String(status ?? 'none')} error=${kind} durationMs=${durationSince(startedAt)}`,
       );
@@ -153,10 +159,12 @@ export class AiEmbedder {
       if (throttle === null) throw new AiEmbedFailedError(kind, status);
       const retryInMs = await this.gate.throttled(AI_EMBED_GATE_KEY, throttle.retryAfterMs);
       throw new ProviderGateBusyError({ reason: 'cooldown', retryInMs });
+    } finally {
+      clearTimeout(timer);
     }
     await this.gate.succeeded(AI_EMBED_GATE_KEY);
 
-    const tokens = usedTokens(response) ?? estimate;
+    const tokens = usedTokens(response, estimate) ?? estimate;
     await this.gate.settle(AI_EMBED_GATE_KEY, priority, tokens - estimate, slot.day);
 
     const vectors = readVectors(response, inputs.length);
@@ -170,6 +178,17 @@ export class AiEmbedder {
   }
 }
 
+/** An abort has another class before the headers than in the body: name both by their cause. */
+function failureKind(
+  error: unknown,
+  caller: AbortSignal | undefined,
+  deadline: AbortSignal,
+): string {
+  if (caller?.aborted) return 'APIUserAbortError';
+  if (deadline.aborted) return 'APIConnectionTimeoutError';
+  return error instanceof Error ? error.constructor.name : 'unknown';
+}
+
 /** A property of a value the server sent: its shape is not trusted. */
 function field(value: unknown, name: string): unknown {
   return typeof value === 'object' && value !== null
@@ -177,10 +196,16 @@ function field(value: unknown, name: string): unknown {
     : undefined;
 }
 
-function usedTokens(response: unknown): number | undefined {
+/**
+ * What the provider counted. A number far above the estimate is a mistake of the server: counted as
+ * is, it would close the key until midnight for nothing.
+ */
+function usedTokens(response: unknown, estimate: number): number | undefined {
+  const highest = estimate * 10 + 100;
   const usage = field(response, 'usage');
   return [field(usage, 'prompt_tokens'), field(usage, 'total_tokens')].find(
-    (value): value is number => Number.isSafeInteger(value) && (value as number) > 0,
+    (value): value is number =>
+      Number.isSafeInteger(value) && (value as number) > 0 && (value as number) <= highest,
   );
 }
 
