@@ -241,9 +241,11 @@ export class WorkspaceRepository {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const [membership] = await tx.$queryRaw<{ role: WsRole }[]>`
-          SELECT role FROM workspace_members
-          WHERE workspace_id = ${workspaceId}::uuid AND user_id = ${userId}::uuid
-          FOR UPDATE
+          SELECT wm.role FROM workspace_members wm
+          JOIN users u ON u.id = wm.user_id
+          WHERE wm.workspace_id = ${workspaceId}::uuid AND wm.user_id = ${userId}::uuid
+            AND u.deactivated_at IS NULL
+          FOR UPDATE OF wm
         `;
         if (!membership) return undefined;
         // The role is re-read under the lock: the creator may have been demoted, or removed and
@@ -742,9 +744,11 @@ export class WorkspaceRepository {
       // FOR SHARE conflicts with the FOR UPDATE of removeMember and with a role change, so a
       // removal either sees this link (and revokes it) or commits first and no link is written.
       const [membership] = await tx.$queryRaw<{ role: WsRole }[]>`
-        SELECT role FROM workspace_members
-        WHERE workspace_id = ${data.workspaceId}::uuid AND user_id = ${data.createdById}::uuid
-        FOR SHARE
+        SELECT wm.role FROM workspace_members wm
+        JOIN users u ON u.id = wm.user_id
+        WHERE wm.workspace_id = ${data.workspaceId}::uuid AND wm.user_id = ${data.createdById}::uuid
+          AND u.deactivated_at IS NULL
+        FOR SHARE OF wm
       `;
       if (!canCreate(membership?.role ?? null)) return false;
       await tx.invite.create({ data, select: { id: true } });

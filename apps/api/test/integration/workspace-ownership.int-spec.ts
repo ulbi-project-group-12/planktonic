@@ -1,7 +1,7 @@
 // Transfer of a workspace to another member (UL-877): access, one owner under races, the repeat
 // after a lost answer, the journal and the event.
 import { randomUUIDv7 } from 'node:crypto';
-import { WORKSPACE_CHANGED_EVENT, WorkspaceChangedEvent } from '@app/contracts';
+import { ProjectKey, WORKSPACE_CHANGED_EVENT, WorkspaceChangedEvent } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
 import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
 import { userRoom } from '../../src/core/realtime/rooms.js';
@@ -88,6 +88,9 @@ async function roles(workspaceId: string): Promise<Record<string, WsRole>> {
 
 const owners = async (workspaceId: string) =>
   Object.entries(await roles(workspaceId)).flatMap(([id, role]) => (role === 'OWNER' ? [id] : []));
+
+const setDeactivated = (id: string, deactivatedAt: Date | null) =>
+  stand.prisma.user.update({ where: { id }, data: { deactivatedAt } });
 
 const journal = () =>
   stand.prisma.auditLog.findMany({ where: { action: 'workspace.ownership.transfer' } });
@@ -404,15 +407,48 @@ describe('POST /api/workspaces/:slug/members/:userId/ownership', () => {
     });
     const repository = stand.apps[0]!.get(WorkspaceRepository);
     const revoke = () => repository.revokeInvite(invite, admin, (role) => role !== null);
-    const deactivate = (deactivatedAt: Date | null) =>
-      stand.prisma.user.update({ where: { id: admin }, data: { deactivatedAt } });
 
-    await deactivate(new Date());
+    await setDeactivated(admin, new Date());
     expect(await revoke()).toBe(false);
     const { revokedAt } = await stand.prisma.invite.findUniqueOrThrow({ where: { id: invite.id } });
     expect(revokedAt).toBeNull();
-    await deactivate(null);
+    await setDeactivated(admin, null);
     expect(await revoke()).toBe(true);
+  });
+
+  it('does not let an account deactivated after the check create an invitation', async () => {
+    const { workspaceId, admin } = await setup();
+    const repository = stand.apps[0]!.get(WorkspaceRepository);
+    const invite = () =>
+      repository.createInvite(
+        {
+          workspaceId,
+          createdById: admin,
+          role: WsRole.MEMBER,
+          tokenHash: randomUUIDv7(),
+          expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+        },
+        (role) => role !== null,
+      );
+
+    await setDeactivated(admin, new Date());
+    expect(await invite()).toBe(false);
+    expect(await stand.prisma.invite.count({ where: { workspaceId } })).toBe(0);
+    await setDeactivated(admin, null);
+    expect(await invite()).toBe(true);
+  });
+
+  it('does not let an account deactivated after the check create a project', async () => {
+    const { workspaceId, admin } = await setup();
+    const repository = stand.apps[0]!.get(WorkspaceRepository);
+    const input = { name: 'Web', key: ProjectKey.parse('WEB'), description: '' };
+    const create = () => repository.createProjectWithAdmin(workspaceId, input, admin, () => true);
+
+    await setDeactivated(admin, new Date());
+    expect(await create()).toBeUndefined();
+    expect(await stand.prisma.project.count({ where: { workspaceId } })).toBe(0);
+    await setDeactivated(admin, null);
+    expect(await create()).toMatchObject({ key: 'WEB' });
   });
 
   it('gives the new owner the rights of an owner and takes them from the former one', async () => {
