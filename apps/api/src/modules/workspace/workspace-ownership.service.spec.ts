@@ -99,6 +99,24 @@ describe('WorkspaceOwnershipService.transfer', () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
+  it('answers a repeat whose first request commits between the two reads of the roles', async () => {
+    const { service, transfer, can, getWorkspaceRole, requireRecent, publish } = setup();
+    getWorkspaceRole.mockResolvedValueOnce('MEMBER').mockResolvedValue('OWNER');
+    can.mockImplementation((_user, permission) => Promise.resolve(permission === 'workspace.read'));
+    transfer.mockResolvedValue({ outcome: 'already_owner', owner: newOwner, at });
+
+    await expect(service.transfer('team', targetId, caller)).resolves.toEqual(newOwner);
+    // OWNER as the checked role: the identity was not confirmed, so nothing may be transferred.
+    expect(transfer.mock.calls[0]?.[3]).toBe('OWNER');
+    expect(requireRecent).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+
+    // An ordinary member still learns nothing more than before.
+    getWorkspaceRole.mockResolvedValueOnce('MEMBER');
+    transfer.mockResolvedValue('forbidden');
+    await expect(service.transfer('team', targetId, caller)).rejects.toMatchObject({ status: 403 });
+  });
+
   it.each([
     ['forbidden', 403, 'workspace.transfer_forbidden'],
     ['member_not_found', 404, 'workspace.member_not_found'],

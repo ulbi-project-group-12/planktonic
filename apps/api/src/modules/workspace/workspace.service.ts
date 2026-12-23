@@ -368,7 +368,10 @@ export class WorkspaceService {
       targetUserId,
       targetRole,
       newRole,
+      actorId,
+      (actorRole) => this.access.canChangeWorkspaceMemberRole(actorRole, targetRole, newRole),
     );
+    if (updated === 'forbidden') throw apiError(403, 'workspace.role_change_forbidden');
     if (!updated) throw apiError(409, 'workspace.member_changed');
     return WorkspaceMemberSchema.parse({
       userId: updated.userId,
@@ -930,19 +933,25 @@ export class WorkspaceService {
     if (!invite) throw apiError(404, 'invite.not_found');
 
     const user = { id: userId };
+    const refuse = async (): Promise<never> => {
+      if (!(await this.access.can(user, 'workspace.read', { workspaceId: invite.workspaceId }))) {
+        throw apiError(404, 'invite.not_found');
+      }
+      throw apiError(403, 'invite.revoke_forbidden');
+    };
     if (
       !(await this.access.can(user, 'workspace.invite.revoke', {
         workspaceId: invite.workspaceId,
         targetRole: invite.role,
       }))
     ) {
-      if (!(await this.access.can(user, 'workspace.read', { workspaceId: invite.workspaceId }))) {
-        throw apiError(404, 'invite.not_found');
-      }
-      throw apiError(403, 'invite.revoke_forbidden');
+      await refuse();
     }
 
-    await this.repository.revokeInvite(inviteId);
+    const revoked = await this.repository.revokeInvite(invite, userId, (role) =>
+      this.access.canRevokeInvite(role, invite.role),
+    );
+    if (!revoked) await refuse();
   }
 
   async getInvite(token: string): Promise<GetInviteResponse> {

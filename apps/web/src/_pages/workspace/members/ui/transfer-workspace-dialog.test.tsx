@@ -1,9 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
-import type { WorkspaceListMembers200Item } from '@/shared/api';
+import { sessionStore, type WorkspaceListMembers200Item } from '@/shared/api';
 import { renderWithApi } from '@/shared/lib/testing';
 import { WorkspaceMembersSection } from './workspace-members-section';
 
@@ -72,6 +72,7 @@ describe('TransferWorkspaceDialog', () => {
   beforeEach(() => {
     calls = [];
     toast.mockClear();
+    sessionStore.setState({ accessToken: undefined });
     roster = [
       { userId: ME, name: 'Александр Касиков', role: 'OWNER' },
       { userId: MARIA, name: 'Мария Соколова', role: 'ADMIN' },
@@ -153,6 +154,40 @@ describe('TransferWorkspaceDialog', () => {
 
     await expectDone();
     expect(calls).toEqual([MARIA, MARIA]);
+  });
+
+  it('sends nothing in the next account’s session when the confirmation answers late', async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const answered = vi.fn();
+    mockServer(() => refuse(403, 'auth.reauth_required'));
+    server.use(
+      http.get('*/api/auth/reauth', () =>
+        HttpResponse.json({ method: 'password', expiresAt: null }),
+      ),
+      http.post('*/api/auth/reauth', async () => {
+        await held;
+        answered();
+        return HttpResponse.json({ method: 'password', expiresAt: '2026-12-23T10:10:00.000Z' });
+      }),
+    );
+    sessionStore.setState({ accessToken: 'first-account' });
+    await press(await openDialog(), 'Transfer');
+    const reauth = await screen.findByRole('dialog', { name: 'Confirm it’s you' });
+    await userEvent.type(await within(reauth).findByLabelText('Password'), 'secret');
+    await press(reauth, 'Confirm');
+
+    act(() => {
+      sessionStore.setState({ accessToken: undefined });
+      sessionStore.setState({ accessToken: 'second-account' });
+    });
+    release();
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Confirm it’s you' })).not.toBeInTheDocument();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(answered).toHaveBeenCalledOnce();
+    expect(calls).toEqual([MARIA]);
   });
 
   it('says that the person has left and offers no repeat', async () => {

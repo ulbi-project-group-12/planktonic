@@ -154,6 +154,8 @@ describe('subscribeToWorkspaceChanges', () => {
     stop();
     expect(connection.tasks.size).toBe(0);
     emit(role);
+    // The event is handled in microtasks: let them all run.
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(workspace.queryFn).toHaveBeenCalledTimes(2);
   });
 

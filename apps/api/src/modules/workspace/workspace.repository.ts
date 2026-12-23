@@ -194,18 +194,42 @@ export class WorkspaceRepository {
     });
   }
 
-  async changeMemberRole(
+  /**
+   * `undefined` when the member's role is not `currentRole` any more, `forbidden` when the actor's
+   * role, re-read under a row lock, no longer allows the change (they transferred the workspace
+   * since the check). Both memberships are locked in user id order, as in the transfer (UL-877).
+   */
+  changeMemberRole(
     workspaceId: string,
     userId: string,
     currentRole: WsRole,
     newRole: WsRole,
+    actorId: string,
+    canChange: (actorRole: WsRole | null) => boolean,
   ) {
-    const [updated] = await this.prisma.workspaceMember.updateManyAndReturn({
-      where: { workspaceId, userId, role: currentRole, user: { deactivatedAt: null } },
-      data: { role: newRole },
-      select: { userId: true, role: true, user: { select: { name: true } } },
+    return this.prisma.$transaction(async (tx) => {
+      const actorIdLower = actorId.toLowerCase();
+      const targetIdLower = userId.toLowerCase();
+      let actorRole: WsRole | null = null;
+      for (const id of [...new Set([actorIdLower, targetIdLower])].sort()) {
+        const [membership] = await tx.$queryRaw<{ role: WsRole }[]>`
+          SELECT wm.role FROM workspace_members wm
+          JOIN users u ON u.id = wm.user_id
+          WHERE wm.workspace_id = ${workspaceId}::uuid AND wm.user_id = ${id}::uuid
+            AND u.deactivated_at IS NULL
+          ${id === targetIdLower ? Prisma.sql`FOR NO KEY UPDATE OF wm` : Prisma.sql`FOR SHARE OF wm`}
+        `;
+        if (id === actorIdLower) actorRole = membership?.role ?? null;
+      }
+      if (!canChange(actorRole)) return 'forbidden' as const;
+
+      const [updated] = await tx.workspaceMember.updateManyAndReturn({
+        where: { workspaceId, userId, role: currentRole, user: { deactivatedAt: null } },
+        data: { role: newRole },
+        select: { userId: true, role: true, user: { select: { name: true } } },
+      });
+      return updated;
     });
-    return updated;
   }
 
   async createProjectWithAdmin(
@@ -759,11 +783,25 @@ export class WorkspaceRepository {
     });
   }
 
-  revokeInvite(inviteId: string) {
-    return this.prisma.invite.updateMany({
-      // A link somebody already joined through stays "used": revoking it changes nothing.
-      where: { id: inviteId, revokedAt: null, consumedAt: null },
-      data: { revokedAt: new Date() },
+  /** `false` when the actor's role, re-read under a row lock, no longer allows the revocation. */
+  revokeInvite(
+    { id, workspaceId }: { id: string; workspaceId: string },
+    actorId: string,
+    canRevoke: (role: WsRole | null) => boolean,
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const [membership] = await tx.$queryRaw<{ role: WsRole }[]>`
+        SELECT role FROM workspace_members
+        WHERE workspace_id = ${workspaceId}::uuid AND user_id = ${actorId}::uuid
+        FOR SHARE
+      `;
+      if (!canRevoke(membership?.role ?? null)) return false;
+      await tx.invite.updateMany({
+        // A link somebody already joined through stays "used": revoking it changes nothing.
+        where: { id, revokedAt: null, consumedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      return true;
     });
   }
 

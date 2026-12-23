@@ -707,6 +707,20 @@ describe('WorkspaceService.changeMemberRole', () => {
       targetId,
       'MEMBER',
       'ADMIN',
+      userId,
+      expect.any(Function),
+    );
+  });
+
+  it('returns 403 when the actor lost the right between the check and the update', async () => {
+    const { service, findBySlug, can, getWorkspaceRole, changeMemberRole } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    getWorkspaceRole.mockResolvedValue('MEMBER');
+    changeMemberRole.mockResolvedValue('forbidden');
+
+    await expect(service.changeMemberRole(input.slug, userId, targetId, 'ADMIN')).rejects.toThrow(
+      apiError(403, 'workspace.role_change_forbidden'),
     );
   });
 
@@ -831,13 +845,25 @@ describe('WorkspaceService.revokeInvite', () => {
     const { service, findInviteById, can, revokeInvite } = setup();
     findInviteById.mockResolvedValue(invite);
     can.mockResolvedValue(true);
+    revokeInvite.mockResolvedValue(true);
 
     await expect(service.revokeInvite(invite.id, userId)).resolves.toBeUndefined();
     expect(can).toHaveBeenCalledExactlyOnceWith({ id: userId }, 'workspace.invite.revoke', {
       workspaceId: invite.workspaceId,
       targetRole: 'MEMBER',
     });
-    expect(revokeInvite).toHaveBeenCalledExactlyOnceWith(invite.id);
+    expect(revokeInvite).toHaveBeenCalledExactlyOnceWith(invite, userId, expect.any(Function));
+  });
+
+  it('returns 403 when the actor lost the right between the check and the write', async () => {
+    const { service, findInviteById, can, revokeInvite } = setup();
+    findInviteById.mockResolvedValue(invite);
+    can.mockResolvedValue(true);
+    revokeInvite.mockResolvedValue(false);
+
+    await expect(service.revokeInvite(invite.id, userId)).rejects.toThrow(
+      apiError(403, 'invite.revoke_forbidden'),
+    );
   });
 
   it('returns 404 for an unknown invitation or a workspace the actor cannot read', async () => {

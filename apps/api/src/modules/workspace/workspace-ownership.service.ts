@@ -47,7 +47,7 @@ export class WorkspaceOwnershipService {
         throw apiError(404, 'workspace.not_found');
       }
       const workspaceId = found.id;
-      const targetRole = await this.access.getWorkspaceRole({ id: targetId }, workspaceId);
+      let targetRole = await this.access.getWorkspaceRole({ id: targetId }, workspaceId);
       if (!targetRole) throw apiError(404, 'workspace.member_not_found');
 
       // An owner is the target only of a repeat (or of a caller who has no right to transfer):
@@ -57,8 +57,14 @@ export class WorkspaceOwnershipService {
           workspaceId,
           targetUserId: targetId,
         });
-        if (!allowed) throw apiError(403, 'workspace.transfer_forbidden');
-        await this.reauth.requireRecent(caller.userId, caller.sessionId);
+        if (allowed) {
+          await this.reauth.requireRecent(caller.userId, caller.sessionId);
+        } else {
+          // The first of two equal requests may have committed since the target's role was read.
+          // As the role of a repeat, OWNER lets the repository answer it, never transfer.
+          targetRole = await this.access.getWorkspaceRole({ id: targetId }, workspaceId);
+          if (targetRole !== 'OWNER') throw apiError(403, 'workspace.transfer_forbidden');
+        }
       } else if (targetId === actor.id) {
         throw apiError(403, 'workspace.transfer_forbidden');
       }

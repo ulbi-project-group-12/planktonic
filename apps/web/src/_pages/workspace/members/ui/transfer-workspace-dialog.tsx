@@ -40,7 +40,8 @@ export function TransferWorkspaceDialog({
   const errorText = useApiErrorText();
   const queryClient = useQueryClient();
   const transfer = useWorkspaceTransferOwnership();
-  const [reauthShown, setReauthShown] = useState(false);
+  // The session the api asked to confirm: the repeat must not go out in the next account's one.
+  const [reauthSession, setReauthSession] = useState<string>();
   const [failure, setFailure] = useState<{ title: string; text: string; final: boolean }>();
   // Counts the openings: an answer that arrives after the window was closed goes to a toast.
   const openingRef = useRef(0);
@@ -48,7 +49,7 @@ export function TransferWorkspaceDialog({
 
   const close = () => {
     openingRef.current += 1;
-    setReauthShown(false);
+    setReauthSession(undefined);
     setFailure(undefined);
     onClose();
   };
@@ -69,7 +70,7 @@ export function TransferWorkspaceDialog({
       if (session !== getSessionStamp()) return;
       const open = opening === openingRef.current;
       if (needsReauth(error)) {
-        if (open) setReauthShown(true);
+        if (open) setReauthSession(session);
         return;
       }
       // A refusal says that the roster on screen is stale; without an answer nobody knows.
@@ -112,13 +113,13 @@ export function TransferWorkspaceDialog({
     >
       {/* A nested dialog: radix portals it and stacks it over this one. */}
       <ReauthModal
-        isShown={reauthShown}
+        isShown={reauthSession !== undefined}
         onClose={() => {
-          setReauthShown(false);
+          setReauthSession(undefined);
         }}
         onConfirmed={() => {
-          setReauthShown(false);
-          void submit();
+          setReauthSession(undefined);
+          if (reauthSession === getSessionStamp()) void submit();
         }}
       />
       <div className="flex flex-col gap-3">

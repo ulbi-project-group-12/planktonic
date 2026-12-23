@@ -5,7 +5,7 @@ import { WORKSPACE_CHANGED_EVENT, WorkspaceChangedEvent } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
 import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
 import { userRoom } from '../../src/core/realtime/rooms.js';
-import { WsRole } from '../../src/generated/prisma/client.js';
+import { type Prisma, WsRole } from '../../src/generated/prisma/client.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { recordEvents } from './support/events.js';
 import { authorization } from './support/http.js';
@@ -96,10 +96,12 @@ const codeOf = async (response: Response) => ((await response.json()) as { code?
 /**
  * Starts the requests while the memberships of the workspace are locked, waits until all of them
  * queue on a lock (they have passed the access checks on the old roles), then lets them run.
+ * `beforeCommit` writes in the transaction that holds the locks: it always goes first.
  */
 async function race(
   workspaceId: string,
   requests: readonly (() => Promise<Response>)[],
+  beforeCommit?: (tx: Prisma.TransactionClient) => Promise<void>,
 ): Promise<Response[]> {
   let started: Promise<Response>[] = [];
   await stand.prisma.$transaction(
@@ -107,12 +109,15 @@ async function race(
       await tx.$queryRaw`
         SELECT 1 FROM workspace_members WHERE workspace_id = ${workspaceId}::uuid
         ORDER BY user_id FOR UPDATE`;
+      await tx.$queryRaw`
+        SELECT 1 FROM invites WHERE workspace_id = ${workspaceId}::uuid ORDER BY id FOR UPDATE`;
       started = requests.map((request) => request());
       await waitFor(async () => {
         const [row] = await stand.prisma.$queryRaw<[{ waiting: bigint }]>`
           SELECT count(*) AS waiting FROM pg_locks WHERE NOT granted`;
         expect(Number(row.waiting)).toBeGreaterThanOrEqual(requests.length);
       });
+      await beforeCommit?.(tx);
     },
     { timeout: LOCK_HOLD_TIMEOUT_MS },
   );
@@ -332,6 +337,56 @@ describe('POST /api/workspaces/:slug/members/:userId/ownership', () => {
       expect(former.events).toEqual([event, control]);
       expect(next.events).toEqual([event, control]);
       expect(third.events).toEqual([control]);
+    },
+  );
+
+  it(
+    'refuses a role change and a revocation the former owner had passed the check for',
+    { timeout: caseTimeout(1) },
+    async () => {
+      const { workspaceId, admin, member } = await setup();
+      const invite = await stand.prisma.invite.create({
+        data: {
+          workspaceId,
+          createdById: owner,
+          role: WsRole.ADMIN,
+          tokenHash: randomUUIDv7(),
+          expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+        },
+      });
+      const header = await confirmed(owner);
+      const base = await stand.apps[0]!.getUrl();
+      const responses = await race(
+        workspaceId,
+        [
+          () => call(header, `${admin}/role`, 'PATCH', { role: 'MEMBER' }),
+          () =>
+            fetch(`${base}/api/invites/${invite.id}/revoke`, {
+              method: 'POST',
+              headers: { authorization: header },
+            }),
+        ],
+        async (tx) => {
+          const setRole = (userId: string, role: WsRole) =>
+            tx.workspaceMember.update({
+              where: { workspaceId_userId: { workspaceId, userId } },
+              data: { role },
+            });
+          await setRole(owner, WsRole.ADMIN);
+          await setRole(member, WsRole.OWNER);
+        },
+      );
+
+      expect(responses.map(({ status }) => status)).toEqual([403, 403]);
+      expect(await roles(workspaceId)).toEqual({
+        [owner]: 'ADMIN',
+        [admin]: 'ADMIN',
+        [member]: 'OWNER',
+      });
+      const { revokedAt } = await stand.prisma.invite.findUniqueOrThrow({
+        where: { id: invite.id },
+      });
+      expect(revokedAt).toBeNull();
     },
   );
 
