@@ -447,8 +447,15 @@ describe('GET /admin/users/:userId', () => {
       },
     });
     const live = await session(user.id, new Date(Date.now() - DAY_MS));
-    await session(user.id, new Date(), { revokedAt: new Date() });
+    const lastOwnUse = new Date(Date.now() - 60_000);
+    await session(user.id, lastOwnUse, { revokedAt: new Date() });
     await session(user.id, new Date(Date.now() - 3 * DAY_MS), { expiresAt: new Date(0) });
+    // A live and fresher session an admin opened as the user: neither listed nor their activity.
+    await session(user.id, new Date(), {
+      impersonatorId: support.id,
+      parentSessionId: support.sessionId,
+      refreshTokenHash: null,
+    });
 
     const response = await call('GET', `/admin/users/${user.id}`, support.header);
 
@@ -497,7 +504,9 @@ describe('GET /admin/users/:userId', () => {
     });
     // Only the live session is listed; the revoked one still counts as activity.
     expect(card.sessions.map((row) => [row.id, row.current])).toEqual([[live.id, false]]);
-    expect(Date.now() - new Date(card.lastActiveAt!).getTime()).toBeLessThan(DAY_MS / 2);
+    expect(card.lastActiveAt).toBe(lastOwnUse.toISOString());
+    const listed = await list(support.header, `?q=${encodeURIComponent(card.email)}`);
+    expect(listed.items.map((item) => item.lastActiveAt)).toEqual([lastOwnUse.toISOString()]);
 
     // Each read is a record of its own, the same card again included.
     await call('GET', `/admin/users/${user.id}`, support.header);

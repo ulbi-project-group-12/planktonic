@@ -497,22 +497,32 @@ commands (see "Metrics").
 
 **The redaction of query strings** (`RequestPath` of Traefik's lines, UL-564) must be checked
 this way **before an admin uses the user search** of the platform admin: until Alloy is
-recreated, the searched names and email addresses reach Loki. Send a made-up address (the
-request is refused without a sign-in, and Traefik logs it all the same), wait half a minute and
-ask Loki (`loki` as in "Querying logs"):
+recreated, the searched names and email addresses reach Loki. Send a request with a marker in
+its path and a made-up address in its query (it is refused without a sign-in, and Traefik logs
+it all the same), wait half a minute and ask the Loki of the same stack:
 
 ```bash
-curl -s -o /dev/null "https://app.<domain>/api/admin/users?q=redaction-check%40example.invalid"
+# The stack being checked. For staging: DOMAIN=staging.<domain>, P=app-staging-prometheus-1.
+DOMAIN=app.<domain>
+P=app-prod-prometheus-1
+loki() { docker exec "$P" wget -q -O - "http://loki.:3100/loki/api/v1/$1"; }
+
+ID=$(date +%s)
+curl -sS -o /dev/null -w '%{http_code}\n' \
+  "https://$DOMAIN/api/admin/users/path-check-$ID?q=mail-$ID%40example.invalid"   # prints 401
 sleep 30
-# The request's line arrived, without a query string: {service="traefik"} |= "/api/admin/users"
-loki 'query_range?query=%7Bservice%3D%22traefik%22%7D%20%7C%3D%20%22%2Fapi%2Fadmin%2Fusers%22&since=5m&limit=20'
-# No line of any service has the address: {service=~".+"} |= "redaction-check"
-loki 'query_range?query=%7Bservice%3D~%22.%2B%22%7D%20%7C%3D%20%22redaction-check%22&since=5m&limit=20'
+# This request's line, with no query string after the path:
+# {service="traefik"} |= `"RequestPath":"/api/admin/users/path-check-<ID>"`
+loki "query_range?query=%7Bservice%3D%22traefik%22%7D%20%7C%3D%20%60%22RequestPath%22%3A%22%2Fapi%2Fadmin%2Fusers%2Fpath-check-$ID%22%60&since=5m&limit=20"
+# No line of any service has the address: {service=~".+"} |= "mail-<ID>"
+loki "query_range?query=%7Bservice%3D~%22.%2B%22%7D%20%7C%3D%20%22mail-$ID%22&since=5m&limit=20"
 ```
 
-The first answer has at least one line whose `RequestPath` is `/api/admin/users`; the second has
-an empty `result`. An empty first answer proves nothing: check that `alloy` is healthy and ask
-again. Lines sent before the recreation stay in Loki until retention removes them (14 days).
+The redaction works when `curl` prints `401`, the first answer has one line and the second an
+empty `result`. Any other status, or a `curl` error, means the request did not reach the stack.
+An empty first answer proves nothing: check that `alloy` is healthy and recreated, and run the
+block again. Lines sent before the recreation stay in Loki until retention removes them
+(14 days).
 
 ### The logs check
 
