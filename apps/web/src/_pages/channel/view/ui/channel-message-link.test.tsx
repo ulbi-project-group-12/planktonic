@@ -401,6 +401,52 @@ describe('a link to a message of the channel (UL-859)', () => {
     await expectAt(middleOf(14));
   });
 
+  it('tells of the first message that comes after such a link', async () => {
+    const { channelId } = await serveChannel();
+    const view = open(channelId);
+    await screen.findByText('foreign 40');
+    view.go(15);
+    await expectAt(middleOf(14));
+    view.arrive();
+    expect(await screen.findByRole('button', { name: /1 new message/ })).toBeInTheDocument();
+    expect(feed().scrollTop).toBe(middleOf(14));
+  });
+
+  it('goes to such a link also when the machine is slow to open the channel', async () => {
+    const { channelId } = await serveChannel();
+    const view = open(channelId);
+    await screen.findByText('foreign 40');
+    expect(feed().scrollTop).toBe(0);
+    // Much time passes before the frames in which the list makes its first scroll.
+    const now = performance.now.bind(performance);
+    vi.spyOn(performance, 'now').mockImplementation(() => now() + 5_000);
+    view.go(15);
+    await expectAt(middleOf(14));
+  });
+
+  it('goes to a message that came while the reader was away', async () => {
+    const { channelId, grow, latest } = await serveChannel();
+    const first = open(channelId);
+    await screen.findByText('foreign 40');
+    await expectAt(END);
+    first.leave();
+    grow(50, first.queryClient);
+    let answer = () => {};
+    latest.held = new Promise((resolve) => {
+      answer = resolve;
+    });
+
+    // The rows of the visit before are shown at their end until the answer brings the message.
+    open(channelId, 45, first.queryClient);
+    await screen.findByText('foreign 40');
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(50 * ROW);
+    answer();
+    await screen.findByText('foreign 45');
+    await expectAt(middleOf(44));
+    expect(highlighted()).toContain('foreign 45');
+    expect(screen.queryByRole('button', { name: /new message/ })).not.toBeInTheDocument();
+  });
+
   it('goes to the end for an own message', async () => {
     const { channelId } = await serveChannel();
     const view = open(channelId, 15);
