@@ -34,7 +34,8 @@ export function AdminPage({
     <main className="mx-auto flex min-h-full w-full max-w-5xl min-w-0 flex-col gap-6 p-6 desktop-s:p-8">
       {back}
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1">
-        <Typography as="h1" size="h3" className="break-words">
+        {/* Smaller on a phone, where one long word must share the row with the action. */}
+        <Typography as="h1" size="h4" className="break-words desktop-s:text-h3">
           {title}
         </Typography>
         <div>{actions}</div>
