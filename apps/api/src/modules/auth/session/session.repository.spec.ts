@@ -87,3 +87,65 @@ describe('SessionRepository.createIfTwoFactorUnchanged', () => {
     expect(tx.session.create).not.toHaveBeenCalled();
   });
 });
+
+describe('SessionRepository rotation (UL-874)', () => {
+  const now = new Date('2026-12-07T23:00:00.000Z');
+  const graceStart = new Date('2026-12-07T22:59:30.000Z');
+  const expiresAt = new Date('2026-12-14T23:00:00.000Z');
+
+  function setupRotation(count: number) {
+    const updateMany = vi.fn().mockResolvedValue({ count });
+    const prisma = { session: { updateMany } } as unknown as PrismaService;
+    return { updateMany, repository: new SessionRepository(prisma) };
+  }
+
+  it('moves the end in the statement that replaces the token of a live session', async () => {
+    const { updateMany, repository } = setupRotation(1);
+    await expect(repository.rotateRefreshToken(row.id, 'old', 'new', now, expiresAt)).resolves.toBe(
+      true,
+    );
+    expect(updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: { id: row.id, revokedAt: null, expiresAt: { gt: now }, refreshTokenHash: 'old' },
+      data: {
+        refreshTokenHash: 'new',
+        previousRefreshTokenHash: 'old',
+        refreshRotatedAt: now,
+        lastUsedAt: now,
+        expiresAt,
+      },
+    });
+  });
+
+  it('moves the end in the statement of the retry window too', async () => {
+    const { updateMany, repository } = setupRotation(1);
+    await expect(
+      repository.rotateWithinGrace(row.id, 'old', 'new', now, graceStart, expiresAt),
+    ).resolves.toBe(true);
+    expect(updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: {
+        id: row.id,
+        revokedAt: null,
+        expiresAt: { gt: now },
+        client: { not: 'WEB' },
+        previousRefreshTokenHash: 'old',
+        refreshRotatedAt: { gte: graceStart },
+      },
+      data: {
+        refreshTokenHash: 'new',
+        previousRefreshTokenHash: null,
+        lastUsedAt: now,
+        expiresAt,
+      },
+    });
+  });
+
+  it('reports a session that ended meanwhile', async () => {
+    const { repository } = setupRotation(0);
+    await expect(repository.rotateRefreshToken(row.id, 'old', 'new', now, expiresAt)).resolves.toBe(
+      false,
+    );
+    await expect(
+      repository.rotateWithinGrace(row.id, 'old', 'new', now, graceStart, expiresAt),
+    ).resolves.toBe(false);
+  });
+});

@@ -70,6 +70,6 @@ native device:
 
 Rows saved before UL-810 have no session. They are still sent to until any web session of the user
 that existed when the row was saved ends; then the row may be the signed-out browser's, so it is
-skipped until that browser opens the app and binds it. Once the longest session lifetime has passed
-since the release, the remaining rows without a session can be deleted and the column made
+skipped until that browser opens the app and binds it. Once the longest time a session lives without use
+(90 days) has passed since the release, the remaining rows without a session can be deleted and the column made
 `NOT NULL`.

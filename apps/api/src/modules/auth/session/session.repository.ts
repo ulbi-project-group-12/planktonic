@@ -437,12 +437,17 @@ export class SessionRepository {
    * Replaces the current refresh token `oldHash` with `newHash` in one conditional statement, so
    * of two requests with the same token only one wins. The replaced token and the time are kept
    * for the native apps' retry window (`rotateWithinGrace`).
+   *
+   * `expiresAt` is the end of the new token and becomes the end of the session (UL-874), later or
+   * earlier than the old one. Only a live session matches, so a revoked or expired one never
+   * comes back: a revoke that commits first makes this statement match nothing.
    */
   async rotateRefreshToken(
     id: string,
     oldHash: string,
     newHash: string,
     now: Date,
+    expiresAt: Date,
   ): Promise<boolean> {
     const result = await this.prisma.session.updateMany({
       where: {
@@ -456,6 +461,7 @@ export class SessionRepository {
         previousRefreshTokenHash: oldHash,
         refreshRotatedAt: now,
         lastUsedAt: now,
+        expiresAt,
       },
     });
     return result.count > 0;
@@ -464,7 +470,7 @@ export class SessionRepository {
   /**
    * The retry window of a native session (UL-492): the token the last rotation replaced is
    * accepted once, while that rotation is newer than `graceStart`, and the current token is
-   * replaced again. The exchange clears the replaced token, so a second retry with it is reuse. The token the lost response carried stops working, so if it was really
+   * replaced again, and the session's end moves with it. The exchange clears the replaced token, so a second retry with it is reuse. The token the lost response carried stops working, so if it was really
    * received (two refreshes in flight), presenting it later ends the session as reuse. The window
    * stays anchored to the first rotation: repeating the old token never extends it. Web sessions
    * never match.
@@ -475,6 +481,7 @@ export class SessionRepository {
     newHash: string,
     now: Date,
     graceStart: Date,
+    expiresAt: Date,
   ): Promise<boolean> {
     const result = await this.prisma.session.updateMany({
       where: {
@@ -485,7 +492,12 @@ export class SessionRepository {
         previousRefreshTokenHash: previousHash,
         refreshRotatedAt: { gte: graceStart },
       },
-      data: { refreshTokenHash: newHash, previousRefreshTokenHash: null, lastUsedAt: now },
+      data: {
+        refreshTokenHash: newHash,
+        previousRefreshTokenHash: null,
+        lastUsedAt: now,
+        expiresAt,
+      },
     });
     return result.count > 0;
   }
