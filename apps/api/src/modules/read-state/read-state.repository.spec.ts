@@ -38,12 +38,12 @@ describe('markOwnMessageRead (UL-787)', () => {
     expect(executeRaw).toHaveBeenCalledOnce();
     const query = executeRaw.mock.calls[0]?.[0] as Prisma.Sql;
     const sql = oneLine(query.sql);
-    expect(sql).toContain('WHEN state.last_read_seq IS NULL THEN proposed.seq');
-    expect(sql).toContain('WHEN NOT EXISTS');
-    expect(sql).toContain('fm.author_id <> proposed.user_id');
-    expect(sql).toContain('fm.seq > state.last_read_seq');
-    expect(sql).toContain('fm.seq < proposed.seq');
-    expect(sql).toContain('last_read_seq = GREATEST(rs.last_read_seq, EXCLUDED.last_read_seq)');
+    // Judged on the row as locked by the conflict, not on the statement's snapshot of it (UL-895).
+    const condition = sql.slice(sql.indexOf('DO UPDATE'));
+    expect(condition).toContain('WHERE EXCLUDED.last_read_seq > rs.last_read_seq AND NOT EXISTS');
+    expect(condition).toContain('fm.author_id <> rs.user_id');
+    expect(condition).toContain('fm.seq > rs.last_read_seq');
+    expect(condition).toContain('fm.seq < EXCLUDED.last_read_seq');
     expect(query.values).toEqual([USER, CHANNEL, 7n]);
   });
 });

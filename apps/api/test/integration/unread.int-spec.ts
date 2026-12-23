@@ -17,11 +17,13 @@ import {
   ProjectRole,
   WsRole,
 } from '../../src/generated/prisma/client.js';
+import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
+import { ReadStateRepository } from '../../src/modules/read-state/read-state.repository.js';
 import { authorization } from './support/http.js';
-import { raceUnderChannelLock } from './support/locks.js';
+import { raceUnderChannelLock, waitingOn } from './support/locks.js';
 import { useStand } from './support/stand.js';
-import { caseTimeout } from './support/wait.js';
+import { caseTimeout, LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
 
@@ -439,6 +441,62 @@ describe("a sender's own messages (UL-787)", () => {
       });
     },
     caseTimeout(2),
+  );
+
+  it.each([
+    { mark: 1n, pointer: 1n, unreadCount: 2, mentionCount: 1 },
+    { mark: 3n, pointer: 4n, unreadCount: 0, mentionCount: 0 },
+  ])(
+    'a first mark of $mark out of 3 that commits while a send waits for it leaves $pointer (UL-895)',
+    async ({ mark, pointer, unreadCount, mentionCount }) => {
+      const scope = await setup();
+      const channel = await createChannel(scope, 'general');
+      await send(DEFAULT_AUTHOR_ID, channel.id, 'one');
+      await send(DEFAULT_AUTHOR_ID, channel.id, 'two');
+      await send(DEFAULT_AUTHOR_ID, channel.id, `<@${scope.member.id}> three`);
+      const app = stand.apps[0]!;
+      const url = `${await app.getUrl()}/api/channels/${channel.id}/messages`;
+      // Made beforehand: a new session locks the user row that the mark below references.
+      const headers = {
+        'content-type': 'application/json',
+        authorization: await authorization(app, scope.member.id),
+      };
+
+      let sending: Promise<Response> | undefined;
+      try {
+        await stand.prisma.$transaction(
+          async (tx) => {
+            const [holder] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+            // The real mark, not committed yet: the send cannot see its row, only wait for it.
+            const marks = new ReadStateRepository(tx as unknown as PrismaService);
+            expect(await marks.markRead(scope.member.id, channel.id, mark)).toMatchObject({
+              lastReadSeq: mark,
+              mentionCount: BigInt(mentionCount),
+            });
+            sending = fetch(url, {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({ clientMsgId: randomUUIDv7(), body: 'mine' }),
+            });
+            await waitFor(async () => {
+              expect(await waitingOn(stand.prisma, holder!.pid)).not.toBeNull();
+            });
+          },
+          { timeout: LOCK_HOLD_TIMEOUT_MS },
+        );
+
+        expect((await sending!).status).toBe(201);
+      } finally {
+        await sending?.catch(() => {});
+      }
+      expect(await storedPointer(scope.member.id, channel.id)).toBe(pointer);
+      expect((await listChannels(scope.member.id))[0]).toMatchObject({
+        lastReadSeq: String(pointer),
+        unreadCount,
+        mentionCount,
+      });
+    },
+    caseTimeout(1),
   );
 
   it('parallel own sends with nothing foreign between end at the newest own seq', async () => {

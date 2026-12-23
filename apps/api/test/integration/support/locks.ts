@@ -2,6 +2,14 @@
 import type { PrismaClient } from '../../../src/generated/prisma/client.js';
 import { LOCK_HOLD_TIMEOUT_MS, waitFor } from './wait.js';
 
+/** A backend that waits for a lock `pid` holds, or null. */
+export async function waitingOn(prisma: PrismaClient, pid: number): Promise<number | null> {
+  const [row] = await prisma.$queryRaw<{ pid: number | null }[]>`
+    SELECT max(pid) AS pid FROM pg_stat_activity
+    WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`;
+  return row?.pid ?? null;
+}
+
 /**
  * Starts `write`, a request of `userId` that locks its channel and then share-locks its author's
  * user row (`MessagesRepository.readSendFacts`), and stops it between the two: this transaction
@@ -18,13 +26,6 @@ export async function raceUnderChannelLock(
   write: () => Promise<Response>,
   other: () => Promise<Response>,
 ): Promise<{ write: Response; other: Response }> {
-  /** A backend that waits for a lock `pid` holds, or null. */
-  const waitingOn = async (pid: number) => {
-    const [row] = await prisma.$queryRaw<{ pid: number | null }[]>`
-      SELECT max(pid) AS pid FROM pg_stat_activity
-      WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`;
-    return row?.pid ?? null;
-  };
   let writing: Promise<Response> | undefined;
   let running: Promise<Response> | undefined;
   try {
@@ -37,7 +38,7 @@ export async function raceUnderChannelLock(
         writing = write();
         let writePid: number | null = null;
         await waitFor(async () => {
-          writePid = await waitingOn(holder!.pid);
+          writePid = await waitingOn(prisma, holder!.pid);
           if (writePid === null) throw new Error('The write does not wait for the user row yet');
         });
 
@@ -48,7 +49,7 @@ export async function raceUnderChannelLock(
           () => (settled = true),
         );
         await waitFor(async () => {
-          if (!settled && (await waitingOn(writePid!)) === null) {
+          if (!settled && (await waitingOn(prisma, writePid!)) === null) {
             throw new Error('The other request neither answered nor waits for the write yet');
           }
         });
