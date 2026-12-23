@@ -1,6 +1,6 @@
 import { APIConnectionError, APIConnectionTimeoutError, APIError } from 'openai';
 import type { AiRequestErrorCode } from '@app/contracts';
-import { AiResponseInvalidError } from './ai-errors.js';
+import { AiAfterAnswerError, AiResponseInvalidError } from './ai-errors.js';
 import { parseRetryAfter, ProviderGateUnavailableError } from './provider-gate.js';
 
 export interface AiFailure {
@@ -60,7 +60,7 @@ export function spentTokens(error: unknown): {
   tokensIn: number;
   tokensOut: number;
 } {
-  return error instanceof AiResponseInvalidError
+  return error instanceof AiResponseInvalidError || error instanceof AiAfterAnswerError
     ? { model: error.model, tokensIn: error.tokensIn, tokensOut: error.tokensOut }
     : { model: null, tokensIn: 0, tokensOut: 0 };
 }

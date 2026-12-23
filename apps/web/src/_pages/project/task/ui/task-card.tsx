@@ -5,6 +5,7 @@ import { useFormatter, useTranslations } from 'next-intl';
 import type { TaskResponse } from '@app/contracts';
 import { routes } from '@/shared/config';
 import { Typography } from '@/shared/ui';
+import { TaskBlockedField } from './task-blocked-field';
 import { TaskChecklist } from './task-checklist';
 import { TaskFiles } from './task-files';
 import { TaskStatusField } from './task-status-field';
@@ -46,6 +47,8 @@ export function TaskCard({ task, workspaceSlug, projectKey }: TaskCardProps) {
           </Typography>
         </TaskTextField>
       </header>
+
+      <TaskBlockedField task={task} workspaceSlug={workspaceSlug} projectKey={projectKey} />
 
       <div className="flex flex-wrap gap-x-8 gap-y-3">
         <TaskStatusField task={task} workspaceSlug={workspaceSlug} projectKey={projectKey} />

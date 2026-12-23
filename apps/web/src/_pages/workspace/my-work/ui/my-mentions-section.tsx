@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useFormatter, useTranslations } from 'next-intl';
 import { MY_MENTION_EXCERPT_LENGTH, type MyMention } from '@app/contracts';
+import { getMentionListMineQueryKey, useIsQueryInvalidated } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Skeleton, Typography } from '@/shared/ui';
 import { isRefusal, useMyMentions } from '../api/my-mentions';
@@ -74,6 +75,7 @@ export function MyMentionsSection({ workspaceSlug }: MyMentionsSectionProps) {
   const t = useTranslations('task.myWork');
   const tCommon = useTranslations('common.actions');
   const mentions = useMyMentions(workspaceSlug);
+  const isUnconfirmed = useIsQueryInvalidated(getMentionListMineQueryKey(workspaceSlug));
   const items = mentions.data?.pages.flatMap((page) => page.items) ?? [];
 
   // "Show older" is disabled while it loads and goes away with the last page, which would drop the
@@ -144,7 +146,13 @@ export function MyMentionsSection({ workspaceSlug }: MyMentionsSectionProps) {
         />
       ) : null}
       {count === 0 ? (
-        <Typography as="p" size="body-s" color="text-secondary">
+        // Rows of a lost channel are taken out by hand: only the server can say that none is left.
+        <Typography
+          as="p"
+          size="body-s"
+          color="text-secondary"
+          className={isUnconfirmed ? 'invisible' : undefined}
+        >
           {t('mentionsEmpty')}
         </Typography>
       ) : (

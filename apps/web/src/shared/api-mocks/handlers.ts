@@ -615,8 +615,9 @@ function createProjectHandlers(
 }
 
 // `priority` and `dueAt` are optional: tasks persisted in localStorage before UL-279 lack them.
-type MockTask = Omit<TaskResponse, 'priority' | 'dueAt'> &
-  Partial<Pick<TaskResponse, 'priority' | 'dueAt'>> & {
+// So is `blockedReason`, before UL-304.
+type MockTask = Omit<TaskResponse, 'priority' | 'dueAt' | 'blockedReason'> &
+  Partial<Pick<TaskResponse, 'priority' | 'dueAt' | 'blockedReason'>> & {
     workspaceSlug: string;
     projectKey: string;
     /** The place in the column once a move has set it; until then the number orders. */
@@ -742,6 +743,7 @@ function createTaskHandlers(
     // Tasks persisted before UL-279 have neither field: they read as the api's defaults.
     priority: task.priority ?? 'MEDIUM',
     dueAt: task.dueAt ?? null,
+    blockedReason: task.blockedReason ?? null,
   });
   // The detail representation (GET one, PATCH answers, the 409's task) resolves the source
   // block per requesting user; the mock links no messages, so it is always null there.
@@ -799,6 +801,7 @@ function createTaskHandlers(
           createdAt: new Date().toISOString(),
           priority: 'MEDIUM',
           dueAt: null,
+          blockedReason: null,
           workspaceSlug: slug,
           projectKey: key,
         };
@@ -849,6 +852,7 @@ function createTaskHandlers(
                 priority: task.priority,
                 assignee: task.assignee,
                 dueAt: task.dueAt,
+                blockedReason: task.blockedReason,
                 version: task.version,
               })),
           })),
@@ -1005,6 +1009,10 @@ function createTaskHandlers(
             : parsed.data.dueAt === null
               ? null
               : new Date(parsed.data.dueAt).toISOString();
+        const blockedReason =
+          parsed.data.blockedReason === undefined
+            ? current.blockedReason
+            : parsed.data.blockedReason;
         // A no-op writes nothing and does not increment the version: it represents a state
         // change, and incrementing it would conflict other editors even though nothing changed.
         if (
@@ -1013,7 +1021,8 @@ function createTaskHandlers(
           column.id === columnOf(task).id &&
           assigneeId === currentAssigneeId &&
           priority === current.priority &&
-          dueAt === current.dueAt
+          dueAt === current.dueAt &&
+          blockedReason === current.blockedReason
         ) {
           return HttpResponse.json(toDetailedTaskResponse(task));
         }
@@ -1026,6 +1035,7 @@ function createTaskHandlers(
           assignee: assigneeId === null ? null : { id: user.id, name: user.name },
           priority,
           dueAt,
+          blockedReason,
           version: task.version + 1,
         };
         tasksByProject.set(

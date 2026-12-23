@@ -36,6 +36,7 @@ function task(number: number, extra: Partial<BoardTask> = {}): BoardTask {
     priority: 'MEDIUM',
     assignee: null,
     dueAt: null,
+    blockedReason: null,
     version: 1,
     ...extra,
   };
