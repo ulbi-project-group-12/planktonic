@@ -352,6 +352,47 @@ describe('ai.index reindex-channel', () => {
     expect(chunks.get('21:0')?.messageIds).not.toContain('m32');
   });
 
+  it('deletes the rows of a window emptied while an earlier batch was out', async () => {
+    post(35);
+    await run();
+    expect([...chunks.keys()]).toEqual(['1:0', '11:0', '21:0']);
+    edit(5, 'edited');
+    edit(35, 'edited');
+    fake.reset();
+    fake.whileOpen = () => {
+      for (let seq = 21; seq <= 35; seq += 1) remove(seq);
+    };
+    data = { channelId: CHANNEL };
+
+    // Window 1 is out when the messages of window 21 go; window 11 was up to date before that.
+    expect(await run({ batchSize: 1 })).toMatchObject({ outcome: 'DONE', counts: { deleted: 1 } });
+
+    expect(fake.requests).toHaveLength(1);
+    expect([...chunks.keys()]).toEqual(['1:0', '11:0']);
+  });
+
+  it('deletes the surplus parts of a window that shrank while an earlier batch was out', async () => {
+    post(35);
+    for (let seq = 31; seq <= 35; seq += 1) edit(seq, 'w'.repeat(1500));
+    await run();
+    const parts = () => [...chunks.values()].filter(({ windowSeq }) => windowSeq === 21n);
+    expect(parts().length).toBeGreaterThan(1);
+    const [first] = parts();
+    edit(5, 'edited');
+    edit(35, `edited ${'w'.repeat(1500)}`);
+    fake.reset();
+    fake.whileOpen = () => {
+      for (let seq = 33; seq <= 35; seq += 1) remove(seq);
+    };
+    data = { channelId: CHANNEL };
+
+    await run({ batchSize: 1 });
+
+    // What is left of window 21 was up to date, so no call for it cleaned up.
+    expect(fake.requests).toHaveLength(1);
+    expect(parts()).toEqual([first]);
+  });
+
   it('sends every part of windows that need more than one call', async () => {
     post(35, 'w'.repeat(1500));
 

@@ -71,18 +71,9 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
       if (last === undefined) return end('DONE');
 
       const built = await this.build(channelId, channel.name, windows, model);
-      const missing = await this.withoutStored(channelId, built);
+      const missing = await this.sync(channelId, model, windows, built, counts);
       counts.windows += windows.length;
       counts.unchanged += built.length - missing.length;
-
-      const keys = new Set(built.map(chunkKey));
-      const gone = (await this.chunks.storedChunks(channelId, windows)).filter(
-        (row) => !keys.has(chunkKey(row)),
-      );
-      if (gone.length > 0) {
-        const seqs = windowsOf(gone);
-        counts.deleted += (await this.chunks.write(channelId, model, seqs, [])).deleted;
-      }
 
       // Once per page and chunk: one that changes under every call is left to the next run.
       const sent = new Set<string>();
@@ -90,12 +81,12 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
       while (pending.length > 0) {
         if (!enabled()) return end('DISABLED');
         // Read again right before each call: a page takes a while to send, and a message deleted
-        // meanwhile must not go out. Another worker may have indexed some of it, too.
+        // meanwhile must not go out, and its row goes. Another worker may have indexed some, too.
         const channelNow = await this.chunks.findChannel(channelId);
         if (!isIndexed(channelNow)) return end('SKIPPED');
         const next = pending.slice(0, this.embedder.batchSize);
         const current = await this.build(channelId, channelNow.name, next, model);
-        const unsent = (await this.withoutStored(channelId, current)).filter(
+        const unsent = (await this.sync(channelId, model, next, current, counts)).filter(
           (chunk) => !sent.has(chunkKey(chunk)),
         );
         const batch = unsent.slice(0, this.embedder.batchSize);
@@ -142,15 +133,26 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
     counts.deleted += result.deleted;
   }
 
-  /** The chunks whose current text is not in the index yet. */
-  private async withoutStored(channelId: string, chunks: ChannelChunk[]): Promise<ChannelChunk[]> {
-    const stored = new Map(
-      (await this.chunks.storedChunks(channelId, windowsOf(chunks))).map((row) => [
-        chunkKey(row),
-        row.contentHash,
-      ]),
-    );
-    return chunks.filter((chunk) => stored.get(chunkKey(chunk)) !== chunk.contentHash);
+  /**
+   * Deletes the stored rows of these windows that the text just built no longer has, and returns
+   * the chunks whose text is not in the index yet.
+   */
+  private async sync(
+    channelId: string,
+    model: string,
+    windows: readonly bigint[],
+    built: ChannelChunk[],
+    counts: AiIndexCounts,
+  ): Promise<ChannelChunk[]> {
+    const stored = await this.chunks.storedChunks(channelId, windows);
+    const keys = new Set(built.map(chunkKey));
+    const gone = stored.filter((row) => !keys.has(chunkKey(row)));
+    if (gone.length > 0) {
+      const { deleted } = await this.chunks.write(channelId, model, windowsOf(gone), []);
+      counts.deleted += deleted;
+    }
+    const hashes = new Map(stored.map((row) => [chunkKey(row), row.contentHash]));
+    return built.filter((chunk) => hashes.get(chunkKey(chunk)) !== chunk.contentHash);
   }
 }
 
