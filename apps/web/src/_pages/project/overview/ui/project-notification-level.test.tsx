@@ -181,7 +181,7 @@ describe('ProjectNotificationLevel (UL-349)', () => {
     const user = userEvent.setup();
     render();
 
-    const failed = await screen.findByText('Couldn’t load the setting');
+    const failed = await screen.findByText('Couldn’t load');
     await user.click(failed);
     await user.click(screen.getByRole('menuitem', { name: 'Retry' }));
 
