@@ -1,7 +1,15 @@
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { MessageResponse, ThreadReplyResponse } from '@app/contracts';
-import { loadThreadToEnd } from './thread';
+import { contiguousThreadSeq, loadThreadToEnd } from './thread';
 import { followsAfterScroll, isAtVeryEnd, isNearEnd, newReplyCount } from './thread-follow';
 
 /**
@@ -68,6 +76,8 @@ export function useThreadFollow({
   const endButtonRef = useRef<HTMLButtonElement>(null);
   const isLoaded = root !== undefined;
   const replyCount = root?.thread?.replyCount ?? 0;
+  // Only what is in the list can be seen, whatever number the root says.
+  const loadedCount = useMemo(() => contiguousThreadSeq(replies), [replies]);
 
   // The ref answers events between two renders, the state renders the button.
   const followingRef = useRef(false);
@@ -81,7 +91,7 @@ export function useThreadFollow({
   const shownRef = useRef<{
     rowCount: number;
     lastRowKey: string | undefined;
-    replyCount: number;
+    loadedCount: number;
     hasNextPage: boolean;
     isEditing: boolean;
   } | null>(null);
@@ -109,7 +119,7 @@ export function useThreadFollow({
     const scroller = scrollerRef.current;
     const shown = shownRef.current;
     if (!scroller || !shown || !isNearEnd(scroller, shown.hasNextPage)) return;
-    setSeenCount((seen) => Math.max(seen ?? 0, shown.replyCount));
+    setSeenCount((seen) => Math.max(seen ?? 0, shown.loadedCount));
   }, []);
 
   /** Keeps what is pressed where it was: a reply lands above an unsent one and pushes it down. */
@@ -166,7 +176,8 @@ export function useThreadFollow({
       if (!scroller || !shown || seekingRef.current || followingRef.current) return;
       // Everything fits, or the reader's place has become the end: nothing has to move.
       const atEnd = isAtEnd(scroller, shown.hasNextPage);
-      setFollowing(atEnd);
+      // An open editor stands still until the reader sends or asks for the end.
+      setFollowing(atEnd && !shown.isEditing);
       if (atEnd) markSeen();
     },
     [markSeen, setFollowing],
@@ -202,8 +213,12 @@ export function useThreadFollow({
     if (!isLoaded) return;
     const before = shownRef.current;
     const wasSeeking = seekingRef.current;
-    shownRef.current = { rowCount, lastRowKey, replyCount, hasNextPage, isEditing };
+    shownRef.current = { rowCount, lastRowKey, loadedCount, hasNextPage, isEditing };
     seekingRef.current = isSeekingReply;
+    // The rest came another way ("Load more", an own reply): its failed read is over.
+    if (before?.hasNextPage && !hasNextPage) {
+      setEndLoad((state) => (state === 'failed' ? 'idle' : state));
+    }
     if (isSeekingReply) {
       followingRef.current = false;
       focusLastRef.current = false;
@@ -237,7 +252,7 @@ export function useThreadFollow({
     isLoaded,
     rowCount,
     lastRowKey,
-    replyCount,
+    loadedCount,
     hasNextPage,
     isSeekingReply,
     isEditing,
@@ -264,14 +279,17 @@ export function useThreadFollow({
       if (pressed?.element) pressed.top = pressed.element.getBoundingClientRect().top;
       const shown = shownRef.current;
       if (!shown || seekingRef.current) return;
-      const follows = followsAfterScroll({
-        wasFollowing: followingRef.current,
+      const wasFollowing = followingRef.current;
+      const isAtEnd = followsAfterScroll({
+        wasFollowing,
         previousTop,
         metrics: scroller,
         hasNextPage: shown.hasNextPage,
       });
-      if (follows !== followingRef.current) setFollowing(follows);
-      if (follows) markSeen();
+      // Not by itself while a reply is being edited, as in `settle`.
+      const follows = isAtEnd && (wasFollowing || !shown.isEditing);
+      if (follows !== wasFollowing) setFollowing(follows);
+      if (isAtEnd) markSeen();
     };
 
     // What the reader presses must stay under the pointer until the click has reached it.

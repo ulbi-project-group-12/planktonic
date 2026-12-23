@@ -2,13 +2,18 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GetThreadResponse, ThreadReplyResponse } from '@app/contracts';
+import {
+  type GetThreadResponse,
+  THREAD_REPLY_NEW_EVENT,
+  type ThreadReplyResponse,
+} from '@app/contracts';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { resetComposerDrafts } from '../model/composer-drafts';
 import {
   applyThreadReplyChangedEvent,
   applyThreadReplyNewEvent,
+  subscribeToThreadEvents,
   threadQueryKey,
 } from '../model/thread';
 import { ThreadPanel } from './thread-panel';
@@ -60,26 +65,32 @@ const root = (replyCount: number): GetThreadResponse['root'] => ({
   thread: summary(replyCount),
 });
 
-/** The replies on the server, `pageSize` to a page; `asked` records each page's start. */
+/**
+ * The replies on the server, `pageSize` to a page; `asked` records each page's start. While `late`
+ * is set, a page is read at once and its answer waits for it.
+ */
 function serveThread(total: number, pageSize = 50) {
   const thread = {
     replies: Array.from({ length: total }, (_, index) => reply(index + 1)),
     asked: [] as number[],
     failing: false,
+    late: undefined as Promise<undefined> | undefined,
   };
   server.use(
     http.get('*/api/auth/me', () =>
       HttpResponse.json({ id: ME, name: 'Anna', email: 'a@example.com' }),
     ),
-    http.get('*/api/channels/:channelId/messages/:rootId/replies', ({ request }) => {
+    http.get('*/api/channels/:channelId/messages/:rootId/replies', async ({ request }) => {
       const after = Number(new URL(request.url).searchParams.get('afterThreadSeq') ?? 0);
       thread.asked.push(after);
       if (thread.failing) return new HttpResponse(null, { status: 500 });
-      return HttpResponse.json({
+      const page = {
         root: root(thread.replies.length),
         replies: thread.replies.slice(after, after + pageSize),
         hasMore: after + pageSize < thread.replies.length,
-      });
+      };
+      await thread.late;
+      return HttpResponse.json(page);
     }),
     http.post('*/api/channels/:channelId/messages/:rootId/replies', async ({ request }) => {
       const sent = (await request.json()) as { clientMsgId: string; body: string };
@@ -89,6 +100,24 @@ function serveThread(total: number, pageSize = 50) {
     }),
   );
   return thread;
+}
+
+/** Makes the next answers late; `asked` waits for a read to start, `answer` lets them through. */
+function holdAnswers(thread: ReturnType<typeof serveThread>) {
+  const before = thread.asked.length;
+  const late = Promise.withResolvers<undefined>();
+  thread.late = late.promise;
+  const asked = () =>
+    waitFor(() => {
+      expect(thread.asked.length).toBeGreaterThan(before);
+    });
+  return {
+    asked,
+    answer: () => {
+      thread.late = undefined;
+      late.resolve(undefined);
+    },
+  };
 }
 
 /** jsdom has no layout: every message is 100 px tall, the viewport 300 (or what a test sets). */
@@ -185,20 +214,22 @@ function scrollTo(top: number) {
   fireEvent.scroll(list());
 }
 
+const panel = (target: string | null, edited: ThreadReplyResponse | null = null) => (
+  <ThreadPanel
+    workspaceSlug="team"
+    channelId={CHANNEL}
+    rootId={ROOT}
+    isArchived={false}
+    canModerate={false}
+    targetReplyId={target}
+    editing={edited && { reply: edited, text: edited.body, picks: [] }}
+    onEditChange={() => undefined}
+  />
+);
+const renderPanel = (targetReplyId: string | null = null) => renderWithApi(panel(targetReplyId));
+
 async function openThread(lastLoaded: number, targetReplyId: string | null = null) {
-  const panel = (target: string | null, edited: ThreadReplyResponse | null = null) => (
-    <ThreadPanel
-      workspaceSlug="team"
-      channelId={CHANNEL}
-      rootId={ROOT}
-      isArchived={false}
-      canModerate={false}
-      targetReplyId={target}
-      editing={edited && { reply: edited, text: edited.body, picks: [] }}
-      onEditChange={() => undefined}
-    />
-  );
-  const { queryClient, unmount, rerender } = renderWithApi(panel(targetReplyId));
+  const { queryClient, unmount, rerender } = renderPanel(targetReplyId);
   await screen.findByText(`reply ${String(lastLoaded)}`);
   await waitFor(() => {
     expect(queryClient.isFetching()).toBe(0);
@@ -623,6 +654,45 @@ describe('ThreadPanel: following new replies (UL-851)', () => {
     expect(pill()).toHaveTextContent('1 new reply');
   });
 
+  it.each([
+    {
+      how: 'opens at the end',
+      act: () => {
+        resize({});
+      },
+    },
+    {
+      how: 'is scrolled to the end',
+      act: () => {
+        scrollTo(300);
+        scrollTo(400);
+      },
+    },
+  ])('does not move an editor without the focus that $how', async ({ act: settle }) => {
+    const thread = serveThread(6);
+    const { arrive, openEditor } = await openThread(6);
+    scrollTo(400);
+    openEditor(reply(6));
+    settle();
+
+    await arrive(thread);
+
+    expect(list().scrollTop).toBe(400);
+    expect(pill()).toHaveTextContent('1 new reply');
+  });
+
+  it('shows an own reply sent while another one is being edited', async () => {
+    serveThread(6);
+    const { openEditor } = await openThread(6);
+    const user = userEvent.setup();
+    openEditor(reply(2));
+
+    await sendReply(user, 'mine');
+
+    await screen.findByText('7 replies');
+    expect(gap()).toBe(0);
+  });
+
   it('counts what came during a press that became a scroll up', async () => {
     const thread = serveThread(6);
     const { arrive } = await openThread(6);
@@ -657,6 +727,105 @@ describe('ThreadPanel: following new replies (UL-851)', () => {
     expect(await screen.findByText('reply 5')).toBeInTheDocument();
     expect(gap()).toBe(0);
     expect(pill()).not.toBeInTheDocument();
+  });
+
+  describe('when a reply arrives while an older page is on its way', () => {
+    it('goes on to it after a click on the button', async () => {
+      const thread = serveThread(5, 4);
+      const { arrive } = await openThread(4);
+      await arrive(thread);
+      const late = holdAnswers(thread);
+
+      fireEvent.click(pill()!);
+      await late.asked();
+      await arrive(thread);
+      late.answer();
+
+      expect(await screen.findByText('reply 7')).toBeInTheDocument();
+      expect(screen.getByText('7 replies')).toBeInTheDocument();
+      expect(thread.asked).toEqual([0, 4, 6]);
+      expect(gap()).toBe(0);
+      expect(pill()).not.toBeInTheDocument();
+    });
+
+    it('still offers it to a reader who loads more', async () => {
+      const thread = serveThread(5, 4);
+      const { arrive } = await openThread(4);
+      const late = holdAnswers(thread);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Load more replies' }));
+      await late.asked();
+      await arrive(thread);
+      late.answer();
+
+      await screen.findByText('reply 5');
+      expect(screen.getByText('6 replies')).toBeInTheDocument();
+      expect(pill()).toHaveTextContent('1 new reply');
+      // The end of what is loaded is not the end of the thread: nothing counts as read there.
+      scrollTo(10_000);
+      expect(pill()).toHaveTextContent('1 new reply');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Load more replies' }));
+      expect(await screen.findByText('reply 6')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Load more replies' })).not.toBeInTheDocument();
+    });
+
+    it('shows it after the first read of the thread', async () => {
+      const thread = serveThread(2);
+      const late = holdAnswers(thread);
+      const socket = new Map<string, (payload: unknown) => void>();
+      const { queryClient } = renderPanel();
+      const unsubscribe = subscribeToThreadEvents(CHANNEL, queryClient, {
+        on: (event: string, handler: (payload: unknown) => void) => socket.set(event, handler),
+        off: vi.fn(),
+      } as unknown as Parameters<typeof subscribeToThreadEvents>[2]);
+      await late.asked();
+
+      thread.replies.push(reply(3));
+      socket.get(THREAD_REPLY_NEW_EVENT)!({ reply: reply(3), thread: summary(3) });
+      late.answer();
+
+      expect(await screen.findByText('reply 3')).toBeInTheDocument();
+      expect(screen.getByText('3 replies')).toBeInTheDocument();
+      unsubscribe();
+    });
+
+    it('keeps it when the thread is read again', async () => {
+      const thread = serveThread(3);
+      const { queryClient, arrive } = await openThread(3);
+      scrollTo(100);
+      const late = holdAnswers(thread);
+      const read = queryClient.refetchQueries({ queryKey: threadQueryKey(CHANNEL, ROOT) });
+      await late.asked();
+      await arrive(thread);
+      late.answer();
+      await act(() => read);
+
+      expect(await screen.findByText('reply 4')).toBeInTheDocument();
+      expect(screen.getByText('4 replies')).toBeInTheDocument();
+      expect(thread.asked).toEqual([0, 0]);
+      expect(gap()).toBe(0);
+    });
+  });
+
+  it('forgets a failed read once the reader has loaded the rest', async () => {
+    const thread = serveThread(7, 4);
+    const { arrive } = await openThread(4);
+    await arrive(thread);
+    thread.failing = true;
+    fireEvent.click(pill()!);
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    thread.failing = false;
+    scrollTo(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Load more replies' }));
+    await screen.findByText('reply 8');
+    scrollTo(600);
+    scrollTo(0);
+
+    await arrive(thread);
+
+    expect(pill()).toHaveTextContent('1 new reply');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('leaves the scroll to a linked reply alone, also for a reader who was at the end', async () => {

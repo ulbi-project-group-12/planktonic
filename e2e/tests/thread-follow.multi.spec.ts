@@ -43,6 +43,9 @@ async function createThread(
   return rootId;
 }
 
+/** The button of new replies: every step here has one of them to show. */
+const ONE_NEW_REPLY = t('chat.thread.newReplies', { count: '1' });
+
 function threadOf(page: Page) {
   const panel = page.getByRole('complementary', { name: t('chat.thread.label') });
   const list = panel.getByRole('log');
@@ -51,7 +54,7 @@ function threadOf(page: Page) {
     composer: panel.getByPlaceholder(t('chat.thread.placeholder')),
     send: panel.getByRole('button', { name: t('chat.composer.send') }),
     loadMore: panel.getByRole('button', { name: t('chat.thread.loadMore') }),
-    pill: panel.getByRole('button', { name: /^\d+ new repl(y|ies)$/ }),
+    pill: panel.getByRole('button', { name: ONE_NEW_REPLY }),
     top: () => list.evaluate((element: { scrollTop: number }) => element.scrollTop),
     height: () => list.evaluate((element: { clientHeight: number }) => element.clientHeight),
   };
@@ -112,7 +115,7 @@ test.describe('new replies in an open thread on two api instances', () => {
 
       await reply(`${name} second`);
 
-      await expect(reading.pill).toHaveText('1 new reply');
+      await expect(reading.pill).toHaveText(ONE_NEW_REPLY);
       expect(await reading.top()).toBe(0);
       await expect(shown(`${name} second`)).not.toBeInViewport();
 
@@ -151,7 +154,7 @@ test.describe('new replies in an open thread on two api instances', () => {
     await expect(reading.loadMore).toBeAttached();
     await writing.composer.fill(`${name} live`);
     await writing.send.click();
-    await expect(reading.pill).toHaveText('1 new reply');
+    await expect(reading.pill).toHaveText(ONE_NEW_REPLY);
 
     for (const width of [1280, 375]) {
       await member.setViewportSize({ width, height: 720 });

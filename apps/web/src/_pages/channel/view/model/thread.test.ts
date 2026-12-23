@@ -221,6 +221,15 @@ describe('live thread events (UL-245)', () => {
     expect(view?.replies.map((item) => item.threadSeq)).toEqual([1, 2, 3]);
   });
 
+  it('gives the root the newest summary, not that of the last page', () => {
+    const pages = [
+      { root: { ...root, thread: summary(3) }, replies: [reply(1)], hasMore: true },
+      { root: { ...root, thread: summary(2) }, replies: [reply(2)], hasMore: false },
+    ];
+
+    expect(selectThread({ pages, pageParams: [0, 1] })?.root.thread).toEqual(summary(3));
+  });
+
   it('updates the feed line of a root whose thread is not open, and creates no thread cache', () => {
     const queryClient = createQueryClient();
     queryClient.setQueryData(messagesQueryKey(CHANNEL), {
@@ -305,11 +314,29 @@ describe('live thread events (UL-245)', () => {
     expect(feedRootOf(queryClient)?.thread).toEqual(summary(3));
   });
 
-  it('has nothing to catch up for an uncached thread or one with pages left to load', async () => {
+  it('has nothing to catch up for an uncached thread', async () => {
     await catchUpThread(createQueryClient(), CHANNEL, ROOT);
-    await catchUpThread(withThreadAndFeed([reply(1)], true), CHANNEL, ROOT);
 
     expect(threadsList).not.toHaveBeenCalled();
+  });
+
+  it('learns only the number of replies for a thread with pages left to load', async () => {
+    const queryClient = withThreadAndFeed([reply(1)], true);
+    vi.mocked(threadsList).mockResolvedValue({
+      root: { ...root, thread: summary(4) },
+      replies: [reply(2)],
+      hasMore: true,
+    });
+
+    await catchUpThread(queryClient, CHANNEL, ROOT);
+
+    expect(vi.mocked(threadsList).mock.calls.map((call) => call[2])).toEqual([
+      { afterThreadSeq: '1', limit: '1' },
+    ]);
+    const view = selectThread(threadOf(queryClient)!);
+    expect(view?.root.thread).toEqual(summary(4));
+    expect(view?.replies.map((item) => item.threadSeq)).toEqual([1]);
+    expect(feedRootOf(queryClient)?.thread).toEqual(summary(4));
   });
 
   it('subscribes to the three events, catches up on a gap and unsubscribes', async () => {
@@ -413,5 +440,15 @@ describe('own replies in the cache (review fixes)', () => {
     expect(result && selectThread(result)?.replies.map((item) => item.threadSeq)).toEqual([
       1, 2, 3,
     ]);
+  });
+
+  it('stops when the server has nothing past the end, whatever the count says', async () => {
+    const queryClient = cached([{ replies: [reply(1)], hasMore: false }]);
+    applyReply(queryClient, CHANNEL, reply(3));
+    vi.mocked(threadsList).mockResolvedValue({ root, replies: [reply(3)], hasMore: false });
+
+    await loadThreadToEnd(queryClient, CHANNEL, ROOT);
+
+    expect(threadsList).toHaveBeenCalledTimes(1);
   });
 });

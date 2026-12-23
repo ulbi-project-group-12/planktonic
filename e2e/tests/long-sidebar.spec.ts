@@ -10,7 +10,7 @@ const CHANNEL_ID = '00000000-0000-7000-8000-000000000001';
 const LAST = 'the last of many';
 
 for (const width of [1024, 1280]) {
-  test(`a long sidebar with unread channels does not stretch the page at ${String(width)} px`, async ({
+  test(`a long sidebar with unread channels scrolls inside itself and does not stretch the page at ${String(width)} px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 720 });
@@ -26,9 +26,8 @@ for (const width of [1024, 1280]) {
       await route.fulfill({ response, json: [...channels, ...more] });
     });
     await page.goto(`/workspaces/${seedWorkspace.slug}/channels/${CHANNEL_ID}`);
-    const last = page
-      .getByRole('navigation', { name: t('layout.sidebar.nav') })
-      .getByRole('link', { name: LAST });
+    const sidebar = page.getByRole('navigation', { name: t('layout.sidebar.nav') });
+    const last = sidebar.getByRole('link', { name: LAST });
     await expect(last).toBeAttached();
     await expect(last).not.toBeInViewport();
 
@@ -46,5 +45,9 @@ for (const width of [1024, 1280]) {
       return Math.max(...found);
     });
     expect(stretched).toBe(0);
+
+    await sidebar.hover();
+    await page.mouse.wheel(0, 20_000);
+    await expect(last).toBeInViewport({ ratio: 1 });
   });
 }
