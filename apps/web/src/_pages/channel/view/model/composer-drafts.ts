@@ -87,10 +87,8 @@ sessionStore.subscribe((state, prevState) => {
     withoutMirror(() => {
       composerDraftsStore.setState({ drafts: {}, mentions: {}, pendingSends: {} }, true);
     });
-    // No page has this id, so the copies look left by a closed one.
-    const tabId = `${OUTBOX_TAB_ID}-${String(sessionResets)}`;
     for (const { clientMsgId } of Object.values(pendingSends).flat()) {
-      void releaseStoredSend({ clientMsgId: keyOf(clientMsgId), tabId });
+      void releaseStoredSend(keyOf(clientMsgId));
     }
   }
 });
@@ -192,7 +190,7 @@ function restoredRow(row: OutgoingMessage): OutgoingMessage {
  *
  * - Records of another page that is still open (it holds its tab lock) stay with that page,
  *   whoever is signed in there (UL-808): its in-flight send is not interrupted, and this page must
- *   not show, rewrite or delete it.
+ *   not show, rewrite or delete it. Not so once that page has let go of them (`releasedBy`).
  * - Records of another account are never shown to this one, and never deleted: they wait for their
  *   owner, who did not sign out (UL-837).
  * - A send already in the store under the same key wins.
@@ -219,7 +217,8 @@ export async function restorePendingSends(userId: string): Promise<void> {
 
   const comeBack: (StoredSend & { readonly row: OutgoingMessage })[] = [];
   for (const send of stored) {
-    if (send.tabId !== OUTBOX_TAB_ID && liveTabs?.has(send.tabId)) continue;
+    const isHeld = send.tabId !== OUTBOX_TAB_ID && liveTabs?.has(send.tabId) === true;
+    if (isHeld && send.releasedBy !== send.tabId) continue;
     if (send.userId !== userId) continue;
     if (!isOutgoingRow(send.row)) {
       void deleteAbandonedSend(send);
@@ -244,7 +243,7 @@ export async function restorePendingSends(userId: string): Promise<void> {
     // them as this page's own.
     if (restoredFor !== userId) {
       for (const [index, send] of comeBack.entries()) {
-        if (claimed[index]) void releaseStoredSend(send);
+        if (claimed[index]) void releaseStoredSend(send.clientMsgId);
       }
     }
     return;

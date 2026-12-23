@@ -30,7 +30,23 @@ export interface StoredSend {
   readonly channelId: string;
   readonly userId: string;
   readonly tabId: string;
+  /**
+   * Equal to `tabId`: that page still runs, but no longer shows the send, and any page of the account
+   * may take it. The id itself stays, because a page loaded before UL-837 deletes another account's
+   * record that no open page holds. That page also keeps this field when it takes a copy over: with
+   * its own `tabId` beside it, it says nothing.
+   */
+  readonly releasedBy?: string;
   readonly row: unknown;
+}
+
+/**
+ * Whether the copy is still in the hands `known` was read in, or free from them. Not when its page
+ * had let go of it and has taken it back since.
+ */
+function isUntaken(current: StoredSend, known: Pick<StoredSend, 'tabId' | 'releasedBy'>): boolean {
+  if (current.tabId !== known.tabId) return false;
+  return current.releasedBy === current.tabId || known.releasedBy !== known.tabId;
 }
 
 /** Identifies this page among the open tabs of the browser. */
@@ -168,16 +184,16 @@ export function saveStoredSend(
   });
 }
 
-/** Changes a stored copy, but only while `tabId` still holds it: not a deleted or a taken one. */
+/** Changes a stored copy, but only as long as `isUntaken`: not a deleted or a taken one. */
 function changeIfHeldBy(
-  { clientMsgId, tabId }: Pick<StoredSend, 'clientMsgId' | 'tabId'>,
+  known: Pick<StoredSend, 'clientMsgId' | 'tabId' | 'releasedBy'>,
   change: (store: IDBObjectStore, current: StoredSend) => void,
 ): Promise<boolean> {
   return write((store) => {
-    const request = store.get(clientMsgId);
+    const request = store.get(known.clientMsgId);
     request.onsuccess = () => {
       const current: unknown = request.result;
-      if (isStoredSend(current) && current.tabId === tabId) change(store, current);
+      if (isStoredSend(current) && isUntaken(current, known)) change(store, current);
     };
   });
 }
@@ -196,23 +212,20 @@ export async function claimStoredSend(send: StoredSend): Promise<boolean | undef
     request.onsuccess = () => {
       const current: unknown = request.result;
       if (!isStoredSend(current)) return;
-      claimed = current.tabId === send.tabId;
-      if (claimed) store.put({ ...current, tabId: OUTBOX_TAB_ID });
+      claimed = isUntaken(current, send);
+      if (claimed) store.put({ ...current, tabId: OUTBOX_TAB_ID, releasedBy: undefined });
     };
   });
   return applied ? claimed : undefined;
 }
 
 /**
- * Hands a copy this page holds over to `tabId`, a page that is closed or never was: this page will
- * not show the send, so the next one of its account that opens may (UL-808, UL-837).
+ * Lets go of a copy this page holds: it will not show the send, so the next page of its account that
+ * opens may (UL-808, UL-837).
  */
-export function releaseStoredSend({
-  clientMsgId,
-  tabId,
-}: Pick<StoredSend, 'clientMsgId' | 'tabId'>): Promise<boolean> {
+export function releaseStoredSend(clientMsgId: string): Promise<boolean> {
   return changeIfHeldBy({ clientMsgId, tabId: OUTBOX_TAB_ID }, (store, current) => {
-    store.put({ ...current, tabId });
+    store.put({ ...current, releasedBy: OUTBOX_TAB_ID });
   });
 }
 

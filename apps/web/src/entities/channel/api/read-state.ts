@@ -1,7 +1,7 @@
 import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import type { ChannelUnread } from '@app/contracts';
-import { channelMarkRead, getSessionGeneration, messagesList } from '@/shared/api';
+import { channelMarkRead, getSessionGeneration, messagesList, sessionStore } from '@/shared/api';
 import {
   applyChannelRead,
   findChannelUnread,
@@ -70,6 +70,20 @@ export function useDoubtUnreadCount(): (channelId: string) => void {
   );
 }
 
+/**
+ * Sends a mark from a page that is going away: with `keepalive` the browser finishes the request
+ * without it. The token is given here, so that a 401 is final (`apiFetch`): the closing page might
+ * start a refresh and not live to get the new cookie, and the old one would end the session.
+ */
+function sendLastMark(channelId: string, seq: string) {
+  const { accessToken = '' } = sessionStore.getState();
+  return channelMarkRead(
+    channelId,
+    { seq },
+    { keepalive: true, headers: { Authorization: `Bearer ${accessToken}` } },
+  );
+}
+
 const leftMarks = new WeakMap<QueryClient, LeftMarks>();
 
 /**
@@ -86,8 +100,7 @@ export function useKeepLeftMark(): LeftMarks['keep'] {
         marks = createLeftMarks(
           queryClient,
           (id, position, signal) => markRead(queryClient, id, position, signal),
-          // `keepalive`: the browser finishes the request although its page is gone.
-          (id, position) => channelMarkRead(id, { seq: position }, { keepalive: true }),
+          sendLastMark,
         );
         leftMarks.set(queryClient, marks);
       }

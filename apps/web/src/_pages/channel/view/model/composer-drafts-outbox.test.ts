@@ -268,13 +268,10 @@ describe('unsent messages across a reload (UL-194)', () => {
     expect(leave).toHaveBeenCalledTimes(1);
     expect(drafts.getPendingChannelSend(CHANNEL, ID_A)).toBeUndefined();
     const after = await api.readStoredSends();
-    const unheld = (sends: typeof before) => sends.map((send) => ({ ...send, tabId: '' }));
-    expect(unheld(after)).toEqual(unheld(before));
     // Only the sends this page has shown are free for another tab of their account.
-    expect(after.filter(({ tabId }) => tabId !== api.OUTBOX_TAB_ID)).toHaveLength(2);
-    expect(after.every(({ tabId, userId }) => userId === USER || tabId === api.OUTBOX_TAB_ID)).toBe(
-      true,
-    );
+    const freed = (send: StoredSend) =>
+      send.userId === USER ? { ...send, releasedBy: api.OUTBOX_TAB_ID } : send;
+    expect(after).toEqual(before.map(freed));
   });
 
   it('leaves the sends of a page that is still open to that page', async () => {
@@ -942,6 +939,60 @@ describe('unsent messages across a reload (UL-194)', () => {
         }
       },
     );
+
+    it('a page of the version before UL-837 does not delete a message an open tab let go of', async () => {
+      const { drafts, api } = await openPage();
+      stubLiveTabs([api.OUTBOX_TAB_ID]);
+      drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'unsent', 100));
+      api.sessionStore.setState({ accessToken: 'token' });
+      api.sessionStore.setState({ accessToken: undefined });
+      const old = await loadPage();
+      // What its restore did for another account: delete what no open page holds.
+      const live = await old.api.liveOutboxTabs();
+      for (const send of await old.api.readStoredSends()) {
+        if (!live?.has(send.tabId)) await old.api.deleteAbandonedSend(send);
+      }
+      const other = await openPage();
+      expect(other.drafts.getPendingChannelSend(CHANNEL, ID_A)?.body).toBe('unsent');
+    });
+
+    it('a page of that version holds a copy it took over with the mark of its former page', async () => {
+      const old = await openPage();
+      const copy = { clientMsgId: ID_A.toLowerCase(), channelId: CHANNEL, userId: USER };
+      // It keeps the fields it does not know.
+      const marked = { ...copy, row: pending(ID_A, 'unsent', 100), releasedBy: 'former page' };
+      await old.api.saveStoredSend(marked);
+      stubLiveTabs([old.api.OUTBOX_TAB_ID]);
+      const other = await openPage();
+      expect(other.drafts.hasPendingChannelSend(CHANNEL, ID_A)).toBe(false);
+    });
+
+    it('shows a message whose tab, not known to be open, lets go of it during the restore', async () => {
+      // No Web Locks. The copy changes after this page has read it and before it takes it over.
+      const { drafts, api } = await openPage();
+      drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'unsent', 100));
+      const [read] = await api.readStoredSends();
+      if (!read) throw new Error('nothing was stored');
+      api.sessionStore.setState({ accessToken: 'token' });
+      api.sessionStore.setState({ accessToken: undefined });
+      const other = await loadPage();
+      expect(await other.api.claimStoredSend(read)).toBe(true);
+    });
+
+    it('a message its own tab has taken back is not taken by one that read it as free', async () => {
+      const { drafts, api } = await openPage();
+      drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'unsent', 100));
+      api.sessionStore.setState({ accessToken: 'token' });
+      api.sessionStore.setState({ accessToken: undefined });
+      const [free] = await api.readStoredSends();
+      if (!free) throw new Error('nothing was stored');
+      await drafts.restorePendingSends(USER);
+      expect(drafts.hasPendingChannelSend(CHANNEL, ID_A)).toBe(true);
+      const other = await loadPage();
+      expect(await other.api.claimStoredSend(free)).toBe(false);
+      await other.api.deleteAbandonedSend(free);
+      expect(bodies(await other.api.readStoredSends())).toEqual(['unsent']);
+    });
 
     it('the same user signing in again during that gets the message here', async () => {
       const closed = await openPage();
