@@ -19,7 +19,6 @@ import { useSaveLocale } from '../model/use-save-locale';
 interface LocaleSwitcherProps {
   /** Where to come back after switching; the current page with its query by default. */
   returnTo?: string;
-  className?: string;
 }
 
 /**
@@ -36,12 +35,11 @@ interface LocaleSwitcherProps {
  * Accessibility: a labelled group («Language»); each link reads the language's own name in
  * that language (`localeName`: `English` for `en` in every UI language); the current one carries `aria-current`.
  */
-export function LocaleSwitcher({ returnTo, className }: LocaleSwitcherProps) {
+export function LocaleSwitcher({ returnTo }: LocaleSwitcherProps) {
   const signedIn = useStore(sessionStore, (state) => state.accessToken !== undefined);
-  if (signedIn) return <ProfileLocaleLinks returnTo={returnTo} className={className} />;
-  if (returnTo !== undefined)
-    return <VisitorLocaleLinks returnTo={returnTo} className={className} />;
-  return <CurrentPageLocaleLinks className={className} />;
+  if (signedIn) return <ProfileLocaleLinks returnTo={returnTo} />;
+  if (returnTo !== undefined) return <VisitorLocaleLinks returnTo={returnTo} />;
+  return <CurrentPageLocaleLinks />;
 }
 
 /**
@@ -59,15 +57,14 @@ function useCurrentPage(): string {
   return query ? `${pathname}?${query}` : pathname;
 }
 
-function CurrentPageLocaleLinks({ className }: { className?: string }) {
-  return <VisitorLocaleLinks returnTo={useCurrentPage()} className={className} />;
+function CurrentPageLocaleLinks() {
+  return <VisitorLocaleLinks returnTo={useCurrentPage()} />;
 }
 
 /**
  * A guest has no profile to update, but the choice is still a cookie write plus a refresh of
  * the server-rendered page. Unlike a navigation through `/set-locale`, `router.refresh()`
- * preserves client state — importantly the email-link sign-in step and its second-factor
- * ticket. The real links below remain the no-JS/modifier-click fallback.
+ * preserves client state. The real links below remain the no-JS/modifier-click fallback.
  */
 function useVisitorLocaleChoice() {
   const router = useRouter();
@@ -91,10 +88,8 @@ function useVisitorLocaleChoice() {
   );
 }
 
-function VisitorLocaleLinks({ returnTo, className }: { returnTo: string; className?: string }) {
-  return (
-    <LocaleLinks returnTo={returnTo} className={className} onChoose={useVisitorLocaleChoice()} />
-  );
+function VisitorLocaleLinks({ returnTo }: { returnTo: string }) {
+  return <LocaleLinks returnTo={returnTo} onChoose={useVisitorLocaleChoice()} />;
 }
 
 /** A plain click on a link, not one meant to open it elsewhere. */
@@ -102,7 +97,7 @@ function isPlainClick(event: MouseEvent): boolean {
   return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
 
-function ProfileLocaleLinks({ returnTo, className }: { returnTo?: string; className?: string }) {
+function ProfileLocaleLinks({ returnTo }: { returnTo?: string }) {
   const t = useTranslations('common.localeSwitcher');
   const current = useLocale();
   const currentPage = useCurrentPage();
@@ -110,7 +105,6 @@ function ProfileLocaleLinks({ returnTo, className }: { returnTo?: string; classN
   return (
     <LocaleLinks
       returnTo={returnTo ?? currentPage}
-      className={className}
       busy={save.isPending}
       onChoose={(locale, event) => {
         if (!isPlainClick(event)) return;
@@ -131,12 +125,10 @@ function ProfileLocaleLinks({ returnTo, className }: { returnTo?: string; classN
 
 function LocaleLinks({
   returnTo,
-  className,
   busy,
   onChoose,
 }: {
   returnTo: string;
-  className?: string;
   busy?: boolean;
   onChoose?: (locale: Locale, event: MouseEvent<HTMLAnchorElement>) => void;
 }) {
@@ -147,7 +139,7 @@ function LocaleLinks({
       role="group"
       aria-label={t('label')}
       aria-busy={busy ? true : undefined}
-      className={cn('flex items-center gap-0.5 rounded-button border border-line p-0.5', className)}
+      className="flex items-center gap-0.5 rounded-button border border-line p-0.5"
     >
       {LOCALES.map((locale) => {
         const active = locale === current;

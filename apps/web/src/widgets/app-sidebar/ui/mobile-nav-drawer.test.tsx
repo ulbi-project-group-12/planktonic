@@ -31,6 +31,11 @@ describe('MobileNavDrawer', () => {
     expect(onOpenChange).toHaveBeenLastCalledWith(false);
   });
 
+  it('has no language switcher', () => {
+    renderWithApi(<MobileNavDrawer open onOpenChange={vi.fn()} />);
+    expect(screen.queryByRole('group', { name: 'Language' })).not.toBeInTheDocument();
+  });
+
   it('closes with Escape', async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
