@@ -102,6 +102,28 @@ describe('TransferWorkspaceDialog', () => {
     });
   });
 
+  it('sends one request while the answer is on its way', async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    mockServer();
+    server.use(
+      http.post(`*/api/workspaces/${SLUG}/members/:userId/ownership`, async ({ params }) => {
+        calls.push(String(params.userId));
+        await held;
+        return HttpResponse.json({ userId: MARIA, name: 'Мария Соколова', role: 'OWNER' });
+      }),
+    );
+    const dialog = await openDialog();
+    await press(dialog, 'Transfer');
+    await press(dialog, 'Transferring…');
+    await waitFor(() => {
+      expect(calls).toHaveLength(1);
+    });
+    release();
+    await expectDone();
+    expect(calls).toEqual([MARIA]);
+  });
+
   it('changes nothing on Cancel and returns the focus to the role button', async () => {
     mockServer();
     await press(await openDialog(), 'Cancel');
