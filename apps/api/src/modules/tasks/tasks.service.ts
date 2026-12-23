@@ -59,6 +59,7 @@ function toResponse(task: TaskRow): TaskResponse {
     createdAt: task.createdAt.toISOString(),
     priority: task.priority,
     dueAt: task.dueAt?.toISOString() ?? null,
+    blockedReason: task.blockedReason,
   };
 }
 
