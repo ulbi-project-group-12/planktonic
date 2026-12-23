@@ -62,7 +62,7 @@ export function AdminWorkspacePage() {
 
       {data ? (
         <div className="grid grid-cols-1 items-start gap-4 desktop-s:grid-cols-2">
-          <CardBlock title={t('title')}>
+          <CardBlock title={t('colWorkspace')}>
             <dl className="flex flex-col gap-2">
               <CardFact label={t('created')}>
                 {format.dateTime(new Date(data.createdAt), 'dateTime')}

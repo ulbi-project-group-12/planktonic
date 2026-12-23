@@ -80,7 +80,7 @@ export function AdminModeTimer() {
   if (expiresAt === undefined || expiresAt === null) return null;
 
   return (
-    <div className="flex shrink-0 items-center gap-3">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
       <Typography as="p" size="body-s" color="text-secondary">
         {t('remaining', { time: formatRemaining(remaining) })}
       </Typography>
