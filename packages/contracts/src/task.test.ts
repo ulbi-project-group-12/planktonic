@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BoardResponseSchema,
   ListMyTasksResponseSchema,
+  TASK_BLOCKED_REASON_MAX_LENGTH,
   CreateTaskRequestSchema,
   ListBoardColumnsResponseSchema,
   ListTasksResponseSchema,
@@ -33,9 +34,25 @@ const task = {
   createdAt: '2026-12-03T09:00:00.000Z',
   priority: 'MEDIUM',
   dueAt: null,
+  blockedReason: null,
 } as const;
 
 describe('task contracts', () => {
+  it('takes a trimmed blocked reason of 1 to 500 characters, or null to unblock (UL-304)', () => {
+    const parse = (blockedReason: unknown) =>
+      UpdateTaskRequestSchema.safeParse({ version: 3, blockedReason });
+
+    expect(parse('  waiting for the API  ').data).toEqual({
+      version: 3,
+      blockedReason: 'waiting for the API',
+    });
+    expect(parse('a'.repeat(TASK_BLOCKED_REASON_MAX_LENGTH)).success).toBe(true);
+    expect(parse(null).data).toEqual({ version: 3, blockedReason: null });
+    for (const reason of ['', '   ', 'a'.repeat(501), 'a\u0000b', 5]) {
+      expect(parse(reason).success).toBe(false);
+    }
+  });
+
   it('accepts a create request and defaults the description', () => {
     expect(CreateTaskRequestSchema.parse({ title: ' Implement tasks ' })).toEqual({
       title: 'Implement tasks',
@@ -286,6 +303,7 @@ describe('task contracts', () => {
               priority: task.priority,
               assignee: null,
               dueAt: null,
+              blockedReason: null,
               version: task.version,
             },
           ],
