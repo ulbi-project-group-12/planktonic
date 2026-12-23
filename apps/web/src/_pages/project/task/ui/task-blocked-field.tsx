@@ -145,7 +145,6 @@ export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlocke
                 type="button"
                 variant="secondary"
                 size="icon"
-                className="size-8 desktop-s:size-9"
                 aria-label={t('edit')}
                 title={t('edit')}
                 disabled={saving}
