@@ -80,6 +80,10 @@ test('a message saved as a decision is listed with a link back to it', async ({
     await expect(owner).toHaveURL(new RegExp(`${channel.path}\\?message=[0-9a-f-]{36}$`));
     await expect(owner.getByRole('heading', { level: 1, name: channel.name })).toBeVisible();
     await expect(feed(owner).getByText(text, { exact: true })).toBeInViewport();
+    // The feed stays on the source: its newest message is far below the screen.
+    await expect(
+      feed(owner).getByText(`Later message ${String(LATER_MESSAGES - 1)}`, { exact: true }),
+    ).not.toBeInViewport();
   } finally {
     await ownerContext?.close();
     await api.dispose();
