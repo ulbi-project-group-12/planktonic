@@ -26,9 +26,11 @@ function setup(result: OpenRunResult) {
     listReminderRecipients: vi.fn().mockResolvedValue(['ann', 'bob', 'carl']),
   };
   const notify = vi.fn<(input: NotifyInput) => Promise<string>>().mockResolvedValue('created');
+  const events = { publishNew: vi.fn().mockResolvedValue(undefined) };
   const processor = new StandupRemindProcessor(
     runs as unknown as StandupRunRepository,
     { notify } as unknown as NotificationService,
+    events as unknown as ConstructorParameters<typeof StandupRemindProcessor>[2],
     { removeJobScheduler: vi.fn() } as unknown as Queue<StandupRemindJob>,
   );
   const process = () =>

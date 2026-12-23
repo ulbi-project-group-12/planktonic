@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
 import type { ListNotificationsResponse, NotificationItem } from '@app/contracts';
+import { applyNotificationNew } from '@/entities/notification';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { NotificationCenter } from './notification-center';
@@ -264,5 +265,51 @@ describe('NotificationCenter (UL-341)', () => {
     expect(rows[1]).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(rows[1]).toBeInTheDocument();
+  });
+});
+
+describe('unread badge (UL-342)', () => {
+  function serveCount(unreadCount: number) {
+    server.use(
+      http.get('*/api/notifications/unread-count', () => HttpResponse.json({ unreadCount })),
+    );
+  }
+
+  it('shows no badge while nothing is unread', async () => {
+    serveCount(0);
+    renderWithApi(<NotificationCenter />);
+
+    await screen.findByRole('button', { name: 'Notifications' });
+    expect(screen.queryByText('0')).not.toBeInTheDocument();
+  });
+
+  it('counts the unread on the bell and names them in the trigger label', async () => {
+    serveCount(3);
+    renderWithApi(<NotificationCenter />);
+
+    expect(
+      await screen.findByRole('button', { name: 'Notifications, 3 unread notifications' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('3')).toBeInTheDocument();
+  });
+
+  it('caps the badge at 99+', async () => {
+    serveCount(150);
+    renderWithApi(<NotificationCenter />);
+
+    expect(await screen.findByText('99+')).toBeInTheDocument();
+  });
+
+  it('reads the count again when a notification arrives live', async () => {
+    serveCount(1);
+    const { queryClient } = renderWithApi(<NotificationCenter />);
+    expect(await screen.findByText('1')).toBeInTheDocument();
+
+    serveCount(2);
+    applyNotificationNew(queryClient, {
+      notification: mention('00000000-0000-7000-8000-000000000020'),
+    });
+
+    expect(await screen.findByText('2')).toBeInTheDocument();
   });
 });

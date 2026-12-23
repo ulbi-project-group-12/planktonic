@@ -59,10 +59,22 @@ export class NotificationCenterService {
   async list(userId: string, query: ListNotificationsQuery): Promise<ListNotificationsResponse> {
     const rows = await this.repository.list(userId, query.limit + 1, query.cursor?.toLowerCase());
     const page = rows.slice(0, query.limit);
-    const messages = await this.readableMessages(userId, page);
-    const items = page.map((row): NotificationItem => this.toItem(row, messages));
+    const items = await this.itemsForRows(userId, page);
     const last = items.at(-1);
     return { items, nextCursor: rows.length > query.limit && last ? last.id : null };
+  }
+
+  /**
+   * The items of rows `userId` owns, by exactly the rules of the center's list: the access check
+   * included (UL-342). The realtime event of a new notification is built here, so a client cannot
+   * learn from a socket what `GET /notifications` would never show it.
+   */
+  async itemsForRows(
+    userId: string,
+    rows: readonly NotificationRow[],
+  ): Promise<NotificationItem[]> {
+    const messages = await this.readableMessages(userId, rows);
+    return rows.map((row): NotificationItem => this.toItem(row, messages));
   }
 
   private toItem(

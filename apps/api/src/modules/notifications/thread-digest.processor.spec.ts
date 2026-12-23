@@ -42,11 +42,13 @@ function setup(found: DigestThread | null = thread) {
   const tx = {};
   const readThread = vi.fn().mockResolvedValue(found);
   const withThreadLock = vi.fn((_rootId: string, work: (client: object) => unknown) => work(tx));
+  const events = { publishNew: vi.fn().mockResolvedValue(undefined) };
   const processor = new ThreadDigestProcessor(
     { add } as unknown as Queue,
     { notify, channelLevels } as unknown as NotificationService,
     { withThreadLock, readThread, recipients } as unknown as ThreadDigestRepository,
     { filterChannelReaders } as unknown as AccessService,
+    events as unknown as ConstructorParameters<typeof ThreadDigestProcessor>[4],
   );
   const run = (name: string, data: object) =>
     processor.process({ id: 'job', name, data } as unknown as Job);

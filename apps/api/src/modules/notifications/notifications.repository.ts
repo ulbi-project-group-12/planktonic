@@ -36,6 +36,22 @@ export interface NotificationMessageRow {
   channel: { type: ChannelType; name: string | null; workspace: { slug: string } };
 }
 
+/**
+ * What a `NotificationRow` is read with, in `list` and `findByDedupeKey` alike: one select, so
+ * the two cannot drift apart.
+ */
+const NOTIFICATION_ROW_SELECT = {
+  id: true,
+  type: true,
+  entityType: true,
+  entityId: true,
+  payload: true,
+  groupKey: true,
+  createdAt: true,
+  readAt: true,
+  actor: { select: { id: true, name: true } },
+} as const;
+
 /** The only place that talks to the database for the notification center (UL-341). */
 @Injectable()
 export class NotificationsRepository {
@@ -66,17 +82,19 @@ export class NotificationsRepository {
       where: { userId, ...(beforeId !== undefined && { id: { lt: beforeId } }) },
       orderBy: { id: 'desc' },
       take,
-      select: {
-        id: true,
-        type: true,
-        entityType: true,
-        entityId: true,
-        payload: true,
-        groupKey: true,
-        createdAt: true,
-        readAt: true,
-        actor: { select: { id: true, name: true } },
-      },
+      select: NOTIFICATION_ROW_SELECT,
+    });
+  }
+
+  /**
+   * The one row of this user with this dedupe key, or null: how the worker reads back what it
+   * committed, since `createMany` cannot return the row the database gave a UUIDv7 id (UL-342).
+   * The key is unique per user, so `findUnique` can never hesitate between two rows.
+   */
+  findByDedupeKey(userId: string, dedupeKey: string): Promise<NotificationRow | null> {
+    return this.prisma.notification.findUnique({
+      where: { userId_dedupeKey: { userId, dedupeKey } },
+      select: NOTIFICATION_ROW_SELECT,
     });
   }
 

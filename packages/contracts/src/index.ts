@@ -504,6 +504,8 @@ export {
   MessageDeletedEvent,
   MessageNewEvent,
   MessageUpdatedEvent,
+  NOTIFICATION_NEW_EVENT,
+  NotificationNewEvent,
   PROJECT_ADDED_EVENT,
   ProjectAddedEvent,
   PROJECT_CHANGED_EVENT,

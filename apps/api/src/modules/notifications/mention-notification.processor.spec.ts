@@ -34,15 +34,17 @@ function setup(stillMentioned: string[]) {
   const repository = {
     stillMentioned: vi.fn().mockResolvedValue(new Set(stillMentioned)),
   } as unknown as NotificationsRepository;
+  const events = { publishNew: vi.fn().mockResolvedValue(undefined) };
   const processor = new MentionNotificationProcessor(
     { notify, channelLevels } as unknown as NotificationService,
     repository,
+    events as unknown as ConstructorParameters<typeof MentionNotificationProcessor>[2],
   );
   const job = { id: 'outbox-id', data: payload } as unknown as Job<
     MentionCreatedPayload,
     MentionNotificationResult
   >;
-  return { processor, notify, channelLevels, levels, job };
+  return { processor, notify, channelLevels, levels, job, events };
 }
 
 describe('MentionNotificationProcessor (UL-341)', () => {

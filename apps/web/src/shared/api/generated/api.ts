@@ -539,6 +539,8 @@ import type {
   MessagesUpdateBody,
   MobileConfigResponse,
   NativeTokenPair,
+  NotificationGetUnreadCount200,
+  NotificationGetUnreadCount401,
   NotificationLevelGet400,
   NotificationLevelGet401,
   NotificationLevelGet404,
@@ -14983,6 +14985,132 @@ export function useNotificationList<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getNotificationListQueryOptions(params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getNotificationGetUnreadCountUrl = () => {
+  return `/api/notifications/unread-count`;
+};
+
+/**
+ * @summary How many unread notifications you have
+ */
+export const notificationGetUnreadCount = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<NotificationGetUnreadCount200> => {
+  return apiFetch<NotificationGetUnreadCount200>(getNotificationGetUnreadCountUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getNotificationGetUnreadCountQueryKey = () => {
+  return [`/api/notifications/unread-count`] as const;
+};
+
+export const getNotificationGetUnreadCountQueryOptions = <
+  TData = Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+  TError = ErrorType<NotificationGetUnreadCount401>,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<Awaited<ReturnType<typeof notificationGetUnreadCount>>, TError, TData>
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getNotificationGetUnreadCountQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof notificationGetUnreadCount>>> = ({
+    signal,
+  }) => notificationGetUnreadCount({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type NotificationGetUnreadCountQueryResult = NonNullable<
+  Awaited<ReturnType<typeof notificationGetUnreadCount>>
+>;
+export type NotificationGetUnreadCountQueryError = ErrorType<NotificationGetUnreadCount401>;
+
+/** @summary How many unread notifications you have */
+export function useNotificationGetUnreadCount<
+  TData = Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+  TError = ErrorType<NotificationGetUnreadCount401>,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof notificationGetUnreadCount>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+          TError,
+          Awaited<ReturnType<typeof notificationGetUnreadCount>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary How many unread notifications you have */
+export function useNotificationGetUnreadCount<
+  TData = Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+  TError = ErrorType<NotificationGetUnreadCount401>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof notificationGetUnreadCount>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+          TError,
+          Awaited<ReturnType<typeof notificationGetUnreadCount>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary How many unread notifications you have */
+export function useNotificationGetUnreadCount<
+  TData = Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+  TError = ErrorType<NotificationGetUnreadCount401>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof notificationGetUnreadCount>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary How many unread notifications you have */
+export function useNotificationGetUnreadCount<
+  TData = Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+  TError = ErrorType<NotificationGetUnreadCount401>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof notificationGetUnreadCount>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getNotificationGetUnreadCountQueryOptions(options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;
