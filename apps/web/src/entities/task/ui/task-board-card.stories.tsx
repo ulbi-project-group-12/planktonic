@@ -12,6 +12,7 @@ function task(extra: Partial<BoardTask> = {}): BoardTask {
     priority: 'MEDIUM',
     assignee: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec3', name: 'Ann Lee' },
     dueAt: null,
+    blockedReason: null,
     version: 1,
     ...extra,
   };
@@ -58,6 +59,11 @@ export const LongTitle: Story = {
         'A_title_that_is_one_very_long_word_without_spaces_to_check_wrapping_on_the_card_and_it_keeps_going',
     }),
   },
+};
+
+/** UL-304: the mark is an icon and a word; the reason is in the tooltip and for screen readers. */
+export const Blocked: Story = {
+  args: { task: task({ blockedReason: 'Waiting for the API from the backend' }) },
 };
 
 /** A move of the card waits for the server (UL-296). */

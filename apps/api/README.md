@@ -524,6 +524,15 @@ a new interactive `POST /ai/requests` answer 429 `ai.quota_exhausted`. Keys are 
 A handler must let `ProviderGateBusyError` through, and the whole job runs again after it, so a
 handler that makes several model calls must keep what it already has.
 
+**AI requests whose job is lost (UL-847).** Every minute `ai.request_sweep` looks at the open
+`ai_requests` older than 2 minutes. The state of the `ai.generate` job in Redis decides, not the
+age: a waiting, active or delayed job is alive, so a request held back by the provider's limits is
+not touched. A `QUEUED` row whose job is failed, completed or gone gets its job back; one that
+fails again after two repairs (`repairs` in the job's data) ends `ai.generation_failed`. A
+`RUNNING` row past the longest run (`AI_GENERATION_TIMEOUT_MS` plus 2 minutes) without a live job
+ends `ai.generation_failed` and never runs again. A Redis error stops the rest of the tick; what the
+tick has already changed stays, and the next tick goes on.
+
 **The AI assistant's handlers (UL-409).** Handlers live in `modules/ai/handlers`, at most one per
 `AiKind`, and are registered in `AI_HANDLERS`. So far only `TASKS` has one: a request of any other
 kind is accepted and ends `ai.generation_failed`. A handler reads through `AiSourcesRepository`, never writes, and treats
@@ -532,7 +541,8 @@ thread of a project channel (its root and the newest 100 replies, 20 000 charact
 10 task drafts; the user creates the tasks through the ordinary task API. Citations are stored
 without text (`storedMessageCitation`); `AiCitationAccess` fills them for the reader on every read. An
 author who can no longer read the scope gets the request with `result: null`. A handler passes
-`confirmAccess` to `AiProvider.chat` as `beforeSend`, wraps its queries in `untilAborted`, and throws
+`confirmAccess` to `AiProvider.chat` as `beforeSend` (it also stops a run whose request has ended
+meanwhile, UL-847), wraps its queries in `untilAborted`, and throws
 `AiAfterAnswerError` for a failure after the model answered, so that the tokens are counted.
 
 **Stopping the worker (UL-255).** On SIGTERM (`docker stop`, a release) or SIGINT the worker
@@ -734,7 +744,7 @@ requests are left out of this HTTP histogram because long-polling would dominate
 realtime-specific metrics are a separate task.
 
 The worker also serves `ai_gate_delayed_total{key, reason}` and `ai_queue_wait_seconds{key}`
-(UL-539).
+(UL-539), and `ai_requests_swept_total{outcome}` (UL-847).
 
 **Worker (UL-258).** The worker runs the same listener on `API_METRICS_HOST:WORKER_METRICS_PORT`
 (`http://127.0.0.1:9465/metrics` in host development), switched by the same
@@ -777,9 +787,11 @@ e.g. `pnpm --filter @app/api start | pnpm dlx pino-pretty`.
   the id in `x-request-id`. A line written while a request is handled has the same `req` record.
 - The request record holds the method, the URL, `requestId`, `instanceId` and, on the completion
   line of an authenticated request, `userId`. Headers, cookies and bodies are never logged. The
-  URL loses the `token` and `X-Amz-*` query params and the invite token of
-  `/api/invites/:token` (logged as `/api/invites/[redacted]`). A new route with a secret in its
-  path must be added to `SECRET_PATH_SEGMENTS` in `src/core/logging/request-logging.ts`.
+  URL loses the `token`, `code`, `q` (search text) and `X-Amz-*` query params and the invite
+  token of `/api/invites/:token` (logged as `/api/invites/[redacted]`). A new route with a secret
+  in its path must be added to `SECRET_PATH_SEGMENTS` in `src/core/logging/request-logging.ts`.
+  Traefik's access log is separate and keeps the query string; Alloy cuts it before Loki
+  (docs/prod-compose.md).
 - `redact` is the second net for values a manual log call or a future serializer accidentally
   includes: the authorization, proxy-authorization, cookie, set-cookie, `x-hub-signature-256`
   and Telegram secret headers of any `headers` object one level down (`req`, `res`, a socket
@@ -821,7 +833,7 @@ exported variables first, then the repo-root `.env` in development.
 - **Privacy, the logs' rule (UL-169):** SDK 11 has no `sendDefaultPii`; its `dataCollection`
   defaults collect bodies, headers, cookies and query params, so every category is switched off
   in `src/core/errors/error-reporting.ts`. `beforeSend` (`scrubEvent`) is the second net: the
-  request keeps only its method and the URL as the logs filter it (no `token`/`X-Amz-*` param, no
+  request keeps only its method and the URL as the logs filter it (no `token`/`q`/`X-Amz-*` param, no
   invite token), user, breadcrumbs, extra data and frame variables are removed, and an exception
   message keeps only its first line, at most 300 characters, with bearer values and JWTs replaced
   by `[redacted]` (Prisma lists a call's arguments, message text among them, from line two on).

@@ -19,6 +19,7 @@ import { SettingsModule } from './core/settings/settings.module.js';
 import { WorkerMaintenance } from './core/settings/worker-maintenance.js';
 import { StorageModule } from './core/storage/storage.module.js';
 import { AiWorkerModule } from './modules/ai/ai.module.js';
+import { AiRequestSweepModule } from './modules/ai/sweep/ai-request-sweep.module.js';
 import { AiCatalogClient } from './modules/ai/catalog/ai-catalog.client.js';
 import { AiCatalogRepository } from './modules/ai/catalog/ai-catalog.repository.js';
 import { AiCatalogSyncProcessor } from './modules/ai/catalog/ai-catalog-sync.processor.js';
@@ -82,6 +83,7 @@ import { TaskDueSoonProcessor } from './modules/tasks/task-due-soon.processor.js
     NotificationsWorkerModule,
     // The chat client (UL-382): only the worker calls the model.
     AiWorkerModule,
+    AiRequestSweepModule,
   ],
   providers: [
     WorkerMaintenance,

@@ -9,7 +9,13 @@ import type { ListSavedMessagesResponse, SavedMessageItem } from '@app/contracts
 import { MessageRow } from '@/entities/message';
 import { useWorkspaceMembers } from '@/entities/workspace';
 import { useToggleSavedMessage } from '@/features/save-message';
-import { getSavedMessageListQueryKey, savedMessageList, useAuthMe } from '@/shared/api';
+import {
+  getSavedMessageListQueryKey,
+  isAccessRefusal,
+  savedMessageList,
+  useAuthMe,
+  useIsQueryInvalidated,
+} from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
@@ -39,6 +45,7 @@ export function SavedMessagesList({ workspaceSlug }: SavedMessagesListProps) {
       }) as Promise<ListSavedMessagesResponse>,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
   });
+  const isUnconfirmed = useIsQueryInvalidated(getSavedMessageListQueryKey(workspaceSlug));
   const names = useMemo(
     () => new Map((members.data ?? []).map((member) => [member.userId, member.name])),
     [members.data],
@@ -52,20 +59,29 @@ export function SavedMessagesList({ workspaceSlug }: SavedMessagesListProps) {
       </div>
     );
   }
-  if (saved.isError) {
-    return (
-      <div className="flex flex-col items-start gap-2">
-        <Typography color="text-secondary">{t('loadFailed')}</Typography>
-        <Button type="button" variant="secondary" onClick={() => void saved.refetch()}>
-          {tCommon('retry')}
-        </Button>
-      </div>
-    );
-  }
+  const failure = saved.isError ? (
+    <div className="flex flex-col items-start gap-2">
+      <Typography color="text-secondary">{t('loadFailed')}</Typography>
+      <Button
+        type="button"
+        variant="secondary"
+        onClick={() => void (saved.isFetchNextPageError ? saved.fetchNextPage() : saved.refetch())}
+      >
+        {tCommon('retry')}
+      </Button>
+    </div>
+  ) : null;
 
-  const items = saved.data.pages.flatMap((page) => page.items);
+  // A failed refresh or later page keeps the rows, unless the server refused to show them.
+  const items = saved.data?.pages.flatMap((page) => page.items) ?? [];
+  if (failure && (items.length === 0 || isAccessRefusal(saved.error))) return failure;
   if (items.length === 0) {
-    return <Typography color="text-secondary">{t('empty')}</Typography>;
+    // Rows of a lost channel are taken out by hand: only the server can say that none is left.
+    return (
+      <Typography color="text-secondary" className={isUnconfirmed ? 'invisible' : undefined}>
+        {t('empty')}
+      </Typography>
+    );
   }
 
   const channelLabel = (channel: SavedMessageItem['channel']) => {
@@ -149,6 +165,8 @@ export function SavedMessagesList({ workspaceSlug }: SavedMessagesListProps) {
           {t('loadMore')}
         </Button>
       ) : null}
+      {/* Under the rows, so that it does not move them. */}
+      {failure}
     </div>
   );
 }

@@ -1,6 +1,11 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { SEARCH_QUERY_MAX_LENGTH } from '@app/contracts';
-import { getSearchMessagesQueryKey, type SearchMessagesParams, searchMessages } from '@/shared/api';
+import {
+  getSearchMessagesQueryKey,
+  type SearchMessagesParams,
+  searchMessages,
+  useIsQueryInvalidated,
+} from '@/shared/api';
 
 /** Hits per page: enough to fill a screen, small enough for a fast first answer. */
 export const SEARCH_RESULTS_PAGE_SIZE = 20;
@@ -18,6 +23,9 @@ export function normalizeSearchQuery(raw: string | null | undefined): string {
  * `nextCursor`, narrowed by the filters (UL-364). Nothing is requested for an empty query or
  * while `enabled` is false. Any text is safe to send as it is: the
  * server hands it to `websearch_to_tsquery`, which never fails on syntax.
+ *
+ * `isUnconfirmed`: the shown pages wait for a new answer, for example because the hits of a lost
+ * channel were taken out of them (`entities/channel`, access events).
  */
 export function useMessageSearch(
   workspaceSlug: string,
@@ -26,8 +34,10 @@ export function useMessageSearch(
   enabled = true,
 ) {
   const params: SearchMessagesParams = { q, limit: String(SEARCH_RESULTS_PAGE_SIZE), ...filters };
-  return useInfiniteQuery({
-    queryKey: getSearchMessagesQueryKey(workspaceSlug, params),
+  const queryKey = getSearchMessagesQueryKey(workspaceSlug, params);
+  const isUnconfirmed = useIsQueryInvalidated(queryKey);
+  const search = useInfiniteQuery({
+    queryKey,
     queryFn: ({ pageParam, signal }) =>
       searchMessages(
         workspaceSlug,
@@ -38,4 +48,5 @@ export function useMessageSearch(
     getNextPageParam: (lastPage) => lastPage.nextCursor,
     enabled: enabled && q !== '',
   });
+  return { search, isUnconfirmed };
 }

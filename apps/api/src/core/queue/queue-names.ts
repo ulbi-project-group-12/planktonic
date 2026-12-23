@@ -38,6 +38,8 @@ export const QUEUES = {
   aiGenerate: 'ai.generate',
   /** Every 6 h: the free models of the provider's catalog → `ai_models` (UL-547). */
   aiCatalogSync: 'ai.catalog_sync',
+  /** Every minute: AI requests whose `ai.generate` job is lost (UL-847). */
+  aiRequestSweep: 'ai.request_sweep',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
