@@ -20,6 +20,8 @@ import { AiScopeAccess } from './ai-scope-access.js';
 import { AiSourcesRepository } from './ai-sources.repository.js';
 import { TaskDraftsHandler } from './handlers/task-drafts.handler.js';
 import { ProviderGate } from './provider-gate.js';
+import { AiRetrievalRepository } from './retrieval/ai-retrieval.repository.js';
+import { AiRetrievalService } from './retrieval/ai-retrieval.service.js';
 
 /** The api reads the gate (quota, queue estimate), the worker also takes its slots. */
 const providerGate = {
@@ -100,6 +102,9 @@ export class AiModule {}
     AiScopeAccess,
     AiCancelBus,
     AiGenerateProcessor,
+    // The search over ai_chunks (UL-393), for the handlers of this module only.
+    AiRetrievalRepository,
+    AiRetrievalService,
   ],
   exports: [AiProvider, AiEmbedder],
 })

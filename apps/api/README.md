@@ -538,6 +538,13 @@ fails again after two repairs (`repairs` in the job's data) ends `ai.generation_
 ends `ai.generation_failed` and never runs again. A Redis error stops the rest of the tick; what the
 tick has already changed stays, and the next tick goes on.
 
+**Searching `ai_chunks` for a user (UL-393).** `modules/ai/retrieval` holds the only query that reads
+the index for a person. The access rule is in its `WHERE`: a chunk of a channel needs that channel in
+`listReadableChannelIds`, and a project (`listContentReadableProjectIds`) opens only a chunk without a
+channel. The lists are read after the question is embedded and never kept. A hit is a pointer (ids and
+a distance), never text: read the live rows. A handler that builds a prompt from hits calls
+`AiRetrievalService.confirmReadable` right before it sends the prompt.
+
 **The AI assistant's handlers (UL-409).** Handlers live in `modules/ai/handlers`, at most one per
 `AiKind`, and are registered in `AI_HANDLERS`. So far only `TASKS` has one: a request of any other
 kind is accepted and ends `ai.generation_failed`. A handler reads through `AiSourcesRepository`, never writes, and treats
