@@ -916,9 +916,14 @@ export class WorkspaceService {
       throw apiError(403, 'invite.list_forbidden');
     }
 
-    const actorRole = await this.access.getWorkspaceRole(user, workspace.id);
-    const roles = actorRole === 'OWNER' ? undefined : (['MEMBER'] as const);
-    const invites = await this.repository.listActiveInvites(workspace.id, roles);
+    const active = await this.repository.listActiveInvites(workspace.id);
+    // Asked after the rows are read: a former owner whose transfer (UL-877) committed meanwhile
+    // must not see an ADMIN invite of the new one.
+    const seesAll = await this.access.can(user, 'workspace.invite.list', {
+      workspaceId: workspace.id,
+      targetRole: 'ADMIN',
+    });
+    const invites = active.filter(({ role }) => seesAll || role === 'MEMBER');
     return ListInvitesResponseSchema.parse(
       invites.map((invite) => ({
         ...invite,

@@ -787,10 +787,9 @@ describe('WorkspaceService.listInvites', () => {
   };
 
   it('returns active invitations as ISO contract rows for an owner', async () => {
-    const { service, findBySlug, can, getWorkspaceRole, listActiveInvites } = setup();
+    const { service, findBySlug, can, listActiveInvites } = setup();
     findBySlug.mockResolvedValue(workspace);
     can.mockResolvedValue(true);
-    getWorkspaceRole.mockResolvedValue('OWNER');
     listActiveInvites.mockResolvedValue([row]);
 
     await expect(service.listInvites(input.slug, userId)).resolves.toEqual([
@@ -804,18 +803,24 @@ describe('WorkspaceService.listInvites', () => {
       workspaceId: workspace.id,
       targetRole: 'MEMBER',
     });
-    expect(listActiveInvites).toHaveBeenCalledExactlyOnceWith(workspace.id, undefined);
+    expect(listActiveInvites).toHaveBeenCalledExactlyOnceWith(workspace.id);
   });
 
-  it('limits an administrator to invitations for the MEMBER role', async () => {
-    const { service, findBySlug, can, getWorkspaceRole, listActiveInvites } = setup();
+  it('limits to MEMBER invitations by the role read after the list, not before it', async () => {
+    const { service, findBySlug, can, listActiveInvites } = setup();
     findBySlug.mockResolvedValue(workspace);
-    can.mockResolvedValue(true);
-    getWorkspaceRole.mockResolvedValue('ADMIN');
-    listActiveInvites.mockResolvedValue([]);
+    let owner = true;
+    can.mockImplementation((_user, _permission, scope) =>
+      Promise.resolve(owner || scope?.targetRole !== 'ADMIN'),
+    );
+    listActiveInvites.mockImplementation(() => {
+      owner = false; // the transfer commits while the rows are read
+      const rows = [{ ...row, id: workspace.id, role: 'ADMIN' as const }, row];
+      return Promise.resolve(rows) as ReturnType<WorkspaceRepository['listActiveInvites']>;
+    });
 
-    await expect(service.listInvites(input.slug, userId)).resolves.toEqual([]);
-    expect(listActiveInvites).toHaveBeenCalledExactlyOnceWith(workspace.id, ['MEMBER']);
+    const invites = await service.listInvites(input.slug, userId);
+    expect(invites.map(({ id }) => id)).toEqual([row.id]);
   });
 
   it('returns 403 to a visible workspace member and 404 when the workspace is hidden', async () => {

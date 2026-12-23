@@ -7,6 +7,7 @@ import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js
 import { userRoom } from '../../src/core/realtime/rooms.js';
 import { type Prisma, WsRole } from '../../src/generated/prisma/client.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
+import { WorkspaceRepository } from '../../src/modules/workspace/workspace.repository.js';
 import { recordEvents } from './support/events.js';
 import { authorization } from './support/http.js';
 import { impersonate } from './support/impersonate.js';
@@ -389,6 +390,30 @@ describe('POST /api/workspaces/:slug/members/:userId/ownership', () => {
       expect(revokedAt).toBeNull();
     },
   );
+
+  it('does not let an account deactivated after the check revoke an invitation', async () => {
+    const { workspaceId, admin } = await setup();
+    const invite = await stand.prisma.invite.create({
+      data: {
+        workspaceId,
+        createdById: owner,
+        role: WsRole.MEMBER,
+        tokenHash: randomUUIDv7(),
+        expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      },
+    });
+    const repository = stand.apps[0]!.get(WorkspaceRepository);
+    const revoke = () => repository.revokeInvite(invite, admin, (role) => role !== null);
+    const deactivate = (deactivatedAt: Date | null) =>
+      stand.prisma.user.update({ where: { id: admin }, data: { deactivatedAt } });
+
+    await deactivate(new Date());
+    expect(await revoke()).toBe(false);
+    const { revokedAt } = await stand.prisma.invite.findUniqueOrThrow({ where: { id: invite.id } });
+    expect(revokedAt).toBeNull();
+    await deactivate(null);
+    expect(await revoke()).toBe(true);
+  });
 
   it('gives the new owner the rights of an owner and takes them from the former one', async () => {
     const { admin, member } = await setup();

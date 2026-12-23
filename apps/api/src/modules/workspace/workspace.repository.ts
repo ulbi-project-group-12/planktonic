@@ -756,14 +756,13 @@ export class WorkspaceRepository {
     return this.prisma.invite.findUnique({ where: { tokenHash }, select: inviteSelect });
   }
 
-  listActiveInvites(workspaceId: string, roles?: readonly InviteRole[]) {
+  listActiveInvites(workspaceId: string) {
     return this.prisma.invite.findMany({
       where: {
         workspaceId,
         expiresAt: { gt: new Date() },
         revokedAt: null,
         consumedAt: null,
-        ...(roles ? { role: { in: [...roles] } } : {}),
       },
       select: {
         id: true,
@@ -791,9 +790,11 @@ export class WorkspaceRepository {
   ): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
       const [membership] = await tx.$queryRaw<{ role: WsRole }[]>`
-        SELECT role FROM workspace_members
-        WHERE workspace_id = ${workspaceId}::uuid AND user_id = ${actorId}::uuid
-        FOR SHARE
+        SELECT wm.role FROM workspace_members wm
+        JOIN users u ON u.id = wm.user_id
+        WHERE wm.workspace_id = ${workspaceId}::uuid AND wm.user_id = ${actorId}::uuid
+          AND u.deactivated_at IS NULL
+        FOR SHARE OF wm
       `;
       if (!canRevoke(membership?.role ?? null)) return false;
       await tx.invite.updateMany({
