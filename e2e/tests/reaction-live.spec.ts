@@ -14,7 +14,8 @@ import { expect, test } from '../support/test.js';
  * UL-735: a reaction of one member appears at another without a reload, and a removed one
  * disappears at both. The member (saved session) and the owner (a browser of their own) have the
  * same channel open. The feed's own recovery read runs once a minute, far beyond the assertion
- * timeout, so only the live events can satisfy the checks on the other person's page.
+ * timeout. A socket that reconnects reads the messages again over HTTP, though, so the test also
+ * checks that neither page opened a new realtime connection while it was watching.
  */
 
 const EMOJI = '🎉';
@@ -29,6 +30,25 @@ function chipName(key: 'chip' | 'chipMine', count: number): string {
 
 function reactions(page: Page, text: string) {
   return messageRow(page, text).getByRole('group', { name: t('chat.reactions.label') });
+}
+
+/**
+ * The realtime connections a page has started: a Socket.IO handshake is the request without a
+ * session id, by long polling (how the client starts) or a websocket.
+ */
+function watchConnections(page: Page): string[] {
+  const handshakes: string[] = [];
+  const note = (address: string) => {
+    const url = new URL(address);
+    if (url.pathname === '/socket.io/' && !url.searchParams.has('sid')) handshakes.push(address);
+  };
+  page.on('request', (request) => {
+    note(request.url());
+  });
+  page.on('websocket', (socket) => {
+    note(socket.url());
+  });
+  return handshakes;
 }
 
 /** The chip as its reader sees it: the count, and whether their own reaction is in it. */
@@ -57,6 +77,7 @@ test('a reaction and its removal reach the other member without a reload', async
     const other = await openOwnerBrowser(browser, testInfo);
     ownerContext = other.context;
     const owner = other.page;
+    const connections = [watchConnections(member), watchConnections(owner)];
     await member.goto(channel.path);
     await owner.goto(channel.path);
     await expect(messageRow(member, text)).toBeVisible();
@@ -70,6 +91,9 @@ test('a reaction and its removal reach the other member without a reload', async
     const pong = `pong ${uniqueId()}`;
     await sendMessage(member, pong);
     await expect(messageRow(owner, pong)).toBeVisible();
+    const connected = connections.map((handshakes) => handshakes.length);
+    // Both were seen connecting, so the watch does see a handshake.
+    for (const count of connected) expect(count).toBeGreaterThan(0);
 
     await chooseMessageAction(member, text, t('chat.feed.reactAction'));
     await member
@@ -100,6 +124,10 @@ test('a reaction and its removal reach the other member without a reload', async
       await expect(messageRow(page, text)).toBeVisible();
       await expect(reactions(page, text)).toHaveCount(0);
     }
+    expect(
+      connections.map((handshakes) => handshakes.length),
+      'a page reconnected its socket: its HTTP catch-up can show reactions without a live event',
+    ).toEqual(connected);
   } finally {
     await ownerContext?.close();
     await api.dispose();
