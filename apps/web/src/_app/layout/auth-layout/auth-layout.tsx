@@ -1,7 +1,6 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
-import { LocaleSwitcher } from '@/features/locale-switch';
 import { ThemeSwitcher } from '@/features/theme-switch';
 import { routes } from '@/shared/config';
 import { BrandMark } from '@/shared/ui/brand-mark';
@@ -18,7 +17,6 @@ export function AuthLayout({ children }: Readonly<{ children: ReactNode }>) {
           <span className="text-body-s font-bold">{PRODUCT_DISPLAY_NAME}</span>
         </Link>
         <div className="flex items-center gap-2">
-          <LocaleSwitcher />
           <ThemeSwitcher />
         </div>
       </header>

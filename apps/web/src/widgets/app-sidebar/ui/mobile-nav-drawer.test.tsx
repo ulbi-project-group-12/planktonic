@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
@@ -72,14 +72,9 @@ describe('MobileNavDrawer', () => {
     );
   });
 
-  it('names the drawer in English and carries the language switch', () => {
+  it('names the drawer and its close button in English', () => {
     renderWithApi(<MobileNavDrawer open onOpenChange={vi.fn()} />);
     expect(screen.getByRole('dialog', { name: 'Navigation' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Close menu' })).toBeInTheDocument();
-    const language = screen.getByRole('group', { name: 'Language' });
-    expect(within(language).getByRole('link', { name: 'Русский' })).toHaveAttribute(
-      'href',
-      '/set-locale?locale=ru&returnTo=%2Fworkspaces',
-    );
   });
 });

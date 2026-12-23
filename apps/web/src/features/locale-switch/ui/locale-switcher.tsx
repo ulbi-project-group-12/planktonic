@@ -23,9 +23,10 @@ interface LocaleSwitcherProps {
 }
 
 /**
- * EN/RU (UL-450), for the landing header now and the app header later. Plain links to
- * `/set-locale`, which stores the choice in a cookie and returns to this page, so it works
- * without JS and the next visit opens in the chosen language.
+ * EN/RU (UL-450) — the landing header carries the only switcher: inside the app the language is
+ * a profile setting (UL-746). Plain links to `/set-locale`, which stores the choice in a cookie
+ * and returns to this page, so it works without JS and the next visit opens in the chosen
+ * language.
  *
  * Signed in (UL-451), a click saves the language to the profile instead, so it follows the
  * account to other devices and into letters, and the page switches without leaving it. The
