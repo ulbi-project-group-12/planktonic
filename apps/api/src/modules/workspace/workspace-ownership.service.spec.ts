@@ -99,6 +99,16 @@ describe('WorkspaceOwnershipService.transfer', () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
+  it('refuses the caller as the target before it reads any role', async () => {
+    const { service, transfer, getWorkspaceRole } = setup();
+    await expect(service.transfer('team', ownerId.toUpperCase(), caller)).rejects.toMatchObject({
+      status: 403,
+      response: { code: 'workspace.transfer_forbidden' },
+    });
+    expect(getWorkspaceRole).not.toHaveBeenCalled();
+    expect(transfer).not.toHaveBeenCalled();
+  });
+
   it('answers a repeat whose first request commits between the two reads of the roles', async () => {
     const { service, transfer, can, getWorkspaceRole, requireRecent, publish } = setup();
     getWorkspaceRole.mockResolvedValueOnce('MEMBER').mockResolvedValue('OWNER');

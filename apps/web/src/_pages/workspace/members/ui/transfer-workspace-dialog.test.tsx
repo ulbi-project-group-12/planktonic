@@ -215,6 +215,7 @@ describe('TransferWorkspaceDialog', () => {
     expect(await within(dialog).findByText(/has just been changed by someone else/)).toBeVisible();
     await press(dialog, 'Transfer');
     expect(await within(dialog).findByText('No answer from the server')).toBeVisible();
+    expect(dialog).toHaveTextContent('if the workspace has already been transferred, nothing will');
     await press(dialog, 'Transfer');
     await expectDone();
   });

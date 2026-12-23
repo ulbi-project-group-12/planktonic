@@ -38,7 +38,7 @@
     "pending": "Transferring…",
     "failed": "The workspace was not transferred",
     "unknown": "No answer from the server",
-    "unknownHint": "The workspace may already have a new owner. Check your connection and press the button again: a repeat is safe.",
+    "unknownHint": "The workspace may already have a new owner. Check your connection and press the button again: if the workspace has already been transferred, nothing will change.",
     "done": "{name} is now the owner. You are an admin."
   },
   "invite": {

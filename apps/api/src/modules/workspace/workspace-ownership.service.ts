@@ -46,6 +46,9 @@ export class WorkspaceOwnershipService {
       if (!found || !(await this.access.can(actor, 'workspace.read', { workspaceId: found.id }))) {
         throw apiError(404, 'workspace.not_found');
       }
+      // Before the roles are read: a transfer to the caller may commit between the reads, and an
+      // owner as their own target would pass for a repeat and be written without a re-authentication.
+      if (targetId === actor.id) throw apiError(403, 'workspace.transfer_forbidden');
       const workspaceId = found.id;
       let targetRole = await this.access.getWorkspaceRole({ id: targetId }, workspaceId);
       if (!targetRole) throw apiError(404, 'workspace.member_not_found');
@@ -65,8 +68,6 @@ export class WorkspaceOwnershipService {
           targetRole = await this.access.getWorkspaceRole({ id: targetId }, workspaceId);
           if (targetRole !== 'OWNER') throw apiError(403, 'workspace.transfer_forbidden');
         }
-      } else if (targetId === actor.id) {
-        throw apiError(403, 'workspace.transfer_forbidden');
       }
 
       const outcome = await this.repository.transfer(

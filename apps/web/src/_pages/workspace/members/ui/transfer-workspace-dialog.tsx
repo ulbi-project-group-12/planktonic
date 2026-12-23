@@ -26,7 +26,7 @@ interface TransferWorkspaceDialogProps {
 /**
  * The owner hands the workspace over to `member` (UL-877): says who becomes the owner and that
  * only they can give it back, then asks to confirm the identity when the api wants it (UL-484).
- * It stays open on a refusal and shows why; a repeat after a lost answer is safe.
+ * It stays open on a refusal and shows why, and lets repeat after a lost answer: the api changes nothing when it is done already.
  */
 export function TransferWorkspaceDialog({
   workspaceSlug,
