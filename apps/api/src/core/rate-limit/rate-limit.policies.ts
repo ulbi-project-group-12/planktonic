@@ -11,8 +11,9 @@ export interface RateLimitWindow {
  *
  * - `message.send`: 5 per 5 s against bursts and 60 per minute against a steady flood.
  * - `typing`: 1 per 2 s; the socket drops the rest silently.
- * - `upload`: upload links (UL-418). 30 per minute holds three messages of the most files each;
- *   300 per hour caps how much one user can put into storage.
+ * - `upload`: upload links, one per file (UL-418). 60 per minute lets a user drop a folder of
+ *   photos or fill several messages of 10 files in a row; 300 per hour caps how much one user can
+ *   put into storage.
  */
 export const RATE_LIMIT_POLICIES = {
   'message.send': [
@@ -21,7 +22,7 @@ export const RATE_LIMIT_POLICIES = {
   ],
   typing: [{ limit: 1, windowMs: 2_000 }],
   upload: [
-    { limit: 30, windowMs: 60_000 },
+    { limit: 60, windowMs: 60_000 },
     { limit: 300, windowMs: 3_600_000 },
   ],
 } as const satisfies Record<string, readonly RateLimitWindow[]>;

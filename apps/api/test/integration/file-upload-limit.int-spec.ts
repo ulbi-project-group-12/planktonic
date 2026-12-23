@@ -1,5 +1,5 @@
 // UL-418: upload links are limited per user through the shared guard of UL-417, with the same
-// 429 as a message send. The limit is lowered here so that no test asks for 30 links.
+// 429 as a message send. The limit is lowered here so that no test asks for 60 links.
 // Run with `pnpm test:integration`.
 import { randomUUID } from 'node:crypto';
 import type { INestApplication } from '@nestjs/common';
