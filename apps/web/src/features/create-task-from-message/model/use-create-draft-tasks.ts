@@ -40,8 +40,20 @@ interface UseCreateDraftTasksOptions {
   rootId: string;
   /** Called for every task that exists, after the window has closed too. */
   onCreated?: (task: MessageTask) => void;
-  /** The window was closed during a run: `created` tasks exist, `left` ones do not. */
-  onStopped: (outcome: { created: number; left: number }) => void;
+  /** The window was closed during a run, so nothing on screen says how it ended. */
+  onStopped: (outcome: StoppedRun) => void;
+}
+
+export interface StoppedRun {
+  /** Tasks that exist. */
+  created: number;
+  /** One more was sent and not answered: it may exist. The run stops there, so never two. */
+  isUnanswered: boolean;
+  /** Tasks that do not exist: refused, or never sent. */
+  left: number;
+  /** The keys of the created tasks whose assignee was refused, and of those with no answer. */
+  assigneeRefused: string[];
+  assigneeUnconfirmed: string[];
 }
 
 /**
@@ -111,7 +123,7 @@ export function useCreateDraftTasks({
   return async (rows: readonly DraftTaskToSend[]): Promise<void> => {
     const opening = openRef.current;
     const session = getSessionStamp();
-    let created = 0;
+    const outcomes: DraftTaskResult[] = [];
     for (const [done, { index, task }] of rows.entries()) {
       if (!opening.isOpen) break;
       updateThreadDrafts(key, () => ({ run: { done, total: rows.length } }));
@@ -120,12 +132,13 @@ export function useCreateDraftTasks({
       // After a sign-out there is nobody to tell.
       if (result === null || session !== getSessionStamp()) return;
       setTaskResult(key, index, result);
-      if (result.status === 'created') created += 1;
+      outcomes.push(result);
       if (result.status === 'unknown') break;
       if (result.status === 'failed' && result.error === null) break;
     }
     updateThreadDrafts(key, () => ({ run: null }));
-    if (created > 0 && rows.some(({ task }) => task.assigneeId !== null)) {
+    const created = outcomes.filter((result) => result.status === 'created');
+    if (created.length > 0 && rows.some(({ task }) => task.assigneeId !== null)) {
       // The lists were read again when the tasks appeared, maybe before they had assignees.
       void refreshTaskQuery(queryClient, taskKeys.list(workspaceSlug, projectKey));
       void refreshTaskQuery(queryClient, taskKeys.board(workspaceSlug, projectKey));
@@ -134,7 +147,16 @@ export function useCreateDraftTasks({
     // Closed, and not opened again since: an open window shows the outcome itself.
     if (!isWindowOpen(key)) {
       dropFinishedDrafts(key);
-      onStopped({ created, left: rows.length - created });
+      const isUnanswered = outcomes.some(({ status }) => status === 'unknown');
+      const keysOf = (assignee: 'refused' | 'unconfirmed') =>
+        created.filter((task) => task.assignee === assignee).map(({ taskKey }) => taskKey);
+      onStopped({
+        created: created.length,
+        isUnanswered,
+        left: rows.length - created.length - (isUnanswered ? 1 : 0),
+        assigneeRefused: keysOf('refused'),
+        assigneeUnconfirmed: keysOf('unconfirmed'),
+      });
     }
   };
 }

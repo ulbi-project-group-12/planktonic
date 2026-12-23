@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
+import { useLayoutEffect, useRef } from 'react';
 import { Controller, type FieldError, type UseFormReturn } from 'react-hook-form';
 import {
   TASK_DESCRIPTION_MAX_LENGTH,
@@ -30,6 +31,9 @@ export function knownAssignee(assigneeId: string | null, assignees: DraftAssigne
   if (assignees.status !== 'ready') return null;
   return assignees.people.some(({ id }) => id === assigneeId) ? assigneeId : null;
 }
+
+/** How long after a run a press on "Send again" is still the double tap that began the run. */
+export const SETTLED_PRESS_GUARD_MS = 500;
 
 interface DraftTaskRowProps {
   form: UseFormReturn<TaskDraftsFormValues>;
@@ -81,6 +85,13 @@ export function DraftTaskRow({
         return t('form.validation.titleRequired');
     }
   };
+
+  // With an instant answer the button is back under the finger before the second tap of a double
+  // one, and every press may create one more task.
+  const settledAtRef = useRef(0);
+  useLayoutEffect(() => {
+    if (!locked) settledAtRef.current = performance.now();
+  }, [locked, result]);
 
   const isAssigneeUnknown = assigneeId !== null && knownAssignee(assigneeId, assignees) === null;
   const assigneeHint =
@@ -167,7 +178,13 @@ export function DraftTaskRow({
               size="s"
               // Not on the text it answers to: a second tap on "Create" cannot reach it either.
               className={cn('ml-auto', locked && 'invisible')}
-              onClick={onSendAgain}
+              onClick={(event) => {
+                // `detail` is 0 for the keyboard and a screen reader: they have no double tap.
+                const isPointer = event.detail > 0;
+                const elapsed = performance.now() - settledAtRef.current;
+                if (isPointer && elapsed < SETTLED_PRESS_GUARD_MS) return;
+                onSendAgain();
+              }}
             >
               {t('aiDrafts.result.sendAgain')}
             </Button>

@@ -49,12 +49,15 @@ export function SuggestTasks({ isOffered, onClosed, ...drafts }: SuggestTasksPro
           variant="secondary"
           size="s"
           aria-haspopup="dialog"
+          aria-label={t('open')}
+          // Only the icon on narrow screens: the thread's header has no room for the words there.
+          className="max-desktop-s:size-11 max-desktop-s:px-0"
           onClick={() => {
             setIsOpen(true);
           }}
         >
           <Sparkles aria-hidden />
-          {t('open')}
+          <span className="max-desktop-s:hidden">{t('open')}</span>
         </Button>
       ) : null}
       <AiTaskDraftsDialog

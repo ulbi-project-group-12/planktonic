@@ -348,11 +348,21 @@ function DraftsForm({
     projectKey,
     rootId,
     onCreated,
-    onStopped: ({ created, left }) => {
+    onStopped: ({ created, isUnanswered, left, assigneeRefused, assigneeUnconfirmed }) => {
+      const notes = [
+        isUnanswered && t('stoppedUnknown'),
+        assigneeRefused.length > 0 && t('stoppedRefused', { keys: assigneeRefused.join(', ') }),
+        assigneeUnconfirmed.length > 0 &&
+          t('stoppedUnconfirmed', { keys: assigneeUnconfirmed.join(', ') }),
+        left > 0 && t('stoppedLeft', { left }),
+      ].filter((note) => note !== false);
+      const needsCheck =
+        isUnanswered || assigneeRefused.length > 0 || assigneeUnconfirmed.length > 0;
       toast({
-        palette: left > 0 ? 'info' : 'success',
-        title: t('stopped', { created }),
-        description: left > 0 ? t('stoppedLeft', { left }) : undefined,
+        palette: needsCheck ? 'warning' : left > 0 ? 'info' : 'success',
+        // "No tasks created" would be a promise that nobody can make here.
+        title: created === 0 && isUnanswered ? t('stoppedNoAnswer') : t('stopped', { created }),
+        description: notes.length > 0 ? notes.join(' ') : undefined,
       });
     },
   });

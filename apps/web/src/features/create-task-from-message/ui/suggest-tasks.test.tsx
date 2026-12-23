@@ -20,6 +20,7 @@ import {
 } from '@/shared/lib/testing';
 import { toast } from '@/shared/ui/toast';
 import { resetThreadDrafts } from '../model/task-drafts-store';
+import { SETTLED_PRESS_GUARD_MS } from './draft-task-row';
 import { SuggestTasks } from './suggest-tasks';
 
 vi.mock('@/shared/ui/toast', () => ({ toast: vi.fn() }));
@@ -168,6 +169,12 @@ async function openForm() {
     expect(createButton()).toBeEnabled();
   });
 }
+
+/** "Send again" ignores the pointer right after a run; this is somebody who has read the row. */
+const letSettle = () => {
+  const now = performance.now.bind(performance);
+  vi.spyOn(performance, 'now').mockImplementation(() => now() + SETTLED_PRESS_GUARD_MS);
+};
 
 const setOnline = (isOnline: boolean) => {
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(isOnline);
@@ -409,10 +416,53 @@ describe('the form', () => {
     expect(api.titles()).toEqual(['One', 'Two']);
     expect(createButton()).toBeDisabled();
 
+    letSettle();
     await user.click(within(row(1)).getByRole('button', { name: 'Send again' }));
     expect(await screen.findByText('2 tasks created.')).toBeInTheDocument();
     expect(api.titles()).toEqual(['One', 'Two', 'One']);
     expect(status()).toHaveFocus();
+  });
+
+  it('sends once for a double tap on "Send again", even with an instant answer', async () => {
+    const api = useApi([draft('One')], () => new HttpResponse('Bad gateway', { status: 502 }));
+    renderThread();
+    await openForm();
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    await user.click(createButton());
+    const again = () => within(row(1)).getByRole('button', { name: 'Send again' });
+    const ended = () => screen.findByText('No tasks created. No answer: 1.');
+    await ended();
+    expect(api.created).toHaveLength(1);
+
+    now += SETTLED_PRESS_GUARD_MS;
+    await user.click(again());
+    await waitFor(() => {
+      expect(api.created).toHaveLength(2);
+    });
+    await ended();
+    // The second tap: the button is back, and the finger is still over it.
+    now += 150;
+    await user.click(again());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(screen.queryByText('Creating tasks: 1 of 1')).not.toBeInTheDocument();
+    expect(api.created).toHaveLength(2);
+
+    // The keyboard does not wait.
+    again().focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(api.created).toHaveLength(3);
+    });
+    await ended();
+    now += SETTLED_PRESS_GUARD_MS;
+    await user.click(again());
+    await waitFor(() => {
+      expect(api.created).toHaveLength(4);
+    });
+    await ended();
   });
 
   it('knows that nothing was sent when there was no connection', async () => {
@@ -619,6 +669,79 @@ describe('what outlives the window', () => {
     expect(await screen.findByText('5 tasks created.')).toBeInTheDocument();
     expect(api.titles()).toEqual(['Two', 'Three', 'Four', 'Five']);
   });
+
+  it('does not call a task without an answer "not created" after the window has closed', async () => {
+    const held = holdAnswer(() => HttpResponse.error());
+    useApi([draft('One'), draft('Two'), draft('Three')]);
+    server.use(http.post(TASKS, held.handler, { once: true }));
+    renderThread();
+    await openForm();
+    await user.click(createButton());
+    await held.asked;
+    await close();
+    held.answer();
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledTimes(1);
+    });
+    expect(toast).toHaveBeenCalledWith({
+      palette: 'warning',
+      title: 'No answer from the server',
+      description:
+        'No answer about one task: it may have been created. Check the project’s tasks. ' +
+        '2 tasks were not created. Open “Suggest tasks” in the thread to continue.',
+    });
+
+    await openForm();
+    expect(status()).toHaveTextContent('No tasks created. No answer: 1. Not sent yet: 2.');
+  });
+
+  it('counts what was created before the task without an answer', async () => {
+    const held = holdAnswer(() => HttpResponse.error());
+    useApi([draft('One'), draft('Two')]);
+    renderThread();
+    await openForm();
+    onCreated.mockImplementationOnce(() => {
+      server.use(http.post(TASKS, held.handler, { once: true }));
+    });
+    await user.click(createButton());
+    await held.asked;
+    await close();
+    held.answer();
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledTimes(1);
+    });
+    expect(toast).toHaveBeenCalledWith({
+      palette: 'warning',
+      title: '1 task created',
+      description: 'No answer about one task: it may have been created. Check the project’s tasks.',
+    });
+  });
+
+  it.each([
+    ['refused', () => refusal(403, 'task.write_forbidden'), 'The assignee wasn’t set: WEB-1.'],
+    ['lost', () => HttpResponse.error(), 'No answer about the assignee, check it: WEB-1.'],
+  ])(
+    'names the task whose assignee was %s after the window has closed',
+    async (_n, answer, text) => {
+      const held = holdAnswer(answer);
+      useApi([draft('One', ANN.id)]);
+      server.use(http.patch(`${TASKS}/:key`, held.handler));
+      renderThread();
+      await openForm();
+      await user.click(createButton());
+      await held.asked;
+      await close();
+      held.answer();
+      await waitFor(() => {
+        expect(toast).toHaveBeenCalledTimes(1);
+      });
+      expect(toast).toHaveBeenCalledWith({
+        palette: 'warning',
+        title: '1 task created',
+        description: text,
+      });
+    },
+  );
 });
 
 describe('after the session ended in another tab', () => {
