@@ -1,8 +1,9 @@
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
-import type { ReactElement } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen } from '@testing-library/react';
+import { type NextIntlClientProvider, useFormatter } from 'next-intl';
+import type { ComponentProps } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateMetadata, RootLayout, viewport } from './root-layout';
-import { ViewerTimeZone } from './viewer-time-zone';
 
 const state = vi.hoisted((): { locale: 'en' | 'ru'; headers: Headers } => ({
   locale: 'en',
@@ -22,6 +23,36 @@ vi.mock('next-intl/server', async () => {
     getTranslations: (namespace: string) => Promise.resolve(translatorFor(state.locale, namespace)),
   };
 });
+
+// In a server component the provider takes what it is not given from the request config; outside the
+// react-server build only its client half exists, so the stand-in fills the layout's one.
+vi.mock('next-intl', async (importOriginal) => {
+  const original = await importOriginal<typeof import('next-intl')>();
+  const { IntlTestProvider } = await import('@/shared/lib/testing');
+  return {
+    ...original,
+    NextIntlClientProvider: (props: Partial<ComponentProps<typeof NextIntlClientProvider>>) =>
+      props.locale === undefined ? (
+        <IntlTestProvider>{props.children}</IntlTestProvider>
+      ) : (
+        <original.NextIntlClientProvider {...props} locale={props.locale}>
+          {props.children}
+        </original.NextIntlClientProvider>
+      ),
+  };
+});
+
+vi.mock('@/shared/ui/toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/ui/toast')>()),
+  Toaster: () => <Time label="toaster" />,
+}));
+
+function Time({ label }: { label: string }) {
+  const format = useFormatter();
+  return (
+    <time aria-label={label}>{format.dateTime(new Date('2026-12-22T23:30:00Z'), 'dateTime')}</time>
+  );
+}
 
 async function renderLayout() {
   return RootLayout({ children: null });
@@ -45,18 +76,31 @@ describe('RootLayout', () => {
     state.headers = new Headers();
   });
 
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('sets <html lang> to the request language', async () => {
     expect(await htmlLang()).toBe('en');
     state.locale = 'ru';
     expect(await htmlLang()).toBe('ru');
   });
 
-  it('shows the whole app in the time zone of the reader’s device (UL-871)', async () => {
-    const [, body] = ((await renderLayout()).props as { children: ReactElement[] }).children as [
-      ReactElement,
-      ReactElement<{ children: [ReactElement<{ children: ReactElement }>, ReactElement] }>,
-    ];
-    expect(body.props.children[0].props.children.type).toBe(ViewerTimeZone);
+  it('shows the app and its toasts in the time zone of the reader’s device (UL-871)', async () => {
+    // The layout renders its own <html>; jsdom tolerates it inside the test container.
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { resolvedOptions } = Intl.DateTimeFormat.prototype;
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (
+      this: Intl.DateTimeFormat,
+    ) {
+      return { ...resolvedOptions.call(this), timeZone: 'Asia/Tokyo' };
+    });
+
+    render(await RootLayout({ children: <Time label="page" /> }));
+
+    // 11:30 PM of the day before in UTC, the server's zone here.
+    expect(screen.getByLabelText('page')).toHaveTextContent('Dec 23, 2026, 8:30 AM');
+    expect(screen.getByLabelText('toaster')).toHaveTextContent('Dec 23, 2026, 8:30 AM');
   });
 
   it('hands the runtime Sentry config to the browser only when the server has a DSN', async () => {
