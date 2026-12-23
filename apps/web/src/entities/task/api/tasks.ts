@@ -1,6 +1,9 @@
 import { useEffect } from 'react';
 import { type Query, type QueryClient, type QueryKey, useQueryClient } from '@tanstack/react-query';
+import type { BoardResponse } from '@app/contracts';
 import {
+  boardGet,
+  getBoardColumnListQueryKey,
   getBoardGetQueryKey,
   getTaskGetByKeyQueryKey,
   getTaskListEventsQueryKey,
@@ -15,6 +18,7 @@ import {
   useTaskList,
   useTaskListMine,
 } from '@/shared/api';
+import { keepNewerMoves } from '../model/apply-board-event';
 import { forgetFailedSaves, forgetRefusedSaves } from './failed-task-saves';
 import { forgetTaskCard, withPendingEdits } from './pending-task-edits';
 import { taskMentionKeys } from './task-mentions';
@@ -27,6 +31,8 @@ export const taskKeys = {
   detail: getTaskGetByKeyQueryKey,
   /** The project board (UL-293): columns with their tasks in board order. */
   board: getBoardGetQueryKey,
+  /** The board columns alone (UL-280). */
+  boardColumns: getBoardColumnListQueryKey,
   /** Every loaded page of a task's history (UL-282): invalidate it after an edit. */
   events: (slug: string, key: string, taskKey: string) =>
     getTaskListEventsQueryKey(slug, key, taskKey),
@@ -188,7 +194,20 @@ export function useBoardColumns(slug: string, key: string) {
   return useBoardColumnList(slug, key);
 }
 
-/** The board of a project (UL-293): its columns and their tasks, both in board order. */
+/**
+ * The board of a project (UL-293): its columns and their tasks, both in board order. `task:moved`
+ * events move cards on the loaded board, so an answer that predates one keeps the newer place of
+ * the card (UL-299).
+ */
 export function useBoard(slug: string, key: string) {
-  return useBoardGet(slug, key);
+  const queryClient = useQueryClient();
+  return useBoardGet(slug, key, {
+    query: {
+      queryFn: async ({ signal }) => {
+        const read = await boardGet(slug, key, { signal });
+        const shown = queryClient.getQueryData<BoardResponse>(taskKeys.board(slug, key));
+        return keepNewerMoves(shown, read);
+      },
+    },
+  });
 }

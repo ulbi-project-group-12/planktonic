@@ -8,7 +8,11 @@ import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.j
 import type { AiCancelBus } from './ai-cancel.bus.js';
 import { AiGenerateProcessor } from './ai-generate.processor.js';
 import type { AiHandler } from './ai-handler.js';
-import { AI_QUEUE_MAX_WAIT_MS, type AiGenerateJob } from './ai-priority.js';
+import {
+  AI_GENERATION_TIMEOUT_MS,
+  AI_QUEUE_MAX_WAIT_MS,
+  type AiGenerateJob,
+} from './ai-priority.js';
 import type { AiRequestRow, AiRequestsRepository } from './ai-requests.repository.js';
 import type { AiScopeAccess } from './ai-scope-access.js';
 import {
@@ -36,6 +40,8 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
   const repository = {
     find: vi.fn().mockResolvedValue(request),
     claim: vi.fn().mockResolvedValue(true),
+    finish: vi.fn().mockResolvedValue(true),
+    recordCancelledTokens: vi.fn().mockResolvedValue(undefined),
     putBack: vi.fn().mockResolvedValue(true),
     fail: vi.fn().mockResolvedValue(true),
     queuePosition: vi.fn().mockResolvedValue(3),
@@ -45,6 +51,7 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
     estimateWaitMs: vi.fn().mockResolvedValue(60_000),
   };
   const publish = vi.fn();
+  const canStillRead = vi.fn().mockResolvedValue(true);
   const metrics = new MetricsService();
   const cancel: { send: (requestId: string) => void } = { send: () => undefined };
   const cancelBus = {
@@ -55,7 +62,7 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
   };
   const processor = new AiGenerateProcessor(
     repository as unknown as AiRequestsRepository,
-    { canStillRead: () => Promise.resolve(true) } as unknown as AiScopeAccess,
+    { canStillRead } as unknown as AiScopeAccess,
     { publish } as unknown as RealtimePublisher,
     cancelBus as unknown as AiCancelBus,
     [{ kind: 'CATCHUP', run }],
@@ -70,7 +77,17 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
       opts: { attempts: 2 },
       moveToDelayed,
     }) as unknown as Job<AiGenerateJob>;
-  return { processor, repository, gate, publish, moveToDelayed, job, metrics, cancel };
+  return {
+    processor,
+    repository,
+    gate,
+    publish,
+    moveToDelayed,
+    job,
+    metrics,
+    cancel,
+    canStillRead,
+  };
 }
 
 beforeEach(() => {
@@ -297,5 +314,78 @@ describe('AiGenerateProcessor with a closed provider gate', () => {
     const text = await metrics.metrics();
     expect(text).toContain('ai_queue_wait_seconds_count{key="chat:shared"} 1');
     expect(text).toContain('ai_queue_wait_seconds_sum{key="chat:shared"} 5');
+  });
+});
+
+describe('AiGenerateProcessor: the deadline and the last access check (UL-409)', () => {
+  const output = {
+    result: { text: 'late', sufficient: true, citations: [] },
+    model: 'm',
+    tokensIn: 10,
+    tokensOut: 5,
+  };
+  const spent = { model: 'm', tokensIn: 10, tokensOut: 5 };
+  /** A handler that ignores its signal and answers when told to. */
+  function slowHandler() {
+    let answer!: () => void;
+    const run: AiHandler['run'] = () =>
+      new Promise((resolve) => {
+        answer = () => {
+          resolve(output);
+        };
+      });
+    return {
+      run,
+      answer: () => {
+        answer();
+      },
+    };
+  }
+
+  it('ends a run that answers past the deadline in a timeout, with its tokens', async () => {
+    const { run, answer } = slowHandler();
+    const { processor, repository, job } = setup(row(), run);
+    const outcome = processor.process(job());
+    await vi.advanceTimersByTimeAsync(AI_GENERATION_TIMEOUT_MS);
+    answer();
+
+    await expect(outcome).resolves.toBe('ERROR');
+    expect(repository.finish).not.toHaveBeenCalled();
+    expect(repository.fail).toHaveBeenCalledWith(
+      'request-1',
+      'RUNNING',
+      'ai.provider_timeout',
+      spent,
+    );
+  });
+
+  it('counts the tokens of a run cancelled as it answered', async () => {
+    const { run, answer } = slowHandler();
+    const { processor, repository, job, cancel } = setup(row(), run);
+    await processor.onApplicationBootstrap();
+    const outcome = processor.process(job());
+    await vi.advanceTimersByTimeAsync(0);
+    cancel.send('request-1');
+    answer();
+
+    await expect(outcome).resolves.toBe('CANCELLED');
+    expect(repository.finish).not.toHaveBeenCalled();
+    expect(repository.recordCancelledTokens).toHaveBeenCalledWith('request-1', spent);
+  });
+
+  it('lets the handler ask for access again, and ends the request when it is gone', async () => {
+    const { processor, repository, job, canStillRead } = setup(row(), async ({ confirmAccess }) => {
+      await confirmAccess();
+      return output;
+    });
+    await expect(processor.process(job())).resolves.toBe('DONE');
+
+    canStillRead.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await expect(processor.process(job())).resolves.toBe('ERROR');
+    expect(repository.fail).toHaveBeenCalledWith('request-1', 'RUNNING', 'ai.generation_failed', {
+      model: null,
+      tokensIn: 0,
+      tokensOut: 0,
+    });
   });
 });

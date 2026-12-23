@@ -46,8 +46,11 @@ export class NotificationsRepository {
    * DO NOTHING` on `UNIQUE(user_id, dedupe_key)`, one statement, so two workers racing on the same
    * event still leave one row. True when this call wrote it.
    */
-  async insertUnlessDuplicate(row: NotificationInsert): Promise<boolean> {
-    const { count } = await this.prisma.notification.createMany({
+  async insertUnlessDuplicate(
+    row: NotificationInsert,
+    client: Prisma.TransactionClient = this.prisma,
+  ): Promise<boolean> {
+    const { count } = await client.notification.createMany({
       data: [row],
       skipDuplicates: true,
     });

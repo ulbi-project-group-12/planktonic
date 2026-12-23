@@ -1,7 +1,9 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
+import dynamic from 'next/dynamic';
+import { useParams, usePathname } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
+import { WorkspaceSlug } from '@app/contracts';
 import { ConnectionBanner } from '@/features/connection-status';
 import { IosInstallHint } from '@/features/install-hint';
 import { routes } from '@/shared/config';
@@ -9,6 +11,30 @@ import { AppHeader } from '@/widgets/app-header';
 import { AppSidebar, MobileNavDrawer } from '@/widgets/app-sidebar';
 import { NotificationCenter } from '@/widgets/notification-center';
 import { SessionGate } from './session-gate';
+
+/** The place of the AI button while its code is on the way, so the header does not move. */
+function AiPanelSlot() {
+  return (
+    <span data-slot="ai-panel-slot" aria-hidden className="size-9 shrink-0 desktop-s:size-10" />
+  );
+}
+
+// Loaded only where the deployment offers the panel. The rest of the app works without it, so a
+// failed load leaves the place empty instead of breaking the page.
+const AiPanel = dynamic<{ workspaceSlug: string }>(
+  () =>
+    import('@/widgets/ai-panel').then(
+      (panel) => panel.AiPanel,
+      () => AiPanelSlot,
+    ),
+  { ssr: false, loading: AiPanelSlot },
+);
+
+interface AppLayoutProps {
+  children: ReactNode;
+  /** Whether the deployment offers the AI panel (`AI_PANEL_ENABLED`). */
+  aiPanel?: boolean;
+}
 
 type LayoutVariant = 'full' | 'headonly';
 
@@ -23,7 +49,7 @@ function getLayoutVariant(pathname: string): LayoutVariant {
 }
 
 /** The header, the sidebar and the page. Rendered only for a signed-in visitor. */
-export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
+export function AppShell({ children, aiPanel = false }: Readonly<AppLayoutProps>) {
   const pathname = usePathname();
   const variant = getLayoutVariant(pathname);
   const [sidebarWidth, setSidebarWidth] = useState(264);
@@ -39,10 +65,16 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
 
   const showSidebar = variant === 'full';
 
+  // The one condition that decides whether the AI button is shown: offered, and in a workspace.
+  const params = useParams<{ workspaceSlug?: string }>();
+  const aiWorkspace = aiPanel ? WorkspaceSlug.safeParse(params.workspaceSlug).data : undefined;
+
   return (
     <div className="flex h-svh flex-col overflow-hidden">
       <AppHeader
         notificationCenter={<NotificationCenter />}
+        // Keyed by workspace: an open panel never carries over to another one.
+        aiPanel={aiWorkspace ? <AiPanel key={aiWorkspace} workspaceSlug={aiWorkspace} /> : null}
         onOpenMobileSidebar={
           showSidebar
             ? () => {
@@ -79,10 +111,10 @@ export function AppShell({ children }: Readonly<{ children: ReactNode }>) {
 }
 
 /** Everything in the `(app)` group is behind the login: the shell mounts once the gate lets in. */
-export function AppLayout({ children }: Readonly<{ children: ReactNode }>) {
+export function AppLayout({ children, aiPanel }: Readonly<AppLayoutProps>) {
   return (
     <SessionGate>
-      <AppShell>{children}</AppShell>
+      <AppShell aiPanel={aiPanel}>{children}</AppShell>
     </SessionGate>
   );
 }

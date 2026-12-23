@@ -9,6 +9,7 @@ import {
   StandupLocalDate,
   StandupRunParamsSchema,
   UpdateStandupConfigRequestSchema,
+  StandupParticipationSchema,
   StandupRunDetailSchema,
   SubmitStandupAnswerRequestSchema,
 } from './standup.js';
@@ -225,8 +226,21 @@ describe('StandupRunDetailSchema', () => {
     };
 
     expect(StandupRunDetailSchema.safeParse(run).success).toBe(false);
+    const detail = { ...run, myAnswer: null, canAnswer: false };
+    expect(StandupRunDetailSchema.safeParse(detail).success).toBe(false);
+    expect(StandupRunDetailSchema.parse({ ...detail, participation: null })).toMatchObject({
+      myAnswer: null,
+      participation: null,
+    });
+  });
+
+  it('keeps nothing of a participant but the id and the name', () => {
+    const id = '019a8f00-0000-7000-8000-000000000501';
     expect(
-      StandupRunDetailSchema.parse({ ...run, myAnswer: null, canAnswer: false }).myAnswer,
-    ).toBeNull();
+      StandupParticipationSchema.parse({
+        answered: [{ id, name: 'Ada', email: 'ada@example.test' }],
+        pending: [],
+      }),
+    ).toEqual({ answered: [{ id, name: 'Ada' }], pending: [] });
   });
 });

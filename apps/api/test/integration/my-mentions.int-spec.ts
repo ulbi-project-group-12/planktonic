@@ -259,19 +259,6 @@ describe('GET /workspaces/:slug/my-mentions (UL-311)', () => {
     );
     expect(response.status).toBe(201);
     const reply = ThreadReplyResponse.parse(await response.json());
-    // Replies do not write mention rows yet: this one stands for the ticket that will.
-    await stand.prisma.mention.createMany({
-      data: [
-        {
-          userId: reader,
-          messageId: reply.id,
-          channelId: f.publicChannelId,
-          seq: BigInt(root.seq),
-          kind: 'USER',
-        },
-      ],
-      skipDuplicates: true,
-    });
 
     const { items } = await list(f.slug, reader);
     expect(items).toHaveLength(1);

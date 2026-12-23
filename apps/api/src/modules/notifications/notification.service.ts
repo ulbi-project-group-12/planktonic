@@ -58,10 +58,15 @@ export class NotificationService {
    * The levels of many recipients in one query. A caller that notifies a whole channel reads them
    * once and passes them to every `notify()`, instead of one query per person.
    */
-  channelLevels(channelId: string, userIds: readonly string[]): Promise<ChannelLevels> {
+  channelLevels(
+    channelId: string,
+    userIds: readonly string[],
+    client?: Prisma.TransactionClient,
+  ): Promise<ChannelLevels> {
     return this.levels.findMany(
       userIds.map((userId) => userId.toLowerCase()),
       channelId,
+      client,
     );
   }
 
@@ -70,23 +75,31 @@ export class NotificationService {
    * it (rule A4, read now, so a retry after a change follows the new level) or they already have
    * one with this `dedupeKey` (rule A2: the unique index absorbs the repeat, there is no "find,
    * then create"). Safe to call again for the same event. `known` is the answer of
-   * `channelLevels` for `input.channelId`, when the caller has it.
+   * `channelLevels` for `input.channelId`, when the caller has it; `client` is the caller's
+   * transaction, to write inside it.
    */
-  async notify(input: NotifyInput, known?: ChannelLevels): Promise<NotifyOutcome> {
+  async notify(
+    input: NotifyInput,
+    known?: ChannelLevels,
+    client?: Prisma.TransactionClient,
+  ): Promise<NotifyOutcome> {
     const userId = input.userId.toLowerCase();
     if (input.actorId !== null && input.actorId.toLowerCase() === userId) return 'own_action';
     if (await this.isMuted(userId, input, known)) return 'muted';
-    const created = await this.repository.insertUnlessDuplicate({
-      userId,
-      workspaceId: input.workspaceId,
-      actorId: input.actorId,
-      type: input.type,
-      entityType: input.entityType,
-      entityId: input.entityId,
-      payload: input.payload,
-      dedupeKey: NotificationKey.parse(input.dedupeKey),
-      groupKey: input.groupKey == null ? null : NotificationKey.parse(input.groupKey),
-    });
+    const created = await this.repository.insertUnlessDuplicate(
+      {
+        userId,
+        workspaceId: input.workspaceId,
+        actorId: input.actorId,
+        type: input.type,
+        entityType: input.entityType,
+        entityId: input.entityId,
+        payload: input.payload,
+        dedupeKey: NotificationKey.parse(input.dedupeKey),
+        groupKey: input.groupKey == null ? null : NotificationKey.parse(input.groupKey),
+      },
+      client,
+    );
     return created ? 'created' : 'duplicate';
   }
 

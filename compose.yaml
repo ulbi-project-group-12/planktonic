@@ -267,6 +267,8 @@ services:
     environment:
       # A local stack: the built image serves the prototype routes too (UL-471).
       ENABLE_PROTOTYPES: ${ENABLE_PROTOTYPES:-true}
+      # The AI panel (UL-401): off unless exactly `true`.
+      AI_PANEL_ENABLED: ${AI_PANEL_ENABLED:-}
     labels:
       - traefik.enable=true
       - traefik.http.routers.web.rule=PathPrefix(`/`)

@@ -8,6 +8,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AppModule } from './app.module.js';
 import { AiGenerateProcessor } from './modules/ai/ai-generate.processor.js';
+import { AI_HANDLERS, type AiHandler } from './modules/ai/ai-handler.js';
 import { AiProvider } from './modules/ai/ai-provider.js';
 import { AiCatalogSyncProcessor } from './modules/ai/catalog/ai-catalog-sync.processor.js';
 import { ExpiredLinksSweepProcessor } from './modules/auth/expired-links/expired-links-sweep.processor.js';
@@ -17,6 +18,7 @@ import { FilePreviewProcessor } from './modules/files/file-preview.processor.js'
 import { FileSweepProcessor } from './modules/files/file-sweep.processor.js';
 import { GithubWebhookProcessor } from './modules/github/github-webhook.processor.js';
 import { MentionNotificationProcessor } from './modules/notifications/mention-notification.processor.js';
+import { ThreadDigestProcessor } from './modules/notifications/thread-digest.processor.js';
 import { PushMessageProcessor } from './modules/push/push-message.processor.js';
 import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor.js';
 import { ScheduledMessagesProcessor } from './modules/scheduled-messages/scheduled-messages.processor.js';
@@ -65,6 +67,7 @@ describe('processor registration', () => {
       GithubWebhookProcessor,
       PushMessageProcessor,
       MentionNotificationProcessor,
+      ThreadDigestProcessor,
       AiGenerateProcessor,
     ]);
   });
@@ -86,5 +89,13 @@ describe('AI provider registration', () => {
   it('provides AiProvider in WorkerModule and not in AppModule', async () => {
     expect(await providesAi(WorkerModule)).toBe(true);
     expect(await providesAi(AppModule)).toBe(false);
+  });
+
+  it('registers the scenario handlers, one per kind', async () => {
+    const moduleRef = await Test.createTestingModule({ imports: [WorkerModule] }).compile();
+    opened.push(moduleRef);
+
+    const handlers = moduleRef.get<AiHandler[]>(AI_HANDLERS, { strict: false });
+    expect(handlers.map(({ kind }) => kind)).toEqual(['TASKS']);
   });
 });

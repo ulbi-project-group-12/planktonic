@@ -7,6 +7,7 @@ import { ReactionEmoji } from './reaction.js';
 import { PresenceStatus } from './presence.js';
 import { ReadSeq } from './read-state.js';
 import { PinResponse } from './pin.js';
+import { BoardPositionSchema, TaskKeySchema } from './task.js';
 import { ThreadReplyResponse } from './thread.js';
 import { ProjectKey } from './project.js';
 import { WorkspaceSlug } from './workspace.js';
@@ -129,6 +130,8 @@ export const READ_UPDATED_EVENT = 'read:updated';
 export const MENTION_NEW_EVENT = 'mention:new';
 export const TASK_CREATED_EVENT = 'task:created';
 export const TASK_UPDATED_EVENT = 'task:updated';
+export const TASK_MOVED_EVENT = 'task:moved';
+export const BOARD_COLUMNS_CHANGED_EVENT = 'board:columns:changed';
 /** Both directions: the client says it is typing, the server relays it to the other readers. */
 export const TYPING_EVENT = 'typing';
 
@@ -451,6 +454,7 @@ export type ReadUpdatedEvent = z.infer<typeof ReadUpdatedEvent>;
  * Only a hint, at most once: the `mentions` row is the truth (the mention counter, UL-236, counts
  * rows above the read pointer). The mentioned user also gets the message itself as `message:new`;
  * this event only says that it names them, so the client can bump the channel's mention badge.
+ * A mention in a thread reply (UL-841) sends no such event: a reply is outside the badge.
  */
 export const MentionNewEvent = z.object({
   channelId: z.uuid(),
@@ -501,6 +505,40 @@ export const TaskUpdatedEvent = z.object({
 });
 
 export type TaskUpdatedEvent = z.infer<typeof TaskUpdatedEvent>;
+
+/**
+ * `task:moved`: a card was moved on the project board, to another column or inside its own
+ * (UL-299). Sent after the commit to the same live sessions as `task:updated`: whoever may read the
+ * tasks of the project at that moment, the mover included. A move to another column sends
+ * `task:updated` too, for everything that shows the status. It carries only where the card stands
+ * now: the client puts the card of `taskId` into `columnId` by `position` (keys compare byte-wise)
+ * and reads the board again when it does not know the task or the column. `version` orders the
+ * events of one task: the client drops one that is not newer than the card it shows, its own move
+ * included. At most once: a board read again after a reconnect shows the current order.
+ */
+export const TaskMovedEvent = z.object({
+  workspaceSlug: WorkspaceSlug,
+  projectKey: ProjectKey,
+  taskId: z.uuidv7(),
+  taskKey: TaskKeySchema,
+  columnId: z.uuidv7(),
+  position: BoardPositionSchema,
+  version: z.number().int().positive(),
+});
+
+export type TaskMovedEvent = z.infer<typeof TaskMovedEvent>;
+
+/**
+ * `board:columns:changed`: the columns of a project board changed: one was added, renamed, moved or
+ * removed (UL-299). Sent after the commit to the live sessions of the project's task readers. It
+ * names only the board; the client reads it again. At most once.
+ */
+export const BoardColumnsChangedEvent = z.object({
+  workspaceSlug: WorkspaceSlug,
+  projectKey: ProjectKey,
+});
+
+export type BoardColumnsChangedEvent = z.infer<typeof BoardColumnsChangedEvent>;
 
 /**
  * `scheduled-messages:changed`: one of the user's scheduled messages changed without a request of
@@ -644,6 +682,8 @@ export interface ServerToClientEvents {
   [MENTION_NEW_EVENT]: (event: MentionNewEvent) => void;
   [TASK_CREATED_EVENT]: (event: TaskCreatedEvent) => void;
   [TASK_UPDATED_EVENT]: (event: TaskUpdatedEvent) => void;
+  [TASK_MOVED_EVENT]: (event: TaskMovedEvent) => void;
+  [BOARD_COLUMNS_CHANGED_EVENT]: (event: BoardColumnsChangedEvent) => void;
   [SCHEDULED_MESSAGES_CHANGED_EVENT]: (event: ScheduledMessagesChangedEvent) => void;
   [PROJECT_ADDED_EVENT]: (event: ProjectAddedEvent) => void;
   [PROJECT_REMOVED_EVENT]: (event: ProjectRemovedEvent) => void;
@@ -678,6 +718,8 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [MENTION_NEW_EVENT]: MentionNewEvent,
   [TASK_CREATED_EVENT]: TaskCreatedEvent,
   [TASK_UPDATED_EVENT]: TaskUpdatedEvent,
+  [TASK_MOVED_EVENT]: TaskMovedEvent,
+  [BOARD_COLUMNS_CHANGED_EVENT]: BoardColumnsChangedEvent,
   [REACTION_CHANGED_EVENT]: ReactionChangedEvent,
   [TYPING_EVENT]: TypingEvent,
   [ACCOUNT_IMPERSONATION_EVENT]: AccountImpersonationEvent,
