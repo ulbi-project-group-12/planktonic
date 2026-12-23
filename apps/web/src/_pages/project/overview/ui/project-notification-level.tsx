@@ -1,0 +1,121 @@
+'use client';
+
+import { useId } from 'react';
+import { Check, ChevronDown } from 'lucide-react';
+import { useTranslations } from 'next-intl';
+import { NOTIFICATION_LEVELS, type NotificationLevel } from '@app/contracts';
+import { cn } from '@/shared/lib';
+import { hasApiStatus, useApiErrorText } from '@/shared/api';
+import {
+  Button,
+  Dropdown,
+  DropdownContent,
+  DropdownItem,
+  DropdownTrigger,
+  Typography,
+} from '@/shared/ui';
+import { toast } from '@/shared/ui/toast';
+import {
+  useIsChangingProjectLevel,
+  useProjectNotificationLevel,
+  useSetProjectNotificationLevel,
+} from '../model/notification-level';
+
+const LEVEL_KEYS = { ALL: 'all', MENTIONS: 'mentions', NONE: 'none' } as const;
+
+const itemClass = 'max-desktop-s:h-11 max-desktop-s:text-body-s';
+
+/**
+ * Which notifications the project's channels send the current user when they have no level of
+ * their own (UL-349). The page is centred, so the block keeps its height while the level loads,
+ * fails or is refused: nothing above it moves (UL-836).
+ */
+export function ProjectNotificationLevel({
+  workspaceSlug,
+  projectKey,
+  projectName,
+}: {
+  workspaceSlug: string;
+  projectKey: string;
+  /** Names the project in the error, which may arrive after another one was opened. */
+  projectName: string;
+}) {
+  const t = useTranslations('project.overview.notificationLevel');
+  const errorText = useApiErrorText();
+  const hintId = useId();
+  const query = useProjectNotificationLevel(workspaceSlug, projectKey);
+  const { changing, isChanging } = useIsChangingProjectLevel(workspaceSlug, projectKey);
+  const save = useSetProjectNotificationLevel(workspaceSlug, projectKey, (error) => {
+    toast({
+      palette: 'danger',
+      title: t('saveFailed', { project: projectName }),
+      description: errorText(error),
+    });
+  });
+
+  // `null`: nothing is set and the default applies.
+  const chosen = query.data && (query.data.source === 'PROJECT' ? query.data.level : null);
+  const label = (option: NotificationLevel | null) =>
+    t(option === null ? 'default' : LEVEL_KEYS[option]);
+  const failed = chosen === undefined && !query.isPending;
+  // Not the user's to see (an impersonation session), or the project is gone.
+  const refused = hasApiStatus(query.error, 403) || hasApiStatus(query.error, 404);
+
+  return (
+    <div className={cn('flex flex-col gap-1.5', refused && 'invisible')}>
+      <Typography as="p" size="caption" className="font-medium">
+        {t('title')}
+      </Typography>
+      <Dropdown>
+        <DropdownTrigger>
+          <Button
+            type="button"
+            variant="secondary"
+            className="w-full max-w-72 justify-between"
+            aria-label={chosen === undefined ? t('title') : t('trigger', { level: label(chosen) })}
+            aria-describedby={hintId}
+            disabled={query.isPending}
+          >
+            <span className="truncate">
+              {chosen === undefined ? failed && t('loadFailed') : label(chosen)}
+            </span>
+            <ChevronDown className="size-4 shrink-0" aria-hidden />
+          </Button>
+        </DropdownTrigger>
+        <DropdownContent align="start" className="w-(--radix-dropdown-menu-trigger-width)">
+          {chosen === undefined ? (
+            <DropdownItem
+              className={itemClass}
+              onSelect={() => {
+                void query.refetch();
+              }}
+            >
+              {t('retry')}
+            </DropdownItem>
+          ) : (
+            [null, ...NOTIFICATION_LEVELS].map((option) => (
+              <DropdownItem
+                key={option ?? 'default'}
+                className={itemClass}
+                role="menuitemradio"
+                aria-checked={option === chosen}
+                disabled={changing}
+                onSelect={() => {
+                  if (option !== chosen && !isChanging()) save.mutate({ level: option });
+                }}
+              >
+                <span className="flex size-3.5 items-center justify-center" aria-hidden>
+                  {option === chosen ? <Check className="size-3.5" /> : null}
+                </span>
+                {label(option)}
+              </DropdownItem>
+            ))
+          )}
+        </DropdownContent>
+      </Dropdown>
+      <Typography id={hintId} as="p" size="caption" color="text-secondary">
+        {t('hint')}
+      </Typography>
+    </div>
+  );
+}

@@ -41,7 +41,19 @@
     "edit": "Edit",
     "tasks": "Tasks",
     "standups": "Standup",
-    "decisions": "Decisions"
+    "decisions": "Decisions",
+    "notificationLevel": {
+      "title": "Notifications from the project’s channels",
+      "trigger": "Notifications from the project’s channels: {level}",
+      "default": "All (default)",
+      "all": "All",
+      "mentions": "Mentions only",
+      "none": "Nothing",
+      "hint": "For messages in channels without a setting of their own. Assigned tasks, review requests and standup reminders always arrive.",
+      "loadFailed": "Couldn’t load the setting",
+      "retry": "Retry",
+      "saveFailed": "Couldn’t save the notification setting of project “{project}”"
+    }
   },
   "standups": {
     "loading": "Loading the standup settings",

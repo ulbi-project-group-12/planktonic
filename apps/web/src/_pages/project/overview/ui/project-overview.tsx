@@ -8,6 +8,7 @@ import { hasApiStatus, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
 import { buttonClassName } from '@/shared/ui/button';
+import { ProjectNotificationLevel } from './project-notification-level';
 
 interface ProjectOverviewProps {
   workspaceSlug: string;
@@ -116,6 +117,12 @@ export function ProjectOverview({ workspaceSlug, projectKey }: ProjectOverviewPr
           </Link>
         )}
       </div>
+      <ProjectNotificationLevel
+        key={`${workspaceSlug}/${projectKey}`}
+        workspaceSlug={workspaceSlug}
+        projectKey={projectKey}
+        projectName={project.data.name}
+      />
     </main>
   );
 }

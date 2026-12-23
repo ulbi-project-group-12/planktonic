@@ -3055,8 +3055,13 @@ function createUserHandlers(user: typeof currentUser) {
   // "Do not disturb" (UL-351): off until a story or test switches it on.
   let dndUntil: Date | null = null;
   let workHours: WorkHours | null = null;
-  // Channel notification levels (UL-348): "all" until a story or test chooses another.
+  // Channel notification levels (UL-348): "all" until a story or test chooses another. The mock
+  // does not know a channel's project, so a channel without a level is at the default.
   const notificationLevels = new Map<string, NotificationLevel>();
+  // Levels of projects (UL-349), by `slug/key`.
+  const projectLevels = new Map<string, NotificationLevel>();
+  const levelResponse = (level: NotificationLevel | undefined, source: 'CHANNEL' | 'PROJECT') =>
+    level ? { level, source } : { level: 'ALL', source: 'DEFAULT' };
   const dndStatus = () =>
     HttpResponse.json({
       until: dndUntil && dndUntil.getTime() > Date.now() ? dndUntil.toISOString() : null,
@@ -3064,7 +3069,7 @@ function createUserHandlers(user: typeof currentUser) {
   return [
     http.get('*/api/users/me/dnd', dndStatus),
     http.get<{ channelId: string }>('*/api/channels/:channelId/notification-level', ({ params }) =>
-      HttpResponse.json({ level: notificationLevels.get(params.channelId) ?? 'ALL' }),
+      HttpResponse.json(levelResponse(notificationLevels.get(params.channelId), 'CHANNEL')),
     ),
     http.put<{ channelId: string }>(
       '*/api/channels/:channelId/notification-level',
@@ -3074,7 +3079,39 @@ function createUserHandlers(user: typeof currentUser) {
         });
         if (!parsed.success) return validationFailed(parsed.error.issues);
         notificationLevels.set(params.channelId, parsed.data.level);
-        return HttpResponse.json(parsed.data);
+        return HttpResponse.json(levelResponse(parsed.data.level, 'CHANNEL'));
+      },
+    ),
+    http.delete<{ channelId: string }>(
+      '*/api/channels/:channelId/notification-level',
+      ({ params }) => {
+        notificationLevels.delete(params.channelId);
+        return new HttpResponse(null, { status: 204 });
+      },
+    ),
+    http.get<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key/notification-level',
+      ({ params }) =>
+        HttpResponse.json(
+          levelResponse(projectLevels.get(`${params.slug}/${params.key}`), 'PROJECT'),
+        ),
+    ),
+    http.put<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key/notification-level',
+      async ({ params, request }) => {
+        const parsed = SetNotificationLevelRequestSchema.safeParse(await request.json(), {
+          reportInput: true,
+        });
+        if (!parsed.success) return validationFailed(parsed.error.issues);
+        projectLevels.set(`${params.slug}/${params.key}`, parsed.data.level);
+        return HttpResponse.json(levelResponse(parsed.data.level, 'PROJECT'));
+      },
+    ),
+    http.delete<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key/notification-level',
+      ({ params }) => {
+        projectLevels.delete(`${params.slug}/${params.key}`);
+        return new HttpResponse(null, { status: 204 });
       },
     ),
     http.put('*/api/users/me/dnd', async ({ request }) => {
