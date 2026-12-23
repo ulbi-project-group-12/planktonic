@@ -17,7 +17,7 @@ jobs, the Idempotency column) and §11 (Notifications and the Telegram bot).
 2. The handler works out the recipients, drops the actor (rule A1) and calls
    `NotificationService.notify()` once per recipient with the `type`, `entityType`/`entityId`, the
    `payload`, the `dedupeKey` and, for a digest, the `groupKey`.
-3. `notify()` applies the channel level (rule A4) and inserts the row. `UNIQUE(user_id,
+3. `notify()` applies the level of the channel or its project (rule A4) and inserts the row. `UNIQUE(user_id,
 dedupe_key)` makes a repeat a silent no-op: `createMany({ skipDuplicates: true })` or a caught
    `P2002`, never "find, then create".
 4. The row is the in-app notification. It always exists, whatever happens to external delivery
@@ -192,7 +192,7 @@ A digest is absorbed by BullMQ deduplication first and the unique index second.
 **A3. The row is created even when nothing is sent outside.** Do not disturb, working hours, an
 unlinked Telegram or a closed tab change only the external delivery, never the row.
 
-**A4. Channel levels (UL-348, UL-349) apply to channel-scoped types only**, at `notify()` time:
+**A4. Channel and project levels (UL-348, UL-349) apply to channel-scoped types only**, at `notify()` time:
 
 | Effective level of the channel | `mention` | `thread_replies` |
 | ------------------------------ | --------- | ---------------- |
@@ -200,16 +200,32 @@ unlinked Telegram or a closed tab change only the external delivery, never the r
 | `MENTIONS`                     | yes       | no               |
 | `NONE`                         | no        | no               |
 
+The effective level is the first one the person has set, in this order (`effectiveLevel`, the only
+place that knows it):
+
+| Channel's own level | Project's level | Effective level   |
+| ------------------- | --------------- | ----------------- |
+| set                 | any or none     | the channel's     |
+| none                | set             | the project's     |
+| none                | none            | `ALL`, by default |
+
+- "The channel wins" also when it is louder: `ALL` on a channel lets it through a project at `NONE`.
+  So `ALL` is not the same as no level, and a level is removed with `DELETE`, not by choosing `ALL`.
+- A direct message and a group belong to no project: only their own level or the default applies.
+- There is no level of a workspace.
+- The level is chosen here and only here; which delivery channels carry a notification (Telegram,
+  push) is a separate setting.
+
 `ALL` does not mean a notification for every message in the channel; unread counters cover that.
 `task_*`, `review_requested` and `standup_reminder` are addressed to the person directly and are
-not muted by a channel or project level. A level change does not touch rows that already exist.
+not muted by a channel or project level: a project at `NONE` still tells of an assigned task. A level change does not touch rows that already exist.
 
 A level governs notifications only: a muted mention is still stored, so the channel's mention badge
 and unread counter do not change. The level is read when the notification is made, so a retried
-job follows the level of that moment. A caller that notifies many people reads their levels in one
-query (`NotificationService.channelLevels`). The level is kept in `NotificationPref` rather than on
-`ChannelMember`, because a public channel can be read without a member row and projects get the
-same setting (UL-349). The row of a channel the user lost access to is kept, and applies again when
+job follows the level of that moment. A caller that notifies many people reads their levels
+together (`NotificationService.channelLevels`). The level is kept in `NotificationPref` rather than on
+`ChannelMember`, because a public channel can be read without a member row and projects have the
+same setting. The row of a channel or project the user lost access to is kept, and applies again when
 they get the access back.
 
 **A5. The worker decides at the last moment.** Right before an external send (and before writing

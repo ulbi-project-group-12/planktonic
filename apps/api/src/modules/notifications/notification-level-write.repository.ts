@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import type { NotificationLevel } from '@app/contracts';
+import type { Prisma } from '../../generated/prisma/client.js';
 import type { MessageSendFacts } from '../../core/access/access.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { MessagesRepository } from '../messages/messages.repository.js';
 
-/** Writes `NotificationPref` of channels (UL-348). */
+/** Writes `NotificationPref` of channels (UL-348) and projects (UL-349). */
 @Injectable()
 export class NotificationLevelWriteRepository {
   constructor(
@@ -13,27 +14,47 @@ export class NotificationLevelWriteRepository {
   ) {}
 
   /**
-   * Stores the level if `canRead` still allows it on the facts read under row locks, the same
-   * locks in the same order as a send: a removal from the channel either commits first and is
-   * seen here, or waits for this write. `false` when it does not allow it, and nothing is
-   * written. Idempotent; of two parallel writes the last one wins.
+   * Stores the level, or with `null` removes it so that the project's applies again, if `canRead`
+   * still allows it on the facts read under row locks, the same locks in the same order as a
+   * send: a removal from the channel either commits first and is seen here, or waits for this
+   * write. `false` when it does not allow it, and nothing is written. Idempotent; of two parallel
+   * writes the last one wins.
    */
-  save(
+  saveChannel(
     userId: string,
     channelId: string,
-    level: NotificationLevel,
+    level: NotificationLevel | null,
     canRead: (facts: MessageSendFacts) => boolean,
   ): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
       const facts = await this.messages.readSendFacts(tx, channelId, userId);
       if (facts === null || !canRead(facts)) return false;
-      const key = { userId, scopeType: 'CHANNEL' as const, scopeId: channelId };
-      await tx.notificationPref.upsert({
-        where: { userId_scopeType_scopeId: key },
-        create: { ...key, level },
-        update: { level },
-      });
+      await this.write(tx, { userId, scopeType: 'CHANNEL', scopeId: channelId }, level);
       return true;
+    });
+  }
+
+  /**
+   * The same for a project, without locks: the row of a project the user has just left is never
+   * read, since no notification is made for a channel they cannot read. Idempotent.
+   */
+  saveProject(userId: string, projectId: string, level: NotificationLevel | null): Promise<void> {
+    return this.write(this.prisma, { userId, scopeType: 'PROJECT', scopeId: projectId }, level);
+  }
+
+  private async write(
+    client: Prisma.TransactionClient,
+    key: Prisma.NotificationPrefUserIdScopeTypeScopeIdCompoundUniqueInput,
+    level: NotificationLevel | null,
+  ): Promise<void> {
+    if (level === null) {
+      await client.notificationPref.deleteMany({ where: key });
+      return;
+    }
+    await client.notificationPref.upsert({
+      where: { userId_scopeType_scopeId: key },
+      create: { ...key, level },
+      update: { level },
     });
   }
 }

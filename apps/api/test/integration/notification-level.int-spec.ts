@@ -1,8 +1,8 @@
-// Channel notification levels (UL-348) against a real Postgres. Run with `pnpm test:integration`.
+// Channel and project notification levels (UL-348, UL-349) against a real Postgres. Run with `pnpm test:integration`.
 //
 // The key properties: a user reads and writes only their own level and only for a channel they can
 // read; "nothing" keeps a mention from becoming a notification, "mentions only" and no setting do
-// not; the mention itself is stored either way.
+// not; the mention itself is stored either way. A channel without a level follows its project.
 import { randomUUID } from 'node:crypto';
 import type { Job } from 'bullmq';
 import { describe, expect, it, vi } from 'vitest';
@@ -78,12 +78,21 @@ async function team() {
     },
     select: { id: true },
   });
-  return { channelId: channel.id, projectId, ann, bob };
+  return { channelId: channel.id, projectId, slug: workspace.slug, ann, bob };
 }
 
-async function call(userId: string, channelId: string, body?: unknown): Promise<Response> {
+const RESET = Symbol('DELETE');
+
+/** GET without a body, DELETE with `RESET`, else PUT; `scope` is the address of what has the level. */
+async function callScope(userId: string, scope: string, body?: unknown): Promise<Response> {
   const app = stand.apps[0]!;
-  return fetch(`${await app.getUrl()}/api/channels/${channelId}/notification-level`, {
+  if (body === RESET) {
+    return fetch(`${await app.getUrl()}/api/${scope}/notification-level`, {
+      method: 'DELETE',
+      headers: { authorization: await authorization(app, userId) },
+    });
+  }
+  return fetch(`${await app.getUrl()}/api/${scope}/notification-level`, {
     method: body === undefined ? 'GET' : 'PUT',
     headers: {
       authorization: await authorization(app, userId),
@@ -91,6 +100,18 @@ async function call(userId: string, channelId: string, body?: unknown): Promise<
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+}
+
+const call = (userId: string, channelId: string, body?: unknown) =>
+  callScope(userId, `channels/${channelId}`, body);
+
+const callProject = (userId: string, slug: string, body?: unknown, key = 'WEB') =>
+  callScope(userId, `workspaces/${slug}/projects/${key}`, body);
+
+/** The answer of a GET that must succeed. */
+async function read(response: Response) {
+  expect(response.status).toBe(200);
+  return NotificationLevelResponseSchema.parse(await response.json());
 }
 
 async function level(userId: string, channelId: string) {
@@ -124,7 +145,7 @@ describe('channel notification level (UL-348)', () => {
 
     const saved = await call(ann, channelId, { level: 'NONE', userId: bob });
     expect(saved.status).toBe(200);
-    expect(await saved.json()).toEqual({ level: 'NONE' });
+    expect(await saved.json()).toEqual({ level: 'NONE', source: 'CHANNEL' });
 
     await expect(level(ann, channelId)).resolves.toBe('NONE');
     await expect(level(bob, channelId)).resolves.toBe('ALL');
@@ -237,5 +258,129 @@ describe('channel notification level (UL-348)', () => {
 
     // Only the new message: the muted one does not come back after the change.
     expect(await notified(ann)).toBe(1);
+  });
+});
+
+describe('project notification level (UL-349)', () => {
+  it('applies to a channel without its own level; the channel’s own level wins', async () => {
+    const { channelId, slug, ann, bob } = await team();
+    await expect(callProject(ann, slug).then(read)).resolves.toEqual({
+      level: 'ALL',
+      source: 'DEFAULT',
+    });
+
+    // Only the project is set.
+    const saved = await callProject(ann, slug, { level: 'NONE', userId: bob });
+    await expect(read(saved)).resolves.toEqual({ level: 'NONE', source: 'PROJECT' });
+    await expect(callProject(ann, slug).then(read)).resolves.toEqual({
+      level: 'NONE',
+      source: 'PROJECT',
+    });
+    await expect(call(ann, channelId).then(read)).resolves.toEqual({
+      level: 'NONE',
+      source: 'PROJECT',
+    });
+    await sendAndNotify(channelId, `${mentionToken(ann)} ${mentionToken(bob)} hi`);
+    expect(await notified(ann)).toBe(0);
+    // Nothing is set for Bob.
+    expect(await notified(bob)).toBe(1);
+
+    // Both are set, and the channel is the louder one.
+    expect((await call(ann, channelId, { level: 'ALL' })).status).toBe(200);
+    await expect(call(ann, channelId).then(read)).resolves.toEqual({
+      level: 'ALL',
+      source: 'CHANNEL',
+    });
+    await sendAndNotify(channelId, `${mentionToken(ann)} again`);
+    expect(await notified(ann)).toBe(1);
+
+    // Back to the project, twice: the second reset finds nothing to remove.
+    for (let time = 0; time < 2; time += 1) {
+      expect((await call(ann, channelId, RESET)).status).toBe(204);
+    }
+    await expect(call(ann, channelId).then(read)).resolves.toEqual({
+      level: 'NONE',
+      source: 'PROJECT',
+    });
+    await sendAndNotify(channelId, `${mentionToken(ann)} once more`);
+    expect(await notified(ann)).toBe(1);
+
+    for (let time = 0; time < 2; time += 1) {
+      expect((await callProject(ann, slug, RESET)).status).toBe(204);
+    }
+    await expect(call(ann, channelId).then(read)).resolves.toEqual({
+      level: 'ALL',
+      source: 'DEFAULT',
+    });
+    expect(await stand.prisma.notificationPref.count()).toBe(0);
+  });
+
+  it('does not reach the channels of another project, nor a direct message', async () => {
+    const { channelId, projectId, slug, ann, bob } = await team();
+    const { workspaceId } = await stand.prisma.project.findUniqueOrThrow({
+      where: { id: projectId },
+      select: { workspaceId: true },
+    });
+    await stand.prisma.project.create({
+      data: {
+        key: 'OPS',
+        name: 'Operations',
+        workspaceId,
+        members: { create: { userId: ann, role: 'MEMBER' } },
+      },
+    });
+    const dm = await stand.prisma.channel.create({
+      data: {
+        type: 'DM',
+        createdById: ann,
+        workspaceId,
+        dmKey: [workspaceId, ...[ann, bob].sort()].join(':'),
+        members: { create: [ann, bob].map((userId) => ({ userId, role: 'MEMBER' as const })) },
+      },
+      select: { id: true },
+    });
+
+    expect((await callProject(ann, slug, { level: 'NONE' }, 'OPS')).status).toBe(200);
+    await expect(level(ann, channelId)).resolves.toBe('ALL');
+    expect((await callProject(ann, slug, { level: 'NONE' })).status).toBe(200);
+    await expect(level(ann, channelId)).resolves.toBe('NONE');
+    await expect(call(ann, dm.id).then(read)).resolves.toEqual({ level: 'ALL', source: 'DEFAULT' });
+  });
+
+  it('keeps one row through parallel writes', async () => {
+    const { slug, ann } = await team();
+    const answers = await Promise.all(
+      ['NONE', 'NONE', 'MENTIONS', 'MENTIONS'].map((value) =>
+        callProject(ann, slug, { level: value }),
+      ),
+    );
+    expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200, 200]);
+    expect(await stand.prisma.notificationPref.count({ where: { userId: ann } })).toBe(1);
+  });
+
+  it('answers 404 to someone who cannot see the project or the channel, on every method', async () => {
+    const { channelId, projectId, slug, ann } = await team();
+    const outsider = await user('outsider');
+    const bodies = [undefined, { level: 'NONE' }, RESET];
+    for (const body of bodies) {
+      for (const response of [
+        await callProject(outsider, slug, body),
+        await callProject(ann, slug, body, 'GONE'),
+      ]) {
+        expect(response.status).toBe(404);
+        expect(await response.json()).toMatchObject({ code: 'project.not_found' });
+      }
+      expect((await call(outsider, channelId, body)).status).toBe(404);
+    }
+
+    // Removed from the project: no access to the level, which is kept for a return.
+    expect((await callProject(ann, slug, { level: 'NONE' })).status).toBe(200);
+    await stand.prisma.projectMember.deleteMany({ where: { userId: ann } });
+    for (const body of bodies) {
+      expect((await callProject(ann, slug, body)).status).toBe(404);
+      expect((await call(ann, channelId, body)).status).toBe(404);
+    }
+    await stand.prisma.projectMember.create({ data: { projectId, userId: ann, role: 'MEMBER' } });
+    await expect(level(ann, channelId)).resolves.toBe('NONE');
   });
 });
