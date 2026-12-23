@@ -1315,6 +1315,9 @@ export function ChannelMessages({
     });
   }, [hasFeedError, messages.isPending, unseenStore]);
 
+  // Changes when the list has to open anew: on the target, or at its end without it.
+  const [listRevision, setListRevision] = useState(0);
+
   useEffect(() => {
     const justSent = seenSendCountRef.current !== sendCount;
     seenSendCountRef.current = sendCount;
@@ -1368,6 +1371,8 @@ export function ChannelMessages({
     confirmed,
     currentUserId,
     followNewest,
+    // A list opened anew on the target knows its rows from the start: noted before the next arrival.
+    listRevision,
     messages.data,
     sendCount,
     unseenStore,
@@ -1404,8 +1409,6 @@ export function ChannelMessages({
   // list's own first scroll comes some frames later and would undo any other (UL-859). One that is
   // still opening somewhere else, with the cached rows of an earlier visit, is mounted anew for it.
   const targetKey = targetMessageId === undefined ? null : `${channelId}:${targetMessageId}`;
-  // Changes when the list has to open anew: on the target, or at its end without it.
-  const [listRevision, setListRevision] = useState(0);
   if (shownTarget !== null && shownTarget.key !== targetKey) {
     // The address moved on: browser Back to the same link shows its message again.
     setShownTarget(null);

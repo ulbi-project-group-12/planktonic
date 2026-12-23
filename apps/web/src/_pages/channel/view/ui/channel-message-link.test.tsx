@@ -401,6 +401,17 @@ describe('a link to a message of the channel (UL-859)', () => {
     await expectAt(middleOf(14));
   });
 
+  it('tells of the first message that comes after such a link', async () => {
+    const { channelId } = await serveChannel();
+    const view = open(channelId);
+    await screen.findByText('foreign 40');
+    view.go(15);
+    await expectAt(middleOf(14));
+    view.arrive();
+    expect(await screen.findByRole('button', { name: /1 new message/ })).toBeInTheDocument();
+    expect(feed().scrollTop).toBe(middleOf(14));
+  });
+
   it('goes to such a link also when the machine is slow to open the channel', async () => {
     const { channelId } = await serveChannel();
     const view = open(channelId);
