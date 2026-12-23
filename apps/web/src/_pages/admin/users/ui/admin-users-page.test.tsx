@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createQueryClient } from '@/shared/api';
 import { createAdminHandlers, mockAdminUser, type MockAdminOptions } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import {
@@ -120,20 +121,30 @@ describe('AdminUsersPage', () => {
     expect(requests).toHaveLength(2);
   });
 
-  it('reads once when Refresh is pressed twice', async () => {
+  it('neither repeats nor restarts a read that is under way when Refresh is pressed again', async () => {
     asAdmin();
     renderPage();
     await screen.findByRole('link', { name: 'Anna Petrova' });
-
+    const held = holdAnswer(() => HttpResponse.json({ items: [], total: 0 }));
+    server.use(http.get('*/api/admin/users', held.handler));
     const refresh = screen.getByRole('button', { name: 'Refresh' });
-    // Both land before the answer: the second must not send or abort anything.
-    fireEvent.click(refresh);
-    fireEvent.click(refresh);
-    await waitFor(() => {
-      expect(refresh).toHaveAttribute('aria-busy', 'false');
-    });
 
+    fireEvent.click(refresh);
+    await held.asked;
+    await userEvent.click(refresh);
+    held.answer();
+
+    expect(await screen.findByText('No users yet')).toBeVisible();
     expect(requests).toHaveLength(2);
+  });
+
+  it('does not repeat a failed read, with the retries the app has', async () => {
+    asAdmin();
+    server.use(http.get('*/api/admin/users', () => new HttpResponse(null, { status: 500 })));
+    renderPage({ queryClient: createQueryClient() });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the data');
+    expect(requests).toHaveLength(1);
   });
 
   it('sends the search once the typing rests, and keeps it out of the address', async () => {
@@ -158,7 +169,8 @@ describe('AdminUsersPage', () => {
     expect(requests).toEqual(['?sort=newest', '?q=anna&sort=newest']);
     expect(window.location.href).not.toContain('anna');
 
-    // Emptying the field shows the list read before: nothing more is asked.
+    // Emptying the field shows the list read before, however old: nothing more is asked.
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 120_000 });
     type('');
     expect(await screen.findByRole('link', { name: 'Clara Gone' })).toBeVisible();
     expect(requests).toHaveLength(2);

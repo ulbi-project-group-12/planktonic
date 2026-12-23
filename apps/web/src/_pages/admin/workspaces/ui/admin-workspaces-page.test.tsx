@@ -4,7 +4,7 @@ import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createAdminHandlers, mockAdminWorkspace, type MockAdminOptions } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
-import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
+import { holdAnswer, renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
 import { AdminWorkspacesPage } from './admin-workspaces-page';
 
 const inAnHour = () => new Date(Date.now() + 60 * 60 * 1000);
@@ -111,19 +111,20 @@ describe('AdminWorkspacesPage', () => {
     expect(requests[3]!.has('cursor')).toBe(false);
   });
 
-  it('reads once when Refresh is pressed twice', async () => {
+  it('neither repeats nor restarts a read that is under way when Refresh is pressed again', async () => {
     asAdmin();
     renderPage();
     await link('Acme');
-
+    const held = holdAnswer(() => HttpResponse.json({ items: [], nextCursor: null }));
+    server.use(http.get('*/api/admin/workspaces', held.handler));
     const button = screen.getByRole('button', { name: 'Refresh' });
-    // Both land before the answer: the second must not send or abort anything.
-    fireEvent.click(button);
-    fireEvent.click(button);
-    await waitFor(() => {
-      expect(button).toHaveAttribute('aria-busy', 'false');
-    });
 
+    fireEvent.click(button);
+    await held.asked;
+    await userEvent.click(button);
+    held.answer();
+
+    expect(await screen.findByText('No workspaces yet')).toBeVisible();
     expect(requests).toHaveLength(2);
   });
 
