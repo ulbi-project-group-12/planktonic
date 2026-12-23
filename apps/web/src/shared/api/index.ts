@@ -10,7 +10,14 @@ export {
 } from './connection';
 export { ensureSocketSession, getSocket, resetSocket, type AppSocket } from './socket';
 export { type ApiErrorSource, useApiErrorText } from './api-error-text';
-export { getApiErrorCode, getApiIssues, hasApiStatus, isApiError, type ApiIssue } from './errors';
+export {
+  getApiErrorCode,
+  getApiIssues,
+  hasApiStatus,
+  isAccessRefusal,
+  isApiError,
+  type ApiIssue,
+} from './errors';
 export { createQueryClient } from './query-client';
 export { useIsQueryInvalidated } from './use-is-query-invalidated';
 export { getSessionGeneration } from './session-generation';

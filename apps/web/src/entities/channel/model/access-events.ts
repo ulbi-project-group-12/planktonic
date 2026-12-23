@@ -95,15 +95,33 @@ function isListOfChannelRows(query: Query, workspaceSlug?: string): boolean {
 }
 
 /**
- * Rewrites every loaded page of the matching lists at once and reads them again, whatever the read
- * answers. The rewrite goes before the cancel: a cancelled read goes back to the data last set by
- * hand, so neither it nor its late answer brings the old pages back.
+ * Rewrites the loaded pages of the matching lists at once and reads those lists again, whatever the
+ * read answers. The rewrite goes before the cancel: a cancelled read goes back to the data last set
+ * by hand, so neither it nor its late answer brings the old pages back.
+ *
+ * `rewrite` returns the same page when it has nothing to change. A list where that is so for every
+ * page is left alone (the event does not name its workspace), unless it is being read: that answer
+ * may hold what was lost.
  */
 async function rewritePages<Page>(
   queryClient: QueryClient,
-  predicate: (query: Query) => boolean,
+  matches: (query: Query) => boolean,
   rewrite: (page: Page) => Page,
 ): Promise<void> {
+  // Chosen once: after the rewrite nothing tells these lists from the others.
+  const affected = new Set(
+    queryClient.getQueryCache().findAll({
+      predicate: (query) => {
+        if (!matches(query)) return false;
+        const data = query.state.data as InfiniteData<Page> | undefined;
+        return (
+          query.state.fetchStatus !== 'idle' ||
+          (data?.pages.some((page) => rewrite(page) !== page) ?? false)
+        );
+      },
+    }),
+  );
+  const predicate = (query: Query) => affected.has(query);
   queryClient.setQueriesData<InfiniteData<Page>>(
     { predicate },
     (data) => data && { ...data, pages: data.pages.map(rewrite) },
@@ -114,14 +132,15 @@ async function rewritePages<Page>(
 
 /** Takes the rows of the lost channels out of the lists with messages of a whole workspace. */
 function dropRowsOfChannels(queryClient: QueryClient, lostIds: readonly string[]): Promise<void> {
-  const lost = new Set(lostIds);
+  const isLost = ({ channel }: { channel: { id: string } }) =>
+    lostIds.includes(channel.id.toLowerCase());
   return rewritePages<{ items: { channel: { id: string } }[] }>(
     queryClient,
     (query) => isListOfChannelRows(query),
-    (page) => ({
-      ...page,
-      items: page.items.filter(({ channel }) => !lost.has(channel.id.toLowerCase())),
-    }),
+    (page) =>
+      page.items.some(isLost)
+        ? { ...page, items: page.items.filter((item) => !isLost(item)) }
+        : page,
   );
 }
 
@@ -130,18 +149,22 @@ function hideStandupHistoryOfChannels(
   queryClient: QueryClient,
   lostIds: readonly string[],
 ): Promise<void> {
-  const lost = new Set(lostIds);
+  const isLost = ({ channelId }: { channelId: string | null }) =>
+    channelId !== null && lostIds.includes(channelId.toLowerCase());
   return rewritePages<ListStandupRunsResponse>(
     queryClient,
     (query) => STANDUP_HISTORY_KEY.test(firstKey(query)),
-    (page) => ({
-      ...page,
-      runs: page.runs.map((run) =>
-        run.channelId !== null && lost.has(run.channelId.toLowerCase())
-          ? { ...run, channelId: null, threadRootId: null, answerCount: null }
-          : run,
-      ),
-    }),
+    (page) =>
+      page.runs.some(isLost)
+        ? {
+            ...page,
+            runs: page.runs.map((run) =>
+              isLost(run)
+                ? { ...run, channelId: null, threadRootId: null, answerCount: null }
+                : run,
+            ),
+          }
+        : page,
   );
 }
 

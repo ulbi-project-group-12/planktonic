@@ -1872,6 +1872,53 @@ describe('subscribeToChannelAccess', () => {
       stop();
     });
 
+    it('leaves alone a list without rows of the lost channel, unless it is being read', async () => {
+      const { queryClient, observer, reads, shown, stop } = await openList();
+      const loaded = shown();
+
+      await applyChannelRemoved(queryClient, { channelIds: [DM] });
+      expect(reads).toHaveLength(0);
+      expect(queryClient.getQueryState(keyOf('team'))?.isInvalidated).toBe(false);
+
+      // An answer from before the removal may hold rows of it: the read is sent again.
+      void observer.refetch();
+      const applied = applyChannelRemoved(queryClient, { channelIds: [DM] });
+      await vi.waitFor(() => {
+        expect(reads).toHaveLength(2);
+      });
+      reads[0]!.resolve({ items: [row('x', DM)], nextCursor: null });
+      reads[1]!.reject(new Error('offline'));
+      await applied;
+
+      expect(shown()).toEqual(loaded);
+      stop();
+    });
+
+    it('sends the first load again: it may hold rows of the lost channel', async () => {
+      const queryClient = createQueryClient({ retry: false });
+      const reads: ((page: RowPage) => void)[] = [];
+      const observer = new InfiniteQueryObserver(queryClient, {
+        queryKey: keyOf('team'),
+        queryFn: () => new Promise<RowPage>((resolve) => reads.push(resolve)),
+        initialPageParam: undefined,
+        getNextPageParam: () => undefined,
+      });
+      const stop = observer.subscribe(() => undefined);
+
+      const applied = applyChannelRemoved(queryClient, { channelIds: [LOST] });
+      await vi.waitFor(() => {
+        expect(reads).toHaveLength(2);
+      });
+      reads[0]!(FIRST);
+      reads[1]!({ items: [row('b', KEPT)], nextCursor: null });
+      await applied;
+
+      expect(observer.getCurrentResult().data?.pages).toEqual([
+        { items: [row('b', KEPT)], nextCursor: null },
+      ]);
+      stop();
+    });
+
     it('filters a closed list too, and marks it stale', async () => {
       const queryClient = createQueryClient({ retry: false });
       const key = keyOf('team');
@@ -2107,6 +2154,18 @@ describe('subscribeToChannelAccess', () => {
         pages: [{ runs: [run(null, null), run(KEPT, 2)] }],
       });
       stop();
+    });
+
+    it('leaves alone a history without days of the lost channel (UL-854)', async () => {
+      const queryClient = createQueryClient({ retry: false });
+      const key = [...getStandupListRunsQueryKey('team', 'WEB'), 'infinite'];
+      const data = { pages: [{ runs: [day(KEPT)], nextBefore: null }], pageParams: [undefined] };
+      queryClient.setQueryData(key, data);
+
+      await applyChannelRemoved(queryClient, { channelIds: [LOST] });
+
+      expect(queryClient.getQueryData(key)).toEqual(data);
+      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
     });
 
     it('reads a day whose last read failed again on project:added (UL-854)', async () => {

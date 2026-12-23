@@ -162,4 +162,64 @@ describe('SavedMessagesList (UL-250)', () => {
       expect(screen.getByText(/Nothing saved yet/)).not.toHaveClass('invisible');
     });
   });
+
+  describe('when a refresh of the loaded rows fails (UL-854)', () => {
+    async function refreshWith(answer: () => Response) {
+      serve({ items: [item('00000000-0000-7000-8000-00000000000a', 'my note')], nextCursor: null });
+      const { queryClient } = renderWithApi(<SavedMessagesList workspaceSlug={SLUG} />);
+      expect(await screen.findByText('my note')).toBeInTheDocument();
+      server.use(http.get(URL_PATTERN, answer));
+      await act(() => queryClient.refetchQueries());
+      expect(await screen.findByText('Couldn’t load saved messages.')).toBeInTheDocument();
+    }
+
+    it.each([
+      ['no connection', () => HttpResponse.error()],
+      ['a 500', () => HttpResponse.json(null, { status: 500 })],
+      ['a 429', () => HttpResponse.json(null, { status: 429 })],
+    ])('keeps the rows with a retry under them on %s', async (_name, answer) => {
+      await refreshWith(answer);
+      expect(screen.getByText('my note')).toBeInTheDocument();
+
+      serve({ items: [item('00000000-0000-7000-8000-00000000000a', 'my note')], nextCursor: null });
+      await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await waitFor(() => {
+        expect(screen.queryByText('Couldn’t load saved messages.')).not.toBeInTheDocument();
+      });
+      expect(screen.getByText('my note')).toBeInTheDocument();
+    });
+
+    it.each([401, 403, 404])('hides the rows on a refusal with %i', async (status) => {
+      await refreshWith(() => HttpResponse.json(null, { status }));
+      expect(screen.queryByText('my note')).not.toBeInTheDocument();
+    });
+  });
+
+  it('keeps the rows when an older page fails, and the retry asks for that page (UL-854)', async () => {
+    let fail = true;
+    server.use(
+      http.get(URL_PATTERN, ({ request }) => {
+        if (new URL(request.url).searchParams.get('cursor') === null) {
+          return HttpResponse.json({
+            items: [item('00000000-0000-7000-8000-00000000000a', 'newest')],
+            nextCursor: 'older',
+          });
+        }
+        return fail
+          ? HttpResponse.json(null, { status: 500 })
+          : HttpResponse.json({
+              items: [item('00000000-0000-7000-8000-00000000000b', 'oldest')],
+              nextCursor: null,
+            });
+      }),
+    );
+    renderWithApi(<SavedMessagesList workspaceSlug={SLUG} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show older' }));
+    expect(await screen.findByText('Couldn’t load saved messages.')).toBeInTheDocument();
+    expect(screen.getByText('newest')).toBeInTheDocument();
+
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('oldest')).toBeInTheDocument();
+  });
 });

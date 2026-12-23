@@ -11,6 +11,7 @@ import { useWorkspaceMembers } from '@/entities/workspace';
 import { useToggleSavedMessage } from '@/features/save-message';
 import {
   getSavedMessageListQueryKey,
+  isAccessRefusal,
   savedMessageList,
   useAuthMe,
   useIsQueryInvalidated,
@@ -58,18 +59,22 @@ export function SavedMessagesList({ workspaceSlug }: SavedMessagesListProps) {
       </div>
     );
   }
-  if (saved.isError) {
-    return (
-      <div className="flex flex-col items-start gap-2">
-        <Typography color="text-secondary">{t('loadFailed')}</Typography>
-        <Button type="button" variant="secondary" onClick={() => void saved.refetch()}>
-          {tCommon('retry')}
-        </Button>
-      </div>
-    );
-  }
+  const failure = saved.isError ? (
+    <div className="flex flex-col items-start gap-2">
+      <Typography color="text-secondary">{t('loadFailed')}</Typography>
+      <Button
+        type="button"
+        variant="secondary"
+        onClick={() => void (saved.isFetchNextPageError ? saved.fetchNextPage() : saved.refetch())}
+      >
+        {tCommon('retry')}
+      </Button>
+    </div>
+  ) : null;
 
-  const items = saved.data.pages.flatMap((page) => page.items);
+  // A failed refresh or later page keeps the rows, unless the server refused to show them.
+  const items = saved.data?.pages.flatMap((page) => page.items) ?? [];
+  if (failure && (items.length === 0 || isAccessRefusal(saved.error))) return failure;
   if (items.length === 0) {
     // Rows of a lost channel are taken out by hand: only the server can say that none is left.
     return (
@@ -160,6 +165,8 @@ export function SavedMessagesList({ workspaceSlug }: SavedMessagesListProps) {
           {t('loadMore')}
         </Button>
       ) : null}
+      {/* Under the rows, so that it does not move them. */}
+      {failure}
     </div>
   );
 }
