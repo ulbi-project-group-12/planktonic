@@ -6,6 +6,7 @@ import type { RateLimiter } from '../../core/rate-limit/rate-limiter.js';
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { settingsStub } from '../../core/settings/settings.testing.js';
 import type { AiCancelBus } from './ai-cancel.bus.js';
+import type { AiCitationAccess } from './ai-citation-access.js';
 import { AI_QUEUE_MAX_WAIT_MS, type AiGenerateJob } from './ai-priority.js';
 import type { AiRequestRow, AiRequestsRepository } from './ai-requests.repository.js';
 import { AiRequestsService } from './ai-requests.service.js';
@@ -18,9 +19,10 @@ function body(kind: 'CATCHUP' | 'TASKS' = 'CATCHUP') {
   return CreateAiRequestSchema.parse({
     kind,
     scope: {
-      type: 'CHANNEL',
+      type: kind === 'TASKS' ? 'THREAD' : 'CHANNEL',
       workspaceSlug: 'acme',
       channelId: '00000000-0000-7000-8000-000000000001',
+      rootMessageId: '00000000-0000-7000-8000-000000000003',
     },
     clientRequestId: '00000000-0000-7000-8000-000000000002',
   });
@@ -48,13 +50,16 @@ const limiter = { consume: vi.fn<RateLimiter['consume']>() };
 const queue = { add: vi.fn(), getJob: vi.fn() };
 const service = new AiRequestsService(
   repository as unknown as AiRequestsRepository,
-  { resolve: () => Promise.resolve({}) } as unknown as AiScopeAccess,
+  {
+    resolve: () => Promise.resolve({ projectId: 'p', rootMessageId: 'm' }),
+  } as unknown as AiScopeAccess,
   {} as RealtimePublisher,
   {} as AiCancelBus,
   limiter as unknown as RateLimiter,
   settingsStub(),
   queue as unknown as Queue<AiGenerateJob>,
   gate as unknown as ProviderGate,
+  {} as AiCitationAccess,
 );
 
 function closed(reason: 'minute' | 'day' | 'cooldown', retryInMs: number): ProviderGateDecision {

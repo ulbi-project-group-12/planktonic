@@ -135,6 +135,8 @@
     "uploadProgress": "Upload of {name}",
     "uploaded": "Uploaded",
     "filesFailed": "Send waits. Not uploaded ({failed} of {total}): {names}",
+    "filesNotUploaded": "Not uploaded ({failed} of {total}): {names}",
+    "retryOrRemove": "Retry or remove to send.",
     "removeFile": "Remove {name}",
     "dropFiles": "Drop files to attach them",
     "retry": "Retry",

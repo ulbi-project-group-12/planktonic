@@ -4,6 +4,7 @@ import { useFormatter, useTranslations } from 'next-intl';
 import {
   type RefObject,
   useCallback,
+  useEffect,
   useId,
   useImperativeHandle,
   useLayoutEffect,
@@ -232,6 +233,25 @@ export function MessageComposer({
   useLayoutEffect(() => {
     adjustHeight();
   }, [draft, draftKey]);
+
+  // The same text takes other lines in another width: the phone is turned, a panel opens (UL-855).
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea || typeof ResizeObserver === 'undefined') return undefined; // jsdom
+    let width = textarea.offsetWidth;
+    const observer = new ResizeObserver(() => {
+      // The height is set below: only a new width counts, or this would answer itself.
+      if (textarea.offsetWidth === width) return;
+      width = textarea.offsetWidth;
+      // At once, not in the next frame: the feed sees the turn and the new height as one change of
+      // its size. A second one a frame later came while it settled, and it lost its end.
+      adjustHeight();
+    });
+    observer.observe(textarea);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
 
   useLayoutEffect(() => {
     const pending = pendingSelectionRef.current;
@@ -572,15 +592,33 @@ export function MessageComposer({
             </>
           ) : null}
           {/* On a narrow screen the line under the files says why Send waits. */}
-          <span
-            aria-hidden={sendWaitText === null ? undefined : true}
-            className={cn(
-              'hidden min-w-0 text-caption desktop-s:inline',
-              failedCount > 0 && sendWaitText !== null ? 'text-danger' : 'text-fg-muted',
-            )}
-          >
-            {sendWaitText ?? t('keyboardHint')}
-          </span>
+          {sendWaitText !== null && failedCount > 0 ? (
+            // With the names: the failed rows may be scrolled out of the list.
+            <span
+              aria-hidden
+              data-testid="send-waits"
+              className="hidden min-w-0 flex-col text-caption text-danger desktop-s:flex"
+            >
+              <span className="truncate">
+                {t('filesNotUploaded', {
+                  failed: failedCount,
+                  total: uploads.length,
+                  names: uploads
+                    .filter((upload) => upload.status === 'error')
+                    .map((upload) => upload.name)
+                    .join(', '),
+                })}
+              </span>
+              <span className="truncate">{t('retryOrRemove')}</span>
+            </span>
+          ) : (
+            <span
+              aria-hidden={sendWaitText === null ? undefined : true}
+              className="hidden min-w-0 text-caption text-fg-muted desktop-s:inline"
+            >
+              {sendWaitText ?? t('keyboardHint')}
+            </span>
+          )}
           <div className="ml-auto flex items-center gap-2 max-desktop-s:order-4 max-desktop-s:gap-0.5">
             {showCounter ? (
               <span className={cn('text-caption text-fg-muted', overLimit && 'text-danger')}>

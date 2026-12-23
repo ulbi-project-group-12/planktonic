@@ -8,6 +8,7 @@ import { QueueModule } from '../../core/queue/queue.module.js';
 import { RateLimitModule } from '../../core/rate-limit/rate-limit.module.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
+import { AiCitationAccess } from './ai-citation-access.js';
 import { AiGenerateProcessor } from './ai-generate.processor.js';
 import { AI_HANDLERS, type AiHandler } from './ai-handler.js';
 import { AiProvider, aiProviderConfigFromEnv } from './ai-provider.js';
@@ -15,6 +16,8 @@ import { AiRequestsController } from './ai-requests.controller.js';
 import { AiRequestsRepository } from './ai-requests.repository.js';
 import { AiRequestsService } from './ai-requests.service.js';
 import { AiScopeAccess } from './ai-scope-access.js';
+import { AiSourcesRepository } from './ai-sources.repository.js';
+import { TaskDraftsHandler } from './handlers/task-drafts.handler.js';
 import { ProviderGate } from './provider-gate.js';
 
 /** The api reads the gate (quota, queue estimate), the worker also takes its slots. */
@@ -32,7 +35,15 @@ const providerGate = {
 @Module({
   imports: [AccessModule, QueueModule.forFeature(QUEUES.aiGenerate), RateLimitModule],
   controllers: [AiRequestsController],
-  providers: [AiRequestsService, AiRequestsRepository, AiScopeAccess, AiCancelBus, providerGate],
+  providers: [
+    AiRequestsService,
+    AiRequestsRepository,
+    AiScopeAccess,
+    AiSourcesRepository,
+    AiCitationAccess,
+    AiCancelBus,
+    providerGate,
+  ],
 })
 export class AiModule {}
 
@@ -59,7 +70,13 @@ export class AiModule {}
           gate,
         ),
     },
-    { provide: AI_HANDLERS, useValue: [] satisfies AiHandler[] },
+    AiSourcesRepository,
+    TaskDraftsHandler,
+    {
+      provide: AI_HANDLERS,
+      inject: [TaskDraftsHandler],
+      useFactory: (...handlers: AiHandler[]) => handlers,
+    },
     AiRequestsRepository,
     AiScopeAccess,
     AiCancelBus,

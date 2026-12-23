@@ -173,7 +173,10 @@ function RetryAll({
         size="s"
         variant="secondary"
         // On a low screen no higher than the line next to it, or the list would lose its place.
-        className={cn('ml-auto', compact && 'phone-short:-my-1 phone-short:h-7')}
+        className={cn(
+          'ml-auto',
+          compact && 'max-desktop-s:px-2.5 phone-short:-my-1 phone-short:h-7',
+        )}
         disabled={seconds > 0}
         onClick={onClick}
       >
@@ -211,7 +214,7 @@ function SendWaitsLine({
   besideRetryAll,
 }: {
   uploads: ComposerUpload[];
-  /** Less room: the count and the names come before the reasons, which the rows give too. */
+  /** Less room: the count and the names come first, the reasons, also in the rows, may go. */
   besideRetryAll: boolean;
 }) {
   const t = useTranslations('chat.composer');
@@ -232,12 +235,13 @@ function SendWaitsLine({
       </p>
     );
   }
-  // The wait of a rate limit first: the end of the line may be cut.
-  const reasons = new Map(
-    failed
-      .toSorted((a, b) => (b.failure.retryAt ?? 0) - (a.failure.retryAt ?? 0))
-      .map(({ failure }) => [failure.code ?? failure.reason, failure] as const),
-  );
+  const reasons = new Map<string, UploadFailure>();
+  for (const { failure } of failed) {
+    const key = failure.code ?? failure.reason;
+    const kept = reasons.get(key);
+    // Of several rate limits the longest wait: "you can retry now" has to be true for each file.
+    if (!kept || (failure.retryAt ?? 0) > (kept.retryAt ?? 0)) reasons.set(key, failure);
+  }
 
   return (
     <div
@@ -250,10 +254,12 @@ function SendWaitsLine({
         <p
           className={cn(
             'min-w-0',
-            besideRetryAll ? 'line-clamp-2 break-words phone-short:line-clamp-1' : 'truncate',
+            besideRetryAll
+              ? 'line-clamp-2 break-words max-[360px]:line-clamp-3 phone-short:line-clamp-1'
+              : 'truncate',
           )}
         >
-          {t('filesFailed', {
+          {t(besideRetryAll ? 'filesNotUploaded' : 'filesFailed', {
             failed: failed.length,
             total: uploads.length,
             names: failed.map((upload) => upload.name).join(', '),
@@ -262,12 +268,15 @@ function SendWaitsLine({
         <p
           className={cn(
             'phone-short:line-clamp-1 phone-short:max-w-3/5 phone-short:shrink-0',
-            besideRetryAll ? 'line-clamp-1 phone-short:hidden' : 'line-clamp-2',
+            besideRetryAll ? 'line-clamp-1 max-[360px]:hidden phone-short:hidden' : 'line-clamp-2',
           )}
         >
-          {[...reasons].map(([key, failure]) => (
-            <FailureText key={key} failure={failure} />
-          ))}
+          {/* The wait of a rate limit first: the end of the line may be cut. */}
+          {[...reasons]
+            .toSorted(([, a], [, b]) => (b.retryAt ?? 0) - (a.retryAt ?? 0))
+            .map(([key, failure]) => (
+              <FailureText key={key} failure={failure} />
+            ))}
         </p>
       </div>
     </div>

@@ -135,6 +135,8 @@
     "uploadProgress": "Загрузка {name}",
     "uploaded": "Загружен",
     "filesFailed": "Отправка ждёт. Не загружено ({failed} из {total}): {names}",
+    "filesNotUploaded": "Не загружено ({failed} из {total}): {names}",
+    "retryOrRemove": "Чтобы отправить, повторите или уберите.",
     "removeFile": "Убрать {name}",
     "dropFiles": "Отпустите файлы, чтобы прикрепить их",
     "retry": "Повторить",

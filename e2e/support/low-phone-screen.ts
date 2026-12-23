@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import type { Locale, Translate } from './messages.js';
 import { expect } from './test.js';
-import { bodyOf, type UnreadChannel } from './unread-channel.js';
+import { bodyOf, settledGap, type UnreadChannel } from './unread-channel.js';
 
 /** The low phone screens of UL-853, the browser's bars shown. */
 export const LOW_SCREENS = [
@@ -54,6 +54,37 @@ export async function expectOneRowComposer(
   for (const button of [attach, send]) {
     expect(Math.abs((await middle(button)) - (await middle(field)))).toBeLessThanOrEqual(6);
   }
+}
+
+/**
+ * A phone turned there and back with a long unsent draft (UL-855): the field takes another height
+ * each time, and a reader at the end of the feed stays there and sees the next message.
+ */
+export async function expectEndKeptWhenTurned(
+  page: Page,
+  channel: UnreadChannel,
+  t: Translate,
+): Promise<void> {
+  const upright = page.viewportSize();
+  if (!upright) throw new Error('the page has no fixed size');
+  await page.goto(channel.path);
+  const feed = page.getByRole('log', { name: t('chat.feed.label') });
+  await expect(feed.getByText(bodyOf(MESSAGES), { exact: true })).toBeInViewport({ ratio: 1 });
+  const field = page.getByRole('combobox', { name: t('chat.composer.label'), exact: true });
+  await field.fill(Array.from({ length: 45 }, (_, word) => `word${String(word)}`).join(' '));
+  expect(await settledGap(feed)).toBeLessThanOrEqual(1);
+  const before = await height(field);
+
+  await page.setViewportSize({ width: upright.height, height: upright.width });
+  expect(await settledGap(feed)).toBeLessThanOrEqual(1);
+  expect(await height(field)).toBeLessThan(before);
+  await page.setViewportSize(upright);
+  expect(await settledGap(feed)).toBeLessThanOrEqual(1);
+  // The whole draft is shown again, as before the turn.
+  expect(await height(field)).toBe(before);
+
+  await channel.fillTo(MESSAGES + 1);
+  await expect(feed.getByText(bodyOf(MESSAGES + 1), { exact: true })).toBeInViewport({ ratio: 1 });
 }
 
 /**

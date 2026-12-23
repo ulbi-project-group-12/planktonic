@@ -86,22 +86,27 @@ describe('UnreadAboveBar (UL-788)', () => {
   });
 });
 
-// UL-855: jsdom has no layout, so the sizes the bar's area reports are played by hand.
+// UL-855: jsdom has no layout, so the bar's place and the reports of its area are played by hand.
 describe('UnreadAboveBar: a press right after the bar appeared or moved', () => {
   let now = 0;
-  let resize: (height: number) => void = () => {};
+  let top = 0;
+  let resize: () => void = () => {};
   const observed: Element[] = [];
 
   function setUp(input: ReturnType<typeof props>) {
     now = 1000;
+    top = 120;
     observed.length = 0;
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(
+      () => new DOMRect(0, top, 300, 48),
+    );
     vi.spyOn(performance, 'now').mockImplementation(() => now);
     vi.stubGlobal(
       'ResizeObserver',
       class {
         constructor(callback: ResizeObserverCallback) {
-          resize = (height) => {
-            callback([{ contentRect: { height } } as ResizeObserverEntry], this as never);
+          resize = () => {
+            callback([], this as never);
           };
         }
         observe(element: Element) {
@@ -117,7 +122,7 @@ describe('UnreadAboveBar: a press right after the bar appeared or moved', () => 
         </div>
       </div>,
     );
-    resize(400);
+    resize();
     return view;
   }
 
@@ -142,21 +147,31 @@ describe('UnreadAboveBar: a press right after the bar appeared or moved', () => 
     expect(input.onMarkAllRead).toHaveBeenCalledOnce();
   });
 
-  it('ignores it just after the area of the bar changed its height', async () => {
+  it('ignores it just after the bar moved', async () => {
     const user = userEvent.setup();
     const input = props();
     setUp(input);
     expect(observed).toEqual([screen.getByTestId('area')]);
 
     now += 10_000;
-    resize(452);
+    top = 68;
+    resize();
     now += 300;
     await user.click(markAll());
     expect(input.onMarkAllRead).not.toHaveBeenCalled();
 
     now += 200;
-    // The same height again is not a move.
-    resize(452);
+    await user.click(markAll());
+    expect(input.onMarkAllRead).toHaveBeenCalledOnce();
+  });
+
+  it('takes it just after the window changed its height and the bar stayed', async () => {
+    const user = userEvent.setup();
+    const input = props();
+    setUp(input);
+
+    now += 10_000;
+    resize();
     await user.click(markAll());
     expect(input.onMarkAllRead).toHaveBeenCalledOnce();
   });

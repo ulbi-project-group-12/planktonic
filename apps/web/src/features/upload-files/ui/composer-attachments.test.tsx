@@ -97,6 +97,27 @@ describe('ComposerAttachments, the line of failed files (UL-855)', () => {
     expect(screen.getAllByRole('alert')).toHaveLength(3);
   });
 
+  it('gives the longest wait of several rate limits, whatever their order', () => {
+    const limited = (localId: string, seconds: number): ComposerUpload => ({
+      localId,
+      name: `${localId}.txt`,
+      size: 5,
+      status: 'error',
+      failure: { reason: 'rate_limited', retryAt: Date.now() + seconds * 1000 },
+    });
+    renderWithIntl(
+      <ComposerAttachments
+        uploads={[limited('a', 20), limited('b', 600), limited('c', -5)]}
+        onRemove={vi.fn()}
+        compact
+      />,
+    );
+
+    const line = screen.getByTestId('failed-files');
+    expect(line).toHaveTextContent('Retry in 10 min:');
+    expect(line).not.toHaveTextContent('You can retry now');
+  });
+
   it('is there only in the composer and only when a file failed', () => {
     const { unmount } = renderWithIntl(
       <ComposerAttachments uploads={[uploading]} onRemove={vi.fn()} compact />,
@@ -271,6 +292,13 @@ describe('ComposerAttachments, Retry all and the wait (UL-867)', () => {
     show([tooLarge, failedRow('a', NOW + 3_400_000)]);
     expect(screen.getByTestId('failed-files').lastElementChild?.lastElementChild).toHaveTextContent(
       /^Retry in 57 min/,
+    );
+  });
+
+  it('leaves the count and the names more room beside Retry all', () => {
+    show([failedRow('a'), failedRow('b')]);
+    expect(screen.getByTestId('failed-files')).toHaveTextContent(
+      /^Not uploaded \(2 of 2\): a.txt, b.txt/,
     );
   });
 

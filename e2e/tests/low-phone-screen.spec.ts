@@ -1,5 +1,6 @@
 import {
   expectAttachmentsInside,
+  expectEndKeptWhenTurned,
   expectOneRowComposer,
   expectRoomForTheFeed,
   LOW_SCREENS,
@@ -66,5 +67,15 @@ test.describe('667×331, landscape', () => {
     await channel.fillTo(MESSAGES);
     await expectOneRowComposer(page, channel, t);
     await expectAttachmentsInside(page, t);
+  });
+});
+
+test.describe('390×844, turned there and back', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('a long draft does not take the reader off the end', async ({ page, baseURL }) => {
+    const channel = await createChannel(baseURL!);
+    await channel.fillTo(MESSAGES);
+    await expectEndKeptWhenTurned(page, channel, t);
   });
 });

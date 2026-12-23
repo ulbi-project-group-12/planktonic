@@ -47,20 +47,22 @@ export function UnreadAboveBar({
   const shown = count > 0;
   // The bar can come under a finger aimed at something else: it appears, or the header above it
   // gets lower (a call ends) and it moves up. A tap meant for the button that was there must not
-  // mark the channel read (UL-855, UL-836). The bar's place is the top of the area under the
-  // header, its grandparent: that element changes size when the header does.
+  // mark the channel read (UL-855, UL-836). The bar is the top of the area under the header, its
+  // grandparent: that element changes size when the header does, but also with the window, which
+  // leaves the bar where it is. So a new size only says when to look at the bar's place.
   const barRef = useRef<HTMLDivElement>(null);
   const movedAtRef = useRef(-Infinity);
   useEffect(() => {
-    const area = barRef.current?.parentElement?.parentElement;
+    const bar = barRef.current;
+    const area = bar?.parentElement?.parentElement;
     if (!shown || !area || typeof ResizeObserver === 'undefined') return undefined; // jsdom
     movedAtRef.current = performance.now();
-    // The first report only says what the size is: the bar's appearance is stamped above.
-    let height: number | undefined;
-    const observer = new ResizeObserver(([entry]) => {
-      const next = entry?.contentRect.height;
-      if (height !== undefined && next !== height) movedAtRef.current = performance.now();
-      height = next;
+    let top = bar.getBoundingClientRect().top;
+    const observer = new ResizeObserver(() => {
+      const next = bar.getBoundingClientRect().top;
+      if (next === top) return;
+      top = next;
+      movedAtRef.current = performance.now();
     });
     observer.observe(area);
     return () => {

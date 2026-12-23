@@ -7,6 +7,7 @@ import {
   createChannel,
   disposeUnreadChannels,
   markAllRead,
+  settledGap,
   type UnreadChannel,
 } from '../support/unread-channel.js';
 
@@ -200,26 +201,6 @@ test('messages that arrive while the tab is away and never reach the screen stay
   expect(marks.readThrough()).toBe(1);
 });
 
-/** How far the feed is from its end once it has stood still for longer than it corrects itself. */
-function settledGap(page: Page): Promise<number> {
-  return feed(page).evaluate(
-    (list: { scrollHeight: number; scrollTop: number; clientHeight: number }) =>
-      new Promise<number>((done) => {
-        let top = list.scrollTop;
-        let since = performance.now();
-        const look = () => {
-          if (list.scrollTop !== top) {
-            top = list.scrollTop;
-            since = performance.now();
-          }
-          if (performance.now() - since < 500) setTimeout(look, 16);
-          else done(list.scrollHeight - list.scrollTop - list.clientHeight);
-        };
-        look();
-      }),
-  );
-}
-
 test('a reader at the end of a channel longer than one page sees each message that arrives', async ({
   page,
   baseURL,
@@ -236,12 +217,12 @@ test('a reader at the end of a channel longer than one page sees each message th
   // With nothing unread the channel opens at its end.
   await page.reload();
   await expect(message(page, total)).toBeInViewport({ ratio: 1 });
-  expect(await settledGap(page)).toBeLessThanOrEqual(1);
+  expect(await settledGap(feed(page))).toBeLessThanOrEqual(1);
 
   for (const seq of [total + 1, total + 2, total + 3]) {
     await channel.fillTo(seq);
     await expect(message(page, seq)).toBeInViewport({ ratio: 1 });
-    expect(await settledGap(page)).toBeLessThanOrEqual(1);
+    expect(await settledGap(feed(page))).toBeLessThanOrEqual(1);
     await expect(page.getByRole('button', { name: /^\d+ new messages?$/ })).toBeHidden();
   }
 });

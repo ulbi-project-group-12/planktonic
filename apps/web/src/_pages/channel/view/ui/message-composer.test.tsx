@@ -595,6 +595,47 @@ describe('MessageComposer', () => {
     heightSpy.mockRestore();
   });
 
+  it('fits an unsent draft again when only the width changed (UL-855)', async () => {
+    let scrollHeight = 44;
+    let width = 600;
+    let resize = () => {};
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => scrollHeight);
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(() => width);
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          resize = () => {
+            callback([], this as never);
+          };
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      const user = userEvent.setup();
+      renderWithApi(view(CHANNEL_A));
+      const input = screen.getByLabelText('Message');
+      await user.type(input, 'draft');
+      expect(input).toHaveStyle({ height: '44px' });
+
+      // The phone is turned: the same text takes two lines more.
+      scrollHeight = 92;
+      width = 340;
+      resize();
+      expect(input).toHaveStyle({ height: '92px' });
+
+      // Its own new height is no reason to measure again.
+      scrollHeight = 44;
+      resize();
+      expect(input).toHaveStyle({ height: '92px' });
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  });
+
   // UL-855: the floor of the height is CSS (44 px on a narrow screen, 60 px on a wide one).
   it('starts as one row and sets the measured height without a floor of its own', () => {
     const heightSpy = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(44);
@@ -1084,6 +1125,8 @@ describe('MessageComposer and files that did not upload (UL-867)', () => {
     expect(send()).toBeDisabled();
     expect(send()).toHaveAccessibleDescription(WAITS);
     expect(screen.getByLabelText('Message')).toHaveAccessibleDescription(WAITS);
+    // The row may be scrolled out of the list: the file is named next to Send.
+    expect(screen.getByTestId('send-waits')).toHaveTextContent('Not uploaded (1 of 2): f2.txt');
 
     await user.keyboard('{Enter}{Control>}{Enter}{/Control}');
     fireEvent.submit(screen.getByRole('form', { name: 'Send a message' }));
