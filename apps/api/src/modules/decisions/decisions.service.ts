@@ -18,6 +18,14 @@ interface SourceFacts {
   deletedAt: Date | null;
 }
 
+/** A source the reader may not open: that there is one, and nothing else about it (UL-873). */
+const HIDDEN_SOURCE: DecisionSourceMessage = {
+  messageId: null,
+  channelId: null,
+  deleted: false,
+  channelReadable: false,
+};
+
 function toResponse(
   decision: DecisionRow,
   sourceMessage: DecisionSourceMessage | null,
@@ -75,30 +83,34 @@ export class DecisionsService {
   }
 
   /**
-   * The source blocks of several decisions for one reader: one message query for the page and
-   * one channel check per distinct channel, not per decision.
+   * The source blocks of several decisions of one project for one reader: one query for the
+   * messages and one for the channels of the project the reader may read now, however many
+   * decisions there are. A source is always in a channel of the decision's own project.
    */
   private async resolveSources(
     decisions: DecisionRow[],
     user: { id: string },
+    project: { id: string; workspaceId: string },
   ): Promise<Map<string, DecisionSourceMessage>> {
     const ids = [
       ...new Set(decisions.flatMap((d) => (d.sourceMessageId === null ? [] : [d.sourceMessageId]))),
     ];
+    if (ids.length === 0) return new Map();
     const messages: SourceFacts[] = await this.repository.findSourceMessages(ids);
-    const readable = new Map<string, boolean>();
-    for (const channelId of new Set(messages.map((m) => m.channelId))) {
-      readable.set(channelId, await this.access.can(user, 'channel.read', { channelId }));
-    }
+    const readable = new Set(
+      await this.access.listReadableChannelIds(user, project.workspaceId, project.id),
+    );
     return new Map(
       messages.map((message) => [
         message.id,
-        {
-          messageId: message.id,
-          channelId: message.channelId,
-          deleted: message.deletedAt !== null,
-          channelReadable: readable.get(message.channelId) ?? false,
-        },
+        readable.has(message.channelId)
+          ? {
+              messageId: message.id,
+              channelId: message.channelId,
+              deleted: message.deletedAt !== null,
+              channelReadable: true,
+            }
+          : HIDDEN_SOURCE,
       ]),
     );
   }
@@ -106,8 +118,9 @@ export class DecisionsService {
   private async toResponses(
     decisions: DecisionRow[],
     user: { id: string },
+    project: { id: string; workspaceId: string },
   ): Promise<DecisionResponse[]> {
-    const sources = await this.resolveSources(decisions, user);
+    const sources = await this.resolveSources(decisions, user, project);
     return decisions.map((decision) =>
       toResponse(
         decision,
@@ -117,9 +130,15 @@ export class DecisionsService {
   }
 
   async listDecisions(slug: string, key: string, userId: string): Promise<ListDecisionsResponse> {
-    const { user, project } = await this.requireProject(slug, key, userId, 'project.decision.read');
+    const { user, workspace, project } = await this.requireProject(
+      slug,
+      key,
+      userId,
+      'project.decision.read',
+    );
+    const scope = { id: project.id, workspaceId: workspace.id };
     const decisions = await this.repository.listByProject(project.id);
-    return ListDecisionsResponseSchema.parse(await this.toResponses(decisions, user));
+    return ListDecisionsResponseSchema.parse(await this.toResponses(decisions, user, scope));
   }
 
   async getDecision(
@@ -128,10 +147,16 @@ export class DecisionsService {
     decisionId: string,
     userId: string,
   ): Promise<DecisionResponse> {
-    const { user, project } = await this.requireProject(slug, key, userId, 'project.decision.read');
+    const { user, workspace, project } = await this.requireProject(
+      slug,
+      key,
+      userId,
+      'project.decision.read',
+    );
+    const scope = { id: project.id, workspaceId: workspace.id };
     const decision = await this.repository.findById(project.id, decisionId);
     if (!decision) throw apiError(404, 'decision.not_found');
-    const [response] = await this.toResponses([decision], user);
+    const [response] = await this.toResponses([decision], user, scope);
     return DecisionResponseSchema.parse(response);
   }
 
