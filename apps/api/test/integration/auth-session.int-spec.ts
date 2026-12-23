@@ -9,7 +9,9 @@ import {
 } from '@app/contracts';
 import { JwtService } from '@nestjs/jwt';
 import { afterAll, expect, it, vi } from 'vitest';
+import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { PasswordBreachService } from '../../src/modules/auth/register/password-breach.service.js';
+import { SessionRepository } from '../../src/modules/auth/session/session.repository.js';
 import { useStand } from './support/stand.js';
 import { LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
 
@@ -353,6 +355,62 @@ it('does not revive a session whose revoke commits while its refresh waits (UL-8
   const row = await stand.prisma.session.findUniqueOrThrow({ where: { id: signedIn.sid } });
   expect(row).toMatchObject({ revokedAt, expiresAt });
 });
+
+it.each(['the rotation', 'the retry window'])(
+  'does not revive through %s a session that expires while it waits for the row (UL-874)',
+  async (path) => {
+    const { userId } = await signUpAndIn('ada@example.com');
+    const repository = new SessionRepository(stand.prisma as unknown as PrismaService);
+    const now = new Date();
+    const inWeek = new Date(now.getTime() + WEEK_MS);
+    // Long enough to queue on the lock while the session is still live.
+    const expiresAt = new Date(now.getTime() + 3_000);
+    const { id } = await stand.prisma.session.create({
+      data: {
+        userId,
+        client: 'IOS',
+        refreshTokenHash: 'current',
+        previousRefreshTokenHash: 'previous',
+        refreshRotatedAt: now,
+        expiresAt,
+      },
+    });
+
+    const { rotated } = await stand.prisma.$transaction(
+      async (tx) => {
+        const [holder] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        // Locked and left unchanged, as a push registration does: Postgres does not evaluate the
+        // WHERE of a waiting UPDATE again then.
+        await tx.$queryRaw`SELECT 1 FROM sessions WHERE id = ${id}::uuid FOR NO KEY UPDATE`;
+        const pending =
+          path === 'the rotation'
+            ? repository.rotateRefreshToken(id, 'current', 'next', now, inWeek)
+            : repository.rotateWithinGrace(id, 'previous', 'next', now, now, inWeek);
+        pending.catch(() => undefined);
+        await waitFor(async () => {
+          const [state] = await stand.prisma.$queryRaw<{ queued: boolean; live: boolean }[]>`
+            SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                           WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))) AS queued,
+                   expires_at > clock_timestamp() AS live
+            FROM sessions WHERE id = ${id}::uuid`;
+          expect(state).toEqual({ queued: true, live: true });
+        });
+        await waitFor(async () => {
+          const [state] = await stand.prisma.$queryRaw<{ live: boolean }[]>`
+            SELECT expires_at > clock_timestamp() AS live FROM sessions WHERE id = ${id}::uuid`;
+          expect(state).toEqual({ live: false });
+        });
+        // Wrapped: returning the promise itself would wait for it inside the transaction.
+        return { rotated: pending };
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
+
+    await expect(rotated).resolves.toBe(false);
+    const row = await stand.prisma.session.findUniqueOrThrow({ where: { id } });
+    expect(row).toMatchObject({ refreshTokenHash: 'current', expiresAt });
+  },
+);
 
 it('refuses to refresh for a deactivated account', async () => {
   const signedIn = await signUpAndIn('ada@example.com');

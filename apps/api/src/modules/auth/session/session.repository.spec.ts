@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../../core/prisma/prisma.service.js';
+import type { Prisma } from '../../../generated/prisma/client.js';
 import { SessionRepository } from './session.repository.js';
 
 const row = {
@@ -93,59 +94,53 @@ describe('SessionRepository rotation (UL-874)', () => {
   const graceStart = new Date('2026-12-07T22:59:30.000Z');
   const expiresAt = new Date('2026-12-14T23:00:00.000Z');
 
+  // What the SQL matches is proved on Postgres: auth-session and mobile-refresh int-specs.
   function setupRotation(count: number) {
-    const updateMany = vi.fn().mockResolvedValue({ count });
-    const prisma = { session: { updateMany } } as unknown as PrismaService;
-    return { updateMany, repository: new SessionRepository(prisma) };
+    const calls: { sql: string; values: unknown[] }[] = [];
+    const prisma = {
+      $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => {
+        calls.push({ sql: strings.join('?'), values });
+        return Promise.resolve([]);
+      },
+      $executeRaw: (query: Prisma.Sql) => {
+        calls.push({ sql: query.sql, values: query.values });
+        return Promise.resolve(count);
+      },
+      $transaction: (operations: Promise<unknown>[]) => Promise.all(operations),
+    };
+    return { calls, repository: new SessionRepository(prisma as unknown as PrismaService) };
   }
 
-  it('moves the end in the statement that replaces the token of a live session', async () => {
-    const { updateMany, repository } = setupRotation(1);
-    await expect(repository.rotateRefreshToken(row.id, 'old', 'new', now, expiresAt)).resolves.toBe(
-      true,
-    );
-    expect(updateMany).toHaveBeenCalledExactlyOnceWith({
-      where: { id: row.id, revokedAt: null, expiresAt: { gt: now }, refreshTokenHash: 'old' },
-      data: {
-        refreshTokenHash: 'new',
-        previousRefreshTokenHash: 'old',
-        refreshRotatedAt: now,
-        lastUsedAt: now,
-        expiresAt,
-      },
-    });
-  });
+  const rotations = [
+    [
+      'the rotation',
+      (repository: SessionRepository) =>
+        repository.rotateRefreshToken(row.id, 'old', 'new', now, expiresAt),
+    ],
+    [
+      'the retry window',
+      (repository: SessionRepository) =>
+        repository.rotateWithinGrace(row.id, 'old', 'new', now, graceStart, expiresAt),
+    ],
+  ] as const;
 
-  it('moves the end in the statement of the retry window too', async () => {
-    const { updateMany, repository } = setupRotation(1);
-    await expect(
-      repository.rotateWithinGrace(row.id, 'old', 'new', now, graceStart, expiresAt),
-    ).resolves.toBe(true);
-    expect(updateMany).toHaveBeenCalledExactlyOnceWith({
-      where: {
-        id: row.id,
-        revokedAt: null,
-        expiresAt: { gt: now },
-        client: { not: 'WEB' },
-        previousRefreshTokenHash: 'old',
-        refreshRotatedAt: { gte: graceStart },
-      },
-      data: {
-        refreshTokenHash: 'new',
-        previousRefreshTokenHash: null,
-        lastUsedAt: now,
-        expiresAt,
-      },
-    });
-  });
+  it.each(rotations)(
+    '%s locks the row, then moves the end of a live session',
+    async (_, rotate) => {
+      const { calls, repository } = setupRotation(1);
+      await expect(rotate(repository)).resolves.toBe(true);
+      expect(calls).toHaveLength(2);
+      const [lock, update] = calls;
+      expect(lock!.sql).toContain('FOR NO KEY UPDATE');
+      expect(lock!.values).toEqual([row.id]);
+      expect(update!.sql).toContain('expires_at = ?');
+      expect(update!.sql).toContain('revoked_at IS NULL AND expires_at > clock_timestamp()');
+      expect(update!.values).toContain(expiresAt);
+    },
+  );
 
-  it('reports a session that ended meanwhile', async () => {
+  it.each(rotations)('%s reports a session that ended meanwhile', async (_, rotate) => {
     const { repository } = setupRotation(0);
-    await expect(repository.rotateRefreshToken(row.id, 'old', 'new', now, expiresAt)).resolves.toBe(
-      false,
-    );
-    await expect(
-      repository.rotateWithinGrace(row.id, 'old', 'new', now, graceStart, expiresAt),
-    ).resolves.toBe(false);
+    await expect(rotate(repository)).resolves.toBe(false);
   });
 });
