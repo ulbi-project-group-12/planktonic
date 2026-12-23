@@ -58,7 +58,8 @@ export function AdminUsersPage() {
   // admin's later choices when they come back with the browser's Back.
   useEffect(() => {
     if (window.location.search !== '') {
-      window.history.replaceState(window.history.state, '', window.location.pathname);
+      // With `null` Next.js takes the new address into its router too.
+      window.history.replaceState(null, '', window.location.pathname);
     }
   }, []);
 
