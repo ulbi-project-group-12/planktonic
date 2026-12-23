@@ -133,7 +133,7 @@ describe('AiEmbedder.embed', () => {
     expect(gate.succeeded).toHaveBeenCalledExactlyOnceWith(AI_EMBED_GATE_KEY);
   });
 
-  it.each([null, 0])('keeps the estimate when the usage is %s', async (promptTokens) => {
+  it.each([null, 0, 9_000_000])('keeps the estimate when the usage is %s', async (promptTokens) => {
     fake.answer = { promptTokens };
 
     expect((await embed()).tokens).toBe(ESTIMATE);
@@ -207,7 +207,37 @@ describe('AiEmbedder.embed', () => {
 
     await expect(
       embedder().embed({ inputs: INPUTS, priority: AI_PRIORITY.INTERACTIVE, signal: abort.signal }),
-    ).rejects.toMatchObject({ name: 'AiEmbedFailedError', status: undefined });
+    ).rejects.toMatchObject({ kind: 'APIUserAbortError', status: undefined });
+  });
+
+  it('gives up on an answer whose body never ends', async () => {
+    fake.answer = { stalled: true };
+    const slow = embedder({ ...configFor()!, timeoutMs: 100 });
+
+    await expect(
+      slow.embed({ inputs: INPUTS, priority: AI_PRIORITY.INTERACTIVE }),
+    ).rejects.toMatchObject({
+      name: 'AiEmbedFailedError',
+      kind: 'APIConnectionTimeoutError',
+      status: undefined,
+    });
+    expect(gate.settle).not.toHaveBeenCalled();
+  });
+
+  it('lets the caller cancel while the body is on its way', async () => {
+    fake.answer = { stalled: true };
+    const abort = new AbortController();
+    const headers = vi.spyOn(globalThis, 'fetch');
+    const pending = embedder()
+      .embed({ inputs: INPUTS, priority: AI_PRIORITY.INTERACTIVE, signal: abort.signal })
+      .catch((error: unknown) => error);
+    await vi.waitFor(() => {
+      expect(headers).toHaveBeenCalledOnce();
+    });
+    await headers.mock.results[0]!.value;
+    abort.abort();
+
+    expect(await pending).toMatchObject({ kind: 'APIUserAbortError', status: undefined });
   });
 
   it('logs the model and the counts, never a text or the key', async () => {

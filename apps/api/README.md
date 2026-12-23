@@ -523,6 +523,9 @@ Redis against `ai.shared_limits` (per minute and per UTC day; background jobs ge
 both). Over a limit, or after the provider's 429, an `ai.generate` request stays `QUEUED` with a
 queue position and its job moves to the delayed set without spending an attempt. A spent day makes
 a new interactive `POST /ai/requests` answer 429 `ai.quota_exhausted`. Keys are `ai:gate:<key>:*`.
+The embedding key `embed:shared` (UL-387) has limits of its own, from `AI_SHARED_EMBED_RPM` and
+`AI_SHARED_EMBED_TPD`, and its day window counts tokens: a call reserves an estimate, which the
+provider's usage then corrects.
 A handler must let `ProviderGateBusyError` through, and the whole job runs again after it, so a
 handler that makes several model calls must keep what it already has.
 

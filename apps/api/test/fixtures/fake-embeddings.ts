@@ -33,6 +33,8 @@ export interface FakeEmbeddingsAnswer {
   sameIndex?: boolean;
   /** `prompt_tokens`; null leaves the whole `usage` out. */
   promptTokens?: number | null;
+  /** Sends the headers and the start of the body, and never the rest. */
+  stalled?: boolean;
 }
 
 /** The same text always gets the same vector. Every value is exact in pgvector's float4. */
@@ -120,6 +122,10 @@ export class FakeEmbeddings {
       return;
     }
     res.writeHead(200, { 'content-type': 'application/json' });
+    if (this.answer.stalled) {
+      res.write('{"object":');
+      return;
+    }
     res.end(JSON.stringify(this.bodyFor(request)));
   }
 
