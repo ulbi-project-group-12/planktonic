@@ -302,6 +302,20 @@ describe('SearchService.searchMessages', () => {
       ]);
     });
 
+    it('keeps the first highlight when the name breaks the match', async () => {
+      searchMessages.mockResolvedValue([mentioning(1, 0.3)]);
+      findMentionNames.mockResolvedValue(new Map([[ANN, 'Ann']]));
+      headlines.mockResolvedValue(new Map([[mentioning(1, 0.3).id, 'deploy @Ann']]));
+
+      const page = await service.searchMessages('dev', USER, query({ q: '"deploy now"' }));
+
+      expect(page.items[0]?.text).toBe('deploy @Ann');
+      expect(page.items[0]?.fragments).toEqual([
+        { text: 'deploy', match: true },
+        { text: ' @', match: false },
+      ]);
+    });
+
     it('runs no second highlight query for hits without a name', async () => {
       searchMessages.mockResolvedValue([hitRow(1, 0.2), mentioning(2, 0.1)]);
       await service.searchMessages('dev', USER, query({ q: 'deploy' }));

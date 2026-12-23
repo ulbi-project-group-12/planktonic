@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
-import { findMentionNames } from '../messages/mention-names.js';
+import { findMentionNames } from '../messages/mention-names.repository.js';
 
 export interface MentionRow {
   id: string;

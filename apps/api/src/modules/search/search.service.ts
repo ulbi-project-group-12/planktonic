@@ -9,9 +9,14 @@ import {
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
-import { namedPlainText } from '../messages/mention-names.js';
+import { namedPlainText } from '../messages/mention-names.repository.js';
 import { headlineFragments } from './headline-fragments.js';
-import { type MessageHitRow, type MessageSearch, SearchRepository } from './search.repository.js';
+import {
+  HIGHLIGHT_START,
+  type MessageHitRow,
+  type MessageSearch,
+  SearchRepository,
+} from './search.repository.js';
 
 function toHit(row: MessageHitRow): SearchMessageHit {
   return {
@@ -32,6 +37,16 @@ function toHit(row: MessageHitRow): SearchMessageHit {
         ? [{ text: row.body_text, match: false }]
         : headlineFragments(row.headline),
   };
+}
+
+/**
+ * The headline over the named text, unless it lost every match the stored text had: a name can
+ * break a phrase, and in a long message the passage would then be the start of the text.
+ */
+function keptHighlight(stored: string | null, named: string | undefined): string | null {
+  if (named === undefined) return stored;
+  const lost = !named.includes(HIGHLIGHT_START) && stored?.includes(HIGHLIGHT_START) === true;
+  return lost ? stored : named;
 }
 
 /**
@@ -153,7 +168,7 @@ export class SearchService {
     return named.map(({ row, text }) => ({
       ...row,
       body_text: text,
-      headline: headlines.get(row.id) ?? row.headline,
+      headline: keptHighlight(row.headline, headlines.get(row.id)),
     }));
   }
 }

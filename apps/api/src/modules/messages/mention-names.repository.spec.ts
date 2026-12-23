@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../core/prisma/prisma.service.js';
-import { findMentionNames, namedPlainText } from './mention-names.js';
+import { findMentionNames, namedPlainText } from './mention-names.repository.js';
 
 const ANN = '0193a6f2-7c1e-7d4b-9a2f-3e5c8b1d0f42';
 const BOB = '0193a6f2-7c1e-7d4b-9a2f-3e5c8b1d0f43';

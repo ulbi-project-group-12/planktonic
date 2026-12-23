@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { type ChannelType, Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
-import { findMentionNames } from '../messages/mention-names.js';
+import { findMentionNames } from '../messages/mention-names.repository.js';
 
 /** One found message with what a result row shows: its channel and author. */
 

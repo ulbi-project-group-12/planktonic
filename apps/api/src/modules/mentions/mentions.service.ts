@@ -10,7 +10,7 @@ import {
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
-import { namedPlainText } from '../messages/mention-names.js';
+import { namedPlainText } from '../messages/mention-names.repository.js';
 import { type MentionRow, MentionsRepository } from './mentions.repository.js';
 
 function toItem(
