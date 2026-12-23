@@ -12,7 +12,7 @@ import { expect, test } from '../support/test.js';
 
 /**
  * UL-736: search finds a message of a private channel and opens the channel on it; a member of the
- * workspace who is not in that channel finds nothing. The owner, in a browser of their own, is in
+ * workspace who is not in that channel finds nothing of it. The owner, in a browser of their own, is in
  * the channel; the member (saved session) is not.
  */
 
@@ -71,6 +71,18 @@ test('search opens a found message and shows nothing to someone outside its chan
     await expect(outsider.getByText(t('search.results.empty', { q: word }))).toBeVisible();
     await expect(outsider.getByText(text)).toHaveCount(0);
     await expect(outsider.getByText(channel.name)).toHaveCount(0);
+
+    // The control: their search does find the word where they may read it, and only there.
+    const open = await api.createChannel('PUBLIC');
+    const notice = `Public notice ${word}`;
+    await api.send(open.id, notice);
+    await search(outsider, word);
+    const visible = outsider
+      .getByRole('region', { name: t('search.results.label', { q: word }) })
+      .getByRole('listitem');
+    await expect(visible).toHaveCount(1);
+    await expect(visible).toContainText(notice);
+    await expect(visible).toContainText(`#${open.name}`);
   } finally {
     await ownerContext?.close();
     await api.dispose();
