@@ -92,6 +92,18 @@ loki.process "api" {
 		}
 	}
 
+	// Traefik's access log keeps the query string, and search text (`q`: message words, an email
+	// address) must not reach Loki. The whole query is cut from RequestPath before the line is
+	// sent; the api's own log still has the harmless params (scripts/alloy-redaction.test.mjs).
+	stage.match {
+		selector = "{service=\"traefik\"}"
+
+		stage.replace {
+			expression = `"RequestPath":"(?:[^"\\?]|\\.)*(\?(?:[^"\\]|\\.)*)"`
+			replace    = ""
+		}
+	}
+
 	forward_to = [loki.write.loki.receiver]
 }
 
