@@ -290,10 +290,11 @@ describe('AdminUsersPage', () => {
 
   it('never says that somebody was last active in the future', async () => {
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-20T10:00:00.000Z') });
-    // Twice the same user: read just now, and by an api whose clock is ahead.
+    // Read just now, by an api whose clock is ahead, and ten minutes ago.
     const seen = (at: number) => [
       mockAdminUser(1, { lastActiveAt: new Date(at).toISOString() }),
       mockAdminUser(2, { lastActiveAt: new Date(at + 3_600_000).toISOString() }),
+      mockAdminUser(3, { lastActiveAt: new Date(at - 600_000).toISOString() }),
     ];
     asAdmin({ users: seen(Date.now()) });
     renderPage();
@@ -307,6 +308,7 @@ describe('AdminUsersPage', () => {
 
     const table = screen.getByRole('table');
     expect(within(table).getAllByText('now')).toHaveLength(2);
+    expect(within(table).getByText('10 minutes ago')).toBeVisible();
     expect(within(table).queryByText(/^in /)).not.toBeInTheDocument();
   });
 
