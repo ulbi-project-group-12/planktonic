@@ -120,6 +120,7 @@ export interface TaskRow {
   sourceMessage: { id: string; parentId: string | null; channelId: string } | null;
   priority: TaskPriority;
   dueAt: Date | null;
+  blockedReason: string | null;
   project: { key: string };
   author: { id: string; name: string };
   column: TaskStatusColumn;
@@ -229,6 +230,7 @@ export class TasksRepository {
             position: true,
             priority: true,
             dueAt: true,
+            blockedReason: true,
             version: true,
             assignee: { select: { id: true, name: true } },
           },

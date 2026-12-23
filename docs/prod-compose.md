@@ -418,7 +418,8 @@ so the commands of "Metrics" start them, and `scripts/check-logs.sh` checks them
 - **Structured metadata**, not labels: `requestId` and `userId` of the api's request record
   (`req.requestId`, `req.userId`). They are stored with each line, are not indexed, and are
   filtered after the selector. Never make them labels: every value would be a new stream.
-- **The line is kept as written,** so LogQL's `| json` reaches every field (`msg`,
+- **The line is kept as written** (except Traefik's `RequestPath`, which loses its query string;
+  `docker compose logs traefik` on the server still shows it), so LogQL's `| json` reaches every field (`msg`,
   `res_statusCode`, `responseTime`, `req_url`, ...).
 - **Retention:** 14 days (`limits_config.retention_period`); the compactor deletes older chunks
   every 10 minutes, with a 2-hour delay. Loki keeps logs forever without it. There is no size
@@ -476,6 +477,52 @@ discovers running containers every 15 s, so a migration that finishes between tw
 never collected (nor is the exited `migrate` of a first `up`). Its output is the output of
 `scripts/deploy.sh` (or of `docker compose ... run --rm migrate`); keep that, not Loki, as the
 migration record.
+
+### Applying a change of the Alloy config
+
+A deploy does not do this: `scripts/deploy.sh` checks out the new `infra/alloy/config.alloy` but
+never recreates `alloy`, so the running container keeps the old one (the file is mounted by
+itself, and a checkout puts a new file in its place: a reload or a restart is not enough). On the
+server, for each stack that runs the observability overlay, after the deploy that brought the
+change:
+
+```bash
+cd /opt/app/prod                              # its .env lists the overlays in COMPOSE_FILE
+docker compose config --services | grep -x alloy   # prints "alloy"; else fix COMPOSE_FILE first
+docker compose up -d --no-deps --force-recreate --wait alloy
+```
+
+A stack started by hand, without `COMPOSE_FILE`, takes its `-f` files and `--env-file` on both
+commands (see "Metrics").
+
+**The redaction of query strings** (`RequestPath` of Traefik's lines, UL-564) must be checked
+this way **before an admin uses the user search** of the platform admin: until Alloy is
+recreated, the searched names and email addresses reach Loki. Send a request with a marker in
+its path and a made-up address in its query (it is refused without a sign-in, and Traefik logs
+it all the same), wait half a minute and ask the Loki of the same stack:
+
+```bash
+# The stack being checked. For staging: DOMAIN=staging.<domain>, P=app-staging-prometheus-1.
+DOMAIN=app.<domain>
+P=app-prod-prometheus-1
+loki() { docker exec "$P" wget -q -O - "http://loki.:3100/loki/api/v1/$1"; }
+
+ID=$(date +%s)
+curl -sS -o /dev/null -w '%{http_code}\n' \
+  "https://$DOMAIN/api/admin/users/path-check-$ID?q=mail-$ID%40example.invalid"   # prints 401
+sleep 30
+# This request's line, with no query string after the path:
+# {service="traefik"} |= `"RequestPath":"/api/admin/users/path-check-<ID>"`
+loki "query_range?query=%7Bservice%3D%22traefik%22%7D%20%7C%3D%20%60%22RequestPath%22%3A%22%2Fapi%2Fadmin%2Fusers%2Fpath-check-$ID%22%60&since=5m&limit=20"
+# No line of any service has the address: {service=~".+"} |= "mail-<ID>"
+loki "query_range?query=%7Bservice%3D~%22.%2B%22%7D%20%7C%3D%20%22mail-$ID%22&since=5m&limit=20"
+```
+
+The redaction works when `curl` prints `401`, the first answer has one line and the second an
+empty `result`. Any other status, or a `curl` error, means the request did not reach the stack.
+An empty first answer proves nothing: check that `alloy` is healthy and recreated, and run the
+block again. Lines sent before the recreation stay in Loki until retention removes them
+(14 days).
 
 ### The logs check
 
@@ -971,7 +1018,10 @@ Not done in the repository: these steps need the server, DNS and the firewall.
 - The S3 CORS rule (`-s3.allowedOrigins`) allows every method for the app's origin, not only
   `PUT` and `GET`; each still needs a signed URL.
 - Traefik's access log records request paths with their query strings (headers and cookies are
-  dropped). Never put a token in a query string.
+  dropped). Never put a token in a query string. Alloy cuts the whole query string from
+  `RequestPath` before a line reaches Loki (`infra/alloy/config.alloy`), so search text (`q`:
+  message words, an email address) is not there. It stays in Docker's own copy of the log on the
+  server (the stack's Traefik and the edge's, 5 × 10 MB each) and in what Cloudflare sees.
 - No TLS, rate limit or security headers at the edge yet: UL-163 and later tickets.
 - The phase 7 worker is a commented placeholder in `compose.prod.yml`.
 - LiveKit's media paths (UDP 50000-60000, TCP 7881) go to the server IP, not through

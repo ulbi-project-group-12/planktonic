@@ -2,11 +2,11 @@
 
 import type { ReactNode } from 'react';
 import { useFormatter, useTranslations } from 'next-intl';
-import { TaskStatusSchema } from '@app/contracts';
-import { TaskStatusChip } from '@/entities/task';
+import { TaskPrioritySchema, TaskStatusSchema } from '@app/contracts';
+import { dueAtTimeZone, priorityTranslationKey, TaskStatusChip } from '@/entities/task';
 
 /** Labels of the fields a history row can name; each has a `task.history.fields.*` message. */
-type FieldLabel = 'title' | 'description' | 'status' | 'assignee' | 'due';
+type FieldLabel = 'title' | 'description' | 'status' | 'assignee' | 'priority' | 'due' | 'blocked';
 
 /** How one history row of a kind looks. */
 interface TaskEventKind {
@@ -28,10 +28,20 @@ function StatusValue({ value }: { value: string }) {
   return status.success ? <TaskStatusChip status={status.data} /> : value;
 }
 
+function PriorityValue({ value }: { value: string }) {
+  const t = useTranslations('task.priority');
+  // The api saves the English label (`High`): show it in the reader's language.
+  const priority = TaskPrioritySchema.safeParse(value.toUpperCase());
+  return priority.success ? t(priorityTranslationKey[priority.data]) : value;
+}
+
 /** A calendar day, possibly saved as UTC midnight (what a `Date` column serializes to). */
 const DATE_ONLY = /^(\d{4}-\d{2}-\d{2})(?:T00:00:00(?:\.000)?Z)?$/;
 /** A full ISO 8601 timestamp; anything looser (`'5'`) is not reformatted as a date. */
 const ISO_DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/** How the api saves a deadline in a `DUE_AT` event: `2026-12-20 15:00 UTC`. */
+const STORED_DUE_AT = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/;
 
 function DueValue({ value }: { value: string }) {
   const format = useFormatter();
@@ -39,14 +49,20 @@ function DueValue({ value }: { value: string }) {
   // of Greenwich does not see the day before.
   const day = DATE_ONLY.exec(value)?.[1];
   if (day !== undefined) {
-    return format.dateTime(new Date(`${day}T00:00:00Z`), {
-      dateStyle: 'medium',
-      timeZone: 'UTC',
-    });
+    const midnight = new Date(`${day}T00:00:00Z`);
+    return Number.isNaN(midnight.getTime())
+      ? value
+      : format.dateTime(midnight, { dateStyle: 'medium', timeZone: 'UTC' });
   }
-  if (!ISO_DATE_TIME.test(value)) return value;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : format.dateTime(date, 'dateTime');
+  // A deadline is saved as `… UTC`: an instant, shown in the reader's zone like on the card.
+  const instant = STORED_DUE_AT.test(value)
+    ? `${value.slice(0, 10)}T${value.slice(11, 16)}:00Z`
+    : value;
+  if (!ISO_DATE_TIME.test(instant)) return value;
+  const date = new Date(instant);
+  return Number.isNaN(date.getTime())
+    ? value
+    : format.dateTime(date, 'dateTime', { timeZone: dueAtTimeZone() });
 }
 
 /**
@@ -59,7 +75,9 @@ export const TASK_EVENT_KINDS: Readonly<Record<string, TaskEventKind>> = {
   DESCRIPTION: { label: 'description', layout: 'block' },
   STATUS: { label: 'status', layout: 'inline', Value: StatusValue },
   ASSIGNEE: { label: 'assignee', layout: 'inline' },
-  DUE: { label: 'due', layout: 'inline', Value: DueValue },
+  PRIORITY: { label: 'priority', layout: 'inline', Value: PriorityValue },
+  DUE_AT: { label: 'due', layout: 'inline', Value: DueValue },
+  BLOCKED: { label: 'blocked', layout: 'block' },
 };
 
 interface EventValueProps {
@@ -109,7 +127,7 @@ export function TaskEventRow({ kind: kindName, before, after }: TaskEventRowProp
   }
 
   return (
-    <li className="flex flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere">
+    <li className="relative flex flex-wrap items-center gap-x-2 gap-y-1 wrap-anywhere">
       <span className="font-medium">{label}:</span>
       <span className="text-fg-secondary">
         <EventValue value={before} kind={kind} />

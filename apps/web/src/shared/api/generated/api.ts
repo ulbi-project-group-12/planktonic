@@ -59,6 +59,10 @@ import type {
   AdminStartImpersonation404,
   AdminStartImpersonation409,
   AdminStartImpersonationBody,
+  AdminStats200,
+  AdminStats401,
+  AdminStats403,
+  AdminStats404,
   AdminStopImpersonation200,
   AdminStopImpersonation401,
   AdminStopImpersonation403,
@@ -70,6 +74,17 @@ import type {
   AdminUpdateSetting404,
   AdminUpdateSetting409,
   AdminUpdateSettingBody,
+  AdminUser200,
+  AdminUser400,
+  AdminUser401,
+  AdminUser403,
+  AdminUser404,
+  AdminUsers200,
+  AdminUsers400,
+  AdminUsers401,
+  AdminUsers403,
+  AdminUsers404,
+  AdminUsersParams,
   AiQuotaExhaustedResponse,
   AiRequest,
   AiRequestCancel400,
@@ -6658,6 +6673,380 @@ export const useAdminExitMode = <
 ): UseMutationResult<Awaited<ReturnType<typeof adminExitMode>>, TError, void, TContext> => {
   return useMutation(getAdminExitModeMutationOptions(options), queryClient);
 };
+
+export const getAdminStatsUrl = () => {
+  return `/api/admin/stats`;
+};
+
+/**
+ * @summary Platform counters
+ */
+export const adminStats = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminStats200> => {
+  return apiFetch<AdminStats200>(getAdminStatsUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAdminStatsQueryKey = () => {
+  return [`/api/admin/stats`] as const;
+};
+
+export const getAdminStatsQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminStats>>,
+  TError = ErrorType<AdminStats401 | AdminStats403 | AdminStats404>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminStats>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAdminStatsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminStats>>> = ({ signal }) =>
+    adminStats({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminStats>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminStatsQueryResult = NonNullable<Awaited<ReturnType<typeof adminStats>>>;
+export type AdminStatsQueryError = ErrorType<AdminStats401 | AdminStats403 | AdminStats404>;
+
+/** @summary Platform counters */
+export function useAdminStats<
+  TData = Awaited<ReturnType<typeof adminStats>>,
+  TError = ErrorType<AdminStats401 | AdminStats403 | AdminStats404>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminStats>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminStats>>,
+          TError,
+          Awaited<ReturnType<typeof adminStats>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Platform counters */
+export function useAdminStats<
+  TData = Awaited<ReturnType<typeof adminStats>>,
+  TError = ErrorType<AdminStats401 | AdminStats403 | AdminStats404>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminStats>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminStats>>,
+          TError,
+          Awaited<ReturnType<typeof adminStats>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Platform counters */
+export function useAdminStats<
+  TData = Awaited<ReturnType<typeof adminStats>>,
+  TError = ErrorType<AdminStats401 | AdminStats403 | AdminStats404>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminStats>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Platform counters */
+export function useAdminStats<
+  TData = Awaited<ReturnType<typeof adminStats>>,
+  TError = ErrorType<AdminStats401 | AdminStats403 | AdminStats404>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminStats>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAdminStatsQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAdminUsersUrl = (params?: AdminUsersParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/admin/users?${stringifiedParams}`
+    : `/api/admin/users`;
+};
+
+/**
+ * @summary List and search users (journaled)
+ */
+export const adminUsers = async (
+  params?: AdminUsersParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminUsers200> => {
+  return apiFetch<AdminUsers200>(getAdminUsersUrl(params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAdminUsersQueryKey = (params?: AdminUsersParams) => {
+  return [`/api/admin/users`, ...(params ? [params] : [])] as const;
+};
+
+export const getAdminUsersQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminUsers>>,
+  TError = ErrorType<AdminUsers400 | AdminUsers401 | AdminUsers403 | AdminUsers404>,
+>(
+  params?: AdminUsersParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminUsers>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAdminUsersQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminUsers>>> = ({ signal }) =>
+    adminUsers(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminUsers>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminUsersQueryResult = NonNullable<Awaited<ReturnType<typeof adminUsers>>>;
+export type AdminUsersQueryError = ErrorType<
+  AdminUsers400 | AdminUsers401 | AdminUsers403 | AdminUsers404
+>;
+
+/** @summary List and search users (journaled) */
+export function useAdminUsers<
+  TData = Awaited<ReturnType<typeof adminUsers>>,
+  TError = ErrorType<AdminUsers400 | AdminUsers401 | AdminUsers403 | AdminUsers404>,
+>(
+  params: undefined | AdminUsersParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminUsers>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminUsers>>,
+          TError,
+          Awaited<ReturnType<typeof adminUsers>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List and search users (journaled) */
+export function useAdminUsers<
+  TData = Awaited<ReturnType<typeof adminUsers>>,
+  TError = ErrorType<AdminUsers400 | AdminUsers401 | AdminUsers403 | AdminUsers404>,
+>(
+  params?: AdminUsersParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminUsers>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminUsers>>,
+          TError,
+          Awaited<ReturnType<typeof adminUsers>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List and search users (journaled) */
+export function useAdminUsers<
+  TData = Awaited<ReturnType<typeof adminUsers>>,
+  TError = ErrorType<AdminUsers400 | AdminUsers401 | AdminUsers403 | AdminUsers404>,
+>(
+  params?: AdminUsersParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminUsers>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List and search users (journaled) */
+export function useAdminUsers<
+  TData = Awaited<ReturnType<typeof adminUsers>>,
+  TError = ErrorType<AdminUsers400 | AdminUsers401 | AdminUsers403 | AdminUsers404>,
+>(
+  params?: AdminUsersParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminUsers>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAdminUsersQueryOptions(params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAdminUserUrl = (userId: string) => {
+  return `/api/admin/users/${encodeURIComponent(String(userId))}`;
+};
+
+/**
+ * @summary One user's card (journaled)
+ */
+export const adminUser = async (
+  userId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminUser200> => {
+  return apiFetch<AdminUser200>(getAdminUserUrl(userId), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAdminUserQueryKey = (userId: string) => {
+  return [`/api/admin/users/${userId}`] as const;
+};
+
+export const getAdminUserQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminUser>>,
+  TError = ErrorType<AdminUser400 | AdminUser401 | AdminUser403 | AdminUser404>,
+>(
+  userId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminUser>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAdminUserQueryKey(userId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminUser>>> = ({ signal }) =>
+    adminUser(userId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: userId !== null && userId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof adminUser>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type AdminUserQueryResult = NonNullable<Awaited<ReturnType<typeof adminUser>>>;
+export type AdminUserQueryError = ErrorType<
+  AdminUser400 | AdminUser401 | AdminUser403 | AdminUser404
+>;
+
+/** @summary One user's card (journaled) */
+export function useAdminUser<
+  TData = Awaited<ReturnType<typeof adminUser>>,
+  TError = ErrorType<AdminUser400 | AdminUser401 | AdminUser403 | AdminUser404>,
+>(
+  userId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminUser>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminUser>>,
+          TError,
+          Awaited<ReturnType<typeof adminUser>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary One user's card (journaled) */
+export function useAdminUser<
+  TData = Awaited<ReturnType<typeof adminUser>>,
+  TError = ErrorType<AdminUser400 | AdminUser401 | AdminUser403 | AdminUser404>,
+>(
+  userId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminUser>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminUser>>,
+          TError,
+          Awaited<ReturnType<typeof adminUser>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary One user's card (journaled) */
+export function useAdminUser<
+  TData = Awaited<ReturnType<typeof adminUser>>,
+  TError = ErrorType<AdminUser400 | AdminUser401 | AdminUser403 | AdminUser404>,
+>(
+  userId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminUser>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary One user's card (journaled) */
+export function useAdminUser<
+  TData = Awaited<ReturnType<typeof adminUser>>,
+  TError = ErrorType<AdminUser400 | AdminUser401 | AdminUser403 | AdminUser404>,
+>(
+  userId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminUser>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAdminUserQueryOptions(userId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getAdminAuditUrl = (params?: AdminAuditParams) => {
   const normalizedParams = new URLSearchParams();

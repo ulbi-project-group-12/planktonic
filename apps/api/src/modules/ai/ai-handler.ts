@@ -7,8 +7,9 @@ export interface AiHandlerContext {
   /** Aborted on timeout or cancel: pass it to `AiProvider.chat`. */
   signal: AbortSignal;
   /**
-   * Asks again whether the author may read the request's scope, and throws when not: pass it to
-   * `AiProvider.chat` as `beforeSend`, so that nothing reaches the model after access is lost.
+   * Asks again whether the author may read the request's scope and whether the request is still
+   * this run's, and throws when not: pass it to `AiProvider.chat` as `beforeSend`, so that nothing
+   * reaches the model after access is lost or the request has ended. Let its error through.
    */
   confirmAccess: () => Promise<void>;
   /** The next piece of answer text, a preview for the author (`ai:delta`); never stored. */

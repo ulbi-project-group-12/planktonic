@@ -40,8 +40,9 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
   const repository = {
     find: vi.fn().mockResolvedValue(request),
     claim: vi.fn().mockResolvedValue(true),
+    isRunning: vi.fn().mockResolvedValue(true),
     finish: vi.fn().mockResolvedValue(true),
-    recordCancelledTokens: vi.fn().mockResolvedValue(undefined),
+    recordLateTokens: vi.fn().mockResolvedValue(undefined),
     putBack: vi.fn().mockResolvedValue(true),
     fail: vi.fn().mockResolvedValue(true),
     queuePosition: vi.fn().mockResolvedValue(3),
@@ -370,7 +371,7 @@ describe('AiGenerateProcessor: the deadline and the last access check (UL-409)',
 
     await expect(outcome).resolves.toBe('CANCELLED');
     expect(repository.finish).not.toHaveBeenCalled();
-    expect(repository.recordCancelledTokens).toHaveBeenCalledWith('request-1', spent);
+    expect(repository.recordLateTokens).toHaveBeenCalledWith('request-1', spent);
   });
 
   it('lets the handler ask for access again, and ends the request when it is gone', async () => {
@@ -387,5 +388,28 @@ describe('AiGenerateProcessor: the deadline and the last access check (UL-409)',
       tokensIn: 0,
       tokensOut: 0,
     });
+  });
+
+  it('sends nothing and writes nothing once the request is no longer its own (UL-847)', async () => {
+    const send = vi.fn();
+    const { processor, repository, publish, job } = setup(row(), async ({ confirmAccess }) => {
+      await confirmAccess();
+      send();
+      return output;
+    });
+    repository.isRunning.mockResolvedValue(false);
+
+    await expect(processor.process(job())).resolves.toBe('SKIPPED');
+
+    expect(repository.claim).toHaveBeenCalledExactlyOnceWith('request-1', new Date(NOW));
+    expect(repository.isRunning).toHaveBeenCalledExactlyOnceWith('request-1', new Date(NOW));
+    expect(send).not.toHaveBeenCalled();
+    expect(repository.fail).not.toHaveBeenCalled();
+    expect(repository.finish).not.toHaveBeenCalled();
+    expect(publish).toHaveBeenCalledExactlyOnceWith(
+      'user:user-1',
+      'ai:status',
+      expect.objectContaining({ status: 'RUNNING' }),
+    );
   });
 });
