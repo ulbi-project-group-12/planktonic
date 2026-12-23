@@ -179,4 +179,63 @@ describe('blocking a task in the card (UL-304)', () => {
       expect(patches).toEqual([{ version: 4, blockedReason: 'Waiting for the API' }]);
     });
   });
+
+  it('counts characters like the contract: an emoji is one (UL-304)', async () => {
+    const patches = useTaskApi();
+    renderWithApi(view);
+
+    const field = await openDialog();
+    fireEvent.change(field, { target: { value: '🚀'.repeat(300) } });
+    expect(screen.getByText('300 of 500 characters')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Block' }));
+    await waitFor(() => {
+      expect(patches).toHaveLength(1);
+    });
+  });
+
+  it('sends the card’s own text again while an earlier save is unanswered', async () => {
+    const patches: unknown[] = [];
+    let lost = false;
+    useTaskApi('Old');
+    server.use(
+      http.get(URL, () =>
+        lost ? HttpResponse.error() : HttpResponse.json({ ...taskBody, blockedReason: 'Old' }),
+      ),
+      http.patch(URL, async ({ request }) => {
+        patches.push(await request.json());
+        lost = true;
+        return HttpResponse.error();
+      }),
+    );
+    renderWithApi(view);
+
+    const field = await openDialog('Edit reason');
+    await userEvent.clear(field);
+    await userEvent.type(field, 'New');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText("Couldn't save the blocked reason");
+
+    const again = await openDialog('Edit reason');
+    expect(again).toHaveValue('New');
+    await userEvent.clear(again);
+    await userEvent.type(again, 'Old');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(patches).toEqual([
+        { version: 4, blockedReason: 'New' },
+        { version: 4, blockedReason: 'Old' },
+      ]);
+    });
+  });
+
+  it('offers no editing while an older api does not tell the reason', async () => {
+    const older: Partial<typeof taskBody> = { ...taskBody };
+    delete older.blockedReason;
+    useTaskApi();
+    server.use(http.get(URL, () => HttpResponse.json(older)));
+    renderWithApi(view);
+
+    expect(await screen.findByRole('group', { name: 'Blocking' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Mark as blocked' })).not.toBeInTheDocument();
+  });
 });

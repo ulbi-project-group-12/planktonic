@@ -2,7 +2,7 @@
 
 import { type MouseEvent, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Ban } from 'lucide-react';
+import { Ban, LockOpen, Pencil } from 'lucide-react';
 import {
   TASK_BLOCKED_REASON_MAX_LENGTH,
   TaskBlockedReasonSchema,
@@ -14,7 +14,7 @@ import {
   TaskFieldSaveStatus,
   useTaskFieldMutation,
 } from '@/entities/task';
-import { Alert, Button, Field, Modal, Textarea } from '@/shared/ui';
+import { Button, Field, Modal, Textarea } from '@/shared/ui';
 
 interface TaskBlockedFieldProps {
   task: TaskResponse;
@@ -31,7 +31,8 @@ interface Draft {
  * «Blocked, and why» of the task card (UL-304), saved through the shared field mutation (UL-277).
  * Whoever can open the card can change it: reading and writing tasks are one permission.
  * The dialog closes as the save starts, so it never waits for the network. The reason is plain
- * text.
+ * text. The block has one height whether the task is blocked or not: somebody else's change must
+ * not move what is below it (UL-836), so a long reason scrolls inside.
  */
 export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlockedFieldProps) {
   const t = useTranslations('task.blocked');
@@ -58,13 +59,17 @@ export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlocke
     (target?.isConnected ? target : rootRef.current)?.focus();
   };
 
+  // An api rolled back to before UL-304 does not send the field: the reason is unknown, not
+  // empty, and a dialog opened on it could later replace one its author never saw.
+  const { blockedReason } = task as Partial<TaskResponse>;
+
   const open = (event: MouseEvent<HTMLButtonElement>) => {
     focusRef.current = event.currentTarget;
     // A failed save keeps its text: the dialog opens on it.
     const kept = state.status === 'conflict' || state.status === 'error' ? state.value : null;
     setTouched(false);
-    setEditing(Boolean(task.blockedReason));
-    setDraft({ text: kept ?? task.blockedReason ?? '', base: mutation.baseOf(task) });
+    setEditing(Boolean(blockedReason));
+    setDraft({ text: kept ?? blockedReason ?? '', base: mutation.baseOf(task) });
   };
 
   const close = () => {
@@ -89,7 +94,9 @@ export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlocke
     // block itself, never on a button that does something.
     focusRef.current = rootRef.current;
     close();
-    if (value === draft.base.value) mutation.dismiss();
+    // With an earlier save of ours unanswered the server may hold another reason than the card:
+    // then the same text as on the card is a change to send.
+    if (value === draft.base.value && !draft.base.unconfirmed?.length) mutation.dismiss();
     else mutation.save(value, draft.base);
   };
 
@@ -106,30 +113,54 @@ export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlocke
       aria-label={t('group')}
       className="flex flex-col items-start gap-2 rounded-xl outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
     >
-      {!task.blockedReason ? (
-        <Button type="button" variant="secondary" size="s" disabled={saving} onClick={open}>
-          <Ban aria-hidden />
-          {t('action')}
-        </Button>
-      ) : (
-        <>
-          <Alert
-            palette="warning"
-            role={null}
-            title={t('title')}
-            description={task.blockedReason}
-            className="w-full whitespace-pre-wrap wrap-anywhere"
-          />
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="secondary" size="s" disabled={saving} onClick={open}>
-              {t('edit')}
-            </Button>
-            <Button type="button" variant="secondary" size="s" disabled={saving} onClick={unblock}>
-              {t('unblock')}
-            </Button>
+      <div className="flex h-20 w-full items-center">
+        {blockedReason === undefined ? null : !blockedReason ? (
+          <Button type="button" variant="secondary" size="s" disabled={saving} onClick={open}>
+            <Ban aria-hidden />
+            {t('action')}
+          </Button>
+        ) : (
+          <div className="flex size-full gap-2 rounded-xl border border-warning bg-warning-subtle p-2">
+            {/* Focusable, so a keyboard can scroll a long reason. */}
+            <div
+              role="region"
+              aria-label={t('title')}
+              tabIndex={0}
+              className="min-w-0 flex-1 overflow-y-auto rounded-md text-body-s leading-5 outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
+            >
+              <p className="flex items-center gap-1 font-bold text-warning-hover dark:text-warning">
+                <Ban aria-hidden className="size-3.5 shrink-0" />
+                {t('title')}
+              </p>
+              <p className="whitespace-pre-wrap wrap-anywhere text-fg-secondary">{blockedReason}</p>
+            </div>
+            <div className="flex shrink-0 gap-1 self-center">
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon"
+                aria-label={t('edit')}
+                title={t('edit')}
+                disabled={saving}
+                onClick={open}
+              >
+                <Pencil aria-hidden />
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="icon"
+                aria-label={t('unblock')}
+                title={t('unblock')}
+                disabled={saving}
+                onClick={unblock}
+              >
+                <LockOpen aria-hidden />
+              </Button>
+            </div>
           </div>
-        </>
-      )}
+        )}
+      </div>
       <TaskFieldSaveStatus
         fieldName={t('fieldName')}
         state={state}
@@ -157,7 +188,10 @@ export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlocke
           >
             <Field
               label={t('reasonLabel')}
-              hint={t('counter', { count: value.length, max: TASK_BLOCKED_REASON_MAX_LENGTH })}
+              hint={t('counter', {
+                count: Array.from(value).length,
+                max: TASK_BLOCKED_REASON_MAX_LENGTH,
+              })}
               error={touched ? validation : undefined}
               required
             >

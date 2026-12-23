@@ -10,7 +10,7 @@ import { TaskHistory } from './task-history';
 
 // Saved deadlines are shown in the reader's zone: fix it, so the machine's does not matter.
 vi.mock('@/entities/task', async (importOriginal) => ({
-  ...(await importOriginal()),
+  ...(await importOriginal<typeof import('@/entities/task')>()),
   dueAtTimeZone: () => 'Asia/Tokyo',
 }));
 
@@ -243,5 +243,21 @@ describe('TaskHistory', () => {
     // 15:00 UTC is midnight of the next day in the reader's zone.
     expect(await screen.findByText(/21 дек\. 2026 г\., 0:00/)).toBeInTheDocument();
     expect(screen.queryByText(/UTC/)).not.toBeInTheDocument();
+  });
+
+  it('shows a saved deadline it cannot read as it is (UL-304)', async () => {
+    useHistory({
+      first: {
+        events: [
+          event('1', { kind: 'DUE_AT', before: '2026-13-45', after: '2026-13-45 99:99 UTC' }),
+        ],
+        nextCursor: null,
+      },
+    });
+
+    renderWithApi(view(), { locale: 'ru' });
+
+    expect(await screen.findByText('2026-13-45')).toBeInTheDocument();
+    expect(screen.getByText('2026-13-45 99:99 UTC')).toBeInTheDocument();
   });
 });

@@ -49,10 +49,10 @@ function DueValue({ value }: { value: string }) {
   // of Greenwich does not see the day before.
   const day = DATE_ONLY.exec(value)?.[1];
   if (day !== undefined) {
-    return format.dateTime(new Date(`${day}T00:00:00Z`), {
-      dateStyle: 'medium',
-      timeZone: 'UTC',
-    });
+    const midnight = new Date(`${day}T00:00:00Z`);
+    return Number.isNaN(midnight.getTime())
+      ? value
+      : format.dateTime(midnight, { dateStyle: 'medium', timeZone: 'UTC' });
   }
   // A deadline is saved as `… UTC`: an instant, shown in the reader's zone like on the card.
   const instant = STORED_DUE_AT.test(value)
