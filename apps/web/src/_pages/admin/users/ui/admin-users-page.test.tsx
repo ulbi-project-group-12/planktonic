@@ -173,6 +173,7 @@ describe('AdminUsersPage', () => {
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 120_000 });
     type('');
     expect(await screen.findByRole('link', { name: 'Clara Gone' })).toBeVisible();
+    expect(queryClient.isFetching()).toBe(0);
     expect(requests).toHaveLength(2);
   });
 
