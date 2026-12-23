@@ -209,18 +209,17 @@ export function MessageComposer({
     const textarea = textareaRef.current;
     if (!textarea || typeof ResizeObserver === 'undefined') return undefined; // jsdom
     let width = textarea.offsetWidth;
-    let frame = 0;
     const observer = new ResizeObserver(() => {
       // The height is set below: only a new width counts, or this would answer itself.
       if (textarea.offsetWidth === width) return;
       width = textarea.offsetWidth;
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(adjustHeight);
+      // At once, not in the next frame: the feed sees the turn and the new height as one change of
+      // its size. A second one a frame later came while it settled, and it lost its end.
+      adjustHeight();
     });
     observer.observe(textarea);
     return () => {
       observer.disconnect();
-      cancelAnimationFrame(frame);
     };
   }, []);
 

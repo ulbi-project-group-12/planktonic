@@ -599,14 +599,8 @@ describe('MessageComposer', () => {
     let scrollHeight = 44;
     let width = 600;
     let resize = () => {};
-    let frames = 0;
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => scrollHeight);
     vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(() => width);
-    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-      frames += 1;
-      callback(0);
-      return frames;
-    });
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -633,9 +627,9 @@ describe('MessageComposer', () => {
       expect(input).toHaveStyle({ height: '92px' });
 
       // Its own new height is no reason to measure again.
-      frames = 0;
+      scrollHeight = 44;
       resize();
-      expect(frames).toBe(0);
+      expect(input).toHaveStyle({ height: '92px' });
     } finally {
       vi.restoreAllMocks();
       vi.unstubAllGlobals();
