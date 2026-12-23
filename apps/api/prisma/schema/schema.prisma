@@ -9,6 +9,8 @@ generator client {
   moduleFormat        = "esm"
   importFileExtension = "js"
   runtime             = "nodejs"
+  // `where:` on an index or unique: a partial index (still a preview in Prisma 7.10.1).
+  previewFeatures     = ["partialIndexes"]
 }
 
 datasource db {
