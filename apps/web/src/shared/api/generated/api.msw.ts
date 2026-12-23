@@ -17447,8 +17447,8 @@ export const getDecisionCreateResponseMock = (
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   sourceMessage: faker.helpers.arrayElement([
     {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),
     },
@@ -17481,8 +17481,8 @@ export const getDecisionCreateResponseMock201 = (
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   sourceMessage: faker.helpers.arrayElement([
     {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),
     },
@@ -17597,8 +17597,8 @@ export const getDecisionListResponseMock = (): DecisionList200Item[] =>
     createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
     sourceMessage: faker.helpers.arrayElement([
       {
-        messageId: faker.string.uuid(),
-        channelId: faker.string.uuid(),
+        messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
         deleted: faker.datatype.boolean(),
         channelReadable: faker.datatype.boolean(),
       },
@@ -17634,8 +17634,8 @@ export const getDecisionListResponseMock200 = (): DecisionList200Item[] =>
     createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
     sourceMessage: faker.helpers.arrayElement([
       {
-        messageId: faker.string.uuid(),
-        channelId: faker.string.uuid(),
+        messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
         deleted: faker.datatype.boolean(),
         channelReadable: faker.datatype.boolean(),
       },
@@ -17745,8 +17745,8 @@ export const getDecisionGetByIdResponseMock = (
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   sourceMessage: faker.helpers.arrayElement([
     {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),
     },
@@ -17779,8 +17779,8 @@ export const getDecisionGetByIdResponseMock200 = (
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   sourceMessage: faker.helpers.arrayElement([
     {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),
     },
@@ -17891,8 +17891,8 @@ export const getDecisionSupersedeResponseMock = (
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   sourceMessage: faker.helpers.arrayElement([
     {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),
     },
@@ -17925,8 +17925,8 @@ export const getDecisionSupersedeResponseMock201 = (
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   sourceMessage: faker.helpers.arrayElement([
     {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),
     },

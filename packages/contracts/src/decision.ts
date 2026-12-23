@@ -87,11 +87,14 @@ export type DecisionLink = z.infer<typeof DecisionLinkSchema>;
  * text: the decision's own title and body are the record. `deleted` marks a soft-deleted
  * message (the link then lands on a tombstone); `channelReadable` tells whether the link leads
  * anywhere for this reader — a project member outside a private channel sees the decision but
- * not the discussion.
+ * not the discussion. For them both ids are `null` and `deleted` is `false`, whatever became of
+ * the message: a channel they may not know about is not named (UL-873).
  */
 export const DecisionSourceMessageSchema = z.object({
-  messageId: z.uuidv7(),
-  channelId: z.uuidv7(),
+  /** `null` exactly when `channelReadable` is false. */
+  messageId: z.uuidv7().nullable(),
+  /** `null` exactly when `channelReadable` is false. */
+  channelId: z.uuidv7().nullable(),
   deleted: z.boolean(),
   channelReadable: z.boolean(),
 });
