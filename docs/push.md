@@ -70,6 +70,8 @@ native device:
 
 Rows saved before UL-810 have no session. They are still sent to until any web session of the user
 that existed when the row was saved ends; then the row may be the signed-out browser's, so it is
-skipped until that browser opens the app and binds it. Once the longest session lifetime has passed
-since the release, the remaining rows without a session can be deleted and the column made
-`NOT NULL`.
+skipped until that browser opens the app and binds it. Such a row has no last day: a session in use
+is extended by every refresh (UL-874), and a tab that stays open refreshes without sending its
+subscription again. So the time since the release alone does not make these rows safe to delete.
+Delete only those `listForUser` skips. Making the column `NOT NULL` means deleting the rest too:
+their browsers then get no web push until they next load the app, which saves the subscription again.

@@ -17,6 +17,16 @@ export function taskEventDisplayValue(value: unknown): string | null {
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
   if (typeof value === 'object' && !Array.isArray(value)) {
     const record = value as Record<string, unknown>;
+    // The changelog payload of priority and deadline (UL-279): `{ from, fromString }` before,
+    // `{ to, toString }` after. Own keys only: every object inherits a `toString`.
+    for (const [raw, shown] of [
+      ['from', 'fromString'],
+      ['to', 'toString'],
+    ] as const) {
+      if (!Object.hasOwn(record, raw) || !Object.hasOwn(record, shown)) continue;
+      const text: unknown = Reflect.get(record, shown);
+      if (text === null || typeof text === 'string') return text;
+    }
     for (const key of DISPLAY_KEYS) {
       const candidate = record[key];
       if (typeof candidate === 'string') return candidate;
