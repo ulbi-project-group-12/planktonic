@@ -12,6 +12,7 @@ import {
   type UpdateTaskRequest,
 } from '@app/contracts';
 import { hasApiStatus, isApiError, taskUpdate } from '@/shared/api';
+import { withBlockedReason } from '../model/conflict-body';
 import type { TaskFieldConfig, TaskPatchKey, TaskPatchValue } from '../model/task-fields';
 import {
   addPendingEdit,
@@ -58,7 +59,7 @@ const MAX_MERGE_ATTEMPTS = 3;
 /** The current task a version-conflict answer carries, or `undefined` for any other failure. */
 export function conflictTask(error: unknown): TaskResponse | undefined {
   if (!isApiError(error) || error.status !== 409) return undefined;
-  const parsed = TaskVersionConflictResponseSchema.safeParse(error.body);
+  const parsed = TaskVersionConflictResponseSchema.safeParse(withBlockedReason(error.body));
   return parsed.success ? parsed.data.task : undefined;
 }
 

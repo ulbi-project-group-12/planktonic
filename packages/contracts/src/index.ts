@@ -149,6 +149,8 @@ export {
   TASK_TITLE_MAX_LENGTH,
   type TaskAssigneeEventValue,
   TaskAssigneeEventValueSchema,
+  TASK_BLOCKED_REASON_MAX_LENGTH,
+  TaskBlockedReasonSchema,
   TaskDescriptionSchema,
   type ChecklistItemParams,
   ChecklistItemParamsSchema,
