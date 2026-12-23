@@ -4,11 +4,14 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
-import type { AdminUsers401Error } from './adminUsers401Error';
-import type { AdminUsers401StatusCode } from './adminUsers401StatusCode';
+import type { ErrorCode } from './errorCode';
 
 export type AdminUsers401 = {
-  statusCode: AdminUsers401StatusCode;
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  statusCode: number;
+  code: ErrorCode;
   message: string;
-  error: AdminUsers401Error;
 };

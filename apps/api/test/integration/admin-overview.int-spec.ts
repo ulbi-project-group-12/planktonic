@@ -191,7 +191,14 @@ describe('access', () => {
 
   it('answers 401 without a token', async () => {
     for (const path of paths(DEFAULT_AUTHOR_ID)) {
-      expect((await call('GET', path, null)).status, path).toBe(401);
+      const response = await call('GET', path, null);
+      expect(response.status, path).toBe(401);
+      // The body the OpenAPI document declares for it: the filter adds the code.
+      expect(response.body, path).toEqual({
+        statusCode: 401,
+        code: 'auth.unauthorized',
+        message: 'Unauthorized',
+      });
     }
   });
 

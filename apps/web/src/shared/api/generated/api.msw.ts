@@ -5273,9 +5273,9 @@ export const getAdminStatsResponseMock200 = (
 export const getAdminStatsResponseMock401 = (
   overrideResponse: Partial<Extract<AdminStats401, object>> = {},
 ): AdminStats401 => ({
-  statusCode: faker.helpers.arrayElement([401] as const),
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.helpers.arrayElement(['Unauthorized'] as const),
   ...overrideResponse,
 });
 
@@ -5405,9 +5405,9 @@ export const getAdminUsersResponseMock400 = (
 export const getAdminUsersResponseMock401 = (
   overrideResponse: Partial<Extract<AdminUsers401, object>> = {},
 ): AdminUsers401 => ({
-  statusCode: faker.helpers.arrayElement([401] as const),
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.helpers.arrayElement(['Unauthorized'] as const),
   ...overrideResponse,
 });
 
@@ -5591,9 +5591,9 @@ export const getAdminUserResponseMock400 = (
 export const getAdminUserResponseMock401 = (
   overrideResponse: Partial<Extract<AdminUser401, object>> = {},
 ): AdminUser401 => ({
-  statusCode: faker.helpers.arrayElement([401] as const),
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.helpers.arrayElement(['Unauthorized'] as const),
   ...overrideResponse,
 });
 

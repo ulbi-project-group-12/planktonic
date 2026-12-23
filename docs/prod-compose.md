@@ -478,6 +478,42 @@ never collected (nor is the exited `migrate` of a first `up`). Its output is the
 `scripts/deploy.sh` (or of `docker compose ... run --rm migrate`); keep that, not Loki, as the
 migration record.
 
+### Applying a change of the Alloy config
+
+A deploy does not do this: `scripts/deploy.sh` checks out the new `infra/alloy/config.alloy` but
+never recreates `alloy`, so the running container keeps the old one (the file is mounted by
+itself, and a checkout puts a new file in its place: a reload or a restart is not enough). On the
+server, for each stack that runs the observability overlay, after the deploy that brought the
+change:
+
+```bash
+cd /opt/app/prod                              # its .env lists the overlays in COMPOSE_FILE
+docker compose config --services | grep -x alloy   # prints "alloy"; else fix COMPOSE_FILE first
+docker compose up -d --no-deps --force-recreate --wait alloy
+```
+
+A stack started by hand, without `COMPOSE_FILE`, takes its `-f` files and `--env-file` on both
+commands (see "Metrics").
+
+**The redaction of query strings** (`RequestPath` of Traefik's lines, UL-564) must be checked
+this way **before an admin uses the user search** of the platform admin: until Alloy is
+recreated, the searched names and email addresses reach Loki. Send a made-up address (the
+request is refused without a sign-in, and Traefik logs it all the same), wait half a minute and
+ask Loki (`loki` as in "Querying logs"):
+
+```bash
+curl -s -o /dev/null "https://app.<domain>/api/admin/users?q=redaction-check%40example.invalid"
+sleep 30
+# The request's line arrived, without a query string: {service="traefik"} |= "/api/admin/users"
+loki 'query_range?query=%7Bservice%3D%22traefik%22%7D%20%7C%3D%20%22%2Fapi%2Fadmin%2Fusers%22&since=5m&limit=20'
+# No line of any service has the address: {service=~".+"} |= "redaction-check"
+loki 'query_range?query=%7Bservice%3D~%22.%2B%22%7D%20%7C%3D%20%22redaction-check%22&since=5m&limit=20'
+```
+
+The first answer has at least one line whose `RequestPath` is `/api/admin/users`; the second has
+an empty `result`. An empty first answer proves nothing: check that `alloy` is healthy and ask
+again. Lines sent before the recreation stay in Loki until retention removes them (14 days).
+
 ### The logs check
 
 ```bash

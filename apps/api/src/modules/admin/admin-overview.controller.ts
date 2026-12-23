@@ -14,7 +14,6 @@ import {
   HttpErrorResponse,
   ValidationErrorResponse,
 } from '@app/contracts';
-import { z } from 'zod';
 import { RequireAccess } from '../../core/access/access.decorator.js';
 import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
 import type { AuthenticatedUser } from '../auth/auth.request.js';
@@ -23,10 +22,10 @@ import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { AdminOverviewService } from './admin-overview.service.js';
 import { type AdminHttpRequest, adminRequestFacts } from './admin-request.js';
 
-const unauthorizedResponse = z.object({
-  statusCode: z.literal(401),
-  message: z.string(),
-  error: z.literal('Unauthorized'),
+const unauthorizedResponse = HttpErrorResponse.pick({
+  statusCode: true,
+  code: true,
+  message: true,
 });
 
 const FORBIDDEN = 'Two-factor authentication is not enabled or Admin Mode is not open';
