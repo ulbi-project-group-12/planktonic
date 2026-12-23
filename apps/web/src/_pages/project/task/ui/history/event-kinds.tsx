@@ -45,16 +45,6 @@ const STORED_DUE_AT = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC$/;
 
 function DueValue({ value }: { value: string }) {
   const format = useFormatter();
-  if (STORED_DUE_AT.test(value)) {
-    // An instant, shown in the reader's zone like on the card.
-    return format.dateTime(
-      new Date(`${value.slice(0, 10)}T${value.slice(11, 16)}:00Z`),
-      'dateTime',
-      {
-        timeZone: dueAtTimeZone(),
-      },
-    );
-  }
   // A due date is a calendar day: read it as UTC midnight and print it in UTC, so a reader west
   // of Greenwich does not see the day before.
   const day = DATE_ONLY.exec(value)?.[1];
@@ -64,9 +54,15 @@ function DueValue({ value }: { value: string }) {
       timeZone: 'UTC',
     });
   }
-  if (!ISO_DATE_TIME.test(value)) return value;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : format.dateTime(date, 'dateTime');
+  // A deadline is saved as `… UTC`: an instant, shown in the reader's zone like on the card.
+  const instant = STORED_DUE_AT.test(value)
+    ? `${value.slice(0, 10)}T${value.slice(11, 16)}:00Z`
+    : value;
+  if (!ISO_DATE_TIME.test(instant)) return value;
+  const date = new Date(instant);
+  return Number.isNaN(date.getTime())
+    ? value
+    : format.dateTime(date, 'dateTime', { timeZone: dueAtTimeZone() });
 }
 
 /**

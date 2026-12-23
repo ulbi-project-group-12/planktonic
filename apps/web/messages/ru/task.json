@@ -121,7 +121,6 @@
     "unblock": "Снять блокировку",
     "boardMark": "Заблокирована",
     "boardMarkReason": "Заблокирована: {reason}",
-    "editTitle": "Изменить причину",
     "group": "Блокировка"
   },
   "edit": {

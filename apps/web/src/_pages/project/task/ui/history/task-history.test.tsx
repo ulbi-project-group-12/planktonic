@@ -1,12 +1,18 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ListTaskEventsResponse, TaskEventResponse } from '@app/contracts';
 import { sessionStore } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { TaskHistory } from './task-history';
+
+// Saved deadlines are shown in the reader's zone: fix it, so the machine's does not matter.
+vi.mock('@/entities/task', async (importOriginal) => ({
+  ...(await importOriginal()),
+  dueAtTimeZone: () => 'Asia/Tokyo',
+}));
 
 const SLUG = 'task-history';
 const KEY = 'WEB';
@@ -234,7 +240,8 @@ describe('TaskHistory', () => {
 
     renderWithApi(view(), { locale: 'ru' });
 
-    expect(await screen.findByText(/20 дек\. 2026/)).toBeInTheDocument();
+    // 15:00 UTC is midnight of the next day in the reader's zone.
+    expect(await screen.findByText(/21 дек\. 2026 г\., 0:00/)).toBeInTheDocument();
     expect(screen.queryByText(/UTC/)).not.toBeInTheDocument();
   });
 });

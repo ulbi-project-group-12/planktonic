@@ -3,7 +3,11 @@
 import { type MouseEvent, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Ban } from 'lucide-react';
-import { TASK_BLOCKED_REASON_MAX_LENGTH, type TaskResponse } from '@app/contracts';
+import {
+  TASK_BLOCKED_REASON_MAX_LENGTH,
+  TaskBlockedReasonSchema,
+  type TaskResponse,
+} from '@app/contracts';
 import {
   type TaskFieldBase,
   taskBlockedReasonField,
@@ -68,12 +72,14 @@ export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlocke
   };
 
   const value = draft?.text.trim() ?? '';
+  // The contract's own rules; a pasted NUL never gets into the draft.
+  const issue = TaskBlockedReasonSchema.safeParse(value).error?.issues[0];
   const validation =
-    value === ''
-      ? t('reasonRequired')
-      : value.length > TASK_BLOCKED_REASON_MAX_LENGTH
+    issue === undefined
+      ? undefined
+      : issue.code === 'too_big'
         ? t('reasonTooLong', { max: TASK_BLOCKED_REASON_MAX_LENGTH })
-        : undefined;
+        : t('reasonRequired');
 
   const submit = () => {
     if (draft === null) return;
@@ -137,7 +143,7 @@ export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlocke
         isShown={draft !== null}
         onClose={close}
         onCloseAutoFocus={returnFocus}
-        title={editing ? t('editTitle') : t('action')}
+        title={editing ? t('edit') : t('action')}
         size="m"
       >
         {draft !== null ? (

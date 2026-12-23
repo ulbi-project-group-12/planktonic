@@ -121,7 +121,6 @@
     "unblock": "Unblock",
     "boardMark": "Blocked",
     "boardMarkReason": "Blocked: {reason}",
-    "editTitle": "Edit reason",
     "group": "Blocking"
   },
   "edit": {
