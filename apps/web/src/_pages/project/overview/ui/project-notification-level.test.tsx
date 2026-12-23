@@ -181,8 +181,7 @@ describe('ProjectNotificationLevel (UL-349)', () => {
     const user = userEvent.setup();
     render();
 
-    const failed = await screen.findByText('Couldn’t load');
-    await user.click(failed);
+    await user.click(await trigger('Couldn’t load'));
     await user.click(screen.getByRole('menuitem', { name: 'Retry' }));
 
     expect(await trigger('All (default)')).toBeInTheDocument();

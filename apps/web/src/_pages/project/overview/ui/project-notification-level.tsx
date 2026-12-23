@@ -57,7 +57,9 @@ export function ProjectNotificationLevel({
   const chosen = query.data && (query.data.source === 'PROJECT' ? query.data.level : null);
   const label = (option: NotificationLevel | null) =>
     t(option === null ? 'default' : LEVEL_KEYS[option]);
+  // What the control shows; empty while the level loads.
   const failed = chosen === undefined && !query.isPending;
+  const shown = chosen === undefined ? failed && t('loadFailed') : label(chosen);
   // Not the user's to see (an impersonation session), or the project is gone.
   const refused = hasApiStatus(query.error, 403) || hasApiStatus(query.error, 404);
 
@@ -72,13 +74,11 @@ export function ProjectNotificationLevel({
             type="button"
             variant="secondary"
             className="w-full max-w-72 justify-between"
-            aria-label={chosen === undefined ? t('title') : t('trigger', { level: label(chosen) })}
+            aria-label={shown ? t('trigger', { level: shown }) : t('title')}
             aria-describedby={hintId}
             disabled={query.isPending}
           >
-            <span className="truncate">
-              {chosen === undefined ? failed && t('loadFailed') : label(chosen)}
-            </span>
+            <span className="truncate">{shown}</span>
             <ChevronDown className="size-4 shrink-0" aria-hidden />
           </Button>
         </DropdownTrigger>
