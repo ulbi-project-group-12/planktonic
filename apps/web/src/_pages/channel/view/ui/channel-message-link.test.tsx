@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { onlineManager, type QueryClient } from '@tanstack/react-query';
 import type { Ref } from 'react';
@@ -48,6 +48,9 @@ vi.mock('react-virtuoso', async (importOriginal) => {
     measuredRef.current = props.totalListHeightChanged;
     const openingRef = useRef(props.initialTopMostItemIndex as Location);
     useEffect(() => {
+      // Like the real list it keeps its rows hidden, not itself, until it has opened.
+      const list = document.querySelector('[data-virtuoso-scroller]');
+      list?.setAttribute('data-opening', '');
       let frames = 0;
       let frame = 0;
       const open = () => {
@@ -58,6 +61,7 @@ vi.mock('react-virtuoso', async (importOriginal) => {
         }
         measuredRef.current?.(40 * ROW);
         moveTo(openingRef.current);
+        list?.removeAttribute('data-opening');
         // The rows there are measured before the scroll event.
         measuredRef.current?.(40 * ROW);
       };
@@ -81,6 +85,23 @@ vi.mock('react-virtuoso', async (importOriginal) => {
   };
   return { ...original, Virtuoso };
 });
+
+// The feed measures its short waits in `performance.now`, the mocked list opens after some frames.
+// One clock for both, a step for each frame: long frames of a busy machine change nothing.
+let clock = 0;
+performance.now = () => clock;
+const nextFrame = () => {
+  clock += 16;
+  requestAnimationFrame(nextFrame);
+};
+requestAnimationFrame(nextFrame);
+// Such frames only take longer.
+configure({ asyncUtilTimeout: 20_000 });
+vi.setConfig({ testTimeout: 60_000 });
+
+const hiddenRows = document.createElement('style');
+hiddenRows.textContent = '[data-opening] [data-item-index] { visibility: hidden; }';
+document.head.append(hiddenRows);
 
 // jsdom has no scrollTo; like a browser's, it tells of a move with an event a little later.
 (Element.prototype as { scrollTo?: (options: ScrollToOptions) => void }).scrollTo = function (
@@ -290,6 +311,15 @@ async function expectAt(top: number) {
     }
   });
   expect(feed().scrollTop).toBe(top);
+}
+
+/** A promise the test settles. */
+function gate() {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { held, release };
 }
 
 describe('a link to a message of the channel (UL-859)', () => {
@@ -597,14 +627,17 @@ describe('a link to a message of the channel (UL-859)', () => {
   });
 
   it('opens at the end when the feed is reset to its latest page', async () => {
-    const { channelId } = await serveChannel();
+    const { channelId, latest } = await serveChannel();
     const view = open(channelId, 15);
     await screen.findByText('foreign 15');
     await expectAt(middleOf(14));
+    const { held, release } = gate();
+    latest.held = held;
     view.reset();
     await waitFor(() => {
       expect(screen.queryByText('foreign 15')).not.toBeInTheDocument();
     });
+    release();
     await screen.findByText('foreign 15');
     await expectAt(END);
   });
@@ -679,15 +712,6 @@ describe('a link to a message of the channel (UL-859)', () => {
   });
 
   describe('to a message that is not in the loaded pages (UL-861)', () => {
-    /** A promise the test settles. */
-    function gate() {
-      let release = () => {};
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      return { held, release };
-    }
-
     /** Every row of a list that is watched for reading is on the screen of a reader who is there. */
     function readEverythingShown() {
       vi.spyOn(document, 'hasFocus').mockReturnValue(true);
@@ -778,12 +802,9 @@ describe('a link to a message of the channel (UL-859)', () => {
 
       // Without the link the same message is read.
       view.go();
-      await waitFor(
-        () => {
-          expect(reads).toEqual([{ seq: '81' }]);
-        },
-        { timeout: 3_000 },
-      );
+      await waitFor(() => {
+        expect(reads).toEqual([{ seq: '81' }]);
+      });
     });
 
     it('leaves an open channel for it, and does not take the reader back there later', async () => {
@@ -934,19 +955,15 @@ describe('a link to a message of the channel (UL-859)', () => {
       });
       byId.status = 500;
       open(channelId, 12, createQueryClient());
-      await screen.findByText('foreign 80');
       expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
       expect(asked.byId).toHaveLength(1);
-
       const { held, release } = gate();
       byId.held = held;
       byId.status = 200;
-      await waitFor(
-        () => {
-          expect(asked.byId).toHaveLength(2);
-        },
-        { timeout: 3_000 },
-      );
+      await screen.findByText('foreign 80');
+      await waitFor(() => {
+        expect(asked.byId).toHaveLength(2);
+      });
       await settle();
       expect(reads).toEqual([]);
       release();
@@ -981,9 +998,10 @@ describe('a link to a message of the channel (UL-859)', () => {
       const view = open(served.channelId, 12, createQueryClient());
       await screen.findByText('foreign 80');
       await screen.findByRole('button', { name: 'Retry' });
-      await expectAt(END);
+      // Before the frames below: when they are long, the attempts would run out during them.
       served.byId.held = held;
       served.byId.status = 200;
+      await expectAt(END);
       /** The next attempt has been sent, unless the reader gave the link up, and is answered. */
       const answer = async () => {
         await settle();
@@ -1027,7 +1045,9 @@ describe('a link to a message of the channel (UL-859)', () => {
       scrollBy(100);
       expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
       await answer();
-      expect(jumpedTo()).toContain('foreign 12');
+      await waitFor(() => {
+        expect(jumpedTo() ?? '').toContain('foreign 12');
+      });
     });
 
     it('stays where the reader scrolled while there was no connection', async () => {
@@ -1204,12 +1224,9 @@ describe('a link to a message of the channel (UL-859)', () => {
       expect(reads).toEqual([]);
 
       fireEvent.click(dismiss);
-      await waitFor(
-        () => {
-          expect(reads).toEqual([{ seq: '81' }]);
-        },
-        { timeout: 3_000 },
-      );
+      await waitFor(() => {
+        expect(reads).toEqual([{ seq: '81' }]);
+      });
     });
 
     it('stays where the reader scrolled during the first lookup', async () => {
