@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Mail } from 'lucide-react';
 import { isApiError, useApiErrorText } from '@/shared/api';
 import { Alert, Button, Field, Input, Modal, Spinner, Typography } from '@/shared/ui';
-import { useReauthenticate, useReauthStatus, useSendReauthCode } from '../api/two-factor';
+import { useReauthenticate, useReauthStatus, useSendReauthCode } from '../api/reauth';
 
 const CODE_PATTERN = /^\d{6}$/;
 

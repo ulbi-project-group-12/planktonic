@@ -424,6 +424,12 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
+      # The Traefik query-string redaction of infra/alloy/config.alloy, then Alloy's own parser
+      # on the file (the image compose.prod.observability.yml runs).
+      - run: node --test --test-reporter=tap scripts/alloy-redaction.test.mjs
+      - run: |
+          image=$(sed -n 's/^ *image: \(grafana\/alloy:[^ ]*\).*/\1/p' compose.prod.observability.yml)
+          docker run --rm -v "$PWD/infra/alloy:/etc/alloy:ro" "$image" fmt /etc/alloy/config.alloy > /dev/null
       - run: node --test --test-reporter=tap scripts/check-alerts.test.mjs
       - run: node scripts/check-alerts.mjs
       - run: scripts/check-alerts-grafana.sh

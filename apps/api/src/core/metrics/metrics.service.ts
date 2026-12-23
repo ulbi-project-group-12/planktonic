@@ -66,6 +66,14 @@ export class MetricsService {
     registers: [this.registry],
   });
 
+  /** AI requests found without a live job (UL-847), by what the sweep did with them. */
+  readonly aiRequestsSwept = new Counter<'outcome'>({
+    name: 'ai_requests_swept_total',
+    help: 'AI requests whose job was lost, by outcome of the repair',
+    labelNames: ['outcome'],
+    registers: [this.registry],
+  });
+
   /** From storing an AI request to its first start. */
   readonly aiQueueWait = new Histogram<'key'>({
     name: 'ai_queue_wait_seconds',

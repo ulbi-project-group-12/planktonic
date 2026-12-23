@@ -146,6 +146,7 @@ export const ERROR_MESSAGES = {
     'A platform admin account cannot create or join workspaces',
   'platform.admin_mode_required':
     'Confirm with your authentication code to open the platform admin',
+  'admin.user_not_found': 'User not found',
   'settings.unknown_key': 'Unknown setting',
   'settings.env_only': 'This setting is set only in the environment',
   'settings.locked_by_env': 'This setting is set in the environment and cannot be changed here',
@@ -172,6 +173,7 @@ export const ERROR_MESSAGES = {
   'workspace.member_remove_forbidden': 'Member removal forbidden',
   'workspace.role_change_forbidden': 'Role change forbidden',
   'workspace.member_changed': 'Workspace member changed concurrently',
+  'workspace.transfer_forbidden': 'Only the owner can transfer the workspace to another member',
 
   'project.not_found': 'Project not found',
   'project.key_invalid': 'Expected a project key like WEB',

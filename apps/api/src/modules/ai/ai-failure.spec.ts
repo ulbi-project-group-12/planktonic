@@ -1,7 +1,7 @@
 // UL-384: what a failed generation stores, and whether the job's second attempt may run.
 import { APIConnectionError, APIConnectionTimeoutError, APIError } from 'openai';
 import { describe, expect, it } from 'vitest';
-import { AiResponseInvalidError } from './ai-errors.js';
+import { AiAfterAnswerError, AiResponseInvalidError } from './ai-errors.js';
 import { asProviderThrottle, classifyAiFailure, spentTokens } from './ai-failure.js';
 import { ProviderGateUnavailableError } from './provider-gate.js';
 
@@ -63,6 +63,10 @@ describe('spentTokens', () => {
       tokensIn: 10,
       tokensOut: 5,
     });
+    const late = new AiAfterAnswerError('m', 10, 5, { cause: new Error('db') });
+    expect(spentTokens(late)).toEqual({ model: 'm', tokensIn: 10, tokensOut: 5 });
+    // A second run would be billed again.
+    expect(classifyAiFailure(late)).toEqual({ code: 'ai.generation_failed', retryable: false });
     expect(spentTokens(httpError(500))).toEqual({ model: null, tokensIn: 0, tokensOut: 0 });
   });
 });

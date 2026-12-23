@@ -335,6 +335,7 @@ export function ThreadPanel({
           type="button"
           variant="subtle"
           size="icon"
+          className="max-desktop-s:size-11"
           aria-label={t('close')}
           onClick={() => {
             closeThread();

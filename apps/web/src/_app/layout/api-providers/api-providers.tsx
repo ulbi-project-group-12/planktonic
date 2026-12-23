@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useChannelAccessEvents, useUnreadEvents } from '@/entities/channel';
 import { useTaskRealtimeEvents } from '@/entities/task';
-import { usePresenceEvents } from '@/entities/workspace';
+import { usePresenceEvents, useWorkspaceChangedEvents } from '@/entities/workspace';
 import {
   createQueryClient,
   ensurePushBinding,
@@ -19,6 +19,7 @@ function LiveAccessEvents() {
   useChannelAccessEvents();
   useTaskRealtimeEvents();
   usePresenceEvents();
+  useWorkspaceChangedEvents();
   useUnreadEvents();
   return null;
 }
