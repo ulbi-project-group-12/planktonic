@@ -1,0 +1,280 @@
+// UL-548: the order of the tries and what ends them, with a scripted provider and breaker. The
+// same rules on a real Redis, Postgres and HTTP: test/integration/ai-model-chain.int-spec.ts.
+import { Logger } from '@nestjs/common';
+import { APIConnectionTimeoutError, APIError } from 'openai';
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
+import { z } from 'zod';
+import { AiAccessLostError, AiResponseInvalidError, AiRunLostError } from './ai-errors.js';
+import { AiModelUnavailableError, AiTokensSpentError } from './ai-failure.js';
+import type { AiModelBreaker, BreakerPass } from './ai-model-breaker.js';
+import { AI_CHAIN_MAX_MODELS, AiModelChain } from './ai-model-chain.js';
+import type { AiProvider } from './ai-provider.js';
+import { AI_CHAT_GATE_KEY, ProviderGateBusyError } from './provider-gate.js';
+
+const PROMPT = 'unit-prompt-text-ul548-51ab';
+
+const down = (status = 503) => APIError.generate(status, { error: {} }, PROMPT, new Headers());
+const invalid = (model: string, problem: 'not_json' | 'truncated' = 'not_json') =>
+  new AiResponseInvalidError(problem, model, 10, 5);
+
+type Step = Error | 'ok';
+
+/** `script` answers the calls in order; `passes` are the breakers' states, closed by default. */
+function setup(models: string[], script: Step[], passes: Record<string, BreakerPass> = {}) {
+  const chat = vi.fn<AiProvider['chat']>();
+  for (const step of script) {
+    chat.mockImplementationOnce(async (request) => {
+      await request.beforeSend?.();
+      if (step !== 'ok') throw step;
+      return { data: 'answer', model: request.model ?? 'env', tokensIn: 7, tokensOut: 3 };
+    });
+  }
+  const breaker = {
+    enter: vi.fn<AiModelBreaker['enter']>(({ modelId }) =>
+      Promise.resolve(passes[modelId] ?? { state: 'closed' }),
+    ),
+    failed: vi.fn<AiModelBreaker['failed']>().mockResolvedValue('closed'),
+    succeeded: vi.fn<AiModelBreaker['succeeded']>().mockResolvedValue('closed'),
+    release: vi.fn<AiModelBreaker['release']>().mockResolvedValue(undefined),
+  };
+  const list = vi
+    .fn()
+    .mockResolvedValue(models.map((modelId) => ({ provider: 'openrouter', modelId })));
+  const shared = { gateKey: AI_CHAT_GATE_KEY, chat } as unknown as AiProvider;
+  const chain = new AiModelChain(shared, { list } as never, breaker as unknown as AiModelBreaker);
+  const beforeSend = vi.fn().mockResolvedValue(undefined);
+  const controller = new AbortController();
+  const ask = (provider?: AiProvider) =>
+    chain.chat(
+      {
+        messages: [{ role: 'user', content: PROMPT }],
+        schema: z.string(),
+        schemaName: 'answer',
+        priority: 1,
+        beforeSend,
+        signal: controller.signal,
+      },
+      provider,
+    );
+  const asked = () => chat.mock.calls.map(([request]) => request.model);
+  return { ask, asked, chat, breaker, beforeSend, controller, list };
+}
+
+let log: MockInstance<Logger['log']>;
+
+beforeEach(() => {
+  log = vi.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('AiModelChain: the next model', () => {
+  it('stops at the first answer', async () => {
+    const { ask, asked, breaker } = setup(['one', 'two'], ['ok']);
+
+    expect(await ask()).toEqual({ data: 'answer', model: 'one', tokensIn: 7, tokensOut: 3 });
+    expect(asked()).toEqual(['one']);
+    expect(breaker.succeeded).toHaveBeenCalledTimes(1);
+    // The breaker of a model that is not called is not asked: it could hand out its only probe.
+    expect(breaker.enter).toHaveBeenCalledTimes(1);
+  });
+
+  it('is asked after an upstream 429, which opens the breaker for its Retry-After', async () => {
+    const { ask, asked, breaker, beforeSend, chat } = setup(
+      ['one', 'two'],
+      [new AiModelUnavailableError('one', 9000), 'ok'],
+    );
+
+    expect((await ask()).model).toBe('two');
+    expect(asked()).toEqual(['one', 'two']);
+    expect(chat.mock.calls[0]![0].fallback).toBe(true);
+    expect(breaker.failed).toHaveBeenCalledWith(
+      { provider: 'openrouter', modelId: 'one' },
+      { state: 'closed' },
+      { upstream: true, retryAfterMs: 9000 },
+    );
+    // The access is checked again before each call.
+    expect(beforeSend).toHaveBeenCalledTimes(2);
+  });
+
+  it('is asked after a 5xx, which counts as a failure', async () => {
+    const { ask, breaker } = setup(['one', 'two'], [down(), 'ok']);
+
+    expect((await ask()).model).toBe('two');
+    expect(breaker.failed).toHaveBeenCalledTimes(1);
+    expect(breaker.failed.mock.calls[0]![2]).toMatchObject({ upstream: false });
+  });
+
+  it('is asked at most twice more, and the last error ends the call', async () => {
+    const last = down(502);
+    const { ask, asked } = setup(['one', 'two', 'three', 'four'], [down(), down(), last, 'ok']);
+
+    await expect(ask()).rejects.toBe(last);
+    expect(asked()).toHaveLength(AI_CHAIN_MAX_MODELS);
+  });
+});
+
+describe('AiModelChain: a bad answer', () => {
+  it('gets one more try, the breaker is left alone and both answers’ tokens count', async () => {
+    const { ask, breaker } = setup(['one', 'two'], [invalid('one'), 'ok']);
+
+    expect(await ask()).toMatchObject({ model: 'two', tokensIn: 17, tokensOut: 8 });
+    expect(breaker.failed).not.toHaveBeenCalled();
+  });
+
+  it('twice ends the call with the tokens of both', async () => {
+    const { ask, asked } = setup(['one', 'two', 'three'], [invalid('one'), invalid('two'), 'ok']);
+
+    const error = await ask().catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(AiResponseInvalidError);
+    expect(error).toMatchObject({ model: 'two', tokensIn: 20, tokensOut: 10 });
+    expect(asked()).toEqual(['one', 'two']);
+  });
+
+  it('keeps its tokens when the next model is down', async () => {
+    const cause = down();
+    const { ask, asked } = setup(['one', 'two', 'three'], [invalid('one'), cause, 'ok']);
+
+    const error = await ask().catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(AiTokensSpentError);
+    expect(error).toMatchObject({ model: 'one', tokensIn: 10, tokensOut: 5, cause });
+    expect((error as Error).message).not.toContain(PROMPT);
+    expect(asked()).toEqual(['one', 'two']);
+  });
+
+  it('does not hide from the processor that the job must wait or is not its own', async () => {
+    for (const error of [
+      new ProviderGateBusyError({ reason: 'minute', retryInMs: 1 }),
+      new AiRunLostError(),
+    ]) {
+      await expect(setup(['one', 'two'], [invalid('one'), error]).ask()).rejects.toBe(error);
+    }
+  });
+});
+
+describe('AiModelChain: what another model would not cure', () => {
+  it.each([
+    ['our key’s limit', new ProviderGateBusyError({ reason: 'cooldown', retryInMs: 1 })],
+    ['a wrong key', down(401)],
+    ['no credits', down(402)],
+    ['an unknown model', down(404)],
+    ['a cut-off answer', invalid('one', 'truncated')],
+    ['lost access', new AiAccessLostError()],
+    ['a lost run', new AiRunLostError()],
+  ])('%s ends the call and gives a probe back', async (_name, error) => {
+    const probe: BreakerPass = { state: 'probe', token: 't' };
+    const { ask, asked, breaker } = setup(['one', 'two'], [error, 'ok'], { one: probe });
+
+    await expect(ask()).rejects.toBe(error);
+    expect(asked()).toEqual(['one']);
+    expect(breaker.failed).not.toHaveBeenCalled();
+    expect(breaker.release).toHaveBeenCalledWith(expect.anything(), probe);
+  });
+
+  it('a timeout counts as a failure, but leaves no time for another model', async () => {
+    const error = new APIConnectionTimeoutError();
+    const { ask, asked, breaker } = setup(['one', 'two'], [error, 'ok']);
+
+    await expect(ask()).rejects.toBe(error);
+    expect(asked()).toEqual(['one']);
+    expect(breaker.failed).toHaveBeenCalledTimes(1);
+  });
+
+  it('a cancel during a call is no failure of the model', async () => {
+    const { ask, asked, breaker, beforeSend, controller } = setup(['one', 'two'], [down(), 'ok']);
+    beforeSend.mockImplementation(() => {
+      controller.abort();
+      return Promise.resolve();
+    });
+
+    await expect(ask()).rejects.toThrow();
+    expect(asked()).toEqual(['one']);
+    expect(breaker.failed).not.toHaveBeenCalled();
+  });
+
+  it('a cancel between two calls stops the second', async () => {
+    const { ask, asked, breaker, controller } = setup(['one', 'two'], [down(), 'ok']);
+    breaker.failed.mockImplementation(() => {
+      controller.abort();
+      return Promise.resolve('closed');
+    });
+
+    await expect(ask()).rejects.toThrow('AI run aborted');
+    expect(asked()).toEqual(['one']);
+  });
+});
+
+describe('AiModelChain: breakers', () => {
+  it('skips an open model', async () => {
+    const { ask, asked } = setup(['one', 'two'], ['ok'], { one: { state: 'open' } });
+
+    expect((await ask()).model).toBe('two');
+    expect(asked()).toEqual(['two']);
+  });
+
+  it('tries the first model when every one is open', async () => {
+    const open: BreakerPass = { state: 'open' };
+    const { ask, asked, breaker } = setup(['one', 'two'], ['ok'], { one: open, two: open });
+
+    expect((await ask()).model).toBe('one');
+    expect(asked()).toEqual(['one']);
+    expect(breaker.succeeded).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes in order without Redis and asks it once', async () => {
+    const { ask, asked, breaker } = setup(['one', 'two'], [down(), 'ok'], {
+      one: { state: 'unknown' },
+    });
+
+    expect((await ask()).model).toBe('two');
+    expect(asked()).toEqual(['one', 'two']);
+    expect(breaker.enter).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AiModelChain without a chain', () => {
+  it('passes the request on as it is when no model is switched on', async () => {
+    const { ask, chat, breaker } = setup([], ['ok']);
+
+    expect((await ask()).model).toBe('env');
+    expect(chat.mock.calls[0]![0]).not.toHaveProperty('model');
+    expect(chat.mock.calls[0]![0]).not.toHaveProperty('fallback');
+    expect(breaker.enter).not.toHaveBeenCalled();
+    expect(breaker.succeeded).not.toHaveBeenCalled();
+  });
+
+  it('never leaves a workspace’s own provider', async () => {
+    const { ask, chat, breaker, list } = setup(['one', 'two'], ['ok']);
+    const error = down();
+    const own = vi.fn<AiProvider['chat']>().mockRejectedValue(error);
+
+    await expect(ask({ gateKey: 'chat:ws:1', chat: own } as unknown as AiProvider)).rejects.toBe(
+      error,
+    );
+
+    expect(own).toHaveBeenCalledTimes(1);
+    expect(chat).not.toHaveBeenCalled();
+    expect(list).not.toHaveBeenCalled();
+    expect(breaker.enter).not.toHaveBeenCalled();
+  });
+});
+
+describe('AiModelChain logs', () => {
+  it('one line per try, without the prompt or the provider’s message', async () => {
+    const { ask } = setup(['one', 'two'], [down(), 'ok']);
+
+    await ask();
+
+    const lines = log.mock.calls.map(([line]) => String(line));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatch(
+      /^chain model=one outcome=unavailable status=503 breaker=closed durationMs=\d+$/,
+    );
+    expect(lines[1]).toContain('model=two outcome=ok status=200');
+    expect(lines.join()).not.toContain(PROMPT);
+  });
+});

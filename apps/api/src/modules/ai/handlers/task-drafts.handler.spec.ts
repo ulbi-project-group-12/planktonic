@@ -11,7 +11,7 @@ import {
   TASK_DESCRIPTION_MAX_LENGTH,
   TASK_TITLE_MAX_LENGTH,
 } from '@app/contracts';
-import type { AiChatRequest, AiProvider } from '../ai-provider.js';
+import type { AiChainRequest, AiModelChain } from '../ai-model-chain.js';
 import type { AiRequestRow } from '../ai-requests.repository.js';
 import type { AiSourcesRepository, ThreadMessage } from '../ai-sources.repository.js';
 import { TaskDraftsHandler } from './task-drafts.handler.js';
@@ -68,11 +68,11 @@ function setup({
       .mockResolvedValue(members),
   };
   const chat = vi
-    .fn<(request: AiChatRequest<TaskDraftsAnswer>) => ReturnType<AiProvider['chat']>>()
+    .fn<(request: AiChainRequest<TaskDraftsAnswer>) => ReturnType<AiModelChain['chat']>>()
     .mockResolvedValue({ data: answer, model: 'stub', tokensIn: 10, tokensOut: 5 });
   const handler = new TaskDraftsHandler(
     sources as unknown as AiSourcesRepository,
-    { chat } as unknown as AiProvider,
+    { chat } as unknown as AiModelChain,
   );
   const controller = new AbortController();
   const { signal } = controller;

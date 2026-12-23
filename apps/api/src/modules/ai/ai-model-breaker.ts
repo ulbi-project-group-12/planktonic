@@ -1,0 +1,249 @@
+import { randomUUID } from 'node:crypto';
+import { Logger, type OnApplicationShutdown } from '@nestjs/common';
+import { createClient, type RedisClientType } from 'redis';
+import type { SettingsService } from '../../core/settings/settings.service.js';
+import type { ChainModel } from './ai-model-chain.repository.js';
+import { AI_CHAT_TIMEOUT_MS } from './ai-provider.js';
+
+const MINUTE_MS = 60_000;
+
+// Engineering defaults: the provider documents no recovery time.
+/** Failures count together when they fall into one window of this length. */
+export const BREAKER_WINDOW_MS = 5 * MINUTE_MS;
+/** The longest a breaker stays open after the model or its route was down. */
+export const BREAKER_MAX_OPEN_MS = 15 * MINUTE_MS;
+/** The same after a 429 of the model's upstream. */
+export const BREAKER_MAX_UPSTREAM_OPEN_MS = 30 * MINUTE_MS;
+
+/** How long a model without calls stays half-open before it counts as closed again. */
+const STEP_TTL_MS = 24 * 60 * MINUTE_MS;
+/** A probe outlives its call, so it frees itself only when its job died. */
+const PROBE_TTL_MS = AI_CHAT_TIMEOUT_MS + 20_000;
+const REDIS_TIMEOUT_MS = 2_000;
+
+/** `unknown`: Redis did not answer; the model is used as if its breaker were closed. */
+export type BreakerState = 'closed' | 'open' | 'unknown';
+
+/** What a job may do with a model now, and what it hands back with the outcome. */
+export interface BreakerPass {
+  /** `probe`: half-open, and this job is the one that may try. */
+  state: BreakerState | 'probe';
+  /** Of a `probe` only. */
+  token?: string;
+}
+
+export interface BreakerFailure {
+  /** The model's upstream answered 429: opens at once. Otherwise the failure is counted. */
+  upstream: boolean;
+  retryAfterMs?: number;
+}
+
+/**
+ * How long the 1st, 2nd, 3rd… opening in a row lasts: twice as long each time, up to `capMs`; the
+ * last entry holds for all later ones.
+ */
+export function openTimes(baseMs: number, capMs: number): number[] {
+  const times: number[] = [];
+  let next = Math.max(1, Math.ceil(baseMs));
+  for (; next < capMs; next *= 2) times.push(next);
+  return [...times, capMs];
+}
+
+/*
+ * Four keys per model, `ai:breaker:<provider>:<model id>:*`:
+ *
+ * - `open`      exists while the breaker is open; its TTL is the time left.
+ * - `step`      openings since the last success. With no `open` next to it: half-open.
+ * - `failures`  counted failures of the current window, while closed.
+ * - `probe`     the token of the one job that tries a half-open model.
+ *
+ * Each script is one atomic step, so two workers cannot interleave inside it.
+ */
+
+// KEYS: open, step, probe. ARGV: token, probe TTL.
+const ENTER_SCRIPT = `
+  if redis.call('EXISTS', KEYS[1]) == 1 then return 'open' end
+  if redis.call('EXISTS', KEYS[2]) == 0 then return 'closed' end
+  if redis.call('SET', KEYS[3], ARGV[1], 'NX', 'PX', ARGV[2]) then return 'probe' end
+  return 'open'
+`;
+
+// KEYS: open, step, probe, failures. ARGV: token, upstream, threshold, window, step TTL, then the
+// open times. Returns 1 when the breaker is open afterwards.
+const FAILED_SCRIPT = `
+  local probe = redis.call('GET', KEYS[3]) == ARGV[1]
+  if probe then redis.call('DEL', KEYS[3]) end
+  -- Opened while this call ran: one outage does not double its own time.
+  if redis.call('EXISTS', KEYS[1]) == 1 then return 1 end
+  local reopen = probe and redis.call('EXISTS', KEYS[2]) == 1
+  if ARGV[2] ~= '1' and not reopen then
+    local count = redis.call('INCR', KEYS[4])
+    if count == 1 then redis.call('PEXPIRE', KEYS[4], ARGV[4]) end
+    if count < tonumber(ARGV[3]) then return 0 end
+  end
+  local step = redis.call('INCR', KEYS[2])
+  redis.call('PEXPIRE', KEYS[2], ARGV[5])
+  redis.call('DEL', KEYS[4])
+  redis.call('SET', KEYS[1], '1', 'PX', ARGV[5 + math.min(step, #ARGV - 5)])
+  return 1
+`;
+
+// KEYS: open, step, probe, failures. ARGV: token.
+const SUCCEEDED_SCRIPT = `
+  redis.call('DEL', KEYS[1], KEYS[2], KEYS[4])
+  if redis.call('GET', KEYS[3]) == ARGV[1] then redis.call('DEL', KEYS[3]) end
+  return 0
+`;
+
+// KEYS: probe. ARGV: token.
+const RELEASE_SCRIPT = `
+  if redis.call('GET', KEYS[1]) == ARGV[1] then redis.call('DEL', KEYS[1]) end
+  return 0
+`;
+
+/**
+ * The circuit breaker of every chain model (UL-548), shared by all workers through Redis. A model
+ * that keeps failing is left alone for a while, then one job tries it (half-open): its success
+ * closes the breaker, its failure opens it for twice as long.
+ *
+ * Never throws: without Redis every model counts as usable and nothing is recorded. A request must
+ * not fail because of this bookkeeping.
+ */
+export class AiModelBreaker implements OnApplicationShutdown {
+  private readonly logger = new Logger(AiModelBreaker.name);
+  private connection?: { client: RedisClientType; ready: Promise<unknown> };
+
+  constructor(
+    private readonly redisUrl: string,
+    private readonly settings: Pick<SettingsService, 'get'>,
+  ) {}
+
+  /** Asks to use the model. A `probe` must be handed back through one of the methods below. */
+  async enter(model: ChainModel): Promise<BreakerPass> {
+    const key = keysOf(model);
+    const token = randomUUID();
+    const state = await this.run((client) =>
+      client.eval(ENTER_SCRIPT, {
+        keys: [key.open, key.step, key.probe],
+        arguments: [token, String(PROBE_TTL_MS)],
+      }),
+    );
+    if (state === undefined) return { state: 'unknown' };
+    return state === 'probe' ? { state, token } : { state: state === 'open' ? 'open' : 'closed' };
+  }
+
+  /** The model did not answer; the state afterwards. */
+  async failed(
+    model: ChainModel,
+    pass: BreakerPass,
+    { upstream, retryAfterMs }: BreakerFailure,
+  ): Promise<BreakerState> {
+    if (pass.state === 'unknown') return 'unknown';
+    // Read per call: an admin's change applies without a restart.
+    const { failureThreshold, cooldownSeconds } = this.settings.get('ai.breaker');
+    const cooldownMs = cooldownSeconds * 1000;
+    // An admin's longer cooldown wins over our cap.
+    const cap = Math.max(cooldownMs, upstream ? BREAKER_MAX_UPSTREAM_OPEN_MS : BREAKER_MAX_OPEN_MS);
+    const times = openTimes((upstream ? retryAfterMs : undefined) ?? cooldownMs, cap);
+    const key = keysOf(model);
+    const open = await this.run((client) =>
+      client.eval(FAILED_SCRIPT, {
+        keys: [key.open, key.step, key.probe, key.failures],
+        arguments: [
+          pass.token ?? '',
+          upstream ? '1' : '0',
+          String(failureThreshold),
+          String(BREAKER_WINDOW_MS),
+          String(STEP_TTL_MS),
+          ...times.map(String),
+        ],
+      }),
+    );
+    if (open === undefined) return 'unknown';
+    return open === 1 ? 'open' : 'closed';
+  }
+
+  /** The model answered: closes its breaker and forgets its failures. */
+  async succeeded(model: ChainModel, pass: BreakerPass): Promise<BreakerState> {
+    if (pass.state === 'unknown') return 'unknown';
+    const key = keysOf(model);
+    const reply = await this.run((client) =>
+      client.eval(SUCCEEDED_SCRIPT, {
+        keys: [key.open, key.step, key.probe, key.failures],
+        arguments: [pass.token ?? ''],
+      }),
+    );
+    return reply === undefined ? 'unknown' : 'closed';
+  }
+
+  /** The call says nothing about the model: a probe goes back for the next job to take. */
+  async release(model: ChainModel, pass: BreakerPass): Promise<void> {
+    const { token } = pass;
+    if (token === undefined) return;
+    await this.run((client) =>
+      client.eval(RELEASE_SCRIPT, { keys: [keysOf(model).probe], arguments: [token] }),
+    );
+  }
+
+  /** One command with a deadline; undefined when it failed. The next call opens a new client. */
+  private async run<T>(command: (client: RedisClientType) => Promise<T>): Promise<T | undefined> {
+    const connection = (this.connection ??= this.connect());
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        reject(new Error(`no answer in ${String(REDIS_TIMEOUT_MS)} ms`));
+      }, REDIS_TIMEOUT_MS);
+    });
+    try {
+      return await Promise.race([
+        deadline,
+        connection.ready.then(() => command(connection.client)),
+      ]);
+    } catch (error) {
+      if (this.connection === connection) this.connection = undefined;
+      destroy(connection.client);
+      const reason = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`AI model breaker Redis: ${reason}`);
+      return undefined;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  private connect(): { client: RedisClientType; ready: Promise<unknown> } {
+    const client: RedisClientType = createClient({
+      url: this.redisUrl,
+      name: 'ai-breaker',
+      disableOfflineQueue: true,
+      socket: { connectTimeout: 1_000, reconnectStrategy: false },
+    });
+    // The command that meets the broken connection logs it, once.
+    client.on('error', () => undefined);
+    const ready = client.connect();
+    ready.catch(() => undefined);
+    return { client, ready };
+  }
+
+  onApplicationShutdown(): void {
+    if (this.connection) destroy(this.connection.client);
+    this.connection = undefined;
+  }
+}
+
+function keysOf({ provider, modelId }: ChainModel) {
+  const prefix = `ai:breaker:${provider}:${modelId}`;
+  return {
+    open: `${prefix}:open`,
+    step: `${prefix}:step`,
+    probe: `${prefix}:probe`,
+    failures: `${prefix}:failures`,
+  };
+}
+
+function destroy(client: RedisClientType): void {
+  try {
+    client.destroy();
+  } catch {
+    // Already closed.
+  }
+}

@@ -524,6 +524,27 @@ a new interactive `POST /ai/requests` answer 429 `ai.quota_exhausted`. Keys are 
 A handler must let `ProviderGateBusyError` through, and the whole job runs again after it, so a
 handler that makes several model calls must keep what it already has.
 
+**The model chain (UL-548).** Handlers call `AiModelChain.chat`, not `AiProvider`. It asks the
+`ai_models` that are switched on, free and able to return structured output, by `priority`, at most
+3 per job; `AiRequest.model` is the one that answered, the tokens are those of all tries. With no
+such model, the call goes to `AI_CHAT_MODEL` alone and nothing below applies. What a failure does:
+
+| Failure                                                                                          | What happens                                               |
+| ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
+| 429 that names the model's own provider (`error.metadata.provider_name`, `provider_code`, `raw`) | its breaker opens at once; next model in the same job      |
+| any other 429, or no free slot                                                                   | our key's limit: the job waits, no other model is asked    |
+| 5xx, 408, a lost connection                                                                      | counted by the breaker; next model                         |
+| our own timeout                                                                                  | counted; the call fails, as the run has no time left       |
+| an answer that is empty or not the JSON asked for                                                | one more try on the next model; the breaker is not touched |
+| 400, 401, 402, 403, 404, `insufficient_quota`, a truncated answer, a cancel, lost access         | the call fails; no other model                             |
+
+The breaker of a model (`ai:breaker:<provider>:<model id>:*` in Redis, shared by all workers) opens
+after `ai.breaker.failureThreshold` failures within 5 minutes, for `cooldownSeconds`, or for the
+`Retry-After` of an upstream 429. Then one job may try the model: a success closes the breaker, a
+failure opens it for twice as long, up to 15 minutes (30 after an upstream 429). When every model
+is held back, the first one is tried anyway; without Redis the models are asked in order. A
+provider with a gate key of its own (a workspace's, UL-537) gets one call and never falls back.
+
 **AI requests whose job is lost (UL-847).** Every minute `ai.request_sweep` looks at the open
 `ai_requests` older than 2 minutes. The state of the `ai.generate` job in Redis decides, not the
 age: a waiting, active or delayed job is alive, so a request held back by the provider's limits is
@@ -541,7 +562,7 @@ thread of a project channel (its root and the newest 100 replies, 20 000 charact
 10 task drafts; the user creates the tasks through the ordinary task API. Citations are stored
 without text (`storedMessageCitation`); `AiCitationAccess` fills them for the reader on every read. An
 author who can no longer read the scope gets the request with `result: null`. A handler passes
-`confirmAccess` to `AiProvider.chat` as `beforeSend` (it also stops a run whose request has ended
+`confirmAccess` to `AiModelChain.chat` as `beforeSend` (it also stops a run whose request has ended
 meanwhile, UL-847), wraps its queries in `untilAborted`, and throws
 `AiAfterAnswerError` for a failure after the model answered, so that the tokens are counted.
 
