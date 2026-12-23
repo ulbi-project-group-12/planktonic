@@ -484,6 +484,7 @@ describe('RealtimeService as RealtimePublisher', () => {
         { provide: AccessService, useValue: { listReaderSessionIds } },
         { provide: INSTANCE_ID, useValue: 'test-api-1' },
         { provide: ConfigService, useValue: { get: () => undefined } },
+        MetricsService,
       ],
     }).compile();
     return { moduleRef, realtime: moduleRef.get(RealtimeService), listReaderSessionIds };
@@ -658,7 +659,9 @@ describe('the check of ended sessions (UL-810)', () => {
       of: () => ({ sockets }),
       local: { in: local },
     } as unknown as Server);
-    return { moduleRef, listLiveSessionIds, local, disconnectSockets };
+    const failures = async () =>
+      (await moduleRef.get(MetricsService).sessionCheckFailures.get()).values[0]?.value;
+    return { moduleRef, listLiveSessionIds, local, disconnectSockets, failures };
   }
 
   afterEach(() => {
@@ -688,9 +691,11 @@ describe('the check of ended sessions (UL-810)', () => {
       await vi.advanceTimersByTimeAsync(SESSION_CHECK_MS);
       expect(logError).toHaveBeenCalledOnce();
       expect(t.local).not.toHaveBeenCalled();
+      expect(await t.failures()).toBe(1);
       up = true;
       await vi.advanceTimersByTimeAsync(SESSION_CHECK_MS);
       expect(t.local).toHaveBeenCalledExactlyOnceWith(`session:${ENDED}`);
+      expect(await t.failures()).toBe(1);
     } finally {
       await t.moduleRef.close();
     }
@@ -715,6 +720,7 @@ describe('the check of ended sessions (UL-810)', () => {
       await vi.advanceTimersByTimeAsync(SESSION_CHECK_MS * 3);
       expect(rounds).toHaveLength(3);
       expect(logWarn).toHaveBeenCalledTimes(2);
+      expect(await t.failures()).toBe(2);
 
       // Any of them settling lets the checks go on.
       rounds[0]!([SESSION_ID, ENDED]);
@@ -760,6 +766,7 @@ describe('RealtimeService.publishToTaskReaders (UL-285)', () => {
         },
         { provide: INSTANCE_ID, useValue: 'test-api-1' },
         { provide: ConfigService, useValue: { get: () => undefined } },
+        MetricsService,
       ],
     }).compile();
     const emit = vi.fn();

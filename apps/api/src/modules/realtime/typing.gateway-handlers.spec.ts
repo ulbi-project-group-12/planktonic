@@ -5,6 +5,7 @@ import type { Server } from 'socket.io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../../core/access/access.service.js';
 import { INSTANCE_ID } from '../../core/instance/instance-id.provider.js';
+import { MetricsService } from '../../core/metrics/metrics.service.js';
 import type { AppSocket } from './realtime.gateway.js';
 import { RealtimeService } from './realtime.service.js';
 import { TypingHandlers } from './typing.gateway-handlers.js';
@@ -47,6 +48,7 @@ async function typingWith({
       { provide: AccessService, useValue: { can, listReaderSessionIds } },
       { provide: INSTANCE_ID, useValue: 'test-api-1' },
       { provide: ConfigService, useValue: { get: () => undefined } },
+      MetricsService,
     ],
   }).compile();
   const emit = vi.fn();

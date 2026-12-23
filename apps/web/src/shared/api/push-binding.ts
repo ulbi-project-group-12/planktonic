@@ -2,6 +2,7 @@
 
 import type { PushSubscriptionRequest } from '@app/contracts';
 import { pushSubscribe, pushUnsubscribe } from './generated/api';
+import { getSessionGeneration } from './session-generation';
 
 /**
  * Web push follows the account signed in on this browser (UL-361). The api stores one row per
@@ -25,16 +26,33 @@ function subscriptionRequest(subscription: PushSubscription): PushSubscriptionRe
   return { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } };
 }
 
+let lastSave = Promise.resolve();
+let savesAsked = 0;
+
 /**
  * Sends this browser's existing subscription for the signed-in account. Does nothing without the
  * notification permission or a subscription: it never asks for permission or subscribes.
+ *
+ * One save at a time (UL-818): the api binds the browser to the session of the save that arrives
+ * last, so two at once could leave it with the older session. A save that waited is not sent once
+ * a newer one is asked for (a session can change without a new generation, through a refresh after
+ * a sign-in in a neighbour tab), nor after a sign-out or another sign-in here.
  */
-export async function rebindPushSubscription(): Promise<void> {
+export function rebindPushSubscription(): Promise<void> {
+  savesAsked += 1;
+  const turn = savesAsked;
+  const generation = getSessionGeneration();
+  const isCurrent = () => turn === savesAsked && generation === getSessionGeneration();
+  lastSave = lastSave.then(() => saveSubscription(isCurrent));
+  return lastSave;
+}
+
+async function saveSubscription(isCurrent: () => boolean): Promise<void> {
   try {
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
     const subscription = await existingSubscription();
     const request = subscription && subscriptionRequest(subscription);
-    if (request) await pushSubscribe(request);
+    if (request && isCurrent()) await pushSubscribe(request);
   } catch {
     // Best effort: the settings page sends it again, and the next session start retries.
   }

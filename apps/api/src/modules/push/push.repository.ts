@@ -100,12 +100,21 @@ export class PushRepository {
   /**
    * Deletes the rows whose token the push service called dead. Matching the token too leaves a
    * row alone if the device sent a new token in the meantime.
+   *
+   * A row somebody else is changing is skipped, as in PushSubscriptionsRepository: a revoke of
+   * several sessions deletes their rows in the order of the sessions, so waiting for one here while
+   * holding another could deadlock with it. The next push to a skipped dead token deletes it.
    */
   async deleteDead(devices: Pick<DeliverableDevice, 'id' | 'token'>[]): Promise<number> {
     if (devices.length === 0) return 0;
-    const result = await this.prisma.pushDevice.deleteMany({
-      where: { OR: devices.map(({ id, token }) => ({ id, token })) },
-    });
-    return result.count;
+    const ids = devices.map(({ id }) => id);
+    const tokens = devices.map(({ token }) => token);
+    return this.prisma.$executeRaw`
+      DELETE FROM push_devices WHERE id IN (
+        SELECT d.id FROM push_devices d
+        JOIN unnest(${ids}::uuid[], ${tokens}::text[]) AS dead(id, token)
+          ON d.id = dead.id AND d.token = dead.token
+        FOR UPDATE OF d SKIP LOCKED
+      )`;
   }
 }

@@ -3,6 +3,10 @@ import type { OnApplicationBootstrap } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import { QUEUES } from '../../../core/queue/queue-names.js';
 import { QueueProcessor } from '../../../core/queue/queue-processor.js';
+import {
+  KEEP_UNBOUND_SUBSCRIPTION_MS,
+  PushSubscriptionsRepository,
+} from '../../push/push-subscriptions.repository.js';
 import { KEEP_EXPIRED_LINK_MS } from './expired-links.policy.js';
 import { ExpiredLinksRepository } from './expired-links.repository.js';
 
@@ -17,12 +21,15 @@ export interface ExpiredLinksSweepResult {
   outcome: 'swept';
   passwordResets: number;
   signInLinks: number;
+  unboundPushSubscriptions: number;
 }
 
 /**
  * Deletes password reset tokens and sign-in links that expired more than KEEP_EXPIRED_LINK_MS ago
  * (UL-811). Their rows hold an IP address and a user agent, and otherwise only the next request of
- * the same user removes them, which may never come. A repeated run finds nothing and does nothing.
+ * the same user removes them, which may never come. Web push subscriptions without a session that
+ * no browser has sent for KEEP_UNBOUND_SUBSCRIPTION_MS go with them (UL-818). A repeated run finds
+ * nothing and does nothing.
  *
  * A provider of `WorkerModule` only.
  */
@@ -30,6 +37,7 @@ export interface ExpiredLinksSweepResult {
 export class ExpiredLinksSweepProcessor extends QueueProcessor implements OnApplicationBootstrap {
   constructor(
     private readonly links: ExpiredLinksRepository,
+    private readonly subscriptions: PushSubscriptionsRepository,
     @InjectQueue(QUEUES.expiredLinksSweep) private readonly queue: Queue,
   ) {
     super();
@@ -52,13 +60,18 @@ export class ExpiredLinksSweepProcessor extends QueueProcessor implements OnAppl
   }
 
   async process(): Promise<ExpiredLinksSweepResult> {
-    const before = new Date(Date.now() - KEEP_EXPIRED_LINK_MS);
+    const now = Date.now();
+    const before = new Date(now - KEEP_EXPIRED_LINK_MS);
+    const unboundBefore = new Date(now - KEEP_UNBOUND_SUBSCRIPTION_MS);
     return {
       outcome: 'swept',
       passwordResets: await this.deleteAll((limit) =>
         this.links.deletePasswordResets(before, limit),
       ),
       signInLinks: await this.deleteAll((limit) => this.links.deleteSignInLinks(before, limit)),
+      unboundPushSubscriptions: await this.deleteAll((limit) =>
+        this.subscriptions.deleteUnbound(unboundBefore, limit),
+      ),
     };
   }
 

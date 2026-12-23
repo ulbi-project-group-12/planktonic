@@ -16,6 +16,14 @@ export interface StoredPushSubscription {
  */
 export const MAX_PUSH_SUBSCRIPTIONS_PER_USER = 20;
 
+/**
+ * How long a row without a session (saved before UL-810) is kept after its browser last sent it.
+ * The first release that binds rows to sessions gives browsers 90 days to come back and bind
+ * theirs; the oldest rows are from 2026-12-11, so 180 days hold that promise for a release up to
+ * 2027-03-11.
+ */
+export const KEEP_UNBOUND_SUBSCRIPTION_MS = 180 * 24 * 60 * 60 * 1000;
+
 @Injectable()
 export class PushSubscriptionsRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -62,13 +70,14 @@ export class PushSubscriptionsRepository {
     // An expired session fires no trigger, and nothing is sent to its row any more.
     await this.deleteUnlocked(Prisma.sql`p.user_id = ${userId}::uuid AND EXISTS (
       SELECT 1 FROM sessions s WHERE s.id = p.session_id AND s.expires_at <= ${now})`);
-    const excess = await this.prisma.pushSubscription.findMany({
-      where: { userId },
-      select: { id: true },
-      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
-      skip: MAX_PUSH_SUBSCRIPTIONS_PER_USER,
-    });
-    await this.deleteByIds(excess.map(({ id }) => id));
+    // Rows of ended sessions do not count: one skipped above would push a working browser out.
+    await this.deleteUnlocked(Prisma.sql`p.id IN (
+      SELECT own.id FROM push_subscriptions own
+      LEFT JOIN sessions s ON s.id = own.session_id
+      WHERE own.user_id = ${userId}::uuid
+        AND (own.session_id IS NULL OR (s.revoked_at IS NULL AND s.expires_at > ${now}))
+      ORDER BY own.updated_at DESC, own.id DESC
+      OFFSET ${MAX_PUSH_SUBSCRIPTIONS_PER_USER})`);
     return true;
   }
 
@@ -107,7 +116,21 @@ export class PushSubscriptionsRepository {
       ORDER BY p.created_at`;
   }
 
-  /** Returns how many were deleted: a row somebody else is changing is left (`deleteUnlocked`). */
+  /**
+   * Deletes rows without a session last sent before `before`, at most `limit` a call, and returns
+   * how many. Such a browser gets push again once the person opens the app in it.
+   */
+  deleteUnbound(before: Date, limit: number): Promise<number> {
+    return this.deleteUnlocked(
+      Prisma.sql`p.session_id IS NULL AND p.updated_at < ${before.toISOString()}::timestamptz`,
+      Prisma.sql`LIMIT ${limit}`,
+    );
+  }
+
+  /**
+   * Returns how many were deleted: a row somebody else is changing is left (`deleteUnlocked`). If
+   * that was a dead subscription, the next push to it gets the same 404 or 410 and deletes it.
+   */
   async deleteByIds(ids: string[]): Promise<number> {
     if (ids.length === 0) return 0;
     return this.deleteUnlocked(Prisma.sql`p.id = ANY(${ids}::uuid[])`);
@@ -119,10 +142,10 @@ export class PushSubscriptionsRepository {
    * another could deadlock with it and fail the revoke. A skipped row is either going away with
    * its session or being saved again; the next cleanup takes whatever is left.
    */
-  private async deleteUnlocked(condition: Prisma.Sql): Promise<number> {
+  private async deleteUnlocked(condition: Prisma.Sql, limit = Prisma.empty): Promise<number> {
     return this.prisma.$executeRaw`
       DELETE FROM push_subscriptions WHERE id IN (
-        SELECT p.id FROM push_subscriptions p WHERE ${condition} FOR UPDATE SKIP LOCKED
+        SELECT p.id FROM push_subscriptions p WHERE ${condition} ${limit} FOR UPDATE SKIP LOCKED
       )`;
   }
 }
