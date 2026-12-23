@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Bell } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { NotificationRow, notificationView, useNotifications } from '@/entities/notification';
@@ -16,6 +16,7 @@ import {
   DropdownTrigger,
   Skeleton,
   Spinner,
+  Tooltip,
   Typography,
 } from '@/shared/ui';
 
@@ -27,12 +28,17 @@ import {
 export function NotificationCenter({ className }: { className?: string }) {
   const t = useTranslations('layout.notifications');
   const [open, setOpen] = useState(false);
+  // The tooltip is gone while the center is open, and the focus it hands back shows none.
+  const [tipOpen, setTipOpen] = useState(false);
+  const menuUsedRef = useRef(false);
   const [opened, setOpened] = useState(false);
   const notifications = useNotifications({ enabled: opened });
 
   const onOpenChange = (next: boolean) => {
     setOpen(next);
     if (!next) return;
+    menuUsedRef.current = true;
+    setTipOpen(false);
     // No live updates yet (UL-342): opening the center again is how a user checks for new ones.
     if (opened) void notifications.refetch();
     else setOpened(true);
@@ -128,11 +134,26 @@ export function NotificationCenter({ className }: { className?: string }) {
 
   return (
     <Dropdown open={open} onOpenChange={onOpenChange}>
-      <DropdownTrigger>
-        <Button variant="secondary" size="icon" className={cn(className)} aria-label={t('trigger')}>
-          <Bell className="size-5" />
-        </Button>
-      </DropdownTrigger>
+      <Tooltip content={t('trigger')} side="bottom" open={tipOpen} onOpenChange={setTipOpen}>
+        <span
+          className="inline-flex"
+          onFocus={(event) => {
+            if (menuUsedRef.current) event.preventDefault();
+            menuUsedRef.current = false;
+          }}
+        >
+          <DropdownTrigger>
+            <Button
+              variant="secondary"
+              size="icon"
+              className={cn(className)}
+              aria-label={t('trigger')}
+            >
+              <Bell className="size-5" />
+            </Button>
+          </DropdownTrigger>
+        </span>
+      </Tooltip>
       <DropdownContent align="end" className="max-h-[min(32rem,80svh)] w-80 overflow-y-auto">
         <DropdownLabel>{t('title')}</DropdownLabel>
         <DropdownSeparator />

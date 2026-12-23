@@ -57,6 +57,17 @@ async function openCenter() {
 }
 
 describe('NotificationCenter (UL-341)', () => {
+  it('names the bell in a tooltip (UL-755)', async () => {
+    serve({ items: [], nextCursor: null });
+    const user = userEvent.setup();
+    renderWithApi(<NotificationCenter />);
+
+    await user.tab();
+
+    expect(screen.getByRole('button', { name: 'Notifications' })).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Notifications');
+  });
+
   it('lists a mention with its text, time and a link to the message', async () => {
     serve({ items: [mention('00000000-0000-7000-8000-00000000000a')], nextCursor: null });
     await openCenter();
