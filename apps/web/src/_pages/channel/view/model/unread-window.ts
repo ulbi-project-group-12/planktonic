@@ -233,7 +233,8 @@ export function useUnreadWindow(channelId: string, aroundSeq: string | null): Un
  * `jumpTo` (a search hit, UL-366) wins over the unread position: the window opens there at once,
  * but `pending` still says whether the read pointer is known. A new `jumpTo` in the same channel
  * opens a new window. `open` is the same kind of explicit jump to the first unread message; its
- * `revision` remounts the window even when the seq did not change.
+ * `revision` remounts the window even when the seq did not change. With `page`, the answer around
+ * that seq which the caller already has (a link to a message, UL-861), the window asks for nothing.
  */
 export function useUnreadWindowTarget(
   workspaceSlug: string,
@@ -257,7 +258,7 @@ export function useUnreadWindowTarget(
   revision: number;
   unread: ChannelUnread | undefined;
   leave: () => void;
-  open: (seq: string) => void;
+  open: (seq: string, page?: MessagesList200) => void;
 } {
   const queryClient = useQueryClient();
   // The same queries the sidebar runs: shared from the cache, and their answers re-render this.
@@ -366,11 +367,20 @@ export function useUnreadWindowTarget(
           : { ...state, aroundSeq: null, decided: true },
       );
     },
-    open: (seq) => {
+    open: (seq, page) => {
       // A window already open at this seq may have dropped the page that holds it (`maxPages`).
       const key = unreadWindowKey(channelId, seq);
       const cached = queryClient.getQueryData<UnreadWindowData>(key);
-      if (cached && !cached.pages.some((page) => page.messages.some((row) => row.seq === seq))) {
+      const holdsSeq = cached?.pages.some(({ messages }) => messages.some((r) => r.seq === seq));
+      if (page && !holdsSeq) {
+        // Dropped with the window like one it loaded itself: the default would keep it for minutes,
+        // and a cache entry never takes a shorter time later.
+        queryClient.setQueryDefaults([WINDOW_KEY], { gcTime: 0 });
+        queryClient.setQueryData<UnreadWindowData>(key, {
+          pages: [page],
+          pageParams: [{ aroundSeq: seq }],
+        });
+      } else if (cached && !holdsSeq) {
         void queryClient.resetQueries({ queryKey: key, exact: true });
       }
       setTarget((state) => ({

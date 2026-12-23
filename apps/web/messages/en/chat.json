@@ -15,6 +15,8 @@
     "backToLatest": "Back to latest messages",
     "newMessages": "{count, plural, one {# new message} other {# new messages}}",
     "newDivider": "New",
+    "linkNotFound": "This message was not found. It may have been deleted, or you have no access to it.",
+    "linkNotFoundDismiss": "Dismiss",
     "messageActions": "Message actions",
     "replyInThreadAction": "Reply in thread",
     "editAction": "Edit",
