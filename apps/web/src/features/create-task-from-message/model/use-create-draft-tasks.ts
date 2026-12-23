@@ -73,7 +73,7 @@ export function useCreateDraftTasks({
     };
   }, [key]);
 
-  /** `null`: the session ended, there is nobody to tell. */
+  /** `null`: the session ended before the assignee could be sent. */
   const createOne = async (task: DraftTask, session: string): Promise<DraftTaskResult | null> => {
     const wasOffline = !navigator.onLine;
     let created: Awaited<ReturnType<typeof createTask.mutateAsync>>;
@@ -84,7 +84,6 @@ export function useCreateDraftTasks({
         data: { title: task.title, description: task.description, sourceMessageId: rootId },
       });
     } catch (error) {
-      if (session !== getSessionStamp()) return null;
       if (isRefused(error)) return { status: 'failed', error };
       // Without a network at the start, a network failure means that nothing has left.
       if (wasOffline && error instanceof TypeError) return { status: 'failed', error: null };
@@ -102,11 +101,10 @@ export function useCreateDraftTasks({
         data: { version, assigneeId: task.assigneeId },
       });
     } catch (error) {
-      if (session !== getSessionStamp()) return null;
       const assignee = isRefused(error) ? 'refused' : 'unconfirmed';
       return { status: 'created', taskKey, assignee };
     }
-    return session === getSessionStamp() ? { status: 'created', taskKey, assignee: 'done' } : null;
+    return { status: 'created', taskKey, assignee: 'done' };
   };
 
   /** The caller makes sure that no other run is under way. */
@@ -119,7 +117,8 @@ export function useCreateDraftTasks({
       updateThreadDrafts(key, () => ({ run: { done, total: rows.length } }));
       setTaskResult(key, index, { status: 'sending' });
       const result = await createOne(task, session);
-      if (result === null) return;
+      // After a sign-out there is nobody to tell.
+      if (result === null || session !== getSessionStamp()) return;
       setTaskResult(key, index, result);
       if (result.status === 'created') created += 1;
       if (result.status === 'unknown') break;

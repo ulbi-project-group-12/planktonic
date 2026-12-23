@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
@@ -170,9 +171,13 @@ async function openForm() {
 
 const setOnline = (isOnline: boolean) => {
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(isOnline);
+  // React Query holds back what does not ask to run offline.
+  onlineManager.setOnline(isOnline);
 };
 
 beforeEach(() => {
+  // jsdom does not implement it.
+  Element.prototype.scrollIntoView = vi.fn();
   resetThreadDrafts();
   vi.mocked(toast).mockClear();
   onCreated.mockClear();
@@ -181,6 +186,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  onlineManager.setOnline(true);
 });
 
 describe('the request for drafts', () => {
@@ -240,6 +246,17 @@ describe('the request for drafts', () => {
     expect(await screen.findByText('The request was cancelled')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Suggest again' })).toBeInTheDocument();
     expect(status()).toHaveFocus();
+  });
+
+  it('says that it cannot cancel without a connection', async () => {
+    server.use(...aiRequestHandlers('queued'));
+    renderThread();
+    await open();
+    const cancel = await screen.findByRole('button', { name: 'Cancel the request' });
+    setOnline(false);
+    server.use(http.post('/api/ai/requests/:id/cancel', () => HttpResponse.error()));
+    await user.click(cancel);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t cancel.');
   });
 
   it.each([
@@ -458,6 +475,33 @@ describe('the form', () => {
     expect(api.titles()).toEqual(['One', 'Two', 'Three', 'Four', 'Five']);
   });
 
+  it('keeps a task as created when the connection goes before its assignee is sent', async () => {
+    useApi([draft('One', ANN.id)], () => {
+      setOnline(false);
+      return undefined;
+    });
+    server.use(http.patch(`${TASKS}/:key`, () => HttpResponse.error()));
+    renderThread();
+    await openForm();
+    await user.click(createButton());
+    expect(await screen.findByText('1 task created.')).toBeInTheDocument();
+    expect(within(row(1)).getByRole('status')).toHaveTextContent('No answer about the assignee.');
+  });
+
+  it('opens without the names when they cannot be loaded, and says what that means', async () => {
+    const api = useApi([draft('One', ANN.id)]);
+    server.use(
+      http.get(`/api/workspaces/${SLUG}/projects/WEB/assignees`, () => HttpResponse.error()),
+    );
+    renderThread();
+    setOnline(false);
+    await openForm();
+    expect(within(row(1)).getByRole('status')).toHaveTextContent('created without an assignee');
+    await user.click(createButton());
+    expect(await screen.findByText('1 task created.')).toBeInTheDocument();
+    expect(api.patched).toEqual([]);
+  });
+
   it('shows a drafted person who has left the project as nobody, and assigns nobody', async () => {
     const api = useApi([draft('One', GONE)]);
     renderThread();
@@ -578,63 +622,66 @@ describe('what outlives the window', () => {
 });
 
 describe('after the session ended in another tab', () => {
-  it.each([false, true])(
-    'sends and keeps nothing more (next user: %s)',
-    async (nextUserSignsIn) => {
-      const held = holdAnswer(() =>
-        HttpResponse.json(
-          { key: 'WEB-1', title: 'One', status: 'TODO', version: 1 },
-          { status: 201 },
-        ),
-      );
-      const api = useApi([draft('One', ANN.id), draft('Two')]);
-      server.use(http.post(TASKS, held.handler, { once: true }));
-      const { queryClient, set } = renderThread();
-      await openForm();
-      await user.click(createButton());
-      await held.asked;
-      const [run] = queryClient.getMutationCache().findAll({ status: 'pending' });
-      await act(() => leaveFromAnotherTab({ queryClient, nextUserSignsIn }));
-      set({ isMounted: false });
-      held.answer();
-      await waitFor(() => {
-        expect(run?.state.status).toBe('success');
-      });
-      // The callbacks of the run come after the state.
-      await act(async () => {
-        await Promise.resolve();
-      });
-      expect(api.created).toEqual([]);
-      expect(api.patched).toEqual([]);
-      expect(onCreated).not.toHaveBeenCalled();
-      expect(toast).not.toHaveBeenCalled();
-
-      // The next account is asked about its own thread, not shown this one's drafts.
-      set({ isMounted: true });
-      await openForm();
-      expect(api.requests).toHaveLength(2);
-      expect(within(row(1)).getByRole('status')).toBeEmptyDOMElement();
-    },
-  );
-
-  it('drops a request accepted too late', async () => {
-    const held = holdAnswer(() =>
-      HttpResponse.json({ ...aiRequestMock('error'), kind: 'TASKS' }, { status: 201 }),
-    );
-    server.use(http.post('/api/ai/requests', held.handler, { once: true }));
+  const taskCreated = () =>
+    HttpResponse.json({ key: 'WEB-1', title: 'One', status: 'TODO', version: 1 }, { status: 201 });
+  it.each([
+    { nextUserSignsIn: false, answer: taskCreated, state: 'success' },
+    { nextUserSignsIn: true, answer: taskCreated, state: 'success' },
+    { nextUserSignsIn: true, answer: () => refusal(403, 'task.write_forbidden'), state: 'error' },
+  ])('sends and keeps nothing more: %o', async ({ nextUserSignsIn, answer, state }) => {
+    const held = holdAnswer(answer);
+    const api = useApi([draft('One', ANN.id), draft('Two')]);
+    server.use(http.post(TASKS, held.handler, { once: true }));
     const { queryClient, set } = renderThread();
-    await open();
+    await openForm();
+    await user.click(createButton());
     await held.asked;
-    const [create] = queryClient.getMutationCache().findAll({ status: 'pending' });
-    await act(() => leaveFromAnotherTab({ queryClient, nextUserSignsIn: true }));
+    const [run] = queryClient.getMutationCache().findAll({ status: 'pending' });
+    await act(() => leaveFromAnotherTab({ queryClient, nextUserSignsIn }));
     set({ isMounted: false });
     held.answer();
     await waitFor(() => {
-      expect(create?.state.status).toBe('success');
+      expect(run?.state.status).toBe(state);
     });
-    const api = useApi([draft('One')]);
+    // The callbacks of the run come after the state.
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(api.created).toEqual([]);
+    expect(api.patched).toEqual([]);
+    expect(onCreated).not.toHaveBeenCalled();
+    expect(toast).not.toHaveBeenCalled();
+
+    // The next account is asked about its own thread, not shown this one's drafts.
     set({ isMounted: true });
     await openForm();
-    expect(api.requests).toHaveLength(1);
+    expect(api.requests).toHaveLength(2);
+    expect(within(row(1)).getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('does not give the next account a request accepted too late', async () => {
+    const accepted = (state: 'error' | 'cancelled') => () =>
+      HttpResponse.json({ ...aiRequestMock(state), kind: 'TASKS' }, { status: 201 });
+    const first = holdAnswer(accepted('error'));
+    const second = holdAnswer(accepted('cancelled'));
+    server.use(http.post('/api/ai/requests', first.handler, { once: true }));
+    const { queryClient, set } = renderThread();
+    await open();
+    await first.asked;
+    const [create] = queryClient.getMutationCache().findAll({ status: 'pending' });
+    await act(() => leaveFromAnotherTab({ queryClient, nextUserSignsIn: true }));
+    set({ isMounted: false });
+    server.use(http.post('/api/ai/requests', second.handler));
+    set({ isMounted: true });
+    await open();
+    await second.asked;
+
+    first.answer();
+    await waitFor(() => {
+      expect(create?.state.status).toBe('success');
+    });
+    expect(status()).toHaveTextContent('Sending the request');
+    second.answer();
+    expect(await screen.findByText('The request was cancelled')).toBeInTheDocument();
   });
 });

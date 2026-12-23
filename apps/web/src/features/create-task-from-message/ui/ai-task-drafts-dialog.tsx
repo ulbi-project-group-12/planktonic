@@ -110,6 +110,12 @@ function AiTaskDrafts({
     focusIfLost(statusRef.current);
   }, [isWaiting, isSending, isCreating, edited?.requestId, edited?.results, ai.cancelling]);
 
+  const sendErrorRef = useRef<HTMLDivElement>(null);
+  const sendError = drafts?.sendError;
+  useEffect(() => {
+    if (sendError) sendErrorRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [sendError]);
+
   // An Enter held since before the focus came here is not meant for the element it is on now.
   const enterTargetRef = useRef<EventTarget | null>(null);
   const onKeyDownCapture = (event: KeyboardEvent) => {
@@ -130,7 +136,8 @@ function AiTaskDrafts({
         role="status"
         tabIndex={-1}
         data-slot="ai-drafts-status"
-        className="shrink-0 outline-none"
+        // Two lines, whatever it says: the list below stays where it is.
+        className="min-h-10 shrink-0 outline-none"
       >
         <DraftsStatus ai={ai} />
       </div>
@@ -159,7 +166,7 @@ function AiTaskDrafts({
             </Button>
             {/* Under the button, where it moves nothing. */}
             {drafts?.sendError ? (
-              <div role="alert" className="text-danger">
+              <div ref={sendErrorRef} role="alert" className="text-danger">
                 <SendError drafts={drafts} />
               </div>
             ) : null}
@@ -352,29 +359,22 @@ function DraftsForm({
 
   const isRunning = Boolean(drafts?.run);
   const isBlocked = isRunning || drafts?.sending === true || assignees.status === 'loading';
-  // The check of the fields is asynchronous: a second press may come before the run has begun.
-  const pressedRef = useRef(false);
   const send = async (indexes: number[]) => {
-    if (pressedRef.current || isBlocked || indexes.length === 0) return;
-    pressedRef.current = true;
-    try {
-      const names = indexes.flatMap((index) => [
-        draftField(index, 'title'),
-        draftField(index, 'description'),
-      ]);
-      if (!(await form.trigger(names, { shouldFocus: true }))) return;
-      const current = getThreadDrafts(draftsKey);
-      if (current?.edited?.requestId !== requestId || current?.run || current?.sending) return;
-      const rows = indexes.flatMap<DraftTaskToSend>((index) => {
-        const task = draftTaskSchema.safeParse(current?.edited?.tasks[index]);
-        if (!task.success) return [];
-        const assigneeId = knownAssignee(task.data.assigneeId, assignees);
-        return [{ index, task: { ...task.data, assigneeId } }];
-      });
-      await createTasks(rows);
-    } finally {
-      pressedRef.current = false;
-    }
+    const names = indexes.flatMap((index) => [
+      draftField(index, 'title'),
+      draftField(index, 'description'),
+    ]);
+    if (!(await form.trigger(names, { shouldFocus: true }))) return;
+    // Read after the wait: a second press may have begun a run during it.
+    const current = getThreadDrafts(draftsKey);
+    if (current?.edited?.requestId !== requestId || current?.run || current?.sending) return;
+    const rows = indexes.flatMap<DraftTaskToSend>((index) => {
+      const task = draftTaskSchema.safeParse(current?.edited?.tasks[index]);
+      if (!task.success) return [];
+      const assigneeId = knownAssignee(task.data.assigneeId, assignees);
+      return [{ index, task: { ...task.data, assigneeId } }];
+    });
+    await createTasks(rows);
   };
 
   const toSend = edited ? rowsToSend(edited) : [];
