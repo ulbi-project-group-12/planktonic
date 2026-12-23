@@ -29,6 +29,8 @@ export interface UnreadChannel {
   path: string;
   /** The owner sends messages up to number `last`; the numbers are the messages' seqs. */
   fillTo: (last: number) => Promise<void>;
+  /** The address of message number `seq`, as a saved message or a task links to it. */
+  linkTo: (seq: number) => string;
 }
 
 /**
@@ -119,11 +121,18 @@ export async function createChannel(baseURL: string): Promise<UnreadChannel> {
   expect(created.status(), await created.text()).toBe(201);
   const { id } = (await created.json()) as { id: string };
 
+  const path = `/workspaces/${seedWorkspace.slug}/channels/${id}`;
+  const messageIds: string[] = [];
   let sent = 0;
   return {
     id,
     name,
-    path: `/workspaces/${seedWorkspace.slug}/channels/${id}`,
+    path,
+    linkTo: (seq) => {
+      const messageId = messageIds[seq - 1];
+      if (messageId === undefined) throw new Error(`message ${String(seq)} has not been sent`);
+      return `${path}?message=${messageId}`;
+    },
     fillTo: async (last) => {
       for (let inBatch = 0; sent < last; inBatch += 1) {
         // Far over the per-user send limit (UL-417: 5 per 5 s).
@@ -134,6 +143,7 @@ export async function createChannel(baseURL: string): Promise<UnreadChannel> {
           data: { clientMsgId: newClientMsgId(), body: bodyOf(sent) },
         });
         expect(response.status(), await response.text()).toBe(201);
+        messageIds.push(((await response.json()) as { id: string }).id);
       }
     },
   };
