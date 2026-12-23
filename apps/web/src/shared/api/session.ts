@@ -197,25 +197,39 @@ function isAnotherUser(previous: string | undefined, next: string): boolean {
   return previousUser !== undefined && nextUser !== undefined && nextUser !== previousUser;
 }
 
+/** The invitation and email confirmation pages: any signed-in user may open them. */
+function isForAnyUser(pathname: string): boolean {
+  return (
+    pathname === routes.invite() ||
+    pathname === routes.verifyEmail() ||
+    /^\/channel-invite\/[^/]/.test(pathname)
+  );
+}
+
 /**
  * Somebody signed in as another user in a neighbour tab without signing out (UL-804), and the
  * shared refresh cookie now belongs to them. This page never takes the new token: everything the
- * previous user started here loses its token and generation, and the app loads again from its
- * start page, where the restore signs the new user in with empty memory. It cannot loop: a page
- * that has just loaded has no previous user to differ from.
+ * previous user started here loses its token and generation, and the app loads again, where the
+ * restore signs the new user in with empty memory. It cannot loop: a page that has just loaded has
+ * no previous user to differ from.
  *
  * The stored unsent messages stay as they are: they may belong to another live tab or to whoever
  * signed in since, and nobody is ever shown or sends another account's (`restorePendingSends`).
  */
 function leaveReplacedSession(): void {
   bumpSessionGeneration();
+  // The language belonged to the previous user (UL-451). The new one's comes back with the profile.
+  forgetProfileLocale();
   // `pending` keeps the gate on its spinner instead of the login screen until the page is gone.
   sessionStore.setState({ accessToken: undefined, restoreStatus: 'pending' });
   // Back can bring this page from the browser's cache, still waiting: load it afresh.
   window.addEventListener('pageshow', (event) => {
     if (event.persisted) window.location.reload();
   });
-  window.location.replace(routes.workspaces());
+  // A page for whoever is signed in stays: it was opened from a link that is not kept elsewhere
+  // (UL-837). Any other may belong to the previous user's workspace.
+  if (isForAnyUser(window.location.pathname)) window.location.reload();
+  else window.location.replace(routes.workspaces());
 }
 
 export async function refreshAccessToken(): Promise<RefreshResult> {
@@ -575,7 +589,8 @@ export async function signOut(): Promise<void> {
   // language on screen for the next visitor.
   forgetProfileLocale();
   // Unsent messages kept for a reload (UL-194) belong to the account that is leaving.
-  void clearStoredSends();
+  const { accessToken } = sessionStore.getState();
+  void clearStoredSends(accessToken === undefined ? undefined : tokenUserId(accessToken));
   // Web push belonged to the account (UL-361): the api forgets this browser's subscription while
   // the access token still works, then the browser drops it, before the session is revoked.
   const pushForgotten = forgetPushSubscription();

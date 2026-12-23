@@ -9,7 +9,8 @@ import { PRODUCT_SLUG } from '@app/config/product';
  * change, and one record can be written or deleted on its own. The API used here (open, getAll, put,
  * delete, clear) is small enough that a wrapper library would add more than it saves.
  *
- * It lives in `shared/api` because sign-out (`signOut`) empties it from whatever page it runs on.
+ * It lives in `shared/api` because sign-out (`signOut`) drops the account's sends from whatever page
+ * it runs on.
  *
  * Every operation is best effort: private mode, a full disk or a blocked database only mean the
  * copy is missing, never that sending fails.
@@ -202,8 +203,14 @@ export async function claimStoredSend(send: StoredSend): Promise<boolean | undef
   return applied ? claimed : undefined;
 }
 
-/** Gives a send claimed here back to the closed page it came from: this page will not show it. */
-export function releaseStoredSend({ clientMsgId, tabId }: StoredSend): Promise<boolean> {
+/**
+ * Hands a copy this page holds over to `tabId`, a page that is closed or never was: this page will
+ * not show the send, so the next one of its account that opens may (UL-808, UL-837).
+ */
+export function releaseStoredSend({
+  clientMsgId,
+  tabId,
+}: Pick<StoredSend, 'clientMsgId' | 'tabId'>): Promise<boolean> {
   return changeIfHeldBy({ clientMsgId, tabId: OUTBOX_TAB_ID }, (store, current) => {
     store.put({ ...current, tabId });
   });
@@ -228,9 +235,26 @@ export function deleteStoredSend(clientMsgId: string): Promise<boolean> {
   return write((store) => store.delete(clientMsgId));
 }
 
-/** Empties the store: the session ended, so nothing of it may be left on this device. */
-export function clearStoredSends(): Promise<boolean> {
-  return write((store) => store.clear());
+/**
+ * The user signed out: none of their sends may be left on this device. Those of other accounts wait
+ * for their owners (UL-837). Without `userId` nobody can tell them apart, and all of them go. So
+ * does a record that names no account.
+ */
+export function clearStoredSends(userId?: string): Promise<boolean> {
+  return write((store) => {
+    if (userId === undefined) {
+      store.clear();
+      return;
+    }
+    const request = store.openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      const { userId: owner } = cursor.value as Partial<Record<keyof StoredSend, unknown>>;
+      if (typeof owner !== 'string' || owner === userId) cursor.delete();
+      cursor.continue();
+    };
+  });
 }
 
 function isStoredSend(value: unknown): value is StoredSend {
