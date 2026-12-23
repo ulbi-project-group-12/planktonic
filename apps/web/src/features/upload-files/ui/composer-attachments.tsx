@@ -158,6 +158,12 @@ function RetryAll({
   const t = useTranslations('chat.composer');
   const waitText = useWaitText();
   const seconds = useSecondsUntil(retryAt);
+  const shortWait =
+    !compact || seconds <= 0
+      ? null
+      : seconds > 60
+        ? t('retryAllInMinutes', { minutes: Math.ceil(seconds / 60) })
+        : t('retryAllInSeconds', { seconds });
 
   return (
     <>
@@ -178,20 +184,18 @@ function RetryAll({
           compact && 'max-desktop-s:px-2.5 phone-short:-my-1 phone-short:h-7',
         )}
         disabled={seconds > 0}
+        // The short text of a narrow screen does not say what the button does.
+        aria-label={shortWait === null ? undefined : `${t('retryAll')}. ${shortWait}`}
         onClick={onClick}
       >
         <RotateCw aria-hidden />
-        {compact && seconds > 0 ? (
+        {shortWait === null ? (
+          t('retryAll')
+        ) : (
           <>
             <span className="max-desktop-s:hidden">{t('retryAll')}</span>
-            <span className="desktop-s:hidden">
-              {seconds > 60
-                ? t('retryAllInMinutes', { minutes: Math.ceil(seconds / 60) })
-                : t('retryAllInSeconds', { seconds })}
-            </span>
+            <span className="desktop-s:hidden">{shortWait}</span>
           </>
-        ) : (
-          t('retryAll')
         )}
       </Button>
     </>

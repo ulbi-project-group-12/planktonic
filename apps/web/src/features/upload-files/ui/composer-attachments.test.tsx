@@ -280,12 +280,14 @@ describe('ComposerAttachments, Retry all and the wait (UL-867)', () => {
     show([failedRow('a', NOW + 40_000), failedRow('b', NOW + 30_000)]);
     expect(retryAll()).toBeDisabled();
     // The texts around it may be cut on a phone.
-    expect(retryAll()).toHaveTextContent('All in 30 s');
+    expect(retryAll()).toHaveTextContent('In 30 s');
+    expect(retryAll()).toHaveAccessibleName('Retry all. In 30 s');
     act(() => {
       vi.advanceTimersByTime(31_000);
     });
     expect(retryAll()).toBeEnabled();
     expect(retryAll()).toHaveTextContent(/^Retry all$/);
+    expect(retryAll()).toHaveAccessibleName('Retry all');
   });
 
   it('names the wait before the other reasons under the list', () => {
