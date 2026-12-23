@@ -128,9 +128,13 @@ function FailedFilesLine({ uploads }: { uploads: ComposerUpload[] }) {
   const t = useTranslations('chat.composer');
   const failed = uploads.filter((upload) => upload.status === 'error');
   if (failed.length === 0) return null;
-  const reasons = new Map(
-    failed.map(({ failure }) => [failure.code ?? failure.reason, failure] as const),
-  );
+  const reasons = new Map<string, UploadFailure>();
+  for (const { failure } of failed) {
+    const key = failure.code ?? failure.reason;
+    const kept = reasons.get(key);
+    // Of several rate limits the longest wait: "you can retry now" has to be true for each file.
+    if (!kept || (failure.retryAt ?? 0) > (kept.retryAt ?? 0)) reasons.set(key, failure);
+  }
 
   return (
     <div

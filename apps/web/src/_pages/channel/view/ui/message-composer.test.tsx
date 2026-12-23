@@ -595,6 +595,53 @@ describe('MessageComposer', () => {
     heightSpy.mockRestore();
   });
 
+  it('fits an unsent draft again when only the width changed (UL-855)', async () => {
+    let scrollHeight = 44;
+    let width = 600;
+    let resize = () => {};
+    let frames = 0;
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => scrollHeight);
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(() => width);
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      frames += 1;
+      callback(0);
+      return frames;
+    });
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          resize = () => {
+            callback([], this as never);
+          };
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      const user = userEvent.setup();
+      renderWithApi(view(CHANNEL_A));
+      const input = screen.getByLabelText('Message');
+      await user.type(input, 'draft');
+      expect(input).toHaveStyle({ height: '44px' });
+
+      // The phone is turned: the same text takes two lines more.
+      scrollHeight = 92;
+      width = 340;
+      resize();
+      expect(input).toHaveStyle({ height: '92px' });
+
+      // Its own new height is no reason to measure again.
+      frames = 0;
+      resize();
+      expect(frames).toBe(0);
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  });
+
   // UL-855: the floor of the height is CSS (44 px on a narrow screen, 60 px on a wide one).
   it('starts as one row and sets the measured height without a floor of its own', () => {
     const heightSpy = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(44);

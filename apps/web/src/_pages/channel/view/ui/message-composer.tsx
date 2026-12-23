@@ -3,6 +3,7 @@
 import { useFormatter, useTranslations } from 'next-intl';
 import {
   type RefObject,
+  useEffect,
   useId,
   useImperativeHandle,
   useLayoutEffect,
@@ -202,6 +203,26 @@ export function MessageComposer({
   useLayoutEffect(() => {
     adjustHeight();
   }, [draft, draftKey]);
+
+  // The same text takes other lines in another width: the phone is turned, a panel opens (UL-855).
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea || typeof ResizeObserver === 'undefined') return undefined; // jsdom
+    let width = textarea.offsetWidth;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      // The height is set below: only a new width counts, or this would answer itself.
+      if (textarea.offsetWidth === width) return;
+      width = textarea.offsetWidth;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(adjustHeight);
+    });
+    observer.observe(textarea);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+    };
+  }, []);
 
   useLayoutEffect(() => {
     const pending = pendingSelectionRef.current;

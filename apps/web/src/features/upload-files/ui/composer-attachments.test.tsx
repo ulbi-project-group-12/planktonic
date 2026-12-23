@@ -96,6 +96,27 @@ describe('ComposerAttachments, the line of failed files (UL-855)', () => {
     expect(screen.getAllByRole('alert')).toHaveLength(3);
   });
 
+  it('gives the longest wait of several rate limits, whatever their order', () => {
+    const limited = (localId: string, seconds: number): ComposerUpload => ({
+      localId,
+      name: `${localId}.txt`,
+      size: 5,
+      status: 'error',
+      failure: { reason: 'rate_limited', retryAt: Date.now() + seconds * 1000 },
+    });
+    renderWithIntl(
+      <ComposerAttachments
+        uploads={[limited('a', 20), limited('b', 600), limited('c', -5)]}
+        onRemove={vi.fn()}
+        compact
+      />,
+    );
+
+    const line = screen.getByTestId('failed-files');
+    expect(line).toHaveTextContent(/Retry in (600|599) s\./);
+    expect(line).not.toHaveTextContent('You can retry now');
+  });
+
   it('is there only in the composer and only when a file failed', () => {
     const { unmount } = renderWithIntl(
       <ComposerAttachments uploads={[uploading]} onRemove={vi.fn()} compact />,
