@@ -10,7 +10,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { describe, expect, it } from 'vitest';
+import { PrismaClient } from '../../src/generated/prisma/client.js';
 
 const API_ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const SCHEMA = join(API_ROOT, 'prisma/schema');
@@ -29,6 +31,20 @@ async function diffScript(schema: string): Promise<string> {
 }
 
 describe('prisma schema drift', () => {
+  // The `where` of the schema must be spelled like this: another spelling reads as a change.
+  it(`declares the predicate of ${INDEX} as Postgres stores it`, async () => {
+    const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
+    const prisma = new PrismaClient({ adapter });
+    try {
+      const [index] = await prisma.$queryRaw<{ definition: string }[]>`
+        SELECT pg_get_indexdef(${INDEX}::regclass) AS definition`;
+      console.info(index?.definition);
+      expect(index?.definition).toContain('WHERE (seq IS NOT NULL)');
+    } finally {
+      await prisma.$disconnect();
+    }
+  });
+
   it(`keeps the partial index ${INDEX}`, { timeout: 60_000 }, async () => {
     const script = await diffScript(SCHEMA);
     // For the PR and for whoever debugs a failure: what Prisma would still change.
@@ -47,7 +63,9 @@ describe('prisma schema drift', () => {
       expect(undeclared).not.toBe(declared);
       await writeFile(model, undeclared);
 
-      expect(await diffScript(copy)).toContain(`DROP INDEX "${INDEX}"`);
+      const script = await diffScript(copy);
+      console.info(script);
+      expect(script).toContain(`DROP INDEX "${INDEX}"`);
     } finally {
       await rm(copy, { recursive: true, force: true });
     }
