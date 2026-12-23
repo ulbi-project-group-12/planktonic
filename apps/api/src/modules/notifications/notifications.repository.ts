@@ -106,4 +106,10 @@ export class NotificationsRepository {
     });
     return new Set(rows.map(({ userId }) => userId));
   }
+
+  countUnread(userId: string): Promise<number> {
+    return this.prisma.notification.count({
+      where: { userId, readAt: null },
+    });
+  }
 }

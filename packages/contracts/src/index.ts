@@ -1049,6 +1049,7 @@ export {
   NotificationKey,
   NotificationMessage,
   NotificationType,
+  NotificationUnreadCountResponse,
   StandupReminderNotificationPayload,
   type StandupReminderNotificationPayloadInput,
   THREAD_REPLIES_AUTHORS_LIMIT,

@@ -4,6 +4,7 @@ import type {
   ListNotificationsResponse,
   NotificationItem,
   NotificationMessage,
+  NotificationUnreadCountResponse,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import {
@@ -100,5 +101,9 @@ export class NotificationCenterService {
     return new Map(
       found.filter((row) => channels.has(row.channelId)).map((row) => [row.id, toMessage(row)]),
     );
+  }
+
+  async unreadCount(userId: string): Promise<NotificationUnreadCountResponse> {
+    return { unreadCount: await this.repository.countUnread(userId) };
   }
 }
