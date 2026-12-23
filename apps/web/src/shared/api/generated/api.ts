@@ -874,6 +874,12 @@ import type {
   WorkspaceRemoveMember403,
   WorkspaceRemoveMember404,
   WorkspaceRemoveMember409,
+  WorkspaceTransferOwnership200,
+  WorkspaceTransferOwnership400,
+  WorkspaceTransferOwnership401,
+  WorkspaceTransferOwnership403,
+  WorkspaceTransferOwnership404,
+  WorkspaceTransferOwnership409,
 } from './models';
 
 import { apiFetch } from '../http-client';
@@ -22156,6 +22162,112 @@ export const useInviteCreate = <
   TContext
 > => {
   return useMutation(getInviteCreateMutationOptions(options), queryClient);
+};
+
+export const getWorkspaceTransferOwnershipUrl = (slug: string, userId: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/members/${encodeURIComponent(String(userId))}/ownership`;
+};
+
+/**
+ * @summary Transfer the workspace to a member; the former owner becomes an admin
+ */
+export const workspaceTransferOwnership = async (
+  slug: string,
+  userId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<WorkspaceTransferOwnership200> => {
+  return apiFetch<WorkspaceTransferOwnership200>(getWorkspaceTransferOwnershipUrl(slug, userId), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getWorkspaceTransferOwnershipMutationKey = () =>
+  ['workspaceTransferOwnership'] as const;
+
+export const getWorkspaceTransferOwnershipMutationOptions = <
+  TError = ErrorType<
+    | WorkspaceTransferOwnership400
+    | WorkspaceTransferOwnership401
+    | WorkspaceTransferOwnership403
+    | WorkspaceTransferOwnership404
+    | WorkspaceTransferOwnership409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof workspaceTransferOwnership>>,
+    TError,
+    WorkspaceTransferOwnershipMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof workspaceTransferOwnership>>,
+  TError,
+  WorkspaceTransferOwnershipMutationVariables,
+  TContext
+> => {
+  const mutationKey = getWorkspaceTransferOwnershipMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof workspaceTransferOwnership>>,
+    WorkspaceTransferOwnershipMutationVariables
+  > = (props) => {
+    const { slug, userId } = props ?? {};
+
+    return workspaceTransferOwnership(slug, userId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WorkspaceTransferOwnershipMutationResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceTransferOwnership>>
+>;
+
+export type WorkspaceTransferOwnershipMutationError = ErrorType<
+  | WorkspaceTransferOwnership400
+  | WorkspaceTransferOwnership401
+  | WorkspaceTransferOwnership403
+  | WorkspaceTransferOwnership404
+  | WorkspaceTransferOwnership409
+>;
+export type WorkspaceTransferOwnershipMutationVariables = { slug: string; userId: string };
+
+/** @summary Transfer the workspace to a member; the former owner becomes an admin */
+export const useWorkspaceTransferOwnership = <
+  TError = ErrorType<
+    | WorkspaceTransferOwnership400
+    | WorkspaceTransferOwnership401
+    | WorkspaceTransferOwnership403
+    | WorkspaceTransferOwnership404
+    | WorkspaceTransferOwnership409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof workspaceTransferOwnership>>,
+      TError,
+      WorkspaceTransferOwnershipMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof workspaceTransferOwnership>>,
+  TError,
+  WorkspaceTransferOwnershipMutationVariables,
+  TContext
+> => {
+  return useMutation(getWorkspaceTransferOwnershipMutationOptions(options), queryClient);
 };
 
 export const getInvitePreviewUrl = () => {
