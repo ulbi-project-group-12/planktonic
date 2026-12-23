@@ -60,8 +60,9 @@ describe('the admin screens behind the gate', () => {
 
   it('shows the not-found page when a list answers 404', async () => {
     openMode();
-    renderUsers();
+    const { queryClient } = renderUsers();
     await screen.findByRole('link', { name: 'Anna Petrova' });
+    queryClient.setQueryData(['/api/admin/workspaces/some'], {});
 
     // The role was taken away: every platform route now answers 404.
     server.use(...createAdminHandlers());
@@ -69,6 +70,16 @@ describe('the admin screens behind the gate', () => {
 
     expect(await screen.findByRole('heading', { name: '404' })).toBeVisible();
     expect(screen.queryByText('Anna Petrova')).not.toBeInTheDocument();
+    // Nor is anything left for whoever opens the area next on this browser.
+    await waitFor(() => {
+      expect(
+        queryClient
+          .getQueryCache()
+          .getAll()
+          .map((query) => String(query.queryKey[0]))
+          .filter((key) => key.startsWith('/api/admin/')),
+      ).toEqual([getAdminModeQueryKey()[0]]);
+    });
   });
 
   it('shows the api text when the probe says 2FA is required', async () => {

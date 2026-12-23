@@ -301,11 +301,13 @@
     "no": "Нет",
     "deactivated": "Отключён",
     "platformAdmin": "Админ платформы",
-    "searchHint": "Введите не меньше 2 символов."
+    "searchHint": "Введите не меньше 2 символов.",
+    "asOf": "Данные на {time}",
+    "found": "Найдено: {count}",
+    "shown": "Показано: {count}"
   },
   "overview": {
     "title": "Обзор",
-    "asOf": "Данные на {time}",
     "workspaces": "Пространства",
     "users": "Пользователи",
     "active7d": "Активны за 7 дней",

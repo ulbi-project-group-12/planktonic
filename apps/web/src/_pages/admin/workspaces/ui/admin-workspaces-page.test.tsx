@@ -128,6 +128,57 @@ describe('AdminWorkspacesPage', () => {
     expect(requests).toHaveLength(2);
   });
 
+  it('moves the focus to the table after the last Load more', async () => {
+    asAdmin({ workspaces: many() });
+    renderPage();
+    await link('Team 120');
+    await loadMore();
+    await link('Team 70');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Load more' })).toHaveFocus();
+    });
+    await loadMore();
+    await link('Team 1');
+
+    await waitFor(() => {
+      expect(screen.getByRole('table')).toHaveFocus();
+    });
+    expect(screen.getByText('Shown: 120')).toHaveAttribute('role', 'status');
+  });
+
+  it('leaves another list alone when the next page of the one left behind is dropped', async () => {
+    asAdmin({ workspaces: many() });
+    renderPage();
+    await link('Team 120');
+    // The newest first: its cursor is gone twice, and it stays with that error.
+    refuseCursor('cursor');
+    await loadMore();
+    await screen.findByText(/list has changed/);
+    await link('Team 120');
+    await loadMore();
+    await screen.findByRole('button', { name: 'Retry' });
+    const sortBy = async (name: string) => {
+      await userEvent.click(screen.getByRole('button', { name: 'Sort by' }));
+      await userEvent.click(screen.getByRole('option', { name }));
+    };
+
+    await sortBy('Name');
+    await link('Team 1');
+    const held = holdAnswer(() => HttpResponse.json({ items: [], nextCursor: null }));
+    server.use(http.get('*/api/admin/workspaces', held.handler));
+    await loadMore();
+    await held.asked;
+    await sortBy('Newest first');
+    held.answer();
+    await screen.findByRole('button', { name: 'Retry' });
+    const asked = requests.length;
+
+    // The list by name is still in the cache: nothing threw it away.
+    await sortBy('Name');
+    expect(await link('Team 1')).toBeVisible();
+    expect(requests).toHaveLength(asked);
+  });
+
   it('starts over once when the cursor is gone, and shows an error the second time', async () => {
     asAdmin({ workspaces: many() });
     renderPage();

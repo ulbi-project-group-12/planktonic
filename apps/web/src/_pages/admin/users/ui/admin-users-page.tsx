@@ -3,7 +3,7 @@
 import { keepPreviousData } from '@tanstack/react-query';
 import { useSearchParams } from 'next/navigation';
 import { useFormatter, useNow, useTranslations } from 'next-intl';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   adminCell,
   AdminLink,
@@ -17,6 +17,7 @@ import {
   SearchForm,
   useAdminViewState,
   useDelayedSearch,
+  useKeepFocus,
   useRoleLost,
 } from '@/entities/platform-admin';
 import { hasApiStatus, useAdminUsers } from '@/shared/api';
@@ -48,7 +49,7 @@ export function AdminUsersPage() {
   const t = useTranslations('admin.users');
   const tCommon = useTranslations('admin.common');
   const format = useFormatter();
-  const now = useNow();
+  const tick = useNow({ updateInterval: 60_000 });
   const searchParams = useSearchParams();
   const [view, patch] = useAdminViewState<UsersView>('users', (remembered) =>
     initialUsersView(searchParams, remembered),
@@ -77,7 +78,16 @@ export function AdminUsersPage() {
   useRoleLost(hasApiStatus(users.error, 404));
   const data = users.data;
 
-  const totalPages = data ? Math.min(Math.ceil(data.total / PAGE_SIZE), LAST_PAGE) : 1;
+  // An answer can be newer than the last tick, and the api's clock ahead of this one: nobody
+  // was last active in the future.
+  const now = Math.max(tick.getTime(), users.dataUpdatedAt);
+  const busy = users.isFetching || users.isPlaceholderData;
+  const { listRef, keep } = useKeepFocus(busy);
+
+  // The last total is kept, so that the pager stays beside a page that failed.
+  const [total, setTotal] = useState(0);
+  if (data && !users.isPlaceholderData && data.total !== total) setTotal(data.total);
+  const totalPages = Math.min(Math.ceil((data?.total ?? total) / PAGE_SIZE), LAST_PAGE);
   const columns = [
     t('colUser'),
     t('colEmail'),
@@ -92,6 +102,7 @@ export function AdminUsersPage() {
     <AdminPage
       title={t('title')}
       subtitle={t('subtitle')}
+      asOf={data ? users.dataUpdatedAt : 0}
       actions={
         <RefreshButton
           busy={users.isFetching}
@@ -163,96 +174,105 @@ export function AdminUsersPage() {
         />
       ) : null}
 
-      {users.error && !data ? null : (
-        <AdminTable
-          caption={t('caption')}
-          columns={columns}
-          busy={users.isFetching && data !== undefined}
-        >
-          {!data ? (
-            <AdminTableSkeleton columns={columns.length} label={tCommon('loading')} />
-          ) : data.items.length === 0 ? (
-            <AdminTableMessage columns={columns.length}>
-              {isFiltered(view) || view.page > 1 ? (
-                <>
-                  <span>{tCommon('nothingFound')}</span>
-                  <Button
-                    variant="secondary"
-                    size="s"
-                    onClick={() => {
-                      patch({ ...DEFAULT_VIEW, sort: view.sort });
-                    }}
-                  >
-                    {tCommon('resetFilters')}
-                  </Button>
-                </>
-              ) : (
-                <span>{t('empty')}</span>
-              )}
-            </AdminTableMessage>
-          ) : (
-            <tbody>
-              {data.items.map((user) => (
-                <tr key={user.id} className="border-t border-line">
-                  <td className={`${adminCell} max-w-64 min-w-48`}>
-                    <div className="flex min-w-0 flex-col items-start gap-0.5">
-                      <AdminLink
-                        href={routes.adminUser(user.id)}
-                        className="max-w-full font-bold break-words"
-                      >
-                        {user.name}
-                      </AdminLink>
-                      <span className="max-w-full break-all text-fg-muted">{user.email}</span>
-                      <UserBadges
-                        platformRole={user.platformRole}
-                        deactivatedAt={user.deactivatedAt}
-                      />
-                    </div>
-                  </td>
-                  <td className={adminCell}>{yesNo(user.emailVerified)}</td>
-                  <td className={adminCell}>{user.twoFactorEnabled ? t('on') : t('off')}</td>
-                  <td className={adminCell}>{format.number(user.workspaceCount, 'integer')}</td>
-                  <td className={`${adminCell} whitespace-nowrap`}>
-                    {user.lastActiveAt === null ? (
-                      t('never')
-                    ) : (
-                      <time
-                        dateTime={user.lastActiveAt}
-                        title={format.dateTime(new Date(user.lastActiveAt), 'dateTime')}
-                      >
-                        {format.relativeTime(new Date(user.lastActiveAt), now)}
-                      </time>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          )}
-        </AdminTable>
-      )}
+      <p role="status" className="sr-only">
+        {data && !users.isPlaceholderData ? tCommon('found', { count: data.total }) : null}
+      </p>
 
-      {data && (totalPages > 1 || view.page > 1) ? (
-        <div className="flex flex-col items-center gap-3">
-          <Pagination
-            page={view.page}
-            totalPages={Math.max(totalPages, view.page)}
-            onPageChange={(page) => {
-              patch({ page });
-            }}
-            aria-label={t('pages')}
-          />
-          <PaginationStatus
-            shown={Math.min(view.page * PAGE_SIZE, data.total)}
-            total={data.total}
-            className="w-full max-w-60 items-center"
-          />
-          {data.total > LAST_PAGE * PAGE_SIZE ? (
-            <Typography as="p" size="caption" color="text-secondary">
-              {t('narrow', { count: format.number(LAST_PAGE * PAGE_SIZE, 'integer') })}
-            </Typography>
-          ) : null}
-        </div>
-      ) : null}
+      <div ref={listRef} className="flex min-w-0 flex-col gap-6">
+        {users.error && !data ? null : (
+          <AdminTable caption={t('caption')} columns={columns} busy={busy && data !== undefined}>
+            {!data ? (
+              <AdminTableSkeleton columns={columns.length} label={tCommon('loading')} />
+            ) : data.items.length === 0 ? (
+              <AdminTableMessage columns={columns.length}>
+                {isFiltered(view) || view.page > 1 ? (
+                  <>
+                    <span>{tCommon('nothingFound')}</span>
+                    <Button
+                      variant="secondary"
+                      size="s"
+                      onClick={() => {
+                        keep();
+                        patch({ ...DEFAULT_VIEW, sort: view.sort });
+                      }}
+                    >
+                      {tCommon('resetFilters')}
+                    </Button>
+                  </>
+                ) : (
+                  <span>{t('empty')}</span>
+                )}
+              </AdminTableMessage>
+            ) : (
+              <tbody>
+                {data.items.map((user) => (
+                  <tr key={user.id} className="border-t border-line">
+                    <td className={`${adminCell} max-w-64 min-w-48`}>
+                      <div className="flex min-w-0 flex-col items-start gap-0.5">
+                        <AdminLink
+                          href={routes.adminUser(user.id)}
+                          className="max-w-full font-bold break-words"
+                        >
+                          {user.name}
+                        </AdminLink>
+                        <span className="max-w-full break-all text-fg-muted">{user.email}</span>
+                        <UserBadges
+                          platformRole={user.platformRole}
+                          deactivatedAt={user.deactivatedAt}
+                        />
+                      </div>
+                    </td>
+                    <td className={adminCell}>{yesNo(user.emailVerified)}</td>
+                    <td className={adminCell}>{user.twoFactorEnabled ? t('on') : t('off')}</td>
+                    <td className={adminCell}>{format.number(user.workspaceCount, 'integer')}</td>
+                    <td className={`${adminCell} whitespace-nowrap`}>
+                      {user.lastActiveAt === null ? (
+                        t('never')
+                      ) : (
+                        <time
+                          dateTime={user.lastActiveAt}
+                          title={format.dateTime(new Date(user.lastActiveAt), 'dateTime')}
+                        >
+                          {format.relativeTime(
+                            new Date(Math.min(Date.parse(user.lastActiveAt), now)),
+                            now,
+                          )}
+                        </time>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            )}
+          </AdminTable>
+        )}
+
+        {(data !== undefined || users.error !== null) && (totalPages > 1 || view.page > 1) ? (
+          <div className="flex flex-col items-center gap-3">
+            <Pagination
+              page={view.page}
+              totalPages={Math.max(totalPages, view.page)}
+              onPageChange={(page) => {
+                keep();
+                patch({ page });
+              }}
+              aria-label={t('pages')}
+            />
+            {data ? (
+              <PaginationStatus
+                shown={Math.min(view.page * PAGE_SIZE, data.total)}
+                total={data.total}
+                className="w-full max-w-60 items-center"
+              />
+            ) : null}
+            {data && data.total > LAST_PAGE * PAGE_SIZE ? (
+              <Typography as="p" size="caption" color="text-secondary">
+                {t('narrow', { count: format.number(LAST_PAGE * PAGE_SIZE, 'integer') })}
+              </Typography>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
     </AdminPage>
   );
 }

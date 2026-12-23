@@ -39,6 +39,7 @@ export function AdminUserPage() {
     <AdminPage
       title={data?.name ?? t('title')}
       subtitle={<span className="block min-h-5">{data?.email}</span>}
+      asOf={data ? user.dataUpdatedAt : 0}
       back={
         <AdminLink href={routes.adminUsers()} className="self-start text-body-s">
           {t('back')}

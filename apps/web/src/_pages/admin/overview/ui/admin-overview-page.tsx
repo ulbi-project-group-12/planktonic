@@ -56,14 +56,7 @@ export function AdminOverviewPage() {
   return (
     <AdminPage
       title={t('title')}
-      subtitle={
-        // The line is kept while loading, so the tiles do not move.
-        <span className="block min-h-5">
-          {data
-            ? t('asOf', { time: format.dateTime(new Date(data.generatedAt), 'dateTime') })
-            : null}
-        </span>
-      }
+      asOf={data ? Date.parse(data.generatedAt) : 0}
       actions={
         <RefreshButton
           busy={stats.isFetching}

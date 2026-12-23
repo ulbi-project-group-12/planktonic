@@ -37,6 +37,7 @@ export function AdminWorkspacePage() {
     <AdminPage
       title={data?.name ?? t('title')}
       subtitle={<span className="block min-h-5">{data?.slug}</span>}
+      asOf={data ? workspace.dataUpdatedAt : 0}
       back={
         <AdminLink href={routes.adminWorkspaces()} className="self-start text-body-s">
           {t('back')}

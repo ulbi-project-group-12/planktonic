@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { onlineManager } from '@tanstack/react-query';
 import { createQueryClient } from '@/shared/api';
 import { createAdminHandlers, mockAdminUser, type MockAdminOptions } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
@@ -38,6 +39,7 @@ beforeEach(() => {
 afterEach(() => {
   server.events.removeAllListeners();
   vi.useRealTimers();
+  onlineManager.setOnline(true);
 });
 
 const renderPage = (options: RenderWithApiOptions = {}) =>
@@ -284,6 +286,80 @@ describe('AdminUsersPage', () => {
 
     expect(await screen.findByRole('link', { name: 'Anna Petrova' })).toBeVisible();
     expect(requests).toHaveLength(2);
+  });
+
+  it('never says that somebody was last active in the future', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-20T10:00:00.000Z') });
+    // Twice the same user: read just now, and by an api whose clock is ahead.
+    const seen = (at: number) => [
+      mockAdminUser(1, { lastActiveAt: new Date(at).toISOString() }),
+      mockAdminUser(2, { lastActiveAt: new Date(at + 3_600_000).toISOString() }),
+    ];
+    asAdmin({ users: seen(Date.now()) });
+    renderPage();
+    await screen.findByRole('link', { name: 'Person 1' });
+
+    // Twenty minutes on, with the page's own clock not ticked yet.
+    vi.setSystemTime(new Date('2026-11-20T10:20:00.000Z'));
+    asAdmin({ users: seen(Date.now()), modeUntil: new Date(Date.now() + 3_600_000) });
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await screen.findByText('As of Nov 20, 2026, 10:20 AM');
+
+    const table = screen.getByRole('table');
+    expect(within(table).getAllByText('now')).toHaveLength(2);
+    expect(within(table).queryByText(/^in /)).not.toBeInTheDocument();
+  });
+
+  it('keeps the pager beside the Retry of a page that failed', async () => {
+    asAdmin({ users: many(120) });
+    renderPage();
+    await screen.findByRole('link', { name: 'Person 120' });
+    server.use(
+      http.get('*/api/admin/users', () => new HttpResponse(null, { status: 500 }), { once: true }),
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Page 2' }));
+
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Page 3' })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Page 1' }));
+    expect(await screen.findByRole('link', { name: 'Person 120' })).toBeVisible();
+  });
+
+  it('dims the old rows while the new page waits for the network', async () => {
+    asAdmin({ users: many(60) });
+    renderPage();
+    await screen.findByRole('link', { name: 'Person 60' });
+    expect(screen.getByRole('table')).toHaveAttribute('aria-busy', 'false');
+
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Page 2' }));
+
+    expect(screen.getByRole('link', { name: 'Person 60' })).toBeVisible();
+    expect(screen.getByRole('table')).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('moves a focus that would be lost to the table, and says how many were found', async () => {
+    asAdmin({ users: many(60) });
+    renderPage();
+    await screen.findByRole('link', { name: 'Person 60' });
+    expect(screen.getByRole('status')).toHaveTextContent('Found: 60');
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByRole('link', { name: 'Person 10' });
+    await waitFor(() => {
+      expect(screen.getByRole('table')).toHaveFocus();
+    });
+
+    type('zz');
+    fireEvent.submit(searchField());
+    await user.click(await screen.findByRole('button', { name: 'Reset filters' }));
+    await waitFor(() => {
+      expect(screen.getByRole('table')).toHaveFocus();
+    });
   });
 
   it('is usable with the keyboard', async () => {

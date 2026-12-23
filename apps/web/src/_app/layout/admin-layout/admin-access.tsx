@@ -87,15 +87,16 @@ export function AdminAccess({ children }: Readonly<{ children: ReactNode }>) {
   // A closed mode (exit, deadline, a 403 from any admin call) leaves no admin data behind: the
   // next entry reads everything afresh instead of a cache, and another admin on this browser sees
   // nothing the last one read.
+  // The same when the role is taken away: the probe's 404.
   const closed = mode.data?.active === false;
+  const denied = hasApiStatus(mode.error, 404);
   useEffect(() => {
-    if (!closed) return;
+    if (!closed && !denied) return;
     queryClient.removeQueries({ predicate: isAdminData });
-  }, [closed, queryClient]);
+  }, [closed, denied, queryClient]);
 
   // A denial also drops the answer of an earlier successful probe: a cached "admin" must not
   // outlive a fresh 404 (the same rule WorkspaceAccess applies to workspaces).
-  const denied = hasApiStatus(mode.error, 404);
   useEffect(() => {
     if (!denied) return;
     queryClient

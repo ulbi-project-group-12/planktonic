@@ -24,10 +24,16 @@ export function AdminTable({
   children,
 }: Readonly<AdminTableProps>) {
   return (
-    <div className="relative overflow-x-auto rounded-xl border border-line bg-surface">
+    // A container: the one-cell rows take its visible width, not the table's.
+    <div className="@container relative overflow-x-auto rounded-xl border border-line bg-surface has-[>table:focus-visible]:ring-3 has-[>table:focus-visible]:ring-brand-ring">
       <table
+        // Takes the focus when the control that had it is gone (`useKeepFocus`).
+        tabIndex={-1}
         aria-busy={busy}
-        className={cn('w-full min-w-[640px] border-collapse text-caption', busy && 'opacity-60')}
+        className={cn(
+          'w-full min-w-[640px] border-collapse text-caption outline-none',
+          busy && 'opacity-60',
+        )}
       >
         <caption className="sr-only">{caption}</caption>
         <thead>
@@ -56,8 +62,12 @@ export function AdminTableSkeleton({
   return (
     <tbody>
       <tr>
-        <td colSpan={columns} className="p-3">
-          <div className="flex flex-col gap-3" role="status" aria-label={label}>
+        <td colSpan={columns} className="p-0">
+          <div
+            className="sticky left-0 flex w-[100cqw] flex-col gap-3 p-3"
+            role="status"
+            aria-label={label}
+          >
             {Array.from({ length: 5 }, (_, row) => (
               <Skeleton key={row} className="h-10 w-full" />
             ))}
@@ -76,8 +86,10 @@ export function AdminTableMessage({
   return (
     <tbody>
       <tr>
-        <td colSpan={columns} className="px-4 py-8 text-center text-fg-muted">
-          <div className="flex flex-col items-center gap-3">{children}</div>
+        <td colSpan={columns} className="p-0 text-center text-fg-muted">
+          <div className="sticky left-0 flex w-[100cqw] flex-col items-center gap-3 px-4 py-8">
+            {children}
+          </div>
         </td>
       </tr>
     </tbody>

@@ -16,6 +16,7 @@ import {
   SearchForm,
   useAdminViewState,
   useDelayedSearch,
+  useKeepFocus,
   useRoleLost,
 } from '@/entities/platform-admin';
 import { adminWorkspaces, getAdminWorkspacesQueryKey, hasApiStatus } from '@/shared/api';
@@ -66,17 +67,22 @@ export function AdminWorkspacesPage() {
 
   const list = useInfiniteQuery({
     queryKey,
-    queryFn: ({ pageParam, signal }) =>
-      adminWorkspaces(
+    queryFn: async ({ pageParam, signal }) => ({
+      ...(await adminWorkspaces(
         { ...params, ...(pageParam === undefined ? {} : { cursor: pageParam }) },
         { signal },
-      ),
+      )),
+      // "As of" speaks of the oldest rows on screen: the first page, not the last one loaded.
+      readAt: Date.now(),
+    }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     ...JOURNALED_READ,
     placeholderData: keepPreviousData,
   });
   useRoleLost(hasApiStatus(list.error, 404));
+
+  const { listRef, keep } = useKeepFocus(list.isFetching || list.isPlaceholderData);
 
   const search = useCallback(
     (q: string | undefined) => {
@@ -103,6 +109,7 @@ export function AdminWorkspacesPage() {
   };
 
   const loadMore = async () => {
+    keep();
     const result = await list.fetchNextPage({ cancelRefetch: false });
     if (currentListRef.current !== listId) return;
     if (!isStaleCursor(result.error)) {
@@ -138,6 +145,7 @@ export function AdminWorkspacesPage() {
     <AdminPage
       title={t('title')}
       subtitle={t('subtitle')}
+      asOf={list.data?.pages[0]?.readAt ?? 0}
       actions={<RefreshButton busy={list.isFetching} onRefresh={refresh} />}
     >
       <div className="flex flex-col gap-3">
@@ -210,69 +218,78 @@ export function AdminWorkspacesPage() {
         <AdminLoadError error={list.error} onRetry={refresh} />
       ) : null}
 
-      {list.error && !list.data ? null : (
-        <AdminTable caption={t('caption')} columns={columns} busy={list.isPlaceholderData}>
-          {!list.data ? (
-            <AdminTableSkeleton columns={columns.length} label={tCommon('loading')} />
-          ) : rows.length === 0 ? (
-            <AdminTableMessage columns={columns.length}>
-              {isFiltered(view) ? (
-                <>
-                  <span>{tCommon('nothingFound')}</span>
-                  <Button
-                    variant="secondary"
-                    size="s"
-                    onClick={() => {
-                      change({ ...DEFAULT_VIEW, sort: view.sort });
-                      setPeriodInvalid(false);
-                    }}
-                  >
-                    {tCommon('resetFilters')}
-                  </Button>
-                </>
-              ) : (
-                <span>{t('empty')}</span>
-              )}
-            </AdminTableMessage>
-          ) : (
-            <tbody>
-              {rows.map((workspace) => (
-                <tr key={workspace.id} className="border-t border-line">
-                  <td className={`${adminCell} max-w-64 min-w-48`}>
-                    <div className="flex min-w-0 flex-col items-start gap-0.5">
-                      <AdminLink
-                        href={routes.adminWorkspace(workspace.id)}
-                        className="max-w-full font-bold break-words"
-                      >
-                        {workspace.name}
-                      </AdminLink>
-                      <span className="max-w-full break-all text-fg-muted">{workspace.slug}</span>
-                    </div>
-                  </td>
-                  <td className={`${adminCell} whitespace-nowrap`}>
-                    {format.dateTime(new Date(workspace.createdAt), 'date')}
-                  </td>
-                  <td className={adminCell}>{format.number(workspace.memberCount, 'integer')}</td>
-                  <td className={adminCell}>{format.number(workspace.projectCount, 'integer')}</td>
-                  <td className={`${adminCell} whitespace-nowrap`}>
-                    {format.number(...adminSizeParts(workspace.fileBytes))}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          )}
-        </AdminTable>
-      )}
+      <p className="sr-only" role="status">
+        {list.data && !list.isPlaceholderData ? tCommon('shown', { count: rows.length }) : null}
+      </p>
 
-      {list.isFetchNextPageError ? (
-        <AdminLoadError
-          error={list.error}
-          onRetry={staleCursorAgain ? refresh : () => void loadMore()}
-        />
-      ) : null}
-      {list.hasNextPage && !list.isPlaceholderData && !list.isFetchNextPageError ? (
-        <LoadMore onLoadMore={() => void loadMore()} loading={list.isFetchingNextPage} />
-      ) : null}
+      <div ref={listRef} className="flex min-w-0 flex-col gap-6">
+        {list.error && !list.data ? null : (
+          <AdminTable caption={t('caption')} columns={columns} busy={list.isPlaceholderData}>
+            {!list.data ? (
+              <AdminTableSkeleton columns={columns.length} label={tCommon('loading')} />
+            ) : rows.length === 0 ? (
+              <AdminTableMessage columns={columns.length}>
+                {isFiltered(view) ? (
+                  <>
+                    <span>{tCommon('nothingFound')}</span>
+                    <Button
+                      variant="secondary"
+                      size="s"
+                      onClick={() => {
+                        keep();
+                        change({ ...DEFAULT_VIEW, sort: view.sort });
+                        setPeriodInvalid(false);
+                      }}
+                    >
+                      {tCommon('resetFilters')}
+                    </Button>
+                  </>
+                ) : (
+                  <span>{t('empty')}</span>
+                )}
+              </AdminTableMessage>
+            ) : (
+              <tbody>
+                {rows.map((workspace) => (
+                  <tr key={workspace.id} className="border-t border-line">
+                    <td className={`${adminCell} max-w-64 min-w-48`}>
+                      <div className="flex min-w-0 flex-col items-start gap-0.5">
+                        <AdminLink
+                          href={routes.adminWorkspace(workspace.id)}
+                          className="max-w-full font-bold break-words"
+                        >
+                          {workspace.name}
+                        </AdminLink>
+                        <span className="max-w-full break-all text-fg-muted">{workspace.slug}</span>
+                      </div>
+                    </td>
+                    <td className={`${adminCell} whitespace-nowrap`}>
+                      {format.dateTime(new Date(workspace.createdAt), 'date')}
+                    </td>
+                    <td className={adminCell}>{format.number(workspace.memberCount, 'integer')}</td>
+                    <td className={adminCell}>
+                      {format.number(workspace.projectCount, 'integer')}
+                    </td>
+                    <td className={`${adminCell} whitespace-nowrap`}>
+                      {format.number(...adminSizeParts(workspace.fileBytes))}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            )}
+          </AdminTable>
+        )}
+
+        {list.isFetchNextPageError ? (
+          <AdminLoadError
+            error={list.error}
+            onRetry={staleCursorAgain ? refresh : () => void loadMore()}
+          />
+        ) : null}
+        {list.hasNextPage && !list.isPlaceholderData && !list.isFetchNextPageError ? (
+          <LoadMore onLoadMore={() => void loadMore()} loading={list.isFetchingNextPage} />
+        ) : null}
+      </div>
     </AdminPage>
   );
 }

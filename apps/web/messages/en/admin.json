@@ -301,11 +301,13 @@
     "no": "No",
     "deactivated": "Deactivated",
     "platformAdmin": "Platform admin",
-    "searchHint": "Enter at least 2 characters."
+    "searchHint": "Enter at least 2 characters.",
+    "asOf": "As of {time}",
+    "found": "Found: {count}",
+    "shown": "Shown: {count}"
   },
   "overview": {
     "title": "Overview",
-    "asOf": "As of {time}",
     "workspaces": "Workspaces",
     "users": "Users",
     "active7d": "Active in 7 days",
