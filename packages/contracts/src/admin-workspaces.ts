@@ -58,7 +58,10 @@ export const AdminWorkspaceSchema = z.object({
   state: z.enum(['active', 'suspended']).meta({
     description: 'Every workspace is `active` until workspaces can be suspended (UL-567).',
   }),
-  memberCount: count,
+  memberCount: count.meta({
+    description:
+      "Every member, deactivated accounts included: the workspace's own member list hides them.",
+  }),
   projectCount: count.meta({ description: 'Every project, private ones included.' }),
   fileBytes: z.string().regex(/^\d+$/).meta({
     description: 'Total size of uploaded files, bytes; a string because it can pass 2^53.',

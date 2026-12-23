@@ -17,6 +17,7 @@ export type AdminWorkspace200 = {
   /** Every workspace is `active` until workspaces can be suspended (UL-567). */
   state: AdminWorkspace200State;
   /**
+   * Every member, deactivated accounts included: the workspace's own member list hides them.
    * @minimum 0
    * @maximum 9007199254740991
    */

@@ -130,6 +130,39 @@ async function workspace(name: string, seed: Seed = {}) {
   return { ...created, channelId: channel.id };
 }
 
+/** A READY file uploaded for a task of the workspace's first project, not for a channel. */
+async function taskFile(workspaceId: string, uploaderId: string, size: number) {
+  const project = await stand.prisma.project.findFirstOrThrow({
+    where: { workspaceId },
+    orderBy: { id: 'asc' },
+  });
+  const column = await stand.prisma.boardColumn.create({
+    data: { projectId: project.id, name: 'Todo', category: 'TODO', position: 'a0' },
+  });
+  const task = await stand.prisma.task.create({
+    data: {
+      projectId: project.id,
+      number: 1,
+      title: 'Task',
+      authorId: uploaderId,
+      columnId: column.id,
+      position: 'a0',
+    },
+  });
+  await stand.prisma.file.create({
+    data: {
+      workspaceId,
+      taskId: task.id,
+      uploaderId,
+      storageKey: randomUUID(),
+      name: HIDDEN.file,
+      size,
+      mime: 'text/plain',
+      status: 'READY',
+    },
+  });
+}
+
 function file(
   workspaceId: string,
   channelId: string,
@@ -255,26 +288,42 @@ describe('GET /admin/workspaces', () => {
   it('counts members, projects and the bytes of ready files of each workspace apart', async () => {
     const support = await admin();
     const member = await createUser('Member');
-    const big = await workspace('Big', { members: [member.id], projects: 2, files: [1000, 234] });
+    // The workspace's own member list hides a deactivated account; this count does not.
+    const gone = await createUser('Gone', { deactivatedAt: new Date() });
+    const big = await workspace('Big', {
+      members: [member.id, gone.id],
+      projects: 2,
+      files: [1000, 234],
+    });
+    await taskFile(big.id, member.id, 6);
     await workspace('Small', { files: [5] });
     await workspace('Empty');
     await file(big.id, big.channelId, member.id, 9999, 'PENDING');
 
-    const page = await list(support.header, '?sort=name');
-
-    expect(
+    const rows = (page: AdminWorkspacesResponse) =>
       page.items.map((item) => [
         item.name,
         item.memberCount,
         item.projectCount,
         item.fileBytes,
         item.state,
-      ]),
-    ).toEqual([
-      ['Big', 2, 2, '1234', 'active'],
+      ]);
+    const expected = [
+      ['Big', 3, 2, '1240', 'active'],
       ['Empty', 1, 0, '0', 'active'],
       ['Small', 1, 0, '5', 'active'],
+    ];
+    const page = await list(support.header, '?sort=name');
+
+    expect(rows(page)).toEqual(expected);
+    // Sorting by storage sums the sizes another way: the numbers are the same.
+    expect(rows(await list(support.header, '?sort=storage'))).toEqual([
+      expected[0],
+      expected[2],
+      expected[1],
     ]);
+    const card = await call('GET', `/admin/workspaces/${big.id}`, support.header);
+    expect(card.body.fileBytes).toBe('1240');
     expect(page.nextCursor).toBeNull();
   });
 
