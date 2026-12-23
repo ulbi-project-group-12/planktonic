@@ -574,7 +574,8 @@ meanwhile, UL-847), wraps its queries in `untilAborted`, and throws
 
 **The switch `ai.enabled` (UL-868).** While the platform admin has it off, no text goes to a chat
 model. A new `POST /ai/requests` answers 503 `ai.disabled` and stores nothing; a queued request ends
-`ai.disabled` when its job next runs (a delayed one at its wake-up). `confirmAccess` reads the switch
+`ai.disabled` when its job next runs (a delayed one wakes at least every 10 minutes to look:
+`AI_MAX_SLEEP_MS`; the end of its whole wait is `notBefore` in the job's data). `confirmAccess` reads the switch
 right before every call, the next model of the chain included, and the request then ends the same
 way, without a retry. A worker that has not read the settings yet puts the job off by 5 s. Not
 stopped: a call already on its way (its answer is stored), and the sync of the model catalogue,

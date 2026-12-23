@@ -33,7 +33,12 @@ const MIN_WAIT_MS = 1_000;
 /** A cancel moves the row first and then tells the worker: how long to wait for that message. */
 const CANCEL_GRACE_MS = 2_000;
 
-export type AiChainRequest<T> = Omit<AiChatRequest<T>, 'model' | 'fallback'> & {
+export type AiChainRequest<T> = Omit<AiChatRequest<T>, 'model' | 'fallback' | 'beforeSend'> & {
+  /**
+   * Required: the last check of access and of the switch `ai.enabled` before each model is asked. A
+   * handler passes its `confirmAccess`.
+   */
+  beforeSend: () => Promise<void>;
   /** When the user asked (`AiRequest.createdAt`): bounds the wait for overloaded models. */
   askedAt: Date;
 };

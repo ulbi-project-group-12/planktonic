@@ -38,6 +38,8 @@ export interface AiGenerateJob {
   requestId: string;
   /** How often the sweep put this job back after it was lost (UL-847). */
   repairs?: number;
+  /** A job that sleeps in steps (UL-868): when its whole wait ends, in ms since the epoch. */
+  notBefore?: number;
 }
 
 /**

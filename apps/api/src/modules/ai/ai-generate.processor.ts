@@ -46,6 +46,12 @@ const DELAY_JITTER_MS = 250;
 /** How long a job waits for a worker that has not read the settings yet. */
 const SETTINGS_WAIT_MS = 5_000;
 
+/**
+ * The longest a delayed job sleeps at once. A longer wait (the daily reset) is slept in steps, so
+ * that a request does not say "queued" for hours after the switch `ai.enabled` went off.
+ */
+export const AI_MAX_SLEEP_MS = 10 * 60_000;
+
 /** Never retried: nobody knows when the admin turns the switch on again. */
 const SWITCHED_OFF: AiFailure = { code: 'ai.disabled', retryable: false };
 
@@ -115,6 +121,12 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     if (aiSwitch === 'off') {
       await this.fail(request, 'QUEUED', 'ai.disabled');
       return 'ERROR';
+    }
+    // A step of a longer wait. The gate is not asked: a wait for overloaded models is not in it, and
+    // it would let the job through to spend a slot on them.
+    const { notBefore } = job.data;
+    if (notBefore !== undefined && notBefore > Date.now()) {
+      return this.sleep(job, token, request, notBefore);
     }
 
     const handler = this.handlers.get(request.kind);
@@ -188,17 +200,22 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
   }
 
   /**
-   * Moves the job of a QUEUED request to the delayed set and throws BullMQ's `DelayedError`. When
-   * the move of the last attempt fails, the request ends instead.
+   * Moves the job of a QUEUED request to the delayed set until `until`, at most
+   * {@link AI_MAX_SLEEP_MS} at once, and throws BullMQ's `DelayedError`. When the move of the last
+   * attempt fails, the request ends instead.
    */
   private async sleep(
     job: Job<AiGenerateJob>,
     token: string | undefined,
     request: AiRequestRow,
-    wakeAt: number,
+    until: number,
     onDelayed?: () => void,
   ): Promise<AiGenerateResult> {
     try {
+      const wakeAt = Math.min(until, Date.now() + AI_MAX_SLEEP_MS);
+      if (wakeAt < until && job.data.notBefore !== until) {
+        await job.updateData({ ...job.data, notBefore: until });
+      }
       await job.moveToDelayed(wakeAt, token);
     } catch (error) {
       // BullMQ retries the job, except after the last attempt. If the move did happen and only its

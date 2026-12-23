@@ -290,7 +290,7 @@ describe('TaskDraftsHandler: the answer', () => {
     expect(confirmAccess).not.toHaveBeenCalled();
 
     confirmAccess.mockRejectedValue(new Error('lost'));
-    await expect(chat.mock.calls[0]![0].beforeSend!()).rejects.toThrow('lost');
+    await expect(chat.mock.calls[0]![0].beforeSend()).rejects.toThrow('lost');
   });
 
   it('keeps the tokens of the call when the work after it fails', async () => {

@@ -19,15 +19,19 @@ import type { RealtimePublisher } from '../../src/core/realtime/realtime-publish
 import { SettingsService } from '../../src/core/settings/settings.service.js';
 import { settingsStub } from '../../src/core/settings/settings.testing.js';
 import { AiCancelBus } from '../../src/modules/ai/ai-cancel.bus.js';
-import { AiGenerateProcessor } from '../../src/modules/ai/ai-generate.processor.js';
+import {
+  AI_MAX_SLEEP_MS,
+  AiGenerateProcessor,
+} from '../../src/modules/ai/ai-generate.processor.js';
 import { AiModelBreaker } from '../../src/modules/ai/ai-model-breaker.js';
 import { AiModelChain } from '../../src/modules/ai/ai-model-chain.js';
 import { AiModelChainRepository } from '../../src/modules/ai/ai-model-chain.repository.js';
+import type { AiHandler } from '../../src/modules/ai/ai-handler.js';
 import type { AiGenerateJob, AiPriority } from '../../src/modules/ai/ai-priority.js';
 import { AiProvider } from '../../src/modules/ai/ai-provider.js';
 import { AiRequestsRepository } from '../../src/modules/ai/ai-requests.repository.js';
 import { AiScopeAccess } from '../../src/modules/ai/ai-scope-access.js';
-import { ProviderGate } from '../../src/modules/ai/provider-gate.js';
+import { AI_CHAT_GATE_KEY, ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { FAKE_USAGE, FakeChat, fails, says } from '../fixtures/fake-chat.js';
 import { authorization } from './support/http.js';
@@ -109,8 +113,8 @@ async function post(json: object, app = stand.apps[0]!) {
   return { status: response.status, body: await response.json() };
 }
 
-async function ask(): Promise<string> {
-  const { status, body: created } = await post(await body());
+async function ask(change: object = {}): Promise<string> {
+  const { status, body: created } = await post({ ...(await body()), ...change });
   expect(status).toBe(201);
   return AiRequest.parse(created).id;
 }
@@ -124,7 +128,7 @@ async function jobCount(): Promise<number> {
 }
 
 /** The worker's processor, its only handler asking the model chain. */
-function processor(): AiGenerateProcessor {
+function processor(kind: AiHandler['kind'] = 'CATCHUP'): AiGenerateProcessor {
   const app = stand.apps[0]!;
   const prisma = stand.prisma as unknown as PrismaService;
   const rows = new AiRequestsRepository(prisma);
@@ -155,7 +159,7 @@ function processor(): AiGenerateProcessor {
     bus,
     [
       {
-        kind: 'CATCHUP',
+        kind,
         run: async ({ request, signal, confirmAccess }) => {
           const { data, ...usage } = await chain.chat({
             messages: [{ role: 'user', content: 'int-prompt-ul868' }],
@@ -174,6 +178,16 @@ function processor(): AiGenerateProcessor {
     new MetricsService(),
     app.get(SettingsService),
   );
+}
+
+/** The processor behind a real BullMQ worker. */
+function startWorker(target: AiGenerateProcessor): void {
+  const worker = new Worker<AiGenerateJob>(
+    QUEUES.aiGenerate,
+    (job, token) => target.process(job, token),
+    { connection: { url: redisUrl() }, concurrency: 1 },
+  );
+  cleanups.push(() => worker.close());
 }
 
 async function twoModels(): Promise<void> {
@@ -236,13 +250,7 @@ describe('a request already in the queue', () => {
     async () => {
       const id = await ask();
       await switchAi(false);
-      const target = processor();
-      const worker = new Worker<AiGenerateJob>(
-        QUEUES.aiGenerate,
-        (job, token) => target.process(job, token),
-        { connection: { url: redisUrl() }, concurrency: 1 },
-      );
-      cleanups.push(() => worker.close());
+      startWorker(processor());
 
       await expect.poll(async () => (await stored(id)).status, WAIT).toBe('ERROR');
 
@@ -259,6 +267,45 @@ describe('a request already in the queue', () => {
       expect(model.asked).toEqual([]);
     },
     caseTimeout(2),
+  );
+});
+
+describe('a request that waits for the daily reset', () => {
+  it(
+    'sleeps in steps that spend nothing, and ends at the first one after the switch',
+    async () => {
+      const id = await ask({ kind: 'WEEKLY' });
+      const gate = new ProviderGate(redisUrl(), settingsStub());
+      cleanups.push(() => {
+        gate.onApplicationShutdown();
+      });
+      // Crosses midnight UTC whenever the test runs.
+      await gate.cooldown(AI_CHAT_GATE_KEY, 48 * 3_600_000);
+      startWorker(processor('WEEKLY'));
+      const job = async () => (await queue().getJob(id))!;
+      const slept = async (runs: number) => {
+        await expect
+          .poll(async () => [await (await job()).getState(), (await job()).attemptsStarted], WAIT)
+          .toEqual(['delayed', runs]);
+        const { attemptsMade, delay, data } = await job();
+        expect(attemptsMade).toBe(0);
+        expect(delay).toBeGreaterThan(0);
+        expect(delay).toBeLessThanOrEqual(AI_MAX_SLEEP_MS);
+        expect(data.notBefore).toBeGreaterThan(Date.now() + 47 * 3_600_000);
+      };
+
+      await slept(1);
+      await (await job()).promote();
+      await slept(2);
+      expect((await stored(id)).status).toBe('QUEUED');
+
+      await switchAi(false);
+      await (await job()).promote();
+      await expect.poll(async () => (await stored(id)).status, WAIT).toBe('ERROR');
+      expect((await stored(id)).errorCode).toBe('ai.disabled');
+      expect(model.asked).toEqual([]);
+    },
+    caseTimeout(4),
   );
 });
 

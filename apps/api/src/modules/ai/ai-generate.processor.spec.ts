@@ -7,7 +7,7 @@ import { MetricsService } from '../../core/metrics/metrics.service.js';
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import type { SettingsService } from '../../core/settings/settings.service.js';
 import type { AiCancelBus } from './ai-cancel.bus.js';
-import { AiGenerateProcessor } from './ai-generate.processor.js';
+import { AI_MAX_SLEEP_MS, AiGenerateProcessor } from './ai-generate.processor.js';
 import { AiTokensSpentError } from './ai-failure.js';
 import type { AiHandler, AiHandlerOutput } from './ai-handler.js';
 import {
@@ -83,9 +83,16 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
     settings as unknown as SettingsService,
   );
   const moveToDelayed = vi.fn().mockResolvedValue(undefined);
+  // Kept between the runs of the job, as Redis does.
+  let data: AiGenerateJob = { requestId: request.id };
+  const updateData = vi.fn((next: AiGenerateJob) => {
+    data = next;
+    return Promise.resolve();
+  });
   const job = (attemptsMade = 0) =>
     ({
-      data: { requestId: request.id },
+      data,
+      updateData,
       attemptsMade,
       opts: { attempts: 2 },
       moveToDelayed,
@@ -96,6 +103,7 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
     gate,
     publish,
     moveToDelayed,
+    updateData,
     job,
     metrics,
     cancel,
@@ -136,7 +144,7 @@ describe('AiGenerateProcessor with a closed provider gate', () => {
     );
   });
 
-  it('wakes an interactive request at its queue limit, a background one at the reset', async () => {
+  it('wakes an interactive request at its queue limit, a background one in steps to the reset', async () => {
     const day = { allowed: false, reason: 'day', retryInMs: 40_000_000 };
     const interactive = setup(row({ createdAt: new Date(NOW - 60_000) }));
     interactive.gate.peek.mockResolvedValue(day);
@@ -149,7 +157,11 @@ describe('AiGenerateProcessor with a closed provider gate', () => {
     const background = setup(row({ priority: 10 }));
     background.gate.peek.mockResolvedValue(day);
     await expect(background.processor.process(background.job(), 't')).rejects.toThrow();
-    expect(background.moveToDelayed).toHaveBeenCalledWith(NOW + 40_000_000, 't');
+    expect(background.moveToDelayed).toHaveBeenCalledWith(NOW + AI_MAX_SLEEP_MS, 't');
+    expect(background.updateData).toHaveBeenCalledWith({
+      requestId: 'request-1',
+      notBefore: NOW + 40_000_000,
+    });
   });
 
   it('wakes at the queue limit however late or slow the delay is', async () => {
@@ -517,6 +529,59 @@ describe('AiGenerateProcessor and the switch ai.enabled (UL-868)', () => {
       undefined,
     );
     expect(moveToDelayed).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the daily limit', 'day'],
+    // Not known to the gate, which would let the job through.
+    ['overloaded models', 'cooldown'],
+  ] as const)('sleeps out a long wait for %s in steps, then runs', async (_name, reason) => {
+    const waitMs = 2.5 * AI_MAX_SLEEP_MS;
+    const run = vi.fn<AiHandler['run']>().mockResolvedValue(output);
+    const t = setup(row({ priority: 5 }), run);
+    if (reason === 'day') {
+      t.gate.peek.mockResolvedValueOnce({ allowed: false, reason, retryInMs: waitMs });
+    } else {
+      run.mockRejectedValueOnce(new ProviderGateBusyError({ reason, retryInMs: waitMs }));
+    }
+    const wake = async (at: number) => {
+      vi.setSystemTime(at);
+      await expect(t.processor.process(t.job(), 't')).rejects.toBeInstanceOf(DelayedError);
+    };
+
+    await wake(NOW);
+    const before = [t.gate.peek, t.repository.claim, t.publish, run].map(
+      (mock) => mock.mock.calls.length,
+    );
+    await wake(NOW + AI_MAX_SLEEP_MS);
+    await wake(NOW + 2 * AI_MAX_SLEEP_MS);
+
+    expect(t.moveToDelayed.mock.calls.map(([at]: number[]) => at)).toEqual([
+      NOW + AI_MAX_SLEEP_MS,
+      NOW + 2 * AI_MAX_SLEEP_MS,
+      NOW + waitMs,
+    ]);
+    // A step asks and tells nothing, and is not a new delay of the metric.
+    expect(
+      [t.gate.peek, t.repository.claim, t.publish, run].map((mock) => mock.mock.calls.length),
+    ).toEqual(before);
+    expect(await t.metrics.metrics()).toContain(
+      `ai_gate_delayed_total{key="chat:shared",reason="${reason}"} 1`,
+    );
+
+    vi.setSystemTime(NOW + waitMs);
+    await expect(t.processor.process(t.job(), 't')).resolves.toBe('DONE');
+  });
+
+  it('ends a request at the next step of its long wait once the switch is off', async () => {
+    const { processor, repository, gate, job, ai } = setup(row({ priority: 5 }));
+    gate.peek.mockResolvedValueOnce({ allowed: false, reason: 'day', retryInMs: 40_000_000 });
+    await expect(processor.process(job(), 't')).rejects.toBeInstanceOf(DelayedError);
+    ai.enabled = false;
+    vi.setSystemTime(NOW + AI_MAX_SLEEP_MS);
+
+    await expect(processor.process(job(), 't')).resolves.toBe('ERROR');
+    expect(repository.fail).toHaveBeenCalledWith('request-1', 'QUEUED', 'ai.disabled', undefined);
   });
 
   /** A handler that sends `calls` texts, each after the check, as the model chain does. */

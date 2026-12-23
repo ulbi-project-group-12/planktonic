@@ -121,6 +121,7 @@ function ask(from: AiModelChain, own?: AiProvider, signal?: AbortSignal) {
       schemaName: 'answer',
       priority: AI_PRIORITY.INTERACTIVE,
       askedAt: new Date(),
+      beforeSend: () => Promise.resolve(),
       signal,
     },
     own,

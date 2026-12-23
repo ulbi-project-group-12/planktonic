@@ -2,7 +2,16 @@
 // same rules on a real Redis, Postgres and HTTP: test/integration/ai-model-chain.int-spec.ts.
 import { Logger } from '@nestjs/common';
 import { APIConnectionTimeoutError, APIError } from 'openai';
-import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  expectTypeOf,
+  it,
+  type MockInstance,
+  vi,
+} from 'vitest';
 import { z } from 'zod';
 import { AiAccessLostError, AiResponseInvalidError, AiRunLostError } from './ai-errors.js';
 import { AiModelUnavailableError, AiTokensSpentError } from './ai-failure.js';
@@ -12,6 +21,7 @@ import {
   AI_CHAIN_MAX_WAIT_MS,
   AI_CHAIN_MIN_TIME_MS,
   AiModelChain,
+  type AiChainRequest,
 } from './ai-model-chain.js';
 import {
   AI_GENERATION_TIMEOUT_MS,
@@ -408,5 +418,12 @@ describe('AiModelChain logs', () => {
     );
     expect(lines[1]).toContain('model=two outcome=ok status=200');
     expect(lines.join()).not.toContain(PROMPT);
+  });
+});
+
+describe('AiChainRequest (UL-868)', () => {
+  it('cannot leave out the last check before a send', () => {
+    // Checked by `typecheck`: an optional one would let a new handler skip the switch unnoticed.
+    expectTypeOf<AiChainRequest<string>['beforeSend']>().toEqualTypeOf<() => Promise<void>>();
   });
 });
