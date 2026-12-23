@@ -147,6 +147,8 @@ const LOAD_OLDER_THRESHOLD_PX = 120;
 const INITIAL_ITEM_INDEX = 1_000_000_000;
 /** How long after the feed was sent to its end, or its rows grew, the list may correct its offset. */
 const SETTLE_MS = 300;
+/** A list opens in frames, not in time: on a busy machine that many can take longer than the above. */
+const OPENING_FRAMES = 20;
 /** How long after the reader's input a scroll is still theirs: a smooth one takes many frames. */
 const READER_SCROLL_MS = 1_000;
 /** Frames over which a prepend keeps the reading position while rows are measured. */
@@ -191,6 +193,14 @@ function watchListScrolls(
       },
     });
   }
+}
+
+/** Whether the end of message `seq` is on screen, or as near as counts as the end of the feed. */
+function showsEndOf(list: HTMLElement, seq: string): boolean {
+  const row = list.querySelector(`[data-message-seq="${seq}"]`);
+  if (!row) return false;
+  const below = row.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom;
+  return below <= AT_BOTTOM_SLACK_PX;
 }
 
 function isAtBottom(list: HTMLElement): boolean {
@@ -1379,6 +1389,10 @@ export function ChannelMessages({
   if (shownTarget !== null && shownTarget.key !== targetKey) {
     // The address moved on: browser Back to the same link shows its message again.
     setShownTarget(null);
+    setLiveAnchor((anchor) => (anchor?.align === 'center' ? null : anchor));
+  } else if (accessDenied) {
+    // A refusal the unread window has received stays in force: leaving the window would forget it
+    // and show the cached messages again.
   } else if (shownTarget === null && targetKey !== null && jumpToSeq === null) {
     const target = confirmed.find((message) => message.id === targetMessageId);
     if (target) {
@@ -1401,6 +1415,13 @@ export function ChannelMessages({
     }
   }
   const highlightedId = shownTarget === null ? undefined : targetMessageId;
+  // The new list stands at its end from the start: a message that comes before its first scroll is
+  // followed, not counted.
+  useLayoutEffect(() => {
+    if (listRevision === 0) return;
+    atBottomRef.current = true;
+    unseenStore.setState({ isReadingHistory: false });
+  }, [listRevision, unseenStore]);
 
   const jumpedToRef = useRef<string | null>(null);
   useEffect(() => {
@@ -1437,15 +1458,22 @@ export function ChannelMessages({
   // it: at the bottom (a short feed, a target among the last messages) new messages are followed, at
   // the top the older ones are loaded. Looked at once its rows have been measured: before that every
   // list looks shorter than its viewport.
+  const openedWithRef = useRef<{ list: HTMLElement; newestSeq: string | undefined } | null>(null);
   useEffect(() => {
     if (!scrollerElement || !openingOnTargetRef.current) return undefined;
+    if (openedWithRef.current?.list !== scrollerElement) {
+      openedWithRef.current = { list: scrollerElement, newestSeq: newestLiveSeq };
+    }
+    const { newestSeq } = openedWithRef.current;
     // No scroll event may tell this either. A new message must not push the target's row out of a
     // full page meanwhile, as it does while the reader is at the end.
     unseenStore.setState({ isReadingHistory: true });
     let frame = 0;
+    let frames = 0;
     const settle = () => {
       const settledAt = Math.max(resizedAtRef.current, listMountedAtRef.current) + SETTLE_MS;
-      if (performance.now() < settledAt) {
+      frames += 1;
+      if (frames < OPENING_FRAMES || performance.now() < settledAt) {
         frame = requestAnimationFrame(settle);
         return;
       }
@@ -1454,6 +1482,13 @@ export function ChannelMessages({
       if (isAtBottom(scrollerElement)) {
         atBottomRef.current = true;
         noteEndReached();
+      } else if (
+        newestSeq !== undefined &&
+        newestSeq !== newestLiveSeq &&
+        showsEndOf(scrollerElement, newestSeq)
+      ) {
+        // It opened at its end, and the messages that came meanwhile stand below.
+        followNewest();
       } else if (scrollerElement.scrollTop <= LOAD_OLDER_THRESHOLD_PX) {
         loadOlderSoon();
       }
@@ -1462,7 +1497,7 @@ export function ChannelMessages({
     return () => {
       cancelAnimationFrame(frame);
     };
-  }, [loadOlderSoon, noteEndReached, scrollerElement, unseenStore]);
+  }, [followNewest, loadOlderSoon, newestLiveSeq, noteEndReached, scrollerElement, unseenStore]);
 
   // A pin chosen in the panel: scroll to it in the loaded pages and focus the row (UL-248). A
   // message older than the loaded history is not fetched here: that needs a window around its

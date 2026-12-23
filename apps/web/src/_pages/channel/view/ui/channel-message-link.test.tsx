@@ -151,25 +151,33 @@ async function serveChannel({
   const all = Array.from({ length: count }, (_, index) => message(index + 1, id));
   const asked = { around: [] as string[], before: [] as string[] };
   /** What the answers with the latest page and with an older one wait for. */
-  const latest = { held: Promise.resolve() };
+  const latest = { held: Promise.resolve(), status: 200 };
+  /** The status the unread window is answered with. */
+  const window = { status: 200 };
   const older = { held: Promise.resolve() };
+  /** What the channel list, which tells how much is unread, waits for. */
+  const list = { held: Promise.resolve() };
   server.use(
-    http.get(`*/api/workspaces/${SLUG}/projects/${KEY}/channels`, () =>
-      HttpResponse.json([
+    http.get(`*/api/workspaces/${SLUG}/projects/${KEY}/channels`, async () => {
+      await list.held;
+      return HttpResponse.json([
         {
           ...entry,
           lastReadSeq: String(lastReadSeq),
           unreadCount: all.length - lastReadSeq,
           mentionCount: 0,
         },
-      ]),
-    ),
+      ]);
+    }),
     http.get(`*/api/channels/${id}/messages`, async ({ request }) => {
       const params = new URL(request.url).searchParams;
       const around = params.get('aroundSeq');
       const before = params.get('beforeSeq');
+      const refuse = (status: number) =>
+        HttpResponse.json({ statusCode: status, message: 'no' }, { status });
       if (around !== null) {
         asked.around.push(around);
+        if (window.status !== 200) return refuse(window.status);
         return HttpResponse.json({
           messages: all.slice(0, 10),
           hasMore: false,
@@ -187,6 +195,7 @@ async function serveChannel({
         return HttpResponse.json({ messages: rows.slice(0, 50), hasMore: rows.length > 50 });
       }
       await latest.held;
+      if (latest.status !== 200) return refuse(latest.status);
       return HttpResponse.json({ messages: all.slice(from - 1), hasMore: from > 1 });
     }),
   );
@@ -199,7 +208,7 @@ async function serveChannel({
     while (all.length < to) all.push(message(all.length + 1, id));
     from = to - 49;
   };
-  return { channelId: id, asked, latest, older, grow };
+  return { channelId: id, asked, latest, older, list, window, grow };
 }
 
 const subject = (channelId: string, target?: number, sendCount = 0) => (
@@ -242,6 +251,16 @@ describe('a link to a message of the channel (UL-859)', () => {
     await post(`${API}/${SLUG}/projects`, { name: 'Web Project', key: KEY });
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(VIEWPORT);
     vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(40 * ROW);
+    // Rows of one height, one under the other.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const list = this.closest<HTMLElement>('[data-virtuoso-scroller]');
+      if (!list) return new DOMRect();
+      if (list === this) return new DOMRect(0, 0, 0, VIEWPORT);
+      const rows = [...list.querySelectorAll('[data-message-seq]')];
+      return new DOMRect(0, rows.indexOf(this) * ROW - list.scrollTop, 0, ROW);
+    });
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -492,5 +511,92 @@ describe('a link to a message of the channel (UL-859)', () => {
     await waitFor(() => {
       expect(highlighted()).toBeNull();
     });
+  });
+  it('follows a message that comes as soon as the feed has let go of a dropped one', async () => {
+    const { channelId, list, grow } = await serveChannel({ count: 50 });
+    const visit = open(channelId);
+    await screen.findByText('foreign 50');
+    visit.leave();
+    grow(50, visit.queryClient);
+    let answer = () => {};
+    list.held = new Promise((resolve) => {
+      answer = resolve;
+    });
+
+    const view = open(channelId, 10, visit.queryClient);
+    await screen.findByText('foreign 10');
+    await expectAt(middleOf(9));
+    // The message leaves the feed before it is known that nothing is unread.
+    act(() => {
+      view.queryClient.setQueryData(messagesQueryKey(channelId), {
+        pages: [
+          {
+            messages: Array.from({ length: 30 }, (_, index) => message(index + 21, channelId)),
+            hasMore: true,
+          },
+        ],
+        pageParams: [null],
+      });
+    });
+    answer();
+    await waitFor(() => {
+      expect(highlighted()).toBeNull();
+      expect(screen.queryByText('foreign 10')).not.toBeInTheDocument();
+    });
+    view.arrive(51);
+    await screen.findByText('foreign 51');
+    expect(getNewMessagesStore(view.queryClient, channelId).getState().count).toBe(0);
+    await expectAt(END);
+  });
+  it('opens at its end again once the link has left the address', async () => {
+    const { channelId, latest } = await serveChannel();
+    const view = open(channelId, 15);
+    await screen.findByText('foreign 15');
+    await expectAt(middleOf(14));
+    view.go();
+
+    const refresh = () => {
+      act(() => {
+        void view.queryClient.invalidateQueries({ queryKey: messagesQueryKey(channelId) });
+      });
+    };
+    latest.status = 403;
+    refresh();
+    await waitFor(() => {
+      expect(screen.queryByText('foreign 15')).not.toBeInTheDocument();
+    });
+    latest.status = 200;
+    refresh();
+    await screen.findByText('foreign 15');
+    await expectAt(END);
+  });
+
+  it('follows a message that comes while a short feed opens on its target', async () => {
+    const { channelId } = await serveChannel({ count: 6 });
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get');
+    height.mockReturnValue(6 * ROW);
+    const view = open(channelId, 3);
+    await screen.findByText('foreign 3');
+    height.mockReturnValue(7 * ROW);
+    view.arrive(7);
+    await screen.findByText('foreign 7');
+    await expectAt(7 * ROW - VIEWPORT);
+    expect(screen.queryByRole('button', { name: /new message/ })).not.toBeInTheDocument();
+  });
+
+  it('does not show cached messages after the unread window was refused', async () => {
+    const { channelId, window } = await serveChannel({ lastReadSeq: 2, liveFrom: 11 });
+    window.status = 403;
+    const view = open(channelId);
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    view.go(25);
+    expect(retry).toBeInTheDocument();
+    expect(screen.queryByText('foreign 25')).not.toBeInTheDocument();
+
+    // Access is back: the link leads to its message.
+    window.status = 200;
+    fireEvent.click(retry);
+    await screen.findByText('foreign 25');
+    await expectAt(middleOf(14));
   });
 });
