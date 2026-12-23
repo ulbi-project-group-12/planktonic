@@ -36,6 +36,8 @@ export const AI_GENERATE_JOB = 'generate';
 
 export interface AiGenerateJob {
   requestId: string;
+  /** How often the sweep put this job back after it was lost (UL-847). */
+  repairs?: number;
 }
 
 /**

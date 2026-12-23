@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useLocale, useTranslations } from 'next-intl';
 import { formatStandupDate, useStandupHistory } from '@/entities/standup';
+import { isAccessRefusal } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Spinner, Typography } from '@/shared/ui';
 
@@ -20,6 +21,9 @@ export function StandupHistory({ workspaceSlug, projectKey }: StandupHistoryProp
   const locale = useLocale();
   const history = useStandupHistory(workspaceSlug, projectKey);
 
+  const runs = history.data?.pages.flatMap((page) => page.runs) ?? [];
+  const failure = history.isError ? <Alert palette="danger" title={t('loadFailed')} /> : null;
+
   let content;
   if (history.isPending) {
     content = (
@@ -27,10 +31,10 @@ export function StandupHistory({ workspaceSlug, projectKey }: StandupHistoryProp
         <Spinner size="m" />
       </div>
     );
-  } else if (history.isError) {
-    content = <Alert palette="danger" title={t('loadFailed')} />;
+  } else if (failure && (runs.length === 0 || isAccessRefusal(history.error))) {
+    content = failure;
   } else {
-    const runs = history.data.pages.flatMap((page) => page.runs);
+    // A failed refresh or later page keeps the days, unless the server refused to show them.
     content =
       runs.length === 0 ? (
         <Typography color="text-secondary">{t('empty')}</Typography>
@@ -59,6 +63,8 @@ export function StandupHistory({ workspaceSlug, projectKey }: StandupHistoryProp
               {t('loadMore')}
             </Button>
           )}
+          {/* Under the days, so that it does not move them. */}
+          {failure}
         </>
       );
   }
