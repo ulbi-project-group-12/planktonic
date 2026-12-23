@@ -24,6 +24,7 @@ import { previewKeyOf } from '../../../src/modules/files/image-previews.js';
 import { DEFAULT_AUTHOR_ID } from '../../../src/modules/messages/default-author.js';
 import { authorization } from '../support/http.js';
 import { type SearchFixture, type SearchParams, searchHelpers } from '../support/search.js';
+import { impersonate } from '../support/impersonate.js';
 import { useStand } from '../support/stand.js';
 import { ensureBucket } from '../support/storage.js';
 
@@ -378,8 +379,8 @@ describe('files', () => {
     const ids = EVERYWHERE.map((place) => files[place].id);
     const batch = await api(header, '/files/sign', { body: { ids } });
     expect(batch.status, batch.text).toBe(200);
-    const signed = SignFilesResponse.parse(JSON.parse(batch.text)).files;
-    expect(signed).toEqual(
+    // The raw body: parsing by the contract would drop a link leaked next to `unavailable`.
+    expect((JSON.parse(batch.text) as { files: unknown }).files).toEqual(
       EVERYWHERE.map((place) =>
         readable.includes(place)
           ? {
@@ -462,6 +463,27 @@ describe('files', () => {
       expect(refused.status, path).toBe(401);
       expectNoneOf(refused.text, [file.storageKey, 'X-Amz']);
     }
+  });
+
+  // The batch is a POST, and such a session only reads (ADR-0007 §7.3): the policy refuses it before
+  // the channel rule, public files included. Its one door is the download, impersonation.int-spec.ts.
+  it('an impersonation session gets no batch links, not even to a file it may download', async () => {
+    const w = await createWorld();
+    const open = await sentFile(w.publicChannelId);
+    const closed = await sentFile(w.privateId);
+    const dm = await sentFile(w.dmId);
+    const files = [open, closed, dm];
+    const body = { ids: files.map(({ id }) => id) };
+    const own = await api(await signIn(w.insider), '/files/sign', { body });
+    expect(own.status, own.text).toBe(200);
+    const signed = SignFilesResponse.parse(JSON.parse(own.text)).files;
+    expect(signed.map(({ status }) => status)).toEqual(['signed', 'signed', 'signed']);
+
+    const session = await impersonate(stand, w.insider);
+    expect((await api(session, `/files/${open.id}/download`)).status).toBe(200);
+    const refused = await api(session, '/files/sign', { body });
+    expect(refused).toMatchObject({ status: 403, code: 'impersonation.read_only' });
+    expectNoneOf(refused.text, ['X-Amz', ...files.map(({ storageKey }) => storageKey)]);
   });
 
   async function bucketReady(): Promise<StorageService> {
