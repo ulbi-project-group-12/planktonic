@@ -1010,3 +1010,176 @@ describe('MessageComposer upload errors (UL-272)', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('You can retry now.');
   });
 });
+
+describe('MessageComposer and files that did not upload (UL-867)', () => {
+  const WAITS = 'To send, retry or remove the files that did not upload: 1';
+  const text = (name: string) => new File(['hello'], name, { type: 'text/plain' });
+  let broken: Set<string>;
+  let links: string[];
+  let sent: { body: string; attachmentIds?: string[] }[];
+
+  /** The id of a file ends in the number of its name: `f3.txt` is `…0003`. */
+  const idOf = (name: string) =>
+    `00000000-0000-7000-8000-${(/\d+/.exec(name)?.[0] ?? '0').padStart(12, '0')}`;
+  const stored = (id: string, status: string) => ({
+    id,
+    channelId: CHANNEL_A,
+    uploaderId: '00000000-0000-7000-8000-000000000002',
+    name: `f${String(Number(id.slice(-12)))}.txt`,
+    size: 5,
+    mime: 'text/plain',
+    status,
+    createdAt: '2026-12-10T10:00:00.000Z',
+  });
+
+  beforeEach(() => {
+    resetComposerDrafts();
+    broken = new Set();
+    links = [];
+    sent = [];
+    server.use(
+      http.post('*/api/files/upload-url', async ({ request }) => {
+        const { name } = (await request.json()) as { name: string };
+        links.push(name);
+        if (broken.has(name)) return HttpResponse.error();
+        return HttpResponse.json(
+          {
+            file: stored(idOf(name), 'PENDING'),
+            uploadUrl: 'https://files.example.test/bucket/key',
+            uploadHeaders: { 'Content-Type': 'text/plain' },
+            expiresAt: '2026-12-10T10:05:00.000Z',
+          },
+          { status: 201 },
+        );
+      }),
+      http.put('https://files.example.test/bucket/key', () => s3Response(200)),
+      http.post('*/api/files/:id/complete', ({ params }) =>
+        HttpResponse.json(stored(String(params.id), 'READY')),
+      ),
+      http.post(`*/api/channels/${CHANNEL_A}/messages`, async ({ request }) => {
+        sent.push((await request.json()) as (typeof sent)[number]);
+        return new HttpResponse(null, { status: 500 });
+      }),
+    );
+  });
+
+  const rows = () => screen.queryAllByRole('listitem');
+  const send = () => screen.getByRole('button', { name: 'Send' });
+  const pick = (user: ReturnType<typeof userEvent.setup>, names: string[]) =>
+    user.upload(screen.getByTestId('composer-file-input'), names.map(text));
+
+  async function oneReadyOneFailed() {
+    const user = userEvent.setup();
+    broken.add('f2.txt');
+    renderWithApi(view(CHANNEL_A));
+    await pick(user, ['f1.txt', 'f2.txt']);
+    await screen.findByText('Uploaded');
+    await screen.findByRole('alert');
+    await user.type(screen.getByLabelText('Message'), 'see the files');
+    return user;
+  }
+
+  it('sends nothing by Enter, Ctrl+Enter or the form, says why, and keeps text and files', async () => {
+    const user = await oneReadyOneFailed();
+    expect(send()).toBeDisabled();
+    expect(send()).toHaveAccessibleDescription(WAITS);
+    expect(screen.getByLabelText('Message')).toHaveAccessibleDescription(WAITS);
+
+    await user.keyboard('{Enter}{Control>}{Enter}{/Control}');
+    fireEvent.submit(screen.getByRole('form', { name: 'Send a message' }));
+    expect(rows()).toHaveLength(2);
+    expect(screen.getByLabelText('Message')).toHaveValue('see the files');
+    expect(sent).toEqual([]);
+  });
+
+  it('sends the rest once the failed file is removed', async () => {
+    const user = await oneReadyOneFailed();
+    await user.click(screen.getByRole('button', { name: 'Remove f2.txt' }));
+    expect(send()).not.toHaveAccessibleDescription();
+    await user.click(send());
+    await waitFor(() => {
+      expect(sent).toMatchObject([{ body: 'see the files', attachmentIds: [idOf('f1')] }]);
+    });
+  });
+
+  it('sends both files once the retry succeeded', async () => {
+    const user = await oneReadyOneFailed();
+    broken.clear();
+    await user.click(screen.getByRole('button', { name: 'Retry uploading f2.txt' }));
+    await waitFor(() => {
+      expect(send()).toBeEnabled();
+    });
+    await user.click(send());
+    await waitFor(() => {
+      expect(sent).toMatchObject([{ attachmentIds: [idOf('f1'), idOf('f2')] }]);
+    });
+  });
+
+  it('waits for a file no retry can help, until it is removed', async () => {
+    const user = userEvent.setup();
+    renderWithApi(view(CHANNEL_A));
+    await user.type(screen.getByLabelText('Message'), 'hi');
+    const huge = text('huge.txt');
+    Object.defineProperty(huge, 'size', { value: 25 * 1024 * 1024 + 1 });
+    await user.upload(screen.getByTestId('composer-file-input'), huge);
+    await screen.findByRole('alert');
+    expect(send()).toBeDisabled();
+    expect(send()).toHaveAccessibleDescription(WAITS);
+    await user.click(screen.getByRole('button', { name: 'Remove huge.txt' }));
+    expect(send()).toBeEnabled();
+  });
+
+  it('takes ten files and says how many were left out', async () => {
+    const user = userEvent.setup();
+    const addFilesRef: { current: ((files: Iterable<File>) => void) | null } = { current: null };
+    renderWithApi(
+      <MessageComposer
+        channelId={CHANNEL_A}
+        channelName="general"
+        isArchived={false}
+        addFilesRef={addFilesRef}
+      />,
+    );
+    const names = Array.from({ length: 12 }, (_, index) => `f${String(index + 1)}.txt`);
+    const notice = (count: number) =>
+      screen.queryByText(`A message holds up to 10 files. Not added: ${String(count)}.`);
+    await pick(user, names);
+    expect(rows()).toHaveLength(10);
+    expect(notice(2)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getAllByText('Uploaded')).toHaveLength(10);
+    });
+    expect(links).toHaveLength(10);
+
+    // Dropped files go through the same limit.
+    act(() => {
+      addFilesRef.current?.(names.slice(0, 3).map(text));
+    });
+    expect(rows()).toHaveLength(10);
+    expect(notice(3)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Remove f1.txt' }));
+    expect(notice(3)).not.toBeInTheDocument();
+    await pick(user, ['f11.txt']);
+    expect(rows()).toHaveLength(10);
+    expect(screen.queryByText(/Not added/)).not.toBeInTheDocument();
+  });
+
+  it('retries every failed file with one press', async () => {
+    const user = userEvent.setup();
+    renderWithApi(view(CHANNEL_A));
+    ['f1.txt', 'f2.txt', 'f3.txt'].forEach((name) => broken.add(name));
+    await pick(user, ['f1.txt', 'f2.txt', 'f3.txt']);
+    await waitFor(() => {
+      expect(screen.getAllByRole('alert')).toHaveLength(3);
+    });
+    broken.clear();
+    links.length = 0;
+    await user.click(screen.getByRole('button', { name: 'Retry all' }));
+    await waitFor(() => {
+      expect(screen.getAllByText('Uploaded')).toHaveLength(3);
+    });
+    expect(links.sort()).toEqual(['f1.txt', 'f2.txt', 'f3.txt']);
+    expect(send()).toBeEnabled();
+  });
+});

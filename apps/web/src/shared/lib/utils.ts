@@ -85,3 +85,10 @@ const twMerge = extendTailwindMerge({
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
+
+/**
+ * How long a pointer press on a control is ignored after the layout under the pointer changed: a
+ * tap meant for what was there must not hit what came in its place (UL-855, UL-863). A keyboard
+ * press (`event.detail` 0) goes to the focused control and is never ignored.
+ */
+export const MOVED_PRESS_GUARD_MS = 500;

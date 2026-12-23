@@ -256,13 +256,28 @@ export function failureOf(error: unknown, now: number = Date.now()): UploadFailu
   return apiUploadFailure(error, now) ?? { reason: 'network' };
 }
 
+export interface FileUploadsOptions {
+  /** The most rows the list holds, failed ones included; no limit by default. */
+  max?: number;
+}
+
+/** What became of the files given to `add`: `skipped` ones did not fit under `max`. */
+export interface AddedFiles {
+  added: number;
+  skipped: number;
+}
+
 /**
  * The files being uploaded for one owner (UL-261, UL-270): a channel's composer or a task's
  * card (UL-286). Not tied to either page. Switching to another owner starts an empty list and
  * aborts the uploads still running for the one left; removing a file aborts its upload.
  * A PENDING row left on the server is never shown and a later cleanup removes it.
  */
-export function useFileUploads(owner: UploadOwner, transport: UploadTransport = defaultTransport) {
+export function useFileUploads(
+  owner: UploadOwner,
+  transport: UploadTransport = defaultTransport,
+  { max = Infinity }: FileUploadsOptions = {},
+) {
   const ownerKey = ownerKeyOf(owner);
   // The list belongs to the owner it was made for: another owner reads as empty, and a late
   // result for an owner the ui has left changes nothing.
@@ -275,8 +290,11 @@ export function useFileUploads(owner: UploadOwner, transport: UploadTransport = 
   const runningRef = useRef(new Map<string, AbortController>());
   // The picked files by localId, so "Retry" can send the same File again (UL-272).
   const filesRef = useRef(new Map<string, File>());
-  // The rows whose failure a retry can fix: read by `retry` without depending on the list.
-  const retryableRef = useRef(new Set<string>());
+  // The rows whose failure a retry can fix, with when it may start: read by `retry` and
+  // `retryAll` without depending on the list.
+  const retryableRef = useRef(new Map<string, number | undefined>());
+  // The rows of the list, ahead of the next render: two `add` calls in a row must not pass `max`.
+  const listedRef = useRef(new Set<string>());
 
   // The api's ids of the files whose bytes the store took, by localId: "Retry" only completes them.
   const uploadedRef = useRef(new Map<string, string>());
@@ -286,12 +304,14 @@ export function useFileUploads(owner: UploadOwner, transport: UploadTransport = 
     const controllers = runningRef.current;
     const files = filesRef.current;
     const retryable = retryableRef.current;
+    const listed = listedRef.current;
     return () => {
       for (const controller of controllers.values()) controller.abort();
       controllers.clear();
       files.clear();
       retryable.clear();
       uploaded.clear();
+      listed.clear();
     };
   }, [ownerKey]);
 
@@ -346,7 +366,7 @@ export function useFileUploads(owner: UploadOwner, transport: UploadTransport = 
             // A removed file or a left owner: nothing to show.
             if (error instanceof UploadAbortedError) return;
             const failure = failureOf(error);
-            if (canRetry(failure)) retryableRef.current.add(localId);
+            if (canRetry(failure)) retryableRef.current.set(localId, failure.retryAt);
             update(() => ({ ...base, status: 'error', failure }));
           },
         )
@@ -358,9 +378,12 @@ export function useFileUploads(owner: UploadOwner, transport: UploadTransport = 
   );
 
   const add = useCallback(
-    (files: Iterable<File>) => {
-      for (const file of files) {
+    (files: Iterable<File>): AddedFiles => {
+      const picked = [...files];
+      const accepted = picked.slice(0, Math.max(0, max - listedRef.current.size));
+      for (const file of accepted) {
         const localId = uuidv7();
+        listedRef.current.add(localId);
         filesRef.current.set(localId, file);
         change(ownerKey, (items) => [
           ...items,
@@ -368,6 +391,35 @@ export function useFileUploads(owner: UploadOwner, transport: UploadTransport = 
         ]);
         start(ownerKey, localId, file);
       }
+      return { added: accepted.length, skipped: picked.length - accepted.length };
+    },
+    [change, max, ownerKey, start],
+  );
+
+  /** Puts the rows back to `uploading` in one update and starts their uploads. */
+  const restart = useCallback(
+    (localIds: string[]) => {
+      const files = new Map<string, File>();
+      for (const localId of localIds) {
+        const file = filesRef.current.get(localId);
+        if (!file || !retryableRef.current.delete(localId)) continue;
+        files.set(localId, file);
+      }
+      if (files.size === 0) return;
+      change(ownerKey, (items) =>
+        items.map((item) =>
+          files.has(item.localId)
+            ? {
+                localId: item.localId,
+                name: item.name,
+                size: item.size,
+                status: 'uploading',
+                progress: 0,
+              }
+            : item,
+        ),
+      );
+      for (const [localId, file] of files) start(ownerKey, localId, file);
     },
     [change, ownerKey, start],
   );
@@ -378,20 +430,20 @@ export function useFileUploads(owner: UploadOwner, transport: UploadTransport = 
    */
   const retry = useCallback(
     (localId: string) => {
-      const file = filesRef.current.get(localId);
-      if (!file || !retryableRef.current.has(localId)) return;
-      retryableRef.current.delete(localId);
-      change(ownerKey, (items) =>
-        items.map((upload) =>
-          upload.localId === localId
-            ? { localId, name: file.name, size: file.size, status: 'uploading', progress: 0 }
-            : upload,
-        ),
-      );
-      start(ownerKey, localId, file);
+      restart([localId]);
     },
-    [change, ownerKey, start],
+    [restart],
   );
+
+  /** Uploads every failed file a retry can help again, except those a rate limit still holds. */
+  const retryAll = useCallback(() => {
+    const now = Date.now();
+    restart(
+      [...retryableRef.current]
+        .filter(([, retryAt]) => retryAt === undefined || retryAt <= now)
+        .map(([localId]) => localId),
+    );
+  }, [restart]);
 
   const remove = useCallback(
     (localId: string) => {
@@ -400,6 +452,7 @@ export function useFileUploads(owner: UploadOwner, transport: UploadTransport = 
       filesRef.current.delete(localId);
       retryableRef.current.delete(localId);
       uploadedRef.current.delete(localId);
+      listedRef.current.delete(localId);
       change(ownerKey, (items) => items.filter((item) => item.localId !== localId));
     },
     [change, ownerKey],
@@ -410,8 +463,9 @@ export function useFileUploads(owner: UploadOwner, transport: UploadTransport = 
     filesRef.current.clear();
     retryableRef.current.clear();
     uploadedRef.current.clear();
+    listedRef.current.clear();
     change(ownerKey, () => []);
   }, [change, ownerKey]);
 
-  return { uploads, add, remove, retry, clear };
+  return { uploads, add, remove, retry, retryAll, clear };
 }

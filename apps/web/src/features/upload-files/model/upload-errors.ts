@@ -4,7 +4,7 @@ import { getApiErrorCode, isApiError } from '@/shared/api';
 /**
  * Why an upload failed, as the user sees it (UL-272). Who notices each one:
  * - `too_large`, `type`: the browser before any request, or the api (413, 415);
- * - `rate_limited`: the api (429, with the wait; the upload limit itself comes with UL-418);
+ * - `rate_limited`: the api (429, with the wait);
  * - `expired`: S3 refuses the PUT (403): the signed link ran out or no longer matches;
  * - `network`: no answer at all, from the api or from S3;
  * - `forbidden`: the api refuses the channel (403, 404), e.g. it was archived meanwhile;
