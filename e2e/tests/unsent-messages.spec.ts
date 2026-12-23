@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test } from '@playwright/test';
-import { loginAsSeedUser } from '../support/login.js';
+import { expect, type Page, test } from '@playwright/test';
+import { loginAsSeedUser, submitPasswordLogin } from '../support/login.js';
 import { t } from '../support/messages.js';
 import { seedUsers, seedWorkspace } from '../support/seed-users.js';
 
@@ -65,4 +65,66 @@ test('an unsent message of an open tab survives another user opening the channel
   await expect(unsent.getByText(t('chat.feed.sending'))).toHaveCount(0);
   await expect(unsent).toHaveCount(1);
   await expect(unsent.getByRole('button', { name: t('common.actions.retry') })).toHaveCount(0);
+});
+
+/** UL-837: a tab whose session ended stays open on the login page and shows its message no more. */
+test('messages of two tabs whose session ended come back once after signing in in one of them', async ({
+  page,
+  context,
+}) => {
+  const { member } = seedUsers;
+  await loginAsSeedUser(page, member);
+  const neighbour = await context.newPage();
+  const composerOf = (tab: Page) => tab.getByLabel(t('chat.composer.label'), { exact: true });
+  for (const tab of [page, neighbour]) {
+    await tab.goto(CHANNEL_PATH);
+    await expect(composerOf(tab)).toBeEditable();
+  }
+
+  // The session is over: the api refuses the access token, and there is no refresh cookie.
+  await context.route(`**${MESSAGES_PATH}`, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    return route.fulfill({
+      status: 401,
+      json: { statusCode: 401, code: 'auth.unauthorized', message: 'Unauthorized' },
+    });
+  });
+  await context.clearCookies({ name: 'refresh_token' });
+  const sends = [page, neighbour].map((tab) => ({ tab, body: `ul837-${randomUUID()}` }));
+  for (const { tab, body } of sends) {
+    await composerOf(tab).fill(body);
+    await tab.getByRole('button', { name: t('chat.composer.send') }).click();
+    await expect(tab).toHaveURL(/\/login(?:\?|$)/);
+  }
+  await context.unroute(`**${MESSAGES_PATH}`);
+
+  // No reload: the first tab stays open with its login form all the while.
+  await submitPasswordLogin(neighbour, member);
+  await expect(composerOf(neighbour)).toBeEditable();
+  const retryName = t('common.actions.retry');
+  for (const { body } of sends) {
+    const row = neighbour.getByRole('article').filter({ hasText: body });
+    await expect(row).toHaveCount(1);
+    const [stored] = await Promise.all([
+      neighbour.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          new URL(response.url()).pathname === MESSAGES_PATH,
+      ),
+      row.getByRole('button', { name: retryName }).click(),
+    ]);
+    expect(stored.ok()).toBe(true);
+    await expect(row.getByRole('button', { name: retryName })).toHaveCount(0);
+  }
+
+  // The first tab has nothing left to send: it shows both as ordinary messages.
+  await submitPasswordLogin(page, member);
+  await expect(composerOf(page)).toBeEditable();
+  for (const tab of [page, neighbour]) {
+    for (const { body } of sends) {
+      const row = tab.getByRole('article').filter({ hasText: body });
+      await expect(row).toHaveCount(1);
+      await expect(row.getByRole('button', { name: retryName })).toHaveCount(0);
+    }
+  }
 });

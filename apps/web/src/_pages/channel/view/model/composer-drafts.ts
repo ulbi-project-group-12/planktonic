@@ -177,6 +177,7 @@ function restoredRow(row: OutgoingMessage): OutgoingMessage {
   return {
     clientMsgId: row.clientMsgId,
     body: row.body,
+    ...(row.attachmentIds === undefined ? {} : { attachmentIds: row.attachmentIds }),
     createdAt: row.createdAt,
     status: 'failed',
     failure: { retryable: true, reason: 'interrupted', outcomeUnknown: true },
@@ -236,12 +237,13 @@ export async function restorePendingSends(userId: string): Promise<void> {
     for (const row of rows) saveSend(userId, channelId, row);
   }
   const claimed = await claims;
-  // A sign-out that is still under way has emptied the storage; its session ends here next.
-  if (getSessionGeneration() !== draftsGeneration) return;
-  if (sessionResets !== resetsAtStart) {
-    // Nobody sees them here, so another tab may have them. A restore that runs by now has read
-    // them as this page's own.
-    if (restoredFor !== userId) {
+  const wasReset = sessionResets !== resetsAtStart;
+  // The generation is ahead of the session while a sign-in or a sign-out is under way: the reset
+  // comes next and knows nothing of these. A sign-out has emptied the storage already.
+  if (wasReset || getSessionGeneration() !== draftsGeneration) {
+    // Nobody sees them here, so another tab may have them. A restore that runs by now, after the
+    // reset, has read them as this page's own.
+    if (!wasReset || restoredFor !== userId) {
       for (const [index, send] of comeBack.entries()) {
         if (claimed[index]) void releaseStoredSend(send.clientMsgId);
       }
@@ -258,10 +260,12 @@ export async function restorePendingSends(userId: string): Promise<void> {
   withoutMirror(() => {
     composerDraftsStore.setState((state) => {
       const restored: Record<string, OutgoingMessage[]> = {};
-      for (const [index, { channelId, row }] of comeBack.entries()) {
+      for (const [index, { channelId, row: read }] of comeBack.entries()) {
+        const copy = claimed[index];
+        const row = copy && isOutgoingRow(copy.row) ? copy.row : read;
         // A copy that is gone, or that storage did not let it take (`undefined`), does not hide the
         // message. Should another tab show it too, both send it under one key.
-        if (claimed[index] === false || settledHere.has(keyOf(row.clientMsgId))) continue;
+        if (copy === false || settledHere.has(keyOf(row.clientMsgId))) continue;
         const known = [...(state.pendingSends[channelId] ?? []), ...(restored[channelId] ?? [])];
         if (known.some((r) => keyOf(r.clientMsgId) === keyOf(row.clientMsgId))) continue;
         restored[channelId] = [...(restored[channelId] ?? []), restoredRow(row)];

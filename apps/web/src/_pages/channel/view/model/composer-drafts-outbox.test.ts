@@ -181,6 +181,31 @@ describe('unsent messages across a reload (UL-194)', () => {
     });
   });
 
+  it.each(['pending', 'failed'])(
+    'brings a %s send back with its files, also for Retry',
+    async (status) => {
+      const attachmentIds = [OTHER_CHANNEL];
+      const first = await openPage();
+      // Files alone: without them there would be nothing to send.
+      first.drafts.addPendingChannelSend(CHANNEL, { ...pending(ID_A, '', 100), attachmentIds });
+      if (status === 'failed') {
+        first.drafts.failPendingChannelSend(CHANNEL, ID_A, { retryable: true, reason: 'offline' });
+      }
+      await closePage(first);
+
+      const { drafts } = await openPage();
+      expect(drafts.getPendingChannelSend(CHANNEL, ID_A)).toMatchObject({
+        status: 'failed',
+        attachmentIds,
+      });
+      drafts.retryPendingChannelSend(CHANNEL, ID_A);
+      expect(drafts.getPendingChannelSend(CHANNEL, ID_A)).toMatchObject({
+        status: 'pending',
+        attachmentIds,
+      });
+    },
+  );
+
   it('drops a send from storage once it is confirmed or removed by the user', async () => {
     const first = await openPage();
     first.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'confirmed', 100));
@@ -795,7 +820,7 @@ describe('unsent messages across a reload (UL-194)', () => {
       if (!stored) throw new Error('nothing was stored');
       await closePage(closed);
       const dying = await loadPage();
-      expect(await dying.api.claimStoredSend(stored)).toBe(true);
+      expect(await dying.api.claimStoredSend(stored)).toBeTruthy();
       expect(await dying.api.claimStoredSend(stored)).toBe(false);
       await closePage(dying);
       stubLiveTabs([]);
@@ -976,7 +1001,7 @@ describe('unsent messages across a reload (UL-194)', () => {
       api.sessionStore.setState({ accessToken: 'token' });
       api.sessionStore.setState({ accessToken: undefined });
       const other = await loadPage();
-      expect(await other.api.claimStoredSend(read)).toBe(true);
+      expect(await other.api.claimStoredSend(read)).toMatchObject({ row: { body: 'unsent' } });
     });
 
     it('a message its own tab has taken back is not taken by one that read it as free', async () => {
@@ -992,6 +1017,61 @@ describe('unsent messages across a reload (UL-194)', () => {
       expect(await other.api.claimStoredSend(free)).toBe(false);
       await other.api.deleteAbandonedSend(free);
       expect(bodies(await other.api.readStoredSends())).toEqual(['unsent']);
+    });
+
+    it('shows the message as its tab left it last, not as it was read before that', async () => {
+      const { drafts, api } = await openPage();
+      drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'unsent', 100));
+      const endSession = () => {
+        api.sessionStore.setState({ accessToken: 'token' });
+        api.sessionStore.setState({ accessToken: undefined });
+      };
+      endSession();
+      await api.readStoredSends();
+      const other = await loadPage();
+      // Between the read and the claim the first tab takes it back, tries again and lets go.
+      const failure = { retryable: false, reason: 'rejected' } as const;
+      const query = async () => {
+        await drafts.restorePendingSends(USER);
+        drafts.retryPendingChannelSend(CHANNEL, ID_A);
+        drafts.failPendingChannelSend(CHANNEL, ID_A, failure);
+        endSession();
+        await api.readStoredSends();
+        return { held: [lockOf(api.OUTBOX_TAB_ID)], pending: [] };
+      };
+      stubLiveTabs([api.OUTBOX_TAB_ID]);
+      const locks = navigator.locks as unknown as { query: () => Promise<unknown> };
+      const plain = locks.query;
+      locks.query = () => {
+        locks.query = plain;
+        return query();
+      };
+      await other.drafts.restorePendingSends(USER);
+      expect(other.drafts.getPendingChannelSend(CHANNEL, ID_A)).toMatchObject({
+        status: 'failed',
+        failure,
+      });
+    });
+
+    it('a tab where a sign-in starts during the restore lets go of what it has just taken', async () => {
+      const closed = await openPage();
+      closed.drafts.addPendingChannelSend(CHANNEL, pending(ID_A, 'unsent', 100));
+      await closePage(closed);
+      const { drafts, api } = await loadPage();
+      stubLiveTabs([api.OUTBOX_TAB_ID]);
+      const restore = drafts.restorePendingSends(USER);
+      // The session generation changes at once, the session itself only with the answer.
+      void api.signIn({ email: 'a@users.invalid', password: 'password' });
+      await restore;
+      expect(drafts.hasPendingChannelSend(CHANNEL, ID_A)).toBe(false);
+
+      const other = await openPage();
+      expect(other.drafts.getPendingChannelSend(CHANNEL, ID_A)?.body).toBe('unsent');
+      // Now it is the other tab's: a late release here does not free it.
+      const taken = await other.api.readStoredSends();
+      expect(taken[0]?.tabId).toBe(other.api.OUTBOX_TAB_ID);
+      await api.releaseStoredSend(ID_A.toLowerCase());
+      expect(await other.api.readStoredSends()).toEqual(taken);
     });
 
     it('the same user signing in again during that gets the message here', async () => {
