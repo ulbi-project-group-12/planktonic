@@ -1057,11 +1057,24 @@ describe('ChannelView', () => {
         await postMessage(channel.id, 'Already there');
         // A closed page left this send in flight; the feed restores it for the signed-in user.
         const clientMsgId = uuidv7();
+        const attachmentIds = [uuidv7()];
+        const sent: unknown[] = [];
+        server.use(
+          http.post(`*/api/channels/${channel.id}/messages`, async ({ request }) => {
+            sent.push(await request.clone().json());
+          }),
+        );
         await saveStoredSend({
           clientMsgId,
           channelId: channel.id,
           userId: CURRENT_USER_ID,
-          row: { clientMsgId, body: 'Left behind', createdAt: Date.now(), status: 'pending' },
+          row: {
+            clientMsgId,
+            body: 'Left behind',
+            attachmentIds,
+            createdAt: Date.now(),
+            status: 'pending',
+          },
         });
         renderWithApi(view(channel.id));
 
@@ -1090,6 +1103,8 @@ describe('ChannelView', () => {
           },
           { timeout: 10_000 },
         );
+        // With its files: the message would go out without them unnoticed.
+        expect(sent).toEqual([{ clientMsgId, body: 'Left behind', attachmentIds }]);
         await waitFor(
           async () => {
             expect(await readStoredSends()).toEqual([]);

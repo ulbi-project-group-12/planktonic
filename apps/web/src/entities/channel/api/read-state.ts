@@ -1,7 +1,7 @@
 import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import type { ChannelUnread } from '@app/contracts';
-import { channelMarkRead, getSessionGeneration, messagesList } from '@/shared/api';
+import { channelMarkRead, getSessionGeneration, messagesList, sessionStore } from '@/shared/api';
 import {
   applyChannelRead,
   findChannelUnread,
@@ -70,12 +70,26 @@ export function useDoubtUnreadCount(): (channelId: string) => void {
   );
 }
 
+/**
+ * Sends a mark from a page that is going away: with `keepalive` the browser finishes the request
+ * without it. The token is given here, so that a 401 is final (`apiFetch`): the closing page might
+ * start a refresh and not live to get the new cookie, and the old one would end the session.
+ */
+function sendLastMark(channelId: string, seq: string) {
+  const { accessToken = '' } = sessionStore.getState();
+  return channelMarkRead(
+    channelId,
+    { seq },
+    { keepalive: true, headers: { Authorization: `Bearer ${accessToken}` } },
+  );
+}
+
 const leftMarks = new WeakMap<QueryClient, LeftMarks>();
 
 /**
  * Takes over the last mark of a visit when it failed while the reader was leaving the channel
- * (UL-808): it is sent again until the server has it (`createLeftMarks`). The returned function is
- * stable.
+ * (UL-808): it is sent again until the server has it, and once more when the page is closed
+ * (`createLeftMarks`). The returned function is stable.
  */
 export function useKeepLeftMark(): LeftMarks['keep'] {
   const queryClient = useQueryClient();
@@ -83,8 +97,10 @@ export function useKeepLeftMark(): LeftMarks['keep'] {
     (channelId, seq, error) => {
       let marks = leftMarks.get(queryClient);
       if (!marks) {
-        marks = createLeftMarks(queryClient, (id, position, signal) =>
-          markRead(queryClient, id, position, signal),
+        marks = createLeftMarks(
+          queryClient,
+          (id, position, signal) => markRead(queryClient, id, position, signal),
+          sendLastMark,
         );
         leftMarks.set(queryClient, marks);
       }
