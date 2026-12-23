@@ -129,7 +129,7 @@ function run({ batchSize = 10, configured = true } = {}): Promise<AiIndexResult>
     gate as unknown as ProviderGate,
   );
   const settings = settingsStub();
-  vi.spyOn(settings, 'get').mockImplementation((() => aiEnabled()));
+  vi.spyOn(settings, 'get').mockImplementation(() => aiEnabled());
   const repository = new AiChunkRepository(prisma as unknown as PrismaService);
   const processor = new AiIndexProcessor(
     [new ChannelIndexHandler(repository, embedder)],
@@ -287,11 +287,8 @@ describe('ai.index reindex-channel', () => {
     expect(chunks.size).toBe(0);
   });
 
-  it.each([
-    ['DM', null],
-    ['GROUP', null],
-  ])('skips a %s conversation', async (type, name) => {
-    channel = { type, name, lastSeq: 0n };
+  it.each(['DM', 'GROUP'])('skips a %s conversation, even one with a name', async (type) => {
+    channel = { type, name: 'pair', lastSeq: 0n };
     post(5);
 
     expect(await run()).toMatchObject({ outcome: 'SKIPPED' });
