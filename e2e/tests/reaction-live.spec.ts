@@ -95,8 +95,11 @@ test('a reaction and its removal reach the other member without a reload', async
     await reactions(owner, text)
       .getByRole('button', { name: chipName('chipMine', 1), exact: true })
       .click();
-    await expect(reactions(owner, text)).toHaveCount(0);
-    await expect(reactions(member, text)).toHaveCount(0);
+    // The row is checked first: a missing row or page would have no chips either.
+    for (const page of [owner, member]) {
+      await expect(messageRow(page, text)).toBeVisible();
+      await expect(reactions(page, text)).toHaveCount(0);
+    }
   } finally {
     await ownerContext?.close();
     await api.dispose();
