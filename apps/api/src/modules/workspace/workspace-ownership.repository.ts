@@ -30,6 +30,10 @@ export class WorkspaceOwnershipRepository {
    * id order. A role change or a removal of either person waits for the commit and then no longer
    * finds the role it expects; a deactivation of the account waits on the user row.
    *
+   * An admin who "transfers" to the current owner gets `already_owner` and nothing is written. That
+   * is the former owner repeating after a lost answer, but any other admin gets the same: the roles
+   * do not tell them apart, and the answer holds only what a member already sees.
+   *
    * `targetRole` is the role the access check saw. `onTransferred` writes the audit record in the
    * same transaction.
    */

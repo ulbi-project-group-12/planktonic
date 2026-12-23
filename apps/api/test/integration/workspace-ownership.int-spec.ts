@@ -59,7 +59,10 @@ async function confirmed(userId: string, at = new Date()): Promise<string> {
   const { sid } = JSON.parse(
     Buffer.from(header.split('.')[1] ?? '', 'base64url').toString('utf8'),
   ) as { sid: string };
-  await stand.prisma.session.update({ where: { id: sid }, data: { reauthenticatedAt: at } });
+  await stand.prisma.session.update({
+    where: { id: sid },
+    data: { reauthenticatedAt: at, reauthMethod: 'PASSWORD' },
+  });
   return header;
 }
 
