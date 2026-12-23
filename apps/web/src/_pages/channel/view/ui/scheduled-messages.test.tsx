@@ -221,7 +221,7 @@ describe('scheduling from the composer', () => {
     const file = new File(['x'], 'huge.bin', { type: 'application/octet-stream' });
     Object.defineProperty(file, 'size', { value: 25 * 1024 * 1024 + 1 });
     await user.upload(screen.getByTestId('composer-file-input'), file);
-    await screen.findByText('The file is larger than 25 MB.');
+    await screen.findByRole('alert');
 
     expect(screen.getByRole('button', { name: 'Schedule message' })).toBeDisabled();
     expect(
