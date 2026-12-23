@@ -1,0 +1,213 @@
+import { Logger } from '@nestjs/common';
+import OpenAI, { APIError } from 'openai';
+import { AI_CHUNK_DIM, type EmbedEnv } from '../../core/config/worker-env.js';
+import {
+  AiEmbedFailedError,
+  AiEmbedNotConfiguredError,
+  type AiEmbedResponseProblem,
+  AiEmbedResponseInvalidError,
+} from './ai-errors.js';
+import { asProviderThrottle } from './ai-failure.js';
+import type { AiPriority } from './ai-priority.js';
+import {
+  AI_BACKGROUND_DAY_SHARE,
+  AI_EMBED_GATE_KEY,
+  type AiSharedLimits,
+  type ProviderGate,
+  ProviderGateBusyError,
+} from './provider-gate.js';
+
+/** The longest text of one input (string length). bge-m3 reads 8192 tokens, so it always fits. */
+export const AI_EMBED_MAX_INPUT_CHARS = 4_000;
+
+/** One request's ceiling: a batch of short texts takes seconds. */
+export const AI_EMBED_TIMEOUT_MS = 60_000;
+
+export interface AiEmbedRequest {
+  /** At most `batchSize` texts of up to AI_EMBED_MAX_INPUT_CHARS each. */
+  inputs: readonly string[];
+  /** The priority of the job that asks: background work leaves a part of the limits to people. */
+  priority: AiPriority;
+  signal?: AbortSignal;
+}
+
+export interface AiEmbedResult {
+  /** One vector of AI_CHUNK_DIM finite numbers per input, in the order of the inputs. */
+  vectors: number[][];
+  model: string;
+  tokens: number;
+}
+
+/** What the client needs from the environment; `null` when the worker has no embedding provider. */
+export interface AiEmbedderConfig {
+  baseURL: string;
+  apiKey: string;
+  model: string;
+  batchSize: number;
+  /** `rpd` is in tokens. */
+  limits: AiSharedLimits;
+}
+
+export function aiEmbedderConfigFromEnv(env: EmbedEnv): AiEmbedderConfig | null {
+  const { EMBED_BASE_URL, EMBED_API_KEY, AI_EMBED_MODEL } = env;
+  // validateWorkerEnv already refused a partial set.
+  if (EMBED_BASE_URL === undefined || EMBED_API_KEY === undefined || AI_EMBED_MODEL === undefined)
+    return null;
+  return {
+    baseURL: EMBED_BASE_URL,
+    apiKey: EMBED_API_KEY,
+    model: AI_EMBED_MODEL,
+    batchSize: env.AI_EMBED_BATCH_SIZE,
+    limits: {
+      rpm: env.AI_SHARED_EMBED_RPM,
+      rpd: env.AI_SHARED_EMBED_TPD,
+      backgroundShare: AI_BACKGROUND_DAY_SHARE,
+    },
+  };
+}
+
+/** No tokenizer here: two characters per token is a rough guess, corrected by the real usage. */
+export function estimateEmbedTokens(inputs: readonly string[]): number {
+  const chars = inputs.reduce((total, input) => total + input.length, 0);
+  return Math.max(1, Math.ceil(chars / 2));
+}
+
+/**
+ * The only way the code calls an embedding model (UL-387): any OpenAI-compatible endpoint, set up
+ * apart from the chat model. Like `AiProvider`, every call takes a slot from the
+ * {@link ProviderGate} first and a 429 comes back as {@link ProviderGateBusyError}.
+ *
+ * The texts are people's messages: no log line and no error of this class carries any of them.
+ */
+export class AiEmbedder {
+  private readonly logger = new Logger(AiEmbedder.name);
+  private readonly client: OpenAI | null;
+
+  constructor(
+    private readonly config: AiEmbedderConfig | null,
+    private readonly gate: ProviderGate,
+  ) {
+    this.client =
+      config === null
+        ? null
+        : new OpenAI({
+            // The same choices as in AiProvider, for the same reasons.
+            baseURL: config.baseURL,
+            apiKey: config.apiKey,
+            organization: null,
+            project: null,
+            maxRetries: 0,
+            timeout: AI_EMBED_TIMEOUT_MS,
+            logLevel: 'off',
+          });
+  }
+
+  /** Whether the worker has an embedding provider at all. */
+  get configured(): boolean {
+    return this.client !== null;
+  }
+
+  /** The model every vector comes from; null without a provider. */
+  get model(): string | null {
+    return this.config?.model ?? null;
+  }
+
+  /** The most inputs of one call. */
+  get batchSize(): number {
+    return this.config?.batchSize ?? 1;
+  }
+
+  async embed({ inputs, priority, signal }: AiEmbedRequest): Promise<AiEmbedResult> {
+    if (this.client === null || this.config === null) throw new AiEmbedNotConfiguredError();
+    const { model, batchSize, limits } = this.config;
+    // A larger call could cost more than a whole day allows and wait for ever.
+    if (
+      inputs.length === 0 ||
+      inputs.length > batchSize ||
+      inputs.some((input) => input.length > AI_EMBED_MAX_INPUT_CHARS)
+    ) {
+      throw new RangeError(
+        `embed takes 1 to ${String(batchSize)} inputs of at most ${String(AI_EMBED_MAX_INPUT_CHARS)} characters`,
+      );
+    }
+    const startedAt = performance.now();
+    const estimate = estimateEmbedTokens(inputs);
+    const slot = await this.gate.acquire(AI_EMBED_GATE_KEY, priority, { limits, cost: estimate });
+    if (!slot.allowed) throw new ProviderGateBusyError(slot);
+
+    const call = `model=${model} inputs=${String(inputs.length)}`;
+    let response: unknown;
+    try {
+      response = await this.client.embeddings.create(
+        // The SDK asks for base64 when no format is named, which not every server knows.
+        { model, input: [...inputs], encoding_format: 'float' },
+        { signal },
+      );
+    } catch (error) {
+      const status = error instanceof APIError ? (error as { status?: number }).status : undefined;
+      const kind = error instanceof Error ? error.constructor.name : 'unknown';
+      this.logger.warn(
+        `embed failed ${call} status=${String(status ?? 'none')} error=${kind} durationMs=${durationSince(startedAt)}`,
+      );
+      const throttle = asProviderThrottle(error);
+      if (throttle === null) throw new AiEmbedFailedError(kind, status);
+      const retryInMs = await this.gate.throttled(AI_EMBED_GATE_KEY, throttle.retryAfterMs);
+      throw new ProviderGateBusyError({ reason: 'cooldown', retryInMs });
+    }
+    await this.gate.succeeded(AI_EMBED_GATE_KEY);
+
+    const tokens = usedTokens(response) ?? estimate;
+    await this.gate.settle(AI_EMBED_GATE_KEY, priority, tokens - estimate, slot.day);
+
+    const vectors = readVectors(response, inputs.length);
+    const usage = `${call} tokens=${String(tokens)} durationMs=${durationSince(startedAt)}`;
+    if (typeof vectors === 'string') {
+      this.logger.warn(`embed rejected problem=${vectors} ${usage}`);
+      throw new AiEmbedResponseInvalidError(vectors, model, tokens);
+    }
+    this.logger.log(`embed ok ${usage}`);
+    return { vectors, model, tokens };
+  }
+}
+
+/** A property of a value the server sent: its shape is not trusted. */
+function field(value: unknown, name: string): unknown {
+  return typeof value === 'object' && value !== null
+    ? (value as Record<string, unknown>)[name]
+    : undefined;
+}
+
+function usedTokens(response: unknown): number | undefined {
+  const usage = field(response, 'usage');
+  return [field(usage, 'prompt_tokens'), field(usage, 'total_tokens')].find(
+    (value): value is number => Number.isSafeInteger(value) && (value as number) > 0,
+  );
+}
+
+/** The vectors in the order of the inputs, or why the answer cannot be used. */
+function readVectors(response: unknown, count: number): number[][] | AiEmbedResponseProblem {
+  const items = field(response, 'data');
+  if (!Array.isArray(items) || items.length !== count) return 'count';
+  const byIndex = new Map<number, unknown>();
+  for (const item of items as unknown[]) {
+    const index = field(item, 'index');
+    if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= count)
+      return 'index';
+    byIndex.set(index, field(item, 'embedding'));
+  }
+  // `count` items on fewer places: some input has two vectors and another one none.
+  if (byIndex.size !== count) return 'index';
+
+  const vectors: number[][] = [];
+  for (let index = 0; index < count; index += 1) {
+    const vector = byIndex.get(index);
+    if (!Array.isArray(vector) || vector.length !== AI_CHUNK_DIM) return 'dimension';
+    if (!vector.every((value) => Number.isFinite(value))) return 'not_a_number';
+    vectors.push(vector as number[]);
+  }
+  return vectors;
+}
+
+function durationSince(startedAt: number): string {
+  return String(Math.round(performance.now() - startedAt));
+}
