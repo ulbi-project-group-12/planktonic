@@ -2,15 +2,19 @@ import { describe, expect, it } from 'vitest';
 import {
   AI_QUESTION_MAX_LENGTH,
   AI_REQUEST_ERROR_CODES,
+  AI_TASK_DRAFTS_MAX,
   AiCitation,
   AiQuotaExhaustedResponse,
   AiRequest,
+  AiResult,
   AiScope,
   AiStatus,
+  AiTaskDraftSchema,
   CreateAiRequestSchema,
   isAiTerminalStatus,
 } from './ai.js';
 import { ERROR_MESSAGES } from './errors.js';
+import { TASK_DESCRIPTION_MAX_LENGTH, TASK_TITLE_MAX_LENGTH } from './task.js';
 import { AI_DELTA_EVENT, AI_STATUS_EVENT, SERVER_TO_CLIENT_EVENT_SCHEMAS } from './realtime.js';
 
 const REQUEST_ID = '00000000-0000-7000-8000-000000000001';
@@ -99,6 +103,35 @@ describe('AiCitation', () => {
 
   it('numbers sources from 1', () => {
     expect(AiCitation.safeParse({ ...base, n: 0, state: 'DELETED' }).success).toBe(false);
+  });
+});
+
+describe('AiResult task drafts (UL-409)', () => {
+  const draft = { title: 'Move the launch', description: '', assigneeId: SOURCE_ID };
+  const result = { text: 'Launch plan.', sufficient: true, citations: [] };
+
+  it('stays valid without drafts, as every other kind stores it', () => {
+    expect(AiResult.parse(result)).toEqual(result);
+    expect(AiResult.parse({ ...result, taskDrafts: [] }).taskDrafts).toEqual([]);
+  });
+
+  it(`accepts up to ${String(AI_TASK_DRAFTS_MAX)} drafts`, () => {
+    const drafts = (length: number) => ({
+      ...result,
+      taskDrafts: Array.from({ length }, () => draft),
+    });
+    expect(AiResult.safeParse(drafts(AI_TASK_DRAFTS_MAX)).success).toBe(true);
+    expect(AiResult.safeParse(drafts(AI_TASK_DRAFTS_MAX + 1)).success).toBe(false);
+  });
+
+  it('holds a draft to the rules of a task', () => {
+    const valid = (change: object) => AiTaskDraftSchema.safeParse({ ...draft, ...change }).success;
+    expect(valid({ assigneeId: null })).toBe(true);
+    expect(valid({ assigneeId: undefined })).toBe(false);
+    expect(valid({ assigneeId: 'Anna' })).toBe(false);
+    expect(valid({ title: ' ' })).toBe(false);
+    expect(valid({ title: 'x'.repeat(TASK_TITLE_MAX_LENGTH + 1) })).toBe(false);
+    expect(valid({ description: 'x'.repeat(TASK_DESCRIPTION_MAX_LENGTH + 1) })).toBe(false);
   });
 });
 

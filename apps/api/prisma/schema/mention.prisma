@@ -7,7 +7,8 @@
 // A separate table rather than a per-recipient flag: reading is tracked by one `lastReadSeq`
 // pointer per channel, not per message, so "unread mentions" are the rows with `seq` above it
 // (UL-236), served by the (user_id, channel_id, seq) index. `channel_id` and `seq` repeat the
-// message's on purpose, so that count needs no join.
+// message's on purpose, so that count needs no join. A mention in a thread reply (UL-841) has no
+// `seq`, like the reply itself, so it is a row and a notification but never a channel counter.
 enum MentionKind {
   /// Named with `<@userId>`.
   USER
@@ -22,8 +23,8 @@ model Mention {
   userId    String      @map("user_id") @db.Uuid
   messageId String      @map("message_id") @db.Uuid
   channelId String      @map("channel_id") @db.Uuid
-  /// The message's `seq` in its channel.
-  seq       BigInt
+  /// The message's `seq` in its channel; null for a thread reply, which has none.
+  seq       BigInt?
   kind      MentionKind
   createdAt DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
 

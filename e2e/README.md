@@ -168,6 +168,9 @@ Before calling it stable, run it ten times in a row:
 pnpm e2e:multi -- --repeat-each=10 demo-1
 ```
 
+`tests/board-live.multi.spec.ts` (UL-299): the owner drags a card on the project board, and it moves
+on the board the member has open on the other replica.
+
 In CI the `e2e-multi` job runs `pnpm e2e:multi` under the same `e2e-changes` gate as `e2e` and
 uploads `playwright-e2e-multi-artifacts` (report, traces) and prints the stand's container logs
 when it fails. Like `e2e`, it is not a required check.

@@ -240,8 +240,8 @@ export type TaskResponse = z.infer<typeof TaskResponseSchema>;
 
 /**
  * A board position (UL-293): a fractional-indexing key. Keys compare byte-wise (`COLLATE "C"`,
- * ADR-0003); the board answer is already in that order, so a client never sorts by it. It is
- * exposed for the moving slices that come later (UL-295).
+ * ADR-0003); the board answer is already in that order. A client needs it only to place the card
+ * of a `task:moved` event (UL-299).
  */
 export const BoardPositionSchema = z.string().min(1);
 

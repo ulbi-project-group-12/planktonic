@@ -36,7 +36,10 @@ import { renderWithApi } from '@/shared/lib/testing';
 import { ChannelView } from './channel-view';
 
 const replace = vi.fn();
-vi.mock('next/navigation', () => ({ useRouter: () => ({ replace }) }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ replace }),
+  useSearchParams: () => new URLSearchParams(window.location.search),
+}));
 
 // jsdom does not implement scrollIntoView (the DOM types claim it exists); the virtual feed's
 // focus handler calls it when a row control (Retry/Cancel/Delete) receives focus.

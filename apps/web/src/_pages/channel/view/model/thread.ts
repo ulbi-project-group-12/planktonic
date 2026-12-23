@@ -42,7 +42,8 @@ import { classifySendError, keyOf, OfflineError } from './outgoing-messages';
 /**
  * The thread panel (UL-243): which thread is open, and the thread's replies in the query cache.
  *
- * The open thread is UI state (architecture §3.3), kept in Zustand outside the URL. It belongs to
+ * The open thread is UI state (architecture §3.3), kept in Zustand outside the URL; a link may name
+ * a thread to open (`?thread=`, `useThreadLink`). It belongs to
  * one channel: `useOpenThread` answers only for that channel, so switching channels hides the
  * panel, and coming back does not reopen a thread from long ago (`ChannelView` closes it).
  */
@@ -72,6 +73,13 @@ export function openThread(channelId: string, rootId: string): void {
 /** Closes the panel. */
 export function closeThread(): void {
   openThreadStore.setState({ open: null });
+}
+
+/** Calls `listener` whenever another thread opens or the open one closes; returns the unsubscribe. */
+export function onOpenThreadChange(listener: (open: OpenThreadState['open']) => void): () => void {
+  return openThreadStore.subscribe(({ open }) => {
+    listener(open);
+  });
 }
 
 /** The root id of the thread open in this channel, or null. */

@@ -1,6 +1,6 @@
 'use client';
 
-import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Pencil, Trash2, X } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH, type ThreadReplyResponse } from '@app/contracts';
@@ -8,7 +8,16 @@ import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { useWorkspaceMembers } from '@/entities/workspace';
 import { getApiErrorCode, hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
 import { cn } from '@/shared/lib';
-import { Alert, Button, Modal, Spinner, Textarea, Typography } from '@/shared/ui';
+import {
+  Alert,
+  Button,
+  Modal,
+  Spinner,
+  Textarea,
+  Typography,
+  type MentionDirectory,
+  MentionsProvider,
+} from '@/shared/ui';
 import {
   removePendingChannelSend,
   retryPendingChannelSend,
@@ -24,11 +33,28 @@ import {
   useThread,
   useThreadCatchUp,
 } from '../model/thread';
-import { MessageComposer } from './message-composer';
+import {
+  decodeMentions,
+  encodeMentions,
+  keepPresentPicks,
+  type MentionPick,
+} from '../model/mention-input';
+import { MessageComposer, type MentionSource } from './message-composer';
 
 type ReplyRow = FeedRow<ThreadReplyResponse>;
 
 const NO_REPLIES: readonly ThreadReplyResponse[] = [];
+
+/**
+ * The unfinished edit of a reply. It lives above the panel, so closing the panel (browser Back does
+ * too) or opening another thread keeps the text, as the feed keeps its own.
+ */
+export interface ReplyEdit {
+  reply: ThreadReplyResponse;
+  /** What the editor shows: `@Name` for the mentions in `picks`, not the stored `<@userId>`. */
+  text: string;
+  picks: MentionPick[];
+}
 
 interface ThreadPanelProps {
   workspaceSlug: string;
@@ -37,6 +63,13 @@ interface ThreadPanelProps {
   isArchived: boolean;
   /** The channel's managers (or workspace admins in a DM or group) may delete others' replies. */
   canModerate: boolean;
+  /** A reply to scroll to and highlight (`?thread=…&message=…`, UL-841). */
+  targetReplyId?: string | null;
+  /** Whom the `@` suggestions of the reply composer offer: the channel's own (UL-841). */
+  mentionSource?: MentionSource;
+  /** The unfinished edit in this thread; `onEditChange` also works after the panel has closed. */
+  editing: ReplyEdit | null;
+  onEditChange: (change: (current: ReplyEdit | null) => ReplyEdit | null) => void;
 }
 
 /**
@@ -53,6 +86,10 @@ export function ThreadPanel({
   rootId,
   isArchived,
   canModerate,
+  targetReplyId = null,
+  mentionSource,
+  editing,
+  onEditChange,
 }: ThreadPanelProps) {
   const t = useTranslations('chat.thread');
   const tFeed = useTranslations('chat.feed');
@@ -73,16 +110,20 @@ export function ThreadPanel({
   useEffect(() => {
     panelRef.current?.focus({ preventScroll: true });
   }, []);
-  const [editing, setEditing] = useState<{ reply: ThreadReplyResponse; text: string } | null>(null);
   const [deleting, setDeleting] = useState<ThreadReplyResponse | null>(null);
   const memberNames = useMemo(
     () => new Map((members.data ?? []).map((member) => [member.userId, member.name])),
     [members.data],
   );
   const ownName = me.data?.name ?? tFeed('unknownAuthor');
+  const mentionDirectory = useMemo<MentionDirectory>(
+    () => ({ currentUserId, nameOf: (userId) => memberNames.get(userId.toLowerCase()) }),
+    [memberNames, currentUserId],
+  );
   const nameOf = (userId: string) => memberNames.get(userId) ?? tFeed('unknownAuthor');
 
   const replies = thread.data?.replies;
+  const highlightedId = useReplyTarget(thread, targetReplyId, panelRef);
   // The feed's merge, reused: confirmed replies, then this client's unconfirmed ones. The row
   // types only need the fields replies share with channel messages.
   const rows = useMemo(
@@ -90,6 +131,7 @@ export function ThreadPanel({
     [replies, pendingSends, currentUserId],
   );
 
+  const isEditing = editing !== null;
   const replyActions = useMemo<MessageRowAction[]>(
     () => [
       {
@@ -97,9 +139,16 @@ export function ThreadPanel({
         label: tFeed('editAction'),
         icon: <Pencil className="size-3.5 text-fg-muted" />,
         visible: ({ isOwnMessage }) => isOwnMessage && !isArchived,
+        // One edit at a time: another reply's unsaved text is never replaced.
+        disabled: isEditing,
         onSelect: ({ message }) => {
           const reply = replies?.find((item) => item.id === message.id);
-          if (reply) setEditing({ reply, text: reply.body });
+          if (reply) {
+            onEditChange(() => ({
+              reply,
+              ...decodeMentions(reply.body, mentionDirectory.nameOf),
+            }));
+          }
         },
       },
       {
@@ -114,7 +163,7 @@ export function ThreadPanel({
         },
       },
     ],
-    [tFeed, isArchived, canModerate, replies],
+    [tFeed, isArchived, canModerate, replies, mentionDirectory, isEditing, onEditChange],
   );
 
   const failureText = (row: Extract<ReplyRow, { status: 'failed' }>) =>
@@ -137,11 +186,27 @@ export function ThreadPanel({
             rootId={rootId}
             reply={editing.reply}
             text={editing.text}
+            picks={editing.picks}
             onChange={(text) => {
-              setEditing({ reply: editing.reply, text });
+              onEditChange(
+                (current) =>
+                  // A mention that was deleted is forgotten: the same name typed by hand is text.
+                  current && { ...current, text, picks: keepPresentPicks(text, current.picks) },
+              );
             }}
-            onDone={() => {
-              setEditing(null);
+            onCancel={() => {
+              onEditChange(() => null);
+            }}
+            onSaved={(saved, savedText) => {
+              onEditChange((current) => {
+                // An answer older than what the editor stands on (another save was quicker, or the
+                // edit was opened anew) says nothing about it.
+                if (current?.reply.id !== saved.id || saved.version <= current.reply.version) {
+                  return current;
+                }
+                // Typed on while it was being saved: the rest stays, on the version just saved.
+                return current.text === savedText ? null : { ...current, reply: saved };
+              });
             }}
           />
         );
@@ -150,6 +215,11 @@ export function ThreadPanel({
         <MessageRow
           key={reply.id}
           message={reply}
+          tabIndex={-1}
+          className={cn(
+            'focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset',
+            reply.id === highlightedId && 'bg-brand-subtle',
+          )}
           workspaceSlug={workspaceSlug}
           authorName={nameOf(reply.authorId)}
           isOwnMessage={reply.authorId === currentUserId}
@@ -295,7 +365,7 @@ export function ThreadPanel({
             )}
           </div>
         ) : root ? (
-          <>
+          <MentionsProvider value={mentionDirectory}>
             <MessageRow
               message={root}
               workspaceSlug={workspaceSlug}
@@ -323,7 +393,7 @@ export function ThreadPanel({
                 {t('loadMore')}
               </Button>
             ) : null}
-          </>
+          </MentionsProvider>
         ) : null}
       </div>
       {root ? (
@@ -334,6 +404,7 @@ export function ThreadPanel({
           inputRef={composerRef}
           draftKey={draftKey}
           placeholder={t('placeholder')}
+          mentionSource={mentionSource}
           onSubmitMessage={(clientMsgId, body) => {
             send.mutate({ channelId, rootId, clientMsgId, body });
           }}
@@ -354,23 +425,86 @@ export function ThreadPanel({
   );
 }
 
+/**
+ * Brings the reply a link names into view (UL-841): reads the thread's pages forward until it is
+ * loaded, scrolls to it once and returns its id for the highlight. A failed page stops the search,
+ * and a reply that is not in the thread leaves the panel as it is. The keyboard focus moves to the
+ * reply only from the panel itself, never away from where the user has put it.
+ */
+function useReplyTarget(
+  {
+    data,
+    hasNextPage,
+    isFetching,
+    isFetchNextPageError,
+    fetchNextPage,
+  }: ReturnType<typeof useThread>,
+  targetId: string | null,
+  panelRef: RefObject<HTMLElement | null>,
+): string | null {
+  const [shownId, setShownId] = useState<string | null>(null);
+  const found = data?.replies.some((reply) => reply.id === targetId) ?? false;
+  const pending = targetId !== null && shownId !== targetId;
+
+  useEffect(() => {
+    if (!pending || found || !hasNextPage || isFetching || isFetchNextPageError) return;
+    void fetchNextPage();
+    // `data`: on a fast answer the start and the end of a read reach React in one render, where
+    // nothing but the new page tells that another one may be needed.
+  }, [pending, found, data, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
+
+  useEffect(() => {
+    if (!pending || !found) return undefined;
+    const frame = requestAnimationFrame(() => {
+      const panel = panelRef.current;
+      // The row, or the editor in its place.
+      const row = panel?.querySelector<HTMLElement>(`[data-message-id="${targetId}"]`);
+      if (!row) return;
+      setShownId(targetId);
+      row.scrollIntoView({ block: 'center' });
+      if (document.activeElement === panel) {
+        (row.querySelector('textarea') ?? row).focus({ preventScroll: true });
+      }
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [pending, found, targetId, panelRef]);
+
+  return shownId === targetId ? shownId : null;
+}
+
 interface ReplyEditorProps {
   channelId: string;
   rootId: string;
   reply: ThreadReplyResponse;
   text: string;
+  /** The mentions `text` shows as `@Name`. */
+  picks: readonly MentionPick[];
   onChange: (text: string) => void;
-  onDone: () => void;
+  onCancel: () => void;
+  /** `text` was saved as `reply`; called after the editor has gone too. */
+  onSaved: (reply: ThreadReplyResponse, text: string) => void;
 }
 
 /** Inline editor of one reply: saves on the version read, keeps the text on any error. */
-function ReplyEditor({ channelId, rootId, reply, text, onChange, onDone }: ReplyEditorProps) {
+function ReplyEditor({
+  channelId,
+  rootId,
+  reply,
+  text,
+  picks,
+  onChange,
+  onCancel,
+  onSaved,
+}: ReplyEditorProps) {
   const t = useTranslations('chat.editor');
   const tCommon = useTranslations('common.actions');
   const errorText = useApiErrorText();
   const edit = useEditReply();
   const empty = text.trim() === '';
-  const overLimit = text.length > MESSAGE_BODY_MAX_LENGTH;
+  const body = encodeMentions(text, picks);
+  const overLimit = body.length > MESSAGE_BODY_MAX_LENGTH;
   const conflict = getApiErrorCode(edit.error)?.code === 'message.version_conflict';
   const error = overLimit
     ? t('tooLong', { max: MESSAGE_BODY_MAX_LENGTH })
@@ -381,7 +515,7 @@ function ReplyEditor({ channelId, rootId, reply, text, onChange, onDone }: Reply
       : undefined;
 
   return (
-    <div className="flex flex-col gap-2 px-3 py-2">
+    <div data-message-id={reply.id} className="flex flex-col gap-2 px-3 py-2">
       <Textarea
         value={text}
         aria-label={t('label')}
@@ -391,7 +525,7 @@ function ReplyEditor({ channelId, rootId, reply, text, onChange, onDone }: Reply
       />
       {error ? <Alert palette="danger" title={error} /> : null}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="subtle" size="s" onClick={onDone}>
+        <Button type="button" variant="subtle" size="s" onClick={onCancel}>
           {tCommon('cancel')}
         </Button>
         <Button
@@ -400,10 +534,16 @@ function ReplyEditor({ channelId, rootId, reply, text, onChange, onDone }: Reply
           disabled={empty || overLimit}
           loading={edit.isPending}
           onClick={() => {
-            edit.mutate(
-              { channelId, rootId, replyId: reply.id, body: text, version: reply.version },
-              { onSuccess: onDone },
-            );
+            // `mutate`'s own callbacks are dropped once the panel closes; the promise is not.
+            edit
+              .mutateAsync({ channelId, rootId, replyId: reply.id, body, version: reply.version })
+              .then(
+                (saved) => {
+                  onSaved(saved, text);
+                },
+                // Shown from `edit.error`.
+                () => undefined,
+              );
           }}
         >
           {t('save')}

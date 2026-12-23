@@ -181,6 +181,10 @@ const WORD_CHAR = /^[\p{L}\p{N}_]$/u;
  * where `@Label` would not encode back), the token of someone `nameOf` does not know, and one whose
  * `@Label` is already in the body as plain text or is `@here`: decoding would lose the mention on
  * save, or make the plain text one.
+ *
+ * A body whose names would still not encode back exactly (two mentions with nothing between them,
+ * `<@Ann> Lee` next to a mention of Ann Lee) comes back as written, with no picks: an edit must never
+ * change a mention its author did not touch.
  */
 export function decodeMentions(
   body: string,
@@ -228,5 +232,12 @@ export function decodeMentions(
     picks.set(id.toLowerCase(), { label, userId: id.toLowerCase() });
     return `@${label}`;
   });
-  return { text, picks: [...picks.values()] };
+  const used = [...picks.values()];
+  // Ids compare in any letter case: `encodeMentions` writes them in lower case, a token left as it
+  // was keeps its own.
+  const lowerCaseIds = (value: string) =>
+    value.replace(new RegExp(USER_MENTION_PATTERN.source, 'g'), (token) => token.toLowerCase());
+  if (lowerCaseIds(encodeMentions(text, used)) !== lowerCaseIds(body))
+    return { text: body, picks: [] };
+  return { text, picks: used };
 }

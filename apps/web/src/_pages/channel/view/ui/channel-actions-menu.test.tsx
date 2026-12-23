@@ -1,0 +1,277 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
+import { delay, HttpResponse, http } from 'msw';
+import { VirtuosoMockContext } from 'react-virtuoso';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { getNotificationLevelGetQueryKey } from '@/shared/api';
+import { server } from '@/shared/api-mocks-node';
+import { renderWithApi } from '@/shared/lib/testing';
+import { ChannelView } from './channel-view';
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+const SLUG = 'chan-menu';
+const CHANNEL_ID = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e71';
+
+let puts: unknown[] = [];
+let level = 'ALL';
+
+beforeEach(() => {
+  puts = [];
+  level = 'ALL';
+  server.use(
+    http.get('*/api/channels/:channelId/notification-level', () => HttpResponse.json({ level })),
+    http.put('*/api/channels/:channelId/notification-level', async ({ request }) => {
+      puts.push(await request.json());
+      // The change stays in flight: the tests look at what can be done meanwhile.
+      await delay('infinite');
+      return HttpResponse.json({ level: 'NONE' });
+    }),
+  );
+});
+
+function open(channel: Record<string, unknown> = {}) {
+  server.use(
+    http.get(`*/api/workspaces/${SLUG}/channels/${CHANNEL_ID}`, () =>
+      HttpResponse.json({
+        id: CHANNEL_ID,
+        name: 'general',
+        description: '',
+        type: 'PUBLIC',
+        projectKey: 'WEB',
+        archivedAt: null,
+        canManageChannel: true,
+        ...channel,
+      }),
+    ),
+  );
+  const { queryClient } = renderWithApi(
+    <VirtuosoMockContext value={{ viewportHeight: 300, itemHeight: 60 }}>
+      <ChannelView workspaceSlug={SLUG} channelId={CHANNEL_ID} />
+    </VirtuosoMockContext>,
+  );
+  return Object.assign(userEvent.setup(), { queryClient });
+}
+
+const more = () => screen.findByRole('button', { name: 'More channel actions' });
+
+async function openMenu(user: UserEvent) {
+  await user.click(await more());
+  return screen.getByRole('menu');
+}
+
+const names = (menu: HTMLElement) =>
+  [...menu.querySelectorAll('[role^=menuitem]')].map((item) => item.textContent);
+
+describe('ChannelActionsMenu (UL-853)', () => {
+  it.each([
+    [
+      'a public channel its manager',
+      {},
+      ['Members', 'Settings', 'All', 'Mentions only', 'Nothing'],
+    ],
+    [
+      'a private channel',
+      { type: 'PRIVATE' },
+      ['Members', 'Settings', 'Leave channel', 'All', 'Mentions only', 'Nothing'],
+    ],
+    [
+      'an archived channel',
+      { type: 'PRIVATE', archivedAt: '2026-12-01T00:00:00.000Z' },
+      ['Members', 'Leave channel', 'All', 'Mentions only', 'Nothing'],
+    ],
+    ['a group', { type: 'GROUP', name: '', canManageChannel: false }, ['Leave group']],
+  ])('offers %s its actions', async (_case, channel, expected) => {
+    const user = open(channel);
+    const menu = await openMenu(user);
+    await waitFor(() => {
+      expect(names(menu)).toEqual(expected);
+    });
+  });
+
+  it('has no button in a direct message', async () => {
+    open({
+      type: 'DM',
+      name: '',
+      canManageChannel: false,
+      directMessagePeer: { userId: CHANNEL_ID, name: 'Maria', active: true },
+    });
+    expect(await screen.findByRole('heading', { name: 'Maria' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'More channel actions' })).not.toBeInTheDocument();
+  });
+
+  it('leaves the level out when it is not the user’s to see', async () => {
+    server.use(
+      http.get('*/api/channels/:channelId/notification-level', () =>
+        HttpResponse.json({ statusCode: 403, code: 'common.forbidden' }, { status: 403 }),
+      ),
+    );
+    const user = open();
+    const menu = await openMenu(user);
+    await waitFor(() => {
+      expect(names(menu)).toEqual(['Members', 'Settings']);
+    });
+  });
+
+  it('keeps the place of the choices while the level loads, below the other actions', async () => {
+    let answer: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.get('*/api/channels/:channelId/notification-level', async () => {
+        await answered;
+        return HttpResponse.json({ level: 'ALL' });
+      }),
+    );
+    const user = open();
+    const menu = await openMenu(user);
+    const items = () => [...menu.querySelectorAll('[role^=menuitem]')];
+    const loading = items();
+    expect(loading.map((item) => item.textContent)).toEqual([
+      'Members',
+      'Settings',
+      'All',
+      'Mentions only',
+      'Nothing',
+    ]);
+    for (const item of loading.slice(2)) expect(item).toHaveAttribute('aria-disabled', 'true');
+    expect(within(menu).queryByRole('menuitem', { name: 'Retry' })).not.toBeInTheDocument();
+
+    answer();
+    await waitFor(() => {
+      expect(within(menu).getByRole('menuitemradio', { name: 'All' })).toBeChecked();
+    });
+    expect(items()).toEqual(loading);
+  });
+
+  it('closes when the layout hides its button, and focuses the title', async () => {
+    const user = open();
+    const trigger = await more();
+    await user.click(trigger);
+    // What `desktop-s:hidden` does once the window is wide; jsdom has no CSS.
+    trigger.style.display = 'none';
+    fireEvent(window, new Event('resize'));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'general' })).toHaveFocus();
+    });
+  });
+
+  it('works from the keyboard and gives the focus back on Escape', async () => {
+    const user = open();
+    const trigger = await more();
+    trigger.focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => {
+      expect(screen.getByRole('menuitemradio', { name: 'All' })).toBeInTheDocument();
+    });
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('menu')).toContainElement(document.activeElement as HTMLElement);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(trigger).toHaveFocus();
+    });
+  });
+
+  it.each([
+    ['Members', 'Channel members'],
+    ['Settings', 'Channel settings'],
+    ['Leave channel', 'Are you sure you want to leave this channel?'],
+  ])('opens %s and returns the focus to the menu button', async (item, title) => {
+    const user = open({ type: 'PRIVATE' });
+    const trigger = await more();
+    await user.click(trigger);
+    await user.click(screen.getByRole('menuitem', { name: item }));
+
+    expect(await screen.findByRole('dialog', { name: title })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(trigger).toHaveFocus();
+    });
+  });
+
+  it('sends one change of the level, and no second one while it is in flight', async () => {
+    const user = open();
+    let menu = await openMenu(user);
+    await user.click(await within(menu).findByRole('menuitemradio', { name: 'Nothing' }));
+    await waitFor(() => {
+      expect(puts).toEqual([{ level: 'NONE' }]);
+    });
+
+    menu = await openMenu(user);
+    const mentions = within(menu).getByRole('menuitemradio', { name: 'Mentions only' });
+    expect(mentions).toHaveAttribute('aria-disabled', 'true');
+    expect(puts).toHaveLength(1);
+  });
+
+  it('offers Retry when the level could not be loaded', async () => {
+    let failing = true;
+    server.use(
+      http.get('*/api/channels/:channelId/notification-level', () =>
+        failing
+          ? HttpResponse.json({ statusCode: 500, code: 'common.internal' }, { status: 500 })
+          : HttpResponse.json({ level: 'ALL' }),
+      ),
+    );
+    const user = open();
+    const menu = await openMenu(user);
+    const retry = await within(menu).findByRole('menuitem', { name: 'Retry' }, { timeout: 5_000 });
+    failing = false;
+    await user.click(retry);
+
+    await openMenu(user);
+    expect(await screen.findByRole('menuitemradio', { name: 'All' })).toBeChecked();
+  });
+
+  it.each([
+    ['NONE', 1],
+    ['MENTIONS', 0],
+  ])('marks a muted channel next to its title (%s)', async (stored, marks) => {
+    level = stored;
+    open();
+    const bell = stored === 'NONE' ? 'Nothing' : 'Mentions only';
+    await screen.findByRole('button', { name: `Channel notifications: ${bell}` });
+    expect(screen.queryAllByRole('img', { name: 'Channel notifications: Nothing' })).toHaveLength(
+      marks,
+    );
+  });
+
+  it.each([403, 404])(
+    'takes the mark away when the level is refused later (%i)',
+    async (status) => {
+      level = 'NONE';
+      const { queryClient } = open();
+      const mark = { name: 'Channel notifications: Nothing' };
+      expect(await screen.findByRole('img', mark)).toBeInTheDocument();
+
+      server.use(
+        http.get('*/api/channels/:channelId/notification-level', () =>
+          HttpResponse.json({ statusCode: status, code: 'common.forbidden' }, { status }),
+        ),
+      );
+      await queryClient.refetchQueries({ queryKey: getNotificationLevelGetQueryKey(CHANNEL_ID) });
+
+      await waitFor(() => {
+        expect(screen.queryByRole('img', mark)).not.toBeInTheDocument();
+      });
+    },
+  );
+
+  it('keeps two lines of the title as high as the buttons beside it', async () => {
+    // jsdom has no layout; low-phone-screen.spec.ts measures it. 2 × 22 px = the 44 px buttons.
+    open();
+    expect(await screen.findByRole('heading', { name: 'general' })).toHaveClass(
+      'max-desktop-s:line-clamp-2',
+      'max-desktop-s:leading-5.5',
+    );
+    expect(await more()).toHaveClass('size-11');
+  });
+});

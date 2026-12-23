@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ERROR_MESSAGES } from './errors.js';
 import {
+  BOARD_COLUMNS_CHANGED_EVENT,
+  BoardColumnsChangedEvent,
   CHANNEL_CHANGED_EVENT,
   CHANNEL_UPDATED_EVENT,
   ChannelChangedEvent,
@@ -29,6 +31,8 @@ import {
   SOCKET_PATH,
   SocketConnectErrorData,
   SocketHandshakeAuth,
+  TASK_MOVED_EVENT,
+  TaskMovedEvent,
   THREAD_REPLY_DELETED_EVENT,
   THREAD_REPLY_NEW_EVENT,
   THREAD_REPLY_UPDATED_EVENT,
@@ -393,6 +397,44 @@ describe('ProjectChangedEvent', () => {
   });
 });
 
+describe('TaskMovedEvent (UL-299)', () => {
+  const event = {
+    workspaceSlug: 'team',
+    projectKey: 'WEB',
+    taskId: '019a8f00-0000-7000-8000-000000000001',
+    taskKey: 'WEB-1',
+    columnId: '019a8f00-0000-7000-8000-000000000002',
+    position: 'a0V',
+    version: 4,
+  };
+
+  it('is named task:moved and says where the card stands, without its content', () => {
+    expect(TASK_MOVED_EVENT).toBe('task:moved');
+    expect(TaskMovedEvent.parse({ ...event, title: 'Secret' })).toEqual(event);
+  });
+
+  it.each([
+    { version: 0 },
+    { version: undefined },
+    { position: '' },
+    { columnId: 'done' },
+    { taskId: 'WEB-1' },
+    { taskKey: 'web-1' },
+    { projectKey: 'web' },
+  ])('refuses %j', (change) => {
+    expect(TaskMovedEvent.safeParse({ ...event, ...change }).success).toBe(false);
+  });
+});
+
+describe('BoardColumnsChangedEvent (UL-299)', () => {
+  it('is named board:columns:changed and names the workspace and the project', () => {
+    expect(BOARD_COLUMNS_CHANGED_EVENT).toBe('board:columns:changed');
+    const event = { workspaceSlug: 'team', projectKey: 'WEB' };
+    expect(BoardColumnsChangedEvent.parse(event)).toEqual(event);
+    expect(BoardColumnsChangedEvent.safeParse({ workspaceSlug: 'team' }).success).toBe(false);
+  });
+});
+
 describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
   it('has a schema for every server → client event and nothing else', () => {
     expect(Object.keys(SERVER_TO_CLIENT_EVENT_SCHEMAS).sort()).toEqual(
@@ -414,6 +456,8 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         'mention:new',
         'task:created',
         'task:updated',
+        'task:moved',
+        'board:columns:changed',
         'account:impersonation',
         TYPING_EVENT,
         'presence:changed',

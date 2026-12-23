@@ -37,6 +37,8 @@ export interface AiChatRequest<T> {
   maxOutputTokens?: number;
   /** Sent as `reasoning: { effort }` (OpenRouter); omitted when unset. */
   reasoningEffort?: AiReasoningEffort;
+  /** Runs once a slot is taken, right before the request goes out; a throw stops it unsent. */
+  beforeSend?: () => Promise<void>;
   /** Cancels the request (a cancelled AiRequest, UL-384). */
   signal?: AbortSignal;
 }
@@ -119,7 +121,8 @@ export class AiProvider {
       max_tokens: request.maxOutputTokens ?? AI_DEFAULT_MAX_OUTPUT_TOKENS,
       response_format: {
         type: 'json_schema',
-        json_schema: { name: request.schemaName, schema: jsonSchema },
+        // Strict wants every field in `required`: an optional one is `.nullable()`, never `.optional()`.
+        json_schema: { name: request.schemaName, schema: jsonSchema, strict: true },
       },
       // Not in the SDK's types: OpenRouter's switch for reasoning models, passed through as is.
       ...(request.reasoningEffort === undefined
@@ -129,6 +132,7 @@ export class AiProvider {
 
     const slot = await this.gate.acquire(this.gateKey, request.priority);
     if (!slot.allowed) throw new ProviderGateBusyError(slot);
+    await request.beforeSend?.();
 
     let completion: OpenAI.Chat.Completions.ChatCompletion;
     try {
