@@ -126,7 +126,7 @@ A database health ping goes controller → service → an indicator in `src/core
 - **Write** (new messages today; edits, reactions, threads and uploads later): reading plus an
   active channel. A write path checks it twice: `can(user, 'channel.message.send', { channel })`
   before its transaction (403 `message.send_forbidden`), then `canSendMessageFacts` on the facts it
-  re-reads inside the transaction under row locks (channel `FOR UPDATE` first, memberships
+  re-reads inside the transaction under row locks (channel `FOR NO KEY UPDATE` first, memberships
   `FOR SHARE`), so a removal or an archive cannot slip between the check and the write. There is
   no separate `assertCanWrite`: a write path takes this pair and passes its own error code.
 - **Manage** (rename, describe, archive, invite, remove members): `can(user, 'channel.manage')`,
