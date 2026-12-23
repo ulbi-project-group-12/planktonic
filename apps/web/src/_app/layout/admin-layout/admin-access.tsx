@@ -8,12 +8,12 @@ import { AdminModePage } from '@/_pages/admin/mode';
 import { NotFoundPage } from '@/_pages/system/not-found';
 import type { AdminModeResponse } from '@app/contracts';
 import {
-  getAdminAuditQueryKey,
   getAdminModeQueryKey,
-  getAdminSettingsQueryKey,
   getApiErrorCode,
   hasApiStatus,
+  isApiError,
   useAdminMode,
+  useApiErrorText,
 } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Link, Spinner } from '@/shared/ui';
@@ -21,6 +21,19 @@ import { AdminChrome } from './admin-chrome';
 
 const isAdminModeRequired = (error: unknown) =>
   getApiErrorCode(error)?.code === 'platform.admin_mode_required';
+
+/**
+ * Everything the admin area cached except the mode probe itself. Matched by the address in the
+ * first key element: a card's key does not start with its list's key.
+ */
+const isAdminData = ({ queryKey }: { queryKey: readonly unknown[] }) => {
+  const [first] = queryKey;
+  return (
+    typeof first === 'string' &&
+    first.startsWith('/api/admin/') &&
+    first !== getAdminModeQueryKey()[0]
+  );
+};
 
 /**
  * Guards everything under /admin (UL-546, ADR-0007 §2 and §4). The probe is `GET /admin/mode`:
@@ -38,6 +51,7 @@ export function AdminAccess({ children }: Readonly<{ children: ReactNode }>) {
   const pathname = usePathname();
   const queryClient = useQueryClient();
   const mode = useAdminMode();
+  const apiErrorText = useApiErrorText();
 
   useEffect(() => {
     // The api said the mode is closed: show the code screen now, not after a re-probe that a
@@ -71,12 +85,12 @@ export function AdminAccess({ children }: Readonly<{ children: ReactNode }>) {
   }, [queryClient]);
 
   // A closed mode (exit, deadline, a 403 from any admin call) leaves no admin data behind: the
-  // next entry reads the registry and the journal afresh instead of a cache under staleTime.
+  // next entry reads everything afresh instead of a cache, and another admin on this browser sees
+  // nothing the last one read.
   const closed = mode.data?.active === false;
   useEffect(() => {
     if (!closed) return;
-    queryClient.removeQueries({ queryKey: getAdminSettingsQueryKey() });
-    queryClient.removeQueries({ queryKey: getAdminAuditQueryKey() });
+    queryClient.removeQueries({ predicate: isAdminData });
   }, [closed, queryClient]);
 
   // A denial also drops the answer of an earlier successful probe: a cached "admin" must not
@@ -115,7 +129,9 @@ export function AdminAccess({ children }: Readonly<{ children: ReactNode }>) {
           <Alert
             palette="danger"
             title={t('checkFailed')}
-            description={tCommon('errors.network')}
+            description={
+              isApiError(mode.error) ? apiErrorText(mode.error) : tCommon('errors.network')
+            }
             action={{ label: tCommon('actions.retry'), onClick: () => void mode.refetch() }}
           />
         </main>

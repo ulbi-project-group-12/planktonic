@@ -1,6 +1,11 @@
 import {
   type AdminModeResponse,
   AdminModeEnterRequestSchema,
+  type AdminStatsResponse,
+  AdminUserSchema,
+  AdminUsersQuerySchema,
+  AdminWorkspaceSchema,
+  AdminWorkspacesQuerySchema,
   AUDIT_LOG_EXPORT_LIMIT,
   type AuditLogEntry,
   AuditLogExportRequestSchema,
@@ -15,6 +20,13 @@ import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { HttpResponse, http } from 'msw';
 import { z } from 'zod';
 import { uuidv7 } from '../lib/uuidv7';
+import {
+  defaultAdminStats,
+  defaultAdminUsers,
+  defaultAdminWorkspaces,
+  type MockAdminUser,
+  type MockAdminWorkspace,
+} from './admin-directory';
 
 /** The mock's own validation 400, shaped like the api's (`app.setup.ts`). */
 function validationFailed(issues: readonly z.core.$ZodIssue[]) {
@@ -51,7 +63,16 @@ export interface MockAdminOptions {
   modeUntil?: Date;
   /** Seed journal rows (impersonation sessions, older pages) before any the test creates. */
   audit?: readonly AuditLogEntry[];
+  /** The platform's users, workspaces and counters (UL-564); a few rows by default. */
+  users?: readonly MockAdminUser[];
+  workspaces?: readonly MockAdminWorkspace[];
+  stats?: AdminStatsResponse;
 }
+
+const contains = (text: string, q: string) => text.toLowerCase().includes(q.toLowerCase());
+const byName = (a: { name: string; id: string }, b: { name: string; id: string }) =>
+  a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+const largestFirst = (a: bigint, b: bigint) => (a === b ? 0 : a > b ? -1 : 1);
 
 type SettingCategory = SystemSetting['category'];
 
@@ -488,6 +509,9 @@ export function createAdminHandlers(options: MockAdminOptions = {}) {
     b.id.localeCompare(a.id),
   );
   let modeUntil: Date | null = options.modeUntil ?? null;
+  const users = options.users ?? defaultAdminUsers();
+  const workspaces = options.workspaces ?? defaultAdminWorkspaces();
+  const stats = options.stats ?? defaultAdminStats();
 
   /** Every platform route answers 404 to a non-admin, whatever the method or the path. */
   const hidden = (request: Request) =>
@@ -752,6 +776,89 @@ export function createAdminHandlers(options: MockAdminOptions = {}) {
         entries: slice,
         nextCursor: older.length > size ? (slice.at(-1)?.id ?? null) : null,
       });
+    }),
+
+    http.get('*/api/admin/stats', ({ request }) => guarded(request) ?? HttpResponse.json(stats)),
+    http.get('*/api/admin/users', ({ request }) => {
+      const denied = guarded(request);
+      if (denied) return denied;
+      const parsed = AdminUsersQuerySchema.safeParse(
+        Object.fromEntries(new URL(request.url).searchParams),
+      );
+      if (!parsed.success) return validationFailed(parsed.error.issues);
+      const { q, status, emailVerified, twoFactor, sort, offset, limit } = parsed.data;
+      const matched = users.filter(
+        (user) =>
+          (q === undefined || contains(user.name, q) || contains(user.email, q)) &&
+          (status === undefined || (status === 'deactivated') === (user.deactivatedAt !== null)) &&
+          (emailVerified === undefined || user.emailVerified === emailVerified) &&
+          (twoFactor === undefined || user.twoFactorEnabled === twoFactor),
+      );
+      matched.sort((a, b) => {
+        if (sort === 'name') return byName(a, b);
+        // Never active last, as the api orders it.
+        if (sort === 'lastActive') {
+          return (b.lastActiveAt ?? '').localeCompare(a.lastActiveAt ?? '');
+        }
+        return b.id.localeCompare(a.id);
+      });
+      return HttpResponse.json({
+        // The list's schema drops the card's extra fields.
+        items: matched.slice(offset, offset + limit).map((user) => AdminUserSchema.parse(user)),
+        total: matched.length,
+      });
+    }),
+    http.get('*/api/admin/users/:userId', ({ request, params }) => {
+      const denied = guarded(request);
+      if (denied) return denied;
+      const user = users.find((item) => item.id === params.userId);
+      return user
+        ? HttpResponse.json(user)
+        : httpError(404, 'admin.user_not_found', 'There is no such user');
+    }),
+    http.get('*/api/admin/workspaces', ({ request }) => {
+      const denied = guarded(request);
+      if (denied) return denied;
+      const parsed = AdminWorkspacesQuerySchema.safeParse(
+        Object.fromEntries(new URL(request.url).searchParams),
+      );
+      if (!parsed.success) return validationFailed(parsed.error.issues);
+      const { q, createdFrom, createdTo, sort, cursor, limit } = parsed.data;
+      const ordered = [...workspaces].sort((a, b) => {
+        if (sort === 'name') return byName(a, b);
+        if (sort === 'members') return b.memberCount - a.memberCount || b.id.localeCompare(a.id);
+        if (sort === 'storage') {
+          return largestFirst(BigInt(a.fileBytes), BigInt(b.fileBytes)) || b.id.localeCompare(a.id);
+        }
+        return b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
+      });
+      const after = ordered.findIndex((item) => item.id === cursor);
+      if (cursor !== undefined && after === -1) {
+        return validationFailed([
+          { code: 'custom', path: ['cursor'], message: 'No such row', input: cursor },
+        ]);
+      }
+      const matched = ordered
+        .slice(after + 1)
+        .filter(
+          (item) =>
+            (q === undefined || contains(item.name, q) || contains(item.slug, q)) &&
+            (createdFrom === undefined || Date.parse(item.createdAt) >= Date.parse(createdFrom)) &&
+            (createdTo === undefined || Date.parse(item.createdAt) < Date.parse(createdTo)),
+        );
+      const items = matched.slice(0, limit);
+      return HttpResponse.json({
+        items: items.map((item) => AdminWorkspaceSchema.parse(item)),
+        nextCursor: matched.length > limit ? (items.at(-1)?.id ?? null) : null,
+      });
+    }),
+    http.get('*/api/admin/workspaces/:workspaceId', ({ request, params }) => {
+      const denied = guarded(request);
+      if (denied) return denied;
+      const workspace = workspaces.find((item) => item.id === params.workspaceId);
+      return workspace
+        ? HttpResponse.json(workspace)
+        : httpError(404, 'admin.workspace_not_found', 'There is no such workspace');
     }),
 
     http.post('*/api/admin/audit/export', async ({ request }) => {

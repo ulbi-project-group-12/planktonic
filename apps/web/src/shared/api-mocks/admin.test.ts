@@ -1,5 +1,10 @@
 import {
   AdminModeResponseSchema,
+  AdminStatsResponseSchema,
+  AdminUserDetailsResponseSchema,
+  AdminUsersResponseSchema,
+  AdminWorkspaceDetailsResponseSchema,
+  AdminWorkspacesResponseSchema,
   AuditLogExportResponseSchema,
   AuditLogPageResponseSchema,
   SystemSettingSchema,
@@ -300,4 +305,66 @@ it('filters the journal by target and exports it as CSV, journaled itself', asyn
     filters: { action: 'settings.*', targetType: 'setting' },
     count: 1,
   });
+});
+
+const users = async (query: string) =>
+  AdminUsersResponseSchema.parse(await (await adminFetch(`/admin/users${query}`)).json());
+const workspaces = async (query: string) =>
+  AdminWorkspacesResponseSchema.parse(await (await adminFetch(`/admin/workspaces${query}`)).json());
+
+it('serves the users, workspaces and counters in the shapes of the contract', async () => {
+  server.use(...createAdminHandlers({ role: 'platform_admin' }));
+  await enterMode();
+
+  AdminStatsResponseSchema.parse(await (await adminFetch('/admin/stats')).json());
+  const [first] = (await users('?sort=name')).items;
+  AdminUserDetailsResponseSchema.parse(
+    await (await adminFetch(`/admin/users/${first!.id}`)).json(),
+  );
+  const [workspace] = (await workspaces('')).items;
+  AdminWorkspaceDetailsResponseSchema.parse(
+    await (await adminFetch(`/admin/workspaces/${workspace!.id}`)).json(),
+  );
+});
+
+it('filters, sorts and pages the users as the api does', async () => {
+  server.use(...createAdminHandlers({ role: 'platform_admin' }));
+  await enterMode();
+
+  expect((await users('?q=ANNA')).items.map((user) => user.name)).toEqual(['Anna Petrova']);
+  expect((await users('?status=deactivated')).total).toBe(1);
+  expect((await users('?emailVerified=false')).total).toBe(1);
+  expect((await users('?twoFactor=true')).total).toBe(1);
+  const page = await users('?sort=name&offset=1&limit=1');
+  expect(page.total).toBe(3);
+  expect(page.items.map((user) => user.name)).toEqual(['Boris Unverified']);
+  expect((await adminFetch('/admin/users?q=a')).status).toBe(400);
+});
+
+it('pages the workspaces by cursor and refuses a cursor whose row is gone', async () => {
+  server.use(...createAdminHandlers({ role: 'platform_admin' }));
+  await enterMode();
+
+  const first = await workspaces('?limit=1');
+  const second = await workspaces(`?limit=1&cursor=${first.nextCursor!}`);
+  expect([first.items[0]!.name, second.items[0]!.name]).toEqual(['Lab', 'Acme']);
+  expect(second.nextCursor).toBeNull();
+
+  const gone = await adminFetch('/admin/workspaces?cursor=019a8f00-0000-7000-8000-00000000ffff');
+  expect(gone.status).toBe(400);
+  await expect(gone.json()).resolves.toMatchObject({ issues: [{ path: 'cursor' }] });
+});
+
+it('answers 404 with its code for a record that does not exist', async () => {
+  server.use(...createAdminHandlers({ role: 'platform_admin' }));
+  await enterMode();
+
+  for (const [path, code] of [
+    ['users', 'admin.user_not_found'],
+    ['workspaces', 'admin.workspace_not_found'],
+  ] as const) {
+    const response = await adminFetch(`/admin/${path}/019a8f00-0000-7000-8000-00000000ffff`);
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toMatchObject({ code });
+  }
 });
