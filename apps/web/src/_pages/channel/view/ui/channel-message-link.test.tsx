@@ -505,6 +505,67 @@ describe('a link to a message of the channel (UL-859)', () => {
     await expectAt(2 * ROW);
   });
 
+  it('tells of the first message that comes after such a link', async () => {
+    const { channelId } = await serveChannel();
+    const view = open(channelId);
+    await screen.findByText('foreign 40');
+    view.go(15);
+    await expectAt(middleOf(14));
+    view.arrive();
+    expect(await screen.findByRole('button', { name: /1 new message/ })).toBeInTheDocument();
+    expect(feed().scrollTop).toBe(middleOf(14));
+  });
+
+  it('tells of a message that was missing when such a link was pressed', async () => {
+    const { channelId } = await serveChannel();
+    const view = open(channelId);
+    await screen.findByText('foreign 40');
+    const list = feed();
+    view.arrive(42);
+    await screen.findByText('foreign 42');
+    view.go(15);
+    // The list was still opening.
+    expect(feed()).not.toBe(list);
+    await expectAt(middleOf(14));
+    expect(screen.queryByRole('button', { name: /new message/ })).not.toBeInTheDocument();
+    view.arrive(41);
+    expect(await screen.findByRole('button', { name: /1 new message/ })).toBeInTheDocument();
+  });
+
+  it('goes to such a link also when the machine is slow to open the channel', async () => {
+    const { channelId } = await serveChannel();
+    const view = open(channelId);
+    await screen.findByText('foreign 40');
+    expect(feed().scrollTop).toBe(0);
+    // Much time passes before the frames in which the list makes its first scroll.
+    const now = performance.now.bind(performance);
+    vi.spyOn(performance, 'now').mockImplementation(() => now() + 5_000);
+    view.go(15);
+    await expectAt(middleOf(14));
+  });
+
+  it('goes to a message that came while the reader was away', async () => {
+    const { channelId, grow, latest } = await serveChannel();
+    const first = open(channelId);
+    await screen.findByText('foreign 40');
+    await expectAt(END);
+    first.leave();
+    grow(50, first.queryClient);
+    let answer = () => {};
+    latest.held = new Promise((resolve) => {
+      answer = resolve;
+    });
+
+    // The rows of the visit before are held back until the answer brings the message (UL-861).
+    open(channelId, 45, first.queryClient);
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(50 * ROW);
+    answer();
+    await screen.findByText('foreign 45');
+    await expectAt(middleOf(44));
+    expect(highlighted()).toContain('foreign 45');
+    expect(screen.queryByRole('button', { name: /new message/ })).not.toBeInTheDocument();
+  });
+
   it('goes to the end for an own message', async () => {
     const { channelId } = await serveChannel();
     const view = open(channelId, 15);

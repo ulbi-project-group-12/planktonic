@@ -1185,24 +1185,25 @@ describe('a window around a message id (UL-861)', () => {
     expect(found?.deletedAt).not.toBeNull();
   });
 
-  it('a message of another channel, a reply and an unknown id give one and the same 404', async () => {
+  it('a message of another channel or workspace, a reply and an unknown id give one 404', async () => {
     const channelId = await newChannel();
     const root = await send(channelId, 'root');
     const elsewhere = await send(await siblingOf(channelId), 'in the next channel');
+    // The caller can read that one too: `newChannel` makes a workspace of its own.
+    const abroad = await send(await newChannel(), 'in another workspace');
     const replied = await postReply(stand.apps[0]!, channelId, root.id, 'a reply');
     expect(replied.status).toBe(201);
     const reply = (await replied.json()) as { id: string };
 
     const bodies: unknown[] = [];
-    for (const id of [elsewhere.id, reply.id, randomUUIDv7()]) {
+    for (const id of [elsewhere.id, abroad.id, reply.id, randomUUIDv7()]) {
       const response = await around(channelId, { aroundMessageId: id });
       expect(response.status).toBe(404);
       bodies.push(await response.json());
     }
 
     expect(bodies[0]).toMatchObject({ code: 'message.not_found' });
-    expect(bodies[1]).toEqual(bodies[0]);
-    expect(bodies[2]).toEqual(bodies[0]);
+    expect(bodies).toEqual(bodies.map(() => bodies[0]));
   });
 
   it('a removed member gets the channel 404 for a real id and an unknown one alike', async () => {

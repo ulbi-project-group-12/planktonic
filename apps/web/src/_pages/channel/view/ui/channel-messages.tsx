@@ -467,6 +467,8 @@ export function ChannelMessages({
   const followedAtRef = useRef(Number.NEGATIVE_INFINITY);
   /** When the list was mounted: until its own first scroll it cannot be sent anywhere. */
   const listMountedAtRef = useRef(Number.NEGATIVE_INFINITY);
+  /** Whether that scroll, to the place the list was mounted for, can still be to come. */
+  const listOpeningRef = useRef(false);
   /** When the reader last touched the feed. */
   const readerInputAtRef = useRef(Number.NEGATIVE_INFINITY);
   /**
@@ -509,6 +511,7 @@ export function ChannelMessages({
         openingOnTargetRef.current = opensOnTargetRef.current;
         if (openingOnTargetRef.current) atBottomRef.current = false;
         listMountedAtRef.current = performance.now();
+        listOpeningRef.current = true;
         askedScrollRef.current = 'none';
         // What happened in the list before (another channel's) does not explain this one's scrolls.
         followedAtRef.current = Number.NEGATIVE_INFINITY;
@@ -1429,10 +1432,27 @@ export function ChannelMessages({
     return accessories[index];
   };
 
+  // Virtuoso makes that scroll a few frames after it has measured its first rows.
+  useEffect(() => {
+    if (!scrollerElement) return undefined;
+    let frames = 0;
+    let frame = 0;
+    const count = () => {
+      frames += 1;
+      if (frames < OPENING_FRAMES) frame = requestAnimationFrame(count);
+      else listOpeningRef.current = false;
+    };
+    frame = requestAnimationFrame(count);
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [scrollerElement]);
+
   // `?message=` (UL-250): once the target is in the loaded rows, show it in the middle of the
   // viewport and highlight it, once per link. A list that is only being mounted opens on it: the
-  // list's own first scroll comes some frames later and would undo any other (UL-859).
-  // Changes when the list that opened on the target has to open anew, at its end.
+  // list's own first scroll comes some frames later and would undo any other (UL-859). One that is
+  // still opening somewhere else, with the cached rows of an earlier visit, is mounted anew for it.
+  // Changes when the list has to open anew: on the target, or at its end without it.
   const [listRevision, setListRevision] = useState(0);
   if (shownTarget !== null && shownTarget.key !== targetKey) {
     // The address moved on: browser Back to the same link shows its message again.
@@ -1444,7 +1464,9 @@ export function ChannelMessages({
   } else if (shownTarget === null && targetKey !== null && jumpToSeq === null && !link.done) {
     const target = confirmed.find((message) => message.id === targetMessageId);
     if (target) {
-      const opensList = liveShownRef.current !== channelId;
+      const reopensList = liveShownRef.current === channelId && listOpeningRef.current;
+      if (reopensList) setListRevision((revision) => revision + 1);
+      const opensList = reopensList || liveShownRef.current !== channelId;
       const unconfirmed = unreadTarget.pending;
       setShownTarget({ key: targetKey, opensList, unconfirmed });
       if (opensList) setLiveAnchor({ channelId, seq: target.seq, align: 'center' });
@@ -1463,13 +1485,31 @@ export function ChannelMessages({
     }
   }
   const highlightedId = shownTarget === null ? undefined : targetMessageId;
+  // Not a new start: a message missing below a loaded one (42 came before 41) is still to come.
+  const takeAsKnown = useCallback((loaded: readonly MessageResponse[]) => {
+    const seen = seenLiveSeqsRef.current;
+    for (const message of loaded) {
+      const seq = BigInt(message.seq);
+      if (seen && seq > seen.through) seen.ahead.add(seq);
+    }
+  }, []);
   // The new list stands at its end from the start: a message that comes before its first scroll is
-  // followed, not counted.
+  // followed, not counted. One that opens on the target has only rows known from the start.
   useLayoutEffect(() => {
     if (listRevision === 0) return;
+    if (opensOnTargetRef.current) {
+      takeAsKnown(confirmedRef.current);
+      return;
+    }
     atBottomRef.current = true;
     unseenStore.setState({ isReadingHistory: false });
-  }, [listRevision, unseenStore]);
+  }, [listRevision, takeAsKnown, unseenStore]);
+  // The same for the list a link held back (UL-861): what came meanwhile is there as it opens.
+  const heldRef = useRef(false);
+  useLayoutEffect(() => {
+    if (heldRef.current && !holdsFeed) takeAsKnown(confirmed);
+    heldRef.current = holdsFeed;
+  }, [confirmed, holdsFeed, takeAsKnown]);
 
   // After a failed attempt the feed is there to read while the next ones go on (UL-861): whoever
   // scrolls it is not taken away by a late answer. A press of Retry starts over.
@@ -1515,21 +1555,12 @@ export function ChannelMessages({
       (row) => row.status === 'confirmed' && row.message.id === targetMessageId,
     );
     if (index < 0) return undefined;
-    let frame = 0;
-    const jump = () => {
-      const opening =
-        scrollerRef.current?.scrollTop === 0 &&
-        performance.now() - listMountedAtRef.current < SETTLE_MS;
-      if (opening) {
-        frame = requestAnimationFrame(jump);
-        return;
-      }
+    const frame = requestAnimationFrame(() => {
       // Marked done only when the jump runs: a frame cancelled by a re-run (Strict Mode, new
       // rows) leaves it to the next run.
       jumpedToRef.current = shownTarget.key;
       jumpInFeed({ index, align: 'center' });
-    };
-    frame = requestAnimationFrame(jump);
+    });
     return () => {
       cancelAnimationFrame(frame);
     };
