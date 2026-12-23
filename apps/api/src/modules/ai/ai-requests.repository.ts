@@ -47,6 +47,7 @@ const openSelect = {
   id: true,
   userId: true,
   createdAt: true,
+  startedAt: true,
 } as const satisfies Prisma.AiRequestSelect;
 
 /** An unfinished request as the sweep of lost jobs lists it (UL-847). */
@@ -235,10 +236,29 @@ export class AiRequestsRepository {
     return rows[0]?.status ?? null;
   }
 
-  /** Tokens a cancelled generation spent anyway (the budget counts them, UL-386). */
-  async recordCancelledTokens(id: string, tokens: AiTokens): Promise<void> {
+  /**
+   * Ends the request with an error as the sweep saw it (UL-847): a run claimed since then has
+   * another `startedAt`, and its row stays as it is.
+   */
+  async failSeen(
+    { id, startedAt }: Pick<OpenAiRequest, 'id' | 'startedAt'>,
+    from: 'QUEUED' | 'RUNNING',
+    errorCode: string,
+  ): Promise<boolean> {
+    const { count } = await this.prisma.aiRequest.updateMany({
+      where: { id, status: from, startedAt },
+      data: { status: 'ERROR', errorCode, finishedAt: new Date() },
+    });
+    return count === 1;
+  }
+
+  /**
+   * Tokens of a run whose request was ended by someone else, by a cancel or with an error: they
+   * were spent anyway (the budget counts them, UL-386). Nothing else of the row changes.
+   */
+  async recordLateTokens(id: string, tokens: AiTokens): Promise<void> {
     await this.prisma.aiRequest.updateMany({
-      where: { id, status: 'CANCELLED' },
+      where: { id, status: { in: ['CANCELLED', 'ERROR'] } },
       data: this.spent(tokens),
     });
   }

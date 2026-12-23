@@ -530,7 +530,8 @@ age: a waiting, active or delayed job is alive, so a request held back by the pr
 not touched. A `QUEUED` row whose job is failed, completed or gone gets its job back; one that
 fails again after two repairs (`repairs` in the job's data) ends `ai.generation_failed`. A
 `RUNNING` row past the longest run (`AI_GENERATION_TIMEOUT_MS` plus 2 minutes) without a live job
-ends `ai.generation_failed` and never runs again. A Redis error ends the tick and changes no row.
+ends `ai.generation_failed` and never runs again. A Redis error stops the rest of the tick; what the
+tick has already changed stays, and the next tick goes on.
 
 **The AI assistant's handlers (UL-409).** Handlers live in `modules/ai/handlers`, at most one per
 `AiKind`, and are registered in `AI_HANDLERS`. So far only `TASKS` has one: a request of any other

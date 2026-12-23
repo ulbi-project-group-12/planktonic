@@ -22,6 +22,7 @@ const row = (id: string): OpenAiRequest => ({
   id,
   userId: 'user-1',
   createdAt: new Date(NOW - 3_600_000),
+  startedAt: new Date(NOW - 3_000_000),
 });
 
 /** One old request `r` in `status`, its job in `state`; `data` null: Redis has no job data. */
@@ -35,7 +36,7 @@ function setup(
       Promise.resolve(wanted === status ? [row('r')] : []),
     ),
     find: vi.fn().mockResolvedValue({ ...row('r'), status, priority: 10 }),
-    fail: vi.fn().mockResolvedValue(true),
+    failSeen: vi.fn().mockResolvedValue(true),
   };
   const job = {
     data: { requestId: 'r', ...data },
@@ -63,7 +64,7 @@ function setup(
     for (const change of [jobs.add, jobs.remove, job.updateData, job.retry, job.remove]) {
       expect(change).not.toHaveBeenCalled();
     }
-    expect(repository.fail).not.toHaveBeenCalled();
+    expect(repository.failSeen).not.toHaveBeenCalled();
     expect(publish).not.toHaveBeenCalled();
   };
   return {
@@ -155,7 +156,11 @@ describe('AiRequestSweepProcessor', () => {
 
     await expect(processor.process()).resolves.toEqual({ ...NOTHING, failed_queued: 1 });
 
-    expect(repository.fail).toHaveBeenCalledExactlyOnceWith('r', 'QUEUED', 'ai.generation_failed');
+    expect(repository.failSeen).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: 'r', startedAt: row('r').startedAt }),
+      'QUEUED',
+      'ai.generation_failed',
+    );
     expect(publish).toHaveBeenCalledExactlyOnceWith(
       'user:user-1',
       'ai:status',
@@ -178,7 +183,7 @@ describe('AiRequestSweepProcessor', () => {
     const { processor, repository, job } = setup('QUEUED', 'failed');
     job.updateData.mockRejectedValue(gone);
     await expect(processor.process()).resolves.toEqual({ ...NOTHING, requeued: 1 });
-    expect(repository.fail).not.toHaveBeenCalled();
+    expect(repository.failSeen).not.toHaveBeenCalled();
 
     job.updateData.mockRejectedValue(new Error('redis is away'));
     await expect(processor.process()).rejects.toThrow('redis is away');
@@ -189,8 +194,8 @@ describe('AiRequestSweepProcessor', () => {
     async (state) => {
       const { processor, repository, job, jobs, publish } = setup('RUNNING', state);
       await expect(processor.process()).resolves.toEqual({ ...NOTHING, failed_running: 1 });
-      expect(repository.fail).toHaveBeenCalledExactlyOnceWith(
-        'r',
+      expect(repository.failSeen).toHaveBeenCalledExactlyOnceWith(
+        row('r'),
         'RUNNING',
         'ai.generation_failed',
       );
@@ -202,7 +207,7 @@ describe('AiRequestSweepProcessor', () => {
 
   it('publishes nothing when the row moved before it could be failed', async () => {
     const { processor, repository, publish } = setup('RUNNING', 'failed');
-    repository.fail.mockResolvedValue(false);
+    repository.failSeen.mockResolvedValue(false);
     await expect(processor.process()).resolves.toEqual(NOTHING);
     expect(publish).not.toHaveBeenCalled();
   });
@@ -225,7 +230,7 @@ describe('AiRequestSweepProcessor', () => {
       expect(job.remove).not.toHaveBeenCalled();
       expect(jobs.remove).not.toHaveBeenCalled();
       expect(jobs.add).not.toHaveBeenCalled();
-      expect(repository.fail).not.toHaveBeenCalled();
+      expect(repository.failSeen).not.toHaveBeenCalled();
     }
   });
 
@@ -240,7 +245,7 @@ describe('AiRequestSweepProcessor', () => {
 
     for (const { processor, repository, publish } of [...cases, retry, add]) {
       await expect(processor.process()).rejects.toThrow('redis is away');
-      expect(repository.fail).not.toHaveBeenCalled();
+      expect(repository.failSeen).not.toHaveBeenCalled();
       expect(publish).not.toHaveBeenCalled();
     }
   });
@@ -274,6 +279,28 @@ describe('AiRequestSweepProcessor', () => {
     await processor.process();
     expect(jobs.getJobState).toHaveBeenCalledTimes(AI_REQUEST_SWEEP_MAX_ROWS);
     expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('10000'));
+  });
+
+  it('goes on after its cap in the next tick, then starts from the oldest again', async () => {
+    const { processor, repository, jobs } = setup('QUEUED', 'delayed', null);
+    const rows = Array.from({ length: AI_REQUEST_SWEEP_MAX_ROWS + 1 }, (_, i) =>
+      row(`r${String(i)}`),
+    );
+    const index = new Map(rows.map(({ id }, i) => [id, i]));
+    repository.listOpenBefore.mockImplementation((status, _before, take, after) => {
+      const from = after ? index.get(after.id)! + 1 : 0;
+      return Promise.resolve(status === 'QUEUED' ? rows.slice(from, from + take) : []);
+    });
+    const last = rows.at(-1)!.id;
+    jobs.getJobState.mockImplementation((id) =>
+      Promise.resolve(id === last ? 'unknown' : 'delayed'),
+    );
+
+    await expect(processor.process()).resolves.toEqual(NOTHING);
+    await expect(processor.process()).resolves.toEqual({ ...NOTHING, requeued: 1 });
+    jobs.getJobState.mockClear();
+    await processor.process();
+    expect(jobs.getJobState).toHaveBeenNthCalledWith(1, 'r0');
   });
 
   it('schedules itself every minute and registers the scheduler again until it stops', () => {

@@ -42,7 +42,7 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
     claim: vi.fn().mockResolvedValue(true),
     isRunning: vi.fn().mockResolvedValue(true),
     finish: vi.fn().mockResolvedValue(true),
-    recordCancelledTokens: vi.fn().mockResolvedValue(undefined),
+    recordLateTokens: vi.fn().mockResolvedValue(undefined),
     putBack: vi.fn().mockResolvedValue(true),
     fail: vi.fn().mockResolvedValue(true),
     queuePosition: vi.fn().mockResolvedValue(3),
@@ -371,7 +371,7 @@ describe('AiGenerateProcessor: the deadline and the last access check (UL-409)',
 
     await expect(outcome).resolves.toBe('CANCELLED');
     expect(repository.finish).not.toHaveBeenCalled();
-    expect(repository.recordCancelledTokens).toHaveBeenCalledWith('request-1', spent);
+    expect(repository.recordLateTokens).toHaveBeenCalledWith('request-1', spent);
   });
 
   it('lets the handler ask for access again, and ends the request when it is gone', async () => {

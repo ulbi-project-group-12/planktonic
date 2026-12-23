@@ -460,6 +460,29 @@ describe('AiGenerateProcessor on the stand (UL-384)', () => {
     ]);
   });
 
+  it('keeps the tokens of an answer that came after its request ended with an error (UL-847)', async () => {
+    const { slug, channelId } = await team();
+    const request = await create(body(slug, channelId));
+    const { processor } = worker({
+      run: async (context) => {
+        await processor.process(job(request.id));
+        return answering(context);
+      },
+    });
+
+    await processor.process(job(request.id));
+
+    const row = await stand.prisma.aiRequest.findUniqueOrThrow({ where: { id: request.id } });
+    expect(row).toMatchObject({
+      status: 'ERROR',
+      errorCode: 'ai.generation_failed',
+      result: null,
+      model: 'stub-model',
+      tokensIn: 120,
+      tokensOut: 30,
+    });
+  });
+
   it('does not take a request that runs again elsewhere for its own (UL-847)', async () => {
     const { slug, channelId } = await team();
     const { id } = await create(body(slug, channelId));

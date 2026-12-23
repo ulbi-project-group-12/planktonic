@@ -250,7 +250,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
         publishAiStatus(this.publisher, request.userId, request.id, 'DONE');
         return 'DONE';
       }
-      await this.repository.recordCancelledTokens(request.id, tokens);
+      await this.repository.recordLateTokens(request.id, tokens);
       return 'CANCELLED';
     } catch (error) {
       // Another job took the last slot, or the provider said 429.
@@ -282,7 +282,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     tokens: AiTokens = spentTokens(error),
   ): Promise<AiGenerateResult> {
     if (signal.reason === CANCELLED) {
-      await this.repository.recordCancelledTokens(request.id, tokens);
+      await this.repository.recordLateTokens(request.id, tokens);
       return 'CANCELLED';
     }
     const failure: AiFailure =
@@ -297,7 +297,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     }
     this.logger.warn(`AI request ${request.id} failed: ${failure.code}`);
     if (!(await this.fail(request, 'RUNNING', failure.code, tokens))) {
-      await this.repository.recordCancelledTokens(request.id, tokens);
+      await this.repository.recordLateTokens(request.id, tokens);
     }
     return 'ERROR';
   }

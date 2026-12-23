@@ -460,6 +460,26 @@ describe('a RUNNING request', () => {
     expect(await queue().getJobState(id)).toBe('failed');
   });
 
+  it('is left alone when another run claimed it since the sweep looked', async () => {
+    const id = await (await team()).create();
+    await failJob(id);
+    await update(id, { status: 'RUNNING', startedAt: new Date(Date.now() - OLD_MS) });
+    const claimedAt = new Date();
+    const jobs = {
+      getJobState: async (requestId: string) => {
+        const state = await queue().getJobState(requestId);
+        await update(id, { startedAt: claimedAt });
+        return state;
+      },
+    } as unknown as Queue<AiGenerateJob>;
+    const { processor, statuses } = sweeper(repository(), jobs);
+
+    expect(await processor.process()).toEqual(NOTHING);
+
+    expect(await read(id)).toMatchObject({ status: 'RUNNING', startedAt: claimedAt });
+    expect(statuses).toEqual([]);
+  });
+
   it('is left alone while its job is active', async () => {
     const id = await (await team()).create();
     await take(manualWorker(), id);

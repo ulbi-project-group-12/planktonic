@@ -25,7 +25,7 @@ export const AI_REQUEST_SWEEP_RESCHEDULE_MS = 10 * 60_000;
 export const AI_REQUEST_SWEEP_GRACE_MS = 2 * 60_000;
 /** How often one finished job is put back before its request ends with an error. */
 export const AI_REQUEST_MAX_REPAIRS = 2;
-/** Rows of one page, and the most one status may take in one tick. */
+/** Rows of one page, and the most one status may take in one tick; the next tick goes on there. */
 export const AI_REQUEST_SWEEP_PAGE = 200;
 export const AI_REQUEST_SWEEP_MAX_ROWS = 10_000;
 
@@ -60,6 +60,11 @@ export class AiRequestSweepProcessor
   implements OnApplicationBootstrap, OnModuleDestroy
 {
   private timer: NodeJS.Timeout | undefined;
+  /**
+   * Where the last tick of this worker reached its cap. Losing it (a restart, another worker)
+   * costs only time: that worker starts from the oldest rows and moves on the same way.
+   */
+  private readonly resumeAfter: Partial<Record<'QUEUED' | 'RUNNING', OpenAiRequest>> = {};
 
   constructor(
     private readonly repository: AiRequestsRepository,
@@ -125,13 +130,14 @@ export class AiRequestSweepProcessor
 
   /**
    * Oldest first, page after page: a fixed number of the oldest rows would be the same delayed
-   * requests every minute, and a lost one behind them would never be reached.
+   * requests every minute, and a lost one behind them would never be reached. For the same reason
+   * a tick that reaches its cap leaves its place to the next one.
    */
   private async *openRequests(
     status: 'QUEUED' | 'RUNNING',
     before: Date,
   ): AsyncGenerator<OpenAiRequest> {
-    let after: OpenAiRequest | undefined;
+    let after = this.resumeAfter[status];
     for (let seen = 0; seen < AI_REQUEST_SWEEP_MAX_ROWS; seen += AI_REQUEST_SWEEP_PAGE) {
       const page = await this.repository.listOpenBefore(
         status,
@@ -140,11 +146,15 @@ export class AiRequestSweepProcessor
         after,
       );
       yield* page;
-      if (page.length < AI_REQUEST_SWEEP_PAGE) return;
+      if (page.length < AI_REQUEST_SWEEP_PAGE) {
+        this.resumeAfter[status] = undefined;
+        return;
+      }
       after = page.at(-1);
     }
+    this.resumeAfter[status] = after;
     this.logger.warn(
-      `The sweep stopped after ${String(AI_REQUEST_SWEEP_MAX_ROWS)} ${status} AI requests: newer ones were not checked`,
+      `The sweep stopped after ${String(AI_REQUEST_SWEEP_MAX_ROWS)} ${status} AI requests: the next one goes on from there`,
     );
   }
 
@@ -186,6 +196,9 @@ export class AiRequestSweepProcessor
    * Moves a finished job back to its queue with its own priority and all its attempts. Not
    * `remove()` and `add()`: `remove()` takes a job in any state, so it could take one that a
    * repeated POST has just queued and the gate has delayed.
+   *
+   * The count is a second command: a crash or a Redis error between the two allows one repair more.
+   * Harmless, as only a request that never started, or was put back to QUEUED, is repaired.
    */
   private async retry(
     job: Job<AiGenerateJob>,
@@ -210,12 +223,17 @@ export class AiRequestSweepProcessor
     return true;
   }
 
+  /**
+   * Bound to the start the sweep saw. What it cannot see is a job that a repeated POST restores
+   * between the last look at Redis and this update: that request ends with an error, its new job
+   * is skipped, and nothing is sent to the model.
+   */
   private async fail(
-    { id, userId }: Pick<OpenAiRequest, 'id' | 'userId'>,
+    row: Pick<OpenAiRequest, 'id' | 'userId' | 'startedAt'>,
     from: 'QUEUED' | 'RUNNING',
   ): Promise<AiSweepOutcome | null> {
-    if (!(await this.repository.fail(id, from, 'ai.generation_failed'))) return null;
-    publishAiStatus(this.publisher, userId, id, 'ERROR', 'ai.generation_failed');
+    if (!(await this.repository.failSeen(row, from, 'ai.generation_failed'))) return null;
+    publishAiStatus(this.publisher, row.userId, row.id, 'ERROR', 'ai.generation_failed');
     return from === 'QUEUED' ? 'failed_queued' : 'failed_running';
   }
 }
