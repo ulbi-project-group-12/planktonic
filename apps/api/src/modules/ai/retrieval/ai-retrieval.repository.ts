@@ -87,8 +87,9 @@ export class AiRetrievalRepository {
    * see {@link AiRetrievalHit}.
    */
   async findNearest(search: AiChunkSearch): Promise<AiRetrievalHit[]> {
-    if (!search.vector.every((value) => Number.isFinite(value))) {
-      throw new RangeError('A search vector takes finite numbers only');
+    // The column is float4: 1e39 is finite here and infinite there.
+    if (!search.vector.every((value) => Number.isFinite(Math.fround(value)))) {
+      throw new RangeError('A search vector takes finite float4 numbers only');
     }
     const vector = `[${search.vector.join(',')}]`;
     const rows = await this.prisma.$queryRaw<HitRow[]>`

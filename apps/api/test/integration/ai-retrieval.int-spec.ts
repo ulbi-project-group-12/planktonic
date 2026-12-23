@@ -373,12 +373,52 @@ describe('the scope only narrows', () => {
 });
 
 describe('the query', () => {
-  it('compares only vectors of the current model', async () => {
+  it('compares only vectors of the current model, of a channel or of a project', async () => {
     const f = await fixture();
     await chunk(f, { channelId: f.publicChannelId, model: 'old' });
-    const far = await chunk(f, { channelId: f.publicChannelId, vector: fakeEmbedding('far') });
+    await chunk(f, { channelId: null, model: 'old' });
+    const far = [
+      await chunk(f, { channelId: f.publicChannelId, vector: fakeEmbedding('far') }),
+      await chunk(f, { channelId: null, vector: fakeEmbedding('far') }),
+    ].sort();
 
-    expect(await found(f, DEFAULT_AUTHOR_ID)).toEqual([far]);
+    expect(await found(f, DEFAULT_AUTHOR_ID)).toEqual(far);
+  });
+
+  it('stays in its workspace even with the ids of another one in the lists', async () => {
+    const [f, foreign] = [await fixture(), await fixture()];
+    const own = [
+      await chunk(f, { channelId: f.publicChannelId }),
+      await chunk(f, { channelId: null }),
+    ].sort();
+    const others = [
+      await chunk(foreign, { channelId: foreign.publicChannelId }),
+      await chunk(foreign, { channelId: null }),
+    ].sort();
+    const nearestIn = async (workspaceId: string) =>
+      (
+        await repository.findNearest({
+          workspaceId,
+          model: MODEL,
+          vector: fakeEmbedding(QUESTION),
+          channelIds: [f.publicChannelId, foreign.publicChannelId],
+          projectIds: [f.projectId, foreign.projectId],
+        })
+      ).map((hit) => hit.chunkId);
+
+    expect(await nearestIn(f.workspaceId)).toEqual(own);
+    expect(await nearestIn(foreign.workspaceId)).toEqual(others);
+  });
+
+  it('measures the angle, not the length: a longer vector of the same direction is at 0', async () => {
+    const f = await fixture();
+    const vector = fakeEmbedding(QUESTION).map((value) => value * 2);
+    const id = await chunk(f, { channelId: f.publicChannelId, vector });
+
+    const [hit] = await search(f, DEFAULT_AUTHOR_ID);
+
+    expect(hit?.chunkId).toBe(id);
+    expect(hit?.distance).toBeCloseTo(0, 5);
   });
 
   it('returns the 30 nearest readable chunks, equal ones by id', async () => {

@@ -203,12 +203,12 @@ describe('isReadableHit', () => {
   });
 });
 
-it('sends no query for a vector that is not made of finite numbers', async () => {
+it.each([Number.NaN, Infinity, 1e39])('sends no query for a vector with %d', async (value) => {
   const $queryRaw = vi.fn();
   const repository = new AiRetrievalRepository({ $queryRaw } as never);
   const search = { workspaceId: 'w', model: 'm', channelIds: ['c'], projectIds: [] };
 
-  await expect(repository.findNearest({ ...search, vector: [1, Number.NaN] })).rejects.toThrow(
+  await expect(repository.findNearest({ ...search, vector: [1, value] })).rejects.toThrow(
     RangeError,
   );
   expect($queryRaw).not.toHaveBeenCalled();
