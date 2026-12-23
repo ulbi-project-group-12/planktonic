@@ -401,6 +401,18 @@ describe('a link to a message of the channel (UL-859)', () => {
     await expectAt(middleOf(14));
   });
 
+  it('goes to such a link also when the machine is slow to open the channel', async () => {
+    const { channelId } = await serveChannel();
+    const view = open(channelId);
+    await screen.findByText('foreign 40');
+    expect(feed().scrollTop).toBe(0);
+    // Much time passes before the frames in which the list makes its first scroll.
+    const now = performance.now.bind(performance);
+    vi.spyOn(performance, 'now').mockImplementation(() => now() + 5_000);
+    view.go(15);
+    await expectAt(middleOf(14));
+  });
+
   it('goes to the end for an own message', async () => {
     const { channelId } = await serveChannel();
     const view = open(channelId, 15);

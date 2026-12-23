@@ -435,6 +435,8 @@ export function ChannelMessages({
   const followedAtRef = useRef(Number.NEGATIVE_INFINITY);
   /** When the list was mounted: until its own first scroll it cannot be sent anywhere. */
   const listMountedAtRef = useRef(Number.NEGATIVE_INFINITY);
+  /** Whether that first scroll, or any other of the list's own, has been made. */
+  const listScrolledRef = useRef(false);
   /** When the reader last touched the feed. */
   const readerInputAtRef = useRef(Number.NEGATIVE_INFINITY);
   /**
@@ -477,6 +479,7 @@ export function ChannelMessages({
         openingOnTargetRef.current = opensOnTargetRef.current;
         if (openingOnTargetRef.current) atBottomRef.current = false;
         listMountedAtRef.current = performance.now();
+        listScrolledRef.current = false;
         askedScrollRef.current = 'none';
         // What happened in the list before (another channel's) does not explain this one's scrolls.
         followedAtRef.current = Number.NEGATIVE_INFINITY;
@@ -487,6 +490,7 @@ export function ChannelMessages({
           () => askedScrollRef.current !== 'overtaken',
           (method) => {
             noteTop();
+            if (method === 'scrollTo') listScrolledRef.current = true;
             // The list opens by estimated heights: its rows can grow, and the unread bar can come,
             // before the scroll event tells of it. The reader has not left the end then.
             const opening = method === 'scrollTo' && askedScrollRef.current === 'none';
@@ -1435,10 +1439,16 @@ export function ChannelMessages({
     );
     if (index < 0) return undefined;
     let frame = 0;
+    let frames = 0;
     const jump = () => {
+      frames += 1;
+      // The list's first scroll would undo the jump. A list that has nowhere to scroll to never
+      // makes it, so the wait has an end: in frames too, since a busy machine or a hidden tab can
+      // take longer over a few of them than any time given here.
       const opening =
+        !listScrolledRef.current &&
         scrollerRef.current?.scrollTop === 0 &&
-        performance.now() - listMountedAtRef.current < SETTLE_MS;
+        (frames < OPENING_FRAMES || performance.now() - listMountedAtRef.current < SETTLE_MS);
       if (opening) {
         frame = requestAnimationFrame(jump);
         return;
