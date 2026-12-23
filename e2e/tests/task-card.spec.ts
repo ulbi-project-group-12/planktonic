@@ -70,11 +70,17 @@ test('a blocked card does not stretch the board page', async ({ page }) => {
   await page.getByRole('option', { name: t('task.status.done') }).click();
   await expect(page.getByRole('button', { name: t('task.view.status') })).toBeEnabled();
 
+  // Blocked or not, the block keeps its height: what follows it must not move.
+  const description = page.getByRole('heading', { name: t('task.view.description') });
+  const top = async () => (await description.boundingBox())?.y;
+  const free = await top();
+
   await page.getByRole('button', { name: t('task.blocked.action') }).click();
   const blocking = page.getByRole('dialog', { name: t('task.blocked.action') });
   await blocking.getByRole('textbox').fill(reason);
   await blocking.getByRole('button', { name: t('task.blocked.submit') }).click();
   await expect(page.getByRole('button', { name: t('task.blocked.unblock') })).toBeEnabled();
+  expect(await top()).toBe(free);
 
   await page.setViewportSize({ width: 320, height: 640 });
   await page.goto(`/workspaces/${seedWorkspace.slug}/projects/${PROJECT_KEY}/board`);

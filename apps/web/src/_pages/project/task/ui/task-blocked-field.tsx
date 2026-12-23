@@ -2,7 +2,7 @@
 
 import { type MouseEvent, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Ban, LockOpen, Pencil } from 'lucide-react';
+import { Ban, Pencil } from 'lucide-react';
 import {
   TASK_BLOCKED_REASON_MAX_LENGTH,
   TaskBlockedReasonSchema,
@@ -113,32 +113,39 @@ export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlocke
       aria-label={t('group')}
       className="flex flex-col items-start gap-2 rounded-xl outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
     >
-      <div className="flex h-20 w-full items-center">
+      {/* The same height blocked or not; taller on a phone, where the actions have their own row. */}
+      <div className="flex h-28 w-full items-center sm:h-20">
         {blockedReason === undefined ? null : !blockedReason ? (
           <Button type="button" variant="secondary" size="s" disabled={saving} onClick={open}>
             <Ban aria-hidden />
             {t('action')}
           </Button>
         ) : (
-          <div className="flex size-full gap-2 rounded-xl border border-warning bg-warning-subtle p-2">
-            {/* Focusable, so a keyboard can scroll a long reason. */}
-            <div
-              role="region"
-              aria-label={t('title')}
-              tabIndex={0}
-              className="min-w-0 flex-1 overflow-y-auto rounded-md text-body-s leading-5 outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
-            >
-              <p className="flex items-center gap-1 font-bold text-warning-hover dark:text-warning">
-                <Ban aria-hidden className="size-3.5 shrink-0" />
-                {t('title')}
-              </p>
-              <p className="whitespace-pre-wrap wrap-anywhere text-fg-secondary">{blockedReason}</p>
+          <div className="flex size-full flex-col gap-1 rounded-xl border border-warning bg-warning-subtle p-2 sm:flex-row sm:gap-2">
+            <div className="flex min-h-0 min-w-0 flex-1 rounded-md has-focus-visible:ring-3 has-focus-visible:ring-brand-ring">
+              {/* Focusable, so a keyboard can scroll a long reason. The fade says there is more;
+                  the padding lets the last line scroll out of it. */}
+              <div
+                role="region"
+                aria-label={t('title')}
+                tabIndex={0}
+                className="w-full overflow-y-auto mask-b-from-[calc(100%-1rem)] pb-4 text-body-s leading-5 outline-none"
+              >
+                <p className="flex items-center gap-1 font-bold text-warning-hover dark:text-warning">
+                  <Ban aria-hidden className="size-3.5 shrink-0" />
+                  {t('title')}
+                </p>
+                <p className="whitespace-pre-wrap wrap-anywhere text-fg-secondary">
+                  {blockedReason}
+                </p>
+              </div>
             </div>
-            <div className="flex shrink-0 gap-1 self-center">
+            <div className="flex shrink-0 items-center gap-2 self-end sm:self-center">
               <Button
                 type="button"
                 variant="secondary"
                 size="icon"
+                className="size-8 desktop-s:size-9"
                 aria-label={t('edit')}
                 title={t('edit')}
                 disabled={saving}
@@ -149,13 +156,11 @@ export function TaskBlockedField({ task, workspaceSlug, projectKey }: TaskBlocke
               <Button
                 type="button"
                 variant="secondary"
-                size="icon"
-                aria-label={t('unblock')}
-                title={t('unblock')}
+                size="s"
                 disabled={saving}
                 onClick={unblock}
               >
-                <LockOpen aria-hidden />
+                {t('unblock')}
               </Button>
             </div>
           </div>

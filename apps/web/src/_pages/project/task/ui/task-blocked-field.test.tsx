@@ -238,4 +238,19 @@ describe('blocking a task in the card (UL-304)', () => {
     expect(await screen.findByRole('group', { name: 'Blocking' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Mark as blocked' })).not.toBeInTheDocument();
   });
+
+  // jsdom lays nothing out: the classes are the contract here, the e2e measures the page.
+  it('keeps one height for the block, blocked or not', async () => {
+    useTaskApi();
+    renderWithApi(view);
+    const slot = () => screen.getByRole('group', { name: 'Blocking' }).firstElementChild;
+
+    await screen.findByRole('button', { name: 'Mark as blocked' });
+    expect(slot()).toHaveClass('h-28', 'sm:h-20');
+
+    await userEvent.type(await openDialog(), 'Waiting for the API');
+    await userEvent.click(screen.getByRole('button', { name: 'Block' }));
+    await screen.findByRole('button', { name: 'Unblock' });
+    expect(slot()).toHaveClass('h-28', 'sm:h-20');
+  });
 });
