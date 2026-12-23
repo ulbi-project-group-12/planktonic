@@ -1,0 +1,142 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { z } from 'zod';
+import { OUTBOX_EVENTS } from '../../../core/outbox/outbox-events.js';
+import { AiEmbedder } from '../ai-embedder.js';
+import { AI_PRIORITY } from '../ai-priority.js';
+import { AiChunkRepository, chunkKey, type IndexChannel } from './ai-chunk.repository.js';
+import type {
+  AiIndexCounts,
+  AiIndexJobHandler,
+  AiIndexResult,
+  AiIndexRun,
+} from './ai-index-job.js';
+import {
+  AI_WINDOW_STEP,
+  buildChannelChunks,
+  type ChannelChunk,
+  windowSeqs,
+} from './channel-windows.js';
+
+/** Windows read at a time. */
+export const AI_INDEX_PAGE_WINDOWS = 50;
+
+/** A long channel gives its slot back after this long, so other jobs and a deploy get their turn. */
+export const AI_INDEX_SLICE_MS = 20_000;
+
+const JobData = z.object({
+  channelId: z.uuid(),
+  /** The first window not done yet: a `seq`, so a string. */
+  cursor: z.string().regex(/^\d+$/).optional(),
+});
+
+/**
+ * Indexes one channel (UL-387): cuts it into windows, embeds the ones whose text is new and stores
+ * them. The table is the progress: a window whose hash is stored needs no call, so a run after a
+ * crash, a closed gate or a second command continues instead of starting over.
+ *
+ * Private channels are indexed like public ones, archived ones too; the search checks the reader.
+ * Direct and group conversations are not (the lead's decision, 2026-12-22).
+ */
+@Injectable()
+export class ChannelIndexHandler implements AiIndexJobHandler {
+  readonly job = OUTBOX_EVENTS['ai.index.channel'].job;
+  private readonly logger = new Logger(ChannelIndexHandler.name);
+
+  constructor(
+    private readonly chunks: AiChunkRepository,
+    private readonly embedder: AiEmbedder,
+  ) {}
+
+  async run({ data, save, enabled }: AiIndexRun): Promise<AiIndexResult> {
+    const { channelId, cursor } = JobData.parse(data);
+    const { model } = this.embedder;
+    const counts: AiIndexCounts = { windows: 0, embedded: 0, unchanged: 0, deleted: 0, stale: 0 };
+    const end = (outcome: AiIndexResult['outcome']): AiIndexResult => {
+      this.logger.log(
+        `channel ${channelId}: ${outcome} ${Object.entries(counts)
+          .map(([name, count]) => `${name}=${String(count)}`)
+          .join(' ')}`,
+      );
+      return { outcome, counts };
+    };
+    if (model === null || !enabled()) return end('DISABLED');
+
+    const deadline = Date.now() + AI_INDEX_SLICE_MS;
+    let from = BigInt(cursor ?? '1');
+    for (;;) {
+      const channel = await this.chunks.findChannel(channelId);
+      if (!isIndexed(channel)) return end('SKIPPED');
+      const windows = windowSeqs(channel.lastSeq, from, AI_INDEX_PAGE_WINDOWS);
+      const last = windows.at(-1);
+      if (last === undefined) return end('DONE');
+
+      const messages = await this.chunks.readMessages(channelId, windows);
+      const built = buildChannelChunks(channel.name, windows, messages, model);
+      const missing = await this.withoutStored(channelId, built);
+      counts.windows += windows.length;
+      counts.unchanged += built.length - missing.length;
+
+      const keys = new Set(built.map(chunkKey));
+      const gone = (await this.chunks.storedChunks(channelId, windows)).filter(
+        (row) => !keys.has(chunkKey(row)),
+      );
+      if (gone.length > 0) {
+        const seqs = [...new Set(gone.map(({ windowSeq }) => windowSeq))];
+        counts.deleted += (await this.chunks.write(channelId, model, seqs, [])).deleted;
+      }
+
+      for (let start = 0; start < missing.length; start += this.embedder.batchSize) {
+        if (!enabled()) return end('DISABLED');
+        // Another worker may have indexed the same channel while the last batch was out.
+        const batch = await this.withoutStored(
+          channelId,
+          missing.slice(start, start + this.embedder.batchSize),
+        );
+        if (batch.length > 0) await this.embedAndWrite(channelId, model, batch, counts);
+        const more = start + this.embedder.batchSize < missing.length;
+        if (more && Date.now() >= deadline) return end('PAUSED');
+      }
+
+      from = last + BigInt(AI_WINDOW_STEP);
+      await save({ channelId, cursor: String(from) });
+      if (Date.now() >= deadline) return end('PAUSED');
+    }
+  }
+
+  private async embedAndWrite(
+    channelId: string,
+    model: string,
+    batch: ChannelChunk[],
+    counts: AiIndexCounts,
+  ): Promise<void> {
+    const { vectors } = await this.embedder.embed({
+      inputs: batch.map(({ content }) => content),
+      priority: AI_PRIORITY.BULK,
+    });
+    const embedded = batch.flatMap((chunk, index) => {
+      const vector = vectors[index];
+      return vector === undefined ? [] : [{ chunk, vector }];
+    });
+    const windows = [...new Set(batch.map(({ windowSeq }) => windowSeq))];
+    const result = await this.chunks.write(channelId, model, windows, embedded);
+    counts.embedded += result.written;
+    counts.stale += result.stale;
+    counts.deleted += result.deleted;
+  }
+
+  /** The chunks whose current text is not in the index yet. */
+  private async withoutStored(channelId: string, chunks: ChannelChunk[]): Promise<ChannelChunk[]> {
+    const windows = [...new Set(chunks.map(({ windowSeq }) => windowSeq))];
+    const stored = new Map(
+      (await this.chunks.storedChunks(channelId, windows)).map((row) => [
+        chunkKey(row),
+        row.contentHash,
+      ]),
+    );
+    return chunks.filter((chunk) => stored.get(chunkKey(chunk)) !== chunk.contentHash);
+  }
+}
+
+function isIndexed(channel: IndexChannel | null): channel is IndexChannel & { name: string } {
+  return (channel?.type === 'PUBLIC' || channel?.type === 'PRIVATE') && channel.name !== null;
+}

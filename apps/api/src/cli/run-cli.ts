@@ -1,3 +1,7 @@
+import {
+  AiIndexCommandError,
+  type AiIndexCommandService,
+} from './ai-index/ai-index-command.service.js';
 import type { CliCommand } from './cli-args.js';
 import type { PlatformAdminRow } from './platform-admin/platform-admin.repository.js';
 import {
@@ -39,13 +43,33 @@ function table(admins: readonly PlatformAdminRow[]): string[] {
   );
 }
 
+/** The `ai` commands; refusals and exit codes as in {@link runCommand}. */
+export async function runAiCommand(
+  command: Extract<CliCommand, { kind: `ai.${string}` }>,
+  service: AiIndexCommandService,
+  actor: CliActor,
+  output: CliOutput,
+): Promise<number> {
+  try {
+    const { name } = await service.reindexChannel({ ...command, actor });
+    output.out(`Indexing of #${name} (${command.channelId}) is queued.`);
+    output.out(
+      'Nothing is sent while the AI is switched off or the worker has no EMBED_* variables.',
+    );
+    return EXIT.ok;
+  } catch (error) {
+    if (!(error instanceof AiIndexCommandError)) throw error;
+    output.err(`error [${error.code}]: ${error.message}`);
+    return EXIT.failed;
+  }
+}
+
 /**
- * Runs one parsed command (not `help`, which cli.ts answers before any connection) and returns the
- * exit code. A PlatformAdminError is the operator's to fix: its message and hint go to stderr.
+ * Runs one `platform-admin` command and returns the exit code. A PlatformAdminError is the operator's to fix: its message and hint go to stderr.
  * Anything else propagates to cli.ts, which prints it and exits with 1.
  */
 export async function runCommand(
-  command: Exclude<CliCommand, { kind: 'help' }>,
+  command: Extract<CliCommand, { kind: `platform-admin.${string}` }>,
   service: PlatformAdminService,
   actor: CliActor,
   output: CliOutput,

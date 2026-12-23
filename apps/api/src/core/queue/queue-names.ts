@@ -32,6 +32,8 @@ export const QUEUES = {
   expiredLinksSweep: 'auth.expired-links-sweep',
   /** Every chat call to the model (UL-384): one job per AI request, its id the request id. */
   aiGenerate: 'ai.generate',
+  /** The AI search index (UL-387): windows of channel messages → `ai_chunks`. */
+  aiIndex: 'ai.index',
   /** Every 6 h: the free models of the provider's catalog → `ai_models` (UL-547). */
   aiCatalogSync: 'ai.catalog_sync',
   /** Every minute: AI requests whose `ai.generate` job is lost (UL-847). */

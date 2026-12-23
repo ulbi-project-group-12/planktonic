@@ -40,7 +40,7 @@ model AiChunk {
   /// The messages whose text is in `content`. No foreign keys: PostgreSQL has none for arrays.
   messageIds      String[]                    @default([]) @map("message_ids") @db.Uuid
   content         String
-  /// SHA-256 (hex) of the text format version, the model and `content`: an equal hash needs no call.
+  /// SHA-256 (hex) of the text format version, the model, `messageIds` and `content`: an equal hash needs no call.
   contentHash     String                      @map("content_hash")
   model           String
   sourceUpdatedAt DateTime                    @map("source_updated_at") @db.Timestamptz(3)

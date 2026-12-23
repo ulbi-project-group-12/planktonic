@@ -1,0 +1,422 @@
+// UL-387: the `ai.index` job from the queue to the rows, on a fake embeddings server and a small
+// in-memory stand-in for the three tables. The locks and the SQL run in
+// test/integration/ai-index.int-spec.ts.
+import { Logger } from '@nestjs/common';
+import { DelayedError, type Job, UnrecoverableError } from 'bullmq';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeEmbeddings, fakeEmbedding } from '../../../../test/fixtures/fake-embeddings.js';
+import { MetricsService } from '../../../core/metrics/metrics.service.js';
+import { OUTBOX_EVENTS } from '../../../core/outbox/outbox-events.js';
+import type { PrismaService } from '../../../core/prisma/prisma.service.js';
+import { settingsStub } from '../../../core/settings/settings.testing.js';
+import type { Prisma } from '../../../generated/prisma/client.js';
+import { AiEmbedder } from '../ai-embedder.js';
+import { AiEmbedFailedError } from '../ai-errors.js';
+import { AI_PRIORITY } from '../ai-priority.js';
+import type { ProviderGate } from '../provider-gate.js';
+import { AiChunkRepository } from './ai-chunk.repository.js';
+import type { AiIndexResult } from './ai-index-job.js';
+import { AiIndexProcessor } from './ai-index.processor.js';
+import { AI_INDEX_SLICE_MS, ChannelIndexHandler } from './channel-index.handler.js';
+
+const CHANNEL = '0198c1a2-0000-7000-8000-00000000000a';
+// Unique and long, so a leak cannot hide behind a common word.
+const SECRET = 'unit-message-text-ul387-9d41';
+
+interface Row {
+  id: string;
+  seq: bigint;
+  bodyText: string;
+  forwardedBody: null;
+  createdAt: Date;
+  editedAt: Date | null;
+  deletedAt: Date | null;
+  author: { name: string };
+}
+interface Chunk {
+  id: string;
+  windowSeq: bigint;
+  part: number;
+  messageIds: string[];
+  content: string;
+  contentHash: string;
+  vector: string;
+}
+
+let channel: { type: string; name: string | null; lastSeq: bigint } | null;
+let rows: Row[];
+let chunks: Map<string, Chunk>;
+let writeError: Error | undefined;
+
+/** The queries of AiChunkRepository, answered from memory. */
+const prisma = {
+  $transaction: <T>(run: (tx: unknown) => Promise<T>) => run(prisma),
+  $queryRaw: () =>
+    Promise.resolve(channel ? [{ name: channel.name, workspace_id: 'w', project_id: 'p' }] : []),
+  $executeRaw: (_sql: unknown, { values }: Prisma.Sql) => {
+    if (writeError) return Promise.reject(writeError);
+    for (let at = 0; at < values.length; at += 12) {
+      const [, windowSeq, part, , , , messageIds, content, contentHash, , , vector] = values.slice(
+        at,
+        at + 12,
+      ) as [
+        string,
+        bigint,
+        number,
+        string,
+        string,
+        string,
+        string[],
+        string,
+        string,
+        string,
+        Date,
+        string,
+      ];
+      const id = `${String(windowSeq)}:${String(part)}`;
+      chunks.set(id, { id, windowSeq, part, messageIds, content, contentHash, vector });
+    }
+    return Promise.resolve(0);
+  },
+  channel: { findUnique: () => Promise.resolve(channel) },
+  message: {
+    findMany: ({ where }: { where: { OR: { seq: { gte: bigint; lte: bigint } }[] } }) =>
+      Promise.resolve(
+        rows
+          .filter(
+            (row) =>
+              row.deletedAt === null &&
+              where.OR.some(({ seq }) => row.seq >= seq.gte && row.seq <= seq.lte),
+          )
+          .map((row) => ({ ...row })),
+      ),
+  },
+  aiChunk: {
+    findMany: ({ where }: { where: { windowSeq: { in: bigint[] } } }) =>
+      Promise.resolve(
+        [...chunks.values()].filter(({ windowSeq }) => where.windowSeq.in.includes(windowSeq)),
+      ),
+    deleteMany: ({ where }: { where: { id: { in: string[] } } }) => {
+      for (const id of where.id.in) chunks.delete(id);
+      return Promise.resolve();
+    },
+  },
+};
+
+const fake = new FakeEmbeddings();
+const gate = {
+  acquire: vi.fn<ProviderGate['acquire']>(),
+  throttled: vi.fn<ProviderGate['throttled']>(),
+  succeeded: vi.fn<ProviderGate['succeeded']>(),
+  settle: vi.fn<ProviderGate['settle']>(),
+};
+const updateData = vi.fn<(data: unknown) => Promise<void>>();
+const moveToDelayed = vi.fn<(timestamp: number, token?: string) => Promise<void>>();
+let aiEnabled: () => boolean;
+let data: Record<string, string>;
+
+function run({ batchSize = 10, configured = true } = {}): Promise<AiIndexResult> {
+  const embedder = new AiEmbedder(
+    configured
+      ? {
+          baseURL: fake.baseUrl,
+          apiKey: 'unit-key',
+          model: 'bge-m3',
+          batchSize,
+          limits: { rpm: 100, rpd: 1_000_000, backgroundShare: 0.8 },
+        }
+      : null,
+    gate as unknown as ProviderGate,
+  );
+  const settings = settingsStub();
+  vi.spyOn(settings, 'get').mockImplementation((() => aiEnabled()));
+  const repository = new AiChunkRepository(prisma as unknown as PrismaService);
+  const processor = new AiIndexProcessor(
+    [new ChannelIndexHandler(repository, embedder)],
+    embedder,
+    settings,
+    new MetricsService(),
+  );
+  const job = { name: 'reindex-channel', data, updateData, moveToDelayed };
+  return processor.process(job as unknown as Job<Record<string, string>>, 'token');
+}
+const failure = (options?: Parameters<typeof run>[0]) =>
+  run(options).then(
+    () => undefined,
+    (error: unknown) => error as Error,
+  );
+
+function post(count: number, text = SECRET): void {
+  for (let added = 0; added < count; added += 1) {
+    const seq = channel!.lastSeq + 1n;
+    channel!.lastSeq = seq;
+    rows.push({
+      id: `m${String(seq)}`,
+      seq,
+      bodyText: `${text} ${String(seq)}`,
+      forwardedBody: null,
+      createdAt: new Date('2026-12-22T09:00:00Z'),
+      editedAt: null,
+      deletedAt: null,
+      author: { name: 'Ann' },
+    });
+  }
+}
+const edit = (seq: number, bodyText: string) => Object.assign(rows[seq - 1]!, { bodyText });
+const remove = (seq: number) =>
+  Object.assign(rows[seq - 1]!, { bodyText: '', deletedAt: new Date() });
+
+beforeAll(() => fake.start());
+afterAll(() => fake.stop());
+beforeEach(() => {
+  fake.reset();
+  channel = { type: 'PUBLIC', name: 'general', lastSeq: 0n };
+  rows = [];
+  chunks = new Map();
+  writeError = undefined;
+  aiEnabled = () => true;
+  data = { channelId: CHANNEL };
+  gate.acquire.mockReset().mockResolvedValue({ allowed: true, day: 1 });
+  gate.throttled.mockReset().mockImplementation((_key, ms) => Promise.resolve(ms ?? 1000));
+  gate.succeeded.mockReset().mockResolvedValue(undefined);
+  gate.settle.mockReset().mockResolvedValue(undefined);
+  updateData.mockReset().mockImplementation((next) => {
+    data = next as typeof data;
+    return Promise.resolve();
+  });
+  moveToDelayed.mockReset().mockResolvedValue(undefined);
+  for (const method of ['log', 'warn', 'error', 'debug', 'verbose'] as const) {
+    vi.spyOn(Logger.prototype, method).mockImplementation(() => undefined);
+  }
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+/** Runs a fresh job, as a second command does, and returns the texts it sent. */
+async function rerun(): Promise<string[]> {
+  fake.reset();
+  data = { channelId: CHANNEL };
+  await run();
+  return fake.inputs.flat();
+}
+
+describe('ai.index reindex-channel', () => {
+  it('stores a chunk per window with the vector of its text', async () => {
+    post(25);
+
+    expect(await run()).toEqual({
+      outcome: 'DONE',
+      counts: { windows: 2, embedded: 2, unchanged: 0, deleted: 0, stale: 0 },
+    });
+
+    expect(fake.requests).toHaveLength(1);
+    expect([...chunks.keys()]).toEqual(['1:0', '11:0']);
+    for (const { content, vector } of chunks.values()) {
+      expect(vector).toBe(`[${fakeEmbedding(content).join(',')}]`);
+    }
+    expect(gate.acquire.mock.calls[0]?.[1]).toBe(AI_PRIORITY.BULK);
+  });
+
+  it('makes no model call when it runs again and nothing changed', async () => {
+    post(125);
+    await run();
+    expect(fake.inputs.flat()).toHaveLength(12);
+
+    expect(await rerun()).toEqual([]);
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it('embeds only the windows a change touches', async () => {
+    post(25);
+    await run();
+
+    post(1);
+    expect(await rerun()).toHaveLength(1);
+    edit(5, 'edited');
+    expect(await rerun()).toEqual([expect.stringContaining('edited')]);
+    remove(15);
+    expect(await rerun()).toHaveLength(2);
+    expect([...chunks.values()].flatMap(({ messageIds }) => messageIds)).not.toContain('m15');
+  });
+
+  it('deletes the row of a window without text and calls no model for it', async () => {
+    post(3);
+    await run();
+    for (const seq of [1, 2, 3]) remove(seq);
+
+    expect(await rerun()).toEqual([]);
+    expect(chunks.size).toBe(0);
+  });
+
+  it('deletes the parts a shorter text no longer has', async () => {
+    post(20, 'w'.repeat(1500));
+    await run();
+    expect(chunks.size).toBeGreaterThan(2);
+    for (let seq = 1; seq <= 20; seq += 1) edit(seq, 'short');
+
+    await rerun();
+
+    expect([...chunks.keys()]).toEqual(['1:0']);
+  });
+
+  it('drops a vector whose text was edited or deleted while the provider worked', async () => {
+    post(35);
+    fake.whileOpen = () => {
+      edit(2, 'newer text');
+      remove(35);
+    };
+
+    expect(await run()).toMatchObject({ counts: { embedded: 1, stale: 2 } });
+    expect([...chunks.keys()]).toEqual(['11:0']);
+
+    expect(await rerun()).toHaveLength(2);
+    expect(chunks.get('1:0')?.content).toContain('newer text');
+    expect(chunks.get('21:0')?.messageIds).not.toContain('m35');
+  });
+
+  it('does not put back the row of a window emptied while the provider worked', async () => {
+    post(2);
+    fake.whileOpen = () => {
+      remove(1);
+      remove(2);
+    };
+
+    expect(await run()).toMatchObject({ counts: { embedded: 0, stale: 1 } });
+    expect(chunks.size).toBe(0);
+  });
+
+  it.each([
+    ['DM', null],
+    ['GROUP', null],
+  ])('skips a %s conversation', async (type, name) => {
+    channel = { type, name, lastSeq: 0n };
+    post(5);
+
+    expect(await run()).toMatchObject({ outcome: 'SKIPPED' });
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it('indexes a private channel and skips a deleted one', async () => {
+    channel!.type = 'PRIVATE';
+    post(5);
+    expect(await run()).toMatchObject({ outcome: 'DONE', counts: { embedded: 1 } });
+
+    channel = null;
+    expect(await run()).toMatchObject({ outcome: 'SKIPPED' });
+  });
+
+  it('sends nothing without a provider or with the AI switched off', async () => {
+    post(5);
+
+    expect(await run({ configured: false })).toEqual({ outcome: 'DISABLED' });
+    aiEnabled = () => false;
+    expect(await run()).toEqual({ outcome: 'DISABLED' });
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it('stops before the next call when the AI is switched off meanwhile', async () => {
+    post(35);
+    fake.whileOpen = () => {
+      aiEnabled = () => false;
+    };
+
+    expect(await run({ batchSize: 1 })).toMatchObject({ outcome: 'DISABLED' });
+    expect(fake.requests).toHaveLength(1);
+  });
+
+  it('waits for the gate without losing what it has written', async () => {
+    post(35);
+    gate.acquire
+      .mockResolvedValueOnce({ allowed: true, day: 1 })
+      .mockResolvedValueOnce({ allowed: false, reason: 'day', retryInMs: 60_000 });
+    const now = Date.now();
+
+    expect(await failure({ batchSize: 1 })).toBeInstanceOf(DelayedError);
+
+    const [wakeAt, token] = moveToDelayed.mock.calls[0]!;
+    expect(wakeAt).toBeGreaterThanOrEqual(now + 60_000);
+    expect(token).toBe('token');
+    expect([...chunks.keys()]).toEqual(['1:0']);
+
+    fake.reset();
+    expect(await run()).toMatchObject({ outcome: 'DONE', counts: { embedded: 2, unchanged: 1 } });
+    expect(fake.inputs.flat()).toHaveLength(2);
+  });
+
+  it('retries a request that timed out at the provider', async () => {
+    post(5);
+    fake.failures = [{ status: 408 }];
+
+    const error = await failure();
+
+    expect(error).toBeInstanceOf(AiEmbedFailedError);
+    expect(error).not.toBeInstanceOf(UnrecoverableError);
+  });
+
+  it('retries a 500 and then sends only what is missing', async () => {
+    post(35);
+    fake.failures = [null, { status: 500 }];
+
+    const error = await failure({ batchSize: 1 });
+
+    expect(error).not.toBeInstanceOf(UnrecoverableError);
+    expect(error?.message).not.toContain(SECRET);
+    expect([...chunks.keys()]).toEqual(['1:0']);
+    expect(await rerun()).toHaveLength(2);
+  });
+
+  it.each([
+    ['a missing vector', () => (fake.answer = { missing: 1 })],
+    ['a wrong size', () => (fake.answer = { dimension: 768 })],
+    ['a refused key', () => (fake.failures = [{ status: 401 }])],
+    ['a spent quota', () => (fake.failures = [{ status: 429, code: 'insufficient_quota' }])],
+    ['a number too large for the column', () => (fake.answer = { tooLarge: true })],
+  ])('does not retry after %s', async (_name, arrange) => {
+    post(25);
+    arrange();
+
+    const error = await failure();
+
+    expect(error).toBeInstanceOf(UnrecoverableError);
+    expect(error?.message).not.toContain(SECRET);
+    expect(chunks.size).toBe(0);
+  });
+
+  it('gives its slot back after a slice and goes on from there', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    post(520);
+    fake.whileOpen = () => {
+      vi.setSystemTime(Date.now() + AI_INDEX_SLICE_MS);
+    };
+
+    expect(await failure({ batchSize: 50 })).toBeInstanceOf(DelayedError);
+    expect(data).toEqual({ channelId: CHANNEL, cursor: '501' });
+    expect(chunks.size).toBe(50);
+
+    fake.whileOpen = undefined;
+    expect(await run()).toMatchObject({ outcome: 'DONE', counts: { windows: 1, embedded: 1 } });
+  });
+
+  it('keeps message text out of logs, the job and the error of a failed write', async () => {
+    post(25);
+    await run();
+    writeError = Object.assign(new Error(`Failing row contains (${SECRET})`), { code: 'P2010' });
+    edit(3, SECRET);
+    data = { channelId: CHANNEL };
+    const error = await failure();
+
+    expect(error?.message).toBe('AI index: the chunks were not written (P2010)');
+    expect(error?.cause).toBeUndefined();
+    const logged = (['log', 'warn', 'error', 'debug', 'verbose'] as const).flatMap(
+      (method) => vi.mocked(Logger.prototype[method]).mock.calls,
+    );
+    expect(logged.length).toBeGreaterThan(0);
+    expect(JSON.stringify([logged, updateData.mock.calls])).not.toContain(SECRET);
+  });
+});
+
+it('gives the outbox route the priority of bulk work', () => {
+  expect(OUTBOX_EVENTS['ai.index.channel'].options?.priority).toBe(AI_PRIORITY.BULK);
+});

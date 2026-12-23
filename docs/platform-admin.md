@@ -84,6 +84,21 @@ back. Refusals are not recorded.
 lock that accepting an invite and creating a workspace take (ADR-0007 decision 1.3). A `grant` and an invite accepted at the same moment run one after the other: either the
 membership exists and `grant` refuses, or the role is set and the invite is refused.
 
+## Index a channel for the AI search
+
+The same CLI queues the indexing of one public or private channel (UL-387):
+
+```bash
+docker compose exec api node dist/cli.js ai reindex-channel <channel id> --reason "UL-600: pilot"
+```
+
+It writes an outbox row and an audit record (`ai_index.reindex_channel`, the channel in `target_id`)
+in one transaction. The worker does the work in the background and logs the counts. It sends message
+text to the embedding provider of the `EMBED_*` variables; without them, or with `ai.enabled` off, the
+job ends without sending anything, and the command has to be run again later. Running it twice is
+safe: windows that did not change are not sent again. Direct and group conversations are refused
+(`ai_index.channel_not_indexed`), an unknown id too (`ai_index.channel_not_found`).
+
 ## Locally
 
 With `pnpm services:up` and the root `.env`, after `pnpm --filter @app/api build`:

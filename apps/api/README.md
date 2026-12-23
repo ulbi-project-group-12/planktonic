@@ -526,6 +526,18 @@ a new interactive `POST /ai/requests` answer 429 `ai.quota_exhausted`. Keys are 
 A handler must let `ProviderGateBusyError` through, and the whole job runs again after it, so a
 handler that makes several model calls must keep what it already has.
 
+**The AI search index (UL-387).** An `ai.index` job cuts the messages of a public or private channel
+into windows of up to 20, 10 apart by `seq`, embeds their text and stores each as a row of
+`ai_chunks`. A window whose `content_hash` is stored is not sent again, so a retry or a second run
+only does what is missing. The model runs outside any transaction: before a write the windows are
+read again under a lock on the channel, and a vector whose text has changed is dropped. Calls go
+through `AiEmbedder` and the gate key `embed:shared`, whose day window counts tokens
+(`AI_SHARED_EMBED_TPD`); a job that finds the gate closed moves to the delayed set. Without the
+`EMBED_*` variables, or with `ai.enabled` off, a job ends `DISABLED` and no text leaves the server.
+Direct and group conversations are not indexed. Indexing starts from the server CLI
+([docs/platform-admin.md](../../docs/platform-admin.md#index-a-channel-for-the-ai-search)). A new
+source is a handler in `AI_INDEX_JOBS`; its jobs carry ids only, and every one names a priority.
+
 **AI requests whose job is lost (UL-847).** Every minute `ai.request_sweep` looks at the open
 `ai_requests` older than 2 minutes. The state of the `ai.generate` job in Redis decides, not the
 age: a waiting, active or delayed job is alive, so a request held back by the provider's limits is
