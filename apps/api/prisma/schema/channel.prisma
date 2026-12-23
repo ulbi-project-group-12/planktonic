@@ -45,6 +45,7 @@ model Channel {
   mentions          Mention[]
   standupConfigs    StandupConfig[]
   files             File[]
+  aiChunks          AiChunk[]
 
   @@index([workspaceId])
   @@index([projectId])
