@@ -338,6 +338,7 @@ function worker(handler: Partial<AiHandler> & Pick<AiHandler, 'run'>) {
     [{ kind: 'CATCHUP', ...handler }],
     app.get(ProviderGate),
     new MetricsService(),
+    app.get(SettingsService),
   );
   return { processor, emitted };
 }

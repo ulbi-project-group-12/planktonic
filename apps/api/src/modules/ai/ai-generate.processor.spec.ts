@@ -5,9 +5,11 @@ import { DelayedError, type Job } from 'bullmq';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import type { SettingsService } from '../../core/settings/settings.service.js';
 import type { AiCancelBus } from './ai-cancel.bus.js';
 import { AiGenerateProcessor } from './ai-generate.processor.js';
-import type { AiHandler } from './ai-handler.js';
+import { AiTokensSpentError } from './ai-failure.js';
+import type { AiHandler, AiHandlerOutput } from './ai-handler.js';
 import {
   AI_GENERATION_TIMEOUT_MS,
   AI_QUEUE_MAX_WAIT_MS,
@@ -37,6 +39,14 @@ function row(overrides: Partial<AiRequestRow> = {}): AiRequestRow {
 }
 
 function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(() => undefined)) {
+  /** What the worker knows of `ai.enabled`; a test changes it as a reload would. */
+  const ai = { loaded: true, enabled: true };
+  const settings = {
+    get loaded() {
+      return ai.loaded;
+    },
+    get: () => ai.enabled,
+  };
   const repository = {
     find: vi.fn().mockResolvedValue(request),
     claim: vi.fn().mockResolvedValue(true),
@@ -44,6 +54,7 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
     finish: vi.fn().mockResolvedValue(true),
     recordLateTokens: vi.fn().mockResolvedValue(undefined),
     putBack: vi.fn().mockResolvedValue(true),
+    requeue: vi.fn().mockResolvedValue(true),
     fail: vi.fn().mockResolvedValue(true),
     queuePosition: vi.fn().mockResolvedValue(3),
   };
@@ -69,6 +80,7 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
     [{ kind: 'CATCHUP', run }],
     gate as unknown as ProviderGate,
     metrics,
+    settings as unknown as SettingsService,
   );
   const moveToDelayed = vi.fn().mockResolvedValue(undefined);
   const job = (attemptsMade = 0) =>
@@ -88,6 +100,7 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
     metrics,
     cancel,
     canStillRead,
+    ai,
   };
 }
 
@@ -411,5 +424,183 @@ describe('AiGenerateProcessor: the deadline and the last access check (UL-409)',
       'ai:status',
       expect.objectContaining({ status: 'RUNNING' }),
     );
+  });
+});
+
+describe('AiGenerateProcessor and the switch ai.enabled (UL-868)', () => {
+  const output: AiHandlerOutput = {
+    result: { text: 'ok', sufficient: true, citations: [] },
+    model: 'm',
+    tokensIn: 10,
+    tokensOut: 5,
+  };
+  const none = { model: null, tokensIn: 0, tokensOut: 0 };
+  const ended = {
+    requestId: 'request-1',
+    status: 'ERROR',
+    error: expect.objectContaining({ code: 'ai.disabled' }) as unknown,
+  };
+
+  it.each([
+    ['a fresh request', {}],
+    [
+      'one that waited past its queue limit',
+      { createdAt: new Date(NOW - 2 * AI_QUEUE_MAX_WAIT_MS) },
+    ],
+    ['one of a kind without a handler', { kind: 'QA' }],
+  ] as const)('ends %s from the queue without a call', async (_name, change) => {
+    const run = vi.fn<AiHandler['run']>();
+    const { processor, repository, gate, publish, job, ai } = setup(row(change), run);
+    ai.enabled = false;
+
+    await expect(processor.process(job(), 't')).resolves.toBe('ERROR');
+
+    expect(repository.fail).toHaveBeenCalledExactlyOnceWith(
+      'request-1',
+      'QUEUED',
+      'ai.disabled',
+      undefined,
+    );
+    expect(publish).toHaveBeenCalledExactlyOnceWith(
+      'user:user-1',
+      'ai:status',
+      expect.objectContaining(ended),
+    );
+    expect(gate.peek).not.toHaveBeenCalled();
+    expect(repository.claim).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('ends a request that was delayed while the switch went off', async () => {
+    const run = vi.fn<AiHandler['run']>();
+    const { processor, repository, gate, job, ai } = setup(row(), run);
+    gate.peek.mockResolvedValueOnce({ allowed: false, reason: 'minute', retryInMs: 20_000 });
+    await expect(processor.process(job(), 't')).rejects.toBeInstanceOf(DelayedError);
+    ai.enabled = false;
+
+    await expect(processor.process(job(), 't')).resolves.toBe('ERROR');
+
+    expect(repository.fail).toHaveBeenCalledWith('request-1', 'QUEUED', 'ai.disabled', undefined);
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('waits while the settings are not read yet, then does what they say', async () => {
+    const run = vi.fn<AiHandler['run']>().mockResolvedValue(output);
+    const { processor, repository, gate, moveToDelayed, job, ai } = setup(row(), run);
+    ai.loaded = false;
+
+    // The last attempt: waiting spends none.
+    await expect(processor.process(job(1), 't')).rejects.toBeInstanceOf(DelayedError);
+
+    expect(moveToDelayed).toHaveBeenCalledExactlyOnceWith(NOW + 5_000, 't');
+    expect(gate.peek).not.toHaveBeenCalled();
+    expect(repository.claim).not.toHaveBeenCalled();
+    expect(repository.fail).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+
+    ai.loaded = true;
+    await expect(processor.process(job(1), 't')).resolves.toBe('DONE');
+  });
+
+  it('ends an interactive request that waited for the settings past its queue limit', async () => {
+    const { processor, repository, moveToDelayed, job, ai } = setup(
+      row({ createdAt: new Date(NOW - AI_QUEUE_MAX_WAIT_MS - 1) }),
+    );
+    ai.loaded = false;
+
+    await expect(processor.process(job(), 't')).resolves.toBe('ERROR');
+
+    expect(repository.fail).toHaveBeenCalledWith(
+      'request-1',
+      'QUEUED',
+      'ai.queue_timeout',
+      undefined,
+    );
+    expect(moveToDelayed).not.toHaveBeenCalled();
+  });
+
+  /** A handler that sends `calls` texts, each after the check, as the model chain does. */
+  function sending(calls: number, wrap: (error: unknown) => unknown = (error) => error) {
+    const send = vi.fn();
+    const run: AiHandler['run'] = async ({ confirmAccess }) => {
+      for (let i = 0; i < calls; i += 1) {
+        try {
+          await confirmAccess();
+        } catch (error) {
+          throw wrap(error);
+        }
+        send();
+      }
+      return output;
+    };
+    return { send, run };
+  }
+
+  it('sends nothing when the switch goes off during the last queries before the call', async () => {
+    const { send, run } = sending(1);
+    const { processor, repository, publish, job, ai } = setup(row(), run);
+    repository.isRunning.mockImplementation(() => {
+      ai.enabled = false;
+      return Promise.resolve(true);
+    });
+
+    // The first of two attempts: it is not put back for the second.
+    await expect(processor.process(job(0), 't')).resolves.toBe('ERROR');
+
+    expect(send).not.toHaveBeenCalled();
+    expect(repository.requeue).not.toHaveBeenCalled();
+    expect(repository.fail).toHaveBeenCalledExactlyOnceWith(
+      'request-1',
+      'RUNNING',
+      'ai.disabled',
+      none,
+    );
+    expect(publish).toHaveBeenLastCalledWith(
+      'user:user-1',
+      'ai:status',
+      expect.objectContaining(ended),
+    );
+  });
+
+  it('stops between two calls, and keeps the tokens of the first in the chain’s error', async () => {
+    const { send, run } = sending(2, (cause) => new AiTokensSpentError('first', 10, 5, { cause }));
+    const { processor, repository, job, ai } = setup(row(), run);
+    send.mockImplementation(() => {
+      ai.enabled = false;
+    });
+
+    await expect(processor.process(job(0), 't')).resolves.toBe('ERROR');
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(repository.requeue).not.toHaveBeenCalled();
+    expect(repository.fail).toHaveBeenCalledExactlyOnceWith('request-1', 'RUNNING', 'ai.disabled', {
+      model: 'first',
+      tokensIn: 10,
+      tokensOut: 5,
+    });
+  });
+
+  it('stores the answer of a call that was sent before the switch went off', async () => {
+    const { send, run } = sending(1);
+    const { processor, repository, job, ai } = setup(row(), run);
+    send.mockImplementation(() => {
+      ai.enabled = false;
+    });
+
+    await expect(processor.process(job(), 't')).resolves.toBe('DONE');
+    expect(repository.fail).not.toHaveBeenCalled();
+  });
+
+  it('leaves a request that is no longer its own alone, switched off or not', async () => {
+    const { send, run } = sending(1);
+    const { processor, repository, job, ai } = setup(row(), run);
+    repository.isRunning.mockImplementation(() => {
+      ai.enabled = false;
+      return Promise.resolve(false);
+    });
+
+    await expect(processor.process(job(), 't')).resolves.toBe('SKIPPED');
+    expect(send).not.toHaveBeenCalled();
+    expect(repository.fail).not.toHaveBeenCalled();
   });
 });

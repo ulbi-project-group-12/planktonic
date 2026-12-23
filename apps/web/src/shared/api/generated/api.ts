@@ -95,6 +95,7 @@ import type {
   AiRequestCreate401,
   AiRequestCreate403,
   AiRequestCreate404,
+  AiRequestCreate503,
   AiRequestCreateBody,
   AiRequestGet400,
   AiRequestGet401,
@@ -19367,6 +19368,7 @@ export const getAiRequestCreateMutationOptions = <
     | AiRequestCreate404
     | RateLimitedResponse
     | AiQuotaExhaustedResponse
+    | AiRequestCreate503
   >,
   TContext = unknown,
 >(options?: {
@@ -19413,6 +19415,7 @@ export type AiRequestCreateMutationError = ErrorType<
   | AiRequestCreate404
   | RateLimitedResponse
   | AiQuotaExhaustedResponse
+  | AiRequestCreate503
 >;
 export type AiRequestCreateMutationVariables = { data: AiRequestCreateBody };
 
@@ -19425,6 +19428,7 @@ export const useAiRequestCreate = <
     | AiRequestCreate404
     | RateLimitedResponse
     | AiQuotaExhaustedResponse
+    | AiRequestCreate503
   >,
   TContext = unknown,
 >(

@@ -236,6 +236,7 @@ export const ErrorCode = {
   airequest_not_found: 'ai.request_not_found',
   airequest_already_finished: 'ai.request_already_finished',
   aiquota_exhausted: 'ai.quota_exhausted',
+  aidisabled: 'ai.disabled',
   aiqueue_timeout: 'ai.queue_timeout',
   aigeneration_failed: 'ai.generation_failed',
   aiprovider_unauthorized: 'ai.provider_unauthorized',

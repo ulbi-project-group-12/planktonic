@@ -572,6 +572,14 @@ author who can no longer read the scope gets the request with `result: null`. A 
 meanwhile, UL-847), wraps its queries in `untilAborted`, and throws
 `AiAfterAnswerError` for a failure after the model answered, so that the tokens are counted.
 
+**The switch `ai.enabled` (UL-868).** While the platform admin has it off, no text goes to a chat
+model. A new `POST /ai/requests` answers 503 `ai.disabled` and stores nothing; a queued request ends
+`ai.disabled` when its job next runs (a delayed one at its wake-up). `confirmAccess` reads the switch
+right before every call, the next model of the chain included, and the request then ends the same
+way, without a retry. A worker that has not read the settings yet puts the job off by 5 s. Not
+stopped: a call already on its way (its answer is stored), and the sync of the model catalogue,
+which sends no user text.
+
 **Stopping the worker (UL-255).** On SIGTERM (`docker stop`, a release) or SIGINT the worker
 takes no new job, waits for the active ones, then closes the queues, Redis and Postgres,
 and exits with code 0. The wait is bounded by `WORKER_SHUTDOWN_TIMEOUT_MS` (25 s), kept below the

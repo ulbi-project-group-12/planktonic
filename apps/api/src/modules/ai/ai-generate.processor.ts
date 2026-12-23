@@ -7,6 +7,7 @@ import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueProcessor } from '../../core/queue/queue-processor.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
+import { SettingsService } from '../../core/settings/settings.service.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
 import { AiAccessLostError, AiRunLostError } from './ai-errors.js';
 import { type AiFailure, classifyAiFailure, spentTokens } from './ai-failure.js';
@@ -25,6 +26,7 @@ import {
   type AiTokens,
 } from './ai-requests.repository.js';
 import { AiScopeAccess } from './ai-scope-access.js';
+import { AiDisabledError, aiSwitchState } from './ai-switch.js';
 import {
   AI_CHAT_GATE_KEY,
   ProviderGate,
@@ -40,6 +42,12 @@ export const AI_DELTA_INTERVAL_MS = 150;
 
 /** Spreads the jobs that wake for the same window. */
 const DELAY_JITTER_MS = 250;
+
+/** How long a job waits for a worker that has not read the settings yet. */
+const SETTINGS_WAIT_MS = 5_000;
+
+/** Never retried: nobody knows when the admin turns the switch on again. */
+const SWITCHED_OFF: AiFailure = { code: 'ai.disabled', retryable: false };
 
 const CANCELLED = 'cancelled';
 const TIMED_OUT = 'timed_out';
@@ -62,6 +70,10 @@ const TIMED_OUT = 'timed_out';
  * - While the provider gate is closed (UL-539) the request stays QUEUED and the job moves to the
  *   delayed set: waiting spends no attempt. When that move fails, the attempt fails as any other
  *   does, and the last one stores ERROR: a QUEUED row without a job would wait for ever.
+ * - While the admin's switch `ai.enabled` is off (UL-868) no text leaves the worker: a queued
+ *   request ends `ai.disabled`, and a running one does right before its next call, whichever model
+ *   that is, without a retry. A call already on its way is not aborted. A worker that has not read
+ *   the settings yet does not guess: the job waits in the delayed set.
  * - A cancel aborts the run through `ai:cancel`; finishing moves only a RUNNING row, so a run
  *   whose cancel message was lost stores nothing but its tokens.
  *
@@ -80,6 +92,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     @Inject(AI_HANDLERS) handlers: readonly AiHandler[],
     private readonly gate: ProviderGate,
     private readonly metrics: MetricsService,
+    private readonly settings: SettingsService,
   ) {
     super();
     this.handlers = new Map(handlers.map((handler) => [handler.kind, handler]));
@@ -98,12 +111,21 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       return 'SKIPPED';
     }
     if (request?.status !== 'QUEUED') return 'SKIPPED';
+    const aiSwitch = aiSwitchState(this.settings);
+    if (aiSwitch === 'off') {
+      await this.fail(request, 'QUEUED', 'ai.disabled');
+      return 'ERROR';
+    }
 
     const handler = this.handlers.get(request.kind);
     const refusal = await this.refusal(request, handler);
     if (refusal !== null || !handler) {
       await this.fail(request, 'QUEUED', refusal ?? 'ai.generation_failed');
       return 'ERROR';
+    }
+    // After the refusals, so that the queue limit also ends this wait of an interactive request.
+    if (aiSwitch === 'unknown') {
+      return this.sleep(job, token, request, Date.now() + SETTINGS_WAIT_MS);
     }
     // Asked before the claim, so a job that cannot run now never leaves QUEUED.
     let gate;
@@ -160,6 +182,22 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       const why = error instanceof Error ? error.message : String(error);
       this.logger.warn(`AI request ${request.id}: its queue place was not sent (${why})`);
     }
+    return this.sleep(job, token, request, wakeAt, () => {
+      this.metrics.aiGateDelayed.inc({ key: AI_CHAT_GATE_KEY, reason });
+    });
+  }
+
+  /**
+   * Moves the job of a QUEUED request to the delayed set and throws BullMQ's `DelayedError`. When
+   * the move of the last attempt fails, the request ends instead.
+   */
+  private async sleep(
+    job: Job<AiGenerateJob>,
+    token: string | undefined,
+    request: AiRequestRow,
+    wakeAt: number,
+    onDelayed?: () => void,
+  ): Promise<AiGenerateResult> {
     try {
       await job.moveToDelayed(wakeAt, token);
     } catch (error) {
@@ -171,7 +209,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       await this.fail(request, 'QUEUED', 'ai.generation_failed');
       return 'ERROR';
     }
-    this.metrics.aiGateDelayed.inc({ key: AI_CHAT_GATE_KEY, reason });
+    onDelayed?.();
     throw new DelayedError();
   }
 
@@ -207,6 +245,8 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     // Observed once: a run the gate refuses has not started, and comes back here.
     const waitedMs = request.startedAt === null ? Date.now() - request.createdAt.getTime() : null;
     let refused = false;
+    // Remembered here: the model chain may wrap the error, which then says nothing by its class.
+    let switchedOff = false as boolean;
     const controller = new AbortController();
     this.running.set(request.id, controller);
     const timer = setTimeout(() => {
@@ -227,9 +267,14 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
           if (!(await this.scopeAccess.canStillRead(request.userId, request))) {
             throw new AiAccessLostError();
           }
-          // Last, so that as little time as possible passes between it and the call.
+          // The last query, so that as little time as possible passes between it and the call.
           if (!(await this.repository.isRunning(request.id, claimedAt))) {
             throw new AiRunLostError();
+          }
+          // From memory, so after the queries: the switch may have been turned off during them.
+          if (aiSwitchState(this.settings) !== 'on') {
+            switchedOff = true;
+            throw new AiDisabledError();
           }
         },
         emitDelta: (text) => {
@@ -243,7 +288,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       };
       // The answer came after the deadline or a cancel: it is never stored as DONE.
       if (controller.signal.aborted) {
-        return await this.failed(job, request, controller.signal, null, tokens);
+        return await this.failed(job, request, controller.signal, classifyAiFailure(null), tokens);
       }
       deltas.flush();
       if (await this.repository.finish(request.id, output.result, tokens)) {
@@ -263,7 +308,8 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
         this.logger.warn(`AI request ${request.id}: it ended during its run, nothing was sent`);
         return 'SKIPPED';
       }
-      return await this.failed(job, request, controller.signal, error);
+      const failure = switchedOff ? SWITCHED_OFF : classifyAiFailure(error);
+      return await this.failed(job, request, controller.signal, failure, spentTokens(error));
     } finally {
       clearTimeout(timer);
       // Another slot may already run this job again, with a controller of its own.
@@ -278,17 +324,15 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     job: Job<AiGenerateJob>,
     request: AiRequestRow,
     signal: AbortSignal,
-    error: unknown,
-    tokens: AiTokens = spentTokens(error),
+    cause: AiFailure,
+    tokens: AiTokens,
   ): Promise<AiGenerateResult> {
     if (signal.reason === CANCELLED) {
       await this.repository.recordLateTokens(request.id, tokens);
       return 'CANCELLED';
     }
     const failure: AiFailure =
-      signal.reason === TIMED_OUT
-        ? { code: 'ai.provider_timeout', retryable: false }
-        : classifyAiFailure(error);
+      signal.reason === TIMED_OUT ? { code: 'ai.provider_timeout', retryable: false } : cause;
     if (failure.retryable && !isLastAttempt(job)) {
       if (!(await this.repository.requeue(request.id, tokens))) return 'CANCELLED';
       publishAiStatus(this.publisher, request.userId, request.id, 'QUEUED');

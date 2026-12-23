@@ -164,6 +164,7 @@ export * from './aiRequestCreate400StatusCode';
 export * from './aiRequestCreate401';
 export * from './aiRequestCreate403';
 export * from './aiRequestCreate404';
+export * from './aiRequestCreate503';
 export * from './aiRequestCreateBody';
 export * from './aiRequestCreateBodyKind';
 export * from './aiRequestError';

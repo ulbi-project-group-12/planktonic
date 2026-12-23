@@ -17,6 +17,7 @@ import { MetricsService } from '../../src/core/metrics/metrics.service.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
 import type { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
+import { SettingsService } from '../../src/core/settings/settings.service.js';
 import { settingsStub } from '../../src/core/settings/settings.testing.js';
 import { AiCancelBus } from '../../src/modules/ai/ai-cancel.bus.js';
 import { AiGenerateProcessor } from '../../src/modules/ai/ai-generate.processor.js';
@@ -192,6 +193,7 @@ function processor(using: AiModelChain, own?: AiProvider): AiGenerateProcessor {
     ],
     gate(),
     new MetricsService(),
+    app.get(SettingsService),
   );
 }
 

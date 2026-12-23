@@ -14,6 +14,7 @@ import { MetricsService } from '../../src/core/metrics/metrics.service.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
 import type { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
+import { SettingsService } from '../../src/core/settings/settings.service.js';
 import { AiCancelBus } from '../../src/modules/ai/ai-cancel.bus.js';
 import { AiGenerateProcessor } from '../../src/modules/ai/ai-generate.processor.js';
 import type { AiGenerateJob } from '../../src/modules/ai/ai-priority.js';
@@ -94,6 +95,7 @@ function startWorker() {
     ],
     app.get(ProviderGate),
     new MetricsService(),
+    app.get(SettingsService),
   );
   const worker = new Worker<AiGenerateJob>(
     QUEUES.aiGenerate,
