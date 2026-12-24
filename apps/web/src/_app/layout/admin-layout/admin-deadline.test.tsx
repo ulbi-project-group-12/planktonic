@@ -110,6 +110,37 @@ describe('an admin page at the end of the mode', () => {
     expect(probes).toBeLessThan(10);
   });
 
+  it('hides at once on an error after the deadline, without the wait for an answer', async () => {
+    deadline = new Date(Date.now() - 60_000).toISOString();
+    await openAndType();
+
+    api = 'down';
+    await pass(6_000);
+
+    expect(name()).not.toBeVisible();
+  });
+
+  it.each([
+    ['gives the focus back to the field that had it', false],
+    ['leaves the focus where it was moved meanwhile', true],
+  ])('%s', async (_name, moved) => {
+    await openAndType();
+    const field = screen.getByRole('textbox', { name: 'Filter' });
+    field.focus();
+    api = 'down';
+    await pass(15_000);
+    // A browser takes the focus off what is no longer displayed; jsdom does not.
+    field.blur();
+    const retry = screen.getByRole('button', { name: 'Retry' });
+    const elsewhere = screen.getAllByRole('tab')[0]!;
+    (moved ? elsewhere : retry).focus();
+
+    api = 'open';
+    await pass(6_000);
+
+    expect(moved ? elsewhere : field).toHaveFocus();
+  });
+
   it('hides again when the api stops answering after the deadline', async () => {
     deadline = new Date(Date.now() - 60_000).toISOString();
     await openAndType();

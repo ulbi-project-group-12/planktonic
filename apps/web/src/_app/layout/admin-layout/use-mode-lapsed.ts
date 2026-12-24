@@ -25,7 +25,8 @@ export function useModeLapsed({ expiresAt, answeredAt, failed }: Probe): boolean
 
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (!Number.isFinite(trustedUntil)) return;
+    // Nothing to wait for: no deadline, or both moments are behind.
+    if (!Number.isFinite(trustedUntil) || now >= trustedUntil) return;
     const next = [deadline, trustedUntil].find((moment) => moment > Date.now());
     const id = window.setTimeout(
       () => {
