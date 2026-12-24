@@ -63,7 +63,9 @@ async function openDayFromHistory(page: Page, standupsPath: string, dayPath: str
   // The project is the test's own: it has this one day.
   await expect(days).toHaveCount(1);
   await days.click();
-  await expect(page).toHaveURL(dayPath);
+  // This can be the first visit to the page in the run: `next dev` compiles it before the address
+  // changes.
+  await expect(page).toHaveURL(dayPath, { timeout: 30_000 });
 }
 
 const answeredOne = (page: Page) =>
