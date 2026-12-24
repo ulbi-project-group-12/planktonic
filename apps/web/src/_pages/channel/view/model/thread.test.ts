@@ -445,10 +445,36 @@ describe('own replies in the cache (review fixes)', () => {
   it('stops when the server has nothing past the end, whatever the count says', async () => {
     const queryClient = cached([{ replies: [reply(1)], hasMore: false }]);
     applyReply(queryClient, CHANNEL, reply(3));
-    vi.mocked(threadsList).mockResolvedValue({ root, replies: [reply(3)], hasMore: false });
+    vi.mocked(threadsList)
+      .mockResolvedValueOnce({ root, replies: [reply(3)], hasMore: false })
+      // Fails the test: without its guard the loop would never end.
+      .mockRejectedValue(new Error('asked again'));
 
     await loadThreadToEnd(queryClient, CHANNEL, ROOT);
 
     expect(threadsList).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the hole that a re-read has left before the last page', async () => {
+    const queryClient = cached([{ replies: [reply(1), reply(2)], hasMore: true }]);
+    // The re-read dropped 3 and 4 while the page after them was on its way.
+    queryClient.setQueryData<ThreadData>(threadQueryKey(CHANNEL, ROOT), (current) => ({
+      pages: [
+        ...current!.pages,
+        { root: { ...root, thread: undefined }, replies: [reply(5)], hasMore: false },
+      ],
+      pageParams: [0, 4],
+    }));
+    applyReply(queryClient, CHANNEL, reply(6));
+    vi.mocked(threadsList)
+      .mockResolvedValueOnce({ root, replies: [reply(3), reply(4)], hasMore: true })
+      .mockResolvedValueOnce({ root, replies: [reply(5), reply(6)], hasMore: false })
+      .mockRejectedValue(new Error('asked again'));
+
+    await loadThreadToEnd(queryClient, CHANNEL, ROOT);
+
+    expect(selectThread(read(queryClient)!)?.replies.map((item) => item.threadSeq)).toEqual([
+      1, 2, 3, 4, 5, 6,
+    ]);
   });
 });

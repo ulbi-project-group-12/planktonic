@@ -180,8 +180,9 @@ function nextThreadSeq(
   if (last.hasMore) return last.replies.at(-1)?.threadSeq ?? lastPageParam;
   const loaded = contiguousThreadSeq(pages.flatMap((page) => page.replies));
   const known = Math.max(...pages.map((page) => page.root.thread?.replyCount ?? 0));
-  // A page after the first that brought nothing: asking again would never end.
-  const isStuck = pages.length > 1 && loaded <= lastPageParam;
+  // A page after the first that brought nothing: asking again would never end. With less loaded than
+  // it started from, a re-read has left a hole before it, and that is still to be read.
+  const isStuck = pages.length > 1 && loaded === lastPageParam;
   return known > loaded && !isStuck ? loaded : undefined;
 }
 

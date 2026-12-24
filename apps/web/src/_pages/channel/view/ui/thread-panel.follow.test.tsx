@@ -808,6 +808,30 @@ describe('ThreadPanel: following new replies (UL-851)', () => {
     });
   });
 
+  it('does not count a reply as seen that is not in the list', async () => {
+    const thread = serveThread(6);
+    const { queryClient } = await openThread(6);
+    scrollTo(400);
+
+    // The server does not give reply 7, so the thread ends without it.
+    thread.replies.push(reply(8));
+    act(() => {
+      applyThreadReplyNewEvent(queryClient, CHANNEL, { reply: reply(8), thread: summary(8) });
+    });
+    await waitFor(() => {
+      expect(thread.asked).toEqual([0, 6]);
+    });
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: 'Load more replies' })).not.toBeInTheDocument();
+    });
+    expect(gap()).toBe(0);
+    expect(pill()).not.toBeInTheDocument();
+
+    scrollTo(100);
+
+    expect(pill()).toHaveTextContent('2 new replies');
+  });
+
   it('forgets a failed read once the reader has loaded the rest', async () => {
     const thread = serveThread(7, 4);
     const { arrive } = await openThread(4);
