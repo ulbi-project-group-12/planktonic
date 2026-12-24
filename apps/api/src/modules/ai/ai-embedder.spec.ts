@@ -140,6 +140,25 @@ describe('AiEmbedder.embed', () => {
     expect(gate.settle).toHaveBeenCalledWith(AI_EMBED_GATE_KEY, AI_PRIORITY.BULK, 0, DAY);
   });
 
+  it('takes a usage up to its cap and warns, in numbers only, about one above it', async () => {
+    const cap = ESTIMATE * 10 + 100;
+    fake.answer = { promptTokens: cap };
+    expect((await embed()).tokens).toBe(cap);
+    fake.answer = { promptTokens: null };
+    await embed();
+    expect(vi.mocked(Logger.prototype.warn)).not.toHaveBeenCalled();
+
+    fake.answer = { promptTokens: cap + 1 };
+    expect((await embed()).tokens).toBe(ESTIMATE);
+
+    const reported = `${String(cap + 1)},${String(cap + 1)}`;
+    expect(vi.mocked(Logger.prototype.warn).mock.calls).toEqual([
+      [
+        `embed usage discarded model=bge-m3 inputs=3 reported=${reported} estimate=${String(ESTIMATE)}`,
+      ],
+    ]);
+  });
+
   it.each([
     ['count', { missing: 1 }],
     ['index', { sameIndex: true }],
@@ -224,17 +243,16 @@ describe('AiEmbedder.embed', () => {
     expect(gate.settle).not.toHaveBeenCalled();
   });
 
-  it('lets the caller cancel while the body is on its way', async () => {
+  it('names a cancel by the caller also while the body is read', async () => {
     fake.answer = { stalled: true };
     const abort = new AbortController();
-    const headers = vi.spyOn(globalThis, 'fetch');
+    const body = vi.spyOn(Response.prototype, 'text');
     const pending = embedder()
       .embed({ inputs: INPUTS, priority: AI_PRIORITY.INTERACTIVE, signal: abort.signal })
       .catch((error: unknown) => error);
     await vi.waitFor(() => {
-      expect(headers).toHaveBeenCalledOnce();
+      expect(body).toHaveBeenCalledOnce();
     });
-    await headers.mock.results[0]!.value;
     abort.abort();
 
     expect(await pending).toMatchObject({ kind: 'APIUserAbortError', status: undefined });
