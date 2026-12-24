@@ -390,12 +390,8 @@ describe('the memory of a read', () => {
     world.edit(4);
     world.edit(4);
     world.edit(5);
-    // Not of this thread.
-    noteMessageChange(world.queryClient, CHANNEL, {
-      ...world.replies[0]!,
-      id: 'x',
-      parentId: 'y',
-    });
+    const foreign: ThreadReplyResponse = { ...world.replies[0]!, id: 'x', parentId: 'y' };
+    noteMessageChange(world.queryClient, CHANNEL, foreign);
     expect(kept(world)).toBe(2);
     return world;
   }
