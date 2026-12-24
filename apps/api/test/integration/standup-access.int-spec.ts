@@ -288,7 +288,8 @@ async function arrange(f: Fixture, caller: Caller) {
       return as(f.workspaceAdmin.id);
     case 'project member, standup channel private without them': {
       await stand.prisma.channel.update({ where: { id: f.channelId }, data: { type: 'PRIVATE' } });
-      return as(f.member.id);
+      // `leaver`, still in the project here: they wrote the answer, so `myAnswer: null` says something.
+      return as(f.leaver.id);
     }
   }
 }
@@ -302,7 +303,11 @@ function requestBody(f: Fixture, endpoint: Endpoint, caller: Caller): unknown {
       return {
         answers: [{ questionId: f.questionId, text: 'overwritten' }],
         // The one who has answered sends what their open form holds.
-        base: caller === 'removed from the project after answering' ? f.answered : null,
+        base:
+          caller === 'removed from the project after answering' ||
+          caller === 'project member, standup channel private without them'
+            ? f.answered
+            : null,
       };
     default:
       return undefined;
@@ -440,15 +445,15 @@ describe('access to the standup of a project (UL-376)', () => {
   });
 
   // A support session (ADR-0007) as a member who is in the private channel: the member reads it,
-  // the session must not.
+  // the session must not. The member is `leaver`, who wrote the answer.
   it('keeps the private standup channel from a support session, and lets it write nothing', async () => {
     const f = await fixture();
     await stand.prisma.channel.update({ where: { id: f.channelId }, data: { type: 'PRIVATE' } });
     await stand.prisma.channelMember.create({
-      data: { channelId: f.channelId, userId: f.member.id, role: 'MEMBER' },
+      data: { channelId: f.channelId, userId: f.leaver.id, role: 'MEMBER' },
     });
-    const support = await impersonate(stand, f.member.id);
-    const own = await signIn(f.member.id);
+    const support = await impersonate(stand, f.leaver.id);
+    const own = await signIn(f.leaver.id);
     const base = `/api/workspaces/${f.slug}/projects/WEB/standup`;
 
     for (const [endpoint, path] of [
@@ -458,7 +463,11 @@ describe('access to the standup of a project (UL-376)', () => {
       // The control: the member's own session gets the channel, so it is hidden for support only.
       const mine = await send(own, 'GET', path);
       expect(mine.status).toBe(200);
-      expectChannelFields(endpoint, await mine.json(), false);
+      const seen: unknown = await mine.json();
+      expectChannelFields(endpoint, seen, false);
+      if (endpoint.endsWith('/{localDate}')) {
+        expect(seen).toMatchObject({ myAnswer: { messageId: f.answered.messageId } });
+      }
 
       const response = await send(support, 'GET', path);
       const text = await response.text();
