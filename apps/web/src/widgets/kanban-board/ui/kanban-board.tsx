@@ -59,7 +59,13 @@ export function KanbanBoard({ board, workspaceSlug, projectKey }: KanbanBoardPro
     <div className="flex min-w-0 flex-col gap-3">
       {/* Laid over the page: it is seen however far the board is scrolled, and moves no card. */}
       {error ? (
-        <div className="fixed inset-x-4 bottom-4 z-40 mx-auto max-w-lg rounded-xl bg-surface shadow-elevation-5">
+        // While a card is dragged the drop goes through it, to the column under it.
+        <div
+          className={cn(
+            'fixed inset-x-4 bottom-4 z-40 mx-auto max-w-lg rounded-xl bg-surface shadow-elevation-5',
+            isDragging && 'pointer-events-none',
+          )}
+        >
           <Alert
             palette="danger"
             title={t('board.move.failed', { key: error.taskKey })}
@@ -168,25 +174,23 @@ function KanbanColumn({
           {t('board.emptyColumn')}
         </Typography>
       ) : (
-        <ol className="flex flex-col gap-2">
+        // The items touch and reach into the column's padding (`DraggableTask`).
+        <ol className="-my-1 flex flex-col">
           {column.tasks.map((task) => (
-            // The pseudo element: the line of a drop beside no card, under the last one.
-            <li
+            <DraggableTask
               key={task.id}
-              className="relative after:absolute after:inset-x-0 after:-bottom-[5px] after:hidden after:h-0.5 after:bg-brand-primary last:group-data-drop-end/column:after:block"
-            >
-              <DraggableTask
-                boardId={boardId}
-                columnId={column.id}
-                pending={task.key === pendingTaskKey}
-                canDrag={canDrag}
-                lostFocus={lostFocus}
-                task={task}
-                columnCategory={column.category}
-                workspaceSlug={workspaceSlug}
-                projectKey={projectKey}
-              />
-            </li>
+              // The pseudo element: the line of a drop beside no card, under the last one.
+              className="after:absolute after:inset-x-3 after:-bottom-px after:hidden after:h-0.5 after:bg-brand-primary last:group-data-drop-end/column:after:block"
+              boardId={boardId}
+              columnId={column.id}
+              pending={task.key === pendingTaskKey}
+              canDrag={canDrag}
+              lostFocus={lostFocus}
+              task={task}
+              columnCategory={column.category}
+              workspaceSlug={workspaceSlug}
+              projectKey={projectKey}
+            />
           ))}
         </ol>
       )}

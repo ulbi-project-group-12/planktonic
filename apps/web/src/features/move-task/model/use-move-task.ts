@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { onlineManager, useMutationState, useQueryClient } from '@tanstack/react-query';
 import type { BoardColumnWithTasks, BoardResponse } from '@app/contracts';
 import { refreshMyTasks, refreshTaskQuery, taskKeys } from '@/entities/task';
@@ -71,6 +71,8 @@ export function useMoveTask(workspaceSlug: string, projectKey: string) {
   const boardPath = `${workspaceSlug}/${projectKey}`;
   // Taken once: what others do to the card later is not this user's move.
   const [landed, setLanded] = useState<TaskPlace | undefined>(undefined);
+  // A move of another board shown here earlier may be answered after this one.
+  const lastSentRef = useRef<TaskMoveMutationVariables>(undefined);
 
   const ofThisBoard = (variables: unknown) => {
     const { slug, key } = variables as TaskMoveMutationVariables;
@@ -104,7 +106,8 @@ export function useMoveTask(workspaceSlug: string, projectKey: string) {
         const source = isApiError(error) ? error : null;
         setFailure({ board: `${slug}/${key}`, taskKey, source });
       },
-      onSettled: async (_task, error, { slug, key, taskKey, data }, context) => {
+      onSettled: async (_task, error, variables, context) => {
+        const { slug, key, taskKey, data } = variables;
         // The session that sent the move is over: its answer touches nothing of the next one.
         if (context?.stamp !== getSessionStamp()) return;
         for (const queryKey of [
@@ -117,10 +120,12 @@ export function useMoveTask(workspaceSlug: string, projectKey: string) {
         void refreshMyTasks(queryClient, slug);
         const boardKey = taskKeys.board(slug, key);
         await whileOnline(refreshTaskQuery(queryClient, boardKey));
-        if (error || context.stamp !== getSessionStamp()) return;
+        if (error || context.stamp !== getSessionStamp() || lastSentRef.current !== variables)
+          return;
         // A read that failed or waits for the connection leaves the old board: no place from it.
         const read = queryClient.getQueryState<BoardResponse>(boardKey);
-        setLanded(read?.isInvalidated ? undefined : placeOf(read?.data, taskKey, data.toColumnId));
+        const stale = !onlineManager.isOnline() || read?.isInvalidated;
+        setLanded(stale ? undefined : placeOf(read?.data, taskKey, data.toColumnId));
       },
     },
   });
@@ -141,7 +146,9 @@ export function useMoveTask(workspaceSlug: string, projectKey: string) {
     setFailure(null);
     setLanded(undefined);
     const { data } = target;
-    mutation.mutate({ slug: workspaceSlug, key: projectKey, taskKey: drag.taskKey, data });
+    const variables = { slug: workspaceSlug, key: projectKey, taskKey: drag.taskKey, data };
+    lastSentRef.current = variables;
+    mutation.mutate(variables);
   };
 
   const error: MoveTaskError | null = failure?.board === boardPath ? failure : null;

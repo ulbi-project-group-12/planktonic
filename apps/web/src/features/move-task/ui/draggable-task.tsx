@@ -25,9 +25,6 @@ import {
   toDropPlace,
 } from '../model/drag-data';
 
-/** The space between two cards of a column (`gap-2` of the list). */
-const CARD_GAP = 8;
-
 type DraggableTaskProps = Omit<ComponentProps<typeof TaskBoardCard>, 'ref' | 'aria-busy'> &
   Pick<TaskDragData, 'boardId'> & {
     columnId: string;
@@ -36,11 +33,14 @@ type DraggableTaskProps = Omit<ComponentProps<typeof TaskBoardCard>, 'ref' | 'ar
     canDrag: () => boolean;
     /** The card that had the focus when its element was taken away, for the one that replaces it. */
     lostFocus: RefObject<string | null>;
+    /** Of the list item. */
+    className?: string;
   };
 
 /**
  * A board card that can be picked up with the mouse and dropped next to (UL-297). It stays a link.
- * The line that shows the place is positioned against the parent, which has to be `relative`.
+ * The list item around it is the drop target: it covers half of the space to each neighbour and
+ * the side padding of the column, so a drop beside a card lands there, not at the end.
  */
 export function DraggableTask({
   boardId,
@@ -48,9 +48,11 @@ export function DraggableTask({
   pending,
   canDrag,
   lostFocus,
+  className,
   ...card
 }: DraggableTaskProps) {
   const ref = useRef<HTMLAnchorElement>(null);
+  const itemRef = useRef<HTMLLIElement>(null);
   const canDragRef = useRef(canDrag);
   useEffect(() => {
     canDragRef.current = canDrag;
@@ -75,7 +77,8 @@ export function DraggableTask({
 
   useEffect(() => {
     const element = ref.current;
-    if (!element) return;
+    const item = itemRef.current;
+    if (!element || !item) return;
     const show = ({
       source,
       self,
@@ -91,16 +94,11 @@ export function DraggableTask({
       setEdge(null);
     };
     const target = dropTargetForElements({
-      element,
+      element: item,
       canDrop: ({ source }) => readDragData(source.data)?.boardId === boardId,
       getData: ({ input }) => {
-        const { top, height } = element.getBoundingClientRect();
+        const { top, height } = item.getBoundingClientRect();
         return toDropPlace({ taskId, edge: input.clientY < top + height / 2 ? 'top' : 'bottom' });
-      },
-      // The gap between two cards keeps the last one; further away the column takes over (the end).
-      getIsSticky: ({ input }) => {
-        const { top, bottom } = element.getBoundingClientRect();
-        return input.clientY >= top - CARD_GAP && input.clientY <= bottom + CARD_GAP;
       },
       onDragEnter: show,
       onDrag: show,
@@ -130,7 +128,7 @@ export function DraggableTask({
   }, [boardId, columnId, taskId, taskKey, movable]);
 
   return (
-    <>
+    <li ref={itemRef} className={cn('relative -mx-3 px-3 py-1', className)}>
       <TaskBoardCard {...card} ref={ref} aria-busy={pending || undefined} />
       {/* Outside the link: not part of its name or of the drag picture, and it moves nothing. */}
       {edge ? (
@@ -138,11 +136,11 @@ export function DraggableTask({
           aria-hidden
           data-drop-edge={edge}
           className={cn(
-            'pointer-events-none absolute inset-x-0 h-0.5 bg-brand-primary',
-            edge === 'top' ? '-top-[5px]' : '-bottom-[5px]',
+            'pointer-events-none absolute inset-x-3 h-0.5 bg-brand-primary',
+            edge === 'top' ? '-top-px' : '-bottom-px',
           )}
         />
       ) : null}
-    </>
+    </li>
   );
 }
