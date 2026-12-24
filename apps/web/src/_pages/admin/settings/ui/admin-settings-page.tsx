@@ -2,7 +2,11 @@
 
 import { useTranslations } from 'next-intl';
 import { useMemo } from 'react';
-import { type AdminSettings200SettingsItem as SystemSetting, useAdminSettings } from '@/shared/api';
+import {
+  type AdminSettings200SettingsItem as SystemSetting,
+  useAdminSettings,
+  hasApiStatus,
+} from '@/shared/api';
 import { Alert, Skeleton, Typography } from '@/shared/ui';
 import { SettingRow } from './setting-row';
 
@@ -58,7 +62,11 @@ export function AdminSettingsPage() {
           <Skeleton className="h-28 w-full" />
           <Skeleton className="h-28 w-full" />
         </div>
-      ) : settings.error ? (
+      ) : settings.error &&
+        (!settings.data ||
+          hasApiStatus(settings.error, 403) ||
+          hasApiStatus(settings.error, 404)) ? (
+        // A failed read in the background keeps the editors and their unsaved values.
         <Alert
           palette="danger"
           title={t('loadFailed')}

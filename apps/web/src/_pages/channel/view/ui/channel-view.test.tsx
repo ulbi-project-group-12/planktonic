@@ -4855,3 +4855,110 @@ describe('ChannelView', () => {
     });
   });
 });
+
+describe('ChannelView when a later read of the channel fails (UL-845)', () => {
+  const channelUrl = `*/api/workspaces/${SLUG}/channels/${CHANNEL_ID}`;
+
+  /** An open channel with a file waiting in the composer; `status` answers the reads after that. */
+  async function openWithFile() {
+    const read = { status: 200 };
+    server.use(
+      http.get(channelUrl, () =>
+        read.status === 200
+          ? HttpResponse.json({
+              id: CHANNEL_ID,
+              name: 'general',
+              description: '',
+              type: 'PUBLIC',
+              projectKey: KEY,
+              archivedAt: null,
+              canManageChannel: false,
+            })
+          : HttpResponse.json({ statusCode: read.status, message: 'no' }, { status: read.status }),
+      ),
+      http.post('*/api/files/upload-url', () => new Promise<never>(() => undefined)),
+    );
+    const { queryClient } = renderWithApi(view());
+    await userEvent.upload(
+      await screen.findByTestId('composer-file-input'),
+      new File(['x'], 'notes.txt', { type: 'text/plain' }),
+    );
+    const readAgain = async (status: number) => {
+      read.status = status;
+      await act(async () => {
+        await queryClient.invalidateQueries({
+          queryKey: [`/api/workspaces/${SLUG}/channels/${CHANNEL_ID}`],
+        });
+        // The screen follows the answer by a timer tick.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    };
+    return { readAgain };
+  }
+
+  it.each([503, 429])('keeps the composer and the chosen file after a %i', async (status) => {
+    const { readAgain } = await openWithFile();
+
+    await readAgain(status);
+
+    expect(screen.getByRole('list', { name: 'Attached files' })).toHaveTextContent('notes.txt');
+    expect(screen.getByRole('combobox', { name: 'Message' })).toBeInTheDocument();
+  });
+
+  it.each([403, 404])('closes the page on a %i', async (status) => {
+    const { readAgain } = await openWithFile();
+
+    await readAgain(status);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('combobox', { name: 'Message' })).not.toBeInTheDocument();
+    });
+    expect(screen.queryByRole('list', { name: 'Attached files' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the person chosen for an invite when a later read of the roster fails', async () => {
+    let fail = false;
+    server.use(
+      http.get(`${channelUrl}/members`, () =>
+        fail
+          ? HttpResponse.json({ statusCode: 503, message: 'no' }, { status: 503 })
+          : HttpResponse.json({
+              canInvite: true,
+              inviteCandidates: [{ userId: PEER_ID, name: 'Мария' }],
+              members: [],
+            }),
+      ),
+      http.get(`${channelUrl}/invites`, () => HttpResponse.json([])),
+      http.get(channelUrl, () =>
+        HttpResponse.json({
+          id: CHANNEL_ID,
+          name: 'general',
+          description: '',
+          type: 'PRIVATE',
+          projectKey: KEY,
+          archivedAt: null,
+          canManageChannel: true,
+        }),
+      ),
+    );
+    const { queryClient } = renderWithApi(view());
+    await userEvent.click(await screen.findByRole('button', { name: 'Members' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findAllByRole('button');
+    await waitFor(() => {
+      expect(dialog.querySelector('form')).not.toBeNull();
+    });
+    const form = dialog.querySelector('form');
+
+    fail = true;
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: [`/api/workspaces/${SLUG}/channels/${CHANNEL_ID}/members`],
+      });
+      // The screen follows the answer by a timer tick.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(form).toBeInTheDocument();
+  });
+});

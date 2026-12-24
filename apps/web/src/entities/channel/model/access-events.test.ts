@@ -2436,4 +2436,39 @@ describe('first connect (UL-845)', () => {
     unsubscribe();
     board.stop();
   });
+
+  it.each([403, 404])(
+    'does not ask again at the first connect for what was answered %i, only later',
+    async (status) => {
+      const queryClient = createQueryClient({ retry: false });
+      const queryFn = vi.fn(() =>
+        Promise.reject(new ApiError(status, { statusCode: status, code: 'project.not_found' })),
+      );
+      const observer = new QueryObserver(queryClient, {
+        queryKey: getProjectGetByKeyQueryKey('team', 'WEB'),
+        queryFn,
+      });
+      const stop = observer.subscribe(() => undefined);
+      await vi.waitFor(() => {
+        expect(observer.getCurrentResult().status).toBe('error');
+      });
+      const socket = socketWith(false);
+      const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+      await connect();
+      // No second read: it would flash the loading state over "not found".
+      expect(queryFn).toHaveBeenCalledTimes(1);
+
+      // After a disconnect the answer may have changed.
+      const onDisconnect = vi
+        .mocked(socket.on)
+        .mock.calls.find(([event]) => (event as string) === 'disconnect')?.[1] as () => void;
+      onDisconnect();
+      await connect();
+      expect(queryFn).toHaveBeenCalledTimes(2);
+
+      unsubscribe();
+      stop();
+    },
+  );
 });

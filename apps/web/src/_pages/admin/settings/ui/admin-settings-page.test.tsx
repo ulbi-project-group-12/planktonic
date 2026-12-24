@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
@@ -293,5 +293,36 @@ describe('AdminSettingsPage', () => {
       emailLink: true,
       github: false,
     });
+  });
+});
+
+describe('AdminSettingsPage when a later read fails (UL-845)', () => {
+  it.each([
+    [503, true],
+    [403, false],
+  ])('keeps the editors after a %i only if access is not lost', async (status, kept) => {
+    asAdmin();
+    const { queryClient } = renderPage();
+    await findSetting('push.include_message_text');
+    const toggle = screen.getByRole('switch', { name: 'push.include_message_text' });
+
+    server.use(
+      http.get('*/api/admin/settings', () =>
+        HttpResponse.json({ statusCode: status, message: 'no' }, { status }),
+      ),
+    );
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: getAdminSettingsQueryKey() });
+      // The screen follows the answer by a timer tick.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    if (kept) {
+      expect(toggle).toBeInTheDocument();
+    } else {
+      await waitFor(() => {
+        expect(toggle).not.toBeInTheDocument();
+      });
+    }
   });
 });

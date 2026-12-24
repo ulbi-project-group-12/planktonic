@@ -659,6 +659,7 @@ export function invalidateChannelDetail(
 function invalidateChannelAccessQueries(
   queryClient: QueryClient,
   refetchProjects: boolean,
+  skipRefused: boolean,
 ): Promise<void> {
   const isListKey = (key: string) =>
     CONVERSATION_LIST_KEY.test(key) ||
@@ -675,13 +676,26 @@ function invalidateChannelAccessQueries(
   // project-scoped subtree (tasks, board, assignees, members, decisions, standups, etc.), of
   // "My work", the saved messages and the search results is checked again (`recheckAccess`). Lists,
   // details and channel data are only invalidated.
+  // At the first connect a query already refused is left alone, as `role-events` does: another
+  // read would flash the loading state over "not found". Chosen before the cancel.
+  const refused = new Set(
+    skipRefused
+      ? queryClient.getQueryCache().findAll({
+          predicate: ({ state }) =>
+            state.data === undefined &&
+            state.fetchStatus === 'idle' &&
+            (hasApiStatus(state.error, 403) || hasApiStatus(state.error, 404)),
+        })
+      : [],
+  );
   const isStale = (query: Query) => {
     const key = firstKey(query);
     return (
-      isListKey(key) ||
-      CHANNEL_DETAIL_KEY.test(key) ||
-      PROJECT_DETAIL_KEY.test(key) ||
-      isProjectScopedProtected(query)
+      !refused.has(query) &&
+      (isListKey(key) ||
+        CHANNEL_DETAIL_KEY.test(key) ||
+        PROJECT_DETAIL_KEY.test(key) ||
+        isProjectScopedProtected(query))
     );
   };
   return recheckAccess(queryClient, isStale, isProjectScopedProtected);
@@ -714,6 +728,8 @@ export function subscribeToChannelAccess(
 ): () => void {
   // Before the first `connect` nothing was heard: what is cached by then is read again.
   let missedEvents = socket.connected !== true;
+  // Whether the next catch-up is that of the first connect, with no disconnect before it.
+  let firstConnect = missedEvents;
   // Catch-ups of this subscription (and the event refetches that joined them) not yet settled.
   let catchingUp = 0;
   const counted = async (task: () => Promise<void>) => {
@@ -744,12 +760,15 @@ export function subscribeToChannelAccess(
   const onProjectRemoved = handleCounted(applyProjectRemoved);
   const onDisconnect = () => {
     missedEvents = true;
+    firstConnect = false;
   };
   const catchUpTask = () =>
     counted(() => {
       const refetchProjects = missedEvents;
+      const skipRefused = firstConnect;
       missedEvents = false;
-      return invalidateChannelAccessQueries(queryClient, refetchProjects);
+      firstConnect = false;
+      return invalidateChannelAccessQueries(queryClient, refetchProjects, skipRefused);
     });
   const unregisterCatchUp = registerCatchUp(catchUpTask);
   const stopDropping = dropRefusedData(queryClient);
