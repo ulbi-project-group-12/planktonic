@@ -3,6 +3,8 @@ import { AccessModule } from '../../core/access/access.module.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueModule } from '../../core/queue/queue.module.js';
 import { MentionNotificationProcessor } from './mention-notification.processor.js';
+import { NotificationCenterService } from './notification-center.service.js';
+import { NotificationEventsService } from './notification-events.service.js';
 import { NotificationLevelRepository } from './notification-level.repository.js';
 import { NotificationService } from './notification.service.js';
 import { NotificationsRepository } from './notifications.repository.js';
@@ -20,10 +22,13 @@ import { ThreadDigestRepository } from './thread-digest.repository.js';
     NotificationService,
     NotificationsRepository,
     NotificationLevelRepository,
+    // The reading side too: NotificationEventsService builds event items by its rules (UL-342).
+    NotificationCenterService,
+    NotificationEventsService,
     MentionNotificationProcessor,
     ThreadDigestRepository,
     ThreadDigestProcessor,
   ],
-  exports: [NotificationService],
+  exports: [NotificationService, NotificationEventsService],
 })
 export class NotificationsWorkerModule {}

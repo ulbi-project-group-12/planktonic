@@ -11,6 +11,7 @@ import { BoardPositionSchema, TaskKeySchema } from './task.js';
 import { ThreadReplyResponse } from './thread.js';
 import { ProjectKey } from './project.js';
 import { WorkspaceSlug } from './workspace.js';
+import { NotificationItem } from './notification.js';
 
 /**
  * The realtime contract: how a client opens the socket, what the server sends over it and which
@@ -153,6 +154,8 @@ export const PROJECT_REMOVED_EVENT = 'project:removed';
 /** `project:changed`: this user's role in a project changed (UL-572). Sent to `user:{id}` after the commit. The client refetches the project card and its member list, so the admin controls follow the new role without a reload. At most once and only a UI hint: every action is checked by the server. */
 export const PROJECT_CHANGED_EVENT = 'project:changed';
 export const WORKSPACE_CHANGED_EVENT = 'workspace:changed';
+
+export const NOTIFICATION_NEW_EVENT = 'notification:new';
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -466,6 +469,16 @@ export const MentionNewEvent = z.object({
 });
 
 export type MentionNewEvent = z.infer<typeof MentionNewEvent>;
+/**
+ * `notification:new`: a notification was committed for this user (UL-342). Sent to `user:{id}`
+ * after the commit with the same full item `GET /notifications` returns, so the client patches
+ * its cache without a refetch. At most once: a reconnect invalidates the notification queries.
+ */
+export const NotificationNewEvent = z.object({
+  notification: NotificationItem,
+});
+
+export type NotificationNewEvent = z.infer<typeof NotificationNewEvent>;
 
 /**
  * `task:created`: a task was created from a message (UL-285), so the message gets its plaque. Sent
@@ -710,6 +723,7 @@ export interface ServerToClientEvents {
   [ACCOUNT_IMPERSONATION_EVENT]: (event: AccountImpersonationEvent) => void;
   [AI_STATUS_EVENT]: (event: AiStatusEvent) => void;
   [AI_DELTA_EVENT]: (event: AiDeltaEvent) => void;
+  [NOTIFICATION_NEW_EVENT]: (event: NotificationNewEvent) => void;
 }
 
 /**
@@ -750,6 +764,7 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [WORKSPACE_CHANGED_EVENT]: WorkspaceChangedEvent,
   [AI_STATUS_EVENT]: AiStatusEvent,
   [AI_DELTA_EVENT]: AiDeltaEvent,
+  [NOTIFICATION_NEW_EVENT]: NotificationNewEvent,
 } as const satisfies {
   [E in keyof ServerToClientEvents]: z.ZodType<Parameters<ServerToClientEvents[E]>[0]>;
 };

@@ -110,7 +110,9 @@ describe('AppShell', () => {
       </AppShell>,
     );
 
-    const status = screen.getByRole('status');
+    // The connection banner's; the bell in the header has a status of its own (UL-342).
+    const header = screen.getByRole('banner');
+    const status = screen.getAllByRole('status').find((element) => !header.contains(element))!;
     const content = screen.getByRole('main').parentElement;
     const column = status.parentElement;
     expect(content?.parentElement).toBe(column);
