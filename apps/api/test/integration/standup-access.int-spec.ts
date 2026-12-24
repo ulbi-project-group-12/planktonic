@@ -14,6 +14,7 @@ import { createOpenApiDocument } from '../../src/core/openapi/swagger.setup.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { StandupRunRepository } from '../../src/modules/standups/standup-run.repository.js';
 import { authorization } from './support/http.js';
+import { impersonate } from './support/impersonate.js';
 import { useStand } from './support/stand.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
@@ -410,5 +411,52 @@ describe('access to the standup of a project (UL-376)', () => {
       if (status === 404) expect(JSON.parse(text)).toMatchObject({ code: 'channel.not_found' });
       if (status !== 200) for (const secret of f.secrets) expect(text).not.toContain(secret);
     }
+  });
+
+  // A support session (ADR-0007) as a member who is in the private channel: the member reads it,
+  // the session must not.
+  it('keeps the private standup channel from a support session, and lets it write nothing', async () => {
+    const f = await fixture();
+    await stand.prisma.channel.update({ where: { id: f.channelId }, data: { type: 'PRIVATE' } });
+    await stand.prisma.channelMember.create({
+      data: { channelId: f.channelId, userId: f.member.id, role: 'MEMBER' },
+    });
+    const support = await impersonate(stand, f.member.id);
+    const own = await signIn(f.member.id);
+    const base = `/api/workspaces/${f.slug}/projects/WEB/standup`;
+
+    for (const [endpoint, path] of [
+      ['GET /api/workspaces/{slug}/projects/{key}/standup/runs', `${base}/runs`],
+      ['GET /api/workspaces/{slug}/projects/{key}/standup/runs/{localDate}', `${base}/runs/${DAY}`],
+    ] as const) {
+      // The control: the member's own session gets the channel, so it is hidden for support only.
+      const mine = await send(own, 'GET', path);
+      expect(mine.status).toBe(200);
+      expectChannelFields(endpoint, await mine.json(), false);
+
+      const response = await send(support, 'GET', path);
+      const text = await response.text();
+      expect(response.status, text).toBe(200);
+      expectChannelFields(endpoint, JSON.parse(text), true);
+      for (const trace of f.channelTraces) expect(text).not.toContain(trace);
+    }
+
+    // Known today, not desired: the settings answer 200 and still carry the private channel's id
+    // and name, which ADR-0007 §7.4 forbids in such a session (UL-856). The body is not asserted.
+    expect((await send(support, 'GET', base)).status).toBe(200);
+
+    const before = await stored();
+    for (const endpoint of [
+      'PUT /api/workspaces/{slug}/projects/{key}/standup',
+      'PUT /api/workspaces/{slug}/projects/{key}/standup/runs/{localDate}/answer',
+    ] as const) {
+      const path = endpoint.endsWith('/answer') ? `${base}/runs/${DAY}/answer` : base;
+      const response = await send(support, 'PUT', path, requestBody(f, endpoint, 'project member'));
+      const text = await response.text();
+      expect(response.status, text).toBe(403);
+      expect(JSON.parse(text)).toMatchObject({ code: 'impersonation.read_only' });
+      for (const secret of f.secrets) expect(text).not.toContain(secret);
+    }
+    expect(await stored()).toEqual(before);
   });
 });
