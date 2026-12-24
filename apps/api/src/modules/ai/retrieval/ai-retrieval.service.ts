@@ -17,6 +17,13 @@ export interface AiRetrievalRequest {
   /** Where to look. It only narrows what the user may read; its ids give no access. */
   scope: Pick<ResolvedAiScope, 'workspaceId' | 'projectId' | 'channelId'>;
   question: string;
+  /**
+   * The last check before the question leaves the server, asked once the embedder has its slot: a
+   * throw sends nothing and comes out of `search`. A handler passes its `confirmAccess`. Whatever it
+   * reads, it ends with `aiSwitchNow`, from memory: only a fresh `on` is a permission to send, and no
+   * wait may follow it.
+   */
+  confirmSend: () => Promise<void>;
   signal?: AbortSignal;
 }
 
@@ -38,8 +45,14 @@ export class AiRetrievalService {
     private readonly embedder: AiEmbedder,
   ) {}
 
-  /** Lets the embedder's errors through, `ProviderGateBusyError` among them. */
-  async search({ userId, scope, question, signal }: AiRetrievalRequest): Promise<AiRetrievalHit[]> {
+  /** Lets the errors of the embedder and of `confirmSend` through, `ProviderGateBusyError` too. */
+  async search({
+    userId,
+    scope,
+    question,
+    confirmSend,
+    signal,
+  }: AiRetrievalRequest): Promise<AiRetrievalHit[]> {
     if (!this.embedder.configured) throw new AiEmbedNotConfiguredError();
     const input = embeddable(question);
     if (input === '') return [];
@@ -47,11 +60,14 @@ export class AiRetrievalService {
     const { vectors, model } = await this.embedder.embed({
       inputs: [input],
       priority: AI_PRIORITY.INTERACTIVE,
+      beforeSend: confirmSend,
       ...(signal ? { signal } : {}),
     });
 
     // Only now: the embedding may have waited for seconds, and access may have been lost meanwhile.
     const readable = await this.readable(userId, scope);
+    // Cancelled or timed out meanwhile: the scan would hold a connection for nobody.
+    signal?.throwIfAborted();
     const nothing = readable.channelIds.length === 0 && readable.projectIds.length === 0;
     const hits = nothing
       ? []

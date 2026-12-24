@@ -1,7 +1,9 @@
 import { Logger } from '@nestjs/common';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeEmbeddings } from '../../../../test/fixtures/fake-embeddings.js';
 import type { AccessService } from '../../../core/access/access.service.js';
-import type { AiEmbedder } from '../ai-embedder.js';
+import type { SettingsService } from '../../../core/settings/settings.service.js';
+import { AiEmbedder } from '../ai-embedder.js';
 import {
   AiAccessLostError,
   AiEmbedNotConfiguredError,
@@ -9,7 +11,8 @@ import {
 } from '../ai-errors.js';
 import { classifyAiFailure } from '../ai-failure.js';
 import { AI_PRIORITY } from '../ai-priority.js';
-import { ProviderGateBusyError } from '../provider-gate.js';
+import { AiDisabledError, aiSwitchNow, AiSwitchUnknownError } from '../ai-switch.js';
+import { type ProviderGate, ProviderGateBusyError } from '../provider-gate.js';
 import {
   type AiRetrievalHit,
   AiRetrievalRepository,
@@ -38,6 +41,8 @@ describe('AiRetrievalService', () => {
   const listContentReadableProjectIds = vi.fn<AccessService['listContentReadableProjectIds']>();
   const findNearest = vi.fn<AiRetrievalRepository['findNearest']>();
 
+  const confirmSend = vi.fn<() => Promise<void>>();
+
   function service(configured = true) {
     return new AiRetrievalService(
       { listReadableChannelIds, listContentReadableProjectIds } as unknown as AccessService,
@@ -46,10 +51,16 @@ describe('AiRetrievalService', () => {
     );
   }
   const search = (question = 'why?', scope: typeof WORKSPACE | object = {}) =>
-    service().search({ userId: user.id, scope: { ...WORKSPACE, ...scope }, question });
+    service().search({
+      userId: user.id,
+      scope: { ...WORKSPACE, ...scope },
+      question,
+      confirmSend,
+    });
 
   beforeEach(() => {
     calls.length = 0;
+    confirmSend.mockReset().mockResolvedValue(undefined);
     embed.mockReset().mockImplementation(() => {
       calls.push('embed');
       return Promise.resolve({ vectors: [[1, 2]], model: 'model', tokens: 1 });
@@ -86,7 +97,7 @@ describe('AiRetrievalService', () => {
 
   it('reads access again for every search', async () => {
     const one = service();
-    const request = { userId: user.id, scope: WORKSPACE, question: 'why?' };
+    const request = { userId: user.id, scope: WORKSPACE, question: 'why?', confirmSend };
     await one.search(request);
     listReadableChannelIds.mockResolvedValue(['other']);
     listContentReadableProjectIds.mockResolvedValue([]);
@@ -134,11 +145,13 @@ describe('AiRetrievalService', () => {
 
   it('sends the trimmed question as a person waiting, with their signal', async () => {
     const { signal } = new AbortController();
-    await service().search({ userId: user.id, scope: WORKSPACE, question: ' why? ', signal });
+    const question = ' why? ';
+    await service().search({ userId: user.id, scope: WORKSPACE, question, confirmSend, signal });
 
     expect(embed).toHaveBeenCalledWith({
       inputs: ['why?'],
       priority: AI_PRIORITY.INTERACTIVE,
+      beforeSend: confirmSend,
       signal,
     });
   });
@@ -153,8 +166,94 @@ describe('AiRetrievalService', () => {
     expect(embed.mock.calls[0]?.[0].inputs).toEqual([sent]);
   });
 
+  it('does not scan for a request that was cancelled meanwhile', async () => {
+    const controller = new AbortController();
+    listReadableChannelIds.mockImplementation(() => {
+      controller.abort(new Error('cancelled'));
+      return Promise.resolve(['channel']);
+    });
+    const { signal } = controller;
+
+    await expect(
+      service().search({
+        userId: user.id,
+        scope: WORKSPACE,
+        question: 'why?',
+        confirmSend,
+        signal,
+      }),
+    ).rejects.toThrow('cancelled');
+    expect(findNearest).not.toHaveBeenCalled();
+  });
+
+  describe('the last check before the question leaves', () => {
+    const fake = new FakeEmbeddings();
+    beforeAll(() => fake.start());
+    afterAll(() => fake.stop());
+    beforeEach(() => {
+      fake.reset();
+    });
+
+    /** A search through the real embedder; `whileWaiting` runs during the wait for its slot. */
+    function searchFor(settings: { fresh: boolean; enabled: boolean }, whileWaiting = () => {}) {
+      const gate = {
+        acquire: () => {
+          whileWaiting();
+          return Promise.resolve({ allowed: true, day: 1 });
+        },
+        succeeded: () => Promise.resolve(),
+        settle: () => Promise.resolve(),
+      } as unknown as ProviderGate;
+      const embedder = new AiEmbedder(
+        {
+          baseURL: fake.baseUrl,
+          apiKey: 'unit-key',
+          model: 'fake-embed',
+          batchSize: 1,
+          limits: { rpm: 1, rpd: 1, backgroundShare: 1 },
+        },
+        gate,
+      );
+      const stub = { isFresh: () => settings.fresh, get: () => settings.enabled };
+      return new AiRetrievalService(
+        { listReadableChannelIds, listContentReadableProjectIds } as unknown as AccessService,
+        { findNearest } as unknown as AiRetrievalRepository,
+        embedder,
+      ).search({
+        userId: user.id,
+        scope: WORKSPACE,
+        question: 'why?',
+        confirmSend: () => {
+          const state = aiSwitchNow(stub as unknown as SettingsService);
+          if (state === 'on') return Promise.resolve();
+          return Promise.reject(
+            state === 'off' ? new AiDisabledError() : new AiSwitchUnknownError(),
+          );
+        },
+      });
+    }
+
+    it('lets it go while the switch is on', async () => {
+      await expect(searchFor({ fresh: true, enabled: true })).resolves.toEqual([HIT]);
+      expect(fake.inputs).toEqual([['why?']]);
+    });
+
+    it.each([
+      ['switched off', { enabled: false }, AiDisabledError],
+      ['too old to tell', { fresh: false }, AiSwitchUnknownError],
+    ])('sends nothing when AI is %s after the wait for a slot', async (_, change, error) => {
+      const settings = { fresh: true, enabled: true };
+
+      await expect(
+        searchFor(settings, () => Object.assign(settings, change)),
+      ).rejects.toBeInstanceOf(error);
+      expect(fake.requests).toEqual([]);
+      expect(calls).toEqual([]);
+    });
+  });
+
   it('refuses without an embedding provider', async () => {
-    const request = { userId: user.id, scope: WORKSPACE, question: 'why?' };
+    const request = { userId: user.id, scope: WORKSPACE, question: 'why?', confirmSend };
     await expect(service(false).search(request)).rejects.toBeInstanceOf(AiEmbedNotConfiguredError);
     expect(calls).toEqual([]);
   });

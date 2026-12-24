@@ -5,12 +5,18 @@ import { randomUUIDv7 } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Job } from 'bullmq';
 import { AccessService } from '../../src/core/access/access.service.js';
+import { MetricsService } from '../../src/core/metrics/metrics.service.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { settingsStub } from '../../src/core/settings/settings.testing.js';
-import { AiEmbedder } from '../../src/modules/ai/ai-embedder.js';
+import { AiEmbedder, storedModelName } from '../../src/modules/ai/ai-embedder.js';
 import { AiAccessLostError, AiEmbedResponseInvalidError } from '../../src/modules/ai/ai-errors.js';
 import { AI_PRIORITY } from '../../src/modules/ai/ai-priority.js';
+import { AiChunkRepository } from '../../src/modules/ai/index/ai-chunk.repository.js';
+import { AiIndexProcessor } from '../../src/modules/ai/index/ai-index.processor.js';
+import { ChannelIndexHandler } from '../../src/modules/ai/index/channel-index.handler.js';
+import { ChannelWindowsHandler } from '../../src/modules/ai/index/channel-windows.handler.js';
 import { AI_EMBED_GATE_KEY, ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import {
   AI_RETRIEVAL_LIMIT,
@@ -20,11 +26,12 @@ import {
 import { AiRetrievalService } from '../../src/modules/ai/retrieval/ai-retrieval.service.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { fakeEmbedding, FakeEmbeddings } from '../fixtures/fake-embeddings.js';
+import { deleteMessage, patchMessage } from './support/http.js';
 import { type SearchFixture, searchHelpers } from './support/search.js';
 import { useStand } from './support/stand.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
-const { fixture, member, privateChannel, conversation } = searchHelpers(stand);
+const { fixture, member, privateChannel, conversation, send } = searchHelpers(stand);
 const fake = new FakeEmbeddings();
 
 const MODEL = 'fake-embed';
@@ -33,7 +40,13 @@ const QUESTION = 'why did we choose this library';
 const WINDOW_MS = 10_000_000_000_000;
 const LIMITS = { rpm: 100, rpd: 10_000, backgroundShare: 0.8 };
 
+/** What the rows name as their model; the address of the fake is known once it runs. */
+const storedModel = () => storedModelName({ model: MODEL, baseURL: fake.baseUrl });
+/** The caller's last check before a send; its own cases are in the unit spec. */
+const confirmSend = () => Promise.resolve();
+
 let gate: ProviderGate;
+let embedder: AiEmbedder;
 /** One instance per test, as in the worker: a list it kept would show. */
 let retrieval: AiRetrievalService;
 let repository: AiRetrievalRepository;
@@ -46,7 +59,7 @@ beforeEach(() => {
   gate = new ProviderGate(app.get(ConfigService).getOrThrow<string>('REDIS_URL'), settingsStub(), {
     windowMs: WINDOW_MS,
   });
-  const embedder = new AiEmbedder(
+  embedder = new AiEmbedder(
     {
       baseURL: fake.baseUrl,
       apiKey: 'int-test-key',
@@ -79,7 +92,7 @@ async function chunk(
   {
     channelId,
     projectId = f.projectId,
-    model = MODEL,
+    model = storedModel(),
     content = QUESTION,
     vector = fakeEmbedding(QUESTION),
   }: ChunkOptions,
@@ -103,7 +116,12 @@ const everywhere = (f: SearchFixture) => ({
 });
 
 const search = (f: SearchFixture, userId: string, scope = {}) =>
-  retrieval.search({ userId, scope: { ...everywhere(f), ...scope }, question: QUESTION });
+  retrieval.search({
+    userId,
+    scope: { ...everywhere(f), ...scope },
+    question: QUESTION,
+    confirmSend,
+  });
 
 const found = async (f: SearchFixture, userId: string, scope = {}) =>
   (await search(f, userId, scope)).map((hit) => hit.chunkId);
@@ -373,10 +391,18 @@ describe('the scope only narrows', () => {
 });
 
 describe('the query', () => {
-  it('compares only vectors of the current model, of a channel or of a project', async () => {
+  it('compares only vectors of the current model and endpoint, of a channel or of a project', async () => {
     const f = await fixture();
-    await chunk(f, { channelId: f.publicChannelId, model: 'old' });
-    await chunk(f, { channelId: null, model: 'old' });
+    const others = [
+      'old',
+      MODEL,
+      storedModelName({ model: 'old', baseURL: fake.baseUrl }),
+      storedModelName({ model: MODEL, baseURL: 'https://other.example.test/v1' }),
+    ];
+    for (const model of others) {
+      await chunk(f, { channelId: f.publicChannelId, model });
+      await chunk(f, { channelId: null, model });
+    }
     const far = [
       await chunk(f, { channelId: f.publicChannelId, vector: fakeEmbedding('far') }),
       await chunk(f, { channelId: null, vector: fakeEmbedding('far') }),
@@ -399,7 +425,7 @@ describe('the query', () => {
       (
         await repository.findNearest({
           workspaceId,
-          model: MODEL,
+          model: storedModel(),
           vector: fakeEmbedding(QUESTION),
           channelIds: [f.publicChannelId, foreign.publicChannelId],
           projectIds: [f.projectId, foreign.projectId],
@@ -498,7 +524,7 @@ describe('the query', () => {
     const nearest = (channelIds: string[], projectIds: string[]) =>
       repository.findNearest({
         workspaceId: f.workspaceId,
-        model: MODEL,
+        model: storedModel(),
         vector: fakeEmbedding(QUESTION),
         channelIds,
         projectIds,
@@ -523,6 +549,81 @@ describe('the query', () => {
   });
 });
 
+describe('a message edited or deleted after indexing (UL-389)', () => {
+  const OLD = 'marker-old-text';
+  const NEW = 'marker-new-text';
+  type Data = Record<string, string>;
+
+  /** One job of the real indexer, without BullMQ. */
+  const run = (name: string, data: Data) => {
+    const chunks = new AiChunkRepository(stand.prisma as unknown as PrismaService);
+    const processor = new AiIndexProcessor(
+      [new ChannelIndexHandler(chunks, embedder), new ChannelWindowsHandler(chunks, embedder)],
+      embedder,
+      settingsStub(),
+      new MetricsService(),
+    );
+    const job = { name, data, updateData: () => Promise.resolve() };
+    return processor.process(job as unknown as Job<Data>);
+  };
+
+  /** What a caller does with hits: the live text of the messages they point to. */
+  const liveText = async (hits: { messageIds: string[] }[]) =>
+    (
+      await stand.prisma.message.findMany({
+        where: { id: { in: hits.flatMap(({ messageIds }) => messageIds) }, deletedAt: null },
+        orderBy: { seq: 'asc' },
+      })
+    ).map(({ bodyText }) => bodyText);
+  const asText = (value: unknown) =>
+    JSON.stringify(value, (_key, item: unknown) =>
+      typeof item === 'bigint' ? String(item) : item,
+    );
+
+  it.each([
+    [
+      'edited',
+      [NEW, 'kept'],
+      (channelId: string, id: string, version: number) =>
+        patchMessage(stand.apps[0]!, channelId, id, NEW, version),
+    ],
+    [
+      'deleted',
+      ['kept'],
+      (channelId: string, id: string) => deleteMessage(stand.apps[0]!, channelId, id),
+    ],
+  ] as const)('%s: no search and no earlier hit gives its old text', async (_, texts, change) => {
+    const f = await fixture();
+    const message = await send(f.publicChannelId, OLD);
+    const kept = await send(f.publicChannelId, 'kept');
+    expect(await run('reindex-channel', { channelId: f.publicChannelId })).toMatchObject({
+      outcome: 'DONE',
+    });
+    // The rows of the real indexer are found: both sides name the model alike.
+    const before = await search(f, DEFAULT_AUTHOR_ID);
+    expect(before.map(({ messageIds }) => messageIds)).toEqual([[message.id, kept.id]]);
+    expect(await liveText(before)).toEqual([OLD, 'kept']);
+
+    const response = await change(f.publicChannelId, message.id, message.version);
+    expect(response.status).toBe(200);
+
+    // Gone with the commit, before any worker has run.
+    expect(await search(f, DEFAULT_AUTHOR_ID)).toEqual([]);
+    expect(asText(before)).not.toContain(OLD);
+    expect(await liveText(before)).toEqual(texts);
+
+    const event = await stand.prisma.outbox.findFirstOrThrow({
+      where: { type: 'ai.index.windows' },
+    });
+    await run('reindex-windows', event.payload as Data);
+    const after = await search(f, DEFAULT_AUTHOR_ID);
+    expect(after).toHaveLength(1);
+    expect(after[0]!.messageIds.includes(message.id)).toBe(texts.length === 2);
+    expect(asText(after)).not.toContain(OLD);
+    expect(await liveText(after)).toEqual(texts);
+  });
+});
+
 describe('the embedding call', () => {
   it('sends one request with one input, cut to what the embedder takes', async () => {
     const f = await fixture();
@@ -530,6 +631,7 @@ describe('the embedding call', () => {
       userId: DEFAULT_AUTHOR_ID,
       scope: everywhere(f),
       question: 'a'.repeat(5000),
+      confirmSend,
     });
 
     expect(fake.inputs).toEqual([['a'.repeat(4000)]]);

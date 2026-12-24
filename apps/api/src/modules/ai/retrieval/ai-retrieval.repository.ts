@@ -7,9 +7,9 @@ import type { AiChunkSource } from '../../../generated/prisma/enums.js';
 export const AI_RETRIEVAL_LIMIT = 30;
 
 /**
- * A found chunk: where its text lives, never the text itself. The chunk's `content` may be older
- * than its messages, so whoever needs the text reads the live rows by id, with their own access
- * filter.
+ * A found chunk: where its text lives, never the text itself. A message may be edited or deleted
+ * after the query, and names in `content` can be old (UL-389), so whoever needs the text reads the
+ * live rows by id, with their own access filter. `messageIds` may name a message deleted since.
  */
 export interface AiRetrievalHit {
   chunkId: string;
@@ -33,7 +33,7 @@ export interface AiReadableScope {
 
 export interface AiChunkSearch extends AiReadableScope {
   workspaceId: string;
-  /** The model that made `vector`: vectors of two models cannot be compared. */
+  /** `AiEmbedder.model` of `vector`, the endpoint included: others' vectors cannot be compared. */
   model: string;
   vector: readonly number[];
 }

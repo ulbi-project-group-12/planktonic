@@ -638,7 +638,9 @@ tick has already changed stays, and the next tick goes on.
 the index for a person. The access rule is in its `WHERE`: a chunk of a channel needs that channel in
 `listReadableChannelIds`, and a project (`listContentReadableProjectIds`) opens only a chunk without a
 channel. The lists are read after the question is embedded and never kept. A hit is a pointer (ids and
-a distance), never text: read the live rows. A handler that builds a prompt from hits calls
+a distance), never text: read the live rows, as a message may be edited or deleted after the query.
+`search` asks its required `confirmSend` once the embedder has a slot, right before the question goes
+out: a handler passes its `confirmAccess`. A handler that builds a prompt from hits calls
 `AiRetrievalService.confirmReadable` right before it sends the prompt.
 
 **The AI assistant's handlers (UL-409).** Handlers live in `modules/ai/handlers`, at most one per
