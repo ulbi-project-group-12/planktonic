@@ -31,6 +31,7 @@ const task: TaskRow = {
   sourceMessage: null,
   priority: 'MEDIUM',
   dueAt: null,
+  blockedReason: null,
   project: { key: 'WEB' },
   author: { id: userId, name: 'Author' },
   column: { id: columnId, name: 'Done', category: 'DONE' },

@@ -92,4 +92,19 @@ describe('ProviderGate without Redis', () => {
       gate.onApplicationShutdown();
     }
   });
+
+  it('keeps an answer whose usage it could not correct (UL-387)', async () => {
+    const gate = new ProviderGate('redis://127.0.0.1:1', settingsStub());
+    try {
+      await expect(gate.settle('embed:shared', 20, 5)).resolves.toBeUndefined();
+    } finally {
+      gate.onApplicationShutdown();
+    }
+  });
+
+  it.each([0, -1, 1.5, Number.NaN])('refuses the cost %s (UL-387)', async (cost) => {
+    const gate = new ProviderGate('redis://127.0.0.1:1', settingsStub());
+
+    await expect(gate.acquire('embed:shared', 20, { cost })).rejects.toBeInstanceOf(RangeError);
+  });
 });

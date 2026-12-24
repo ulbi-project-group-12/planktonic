@@ -30,7 +30,7 @@ export function SearchResults({ workspaceSlug, q, filters = {} }: SearchResultsP
   const projectResolved = filters.project === undefined || projects.data !== undefined;
   const unknownProject =
     filters.project !== undefined && projectResolved && projectId === undefined;
-  const search = useMessageSearch(
+  const { search, isUnconfirmed } = useMessageSearch(
     workspaceSlug,
     q,
     toApiFilters(filters, projectId),
@@ -64,33 +64,38 @@ export function SearchResults({ workspaceSlug, q, filters = {} }: SearchResultsP
     );
   }
 
-  // A failed first page leaves no data; a failed later page keeps the hits already shown.
-  if (search.data === undefined) {
-    return (
-      <div role="alert" className="flex flex-col items-start gap-3">
-        <Typography as="p" size="body-s">
-          {t('error')}
-        </Typography>
-        <Typography as="p" size="body-s" color="text-secondary">
-          {errorText(search.error)}
-        </Typography>
-        <Button variant="secondary" size="s" onClick={() => void search.refetch()}>
-          {t('retry')}
-        </Button>
-      </div>
-    );
-  }
-
-  const hits = search.data.pages.flatMap((page) => page.items);
-  if (hits.length === 0) {
-    return (
+  const failure = search.isError ? (
+    <div role="alert" className="flex flex-col items-start gap-3">
+      <Typography as="p" size="body-s">
+        {t('error')}
+      </Typography>
       <Typography as="p" size="body-s" color="text-secondary">
+        {errorText(search.error)}
+      </Typography>
+      <Button variant="secondary" size="s" onClick={() => void search.refetch()}>
+        {t('retry')}
+      </Button>
+    </div>
+  ) : null;
+
+  // A failed first page leaves no data; a failed later page or refresh keeps the hits already shown.
+  const hits = search.data?.pages.flatMap((page) => page.items) ?? [];
+  if (hits.length === 0 && failure) return failure;
+  if (hits.length === 0) {
+    // Hits of a lost channel are taken out by hand: only the server can say that none is left.
+    return (
+      <Typography
+        as="p"
+        size="body-s"
+        color="text-secondary"
+        className={isUnconfirmed ? 'invisible' : undefined}
+      >
         {t('empty', { q })}
       </Typography>
     );
   }
 
-  const approximate = search.data.pages[0]?.approximate === true;
+  const approximate = search.data?.pages[0]?.approximate === true;
 
   return (
     <section aria-label={t('label', { q })} className="flex flex-col gap-3">
@@ -121,6 +126,8 @@ export function SearchResults({ workspaceSlug, q, filters = {} }: SearchResultsP
           {t('moreError')}
         </Typography>
       ) : null}
+      {/* Under the hits, so that it does not move them. */}
+      {search.isRefetchError ? failure : null}
     </section>
   );
 }

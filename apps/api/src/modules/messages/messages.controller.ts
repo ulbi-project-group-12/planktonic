@@ -12,6 +12,7 @@ import {
   UpdateMessageBody,
   ValidationErrorResponse,
 } from '@app/contracts';
+import { z } from 'zod';
 import { RequireAccess } from '../../core/access/access.decorator.js';
 import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
 import type { AuthenticatedUser } from '../auth/auth.request.js';
@@ -30,8 +31,8 @@ export class MessagesController {
   @ApiZodResponse(201, 'The stored message, new or retried', MessageResponse)
   @ApiZodResponse(
     400,
-    'The channel id or the body failed its contract, or a file cannot be attached',
-    ValidationErrorResponse,
+    'The channel id or the body failed its contract, or a file cannot be attached (`message.attachment_invalid`)',
+    z.union([ValidationErrorResponse, HttpErrorResponse]),
   )
   @ApiZodResponse(403, 'Sending to this channel is forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'No such channel', HttpErrorResponse)
@@ -81,11 +82,18 @@ export class MessagesController {
     return message;
   }
 
-  /** `?afterSeq=` / `?beforeSeq=` / `?aroundSeq=` / `?limit=` (optional strings on the wire; see `GetMessagesQuery`). */
+  /**
+   * `?afterSeq=` / `?beforeSeq=` / `?aroundSeq=` / `?aroundMessageId=` / `?limit=` (optional strings
+   * on the wire; see `GetMessagesQuery`).
+   */
   @Get()
   @ApiZodResponse(200, 'One page of the channel, oldest first', GetMessagesResponse)
   @ApiZodResponse(400, 'The channel id or the query failed its contract', ValidationErrorResponse)
-  @ApiZodResponse(404, 'No such channel', HttpErrorResponse)
+  @ApiZodResponse(
+    404,
+    'No such channel, or no such message in it (aroundMessageId)',
+    HttpErrorResponse,
+  )
   list(
     @Param({ schema: ChannelMessagesParams }) { channelId }: ChannelMessagesParams,
     @Query({ schema: GetMessagesQuery }) query: GetMessagesQuery,

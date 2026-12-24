@@ -28,18 +28,22 @@ export class AiModelUnavailableError extends Error {
 }
 
 /**
- * A failure (`cause`) after another model of the chain had answered with something unusable: the
- * tokens of that answer were spent, so they travel with the error that ends the run.
+ * A failure (`cause`) that came after tokens were spent, by this call or by an earlier model of the
+ * chain: they travel with the error that ends the run.
  */
 export class AiTokensSpentError extends Error {
+  /** An earlier model gave a bad answer: a second attempt would pay for the same one again. */
+  readonly final: boolean;
+
   constructor(
     readonly model: string | null,
     readonly tokensIn: number,
     readonly tokensOut: number,
-    options: { cause: unknown },
+    { cause, final = false }: { cause: unknown; final?: boolean },
   ) {
-    super('AI model chain failed after a rejected answer', options);
+    super('AI call failed after tokens were spent', { cause });
     this.name = 'AiTokensSpentError';
+    this.final = final;
   }
 }
 
@@ -50,7 +54,10 @@ export class AiTokensSpentError extends Error {
  * takes it ({@link asProviderThrottle}), or the model chain does ({@link AiModelUnavailableError}).
  */
 export function classifyAiFailure(error: unknown): AiFailure {
-  if (error instanceof AiTokensSpentError) return classifyAiFailure(error.cause);
+  if (error instanceof AiTokensSpentError) {
+    const failure = classifyAiFailure(error.cause);
+    return error.final ? { ...failure, retryable: false } : failure;
+  }
   if (error instanceof AiModelUnavailableError)
     return { code: 'ai.generation_failed', retryable: true };
   if (error instanceof AiResponseInvalidError)
@@ -107,7 +114,32 @@ export function isUpstreamThrottle(error: unknown): boolean {
   });
 }
 
-function field(value: unknown, name: string): unknown {
+/**
+ * The failure a 200 carries in its body, as the error the same failure would be in the headers; null
+ * for an answer. A provider that breaks off after the 200 was sent leaves `error` next to no
+ * `choices`, or a choice with `error` and `finish_reason: "error"` beside a partial text
+ * (OpenRouter's "Errors and Debugging"). `error.code` is the status it would have had.
+ */
+export function failureInBody(completion: unknown): APIError | null {
+  const choice = firstChoice(completion);
+  // An empty text, `false` or null beside a good answer is no failure.
+  const error = [field(completion, 'error'), field(choice, 'error')].find(
+    (value) =>
+      (typeof value === 'object' && value !== null) || (typeof value === 'string' && value),
+  );
+  if (error === undefined && field(choice, 'finish_reason') !== 'error') return null;
+  const code = Number(field(error, 'code'));
+  const status = Number.isInteger(code) && code >= 400 && code < 600 ? code : 502;
+  return APIError.generate(status, { error: error ?? {} }, undefined, new Headers());
+}
+
+/** The first choice of an answer, whatever the server put there. */
+export function firstChoice(completion: unknown): unknown {
+  const choices = field(completion, 'choices');
+  return Array.isArray(choices) ? (choices as unknown[])[0] : undefined;
+}
+
+export function field(value: unknown, name: string): unknown {
   return typeof value === 'object' && value !== null
     ? (value as Record<string, unknown>)[name]
     : undefined;
@@ -119,14 +151,16 @@ function field(value: unknown, name: string): unknown {
  * - `upstream_throttled`: its upstream refuses, for a while.
  * - `unavailable`: the model or the route to it is down (5xx, 408, a lost connection).
  * - `timeout`: the same, but the call's whole time is gone.
+ * - `gone`: the provider does not know the model (404).
  * - `bad_answer`: it answered, with something that is not the JSON we asked for.
  * - `other`: not the model's fault (our limit, our configuration, the account, too small an output
  *   cap, a run that ended): another model would not help.
  */
 export type AiModelFailure =
-  'upstream_throttled' | 'unavailable' | 'timeout' | 'bad_answer' | 'other';
+  'upstream_throttled' | 'unavailable' | 'gone' | 'timeout' | 'bad_answer' | 'other';
 
 export function classifyModelFailure(error: unknown): AiModelFailure {
+  if (error instanceof AiTokensSpentError) return classifyModelFailure(error.cause);
   if (error instanceof AiModelUnavailableError) return 'upstream_throttled';
   if (error instanceof AiResponseInvalidError)
     return error.problem === 'truncated' ? 'other' : 'bad_answer';
@@ -134,6 +168,7 @@ export function classifyModelFailure(error: unknown): AiModelFailure {
   if (error instanceof APIConnectionError) return 'unavailable';
   if (error instanceof APIError && error.code !== 'insufficient_quota') {
     const status = (error as { status?: number }).status ?? 0;
+    if (status === 404) return 'gone';
     if (status === 408 || status >= 500) return 'unavailable';
   }
   return 'other';
