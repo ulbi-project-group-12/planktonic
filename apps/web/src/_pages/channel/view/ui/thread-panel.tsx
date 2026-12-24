@@ -1,11 +1,14 @@
 'use client';
 
 import { type KeyboardEvent, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { ArrowDown, Pencil, Trash2, X } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH, type ThreadReplyResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
+import { useLoadedProjects } from '@/entities/project';
 import { useWorkspaceMembers } from '@/entities/workspace';
+import { SuggestTasks } from '@/features/create-task-from-message';
 import { getApiErrorCode, hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
 import { cn } from '@/shared/lib';
 import {
@@ -33,6 +36,7 @@ import {
   useThread,
   useThreadCatchUp,
 } from '../model/thread';
+import { appendTaskToMessage } from '../model/messages';
 import {
   decodeMentions,
   encodeMentions,
@@ -68,6 +72,11 @@ interface ThreadPanelProps {
   targetReplyId?: string | null;
   /** Whom the `@` suggestions of the reply composer offer: the channel's own (UL-841). */
   mentionSource?: MentionSource;
+  /**
+   * The project "Suggest tasks" creates in (UL-410); `null` where it is not offered: a DM, a group,
+   * or a deployment without the assistant.
+   */
+  suggestTasksIn?: string | null;
   /** The unfinished edit in this thread; `onEditChange` also works after the panel has closed. */
   editing: ReplyEdit | null;
   onEditChange: (change: (current: ReplyEdit | null) => ReplyEdit | null) => void;
@@ -89,9 +98,11 @@ export function ThreadPanel({
   canModerate,
   targetReplyId = null,
   mentionSource,
+  suggestTasksIn = null,
   editing,
   onEditChange,
 }: ThreadPanelProps) {
+  const queryClient = useQueryClient();
   const t = useTranslations('chat.thread');
   const tFeed = useTranslations('chat.feed');
   const tCommon = useTranslations('common.actions');
@@ -325,6 +336,12 @@ export function ThreadPanel({
     closeThread();
   };
 
+  // As in "Task from message": the flag marks project membership, the same people who may create
+  // tasks. A reader of the channel would spend an AI request on drafts the api then refuses.
+  const canCreateTasks =
+    useLoadedProjects(workspaceSlug)?.find(({ key }) => key === suggestTasksIn)
+      ?.canCreateChannel === true;
+
   const root = thread.data?.root;
   const notFound = hasApiStatus(thread.error, 404) || hasApiStatus(thread.error, 403);
 
@@ -344,6 +361,23 @@ export function ThreadPanel({
         <Typography as="h2" size="h4">
           {t('title')}
         </Typography>
+        {suggestTasksIn !== null ? (
+          <div className="ml-auto">
+            <SuggestTasks
+              workspaceSlug={workspaceSlug}
+              channelId={channelId}
+              rootId={rootId}
+              projectKey={suggestTasksIn}
+              // As "Create task" in the feed: not for a deleted message or an archived channel. Nor
+              // once the thread is refused, though its last read is still on screen.
+              isOffered={canCreateTasks && root?.deletedAt === null && !isArchived && !notFound}
+              onCreated={(task) => {
+                void appendTaskToMessage(queryClient, channelId, rootId, task);
+              }}
+              onClosed={() => panelRef.current?.focus({ preventScroll: true })}
+            />
+          </div>
+        ) : null}
         <Button
           type="button"
           variant="subtle"

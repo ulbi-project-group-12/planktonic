@@ -1,5 +1,6 @@
 import { ChannelId, MessageSeq } from '@app/contracts';
 import { notFound } from 'next/navigation';
+import { isAiPanelEnabled } from '@/shared/config';
 import { ChannelView } from './channel-view';
 
 interface ChannelPageProps {
@@ -42,6 +43,7 @@ export async function ChannelPage({ params, searchParams }: ChannelPageProps) {
       channelId={channelId}
       targetMessageId={target.success ? target.data.toLowerCase() : undefined}
       jumpToSeq={jumpToSeq}
+      aiAssistant={isAiPanelEnabled(process.env.AI_PANEL_ENABLED)}
     />
   );
 }

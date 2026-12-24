@@ -20,6 +20,14 @@ export function useProjects(slug: string) {
   return useProjectList(slug);
 }
 
+/**
+ * The same list as far as the page already has it, without a request of its own: for a hint on a
+ * page whose sidebar loads the projects anyway.
+ */
+export function useLoadedProjects(slug: string) {
+  return useProjectList(slug, { query: { enabled: false } }).data;
+}
+
 export function useProject(slug: string, key: string, refetchOnMount?: 'always') {
   return useProjectGetByKey(slug, key, { query: { refetchOnMount } });
 }

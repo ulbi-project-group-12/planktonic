@@ -567,6 +567,28 @@ describe('the form', () => {
 });
 
 describe('what outlives the window', () => {
+  it('keeps a request accepted after the thread was closed, and sends no second one', async () => {
+    const api = useApi([draft('One')]);
+    const held = holdAnswer(() =>
+      HttpResponse.json({ ...aiRequestMock('cancelled'), kind: 'TASKS' }, { status: 201 }),
+    );
+    server.use(http.post('/api/ai/requests', held.handler, { once: true }));
+    const { queryClient, set } = renderThread();
+    await open();
+    await held.asked;
+    const [create] = queryClient.getMutationCache().findAll({ status: 'pending' });
+    set({ isMounted: false });
+    held.answer();
+    await waitFor(() => {
+      expect(create?.state.status).toBe('success');
+    });
+
+    set({ isMounted: true });
+    await open();
+    expect(await screen.findByText('The request was cancelled')).toBeInTheDocument();
+    expect(api.requests).toEqual([]);
+  });
+
   it('shows the same request and the edits when the thread is opened again, and only there', async () => {
     const api = useApi(FIVE);
     const { set } = renderThread();
