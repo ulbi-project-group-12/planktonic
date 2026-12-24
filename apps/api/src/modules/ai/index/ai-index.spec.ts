@@ -356,6 +356,47 @@ describe('ai.index reindex-channel', () => {
     expect(chunks.get('21:0')?.messageIds).not.toContain('m32');
   });
 
+  it('deletes the rows of a window emptied while an earlier batch was out', async () => {
+    post(35);
+    await run();
+    expect([...chunks.keys()]).toEqual(['1:0', '11:0', '21:0']);
+    edit(5, 'edited');
+    edit(35, 'edited');
+    fake.reset();
+    fake.whileOpen = () => {
+      for (let seq = 21; seq <= 35; seq += 1) remove(seq);
+    };
+    data = { channelId: CHANNEL };
+
+    // Window 1 is out when the messages of window 21 go; window 11 was up to date before that.
+    expect(await run({ batchSize: 1 })).toMatchObject({ outcome: 'DONE', counts: { deleted: 1 } });
+
+    expect(fake.requests).toHaveLength(1);
+    expect([...chunks.keys()]).toEqual(['1:0', '11:0']);
+  });
+
+  it('deletes the surplus parts of a window that shrank while an earlier batch was out', async () => {
+    post(35);
+    for (let seq = 31; seq <= 35; seq += 1) edit(seq, 'w'.repeat(1500));
+    await run();
+    const parts = () => [...chunks.values()].filter(({ windowSeq }) => windowSeq === 21n);
+    expect(parts().length).toBeGreaterThan(1);
+    const [first] = parts();
+    edit(5, 'edited');
+    edit(35, `edited ${'w'.repeat(1500)}`);
+    fake.reset();
+    fake.whileOpen = () => {
+      for (let seq = 33; seq <= 35; seq += 1) remove(seq);
+    };
+    data = { channelId: CHANNEL };
+
+    await run({ batchSize: 1 });
+
+    // What is left of window 21 was up to date, so no call for it cleaned up.
+    expect(fake.requests).toHaveLength(1);
+    expect(parts()).toEqual([first]);
+  });
+
   it('sends every part of windows that need more than one call', async () => {
     post(35, 'w'.repeat(1500));
 
@@ -447,19 +488,25 @@ describe('ai.index reindex-channel', () => {
       edit(25, `${SECRET} ${BAD}`);
       fake.answer = { zeroFor: BAD };
 
-      expect(await run()).toMatchObject({ outcome: 'DONE', counts: { embedded: 2, refused: 2 } });
+      expect(await run()).toMatchObject({
+        outcome: 'PARTIAL',
+        counts: { embedded: 2, refused: 2 },
+      });
 
       expect([...chunks.keys()]).toEqual(['1:0', '31:0']);
       expect(warnings()).toContain('11:0,21:0 (no_direction)');
       expect(warnings()).not.toContain(SECRET);
-      // Nothing of it stays with the job once its page is done.
-      expect(data).toEqual({ channelId: CHANNEL, cursor: '41' });
+      // Once its page is done only the number stays with the job.
+      expect(data).toEqual({ channelId: CHANNEL, cursor: '41', leftOut: '2' });
 
       // The next command asks for these two only, once.
       fake.reset();
       fake.answer = { zeroFor: BAD };
       data = { channelId: CHANNEL };
-      expect(await run()).toMatchObject({ outcome: 'DONE', counts: { unchanged: 2, refused: 2 } });
+      expect(await run()).toMatchObject({
+        outcome: 'PARTIAL',
+        counts: { unchanged: 2, refused: 2 },
+      });
       expect(fake.inputs.map((inputs) => inputs.length)).toEqual([2]);
     });
 
@@ -467,8 +514,15 @@ describe('ai.index reindex-channel', () => {
       post(5);
       fake.answer = { tooLarge: true };
 
-      expect(await run()).toMatchObject({ outcome: 'DONE', counts: { embedded: 0, refused: 1 } });
+      expect(await run()).toMatchObject({
+        outcome: 'PARTIAL',
+        counts: { embedded: 0, refused: 1 },
+      });
       expect(chunks.size).toBe(0);
+      // Not a plain DONE: nothing of this channel can be found.
+      expect(vi.mocked(Logger.prototype.log).mock.calls.join()).toMatch(
+        /PARTIAL .*embedded=0 .*refused=1/,
+      );
       expect(warnings()).toContain('1:0 (not_a_number)');
     });
 
@@ -479,7 +533,7 @@ describe('ai.index reindex-channel', () => {
       fake.answer = { zeroFor: BAD };
       data = { channelId: CHANNEL };
 
-      expect(await run()).toMatchObject({ outcome: 'DONE', counts: { deleted: 1, refused: 1 } });
+      expect(await run()).toMatchObject({ outcome: 'PARTIAL', counts: { deleted: 1, refused: 1 } });
       expect([...chunks.keys()]).toEqual(['11:0']);
     });
 
@@ -493,13 +547,80 @@ describe('ai.index reindex-channel', () => {
 
       expect(await failure({ batchSize: 1 })).toBeInstanceOf(DelayedError);
       // Numbers only.
-      expect(data).toEqual({ channelId: CHANNEL, cursor: '1', refused: '1:0' });
+      expect(data).toEqual({ channelId: CHANNEL, cursor: '1', refused: '1:0', leftOut: '1' });
 
       fake.reset();
       fake.answer = { zeroFor: BAD };
-      expect(await run({ batchSize: 1 })).toMatchObject({ outcome: 'DONE' });
+      // The run before it left one out: the result says so for the whole job.
+      expect(await run({ batchSize: 1 })).toMatchObject({
+        outcome: 'PARTIAL',
+        counts: { embedded: 1, refused: 1 },
+      });
       expect(fake.inputs.flat()).toHaveLength(1);
       expect([...chunks.keys()]).toEqual(['11:0']);
+    });
+
+    it('keeps the row another job stored for a newer text meanwhile', async () => {
+      post(5);
+      await run();
+      edit(5, BAD);
+      fake.reset();
+      fake.answer = { zeroFor: BAD };
+      fake.whileOpen = async () => {
+        fake.whileOpen = undefined;
+        edit(5, 'newer');
+        data = { channelId: CHANNEL };
+        await run();
+      };
+      data = { channelId: CHANNEL };
+
+      expect(await run()).toMatchObject({ outcome: 'PARTIAL', counts: { deleted: 0, refused: 1 } });
+
+      expect(chunks.get('1:0')?.content).toContain('newer');
+    });
+
+    it('is found by itself when the provider refuses its whole batch', async () => {
+      post(45);
+      edit(5, BAD);
+      fake.answer = { failFor: BAD };
+
+      expect(await run()).toMatchObject({
+        outcome: 'PARTIAL',
+        counts: { embedded: 3, refused: 1 },
+      });
+
+      expect([...chunks.keys()]).toEqual(['11:0', '21:0', '31:0']);
+      expect(warnings()).toContain('1:0 (BadRequestError, status 400)');
+      expect(warnings()).not.toContain(SECRET);
+      // The batch once, then one by one.
+      expect(fake.inputs.map((inputs) => inputs.length)).toEqual([4, 1, 1, 1, 1]);
+    });
+
+    it('does not cost its batch again after a delay, and only its page goes one by one', async () => {
+      post(1010);
+      edit(5, BAD);
+      fake.answer = { failFor: BAD };
+      gate.acquire
+        .mockResolvedValueOnce({ allowed: true, day: 1 })
+        .mockResolvedValueOnce({ allowed: false, reason: 'minute', retryInMs: 1000 });
+      expect(await failure()).toBeInstanceOf(DelayedError);
+      expect(data).toEqual({ channelId: CHANNEL, cursor: '1', single: '1' });
+
+      fake.reset();
+      fake.answer = { failFor: BAD };
+      expect(await run()).toMatchObject({ outcome: 'PARTIAL', counts: { refused: 1 } });
+      expect(fake.inputs.map((inputs) => inputs.length)).toEqual([
+        ...Array.from({ length: 50 }, () => 1),
+        ...Array.from({ length: 5 }, () => 10),
+      ]);
+    });
+
+    it('fails the job when the provider refuses every request', async () => {
+      post(490);
+      fake.answer = { failFor: SECRET };
+
+      expect(await failure()).toBeInstanceOf(UnrecoverableError);
+      expect(fake.requests).toHaveLength(1 + AI_INDEX_MAX_REFUSED);
     });
 
     it('counts them page by page, so a long channel with a few on each is indexed', async () => {
@@ -511,7 +632,10 @@ describe('ai.index reindex-channel', () => {
       for (const seq of bad) edit(seq, BAD);
       fake.answer = { zeroFor: BAD };
 
-      expect(await run()).toMatchObject({ outcome: 'DONE', counts: { embedded: 72, refused: 28 } });
+      expect(await run()).toMatchObject({
+        outcome: 'PARTIAL',
+        counts: { embedded: 72, refused: 28 },
+      });
     });
 
     it('fails the job when there are too many: then the provider is broken', async () => {
@@ -560,7 +684,7 @@ describe('ai.index reindex-channel', () => {
   });
 
   it.each([
-    ['APIConnectionTimeoutError', 400, true],
+    ['APIConnectionTimeoutError', 403, true],
     ['APIConnectionTimeoutError', 503, false],
     ['APIConnectionTimeoutError', undefined, false],
     ['APIUserAbortError', undefined, true],

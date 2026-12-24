@@ -33,6 +33,8 @@ export interface FakeEmbeddingsAnswer {
   allValues?: number;
   /** Answers every text that contains this with a vector of zeros. */
   zeroFor?: string;
+  /** Answers 400 to a request with a text that contains this. */
+  failFor?: string;
   /** Lists the items in the reverse order, each with its right `index`. */
   shuffled?: boolean;
   /** Gives every item the index 0. */
@@ -111,7 +113,10 @@ export class FakeEmbeddings {
       body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as FakeEmbeddingsRequest['body'],
     };
     this.requests.push(request);
-    const failure = this.failures.shift();
+    const { failFor } = this.answer;
+    const refused =
+      failFor !== undefined && request.body.input.some((text) => text.includes(failFor));
+    const failure = this.failures.shift() ?? (refused ? { status: 400 } : null);
     await this.whileOpen?.(request);
     if (failure) {
       const headers: Record<string, string> = { 'content-type': 'application/json' };

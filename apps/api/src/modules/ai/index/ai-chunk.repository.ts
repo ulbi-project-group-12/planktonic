@@ -39,11 +39,7 @@ export interface ChunkWriteResult {
  * BullMQ keeps the message of a failed job.
  */
 export class AiChunkWriteError extends Error {
-  constructor(
-    readonly code: string,
-    /** The same vectors would fail again. */
-    readonly permanent = false,
-  ) {
+  constructor(readonly code: string) {
     super(`AI index: the chunks were not written (${code})`);
     this.name = 'AiChunkWriteError';
   }
@@ -213,10 +209,7 @@ function readStoredChunks(
   });
 }
 
-/** The column holds float4: a number that is finite here may still be too large for it. */
+/** AiEmbedder has checked the size and that every number fits the column. */
 function vectorLiteral(vector: readonly number[]): string {
-  if (!vector.every((value) => Number.isFinite(Math.fround(value)))) {
-    throw new AiChunkWriteError('vector_out_of_range', true);
-  }
   return `[${vector.join(',')}]`;
 }

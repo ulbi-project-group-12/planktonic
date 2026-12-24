@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { z } from 'zod';
 import { OUTBOX_EVENTS } from '../../../core/outbox/outbox-events.js';
 import { AiEmbedder } from '../ai-embedder.js';
-import { AiEmbedResponseInvalidError } from '../ai-errors.js';
+import { AiEmbedFailedError, AiEmbedResponseInvalidError } from '../ai-errors.js';
 import { AI_PRIORITY } from '../ai-priority.js';
 import { AiChunkRepository, chunkKey, type IndexChannel } from './ai-chunk.repository.js';
 import type {
@@ -34,20 +34,28 @@ const JobData = z.object({
   channelId: z.uuid(),
   /** The first window not done yet: a `seq`, so a string. */
   cursor: z.string().regex(/^\d+$/).optional(),
-  /** Chunks of that page the model gave no usable vector for, as `chunkKey`s. */
+  /** Chunks of that page the provider refused or gave no usable vector for, as `chunkKey`s. */
   refused: z
     .string()
     .regex(/^\d+:\d+(,\d+:\d+)*$/)
     .optional(),
+  /** The provider refused a whole batch of that page: its texts go one by one. */
+  single: z.literal('1').optional(),
+  /** Chunks left out by this job so far. */
+  leftOut: z.string().regex(/^\d+$/).optional(),
 });
+
+/** Answers that may be about one text: a malformed or too long input, a request too large. */
+const TEXT_REFUSED_STATUSES: readonly (number | undefined)[] = [400, 413, 422];
 
 /**
  * Indexes one channel (UL-387): cuts it into windows, embeds the ones whose text is new and stores
  * them. The table is the progress: a window whose hash is stored needs no call, so a run after a
  * crash, a closed gate or a second command continues instead of starting over.
  *
- * A text the model answers with a vector that cannot be used is left out and logged by its place,
- * so it does not keep the rest of the channel out. The next command tries it again.
+ * A text the provider refuses, or answers with a vector that cannot be used, is left out and logged
+ * by its place, so it does not keep the rest of the channel out. The job then ends `PARTIAL`, and
+ * the next command tries the text again.
  *
  * Private channels are indexed like public ones, archived ones too; the search checks the reader.
  * Direct and group conversations are not (the lead's decision, 2026-12-22).
@@ -63,7 +71,8 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
   ) {}
 
   async run({ data, save, enabled }: AiIndexRun): Promise<AiIndexResult> {
-    const { channelId, cursor, refused: refusedBefore } = JobData.parse(data);
+    const job = JobData.parse(data);
+    const { channelId } = job;
     const { model } = this.embedder;
     const counts: AiIndexCounts = {
       windows: 0,
@@ -71,7 +80,7 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
       unchanged: 0,
       deleted: 0,
       stale: 0,
-      refused: 0,
+      refused: Number(job.leftOut ?? 0),
     };
     const end = (outcome: AiIndexResult['outcome']): AiIndexResult => {
       this.logger.log(
@@ -84,28 +93,28 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
     if (model === null || !enabled()) return end('DISABLED');
 
     const deadline = Date.now() + AI_INDEX_SLICE_MS;
-    let from = BigInt(cursor ?? '1');
-    let refused = refusedBefore?.split(',') ?? [];
+    let from = BigInt(job.cursor ?? '1');
+    let refused = job.refused?.split(',') ?? [];
+    let single = job.single !== undefined;
+    const progress = () =>
+      save({
+        channelId,
+        cursor: String(from),
+        ...(refused.length > 0 ? { refused: refused.join(',') } : {}),
+        ...(single ? { single: '1' } : {}),
+        ...(counts.refused > 0 ? { leftOut: String(counts.refused) } : {}),
+      });
     for (;;) {
       const channel = await this.chunks.findChannel(channelId);
       if (!isIndexed(channel)) return end('SKIPPED');
       const windows = windowSeqs(channel.lastSeq, from, AI_INDEX_PAGE_WINDOWS);
       const last = windows.at(-1);
-      if (last === undefined) return end('DONE');
+      if (last === undefined) return end(counts.refused > 0 ? 'PARTIAL' : 'DONE');
 
       const built = await this.build(channelId, channel.name, windows, model);
-      const missing = await this.withoutStored(channelId, built);
+      const missing = await this.sync(channelId, model, windows, built, counts);
       counts.windows += windows.length;
       counts.unchanged += built.length - missing.length;
-
-      const keys = new Set(built.map(chunkKey));
-      const gone = (await this.chunks.storedChunks(channelId, windows)).filter(
-        (row) => !keys.has(chunkKey(row)),
-      );
-      if (gone.length > 0) {
-        const seqs = windowsOf(gone);
-        counts.deleted += (await this.chunks.write(channelId, model, seqs, [])).deleted;
-      }
 
       // Once per page and chunk: one that changes under every call is left to the next run.
       // A refused one is remembered with the job, so a delayed job does not pay for it again.
@@ -117,28 +126,35 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
         // meanwhile must not go out. Another worker may have indexed some of it, too.
         const channelNow = await this.chunks.findChannel(channelId);
         if (!isIndexed(channelNow)) return end('SKIPPED');
-        const next = pending.slice(0, this.embedder.batchSize);
+        const size = single ? 1 : this.embedder.batchSize;
+        const next = pending.slice(0, size);
         const current = await this.build(channelId, channelNow.name, next, model);
-        const unsent = (await this.withoutStored(channelId, current)).filter(
+        const unsent = (await this.sync(channelId, model, next, current, counts)).filter(
           (chunk) => !sent.has(chunkKey(chunk)),
         );
-        const batch = unsent.slice(0, this.embedder.batchSize);
+        const batch = unsent.slice(0, size);
         if (batch.length > 0) {
           try {
             await this.embedAndWrite(channelId, model, batch, counts);
             for (const chunk of batch) sent.add(chunkKey(chunk));
           } catch (error) {
+            if (batch.length > 1 && isTextRefusal(error)) {
+              // One of them may be the reason, and the answer does not say which.
+              single = true;
+              await progress();
+              continue;
+            }
             const bad = refusedChunks(error, batch);
             if (bad.length === 0) throw error;
             for (const chunk of bad) sent.add(chunkKey(chunk));
             refused = [...refused, ...bad.map(chunkKey)];
             counts.refused += bad.length;
             this.logger.warn(
-              `channel ${channelId}: no usable vector for the chunks ${bad.map(chunkKey).join(',')} (${(error as AiEmbedResponseInvalidError).problem})`,
+              `channel ${channelId}: no usable vector for the chunks ${bad.map(chunkKey).join(',')} (${reasonOf(error)})`,
             );
             const { deleted } = await this.chunks.write(channelId, model, windowsOf(bad), [], bad);
             counts.deleted += deleted;
-            await save({ channelId, cursor: String(from), refused: refused.join(',') });
+            await progress();
             if (refused.length >= AI_INDEX_MAX_REFUSED) throw error;
           }
         }
@@ -150,7 +166,8 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
 
       from = last + BigInt(AI_WINDOW_STEP);
       refused = [];
-      await save({ channelId, cursor: String(from) });
+      single = false;
+      await progress();
       if (Date.now() >= deadline) return end('PAUSED');
     }
   }
@@ -185,22 +202,46 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
     counts.deleted += result.deleted;
   }
 
-  /** The chunks whose current text is not in the index yet. */
-  private async withoutStored(channelId: string, chunks: ChannelChunk[]): Promise<ChannelChunk[]> {
-    const stored = new Map(
-      (await this.chunks.storedChunks(channelId, windowsOf(chunks))).map((row) => [
-        chunkKey(row),
-        row.contentHash,
-      ]),
-    );
-    return chunks.filter((chunk) => stored.get(chunkKey(chunk)) !== chunk.contentHash);
+  /**
+   * Deletes the stored rows of these windows that the text just built no longer has, and returns
+   * the chunks whose text is not in the index yet.
+   */
+  private async sync(
+    channelId: string,
+    model: string,
+    windows: readonly bigint[],
+    built: ChannelChunk[],
+    counts: AiIndexCounts,
+  ): Promise<ChannelChunk[]> {
+    const stored = await this.chunks.storedChunks(channelId, windows);
+    const keys = new Set(built.map(chunkKey));
+    const gone = stored.filter((row) => !keys.has(chunkKey(row)));
+    if (gone.length > 0) {
+      const { deleted } = await this.chunks.write(channelId, model, windowsOf(gone), []);
+      counts.deleted += deleted;
+    }
+    const hashes = new Map(stored.map((row) => [chunkKey(row), row.contentHash]));
+    return built.filter((chunk) => hashes.get(chunkKey(chunk)) !== chunk.contentHash);
   }
 }
 
-/** The chunks whose own vector was refused; none when the call failed for another reason. */
-function refusedChunks(error: unknown, batch: readonly ChannelChunk[]): ChannelChunk[] {
+/** The chunks whose text or vector was refused; none when the call failed for another reason. */
+function refusedChunks(error: unknown, batch: readonly ChannelChunk[]): readonly ChannelChunk[] {
+  if (isTextRefusal(error)) return batch;
   if (!(error instanceof AiEmbedResponseInvalidError)) return [];
   return batch.filter((_, index) => error.inputs.includes(index));
+}
+
+function isTextRefusal(error: unknown): boolean {
+  return error instanceof AiEmbedFailedError && TEXT_REFUSED_STATUSES.includes(error.status);
+}
+
+/** For the log: never the provider's own words, which may repeat the text. */
+function reasonOf(error: unknown): string {
+  if (error instanceof AiEmbedResponseInvalidError) return error.problem;
+  if (error instanceof AiEmbedFailedError)
+    return `${error.kind}, status ${String(error.status ?? 'none')}`;
+  return 'unknown';
 }
 
 function windowsOf(chunks: readonly { windowSeq: bigint }[]): bigint[] {

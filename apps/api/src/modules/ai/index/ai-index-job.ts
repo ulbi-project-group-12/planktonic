@@ -7,17 +7,18 @@ export interface AiIndexCounts {
   deleted: number;
   /** Vectors dropped because their text changed meanwhile. */
   stale: number;
-  /** Chunks left out: the model answers their text with a vector nobody can use. */
+  /** Chunks left out by the whole job: their text was refused or got a vector nobody can use. */
   refused: number;
 }
 
 /**
- * `PAUSED`: there is more to do, the job goes to the back of the queue. `DISABLED`: the admin's
- * switch is off, or the server has no embedding provider. The counts are those of the last run
- * when a job was paused or delayed.
+ * `PARTIAL`: every window was tried, and `refused` chunks are not in the index. `PAUSED`: there is
+ * more to do, the job goes to the back of the queue. `DISABLED`: the admin's switch is off, or the
+ * server has no embedding provider. All counts but `refused` are those of the last run when a job
+ * was paused or delayed.
  */
 export interface AiIndexResult {
-  outcome: 'DONE' | 'SKIPPED' | 'DISABLED' | 'PAUSED';
+  outcome: 'DONE' | 'PARTIAL' | 'SKIPPED' | 'DISABLED' | 'PAUSED';
   counts?: AiIndexCounts;
 }
 

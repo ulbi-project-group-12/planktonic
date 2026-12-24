@@ -12,7 +12,6 @@ import {
   ProviderGateBusyError,
   type ProviderGateReason,
 } from '../provider-gate.js';
-import { AiChunkWriteError } from './ai-chunk.repository.js';
 import { AI_INDEX_JOBS, type AiIndexJobHandler, type AiIndexResult } from './ai-index-job.js';
 
 /** Spreads the jobs that wake for the same window. */
@@ -29,8 +28,7 @@ const SETTINGS_WAIT_MS = 5_000;
  *   leaves the server.
  * - While the provider gate is closed the job moves to the delayed set and spends no attempt.
  * - An answer that cannot be stored, or a request the provider refuses for good, is not retried:
- * the
- *   next one would be billed for the same result.
+ *   the next one would be billed for the same result.
  *
  * A job's data, result and failure reason stay in Redis for days: ids and numbers only.
  */
@@ -92,13 +90,11 @@ export class AiIndexProcessor extends QueueProcessor {
 
 /**
  * The status decides first: a time limit can also end the reading of a 400. A 408 or a 5xx may
- * pass,
- * any other status will not; without a status only our own cancel is final. A 429 gets here only as
- * a spent quota: the gate takes the rest.
+ * pass, any other status will not; without a status only our own cancel is final. A 429 gets here
+ * only as a spent quota: the gate takes the rest.
  */
 function isPermanent(error: unknown): error is Error {
   if (error instanceof AiEmbedResponseInvalidError) return true;
-  if (error instanceof AiChunkWriteError) return error.permanent;
   if (!(error instanceof AiEmbedFailedError)) return false;
   const { kind, status } = error;
   if (status === undefined) return kind === 'APIUserAbortError';
