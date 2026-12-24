@@ -8,7 +8,7 @@ import {
   useRemoveChannelMember,
   useUpdateChannelMemberRole,
 } from '@/entities/channel';
-import { getApiErrorCode, useApiErrorText } from '@/shared/api';
+import { getApiErrorCode, useApiErrorText, hasApiStatus } from '@/shared/api';
 import { ChannelInviteForm } from './channel-invite-form';
 import { ChannelPendingInvites } from './channel-pending-invites';
 import { type DialogOpener, useExternalOpen } from './use-external-open';
@@ -115,7 +115,11 @@ export function ChannelMembers({
           <div role="status" aria-label={t('loadingMembers')}>
             <Skeleton className="h-10 w-full" />
           </div>
-        ) : roster.isError ? (
+        ) : roster.isError &&
+          (roster.data === undefined ||
+            hasApiStatus(roster.error, 403) ||
+            hasApiStatus(roster.error, 404)) ? (
+          // A failed read in the background keeps the loaded roster and the chosen invitee.
           <div className="flex flex-col items-start gap-3">
             <Alert palette="danger" title={t('loadMembersFailed')} />
             <Button

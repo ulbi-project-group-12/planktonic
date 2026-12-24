@@ -4855,3 +4855,351 @@ describe('ChannelView', () => {
     });
   });
 });
+
+describe('ChannelView when a later read of the channel fails (UL-845)', () => {
+  const channelUrl = `*/api/workspaces/${SLUG}/channels/${CHANNEL_ID}`;
+
+  /** An open channel with a file waiting in the composer; `status` answers the reads after that. */
+  async function openWithFile() {
+    const read = { status: 200 };
+    server.use(
+      http.get(channelUrl, () =>
+        read.status === 200
+          ? HttpResponse.json({
+              id: CHANNEL_ID,
+              name: 'general',
+              description: '',
+              type: 'PUBLIC',
+              projectKey: KEY,
+              archivedAt: null,
+              canManageChannel: false,
+            })
+          : HttpResponse.json({ statusCode: read.status, message: 'no' }, { status: read.status }),
+      ),
+      http.post('*/api/files/upload-url', () => new Promise<never>(() => undefined)),
+    );
+    const { queryClient } = renderWithApi(view());
+    await userEvent.upload(
+      await screen.findByTestId('composer-file-input'),
+      new File(['x'], 'notes.txt', { type: 'text/plain' }),
+    );
+    const readAgain = async (status: number) => {
+      read.status = status;
+      await act(async () => {
+        await queryClient.invalidateQueries({
+          queryKey: [`/api/workspaces/${SLUG}/channels/${CHANNEL_ID}`],
+        });
+        // The screen follows the answer by a timer tick.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    };
+    return { readAgain };
+  }
+
+  it.each([503, 429])('keeps the composer and the chosen file after a %i', async (status) => {
+    const { readAgain } = await openWithFile();
+
+    await readAgain(status);
+
+    expect(screen.getByRole('list', { name: 'Attached files' })).toHaveTextContent('notes.txt');
+    expect(screen.getByRole('combobox', { name: 'Message' })).toBeInTheDocument();
+  });
+
+  it.each([403, 404])('closes the page on a %i', async (status) => {
+    const { readAgain } = await openWithFile();
+
+    await readAgain(status);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('combobox', { name: 'Message' })).not.toBeInTheDocument();
+    });
+    expect(screen.queryByRole('list', { name: 'Attached files' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the person chosen for an invite when a later read of the roster fails', async () => {
+    let fail = false;
+    server.use(
+      http.get(`${channelUrl}/members`, () =>
+        fail
+          ? HttpResponse.json({ statusCode: 503, message: 'no' }, { status: 503 })
+          : HttpResponse.json({
+              canInvite: true,
+              inviteCandidates: [{ userId: PEER_ID, name: 'Мария' }],
+              members: [],
+            }),
+      ),
+      http.get(`${channelUrl}/invites`, () => HttpResponse.json([])),
+      http.get(channelUrl, () =>
+        HttpResponse.json({
+          id: CHANNEL_ID,
+          name: 'general',
+          description: '',
+          type: 'PRIVATE',
+          projectKey: KEY,
+          archivedAt: null,
+          canManageChannel: true,
+        }),
+      ),
+    );
+    const { queryClient } = renderWithApi(view());
+    await userEvent.click(await screen.findByRole('button', { name: 'Members' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findAllByRole('button');
+    await waitFor(() => {
+      expect(dialog.querySelector('form')).not.toBeNull();
+    });
+    const form = dialog.querySelector('form');
+
+    fail = true;
+    await act(async () => {
+      await queryClient.invalidateQueries({
+        queryKey: [`/api/workspaces/${SLUG}/channels/${CHANNEL_ID}/members`],
+      });
+      // The screen follows the answer by a timer tick.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(form).toBeInTheDocument();
+  });
+});
+
+describe('ChannelView after a refusal (UL-845)', () => {
+  beforeEach(() => {
+    resetComposerDrafts();
+  });
+
+  const channelUrl = `*/api/workspaces/${SLUG}/channels/${CHANNEL_ID}`;
+  const detailKey = [`/api/workspaces/${SLUG}/channels/${CHANNEL_ID}`];
+  const membersKey = [`${detailKey[0]!}/members`];
+
+  /** The app's access listeners on a socket the test drives. */
+  function listen(queryClient: ReturnType<typeof createQueryClient>) {
+    const listeners = new Map<string, (payload: unknown) => void>();
+    const socket = {
+      connected: true,
+      on: (event: string, listener: (payload: unknown) => void) => {
+        listeners.set(event, listener);
+      },
+      off: () => undefined,
+    } as unknown as Pick<AppSocket, 'on' | 'off' | 'connected'>;
+    const stop = subscribeToChannelAccess(queryClient, socket);
+    return { listeners, stop };
+  }
+
+  /** Waits for the screen too: it follows an answer by a timer tick. */
+  async function settle(change: () => unknown) {
+    await act(async () => {
+      await change();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+  }
+
+  function open({ holdFirst = false } = {}) {
+    const read = { status: 200, held: holdFirst, count: 0, release: () => undefined as unknown };
+    server.use(
+      http.get(channelUrl, async () => {
+        const { status } = read;
+        read.count += 1;
+        if (read.held) {
+          read.held = false;
+          await new Promise<void>((resolve) => {
+            read.release = resolve;
+          });
+        }
+        return status === 200
+          ? HttpResponse.json({
+              id: CHANNEL_ID,
+              name: 'secretname',
+              description: '',
+              type: 'PRIVATE',
+              projectKey: KEY,
+              archivedAt: null,
+              canManageChannel: true,
+            })
+          : HttpResponse.json({ statusCode: status, message: 'no' }, { status });
+      }),
+    );
+    const queryClient = createQueryClient({ retry: false });
+    const access = listen(queryClient);
+    const { unmount } = renderWithApi(view(), { queryClient });
+    const readAs = async (status: number) => {
+      read.status = status;
+      await settle(() => queryClient.invalidateQueries({ queryKey: detailKey }));
+    };
+    const removed = (channelId = CHANNEL_ID) => {
+      access.listeners.get(CHANNEL_REMOVED_EVENT)?.({ channelIds: [channelId] });
+    };
+    return { queryClient, read, readAs, removed, unmount, stop: access.stop };
+  }
+
+  const heading = () => screen.queryByRole('heading', { level: 1, name: /secretname/ });
+  const composer = () => screen.queryByRole('combobox', { name: 'Message' });
+
+  it.each(['no event', 'channel:removed before', 'channel:removed after'])(
+    'stays closed through a 5xx until a read succeeds (%s)',
+    async (event) => {
+      const page = open();
+      await userEvent.type(await screen.findByRole('combobox', { name: 'Message' }), 'unsent');
+
+      if (event === 'channel:removed before') {
+        page.read.status = 404;
+        await settle(page.removed);
+      } else {
+        await page.readAs(404);
+      }
+      if (event === 'channel:removed after') await settle(page.removed);
+      expect(heading()).not.toBeInTheDocument();
+      expect(composer()).not.toBeInTheDocument();
+
+      await page.readAs(500);
+      expect(heading()).not.toBeInTheDocument();
+      expect(composer()).not.toBeInTheDocument();
+      expect(screen.queryByDisplayValue('unsent')).not.toBeInTheDocument();
+
+      await page.readAs(200);
+      expect(heading()).toBeInTheDocument();
+      // The unsent message is the author's own: it comes back with the access.
+      expect(composer()).toHaveValue('unsent');
+      page.stop();
+    },
+  );
+
+  it.each([500, 429])(
+    'shows nothing of the channel after channel:removed and a %i until a read succeeds',
+    async (status) => {
+      const page = open();
+      await userEvent.type(await screen.findByRole('combobox', { name: 'Message' }), 'unsent');
+
+      page.read.status = status;
+      await settle(page.removed);
+      expect(heading()).not.toBeInTheDocument();
+      expect(composer()).not.toBeInTheDocument();
+
+      await page.readAs(status);
+      expect(heading()).not.toBeInTheDocument();
+      await page.readAs(200);
+      expect(composer()).toHaveValue('unsent');
+      page.stop();
+    },
+  );
+
+  it('keeps the page, draft and file through channel:removed when the channel is still readable', async () => {
+    server.use(http.post('*/api/files/upload-url', () => new Promise<never>(() => undefined)));
+    const page = open();
+    const input = await screen.findByRole('combobox', { name: 'Message' });
+    await userEvent.type(input, 'unsent');
+    await userEvent.upload(
+      screen.getByTestId('composer-file-input'),
+      new File(['x'], 'notes.txt', { type: 'text/plain' }),
+    );
+
+    // Three in a row: one read each, and no more.
+    const before = page.read.count;
+    await settle(() => {
+      page.removed();
+      page.removed();
+      page.removed();
+    });
+    await settle(() => undefined);
+    expect(page.read.count - before).toBeLessThanOrEqual(3);
+
+    // The same element: the composer was never taken away.
+    expect(composer()).toBe(input);
+    expect(input).toHaveValue('unsent');
+    expect(screen.getByRole('list', { name: 'Attached files' })).toHaveTextContent('notes.txt');
+    // The mark ended with the success: a later failure keeps the page.
+    await page.readAs(500);
+    expect(composer()).toBe(input);
+    page.stop();
+  });
+
+  it('ends on the open channel when a removed person is added back during a slow read', async () => {
+    const page = open();
+    await screen.findByRole('combobox', { name: 'Message' });
+
+    page.read.status = 404;
+    page.read.held = true;
+    await settle(page.removed);
+    const releaseOld = page.read.release;
+    // Added back: the next read, of a second event here, overtakes the old one.
+    page.read.status = 200;
+    await settle(page.removed);
+    await settle(releaseOld);
+
+    expect(heading()).toBeInTheDocument();
+    expect(composer()).toBeInTheDocument();
+    page.stop();
+  });
+
+  it('changes nothing on channel:removed of another channel', async () => {
+    const page = open();
+    await screen.findByRole('combobox', { name: 'Message' });
+    const before = page.read.count;
+
+    await settle(() => {
+      page.removed(PEER_ID);
+    });
+    expect(page.read.count).toBe(before);
+    await page.readAs(500);
+    expect(composer()).toBeInTheDocument();
+    page.stop();
+  });
+
+  it('keeps nothing of a closed channel after channel:removed', async () => {
+    const page = open();
+    await screen.findByRole('combobox', { name: 'Message' });
+    page.unmount();
+
+    await settle(page.removed);
+
+    expect(page.queryClient.getQueryData(detailKey)).toBeUndefined();
+    page.stop();
+  });
+
+  it('ignores a slow first read that ends after the refusal', async () => {
+    const page = open({ holdFirst: true });
+    await waitFor(() => {
+      expect(page.read.held).toBe(false);
+    });
+    page.read.status = 404;
+    await settle(page.removed);
+    await settle(page.read.release);
+    expect(heading()).not.toBeInTheDocument();
+
+    await page.readAs(500);
+    expect(heading()).not.toBeInTheDocument();
+    expect(composer()).not.toBeInTheDocument();
+    page.stop();
+  });
+
+  it('does not show a refused roster again after a 5xx', async () => {
+    let status = 200;
+    server.use(
+      http.get(`${channelUrl}/members`, () =>
+        status === 200
+          ? HttpResponse.json({
+              canInvite: false,
+              inviteCandidates: [],
+              members: [{ userId: PEER_ID, name: 'secretmember', role: 'MEMBER' }],
+            })
+          : HttpResponse.json({ statusCode: status, message: 'no' }, { status }),
+      ),
+    );
+    const page = open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Members' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText('secretmember');
+    const readRoster = async (next: number) => {
+      status = next;
+      await settle(() => page.queryClient.invalidateQueries({ queryKey: membersKey }));
+    };
+
+    await readRoster(404);
+    expect(within(dialog).queryByText('secretmember')).not.toBeInTheDocument();
+    await readRoster(500);
+    expect(within(dialog).queryByText('secretmember')).not.toBeInTheDocument();
+    await readRoster(200);
+    expect(within(dialog).getByText('secretmember')).toBeInTheDocument();
+    page.stop();
+  });
+});

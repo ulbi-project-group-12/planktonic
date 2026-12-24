@@ -79,7 +79,13 @@ export function StandupSettings({ workspaceSlug, projectKey, children }: Standup
     );
   }
 
-  if (settings.isError) {
+  // A failed read in the background keeps the form and the typed text; a refusal closes it.
+  if (
+    settings.isError &&
+    (settings.data === undefined ||
+      hasApiStatus(settings.error, 403) ||
+      hasApiStatus(settings.error, 404))
+  ) {
     return (
       <main className={columnClass}>
         <Alert
