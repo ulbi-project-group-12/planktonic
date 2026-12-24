@@ -20,7 +20,7 @@ import {
   WindowProgress,
   WindowState,
 } from './channel-window-indexer.js';
-import { AI_WINDOW_STEP, windowSeqs } from './channel-windows.js';
+import { AI_WINDOW_STEP, windowEnd, windowSeqs } from './channel-windows.js';
 
 /** Windows read at a time. */
 export const AI_INDEX_PAGE_WINDOWS = 50;
@@ -29,6 +29,8 @@ const JobData = WindowState.extend({
   channelId: z.uuid(),
   /** The first window not done yet: a `seq`, so a string. Belongs to `basis` as well. */
   cursor: z.string().regex(/^\d+$/).optional(),
+  /** The last `seq` of the channel when the windows before `cursor` were read. */
+  upTo: z.string().regex(/^\d+$/).optional(),
 });
 
 /**
@@ -66,23 +68,42 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
     const { channelId } = job;
     const { model } = this.embedder;
     if (model === null) return { outcome: 'DISABLED' };
+    // A place in the channel says that the windows before it hold vectors of its basis. After a
+    // change of the model or the text version the job starts from the beginning.
+    const saved: Partial<z.infer<typeof JobData>> = job.basis === indexBasis(model) ? job : {};
     const progress = new WindowProgress(model, job);
     const { counts } = progress;
-    const end = (outcome: AiIndexResult['outcome']): AiIndexResult => {
-      this.logger.log(`channel ${channelId}: ${outcome} ${countsText(counts)}`);
-      return { outcome, counts };
+    const end = (outcome: AiIndexResult['outcome'], upToSeq?: string): AiIndexResult => {
+      const reach = upToSeq === undefined ? '' : `upToSeq=${upToSeq} `;
+      this.logger.log(`channel ${channelId}: ${outcome} ${reach}${countsText(counts)}`);
+      return { outcome, counts, ...(upToSeq === undefined ? {} : { upToSeq }) };
     };
 
     const deadline = Date.now() + AI_INDEX_SLICE_MS;
-    // A place in the channel says that the windows before it hold vectors of its basis.
-    let from = BigInt((job.basis === indexBasis(model) ? job.cursor : undefined) ?? '1');
-    const save = () => saveData({ channelId, cursor: String(from), ...progress.data() });
+    let from = BigInt(saved.cursor ?? '1');
+    let upTo = BigInt(saved.upTo ?? '0');
+    const save = () =>
+      saveData({
+        channelId,
+        cursor: String(from),
+        ...(upTo > 0n ? { upTo: String(upTo) } : {}),
+        ...progress.data(),
+      });
     for (;;) {
       const channel = await this.chunks.findChannel(channelId);
       if (!isIndexed(channel)) return end('SKIPPED');
       const windows = windowSeqs(channel.lastSeq, from, AI_INDEX_PAGE_WINDOWS);
       const last = windows.at(-1);
-      if (last === undefined) return end(await this.finalOutcome(channelId, model, counts));
+      if (last === undefined) {
+        return end(await this.finalOutcome(channelId, model, counts), String(upTo));
+      }
+      // The window before was not full when it was read. With the next one open it is: it is read
+      // again, as its new messages may be in no other window.
+      const before = from - BigInt(AI_WINDOW_STEP);
+      if (before > 0n && windowEnd(before) > upTo) {
+        windows.unshift(before);
+        progress.readAgain();
+      }
 
       const outcome = await this.indexer.index({
         channelId,
@@ -99,13 +120,18 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
       if (outcome !== 'DONE') return end(outcome);
 
       from = last + BigInt(AI_WINDOW_STEP);
-      progress.next();
+      upTo = channel.lastSeq;
+      progress.next(windowEnd(last) > upTo ? last : undefined);
       await save();
       if (Date.now() >= deadline) return end('PAUSED');
     }
   }
 
-  /** `DONE` promises that nothing was left out, and that every row is of this model. */
+  /**
+   * `DONE` promises that the index has every message up to `upToSeq`, and only vectors of this model,
+   * as of now: a worker that still runs with another model can write a row later. No check here can
+   * stop it, since nothing in the database says which of two workers is the newer one.
+   */
   private async finalOutcome(
     channelId: string,
     model: string,

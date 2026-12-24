@@ -42,6 +42,8 @@ export const WindowState = z.object({
   /** Chunks left out by the whole job so far: refused, and changed at every try. */
   leftOut: z.string().regex(/^\d+$/).optional(),
   unsettled: z.string().regex(/^\d+$/).optional(),
+  /** How many of `unsettled` are in the last window, which may be read again. */
+  lastUnsettled: z.string().regex(/^\d+$/).optional(),
 });
 
 /**
@@ -56,6 +58,7 @@ export class WindowProgress {
   single: boolean;
   readonly tries: Map<string, number>;
   readonly counts: AiIndexCounts;
+  private lastUnsettled: number;
   private readonly basis: string;
 
   constructor(model: string, data: z.infer<typeof WindowState>) {
@@ -78,6 +81,7 @@ export class WindowProgress {
       refused: Number(saved.leftOut ?? 0),
       unsettled: Number(saved.unsettled ?? 0),
     };
+    this.lastUnsettled = Number(saved.lastUnsettled ?? 0);
   }
 
   /** For the job's data. The handler adds what names its work: saving replaces the data. */
@@ -92,14 +96,30 @@ export class WindowProgress {
         : {}),
       ...(refused > 0 ? { leftOut: String(refused) } : {}),
       ...(unsettled > 0 ? { unsettled: String(unsettled) } : {}),
+      ...(this.lastUnsettled > 0 ? { lastUnsettled: String(this.lastUnsettled) } : {}),
     };
   }
 
-  /** These windows are done: only the counts go on to the next ones. */
-  next(): void {
-    this.refused = [];
+  /**
+   * These windows are done, and the counts go on to the next ones. `open` is the last window when it
+   * was not full: it may be read again, so what was left out of it is remembered, too. A refused text
+   * that is still the same is then neither sent nor counted twice, and one that changed is no longer
+   * counted.
+   */
+  next(open?: bigint): void {
+    const isOpen = (key: string) => open !== undefined && key.startsWith(`${String(open)}:`);
+    this.refused = this.refused.filter(isOpen);
+    this.lastUnsettled = [...this.tries].filter(
+      ([key, count]) => isOpen(key) && count > AI_INDEX_MAX_TRIES,
+    ).length;
     this.single = false;
     this.tries.clear();
+  }
+
+  /** The last window is read again: what kept changing in it gets its tries, and is counted, anew. */
+  readAgain(): void {
+    this.counts.unsettled -= this.lastUnsettled;
+    this.lastUnsettled = 0;
   }
 }
 

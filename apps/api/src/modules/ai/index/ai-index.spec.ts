@@ -10,7 +10,7 @@ import { OUTBOX_EVENTS } from '../../../core/outbox/outbox-events.js';
 import type { PrismaService } from '../../../core/prisma/prisma.service.js';
 import { settingsStub } from '../../../core/settings/settings.testing.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
-import { AiEmbedder } from '../ai-embedder.js';
+import { AiEmbedder, storedModelName } from '../ai-embedder.js';
 import { AiEmbedFailedError } from '../ai-errors.js';
 import { AI_PRIORITY } from '../ai-priority.js';
 import type { ProviderGate } from '../provider-gate.js';
@@ -19,13 +19,15 @@ import type { AiIndexResult } from './ai-index-job.js';
 import { AiIndexProcessor } from './ai-index.processor.js';
 import { ChannelIndexHandler } from './channel-index.handler.js';
 import { AI_INDEX_MAX_REFUSED, AI_INDEX_SLICE_MS } from './channel-window-indexer.js';
+import { buildChannelChunks, windowEnd, windowSeqs } from './channel-windows.js';
 import { ChannelWindowsHandler } from './channel-windows.handler.js';
 
 const CHANNEL = '0198c1a2-0000-7000-8000-00000000000a';
 // Unique and long, so a leak cannot hide behind a common word.
 const SECRET = 'unit-message-text-ul387-9d41';
 /** What the place of a job belongs to: the version of the text and the model. */
-const BASIS = '1:bge-m3';
+const basis = () => `1:${stored('bge-m3')}`;
+const stored = (model: string) => storedModelName({ model, baseURL: fake.baseUrl });
 
 interface Row {
   id: string;
@@ -85,7 +87,8 @@ const prisma = {
     return Promise.resolve(0);
   },
   channel: {
-    findUnique: () => Promise.resolve(channel),
+    // A copy, as from a database: what is sent later must not change what was read.
+    findUnique: () => Promise.resolve(channel && { ...channel }),
     findMany: ({ where }: { where: Prisma.ChannelWhereInput }) => {
       expect(where.workspace).toEqual({ channels: { some: { id: CHANNEL } } });
       const { in: ids } = where.id as { in: string[] };
@@ -153,12 +156,13 @@ function run({
   batchSize = 10,
   configured = true,
   model = 'bge-m3',
+  baseURL = fake.baseUrl,
   job: name = 'reindex-channel',
 } = {}): Promise<AiIndexResult> {
   const embedder = new AiEmbedder(
     configured
       ? {
-          baseURL: fake.baseUrl,
+          baseURL,
           apiKey: 'unit-key',
           model,
           batchSize,
@@ -270,6 +274,7 @@ describe('ai.index reindex-channel', () => {
         refused: 0,
         unsettled: 0,
       },
+      upToSeq: '25',
     });
 
     expect(fake.requests).toHaveLength(1);
@@ -556,7 +561,31 @@ describe('ai.index reindex-channel', () => {
         outcome: 'DONE',
         counts: { windows: 51, embedded: 51, refused: 0 },
       });
-      expect(new Set([...chunks.values()].map(({ model }) => model))).toEqual(new Set(['next']));
+      expect(new Set([...chunks.values()].map(({ model }) => model))).toEqual(
+        new Set([stored('next')]),
+      );
+    });
+
+    it('sends everything again when only the endpoint changed', async () => {
+      post(25);
+      await run();
+      fake.reset();
+      data = { channelId: CHANNEL };
+
+      const other = new FakeEmbeddings();
+      await other.start();
+      try {
+        expect(await run({ baseURL: other.baseUrl })).toMatchObject({
+          outcome: 'DONE',
+          counts: { embedded: 2, unchanged: 0 },
+        });
+        const model = storedModelName({ model: 'bge-m3', baseURL: other.baseUrl });
+        expect([...chunks.values()].map((chunk) => chunk.model)).toEqual([model, model]);
+        // The provider still gets the name it knows.
+        expect(other.requests.map(({ body }) => body.model)).toEqual(['bge-m3']);
+      } finally {
+        await other.stop();
+      }
     });
 
     it('does not say DONE while a row of the other model is there', async () => {
@@ -837,7 +866,13 @@ describe('ai.index reindex-channel', () => {
       // The good vectors of that answer are kept: nothing is paid for twice.
       expect(fake.requests).toHaveLength(1);
       // Once its page is done only the number stays with the job.
-      expect(data).toEqual({ channelId: CHANNEL, basis: BASIS, cursor: '41', leftOut: '2' });
+      expect(data).toEqual({
+        channelId: CHANNEL,
+        basis: basis(),
+        cursor: '41',
+        upTo: '45',
+        leftOut: '2',
+      });
 
       // The next command asks for these two only, once.
       fake.reset();
@@ -925,7 +960,7 @@ describe('ai.index reindex-channel', () => {
       // Numbers only.
       expect(data).toEqual({
         channelId: CHANNEL,
-        basis: BASIS,
+        basis: basis(),
         cursor: '1',
         tries: '1:0=1',
         refused: expect.stringMatching(/^1:0:[0-9a-f]{64}$/) as unknown,
@@ -1051,7 +1086,7 @@ describe('ai.index reindex-channel', () => {
         .mockResolvedValueOnce({ allowed: true, day: 1 })
         .mockResolvedValueOnce({ allowed: false, reason: 'minute', retryInMs: 1000 });
       expect(await failure()).toBeInstanceOf(DelayedError);
-      expect(data).toEqual({ channelId: CHANNEL, basis: BASIS, cursor: '1', single: '1' });
+      expect(data).toEqual({ channelId: CHANNEL, basis: basis(), cursor: '1', single: '1' });
 
       fake.reset();
       fake.answer = { failFor: BAD };
@@ -1097,6 +1132,139 @@ describe('ai.index reindex-channel', () => {
     });
   });
 
+  describe('messages sent after the last window was read', () => {
+    /** Adds messages right after the job has saved that its windows are done. */
+    const postAfterPage = (count: number) => {
+      updateData.mockImplementation((next) => {
+        data = next as typeof data;
+        if (data.cursor === '11' && channel!.lastSeq === 5n) post(count);
+        return Promise.resolve();
+      });
+    };
+
+    it('wait for the next run when they open no window, and the result says so', async () => {
+      post(5);
+      postAfterPage(3);
+
+      expect(await run()).toMatchObject({ outcome: 'DONE', upToSeq: '5' });
+      expect(vi.mocked(Logger.prototype.log).mock.calls.join()).toContain('DONE upToSeq=5 ');
+
+      expect(await rerun()).toEqual([expect.stringContaining(`${SECRET} 8`)]);
+    });
+
+    it('are read with the window that was not full, once they open the next one', async () => {
+      post(5);
+      postAfterPage(20);
+
+      expect(await run()).toMatchObject({ outcome: 'DONE', upToSeq: '25' });
+
+      // Messages 6 to 10 are in the first window only.
+      expect(chunks.get('1:0')?.messageIds).toHaveLength(20);
+      expect(await rerun()).toEqual([]);
+    });
+
+    it('are not in what a paused job says it has read', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      post(5);
+      fake.whileOpen = () => {
+        vi.setSystemTime(Date.now() + AI_INDEX_SLICE_MS);
+      };
+      expect(await failure()).toBeInstanceOf(DelayedError);
+      expect(data).toEqual({ channelId: CHANNEL, basis: basis(), cursor: '11', upTo: '5' });
+      post(3);
+
+      expect(await run()).toMatchObject({ outcome: 'DONE', upToSeq: '5' });
+    });
+
+    describe('when a text of the window that was not full had been left out', () => {
+      const BAD = 'unusable-text';
+      /** The slice ends with the save after the first window. */
+      const pauseAfterPage = () => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        let paused = false;
+        updateData.mockImplementation((next) => {
+          data = next as typeof data;
+          if (data.cursor === '11' && !paused) {
+            paused = true;
+            vi.setSystemTime(Date.now() + AI_INDEX_SLICE_MS);
+          }
+          return Promise.resolve();
+        });
+      };
+      /** One window with a refused text, and a job that waits behind it. */
+      async function pausedAfterRefusal() {
+        pauseAfterPage();
+        post(5);
+        edit(5, BAD);
+        fake.answer = { zeroFor: BAD };
+        expect(await failure()).toBeInstanceOf(DelayedError);
+        expect(data).toMatchObject({ cursor: '11', upTo: '5', leftOut: '1' });
+        fake.requests.length = 0;
+      }
+
+      it('counts it no longer once it is fixed', async () => {
+        await pausedAfterRefusal();
+        edit(5, 'good');
+        post(20);
+
+        expect(await run()).toMatchObject({
+          outcome: 'DONE',
+          upToSeq: '25',
+          counts: { embedded: 2, refused: 0 },
+        });
+      });
+
+      it('counts it once when its window has grown and is refused again', async () => {
+        await pausedAfterRefusal();
+        post(20);
+
+        expect(await run()).toMatchObject({
+          outcome: 'PARTIAL',
+          counts: { embedded: 1, refused: 1 },
+        });
+      });
+
+      it('does not send it again while its window has the same text', async () => {
+        await pausedAfterRefusal();
+        post(20);
+        for (let seq = 6; seq <= 20; seq += 1) remove(seq);
+
+        expect(await run()).toMatchObject({
+          outcome: 'PARTIAL',
+          counts: { embedded: 1, refused: 1 },
+        });
+        expect(fake.inputs.flat().join()).not.toContain(BAD);
+      });
+
+      it('gives a text that kept changing new tries, and counts it anew', async () => {
+        pauseAfterPage();
+        post(5);
+        fake.whileOpen = () => {
+          edit(5, `edit ${String(fake.requests.length)}`);
+        };
+        expect(await failure()).toBeInstanceOf(DelayedError);
+        expect(data).toMatchObject({ unsettled: '1', lastUnsettled: '1' });
+        fake.whileOpen = undefined;
+        post(20);
+
+        expect(await run()).toMatchObject({
+          outcome: 'DONE',
+          counts: { embedded: 2, unsettled: 0 },
+        });
+      });
+    });
+
+    it('do not make it read a full window twice', async () => {
+      post(520);
+
+      // 50 windows on the first page, one on the second.
+      expect(await run({ batchSize: 50 })).toMatchObject({
+        upToSeq: '520',
+        counts: { windows: 51, unchanged: 0 },
+      });
+    });
+  });
+
   it('gives its slot back after a slice and goes on from there', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     post(520);
@@ -1105,7 +1273,7 @@ describe('ai.index reindex-channel', () => {
     };
 
     expect(await failure({ batchSize: 50 })).toBeInstanceOf(DelayedError);
-    expect(data).toEqual({ channelId: CHANNEL, basis: BASIS, cursor: '501' });
+    expect(data).toEqual({ channelId: CHANNEL, basis: basis(), cursor: '501', upTo: '520' });
     expect(chunks.size).toBe(50);
 
     fake.whileOpen = undefined;
@@ -1122,7 +1290,7 @@ describe('ai.index reindex-channel', () => {
     expect(await failure({ batchSize: 1 })).toBeInstanceOf(DelayedError);
     expect(moveToDelayed).toHaveBeenCalledExactlyOnceWith(Date.now(), 'token');
     // The page is not done, so the job starts it again.
-    expect(data).toEqual({ channelId: CHANNEL, basis: BASIS, cursor: '1', tries: '1:0=1' });
+    expect(data).toEqual({ channelId: CHANNEL, basis: basis(), cursor: '1', tries: '1:0=1' });
     expect([...chunks.keys()]).toEqual(['1:0']);
 
     fake.reset();
@@ -1255,7 +1423,7 @@ describe('ai.index reindex-windows', () => {
     closeGateAfterOne();
 
     expect(await failed(windows('15', { batchSize: 1 }))).toBeInstanceOf(DelayedError);
-    expect(data).toEqual({ channelId: CHANNEL, seq: '15', basis: BASIS, tries: '1:0=1' });
+    expect(data).toEqual({ channelId: CHANNEL, seq: '15', basis: basis(), tries: '1:0=1' });
 
     fake.reset();
     expect(await again()).toMatchObject({ outcome: 'DONE', counts: { embedded: 1, unchanged: 1 } });
@@ -1424,6 +1592,141 @@ describe('ai.index reindex-windows', () => {
     expect(JSON.stringify([logged, result])).not.toContain(SECRET);
   });
 });
+
+// Both jobs on one channel while people send, edit and delete, in front of the job and behind it. The
+// seeds are fixed, so a failure names a run that can be repeated.
+it('keeps the index in step with a channel that changes all the time', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  const BAD = 'unusable-text';
+  const seen = { grown: 0, behind: 0, paused: 0, partial: 0, done: 0 };
+  for (let seed = 1; seed <= 200; seed += 1) {
+    let state = seed * 7919;
+    const random = (below: number) => {
+      state = (state * 1103515245 + 12345) % 2147483648;
+      return Math.floor((state / 2147483648) * below);
+    };
+    channel = { type: 'PUBLIC', name: 'general', lastSeq: 0n };
+    rows = [];
+    chunks = new Map();
+    data = { channelId: CHANNEL };
+    fake.reset();
+    fake.answer = seed % 2 === 0 ? { zeroFor: BAD } : {};
+    post(1 + random(60));
+
+    // As the transaction of an edit or a deletion: the rows go at once, the windows get a job.
+    const queued: string[] = [];
+    const change = (seq: number, apply: () => void) => {
+      apply();
+      for (const [key, { messageIds }] of chunks) {
+        if (messageIds.includes(`m${String(seq)}`)) chunks.delete(key);
+      }
+      queued.push(String(seq));
+      if (BigInt(seq) < BigInt(data.cursor ?? '1')) seen.behind += 1;
+    };
+    let budget = 14;
+    const live = () => {
+      if (budget === 0 || random(3) > 0) return;
+      budget -= 1;
+      const target = rows[random(rows.length)]!;
+      const seq = Number(target.seq);
+      const kind = target.deletedAt === null ? random(5) : 0;
+      if (kind <= 1) post(1 + random(20));
+      else if (kind === 2) change(seq, () => remove(seq));
+      else change(seq, () => edit(seq, `${kind === 3 ? BAD : 'edited'} ${String(random(1e6))}`));
+    };
+    const current = () =>
+      buildChannelChunks(
+        'general',
+        windowSeqs(channel!.lastSeq, 1n, 1000),
+        rows
+          .filter(({ deletedAt }) => deletedAt === null)
+          .map(({ author, ...row }) => ({ ...row, authorName: author.name })),
+        stored('bge-m3'),
+      );
+    fake.whileOpen = ({ body }) => {
+      const texts = new Set(current().map(({ content }) => content));
+      expect(
+        body.input.filter((text) => !texts.has(text)),
+        `old text, seed ${String(seed)}`,
+      ).toEqual([]);
+      vi.setSystemTime(Date.now() + random(15_000));
+      live();
+    };
+    gate.acquire.mockImplementation(() => {
+      live();
+      return Promise.resolve(
+        random(6) === 0
+          ? { allowed: false, reason: 'minute', retryInMs: 5 }
+          : { allowed: true, day: 1 },
+      );
+    });
+    updateData.mockImplementation((next) => {
+      data = next as typeof data;
+      live();
+      return Promise.resolve();
+    });
+
+    /** Runs a job to its end, however often it waits; undefined when it failed for good. */
+    const finish = async (job: string, between: () => Promise<void>) => {
+      for (let runs = 0; runs < 300; runs += 1) {
+        try {
+          return await run({ job, batchSize: 1 + random(6) });
+        } catch (error) {
+          if (error instanceof UnrecoverableError) return undefined;
+          if (!(error instanceof DelayedError)) throw error;
+          seen.paused += 1;
+        }
+        await between();
+      }
+      throw new Error(`the job never ends, seed ${String(seed)}`);
+    };
+    /** Windows jobs that left a text out because it kept changing. */
+    const unsettled: string[] = [];
+    const windowsJobs = async () => {
+      const own = data;
+      for (let seq = queued.shift(); seq !== undefined; seq = queued.shift()) {
+        data = { channelId: CHANNEL, seq };
+        const result = await finish('reindex-windows', () => Promise.resolve());
+        if (result?.counts?.unsettled !== 0) unsettled.push(seq);
+      }
+      data = own;
+    };
+
+    const before = rows.length;
+    const result = await finish('reindex-channel', () =>
+      random(2) === 0 ? windowsJobs() : Promise.resolve(),
+    );
+    const upTo = BigInt(result?.upToSeq ?? '0');
+    await windowsJobs();
+    if (rows.length > before) seen.grown += 1;
+    if (result === undefined || result.counts?.unsettled !== 0 || unsettled.length > 0) continue;
+    seen[result.outcome === 'DONE' ? 'done' : 'partial'] += 1;
+
+    // Every window the job could finish has exactly its current rows, but for the refused ones.
+    const full = ({ windowSeq }: { windowSeq: bigint }) => windowEnd(windowSeq) <= upTo;
+    const wanted = current().filter(({ content }) => seed % 2 === 1 || !content.includes(BAD));
+    expect(
+      [...chunks.values()]
+        .filter(full)
+        .map(({ contentHash }) => contentHash)
+        .sort(),
+      `rows, seed ${String(seed)}`,
+    ).toEqual(
+      wanted
+        .filter(full)
+        .map(({ contentHash }) => contentHash)
+        .sort(),
+    );
+    // And no message up to `upToSeq` is missing from the last one.
+    const held = new Set([...chunks.values()].flatMap(({ messageIds }) => messageIds));
+    const missing = wanted
+      .flatMap(({ messageIds }) => messageIds)
+      .filter((id) => BigInt(id.slice(1)) <= upTo && !held.has(id));
+    if (seed % 2 === 1) expect(missing, `missing, seed ${String(seed)}`).toEqual([]);
+  }
+  // The runs above did meet what they are for.
+  for (const [what, count] of Object.entries(seen)) expect(count, what).toBeGreaterThan(10);
+}, 60_000);
 
 it('gives the outbox routes the priorities of their work', () => {
   expect(OUTBOX_EVENTS['ai.index.channel'].options?.priority).toBe(AI_PRIORITY.BULK);

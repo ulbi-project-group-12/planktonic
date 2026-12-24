@@ -13,6 +13,7 @@ import {
   AiEmbedder,
   aiEmbedderConfigFromEnv,
   estimateEmbedTokens,
+  storedModelName,
 } from './ai-embedder.js';
 import {
   AiEmbedFailedError,
@@ -103,7 +104,8 @@ describe('AiEmbedder.embed', () => {
       authorization: `Bearer ${API_KEY}`,
       body: { model: 'bge-m3', input: INPUTS, encoding_format: 'float' },
     });
-    expect(result.model).toBe('bge-m3');
+    // Under the name the rows get: the search compares by it.
+    expect(result.model).toBe(storedModelName({ model: 'bge-m3', baseURL: fake.baseUrl }));
     expect(result.vectors).toEqual(INPUTS.map((text) => fakeEmbedding(text)));
     expect(result.vectors[0]).toHaveLength(AI_CHUNK_DIM);
   });
@@ -298,6 +300,26 @@ describe('AiEmbedder.embed', () => {
     expect((error as Error).message).not.toContain(SECRET);
     expect(gate.acquire).not.toHaveBeenCalled();
     expect(fake.requests).toHaveLength(0);
+  });
+});
+
+describe('storedModelName', () => {
+  const name = (baseURL: string, model = 'bge-m3') => storedModelName({ model, baseURL });
+  const base = name('https://one.example.test/v1');
+
+  it('tells models and endpoints apart, and shows no address', () => {
+    expect(base).toMatch(/^bge-m3@[0-9a-f]{12}$/);
+    expect(name('https://two.example.test/v1')).not.toBe(base);
+    expect(name('https://one.example.test/v2')).not.toBe(base);
+    expect(name('https://one.example.test/v1', 'other')).not.toBe(base);
+  });
+
+  it.each([
+    'https://one.example.test/v1/',
+    'https://ONE.example.test:443/v1',
+    'https://user:password@one.example.test/v1',
+  ])('is the same for %s', (url) => {
+    expect(name(url)).toBe(base);
   });
 });
 

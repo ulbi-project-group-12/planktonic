@@ -535,9 +535,20 @@ handler that makes several model calls must keep what it already has.
 into windows of up to 20, 10 apart by `seq`, and embeds their text. A window gives one row of
 `ai_chunks`, or several when its text is over 4000 characters: `(window_seq, part)` names a row, and a
 reader of the index must expect every part. A row whose `content_hash` is stored is not sent again, so
-a retry or a second run only does what is missing. The hash covers the model too: after a change of
-`AI_EMBED_MODEL` a run sends the whole channel again, and a job that was under way starts from the
-beginning.
+a retry or a second run only does what is missing.
+
+**A change of the model or its endpoint.** `ai_chunks.model` holds `AI_EMBED_MODEL` and a short hash of
+`EMBED_BASE_URL` (`storedModelName`), as another endpoint may give other vectors under the same name.
+The content hash covers it, and a search must filter by it (`AiEmbedder.model`, also in the result of
+`embed`). So after a change of either variable a run sends the whole channel again, and a job that was
+under way starts from the beginning. That is paid for also when the new address leads to the same
+model. A provider that changes the vectors behind the same address and name cannot be noticed here:
+raise `AI_CHUNK_TEXT_VERSION` then, and the next run for a channel sends all of it again.
+
+Stop the workers with the old settings before the run. One that still works can write its vector over
+a new one, also after the new job ended `DONE`, and nothing in the database tells which of the two is
+the newer. The search leaves such a row out. If they did overlap, run the command once more after the
+old worker has stopped: only those windows are sent again.
 
 - **What leaves the server.** Before each call, after the wait for a slot, the job asks the switch
   `ai.enabled` (`aiSwitchState`) and then reads the messages of the batch again. What goes out is what
@@ -570,11 +581,11 @@ beginning.
 
 How the job ends:
 
-- `DONE`: every window was tried, nothing was left out, and all rows are of the current model. That is
-  not all of the text: each message counts with its first 2000 characters (`AI_CHUNK_MESSAGE_CHARS`,
-  the note and the forwarded text together), and the rest of a longer one is not in the index. What
-  people send behind the job's place meanwhile waits for the next run. A channel without any text ends
-  so too, with an empty index.
+- `DONE`: every message up to `upToSeq` (in the log line and the result) is in the index, made by the
+  current model, as of the end of the job. What was sent after the job read its last window waits for
+  the next run; an edit or a deletion behind the job has a job of its own (UL-389, below). A long message is cut: with its note and forwarded text it gets 2000 UTF-16 units, the
+  `…` at the cut included (`AI_CHUNK_MESSAGE_CHARS`), and the rest is not in the index. A channel
+  without any text ends so too, with an empty index.
 - `PARTIAL`: some chunks were left out, or a worker that still ran with another model wrote rows
   meanwhile. Run the command again; after a change of the model, once the old worker has stopped.
 - failed, without a retry: some chunks were refused and the index has none of this channel made by the
