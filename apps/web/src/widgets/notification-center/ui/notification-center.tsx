@@ -169,8 +169,8 @@ export function NotificationCenter({ className }: { className?: string }) {
             >
               <Bell className="size-5" />
               {count > 0 ? (
-                <span aria-hidden className="absolute -top-1 -right-1">
-                  <Badge count={count} />
+                <span aria-hidden className="absolute -top-2 -right-1 flex">
+                  <Badge count={count} className="h-4 min-w-4 px-1" />
                 </span>
               ) : null}
             </Button>
