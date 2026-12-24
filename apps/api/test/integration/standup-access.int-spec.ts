@@ -6,9 +6,12 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   type ErrorCode,
+  GetMessagesResponse,
+  GetThreadResponse,
   ListStandupRunsResponseSchema,
   StandupAnswerSchema,
   StandupRunDetailSchema,
+  StandupSettingsResponseSchema,
 } from '@app/contracts';
 import { createOpenApiDocument } from '../../src/core/openapi/swagger.setup.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
@@ -378,6 +381,21 @@ describe('access to the standup of a project (UL-376)', () => {
         if (expected.channelHidden) {
           for (const trace of f.channelTraces) expect(text).not.toContain(trace);
         }
+        if (endpoint === 'GET /api/workspaces/{slug}/projects/{key}/standup') {
+          expect(
+            StandupSettingsResponseSchema.parse(JSON.parse(text)).config?.questions,
+          ).toHaveLength(2);
+        }
+        if (endpoint === 'PUT /api/workspaces/{slug}/projects/{key}/standup') {
+          expect(JSON.parse(text)).toMatchObject({
+            config: { localTime: '10:30', enabled: false },
+          });
+        }
+        if (endpoint.endsWith('/answer')) {
+          expect(StandupAnswerSchema.parse(JSON.parse(text)).answers).toMatchObject([
+            { text: 'overwritten' },
+          ]);
+        }
         return;
       }
       if (expected.code) expect(JSON.parse(text)).toMatchObject({ code: expected.code });
@@ -409,7 +427,15 @@ describe('access to the standup of a project (UL-376)', () => {
       const text = await response.text();
       expect(response.status, `${path} ${text}`).toBe(status);
       if (status === 404) expect(JSON.parse(text)).toMatchObject({ code: 'channel.not_found' });
-      if (status !== 200) for (const secret of f.secrets) expect(text).not.toContain(secret);
+      if (status !== 200) {
+        for (const secret of f.secrets) expect(text).not.toContain(secret);
+      } else if (path === channel) {
+        const { messages } = GetMessagesResponse.parse(JSON.parse(text));
+        expect(messages.map(({ id }) => id)).toContain(f.rootId);
+      } else {
+        const { replies } = GetThreadResponse.parse(JSON.parse(text));
+        expect(replies.map(({ id }) => id)).toEqual([f.answered.messageId]);
+      }
     }
   });
 
