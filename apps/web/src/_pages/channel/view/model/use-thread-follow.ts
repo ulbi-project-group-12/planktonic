@@ -8,7 +8,13 @@ import {
   useState,
 } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { MessageResponse, ThreadReplyResponse } from '@app/contracts';
+import {
+  type MessageResponse,
+  THREAD_REPLY_NEW_EVENT,
+  ThreadReplyNewEvent,
+  type ThreadReplyResponse,
+} from '@app/contracts';
+import { getSocket } from '@/shared/api';
 import { contiguousThreadSeq, loadThreadToEnd } from './thread';
 import { followsAfterScroll, isAtVeryEnd, isNearEnd, newReplyCount } from './thread-follow';
 
@@ -54,6 +60,27 @@ interface ThreadFollow {
 }
 
 /**
+ * The replies that came to the open thread by events. One past the loaded pages is not in the cache,
+ * and the root's count does not say whose it is.
+ */
+function useHeardReplies(rootId: string): readonly ThreadReplyResponse[] {
+  const [heard, setHeard] = useState<readonly ThreadReplyResponse[]>([]);
+  useEffect(() => {
+    const socket = getSocket();
+    const onReply = (payload: unknown) => {
+      // An invalid payload is reported where the cache takes it (`applyThreadReplyNewEvent`).
+      const { data } = ThreadReplyNewEvent.safeParse(payload);
+      if (data?.reply.parentId === rootId) setHeard((replies) => [...replies, data.reply]);
+    };
+    socket.on(THREAD_REPLY_NEW_EVENT, onReply);
+    return () => {
+      socket.off(THREAD_REPLY_NEW_EVENT, onReply);
+    };
+  }, [rootId]);
+  return heard;
+}
+
+/**
  * Keeps the thread panel at its end for a reader who is there, and counts the new replies for one
  * who is not (UL-851). The rules are in `thread-follow.ts`. One panel shows one thread: the panel is
  * keyed by its root, so nothing here outlives a thread.
@@ -76,6 +103,7 @@ export function useThreadFollow({
   const endButtonRef = useRef<HTMLButtonElement>(null);
   const isLoaded = root !== undefined;
   const replyCount = root?.thread?.replyCount ?? 0;
+  const heard = useHeardReplies(rootId);
   // Only what is in the list can be seen, whatever number the root says.
   const loadedCount = useMemo(() => contiguousThreadSeq(replies), [replies]);
 
@@ -386,7 +414,7 @@ export function useThreadFollow({
 
   const isAway = isLoaded && !isSeekingReply && (!isFollowing || hasNextPage);
   const count = isAway
-    ? newReplyCount(replyCount, seenCount ?? replyCount, replies, currentUserId)
+    ? newReplyCount(replyCount, seenCount ?? replyCount, [...replies, ...heard], currentUserId)
     : 0;
   // The button waits for the end of a press too: over what is pressed it would take the click.
   const [shownCount, setShownCount] = useState(count);

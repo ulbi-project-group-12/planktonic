@@ -9,8 +9,9 @@ import {
   type ThreadReplyResponse,
   type ThreadSummary,
 } from '@app/contracts';
-import { createQueryClient, runCatchUp, threadsList } from '@/shared/api';
+import { createQueryClient, runCatchUp, sessionStore, threadsList } from '@/shared/api';
 import { messagesQueryKey } from './messages';
+import { startTestSession } from '@/shared/lib/testing';
 import {
   applyReply,
   applyThreadReplyChangedEvent,
@@ -476,5 +477,43 @@ describe('own replies in the cache (review fixes)', () => {
     expect(selectThread(read(queryClient)!)?.replies.map((item) => item.threadSeq)).toEqual([
       1, 2, 3, 4, 5, 6,
     ]);
+  });
+
+  describe('when the session ends while a page is on its way', () => {
+    const page = (replies: ThreadReplyResponse[], hasMore: boolean): GetThreadResponse => ({
+      root: {
+        ...root,
+        thread: { replyCount: 9, lastReplyAt: root.createdAt, recentReplierIds: [] },
+      },
+      replies,
+      hasMore,
+    });
+
+    it.each([
+      { load: loadThreadToEnd, name: 'the read to the end', hasMore: true },
+      { load: catchUpThread, name: 'the catch-up', hasMore: false },
+      { load: catchUpThread, name: 'the catch-up of the count', hasMore: true },
+    ])('$name leaves the next account alone', async ({ load, hasMore }) => {
+      startTestSession();
+      const queryClient = cached([{ replies: [reply(1)], hasMore }]);
+      const late = Promise.withResolvers<GetThreadResponse>();
+      vi.mocked(threadsList)
+        .mockReturnValueOnce(late.promise)
+        .mockRejectedValue(new Error('asked for the next account'));
+      const loading = load(queryClient, CHANNEL, ROOT);
+      await vi.waitFor(() => {
+        expect(threadsList).toHaveBeenCalledTimes(1);
+      });
+
+      sessionStore.setState({ accessToken: undefined });
+      queryClient.clear();
+      const next = data([{ replies: [reply(1)], hasMore }]);
+      queryClient.setQueryData(threadQueryKey(CHANNEL, ROOT), next);
+      late.resolve(page([reply(2)], true));
+      await loading;
+
+      expect(read(queryClient)).toBe(next);
+      expect(threadsList).toHaveBeenCalledTimes(1);
+    });
   });
 });

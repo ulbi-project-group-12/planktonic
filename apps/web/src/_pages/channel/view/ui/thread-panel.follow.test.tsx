@@ -7,6 +7,7 @@ import {
   THREAD_REPLY_NEW_EVENT,
   type ThreadReplyResponse,
 } from '@app/contracts';
+import { getSocket } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { resetComposerDrafts } from '../model/composer-drafts';
@@ -238,11 +239,11 @@ async function openThread(lastLoaded: number, targetReplyId: string | null = nul
   const arrive = async (thread: ReturnType<typeof serveThread>, authorId = BORIS) => {
     const added = reply(thread.replies.length + 1, authorId);
     thread.replies.push(added);
+    const payload = { reply: added, thread: summary(added.threadSeq) };
     act(() => {
-      applyThreadReplyNewEvent(queryClient, CHANNEL, {
-        reply: added,
-        thread: summary(added.threadSeq),
-      });
+      // The panel listens too, besides the channel page that owns the cache.
+      for (const listener of getSocket().listeners(THREAD_REPLY_NEW_EVENT)) listener(payload);
+      applyThreadReplyNewEvent(queryClient, CHANNEL, payload);
     });
     await screen.findByText(`${String(added.threadSeq)} replies`);
   };
@@ -387,6 +388,18 @@ describe('ThreadPanel: following new replies (UL-851)', () => {
 
     expect(list().scrollTop).toBe(0);
     expect(pill()).not.toBeInTheDocument();
+  });
+
+  it('does not count an own reply from another device past the loaded pages', async () => {
+    const thread = serveThread(9, 4);
+    const { arrive } = await openThread(4);
+
+    await arrive(thread, ME);
+    expect(pill()).not.toBeInTheDocument();
+    await arrive(thread);
+
+    expect(pill()).toHaveTextContent('1 new reply');
+    expect(thread.asked).toEqual([0]);
   });
 
   it('counts replies past the loaded pages, and reads on to the end on a click', async () => {

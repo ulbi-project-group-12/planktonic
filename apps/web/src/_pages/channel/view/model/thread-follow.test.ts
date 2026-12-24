@@ -60,6 +60,10 @@ describe('newReplyCount', () => {
     expect(newReplyCount(6, 3, [by('me', 3), by('me', 4), by('b', 5), by('b', 6)], 'me')).toBe(2);
   });
 
+  it('leaves out an own one that is both loaded and heard of once', () => {
+    expect(newReplyCount(6, 3, [by('me', 4), by('b', 5), by('me', 4)], 'me')).toBe(2);
+  });
+
   it('is never negative', () => {
     expect(newReplyCount(2, 5, [], 'me')).toBe(0);
     expect(newReplyCount(4, 3, [by('me', 4), by('me', 5)], 'me')).toBe(0);

@@ -22,6 +22,7 @@ import {
 import {
   type AppSocket,
   getSessionGeneration,
+  getSessionStamp,
   getSocket,
   registerCatchUp,
   runCatchUp,
@@ -283,6 +284,7 @@ export async function loadThreadToEnd(
   rootId: string,
 ): Promise<void> {
   const queryKey = threadQueryKey(channelId, rootId);
+  const stamp = getSessionStamp();
   for (;;) {
     const data = queryClient.getQueryData<ThreadData>(queryKey);
     const after = data && nextThreadSeq(data.pages, data.pageParams.at(-1) ?? 0);
@@ -291,6 +293,8 @@ export async function loadThreadToEnd(
       afterThreadSeq: String(after),
       limit: String(THREAD_REPLIES_LIMIT),
     });
+    // A late page must not reach the next account.
+    if (stamp !== getSessionStamp()) return;
     queryClient.setQueryData<ThreadData>(queryKey, (current) =>
       current
         ? {
@@ -358,9 +362,10 @@ export function useSendReply() {
       if (queryClient.getQueryData(queryKey) !== undefined && !isCached()) {
         // The reply lies past the loaded pages: load the thread to its end, so the reply shows
         // before its optimistic row goes away. If that fails, read the thread again.
+        const stamp = getSessionStamp();
         try {
           await loadThreadToEnd(queryClient, channelId, rootId);
-          applyReply(queryClient, channelId, reply);
+          if (stamp === getSessionStamp()) applyReply(queryClient, channelId, reply);
         } catch {
           await queryClient.invalidateQueries({ queryKey });
         }
@@ -510,8 +515,10 @@ export async function catchUpThread(
   rootId: string,
 ): Promise<void> {
   const queryKey = threadQueryKey(channelId, rootId);
+  const stamp = getSessionStamp();
   // A read that fails shows its own error, with Retry.
   await firstReadOf(queryClient, channelId, rootId)?.catch(() => undefined);
+  if (stamp !== getSessionStamp()) return;
   const data = queryClient.getQueryData<ThreadData>(queryKey);
   if (!data) return;
   const isLoaded = data.pages.at(-1)?.hasMore === false;
@@ -521,6 +528,8 @@ export async function catchUpThread(
       afterThreadSeq: String(after),
       limit: String(isLoaded ? THREAD_REPLIES_LIMIT : 1),
     });
+    // A late page must not reach the next account.
+    if (stamp !== getSessionStamp()) return;
     if (isLoaded) {
       for (const reply of page.replies) applyReply(queryClient, channelId, reply);
     }

@@ -50,7 +50,8 @@ export function followsAfterScroll({
 /**
  * How many replies of other people came after the first `seenCount`. `threadSeq` is gapless and a
  * deleted reply still counts, so the root's `replyCount` is the number of the newest reply, loaded
- * or not. It can arrive out of order, hence never below zero.
+ * or not. It can arrive out of order, hence never below zero. `replies` are the ones whose author is
+ * known, in any order; one may come twice.
  */
 export function newReplyCount(
   replyCount: number,
@@ -58,11 +59,11 @@ export function newReplyCount(
   replies: readonly Pick<ThreadReplyResponse, 'authorId' | 'threadSeq'>[],
   currentUserId: string | undefined,
 ): number {
-  const own = replies.filter(
-    (reply) =>
-      reply.authorId === currentUserId &&
-      reply.threadSeq > seenCount &&
-      reply.threadSeq <= replyCount,
-  );
-  return Math.max(0, replyCount - seenCount - own.length);
+  const own = new Set<number>();
+  for (const { authorId, threadSeq } of replies) {
+    if (authorId === currentUserId && threadSeq > seenCount && threadSeq <= replyCount) {
+      own.add(threadSeq);
+    }
+  }
+  return Math.max(0, replyCount - seenCount - own.size);
 }
