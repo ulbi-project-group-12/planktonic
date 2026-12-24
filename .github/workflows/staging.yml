@@ -14,7 +14,8 @@
 # workflow_dispatch (with a full `sha`) redeploys a commit when the workflow_run event never
 # arrived, e.g. during a GitHub Actions outage (CONTRIBUTING "When GitHub Actions is down"). It
 # must be started from main, and the commit must be on main and green: its `ci` run concluded
-# success, or else every required check of the `main` ruleset passed on it. It then builds and
+# success, or else every required check of the `main` ruleset passed on it
+# (scripts/staging-green.mjs says how the browser jobs count). It then builds and
 # deploys exactly that commit, the same way the workflow_run path does.
 name: staging
 
@@ -55,6 +56,12 @@ jobs:
     outputs:
       sha: ${{ steps.pick.outputs.sha }}
     steps:
+      # Only the manual path judges a commit. It runs from main, so this is main's script.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
       - id: pick
         shell: bash
         env:
@@ -95,26 +102,16 @@ jobs:
           else
             echo "No successful ci run for $sha; checking the required checks of the main ruleset."
             # "<context> <integration_id>", the id empty when the ruleset accepts any app.
-            mapfile -t required < <(gh api "repos/$REPO/rules/branches/main" \
+            gh api "repos/$REPO/rules/branches/main" \
               --jq '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]
-                    | "\(.context)\t\(.integration_id // "")"' | sort -u)
-            [ "${#required[@]}" -gt 0 ] || fail "could not read the required checks of main"
-            # "<name> <app id>" of every successful check-run on the commit.
-            passed=$(gh api --paginate "repos/$REPO/commits/$sha/check-runs?per_page=100" \
-              --jq '.check_runs[] | select(.conclusion == "success") | "\(.name)\t\(.app.id)"' | sort -u)
-            missing=()
-            for entry in "${required[@]}"; do
-              context=${entry%%$'\t'*}
-              app=${entry#*$'\t'}
-              if [ -n "$app" ]; then
-                grep -qxF "$context"$'\t'"$app" <<< "$passed" || missing+=("$context (app $app)")
-              else
-                cut -f1 <<< "$passed" | grep -qxF "$context" || missing+=("$context")
-              fi
-            done
-            [ "${#missing[@]}" -eq 0 ] \
-              || fail "commit $sha is not green: no ci success and these required checks did not pass: ${missing[*]}"
-            echo "OK: every required check passed on $sha: ${required[*]//$'\t'/@}"
+                    | "\(.context)\t\(.integration_id // "")"' | sort -u > required.tsv
+            [ -s required.tsv ] || fail "could not read the required checks of main"
+            # Every check-run of the commit: name, conclusion (or status, while unfinished), app id.
+            gh api --paginate "repos/$REPO/commits/$sha/check-runs?per_page=100" \
+              --jq '.check_runs[] | "\(.name)\t\(.conclusion // .status)\t\(.app.id)"' > checks.tsv
+            reasons=$(node scripts/staging-green.mjs required.tsv checks.tsv) \
+              || fail "commit $sha is not green: no ci success, and $reasons. Re-run the failed jobs of its ci run (gh run rerun <run id> --failed) and start this again once they pass, or deploy a newer green commit."
+            echo "OK: every required check passed on $sha"
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
@@ -122,6 +119,11 @@ jobs:
     needs: resolve
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # For SENTRY_AUTH_TOKEN only. Both triggers run on refs/heads/main, which the environment allows.
+    # `deployment: false`: building images is not a deploy, so none is recorded here.
+    environment:
+      name: staging
+      deployment: false
     # One of the two places that can write packages (the other is release.yml).
     permissions:
       contents: read
@@ -189,7 +191,7 @@ jobs:
             SENTRY_ORG=${{ matrix.app == 'web' && vars.SENTRY_ORG || '' }}
             SENTRY_PROJECT=${{ matrix.app == 'web' && vars.SENTRY_WEB_PROJECT || '' }}
             SENTRY_BUILD_ATTEMPT=${{ matrix.app == 'web' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
-          # UL-177: browser source maps go to GlitchTip only when the SENTRY_AUTH_TOKEN secret exists;
+          # UL-177: browser source maps go to GlitchTip only when the environment has SENTRY_AUTH_TOKEN;
           # empty otherwise, and the web build then skips the upload. SENTRY_BUILD_ATTEMPT changes on
           # every run, so the build step reruns instead of a cached build that skipped the upload.
           secrets: |

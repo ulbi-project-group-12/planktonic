@@ -55,7 +55,10 @@
           { "context": "name-guard", "integration_id": 15368 },
           { "context": "steiger", "integration_id": 15368 },
           { "context": "storybook", "integration_id": 15368 },
-          { "context": "integration", "integration_id": 15368 }
+          { "context": "integration", "integration_id": 15368 },
+          { "context": "e2e-changes", "integration_id": 15368 },
+          { "context": "e2e", "integration_id": 15368 },
+          { "context": "e2e-multi", "integration_id": 15368 }
         ]
       }
     }
