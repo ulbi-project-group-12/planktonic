@@ -276,8 +276,13 @@ describe('unread badge (UL-342)', () => {
   }
 
   it('shows no badge while nothing is unread', async () => {
+    serveCount(1);
+    const { queryClient } = renderWithApi(<NotificationCenter />);
+    expect(await screen.findByText('1')).toBeInTheDocument();
+
+    // From 1 to 0, so the answer itself is on screen: before it the bell looks the same.
     serveCount(0);
-    renderWithApi(<NotificationCenter />);
+    await queryClient.invalidateQueries();
 
     await screen.findByRole('button', { name: 'Notifications' });
     expect(screen.queryByText('0')).not.toBeInTheDocument();
@@ -311,5 +316,23 @@ describe('unread badge (UL-342)', () => {
     });
 
     expect(await screen.findByText('2')).toBeInTheDocument();
+  });
+
+  it('announces a higher count politely, but not the first one or a lower one', async () => {
+    serveCount(1);
+    const { queryClient } = renderWithApi(<NotificationCenter />);
+    expect(await screen.findByText('1')).toBeInTheDocument();
+    const status = screen.getByRole('status');
+    expect(status).toBeEmptyDOMElement();
+
+    serveCount(3);
+    await queryClient.invalidateQueries();
+    expect(await screen.findByText('3')).toBeInTheDocument();
+    expect(status).toHaveTextContent('Notifications, 3 unread notifications');
+
+    serveCount(2);
+    await queryClient.invalidateQueries();
+    expect(await screen.findByText('2')).toBeInTheDocument();
+    expect(status).toBeEmptyDOMElement();
   });
 });

@@ -132,6 +132,44 @@ describe('applyNotificationNew', () => {
     expect(listedIds(queryClient)).toEqual([fresh.id]);
   });
 
+  it('orders by id like the server, whatever order the events come in', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const [a, b, c, d] = ['a1', 'a2', 'a3', 'a4'].map((end) =>
+      mention(`019a8f00-0000-7000-8000-0000000000${end}`),
+    ) as [NotificationItem, NotificationItem, NotificationItem, NotificationItem];
+    seededList(queryClient, []);
+
+    for (const notification of [c, a, d, b]) applyNotificationNew(queryClient, { notification });
+
+    expect(listedIds(queryClient)).toEqual([d.id, c.id, b.id, a.id]);
+  });
+
+  it('puts a late item into the page it belongs to, or leaves it to a page not loaded yet', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const [a, b, c, d, e] = ['a1', 'a2', 'a3', 'a4', 'a5'].map((end) =>
+      mention(`019a8f00-0000-7000-8000-0000000000${end}`),
+    ) as [NotificationItem, NotificationItem, NotificationItem, NotificationItem, NotificationItem];
+    const key = getNotificationListQueryKey();
+    queryClient.setQueryData(key, {
+      pages: [
+        { items: [e], nextCursor: e.id },
+        { items: [d, b], nextCursor: b.id },
+      ],
+      pageParams: [undefined, e.id],
+    });
+
+    applyNotificationNew(queryClient, { notification: c });
+    applyNotificationNew(queryClient, { notification: a });
+
+    expect(queryClient.getQueryData(key)).toEqual({
+      pages: [
+        { items: [e], nextCursor: e.id },
+        { items: [d, c, b], nextCursor: b.id },
+      ],
+      pageParams: [undefined, e.id],
+    });
+  });
+
   it('leaves an empty cache alone: the first real load reads the row anyway', () => {
     const queryClient = createQueryClient({ retry: false });
 
@@ -294,7 +332,7 @@ function openCenter() {
     });
     answers.shift()!(response);
   };
-  return { queryClient, observer, queryFn, emit, answer, settled, unsubscribe, close };
+  return { queryClient, observer, queryFn, answers, emit, answer, settled, unsubscribe, close };
 }
 
 describe('notification:new while the list is being read', () => {
@@ -306,8 +344,8 @@ describe('notification:new while the list is being read', () => {
   it('keeps the items when the first load answers with a page read before them', async () => {
     const center = openCenter();
 
-    center.emit(NOTIFICATION_NEW_EVENT, { notification: fresh });
     center.emit(NOTIFICATION_NEW_EVENT, { notification: fresher });
+    center.emit(NOTIFICATION_NEW_EVENT, { notification: fresh });
     await center.answer(page([older]));
     await center.settled();
 
@@ -352,6 +390,30 @@ describe('notification:new while the list is being read', () => {
 
     expect(listedIds(center.queryClient)).toEqual([fresh.id, older.id, oldest.id]);
     expect(center.queryFn).toHaveBeenCalledTimes(2);
+    center.close();
+    center.unsubscribe();
+  });
+
+  it('reads again on reconnect when the first load is still running', async () => {
+    const center = openCenter();
+    // Read before the commit; the event was lost while the socket was down.
+    const stale = center.answers.shift()!;
+
+    const caughtUp = [...connectionMocks.tasks][0]!();
+    await vi.waitFor(() => {
+      expect(center.queryFn).toHaveBeenCalledTimes(2);
+    });
+    stale(page([older]));
+    // Still loading, not an error or an empty list.
+    expect(center.observer.getCurrentResult()).toMatchObject({
+      status: 'pending',
+      isFetching: true,
+    });
+    await center.answer(page([fresh, older]));
+    await caughtUp;
+
+    expect(center.observer.getCurrentResult().status).toBe('success');
+    expect(listedIds(center.queryClient)).toEqual([fresh.id, older.id]);
     center.close();
     center.unsubscribe();
   });

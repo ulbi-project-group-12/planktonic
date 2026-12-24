@@ -43,14 +43,17 @@ import { NotificationsRepository } from '../../src/modules/notifications/notific
 import { EVENT_TIMEOUT_MS, recordEvents } from './support/events.js';
 import { authorization, deleteMessage, postMessage } from './support/http.js';
 import { useStand } from './support/stand.js';
+import { WAIT } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1'] });
 
 const config = new ConfigService<Env, true>(validateEnv(process.env));
 let publisher: RedisRelayPublisher;
 
-beforeEach(() => {
+beforeEach(async () => {
   publisher = new RedisRelayPublisher(config, 'test-worker-1', defaultRelayClientFactory);
+  // It connects in the background and drops what is published before that.
+  await expect.poll(() => publisher.ready, WAIT).toBe(true);
 });
 
 afterEach(async () => {

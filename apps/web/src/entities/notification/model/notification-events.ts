@@ -28,23 +28,31 @@ function isNotificationListQuery(query: { queryKey: readonly unknown[] }): boole
 /** Events closer together than this share one read of the unread count. */
 const COUNT_RELOAD_DELAY_MS = 300;
 
-/** Adds the item to the first cached page, unless a page already holds it or nothing is cached. */
-function prependNotification(queryClient: QueryClient, notification: NotificationItem): void {
+/**
+ * Adds the item to the cached pages where the server lists it: newest id first. Events may arrive
+ * out of order. Nothing changes when no page is cached, a page already holds the item, or it is
+ * older than every loaded row while more pages exist: then it comes with a page not loaded yet.
+ */
+function insertNotification(queryClient: QueryClient, notification: NotificationItem): void {
   queryClient.setQueriesData<InfiniteData<ListNotificationsResponse>>(
     { predicate: isNotificationListQuery },
     (data) => {
-      const first = data?.pages[0];
-      if (!data || first === undefined) return data;
-      const known = data.pages.some((page) =>
-        page.items.some((item) => item.id.toLowerCase() === notification.id.toLowerCase()),
-      );
-      if (known) return data;
+      const last = data?.pages.at(-1);
+      if (!data || last === undefined) return data;
+      const id = notification.id.toLowerCase();
+      const isNext = (item: NotificationItem) => item.id.toLowerCase() <= id;
+      const target = data.pages.find((page) => page.items.some(isNext));
+      if (target === undefined && last.nextCursor !== null) return data;
+      const { items } = target ?? last;
+      const at = target ? items.findIndex(isNext) : items.length;
+      if (items[at]?.id.toLowerCase() === id) return data;
       return {
         pageParams: data.pageParams,
-        pages: [
-          { items: [notification, ...first.items], nextCursor: first.nextCursor },
-          ...data.pages.slice(1),
-        ],
+        pages: data.pages.map((page) =>
+          page === (target ?? last)
+            ? { ...page, items: [...items.slice(0, at), notification, ...items.slice(at)] }
+            : page,
+        ),
       };
     },
   );
@@ -65,9 +73,9 @@ function refetchUnreadCount(queryClient: QueryClient): Promise<void> {
 
 /**
  * `notification:new` (UL-342): the server committed a notification row for this user. The event
- * carries the exact item the REST list returns, so an open center prepends it to the first page —
+ * carries the exact item the REST list returns, so an open center adds it to the loaded pages —
  * deduped by id, because a page loaded after the commit already holds it. A center that never
- * opened has no cached pages and nothing to prepend to; a load that starts later reads the row.
+ * opened has no cached pages and nothing to add to; a load that starts later reads the row.
  * A load already running may have read before the commit: `subscribeToNotifications` adds the
  * returned item again once it settles.
  * The badge count reloads instead of incrementing (see {@link refetchUnreadCount}); notifications
@@ -84,7 +92,7 @@ export function applyNotificationNew(
     return undefined;
   }
   const { notification } = parsed.data;
-  prependNotification(queryClient, notification);
+  insertNotification(queryClient, notification);
   reloadCount();
   return notification;
 }
@@ -104,7 +112,7 @@ function holdDuringListRead(queryClient: QueryClient) {
     // Emptied first: adding an item updates the query and runs this listener again.
     const settled = held;
     held = [];
-    for (const notification of settled) prependNotification(queryClient, notification);
+    for (const notification of settled) insertNotification(queryClient, notification);
   });
   const hold = (notification: NotificationItem) => {
     const reading = cache
@@ -118,12 +126,17 @@ function holdDuringListRead(queryClient: QueryClient) {
 /**
  * Every connect invalidates the count and the list: events missed while the socket was down are
  * lost (at most once), so only a fresh read knows what came in. The count read is cancelled first,
- * as in {@link refetchUnreadCount}. Subscribing on a live connection (a remount) runs the catch-up
+ * as in {@link refetchUnreadCount}, and so is a first load of the list: without data an invalidate
+ * would join that older read instead of starting a new one. Subscribing on a live connection (a remount) runs the catch-up
  * quietly (`runCatchUp`), without the syncing banner.
  */
 function refetchNotifications(queryClient: QueryClient): Promise<void> {
   return queryClient
-    .cancelQueries({ predicate: isUnreadCountQuery })
+    .cancelQueries({
+      predicate: (query) =>
+        isUnreadCountQuery(query) ||
+        (isNotificationListQuery(query) && query.state.data === undefined),
+    })
     .then(() =>
       Promise.all([
         queryClient.invalidateQueries({ predicate: isUnreadCountQuery }),

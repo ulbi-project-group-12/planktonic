@@ -33,7 +33,15 @@ export function NotificationCenter({ className }: { className?: string }) {
   const [opened, setOpened] = useState(false);
   const notifications = useNotifications({ enabled: opened });
   const unreadCount = useNotificationGetUnreadCount();
-  const count = unreadCount.data?.unreadCount ?? 0;
+  const loadedCount = unreadCount.data?.unreadCount;
+  const count = loadedCount ?? 0;
+  // Screen readers hear a count that rose while the page was open: not the first one, not a lower.
+  const [knownCount, setKnownCount] = useState(loadedCount);
+  const [rose, setRose] = useState(false);
+  if (loadedCount !== knownCount) {
+    setKnownCount(loadedCount);
+    setRose(knownCount !== undefined && count > knownCount);
+  }
 
   const onOpenChange = (next: boolean) => {
     setOpen(next);
@@ -134,6 +142,9 @@ export function NotificationCenter({ className }: { className?: string }) {
 
   return (
     <Dropdown open={open} onOpenChange={onOpenChange}>
+      <span role="status" className="sr-only">
+        {rose ? t('triggerUnread', { count }) : null}
+      </span>
       <DropdownTrigger>
         <Button
           variant="secondary"
