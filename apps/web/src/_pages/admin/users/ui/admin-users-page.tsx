@@ -12,7 +12,7 @@ import {
   AdminTable,
   AdminTableMessage,
   AdminTableSkeleton,
-  JOURNALED_READ,
+  ON_DEMAND_READ,
   RefreshButton,
   SearchForm,
   useAdminViewState,
@@ -43,7 +43,7 @@ const SORT_LABELS = {
 
 /**
  * The platform's users (UL-564). Every answered page is a record of the audit journal, so a
- * request follows only from what the admin does (`JOURNALED_READ`).
+ * request follows only from what the admin does (`ON_DEMAND_READ`).
  */
 export function AdminUsersPage() {
   const t = useTranslations('admin.users');
@@ -73,7 +73,7 @@ export function AdminUsersPage() {
   useDelayedSearch(view.text, view.q, search);
 
   const users = useAdminUsers(usersParams(view), {
-    query: { ...JOURNALED_READ, placeholderData: keepPreviousData },
+    query: { ...ON_DEMAND_READ, placeholderData: keepPreviousData },
   });
   useRoleLost(hasApiStatus(users.error, 404));
   const data = users.data;

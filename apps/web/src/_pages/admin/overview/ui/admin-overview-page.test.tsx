@@ -1,7 +1,8 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createQueryClient } from '@/shared/api';
 import { createAdminHandlers } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -13,7 +14,48 @@ beforeEach(() => {
   );
 });
 
+let reads = 0;
+beforeEach(() => {
+  reads = 0;
+  server.events.on('request:start', ({ request }) => {
+    if (new URL(request.url).pathname === '/api/admin/stats') reads += 1;
+  });
+});
+afterEach(() => {
+  server.events.removeAllListeners();
+  vi.useRealTimers();
+});
+
 describe('AdminOverviewPage', () => {
+  it('counts only when asked: not on focus, reconnect or remount', async () => {
+    const { queryClient, unmount } = renderWithApi(<AdminOverviewPage />);
+    await screen.findByText('1,234');
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 120_000 });
+    const comeBack = () =>
+      act(async () => {
+        window.dispatchEvent(new Event('offline'));
+        window.dispatchEvent(new Event('online'));
+        window.dispatchEvent(new Event('visibilitychange'));
+        await Promise.resolve();
+      });
+
+    await comeBack();
+    unmount();
+    renderWithApi(<AdminOverviewPage />, { queryClient });
+    await comeBack();
+
+    expect(queryClient.isFetching()).toBe(0);
+    expect(reads).toBe(1);
+  });
+
+  it('does not repeat counters that failed, with the retries the app has', async () => {
+    server.use(http.get('*/api/admin/stats', () => new HttpResponse(null, { status: 500 })));
+    renderWithApi(<AdminOverviewPage />, { queryClient: createQueryClient() });
+
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(reads).toBe(1);
+  });
+
   it('shows the counters, with links to the lists and their filters', async () => {
     renderWithApi(<AdminOverviewPage />);
 

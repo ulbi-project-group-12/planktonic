@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAdminHandlers, mockAdminWorkspace, type MockAdminOptions } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import { holdAnswer, renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
@@ -24,6 +24,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   server.events.removeAllListeners();
+  vi.useRealTimers();
 });
 
 const renderPage = (options: RenderWithApiOptions = {}) =>
@@ -238,7 +239,7 @@ describe('AdminWorkspacesPage', () => {
     fireEvent.change(from, { target: { value: '2026-02-01T00:00' } });
     fireEvent.change(to, { target: { value: '2026-01-01T00:00' } });
     await userEvent.click(screen.getByRole('button', { name: 'Apply dates' }));
-    expect(screen.getByText('The start must be earlier than the end.')).toBeVisible();
+    expect(screen.getByText(/^Check the dates/)).toBeVisible();
     expect(requests).toHaveLength(1);
 
     fireEvent.change(to, { target: { value: '2026-03-01T00:00' } });
@@ -252,20 +253,111 @@ describe('AdminWorkspacesPage', () => {
     expect(from).toHaveValue('');
   });
 
-  it('warns that a value that moves can be missed, for those orders only', async () => {
+  it('draws a workspace that came again on a later page once, with its newer figures', async () => {
+    asAdmin({ workspaces: many() });
+    renderPage();
+    await link('Team 120');
+    server.use(
+      http.get('*/api/admin/workspaces', () =>
+        HttpResponse.json({
+          items: [
+            { ...mockAdminWorkspace(120, { memberCount: 77 }), owners: undefined },
+            mockAdminWorkspace(500, { name: 'Another' }),
+          ],
+          nextCursor: null,
+        }),
+      ),
+    );
+
+    await loadMore();
+    await link('Another');
+
+    expect(screen.getAllByRole('link', { name: 'Team 120' })).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Team 120' }).closest('tr')).toHaveTextContent('77');
+    expect(screen.getByText('Shown: 51')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Name', 'name'],
+    ['Most members', 'members'],
+    ['Most file storage', 'storage'],
+  ])('warns that a workspace that moves can be missed: %s', async (option, sort) => {
     asAdmin();
     renderPage();
     await link('Acme');
-    const note = screen.getByText(/can be missed/);
+    const note = screen.getByText(/changes its place while you page can be missed/);
     expect(note).toHaveClass('invisible');
 
     await userEvent.click(screen.getByRole('button', { name: 'Sort by' }));
-    await userEvent.click(screen.getByRole('option', { name: 'Most members' }));
+    await userEvent.click(screen.getByRole('option', { name: option }));
 
     expect(note).not.toHaveClass('invisible');
     await waitFor(() => {
-      expect(requests.at(-1)!.get('sort')).toBe('members');
+      expect(requests.at(-1)!.get('sort')).toBe(sort);
     });
+  });
+
+  it('pages a list ordered by name with the api cursor', async () => {
+    const names = Array.from({ length: 60 }, (_, i) =>
+      mockAdminWorkspace(i + 1, { name: `\u0416 ${String(i + 1).padStart(2, '0')}` }),
+    );
+    asAdmin({ workspaces: names });
+    renderPage();
+    await link('\u0416 60');
+    await userEvent.click(screen.getByRole('button', { name: 'Sort by' }));
+    await userEvent.click(screen.getByRole('option', { name: 'Name' }));
+    await link('\u0416 01');
+
+    await loadMore();
+
+    expect(await link('\u0416 60')).toBeVisible();
+    expect(requests.at(-1)!.get('cursor')).toMatch(/^w\.[A-Za-z0-9_-]+$/);
+  });
+
+  it('dates the list by its first page, not by the last one loaded', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-20T10:00:00.000Z') });
+    asAdmin({ workspaces: many(), modeUntil: new Date(Date.now() + 3_600_000) });
+    renderPage();
+    await link('Team 120');
+
+    vi.setSystemTime(new Date('2026-11-20T10:20:00.000Z'));
+    await loadMore();
+    await link('Team 70');
+
+    expect(screen.getByText('As of Nov 20, 2026, 10:00 AM')).toBeVisible();
+  });
+
+  it('does not take the focus from where the admin went while a page was on its way', async () => {
+    asAdmin({ workspaces: many() });
+    renderPage();
+    await link('Team 120');
+    const held = holdAnswer(() => HttpResponse.json({ items: [], nextCursor: null }));
+    server.use(http.get('*/api/admin/workspaces', held.handler));
+    await loadMore();
+    await held.asked;
+    const field = screen.getByRole('searchbox');
+    field.focus();
+
+    held.answer();
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /load/i })).not.toBeInTheDocument();
+    });
+
+    expect(field).toHaveFocus();
+  });
+
+  it('sends no period the api would refuse', async () => {
+    asAdmin();
+    renderPage();
+    await link('Acme');
+
+    fireEvent.change(screen.getByLabelText('Created from'), {
+      target: { value: '12026-01-01T00:00' },
+    });
+    await userEvent.click(screen.getByRole('button', { name: 'Apply dates' }));
+
+    expect(screen.getByText(/^Check the dates/)).toBeVisible();
+    expect(requests).toHaveLength(1);
   });
 
   it('says when there are no workspaces', async () => {

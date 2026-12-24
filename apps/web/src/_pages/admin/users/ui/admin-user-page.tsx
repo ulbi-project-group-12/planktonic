@@ -9,7 +9,7 @@ import {
   CardBlock,
   CardFact,
   CardSkeleton,
-  JOURNALED_READ,
+  ON_DEMAND_READ,
   NoSuchRecord,
   RefreshButton,
   useRoleLost,
@@ -27,7 +27,7 @@ export function AdminUserPage() {
   const tCommon = useTranslations('admin.common');
   const format = useFormatter();
   const { userId } = useParams<{ userId: string }>();
-  const user = useAdminUser(userId, { query: JOURNALED_READ });
+  const user = useAdminUser(userId, { query: ON_DEMAND_READ });
   const missing = getApiErrorCode(user.error)?.code === 'admin.user_not_found';
   useRoleLost(hasApiStatus(user.error, 404) && !missing);
   const data = missing ? undefined : user.data;

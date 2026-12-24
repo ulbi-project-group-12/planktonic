@@ -1,3 +1,4 @@
+import { AdminWorkspacesQuerySchema } from '@app/contracts';
 import type { AdminWorkspacesParams } from '@/shared/api';
 import { getApiIssues, hasApiStatus } from '@/shared/api';
 
@@ -26,21 +27,21 @@ export const DEFAULT_VIEW: WorkspacesView = {
   sort: 'newest',
 };
 
+/** A filled field that is no date stays as typed, for the contract to refuse, not dropped. */
 const toIso = (local: string): string | undefined => {
   if (local === '') return undefined;
   const parsed = new Date(local);
-  return Number.isNaN(parsed.getTime()) ? undefined : parsed.toISOString();
+  return Number.isNaN(parsed.getTime()) ? local : parsed.toISOString();
 };
 
-/** The fields as the api's period, or `null` when the start is not before the end. */
+/** The fields as the api's period, or `null` for one the api would refuse. */
 export function periodOf(
   from: string,
   to: string,
 ): { createdFrom: string | undefined; createdTo: string | undefined } | null {
-  const createdFrom = toIso(from);
-  const createdTo = toIso(to);
-  if (createdFrom !== undefined && createdTo !== undefined && createdFrom >= createdTo) return null;
-  return { createdFrom, createdTo };
+  const period = { createdFrom: toIso(from), createdTo: toIso(to) };
+  // The contract decides: a year past 9999, which a browser lets through, is not for the api.
+  return AdminWorkspacesQuerySchema.safeParse(period).success ? period : null;
 }
 
 export function workspacesParams(view: WorkspacesView): AdminWorkspacesParams {
@@ -55,6 +56,6 @@ export function workspacesParams(view: WorkspacesView): AdminWorkspacesParams {
 export const isFiltered = (view: WorkspacesView) =>
   view.q !== undefined || view.createdFrom !== undefined || view.createdTo !== undefined;
 
-/** The api's 400 for a cursor whose row is gone: the list has to be read from the start. */
+/** The api's 400 for a cursor it does not take: the list has to be read from the start. */
 export const isStaleCursor = (error: unknown) =>
   hasApiStatus(error, 400) && getApiIssues(error).some((issue) => issue.path === 'cursor');

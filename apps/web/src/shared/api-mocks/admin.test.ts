@@ -341,18 +341,25 @@ it('filters, sorts and pages the users as the api does', async () => {
   expect((await adminFetch('/admin/users?q=a')).status).toBe(400);
 });
 
-it('pages the workspaces by cursor and refuses a cursor whose row is gone', async () => {
+it('pages the workspaces by a cursor that holds a place, as the api does', async () => {
   server.use(...createAdminHandlers({ role: 'platform_admin' }));
   await enterMode();
 
-  const first = await workspaces('?limit=1');
-  const second = await workspaces(`?limit=1&cursor=${first.nextCursor!}`);
-  expect([first.items[0]!.name, second.items[0]!.name]).toEqual(['Lab', 'Acme']);
-  expect(second.nextCursor).toBeNull();
+  for (const sort of ['newest', 'name', 'members', 'storage']) {
+    const all = (await workspaces(`?sort=${sort}`)).items.map((item) => item.name);
+    const first = await workspaces(`?sort=${sort}&limit=1`);
+    expect(first.nextCursor).toMatch(/^w\.[A-Za-z0-9_-]+$/);
+    const second = await workspaces(`?sort=${sort}&limit=1&cursor=${first.nextCursor!}`);
+    expect([first.items[0]!.name, second.items[0]!.name]).toEqual(all);
+    expect(second.nextCursor).toBeNull();
+  }
 
-  const gone = await adminFetch('/admin/workspaces?cursor=019a8f00-0000-7000-8000-00000000ffff');
-  expect(gone.status).toBe(400);
-  await expect(gone.json()).resolves.toMatchObject({ issues: [{ path: 'cursor' }] });
+  const members = (await workspaces('?sort=members&limit=1')).nextCursor!;
+  for (const query of [`sort=name&cursor=${members}`, 'cursor=w.AAAA']) {
+    const refused = await adminFetch(`/admin/workspaces?${query}`);
+    expect(refused.status).toBe(400);
+    await expect(refused.json()).resolves.toMatchObject({ issues: [{ path: 'cursor' }] });
+  }
 });
 
 it('answers 404 with its code for a record that does not exist', async () => {

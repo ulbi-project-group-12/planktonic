@@ -72,7 +72,49 @@ export interface MockAdminOptions {
 const contains = (text: string, q: string) => text.toLowerCase().includes(q.toLowerCase());
 const byName = (a: { name: string; id: string }, b: { name: string; id: string }) =>
   a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
-const largestFirst = (a: bigint, b: bigint) => (a === b ? 0 : a > b ? -1 : 1);
+
+/** Where a row stands in the list, as the api's cursor holds it (`admin-workspaces.cursor.ts`). */
+interface Position {
+  sort: string;
+  value?: string | number;
+  id: string;
+}
+
+function positionOf(row: MockAdminWorkspace, sort: string): Position {
+  if (sort === 'name') return { sort, value: row.name.toLowerCase(), id: row.id };
+  if (sort === 'members') return { sort, value: row.memberCount, id: row.id };
+  if (sort === 'storage') return { sort, value: row.fileBytes, id: row.id };
+  return { sort, id: row.id };
+}
+
+/** Negative when `a` comes first: names rise, everything else falls. */
+function comparePositions(a: Position, b: Position): number {
+  if (a.sort === 'name') {
+    return String(a.value).localeCompare(String(b.value)) || a.id.localeCompare(b.id);
+  }
+  const [left, right] = [BigInt(a.value ?? 0), BigInt(b.value ?? 0)];
+  if (left !== right) return left > right ? -1 : 1;
+  return b.id.localeCompare(a.id);
+}
+
+/** `w.` and base64url of the position's JSON; a name may be in any script. */
+function encodeCursor(position: Position): string {
+  const bytes = new TextEncoder().encode(JSON.stringify(position));
+  const text = btoa(String.fromCharCode(...bytes));
+  return `w.${text.replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')}`;
+}
+
+/** The position in a cursor of this `sort`, or null for any other string. */
+function decodeCursor(cursor: string, sort: string): Position | null {
+  try {
+    const text = atob(cursor.slice(2).replaceAll('-', '+').replaceAll('_', '/'));
+    const bytes = Uint8Array.from(text, (char) => char.charCodeAt(0));
+    const parsed = JSON.parse(new TextDecoder().decode(bytes)) as Position | null;
+    return parsed?.sort === sort && typeof parsed.id === 'string' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 
 type SettingCategory = SystemSetting['category'];
 
@@ -824,32 +866,26 @@ export function createAdminHandlers(options: MockAdminOptions = {}) {
       );
       if (!parsed.success) return validationFailed(parsed.error.issues);
       const { q, createdFrom, createdTo, sort, cursor, limit } = parsed.data;
-      const ordered = [...workspaces].sort((a, b) => {
-        if (sort === 'name') return byName(a, b);
-        if (sort === 'members') return b.memberCount - a.memberCount || b.id.localeCompare(a.id);
-        if (sort === 'storage') {
-          return largestFirst(BigInt(a.fileBytes), BigInt(b.fileBytes)) || b.id.localeCompare(a.id);
-        }
-        return b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id);
-      });
-      const after = ordered.findIndex((item) => item.id === cursor);
-      if (cursor !== undefined && after === -1) {
+      const from = cursor === undefined ? undefined : decodeCursor(cursor, sort);
+      if (from === null) {
         return validationFailed([
-          { code: 'custom', path: ['cursor'], message: 'No such row', input: cursor },
+          { code: 'custom', path: ['cursor'], message: 'Not a cursor', input: cursor },
         ]);
       }
-      const matched = ordered
-        .slice(after + 1)
+      const matched = [...workspaces]
+        .sort((a, b) => comparePositions(positionOf(a, sort), positionOf(b, sort)))
         .filter(
           (item) =>
+            (from === undefined || comparePositions(positionOf(item, sort), from) > 0) &&
             (q === undefined || contains(item.name, q) || contains(item.slug, q)) &&
             (createdFrom === undefined || Date.parse(item.createdAt) >= Date.parse(createdFrom)) &&
             (createdTo === undefined || Date.parse(item.createdAt) < Date.parse(createdTo)),
         );
       const items = matched.slice(0, limit);
+      const last = matched.length > limit ? items.at(-1) : undefined;
       return HttpResponse.json({
         items: items.map((item) => AdminWorkspaceSchema.parse(item)),
-        nextCursor: matched.length > limit ? (items.at(-1)?.id ?? null) : null,
+        nextCursor: last ? encodeCursor(positionOf(last, sort)) : null,
       });
     }),
     http.get('*/api/admin/workspaces/:workspaceId', ({ request, params }) => {

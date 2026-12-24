@@ -3,7 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { AdminModePage } from '@/_pages/admin/mode';
 import { NotFoundPage } from '@/_pages/system/not-found';
 import type { AdminModeResponse } from '@app/contracts';
@@ -84,6 +84,21 @@ export function AdminAccess({ children }: Readonly<{ children: ReactNode }>) {
     };
   }, [queryClient]);
 
+  // A cached "open" whose time was over when the gate appeared is not to be trusted: nothing of
+  // the admin area is drawn until the api has answered again. Its answer is then taken as it is,
+  // whatever this browser's clock says about the deadline.
+  const [shownAt] = useState(() => Date.now());
+  const expiresAt = mode.data?.active === true ? mode.data.expiresAt : null;
+  const outdated =
+    expiresAt !== null && Date.parse(expiresAt) <= shownAt && mode.dataUpdatedAt < shownAt;
+  useEffect(() => {
+    if (!outdated) return;
+    void queryClient.invalidateQueries(
+      { queryKey: getAdminModeQueryKey() },
+      { cancelRefetch: false },
+    );
+  }, [outdated, queryClient]);
+
   // A closed mode (exit, deadline, a 403 from any admin call) leaves no admin data behind: the
   // next entry reads everything afresh instead of a cache, and another admin on this browser sees
   // nothing the last one read.
@@ -105,7 +120,7 @@ export function AdminAccess({ children }: Readonly<{ children: ReactNode }>) {
       ?.setState({ data: undefined });
   }, [denied, queryClient]);
 
-  if (mode.isPending) {
+  if (mode.isPending || (outdated && !mode.isError)) {
     return (
       <main className="flex min-h-full items-center justify-center">
         <Spinner size="l" />
@@ -124,7 +139,7 @@ export function AdminAccess({ children }: Readonly<{ children: ReactNode }>) {
 
     // A failed background refetch must not replace an open admin area with an error: only a 404
     // or a 401 takes access back (and clears the data, see above).
-    if (mode.data === undefined) {
+    if (mode.data === undefined || outdated) {
       return (
         <main className="mx-auto flex min-h-full max-w-2xl flex-col justify-center p-8">
           <Alert

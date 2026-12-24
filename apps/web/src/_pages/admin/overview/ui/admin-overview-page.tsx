@@ -5,6 +5,7 @@ import {
   AdminLink,
   AdminLoadError,
   AdminPage,
+  ON_DEMAND_READ,
   RefreshButton,
   useRoleLost,
 } from '@/entities/platform-admin';
@@ -14,14 +15,14 @@ import { adminSizeParts } from '@/shared/i18n';
 import { Skeleton, Typography } from '@/shared/ui';
 
 /**
- * The platform counters (UL-564). The stats read is not journaled, so it keeps the query
- * defaults. There is no count of suspended workspaces before UL-567.
+ * The platform counters (UL-564), read when the admin asks, like the lists. There is no count of
+ * suspended workspaces before UL-567.
  */
 export function AdminOverviewPage() {
   const t = useTranslations('admin.overview');
   const tCommon = useTranslations('admin.common');
   const format = useFormatter();
-  const stats = useAdminStats();
+  const stats = useAdminStats({ query: ON_DEMAND_READ });
   useRoleLost(hasApiStatus(stats.error, 404));
   const data = stats.data;
 

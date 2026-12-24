@@ -11,7 +11,7 @@ import {
   AdminTable,
   AdminTableMessage,
   AdminTableSkeleton,
-  JOURNALED_READ,
+  ON_DEMAND_READ,
   RefreshButton,
   SearchForm,
   useAdminViewState,
@@ -56,7 +56,7 @@ export function AdminWorkspacesPage() {
     (remembered) => remembered ?? DEFAULT_VIEW,
   );
   const [periodInvalid, setPeriodInvalid] = useState(false);
-  /** The key of the list that was started over because its cursor was gone. */
+  /** The key of the list that was started over because the api refused its cursor. */
   const [restarted, setRestarted] = useState<string>();
 
   const params = workspacesParams(view);
@@ -77,7 +77,7 @@ export function AdminWorkspacesPage() {
     }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
-    ...JOURNALED_READ,
+    ...ON_DEMAND_READ,
     placeholderData: keepPreviousData,
   });
   useRoleLost(hasApiStatus(list.error, 404));
@@ -130,7 +130,10 @@ export function AdminWorkspacesPage() {
     if (period !== null) change(period);
   };
 
-  const rows = list.data?.pages.flatMap((page) => page.items) ?? [];
+  // A workspace that moved down between two pages comes twice: only its newer copy is drawn.
+  const loaded = list.data?.pages.flatMap((page) => page.items) ?? [];
+  const lastAt = new Map(loaded.map((workspace, index) => [workspace.id, index]));
+  const rows = loaded.filter((workspace, index) => lastAt.get(workspace.id) === index);
   const columns = [
     t('colWorkspace'),
     t('colCreated'),
@@ -139,7 +142,8 @@ export function AdminWorkspacesPage() {
     t('colFiles'),
   ];
   const staleCursorAgain = list.isFetchNextPageError && isStaleCursor(list.error);
-  const unstable = view.sort === 'members' || view.sort === 'storage';
+  // A name, a member count and a size can change while the admin pages; the creation cannot.
+  const unstable = view.sort !== 'newest';
 
   return (
     <AdminPage

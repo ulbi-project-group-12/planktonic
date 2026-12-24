@@ -1,4 +1,4 @@
-export { JOURNALED_READ } from './model/journaled-read';
+export { ON_DEMAND_READ } from './model/on-demand-read';
 export { useKeepFocus } from './model/use-keep-focus';
 export { useRoleLost } from './model/use-role-lost';
 export { useAdminViewState } from './model/view-state';

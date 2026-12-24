@@ -9,7 +9,7 @@ import {
   CardBlock,
   CardFact,
   CardSkeleton,
-  JOURNALED_READ,
+  ON_DEMAND_READ,
   NoSuchRecord,
   RefreshButton,
   useRoleLost,
@@ -28,7 +28,7 @@ export function AdminWorkspacePage() {
   const tCommon = useTranslations('admin.common');
   const format = useFormatter();
   const { workspaceId } = useParams<{ workspaceId: string }>();
-  const workspace = useAdminWorkspace(workspaceId, { query: JOURNALED_READ });
+  const workspace = useAdminWorkspace(workspaceId, { query: ON_DEMAND_READ });
   const missing = getApiErrorCode(workspace.error)?.code === 'admin.workspace_not_found';
   useRoleLost(hasApiStatus(workspace.error, 404) && !missing);
   const data = missing ? undefined : workspace.data;

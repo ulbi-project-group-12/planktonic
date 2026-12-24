@@ -312,6 +312,44 @@ describe('AdminUsersPage', () => {
     expect(within(table).queryByText(/^in /)).not.toBeInTheDocument();
   });
 
+  it('keeps counting the time since somebody was active while the page stays open', async () => {
+    vi.useFakeTimers({
+      toFake: ['Date', 'setInterval', 'clearInterval'],
+      now: new Date('2026-11-20T10:00:00.000Z'),
+    });
+    asAdmin({
+      users: [mockAdminUser(1, { lastActiveAt: '2026-11-20T09:50:00.000Z' })],
+      modeUntil: new Date(Date.now() + 3_600_000),
+    });
+    renderPage();
+    expect(await screen.findByText('10 minutes ago')).toBeVisible();
+
+    act(() => {
+      vi.advanceTimersByTime(5 * 60_000);
+    });
+
+    expect(screen.getByText('15 minutes ago')).toBeVisible();
+    expect(requests).toHaveLength(1);
+  });
+
+  it('does not take the focus from where the admin went while a page was on its way', async () => {
+    asAdmin({ users: many(60) });
+    renderPage();
+    await screen.findByRole('link', { name: 'Person 60' });
+    const held = holdAnswer(() => HttpResponse.json({ items: [], total: 60 }));
+    server.use(http.get('*/api/admin/users', held.handler));
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await held.asked;
+    searchField().focus();
+
+    held.answer();
+    await waitFor(() => {
+      expect(screen.getByRole('table')).toHaveAttribute('aria-busy', 'false');
+    });
+
+    expect(searchField()).toHaveFocus();
+  });
+
   it('keeps the pager beside the Retry of a page that failed', async () => {
     asAdmin({ users: many(120) });
     renderPage();
