@@ -351,8 +351,12 @@ describe('pnpm openapi:export', () => {
     const errorSchema = (operation: unknown, status: number) =>
       (operation as { responses: Record<number, { content: Record<string, { schema: unknown }> }> })
         .responses[status]?.content['application/json']?.schema;
+    // A failed contract, or a file that cannot be attached (`message.attachment_invalid`, UL-881).
     expect(errorSchema(messages?.post, 400)).toMatchObject({
-      required: ['statusCode', 'code', 'message', 'issues'],
+      anyOf: [
+        { required: ['statusCode', 'code', 'message', 'issues'] },
+        { required: ['statusCode', 'code', 'message', 'error'] },
+      ],
     });
     expect(errorSchema(messages?.post, 403)).toMatchObject({
       required: ['statusCode', 'code', 'message', 'error'],
