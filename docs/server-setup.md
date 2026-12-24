@@ -417,7 +417,7 @@ GitHub never shows a stored secret again. The commands below read values from a 
 pipe or a short-lived file, never from the command line. Do not add `--body` or `set -x`.
 
 For a rotation, skip steps 1 to 3 when their checks already pass, and do only the steps for the values
-that change, then steps 7 to 10.
+that change, then steps 7 to 9, and step 10 as far as it applies.
 
 ```bash
 export GH_REPO=<owner>/<repo>
@@ -487,7 +487,8 @@ hostkey=$(ssh -n "deploy@$HOST" cat /etc/ssh/ssh_host_ed25519_key.pub | cut -d' 
 done
 ```
 
-- Check: `gh secret list --env staging` and `gh secret list --env production` show both names.
+- Check: `gh secret list --env staging` and `gh secret list --env production` show both names,
+  with a fresh time in the `UPDATED` column.
 - Back: `gh secret delete <name> --env <env>`.
 
 **5. Source map token.** Create a new token in GlitchTip (**Profile → Auth Tokens**,
@@ -525,8 +526,9 @@ for env in staging production; do gh secret set DEPLOY_SSH_KEY --env "$env" < "$
 rm -rf "$dir"
 ```
 
-- Check: both `gh secret list --env <env>` show all four names. If one is missing, repeat the step
-  with another new key.
+- Check: both `gh secret list --env <env>` show all four names, and the ones you have just set show a
+  fresh time in the `UPDATED` column. If the key is missing or old, repeat the step with another new
+  key.
 - Back: `gh secret delete DEPLOY_SSH_KEY --env <env>` for both, then on the server
   `cp -p ~/.ssh/authorized_keys.bak ~/.ssh/authorized_keys`. If no repository secret holds an older
   key, deploys stop until the environments have a working one.
@@ -544,8 +546,8 @@ gh workflow run staging.yml --ref main -f sha="$sha"
   key's fingerprint at the time of the deploy.
 - Back: as in step 6. A failed deploy leaves the running version in place.
 
-**8. No repository-level copies.** The environments must be the only place. "Not found" is a fine
-answer to a delete.
+**8. No repository-level copies.** The environments must be the only place. Do this only when step 7 is
+green: there is no undo. "Not found" is a fine answer to a delete.
 
 ```bash
 gh secret list
@@ -556,7 +558,7 @@ done
 
 - Check: `gh secret list` shows none of the four. Then repeat the staging deploy of step 7: it now
   proves that all the values come from the environment.
-- Back: there is no undo. If a deploy reports an empty secret, set it in the environment (steps 4 to 6).
+- Back: if a deploy reports an empty secret, set it in the environment (steps 4 to 6).
 
 **9. Proof from a branch and a tag.** A throw-away workflow prints `set` or `empty` for each secret.
 GitHub does the comparison, so no value reaches the job.
@@ -609,6 +611,9 @@ git tag v0.0.0-secret-proof && git push origin v0.0.0-secret-proof
   | the branch                    | four `empty`     | refused, no step has run | refused, no step has run |
   | the `v0.0.0-secret-proof` tag | four `empty`     | refused, no step has run | four `set`               |
 
+- Both runs end red because of the refused jobs. That is expected: read the result of each job, not of
+  the run. A refused job names the environment protection rules; the others print the line with `set`
+  or `empty`.
 - This proves that the `production` secrets are there and who can read them, not that their values are
   right. Steps 4 to 6 store the same values in both environments, and staging has deployed with them;
   the next real release is the full proof.
@@ -623,10 +628,13 @@ git tag v0.0.0-secret-proof && git push origin v0.0.0-secret-proof
   git branch -D chore/secret-proof && git tag -d v0.0.0-secret-proof
   ```
 
-**10. Remove the old key.** On the server (`ssh deploy@<server-ip>`), and keep that session open until
-the end. There is no reason to wait for the next release: after step 8 nothing in GitHub holds the old
-key, so leaving it on the server would not help a failed release. The fix there is to store the
-secrets again (steps 4 to 6), and production keeps running its version meanwhile.
+**10. Remove the old key.** Only if you did step 6; otherwise the key on the server is the one in use.
+Work on the server (`ssh deploy@<server-ip>`), and keep that session open until the end.
+
+There is no reason to wait for the next release: after step 8 nothing in GitHub holds the old key, so
+it could not help. If a production secret turns out wrong, that release goes red at the SSH step,
+before anything changes on the server. Way back: repeat steps 4 and 6, then
+`gh run rerun <run> --failed`, or deploy by hand with your own key ("By hand" above).
 
 Find the old CI key: the fingerprint that logged in during the deploys before step 6.
 
@@ -655,7 +663,10 @@ Only when `diff` shows just the old key: `cat authorized_keys.new > authorized_k
   the old fingerprint, and the staging deploy of step 7 is green once more.
 - Back, in the open session: `cat ~/.ssh/authorized_keys.bak > ~/.ssh/authorized_keys`.
 - Finish: `rm ~/.ssh/authorized_keys.bak ~/.ssh/authorized_keys.new` on the server, delete any saved
-  copy of the old private key, revoke the old GlitchTip token, and `unset HOST hostkey` locally.
+  copy of the old private key, and `unset HOST hostkey` locally.
+
+If you did step 5, revoke the old GlitchTip token once a staging deploy has uploaded source maps with
+the new one (step 7).
 
 ## Error tracking (GlitchTip)
 
