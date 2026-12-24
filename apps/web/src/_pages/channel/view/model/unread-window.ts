@@ -201,10 +201,11 @@ function mergeWindowRead(
 ): UnreadWindowData {
   // A write into the cache by hand.
   if (!incoming.pages.some((page) => read.pages.has(page))) return incoming;
+  const answered = read.withReactions(incoming).pages;
   const pages = incoming.pages.map((page, index) => {
     const cursor = incoming.pageParams[index];
     const cached = current?.pages.find((_, at) => current.pageParams[at] === cursor);
-    return read.pages.has(page) ? page : (cached ?? page);
+    return read.pages.has(page) ? (answered[index] ?? page) : (cached ?? page);
   });
   return withNewerPages(current, { ...incoming, pages }, read.changes());
 }

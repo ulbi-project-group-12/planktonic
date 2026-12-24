@@ -66,6 +66,7 @@ import {
   followMessageChanges,
   followRead,
   keepReadOnlyFields,
+  reactionMoment,
   READ_CHANGES_LIMIT,
   readUnderWay,
   withNewerCopies,
@@ -504,11 +505,19 @@ async function refreshHistoryWindow(
 
   let beforeSeq = (BigInt(newest) + 1n).toString();
   for (;;) {
+    // The rows are loaded, so `version` guards their edits; their chips have no such guard.
+    const followed = followMessageChanges(queryClient, channelId, { limit: READ_CHANGES_LIMIT });
+    const since = reactionMoment();
     const page = await messagesList(
       channelId,
       { beforeSeq, limit: String(CHANNEL_MESSAGES_LIMIT) },
       { signal },
-    );
+    )
+      .then((answer) => ({
+        ...answer,
+        messages: followed.withReactions(answer.messages, since),
+      }))
+      .finally(followed.stop);
     // The reader may have returned to the latest page meanwhile: its rows are read on their own.
     if (signal?.aborted) return;
     queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) =>
@@ -556,10 +565,15 @@ export async function catchUpChannelMessages(
   // A message it brings can be edited or deleted before the last page is there.
   const stamp = getSessionStamp();
   const followed = followMessageChanges(queryClient, channelId, { limit: READ_CHANGES_LIMIT });
+  const since = reactionMoment();
   const result = await catchUp(confirmed, (query) => messagesList(channelId, query))
     .then(({ kind, messages }) => ({
       kind,
-      messages: withNewerCopies([...messages], [], followed.changes()),
+      messages: withNewerCopies(
+        followed.withReactions([...messages], since),
+        [],
+        followed.changes(),
+      ),
     }))
     .finally(followed.stop);
   // It was read as somebody else: the feed is the next person's by now.
@@ -888,12 +902,14 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
         return replaceEqualDeep(previous, next);
       }
       const current = previous as ChannelMessagesData | undefined;
-      // A read has no regard to what was edited or deleted since it began: the message can be in the
-      // cache, or on a page that this read is the first to bring.
+      // A read has no regard to what was edited, deleted or reacted to since it began: the message can
+      // be in the cache, or on a page that this read is the first to bring.
+      const read = readUnderWay(queryClient, queryKey);
+      const result = next as ChannelMessagesData;
       const incoming = withNewerPages(
         current,
-        next as ChannelMessagesData,
-        readUnderWay(queryClient, queryKey)?.changes() ?? [],
+        read?.withReactions(result) ?? result,
+        read?.changes() ?? [],
       );
       const oldest = incoming.pages.at(-1);
       const cursor = incoming.pageParams.at(-1);
@@ -955,8 +971,7 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
           },
           { signal },
         );
-        const page = read.take(answer);
-        return { ...page, offset: pageParam.endOffset - page.messages.length };
+        return read.take({ ...answer, offset: pageParam.endOffset - answer.messages.length });
       }
 
       const page = read.take(await messagesList(channelId, historyParams, { signal }));
@@ -976,7 +991,7 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
         await catchUpHistoryCount(queryClient, channelId, signal);
         return currentPage;
       }
-      return merged;
+      return read.take(merged);
     },
   });
 

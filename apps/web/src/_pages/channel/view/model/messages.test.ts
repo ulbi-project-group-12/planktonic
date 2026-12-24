@@ -958,9 +958,8 @@ describe('useChannelMessages', () => {
       expect(cachedRow(queryClient)).toEqual(deleted);
     });
 
-    // The version stays the same with a reaction, so the rule above does not see it. Remove `fails`
-    // with the fix.
-    it.fails('has the reaction that came while an older page was bringing it', async () => {
+    // The version stays the same with a reaction; every load is in `reaction-loads.test.ts` (UL-903).
+    it('has the reaction that came while an older page was bringing it', async () => {
       const queryClient = createQueryClient({ retry: false });
       queryClient.setQueryData(queryKey(), feedData({ messages: [msg(2)], hasMore: true }));
       const { result } = renderHook(() => useChannelMessages(CHANNEL, AUTHOR), {
@@ -980,6 +979,7 @@ describe('useChannelMessages', () => {
           messageId: msg(1).id,
           emoji: chip.emoji,
           actorId: OTHER_AUTHOR,
+          added: true,
           actorReacted: true,
           reactions: [chip],
         },
