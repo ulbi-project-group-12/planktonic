@@ -1,9 +1,12 @@
-// The Traefik query-string redaction of infra/alloy/config.alloy (UL-564). Run: `pnpm test:root`.
+// Query strings stay out of Traefik's access logs: at the source, by a flag in every compose file
+// (UL-842), and on the way to Loki, by infra/alloy/config.alloy (UL-564). Run: `pnpm test:root`.
 // Docker-free: the RE2 expression of the stage uses nothing JavaScript reads differently, so it is
 // taken from the file and applied the way stage.replace does it (the captured group is removed).
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 const config = readFileSync(new URL('../infra/alloy/config.alloy', import.meta.url), 'utf8');
 
@@ -43,6 +46,52 @@ describe('Traefik lines on their way to Loki', () => {
   it('are otherwise sent as written', () => {
     for (const line of [accessLine('/api/health'), 'level=info msg="started ?q=x"']) {
       assert.equal(redact(line), line);
+    }
+  });
+});
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+
+/** The command-line flags of a compose file: list items that start with `--`, comments left out. */
+function flags(file) {
+  const text = readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  return [...text.matchAll(/^\s*-\s+['"]?(--[^\s'"#]+)/gm)].map((match) => match[1].toLowerCase());
+}
+
+describe("Traefik's access log in the compose files", () => {
+  const files = execFileSync(
+    'git',
+    ['ls-files', '--cached', '--others', '--exclude-standard', '*compose*.yml', '*compose*.yaml'],
+    { cwd: root, encoding: 'utf8' },
+  )
+    .split('\n')
+    .filter(Boolean);
+  const logging = files.filter((file) =>
+    flags(file).some((flag) => /^--accesslog(=true)?$/.test(flag)),
+  );
+
+  it('is found where it is known to be on', () => {
+    for (const file of [
+      'compose.yaml',
+      'compose.edge.yml',
+      'compose.prod.yml',
+      'compose.prod.server.yml',
+      'tools/demo-walk/compose.demo.yaml',
+    ]) {
+      assert.ok(logging.includes(file), file);
+    }
+  });
+
+  it('drops query strings and request headers wherever it is on', () => {
+    for (const file of logging) {
+      const all = flags(file);
+      const count = (pattern) => all.filter((flag) => pattern.test(flag)).length;
+      // One pair per Traefik: a second service in the same file needs its own.
+      const enabled = count(/^--accesslog(=true)?$/);
+      for (const field of ['queryparameters', 'headers']) {
+        const drop = new RegExp(`^--accesslog\\.fields\\.${field}\\.defaultmode=drop$`);
+        assert.equal(count(drop), enabled, `${file}: ${field}.defaultmode=drop`);
+      }
     }
   });
 });

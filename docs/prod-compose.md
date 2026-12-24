@@ -418,8 +418,8 @@ so the commands of "Metrics" start them, and `scripts/check-logs.sh` checks them
 - **Structured metadata**, not labels: `requestId` and `userId` of the api's request record
   (`req.requestId`, `req.userId`). They are stored with each line, are not indexed, and are
   filtered after the selector. Never make them labels: every value would be a new stream.
-- **The line is kept as written** (except Traefik's `RequestPath`, which loses its query string;
-  `docker compose logs traefik` on the server still shows it), so LogQL's `| json` reaches every field (`msg`,
+- **The line is kept as written** (Alloy only cuts a query string from Traefik's `RequestPath`,
+  as a second layer: Traefik already writes none, see below), so LogQL's `| json` reaches every field (`msg`,
   `res_statusCode`, `responseTime`, `req_url`, ...).
 - **Retention:** 14 days (`limits_config.retention_period`); the compactor deletes older chunks
   every 10 minutes, with a 2-hour delay. Loki keeps logs forever without it. There is no size
@@ -428,6 +428,38 @@ so the commands of "Metrics" start them, and `scripts/check-logs.sh` checks them
   the internal network `logs`; the api is not on it. Prometheus scrapes both (jobs `loki` and
   `alloy`), which is also Loki's health signal: its image has no shell, so it has no Docker
   healthcheck.
+
+### Traefik's access log
+
+Both Traefiks (the edge's and each stack's) run with
+`--accesslog.fields.queryparameters.defaultmode=drop` and
+`--accesslog.fields.headers.defaultmode=drop` (UL-842; `scripts/alloy-redaction.test.mjs` fails
+when a compose file turns the access log on without them).
+
+- **Kept:** method, path, status, duration, host, router, service, client address.
+- **Dropped:** the query string (it can carry an email address or search text) and every request
+  and response header, `Referer` among them. This holds for Docker's own copy
+  (`docker compose logs traefik`) as well as for Loki.
+- **Not covered:** the api's own request log keeps query parameters other than credentials and
+  `q`. Cloudflare, in front of the server, sees every address in full; this repository configures
+  no log export there, and what Cloudflare itself keeps depends on the plan (check the dashboard).
+
+**Applying the flags on a server.** A deploy does not do this: `scripts/deploy.sh` leaves a
+running `traefik` as it is, and the edge is updated by hand. Recreating a Traefik interrupts its
+traffic for a moment, so do it off-hours, after the commit with the flags is checked out:
+
+```bash
+cd /opt/app/prod && docker compose up -d --no-deps --wait traefik   # each stack; .env has COMPOSE_FILE
+cd /opt/app/edge && git pull && docker compose -f compose.edge.yml up -d
+```
+
+Then check with a made-up marker, as in "Applying a change of the Alloy config", and on the server
+itself: `docker compose logs --since 5m traefik | grep -c "$ID"` still counts the request's path,
+and `... | grep -c "mail-$ID"` prints `0` (for the edge, with `-f compose.edge.yml`).
+
+**Lines written before.** Docker's copy is removed together with the old container when Traefik
+is recreated. In Loki, lines sent before Alloy had its rule keep their query until retention
+removes them (14 days); nothing is deleted by hand.
 
 ### Querying logs
 
@@ -522,7 +554,8 @@ The redaction works when `curl` prints `401`, the first answer has one line and 
 empty `result`. Any other status, or a `curl` error, means the request did not reach the stack.
 An empty first answer proves nothing: check that `alloy` is healthy and recreated, and run the
 block again. Lines sent before the recreation stay in Loki until retention removes them
-(14 days).
+(14 days). Once Traefik runs with the flags of "Traefik's access log", this check proves the two
+layers together, not Alloy's rule alone.
 
 ### The logs check
 
@@ -1017,11 +1050,9 @@ Not done in the repository: these steps need the server, DNS and the firewall.
   Traefik could reach them (it already holds the Docker socket, see above).
 - The S3 CORS rule (`-s3.allowedOrigins`) allows every method for the app's origin, not only
   `PUT` and `GET`; each still needs a signed URL.
-- Traefik's access log records request paths with their query strings (headers and cookies are
-  dropped). Never put a token in a query string. Alloy cuts the whole query string from
-  `RequestPath` before a line reaches Loki (`infra/alloy/config.alloy`), so search text (`q`:
-  message words, an email address) is not there. It stays in Docker's own copy of the log on the
-  server (the stack's Traefik and the edge's, 5 × 10 MB each) and in what Cloudflare sees.
+- Traefik's access log holds no query strings or headers ("Logs" → "Traefik's access log"), but
+  Cloudflare sees every address in full and the api's own log keeps most query parameters. Never
+  put a token in a query string.
 - No TLS, rate limit or security headers at the edge yet: UL-163 and later tickets.
 - The phase 7 worker is a commented placeholder in `compose.prod.yml`.
 - LiveKit's media paths (UDP 50000-60000, TCP 7881) go to the server IP, not through
