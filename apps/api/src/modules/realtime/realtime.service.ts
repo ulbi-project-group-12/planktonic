@@ -142,7 +142,7 @@ export class RealtimeService
     event: E,
     ...args: Parameters<ServerToClientEvents[E]>
   ): void {
-    this.emit([room], event, { local: true }, ...args);
+    this.emit([room], event, { local: false }, ...args);
   }
 
   publishToUsers<E extends keyof ServerToClientEvents>(
@@ -285,7 +285,7 @@ export class RealtimeService
     if (!this.server) return false;
     const rooms = sessions.map(sessionRoom);
     // Synchronous throws only, as in emit(): the adapter swallows a failed XADD itself.
-    this.server.local
+    this.server
       .to(rooms)
       .except(userRoom(from.userId))
       .volatile.emit(event, ...args);

@@ -96,6 +96,7 @@ export class PresenceService implements OnApplicationShutdown {
           try {
             if (await this.connection.run((store) => store.sweep(userId))) {
               swept += 1;
+              await this.announce(userId, 'offline');
             }
           } catch (error) {
             this.fail(`sweep the presence of user ${userId}`, error);
@@ -131,7 +132,6 @@ export class PresenceService implements OnApplicationShutdown {
     if (!userId || socket.data.impersonating) return;
     try {
       const deadline = await this.connection.run((store) => store.release(userId, socket.id));
-      await this.announce(userId, 'offline');
       if (deadline !== null) this.scheduleSettle(userId);
     } catch (error) {
       this.fail(`release socket ${socket.id} of user ${userId}`, error);
