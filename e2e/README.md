@@ -106,6 +106,9 @@ both tabs (UL-837), signing in in one of them brings back the unsent messages of
 to the login screen by itself, an answer to the member's request that arrives only then leaves no
 toast, name or language behind, and the owner who signs in there sees nothing of the member.
 
+`tests/long-sidebar.spec.ts` covers a sidebar longer than the screen with unread channels in it, at 1024
+and 1280 px: it scrolls inside itself and does not stretch the page (found with UL-851).
+
 `tests/standup-participation.spec.ts` covers two people on one standup day (UL-374): the owner has
 the day open, a colleague answers in a browser of their own, and the owner's counter and lists change
 without a reload. The day is opened by `apps/api/prisma/open-standup-day.ts` through `runApiScript`,
@@ -171,6 +174,11 @@ pnpm e2e:multi -- --repeat-each=10 demo-1
 
 `tests/board-live.multi.spec.ts` (UL-299): the owner drags a card on the project board, and it moves
 on the board the member has open on the other replica.
+
+`tests/thread-follow.multi.spec.ts` (UL-851): the owner replies in a thread the member has open on
+the other replica. At the end of the thread the member sees each reply; scrolled up, their place
+stays and "1 new reply" leads to it; a growing composer does not cover the last reply. In a
+thread longer than a page the button leaves "Load more replies" free, at 1280 and 375 px.
 
 In CI the `e2e-multi` job runs `pnpm e2e:multi` under the same `e2e-changes` gate as `e2e` and
 uploads `playwright-e2e-multi-artifacts` (report, traces) and prints the stand's container logs

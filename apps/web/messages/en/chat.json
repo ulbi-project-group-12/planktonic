@@ -294,7 +294,8 @@
     "notFound": "This message is not available.",
     "loadMore": "Load more replies",
     "placeholder": "Reply…",
-    "replyCount": "{count, plural, =0 {No replies yet} one {# reply} other {# replies}}"
+    "replyCount": "{count, plural, =0 {No replies yet} one {# reply} other {# replies}}",
+    "newReplies": "{count, plural, one {# new reply} other {# new replies}}"
   },
   "forward": {
     "title": "Forward message",

@@ -294,7 +294,8 @@
     "notFound": "Это сообщение недоступно.",
     "loadMore": "Показать ещё ответы",
     "placeholder": "Ответить…",
-    "replyCount": "{count, plural, =0 {Ответов пока нет} one {# ответ} few {# ответа} many {# ответов} other {# ответа}}"
+    "replyCount": "{count, plural, =0 {Ответов пока нет} one {# ответ} few {# ответа} many {# ответов} other {# ответа}}",
+    "newReplies": "{count, plural, one {# новый ответ} few {# новых ответа} many {# новых ответов} other {# нового ответа}}"
   },
   "forward": {
     "title": "Переслать сообщение",
