@@ -102,9 +102,13 @@ export class SearchRepository {
    * The access part of every search query, written once (STACK §6): the channel must be one of
    * `readableChannelIds` and the message must not be soft-deleted. Every branch — full-text, the
    * trigram fallback, the filters of UL-364 — starts its `WHERE` with this, so none can forget it.
+   *
+   * It also leaves out thread replies (`parent_id`), which is not an access rule: a reply has no
+   * `seq`, so a result row cannot be built or opened from it (UL-915; showing them is UL-916).
    */
   private accessible(readableChannelIds: string[]): Prisma.Sql {
-    return Prisma.sql`m.channel_id = ANY(${readableChannelIds}::uuid[]) AND m.deleted_at IS NULL`;
+    return Prisma.sql`m.channel_id = ANY(${readableChannelIds}::uuid[]) AND m.deleted_at IS NULL
+      AND m.parent_id IS NULL`;
   }
 
   /**

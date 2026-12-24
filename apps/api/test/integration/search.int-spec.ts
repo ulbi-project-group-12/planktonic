@@ -11,7 +11,13 @@ import {
 } from '@app/contracts';
 import { backfillBodyText } from '../../prisma/body-text-backfill.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
-import { authorization, deleteMessage, patchMessage, postMessage } from './support/http.js';
+import {
+  authorization,
+  deleteMessage,
+  patchMessage,
+  postMessage,
+  postReply,
+} from './support/http.js';
 import { searchHelpers } from './support/search.js';
 import { useStand } from './support/stand.js';
 
@@ -139,6 +145,32 @@ describe('GET /workspaces/:slug/search/messages', () => {
       expect(await foundIds(second.slug, 'incident')).toEqual([b.id]);
     });
   });
+
+  it.each([
+    ['full-text', 'квазиморфизм', false],
+    ['trigram', 'квазиморфзм', true],
+  ])(
+    'leaves thread replies out of %s search instead of failing on them (UL-915)',
+    async (_, q, approximate) => {
+      const f = await fixture();
+      const root = await send(f.publicChannelId, 'квазиморфизм');
+      // Newer and with more matches, so it would come first and fill a page of one.
+      const reply = await postReply(
+        stand.apps[0]!,
+        f.publicChannelId,
+        root.id,
+        'квазиморфизм квазиморфизм квазиморфизм',
+      );
+      expect(reply.status).toBe(201);
+
+      for (const extra of [{}, { limit: '1' }] as Record<string, string>[]) {
+        const page = await search(f.slug, q, DEFAULT_AUTHOR_ID, extra);
+        expect(page.approximate).toBe(approximate);
+        expect(page.items.map((hit) => hit.id)).toEqual([root.id]);
+        expect(page.nextCursor).toBeNull();
+      }
+    },
+  );
 
   it('does not find a deleted message', async () => {
     const f = await fixture();
