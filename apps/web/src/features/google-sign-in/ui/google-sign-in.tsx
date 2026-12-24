@@ -3,13 +3,15 @@
 import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isApiError, signInWithGoogle, useApiErrorText } from '@/shared/api';
-import { cn, type RenderTwoFactorStep, useFinishSignIn, useTwoFactorStep } from '@/shared/lib';
+import { type RenderTwoFactorStep, useFinishSignIn, useTwoFactorStep } from '@/shared/lib';
 import { Alert, Button, Link, Typography } from '@/shared/ui';
 import { loadGoogleIdentity } from '../model/google-identity';
 import { GOOGLE_NONCE_MAX_AGE_MS, getGoogleNonce, spendGoogleNonce } from '../model/google-nonce';
 
 /** GIS renders a button of a fixed pixel width; the auth cards are 336 px wide inside. */
 const DEFAULT_BUTTON_WIDTH = 336;
+const PREP_BOX_CLASS =
+  'flex h-10 w-full items-center gap-2 rounded-button border border-danger bg-danger-subtle px-2 text-danger';
 
 /**
  * Sign-in and sign-up with Google (UL-527) through Google Identity Services. The api hands out a
@@ -19,11 +21,8 @@ const DEFAULT_BUTTON_WIDTH = 336;
  * the whole card body; without one it replaces this block.
  *
  * Every attempt spends its nonce, so a failed one fetches a fresh nonce and re-initializes the
- * button; an unused nonce is swapped before the api forgets it. Without Google sign-in on the
- * server (503, no web client id) or with the script blocked, the block turns invisible but keeps
- * its place, so that nothing around it moves (UL-836): the other ways to sign in stay. A page that
- * knows the server has no Google sign-in does not render it at all. Any other failure to get a
- * nonce shows an error with a retry.
+ * button; an unused nonce is swapped before the api forgets it. Only a server-offered provider
+ * mounts (UL-749); nonce or script failures keep the button slot and offer Retry.
  */
 export function GoogleSignIn({
   next,
@@ -43,11 +42,12 @@ export function GoogleSignIn({
   const scopeTwoFactorStep = useTwoFactorStep();
   const containerRef = useRef<HTMLDivElement>(null);
   const busyRef = useRef(false);
+  const activeNonceRef = useRef<string | undefined>(undefined);
   const [attempt, setAttempt] = useState(0);
-  const [available, setAvailable] = useState(true);
+  const [preparing, setPreparing] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [nonceFailed, setNonceFailed] = useState(false);
+  const [prepError, setPrepError] = useState<string>();
   const [localTicket, setLocalTicket] = useState<string>();
 
   const errorText = useCallback(
@@ -74,7 +74,9 @@ export function GoogleSignIn({
         await finishSignIn();
       } catch (caught) {
         setError(errorText(caught, 'auth.external_token_invalid'));
-        // The nonce is spent: the next try needs a new one.
+        // The nonce is spent: retire the old GIS button and its callback while the new one loads.
+        activeNonceRef.current = undefined;
+        setPreparing(true);
         setAttempt((value) => value + 1);
       } finally {
         busyRef.current = false;
@@ -95,31 +97,28 @@ export function GoogleSignIn({
     if (localTicket) return;
     const effect = new AbortController();
     let expiry: ReturnType<typeof setTimeout> | undefined;
+    activeNonceRef.current = undefined;
+    // Drop the old button DOM up front; the min-h-10 slot stays in place and stays empty until ready.
+    containerRef.current?.replaceChildren();
     void (async () => {
       let config;
       try {
         config = await getGoogleNonce();
       } catch (caught) {
-        if (effect.signal.aborted) return;
-        if (isApiError(caught) && caught.status === 503) {
-          setAvailable(false);
-        } else {
-          setError(errorText(caught, 'auth.external_unavailable'));
-          setNonceFailed(true);
-        }
+        if (!effect.signal.aborted) setPrepError(errorText(caught, 'auth.external_unavailable'));
         return;
       }
       const clientId = config.webClientId;
       if (!clientId) {
-        if (!effect.signal.aborted) setAvailable(false);
+        spendGoogleNonce(config.nonce);
+        if (!effect.signal.aborted) setPrepError(tCommon('errors.network'));
         return;
       }
       let gis;
       try {
         gis = await loadGoogleIdentity();
       } catch {
-        // Blocked or offline: the other sign-in methods are there.
-        if (!effect.signal.aborted) setAvailable(false);
+        if (!effect.signal.aborted) setPrepError(t('google.scriptFailed'));
         return;
       }
       const element = containerRef.current;
@@ -130,7 +129,8 @@ export function GoogleSignIn({
         nonce,
         use_fedcm_for_button: true,
         callback: (response) => {
-          if (!response.credential) return;
+          // An old button's callback never fires a spent nonce once a new preparation started.
+          if (!response.credential || activeNonceRef.current !== nonce) return;
           spendGoogleNonce(nonce);
           void submitRef.current(response.credential);
         },
@@ -145,10 +145,14 @@ export function GoogleSignIn({
         width: Math.min(400, element.offsetWidth || DEFAULT_BUTTON_WIDTH),
         locale,
       });
-      setNonceFailed(false);
+      activeNonceRef.current = nonce;
+      setPrepError(undefined);
+      setPreparing(false);
       // Swap the nonce before the api forgets it, so a click after a long pause still works.
       expiry = setTimeout(
         () => {
+          activeNonceRef.current = undefined;
+          setPreparing(true);
           setAttempt((value) => value + 1);
         },
         Math.max(0, config.fetchedAt + GOOGLE_NONCE_MAX_AGE_MS - Date.now()),
@@ -158,7 +162,15 @@ export function GoogleSignIn({
       effect.abort();
       clearTimeout(expiry);
     };
-  }, [attempt, errorText, locale, mode, localTicket]);
+  }, [attempt, errorText, locale, mode, localTicket, t, tCommon]);
+
+  const retryPreparation = () => {
+    activeNonceRef.current = undefined;
+    containerRef.current?.replaceChildren();
+    setPrepError(undefined);
+    setPreparing(true);
+    setAttempt((value) => value + 1);
+  };
 
   if (localTicket) {
     // Without a scope or `renderTwoFactor` there is no code form to show: a page bug.
@@ -174,30 +186,21 @@ export function GoogleSignIn({
     );
   }
   return (
-    <div
-      className={cn('flex w-full flex-col gap-3', !available && 'invisible')}
-      aria-hidden={available ? undefined : true}
-      aria-busy={busy}
-    >
+    <div className="flex w-full flex-col gap-3" aria-busy={busy || preparing}>
       {error ? <Alert palette="danger" title={t('google.failed')} description={error} /> : null}
-      {nonceFailed ? (
-        <Button
-          variant="secondary"
-          size="l"
-          fullWidth
-          onClick={() => {
-            setError(undefined);
-            setAttempt((value) => value + 1);
-          }}
-        >
-          {tCommon('actions.retry')}
-        </Button>
+      {prepError ? (
+        <div role="alert" className={PREP_BOX_CLASS}>
+          <span className="min-w-0 flex-1 line-clamp-2 text-caption leading-4">{prepError}</span>
+          <Button variant="secondary" size="s" className="px-3" onClick={retryPreparation}>
+            {tCommon('actions.retry')}
+          </Button>
+        </div>
       ) : null}
       <div
         ref={containerRef}
         data-testid="google-sign-in"
         className={`flex min-h-10 w-full justify-center${busy ? ' pointer-events-none opacity-50' : ''}`}
-        hidden={nonceFailed}
+        hidden={prepError !== undefined}
       />
       {/* Like the GitHub button, a Google sign-in creates the account when none matches: the
           click is the consent, named by this line. */}

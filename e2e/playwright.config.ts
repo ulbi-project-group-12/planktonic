@@ -62,15 +62,16 @@ export default defineConfig({
       url: `http://127.0.0.1:${apiPort}/api/health/ready`,
       timeout: 180_000,
       reuseExistingServer,
+      // Explicitly off for this stand so login-press.spec.ts gets both providers left out.
+      env: { GOOGLE_OAUTH_WEB_CLIENT_ID: '', APPLE_SIGNIN_SERVICES_ID: '' },
       stdout: 'pipe',
       stderr: 'pipe',
     },
     {
       command: `pnpm --filter @app/web exec next dev -H 127.0.0.1 -p ${webPort}`,
       url: `http://127.0.0.1:${webPort}/login`,
-      // The web server is told there is no Sign in with Apple and nothing about Google, so that
-      // login-press.spec.ts meets both a provider that is left out and one that is unknown.
-      env: { APPLE_SIGNIN_SERVICES_ID: '' },
+      // The Next server reads sign-in availability from this api (UL-749).
+      env: { API_INTERNAL_URL: `http://127.0.0.1:${apiPort}` },
       timeout: 180_000,
       reuseExistingServer,
       stdout: 'pipe',

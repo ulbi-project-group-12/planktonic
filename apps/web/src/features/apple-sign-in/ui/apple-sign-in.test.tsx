@@ -1,5 +1,5 @@
 import { type ReactNode, useState } from 'react';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -94,6 +94,9 @@ beforeEach(() => {
 
 afterEach(() => {
   delete window.AppleID;
+  document.querySelectorAll('script[src*="appleid"]').forEach((script) => {
+    script.remove();
+  });
 });
 
 async function clickApple(name = /Sign in with Apple/) {
@@ -211,36 +214,37 @@ describe('AppleSignIn', () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  it('turns invisible, keeping its place, when the server has no Sign in with Apple for the web', async () => {
+  it('keeps its place with Retry when nonce has no web client', async () => {
     server.use(
       http.post('*/api/auth/apple/nonce', () =>
         HttpResponse.json({ nonce: nonceFor(1), webClientId: null, webRedirectUri: null }),
       ),
     );
-    const { container } = renderWithApi(<AppleSignIn mode="signin" />, { locale: 'en' });
-
-    await waitFor(() => {
-      expect(container.firstElementChild).toHaveClass('invisible');
-    });
+    renderWithApi(<AppleSignIn mode="signin" />, { locale: 'en' });
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
   });
 
-  it('turns invisible, keeping its place, when the api answers 503', async () => {
+  it.each([429, 500, 503])('keeps its block on nonce %i with Retry', async (status) => {
     server.use(
-      http.post('*/api/auth/apple/nonce', () =>
-        HttpResponse.json(
-          { statusCode: 503, code: 'auth.external_unavailable', message: 'x', error: 'x' },
-          { status: 503 },
-        ),
+      http.post(
+        '*/api/auth/apple/nonce',
+        () =>
+          HttpResponse.json(
+            { statusCode: status, code: 'auth.external_unavailable', message: 'x', error: 'x' },
+            { status },
+          ),
+        { once: true },
       ),
     );
-    const { container } = renderWithApi(<AppleSignIn mode="signin" />, { locale: 'en' });
-
+    renderWithApi(<AppleSignIn next="/ok" mode="signin" />, { locale: 'en' });
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Retry' }));
+    await clickApple();
     await waitFor(() => {
-      expect(container.firstElementChild).toHaveClass('invisible');
+      expect(push).toHaveBeenCalledWith('/ok');
     });
   });
 
-  it('is not offered when the return URL is on another origin', async () => {
+  it('keeps its block with Retry when the return URL is on another origin', async () => {
     server.use(
       http.post('*/api/auth/apple/nonce', () =>
         HttpResponse.json({
@@ -250,11 +254,107 @@ describe('AppleSignIn', () => {
         }),
       ),
     );
-    const { container } = renderWithApi(<AppleSignIn mode="signin" />, { locale: 'en' });
+    renderWithApi(<AppleSignIn mode="signin" />, { locale: 'en' });
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('keeps the button disabled while a retried nonce is in flight, then uses the new one', async () => {
+    const deferred = Promise.withResolvers<Response>();
+    let nonceCalls = 0;
+    let apiCalls = 0;
+    server.use(
+      http.post('*/api/auth/apple/nonce', async () => {
+        nonceCalls += 1;
+        if (nonceCalls === 2) return new HttpResponse('x', { status: 503 });
+        if (nonceCalls === 3) return await deferred.promise;
+        return HttpResponse.json({
+          nonce: nonceFor(nonceCalls),
+          webClientId: SERVICES_ID,
+          webRedirectUri: REDIRECT,
+        });
+      }),
+      http.post('*/api/auth/apple', () => {
+        apiCalls += 1;
+        return apiCalls === 1
+          ? HttpResponse.json(
+              { statusCode: 503, code: 'auth.external_unavailable', message: 'x', error: 'x' },
+              { status: 503 },
+            )
+          : HttpResponse.json({ accessToken: 'access' });
+      }),
+    );
+    renderWithApi(<AppleSignIn next="/ok" mode="signin" />, { locale: 'en' });
+
+    await clickApple(); // First popup succeeds, spending nonce 1; the api then refuses with 503.
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(nonceCalls).toBe(3);
+    });
+
+    const button = screen.getByRole('button', { name: /Sign in with Apple/ });
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(apple.signIn).toHaveBeenCalledTimes(1);
+
+    deferred.resolve(
+      HttpResponse.json({
+        nonce: nonceFor(3),
+        webClientId: SERVICES_ID,
+        webRedirectUri: REDIRECT,
+      }),
+    );
+    await waitFor(() => {
+      expect(button).toBeEnabled();
+    });
+    await clickApple();
+
+    expect(apple.init).toHaveBeenLastCalledWith(expect.objectContaining({ nonce: nonceFor(3) }));
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith('/ok');
+    });
+    expect(apiCalls).toBe(2);
+  });
+
+  it('re-inserts Apple JS on script Retry and signs in without reload', async () => {
+    delete window.AppleID;
+    renderWithApi(<AppleSignIn next="/ok" mode="signin" />, { locale: 'en' });
+    const sel = 'script[src*="appleid"]';
+    await waitFor(() => {
+      expect(document.querySelectorAll(sel)).toHaveLength(1);
+    });
+    const firstScript = document.querySelector<HTMLScriptElement>(sel)!;
+    act(() => {
+      firstScript.dispatchEvent(new Event('error'));
+    });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load Sign in with Apple');
+    const user = userEvent.setup();
+    // window.AppleID is still absent: Retry must insert a fresh <script> into the DOM.
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(document.querySelectorAll(sel)).toHaveLength(2);
+    });
+    const secondScript = document.querySelectorAll<HTMLScriptElement>(sel)[1]!;
+    expect(secondScript).not.toBe(firstScript);
+    expect(window.AppleID).toBeUndefined();
+
+    window.AppleID = { auth: apple };
+    await act(async () => {
+      secondScript.dispatchEvent(new Event('load'));
+      await Promise.resolve();
+    });
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: /Sign in with Apple/ })).toBeEnabled(),
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Sign in with Apple/ }));
 
     await waitFor(() => {
-      expect(container.firstElementChild).toHaveClass('invisible');
+      expect(push).toHaveBeenCalledWith('/ok');
     });
+    expect(apple.init).toHaveBeenCalledWith(expect.objectContaining({ nonce: nonceFor(1) }));
+    expect(nonces).toBe(1);
   });
 
   it('opens the popup synchronously inside the click', async () => {

@@ -1,24 +1,37 @@
-/**
- * Which external sign-ins the deployment offers, as the web server knows it (UL-836). A provider
- * that is not offered is not rendered at all: a block that vanished after the page was shown moved
- * the links around it under the pointer.
- *
- * `undefined`: the server was not told (`pnpm dev`, tests). The button is then rendered and asks
- * the api, as before.
- */
+import { WebSignInProvidersResponseSchema, type WebSignInProvidersResponse } from '@app/contracts';
+import { authWebProviders } from '@/shared/api';
 export interface SignInProviders {
-  google?: boolean;
-  apple?: boolean;
+  google: boolean;
+  apple: boolean;
 }
+let cached: { value: WebSignInProvidersResponse; expiresAt: number } | undefined;
+/** Tests only. */
+export function resetSignInProvidersCache(): void {
+  cached = undefined;
+}
+function apiOrigin(): string {
+  const base = process.env.API_INTERNAL_URL?.trim();
+  if (base) return base;
+  const p = process.env.API_PORT?.trim();
+  return `http://127.0.0.1:${p === undefined || p === '' ? '3001' : p}`;
+}
+async function loadConfig(): Promise<WebSignInProvidersResponse | undefined> {
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  try {
+    const raw = await authWebProviders({ serverOrigin: apiOrigin(), next: { revalidate: 60 } });
+    const parsed = WebSignInProvidersResponseSchema.safeParse(raw);
+    if (!parsed.success) return undefined;
+    cached = { value: parsed.data, expiresAt: Date.now() + 60_000 };
+    return parsed.data;
+  } catch {
+    return undefined;
+  }
+}
+const norm = (u: string | null) => (u !== null && URL.canParse(u) ? new URL(u).origin : null);
 
-/** Set means offered, empty means not configured, absent means unknown. Only yes or no leaves. */
-export function readSignInProviders(
-  env: Readonly<Record<string, string | undefined>>,
-): SignInProviders {
-  const offered = (value: string | undefined) =>
-    value === undefined ? undefined : value.trim() !== '';
-  return {
-    google: offered(env.GOOGLE_OAUTH_WEB_CLIENT_ID),
-    apple: offered(env.APPLE_SIGNIN_SERVICES_ID),
-  };
+/** Raw api config cached 60 s from trusted origin; Apple origin checked per request. */
+export async function getSignInProviders(origin: string): Promise<SignInProviders> {
+  const c = await loadConfig();
+  if (!c) return { google: false, apple: false };
+  return { google: c.google, apple: c.apple && norm(c.appleWebRedirectUri) === norm(origin) };
 }
