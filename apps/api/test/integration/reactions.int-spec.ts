@@ -82,7 +82,7 @@ describe('reactions (UL-246)', () => {
     const expected = { messageId: message.id, reactions: [{ emoji: '👍', count: 1, mine: true }] };
     expect(MessageReactionsResponse.parse(await first.json())).toEqual(expected);
     expect(MessageReactionsResponse.parse(await second.json())).toEqual(expected);
-    expect(await stand.prisma.reaction.count({ where: { messageId: message.id } })).toBe(2);
+    expect(await stand.prisma.reaction.count({ where: { messageId: message.id } })).toBe(1);
   });
 
   it('keeps one row when parallel requests race (a double click)', async () => {
