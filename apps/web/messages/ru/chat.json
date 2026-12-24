@@ -15,6 +15,8 @@
     "backToLatest": "К последним сообщениям",
     "newMessages": "{count, plural, one {# новое} few {# новых} many {# новых} other {# новых}}",
     "newDivider": "Новые",
+    "linkNotFound": "Сообщение не найдено. Возможно, его удалили или у вас нет к нему доступа.",
+    "linkNotFoundDismiss": "Скрыть",
     "messageActions": "Действия сообщения",
     "replyInThreadAction": "Ответить в ветке",
     "editAction": "Редактировать",

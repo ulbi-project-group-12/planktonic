@@ -81,11 +81,18 @@ export class MessagesController {
     return message;
   }
 
-  /** `?afterSeq=` / `?beforeSeq=` / `?aroundSeq=` / `?limit=` (optional strings on the wire; see `GetMessagesQuery`). */
+  /**
+   * `?afterSeq=` / `?beforeSeq=` / `?aroundSeq=` / `?aroundMessageId=` / `?limit=` (optional strings
+   * on the wire; see `GetMessagesQuery`).
+   */
   @Get()
   @ApiZodResponse(200, 'One page of the channel, oldest first', GetMessagesResponse)
   @ApiZodResponse(400, 'The channel id or the query failed its contract', ValidationErrorResponse)
-  @ApiZodResponse(404, 'No such channel', HttpErrorResponse)
+  @ApiZodResponse(
+    404,
+    'No such channel, or no such message in it (aroundMessageId)',
+    HttpErrorResponse,
+  )
   list(
     @Param({ schema: ChannelMessagesParams }) { channelId }: ChannelMessagesParams,
     @Query({ schema: GetMessagesQuery }) query: GetMessagesQuery,
