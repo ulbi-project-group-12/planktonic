@@ -193,3 +193,31 @@ export const NotificationUnreadCountResponse = z.object({
 });
 
 export type NotificationUnreadCountResponse = z.infer<typeof NotificationUnreadCountResponse>;
+
+/** Path params of `PATCH /notifications/:id/read`. */
+export const NotificationReadParams = z.object({ id: z.uuid() });
+
+export type NotificationReadParams = z.infer<typeof NotificationReadParams>;
+
+/**
+ * `PATCH /notifications/:id/read`: the stored read mark. A repeated request answers the same
+ * shape with the first `readAt` and changes nothing.
+ */
+export const NotificationReadResponse = z.object({
+  id: z.uuid(),
+  readAt: z.iso.datetime(),
+});
+
+export type NotificationReadResponse = z.infer<typeof NotificationReadResponse>;
+
+/**
+ * `PATCH /notifications/read-all`: every unread row created at or before `upTo` was marked read
+ * at that same instant. `readCount` says how many rows this request marked; a retry that found
+ * them read already answers `0` and causes no realtime event.
+ */
+export const NotificationReadAllResponse = z.object({
+  upTo: z.iso.datetime(),
+  readCount: z.number().int().min(0),
+});
+
+export type NotificationReadAllResponse = z.infer<typeof NotificationReadAllResponse>;

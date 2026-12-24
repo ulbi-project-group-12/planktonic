@@ -46,7 +46,9 @@ import {
   WORKSPACE_CHANGED_EVENT,
   WorkspaceChangedEvent,
   NOTIFICATION_NEW_EVENT,
+  NOTIFICATION_READ_EVENT,
   NotificationNewEvent,
+  NotificationReadEvent,
 } from './realtime.js';
 
 const message = {
@@ -491,6 +493,7 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         'ai:status',
         'ai:delta',
         'notification:new',
+        'notification:read',
       ].sort(),
     );
   });
@@ -566,5 +569,35 @@ describe('NotificationNewEvent', () => {
         notification: { ...notification, id: 'not-a-uuid' },
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('NotificationReadEvent', () => {
+  const readAt = '2026-12-21T10:00:00.000Z';
+
+  it('is named notification:read (UL-343)', () => {
+    expect(NOTIFICATION_READ_EVENT).toBe('notification:read');
+  });
+
+  it('carries either one id with its read mark or the read-all cutoff', () => {
+    const one = { id: notification.id, readAt };
+    const all = { all: true, upTo: readAt };
+
+    expect(NotificationReadEvent.parse(one)).toEqual(one);
+    expect(NotificationReadEvent.parse(all)).toEqual(all);
+  });
+
+  it('rejects an incomplete or mistyped payload', () => {
+    for (const broken of [
+      {},
+      { id: notification.id },
+      { id: 'not-a-uuid', readAt },
+      { id: notification.id, readAt: 'tomorrow' },
+      { all: true },
+      { all: false, upTo: readAt },
+      { upTo: readAt },
+    ]) {
+      expect(NotificationReadEvent.safeParse(broken).success).toBe(false);
+    }
   });
 });

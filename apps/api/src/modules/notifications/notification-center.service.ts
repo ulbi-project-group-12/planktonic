@@ -1,12 +1,18 @@
 import { Injectable } from '@nestjs/common';
-import type {
-  ListNotificationsQuery,
-  ListNotificationsResponse,
-  NotificationItem,
-  NotificationMessage,
-  NotificationUnreadCountResponse,
+import {
+  NOTIFICATION_READ_EVENT,
+  type ListNotificationsQuery,
+  type ListNotificationsResponse,
+  type NotificationItem,
+  type NotificationMessage,
+  type NotificationReadAllResponse,
+  type NotificationReadResponse,
+  type NotificationUnreadCountResponse,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
+import { apiError } from '../../core/errors/api-error.js';
+import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { userRoom } from '../../core/realtime/rooms.js';
 import {
   type NotificationMessageRow,
   type NotificationRow,
@@ -54,6 +60,7 @@ export class NotificationCenterService {
   constructor(
     private readonly repository: NotificationsRepository,
     private readonly access: AccessService,
+    private readonly realtime: RealtimePublisher,
   ) {}
 
   async list(userId: string, query: ListNotificationsQuery): Promise<ListNotificationsResponse> {
@@ -117,5 +124,39 @@ export class NotificationCenterService {
 
   async unreadCount(userId: string): Promise<NotificationUnreadCountResponse> {
     return { unreadCount: await this.repository.countUnread(userId) };
+  }
+
+  /**
+   * Marks one of the caller's own notifications read (UL-343). There is no separate access check:
+   * the repository's atomic write is scoped by user id, so a notification the caller does not own
+   * is indistinguishable from one that does not exist and answers 404. A repeat keeps the first
+   * `readAt`; only the request that actually wrote it announces `notification:read`.
+   */
+  async markRead(userId: string, id: string): Promise<NotificationReadResponse> {
+    const marked = await this.repository.markRead(userId, id, new Date());
+    if (marked === null) throw apiError(404, 'notification.not_found');
+    const response = { id, readAt: marked.readAt.toISOString() };
+    if (marked.changed) this.realtime.publish(userRoom(userId), NOTIFICATION_READ_EVENT, response);
+    return response;
+  }
+
+  /**
+   * Reads every notification that exists at the click — exactly those created at or before
+   * `upTo` (UL-343). One statement is the whole commit; when it is over, the event goes out with
+   * the cutoff a notification created after the click can be compared with. Concurrent or repeated
+   * read-alls are safe: the database counts only rows each call actually marked, and a call that
+   * marked none announces nothing.
+   */
+  async markAllRead(userId: string): Promise<NotificationReadAllResponse> {
+    const upTo = new Date();
+    const readCount = await this.repository.markAllRead(userId, upTo);
+    const response = { upTo: upTo.toISOString(), readCount };
+    if (readCount > 0) {
+      this.realtime.publish(userRoom(userId), NOTIFICATION_READ_EVENT, {
+        all: true,
+        upTo: response.upTo,
+      });
+    }
+    return response;
   }
 }
