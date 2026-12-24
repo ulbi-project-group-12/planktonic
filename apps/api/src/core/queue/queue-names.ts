@@ -18,6 +18,8 @@ export const QUEUES = {
   filesSweep: 'files.sweep',
   /** A task got a new assignee (UL-292): the notification of UL-345 starts here. */
   taskAssigned: 'task.assigned',
+  /** A task became blocked (UL-305): the notification of UL-345 starts here. */
+  taskBlocked: 'task.blocked',
   /** Hourly scan for deadlines within the next 24 hours (UL-309): writes `task.due_soon` events. */
   tasksDeadline: 'tasks.deadline',
   /** A task's deadline is near (UL-309): the notification of UL-345 starts here. */
