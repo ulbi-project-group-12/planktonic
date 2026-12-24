@@ -173,7 +173,7 @@ jobs:
   # Whether the e2e and e2e-multi jobs have anything to test. A job-level gate, not a workflow
   # path filter (see the header): the workflow always runs, and a job skipped by its own `if:`
   # reports success, so both can be required checks. This job is required too: when it fails or is
-  # cancelled, the two jobs that need it are skipped, and only its own status blocks the merge.
+  # cancelled, `e2e-multi` is skipped, and only this job's own status blocks the merge for it.
   # A pull request checks out its merge commit, whose first parent is the base tip:
   # `HEAD^1..HEAD` is the change as it would merge. A push to main always runs e2e (one run per
   # merge); a merge queue entry never does (see the header).
@@ -206,17 +206,26 @@ jobs:
           run=$(node scripts/e2e-changed.mjs HEAD^1 HEAD)
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
-  # Browser harness (UL-207). A required check (UL-742). It uses its own database and
-  # Redis logical DB so the integration job's destructive test stand can never intersect it.
-  # It runs only when `e2e-changes` found something it covers.
-  e2e:
-    name: e2e
+  # Browser harness (UL-207), in parallel parts (UL-912); the required check is the `e2e` job
+  # below. Each part has its own stand: a database and a Redis logical DB apart from the
+  # integration job's destructive one. Playwright splits the suite by whole files and runs the
+  # `setup` project in every part that needs it. The parts run only when `e2e-changes` found
+  # something they cover.
+  # No `name:` here: the checks are `e2e-shard (1)`, `e2e-shard (2)`, or `e2e-shard` when skipped,
+  # and scripts/staging-green.mjs finds them by that prefix.
+  e2e-shard:
     needs: e2e-changes
     if: needs.e2e-changes.outputs.run == 'true'
+    strategy:
+      # A failed part must not hide what the other one finds.
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-24.04
-    # Took up to 13 min on green runs (2026-12-17 to 24), most of the excess in a slow package
-    # mirror, and every new scenario adds to it.
-    timeout-minutes: 20
+    # The whole suite in one job took up to 13 min on green runs (2026-12-17 to 24), most of the
+    # excess in a slow package mirror, which slows a part just as much. If a part nears this limit,
+    # add a number to the matrix.
+    timeout-minutes: 15
     services:
       postgres:
         image: pgvector/pgvector:0.8.6-pg18@sha256:2ba9ca5f2e7daa0f0e7723cba1ee9167bab54efd3640516a44ac1a928dd67e7a
@@ -307,17 +316,41 @@ jobs:
           docker logs seaweedfs
           exit 1
       - name: Run browser tests
-        run: pnpm e2e
+        run: pnpm e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - name: Upload Playwright failure artifacts
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-e2e-artifacts
+          name: playwright-e2e-artifacts-${{ matrix.shard }}
           path: |
             e2e/playwright-report/
             e2e/test-results/
           if-no-files-found: warn
           retention-days: 7
+
+  # The required check for the browser tests (UL-742): green only when every part above passed.
+  # GitHub counts a skipped required job as passed, so this job is skipped in one case only:
+  # `e2e-changes` succeeded and answered `false`. `always()` keeps it running when a part failed,
+  # timed out, was cancelled or was skipped, or when `e2e-changes` itself did not succeed.
+  e2e:
+    name: e2e
+    needs: [e2e-changes, e2e-shard]
+    if: >-
+      always() &&
+      !(needs.e2e-changes.result == 'success' && needs.e2e-changes.outputs.run == 'false')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check that every part passed
+        env:
+          CHANGES: ${{ needs.e2e-changes.result }}
+          SHARDS: ${{ needs.e2e-shard.result }}
+        run: |
+          echo "e2e-changes: $CHANGES, e2e-shard: $SHARDS"
+          if [ "$CHANGES" != success ] || [ "$SHARDS" != success ]; then
+            echo "::error::The browser tests did not pass: see the e2e-changes and e2e-shard jobs of this run."
+            exit 1
+          fi
 
   # Two users on two api instances (UL-197, UL-198): the realtime compose stand (two api
   # replicas and the web app behind Traefik with the sticky cookie io_srv) built from this

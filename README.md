@@ -595,7 +595,9 @@ checklist:
   [apps/api/README.md](apps/api/README.md#integration-tests-real-services).
 - `e2e` and `e2e-multi` run the browser tests ([e2e/README.md](e2e/README.md)). `e2e-changes`
   decides whether a pull request changes anything they cover; if not, both are skipped, which
-  counts as passed.
+  counts as passed. The `e2e` tests run in two parallel jobs, `e2e-shard (1)` and `e2e-shard (2)`;
+  `e2e` itself only checks that both passed. A failed part uploads its report and traces as
+  `playwright-e2e-artifacts-1` or `-2`.
 - `pr-hygiene` only warns: a missing `UL-n` / `[no-ticket]` in the title, or more than 600 changed
   lines. It never blocks.
 - Each job restores the local Turbo cache (`.turbo/cache`) through `actions/cache`, so unchanged
