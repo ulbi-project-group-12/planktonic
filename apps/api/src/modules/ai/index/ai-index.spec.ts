@@ -218,6 +218,11 @@ function post(count: number, text = SECRET): void {
 const edit = (seq: number, bodyText: string) => Object.assign(rows[seq - 1]!, { bodyText });
 const remove = (seq: number) =>
   Object.assign(rows[seq - 1]!, { bodyText: '', deletedAt: new Date() });
+/** The first slot is given, the second one only after a delay. */
+const closeGateAfterOne = () =>
+  gate.acquire
+    .mockResolvedValueOnce({ allowed: true, day: 1 })
+    .mockResolvedValueOnce({ allowed: false, reason: 'minute', retryInMs: 1000 });
 
 beforeAll(() => fake.start());
 afterAll(() => fake.stop());
@@ -1252,6 +1257,25 @@ describe('ai.index reindex-channel', () => {
           counts: { embedded: 2, unsettled: 0 },
         });
       });
+
+      it('takes it off the count once, also when the job waits again after the second read', async () => {
+        pauseAfterPage();
+        post(5);
+        fake.whileOpen = () => {
+          edit(5, `edit ${String(fake.requests.length)}`);
+        };
+        expect(await failure()).toBeInstanceOf(DelayedError);
+        fake.whileOpen = undefined;
+        post(20);
+        closeGateAfterOne();
+        expect(await failure({ batchSize: 1 })).toBeInstanceOf(DelayedError);
+        expect(data).toMatchObject({ cursor: '11', tries: '1:0=1' });
+
+        expect(await run()).toMatchObject({
+          outcome: 'DONE',
+          counts: { embedded: 1, unsettled: 0 },
+        });
+      });
     });
 
     it('do not make it read a full window twice', async () => {
@@ -1412,11 +1436,6 @@ describe('ai.index reindex-windows', () => {
       () => undefined,
       (error: unknown) => error as Error,
     );
-  /** The first slot is given, the second one only after a delay. */
-  const closeGateAfterOne = () =>
-    gate.acquire
-      .mockResolvedValueOnce({ allowed: true, day: 1 })
-      .mockResolvedValueOnce({ allowed: false, reason: 'minute', retryInMs: 1000 });
 
   it('still knows its windows after a delay, and sends only the rest', async () => {
     post(25);
@@ -1533,6 +1552,72 @@ describe('ai.index reindex-windows', () => {
 
     expect(await windows('3')).toMatchObject({ outcome: 'PARTIAL', counts: { unsettled: 1 } });
     expect(fake.requests).toHaveLength(3);
+  });
+
+  it('counts nothing for a text that was sent once and is deleted while the job waits', async () => {
+    post(25);
+    closeGateAfterOne();
+    expect(await failed(windows('15', { batchSize: 1 }))).toBeInstanceOf(DelayedError);
+    expect(data).toMatchObject({ tries: '1:0=1' });
+    for (let seq = 1; seq <= 20; seq += 1) remove(seq);
+
+    expect(await again()).toMatchObject({ outcome: 'DONE', counts: { unsettled: 0 } });
+  });
+
+  describe('when it waits after a text that changed at every try', () => {
+    beforeEach(async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      post(25);
+      fake.whileOpen = () => {
+        edit(3, `edit ${String(fake.requests.length)}`);
+      };
+      let paused = false;
+      updateData.mockImplementation((next) => {
+        data = next as typeof data;
+        if (data.unsettled === '1' && !paused) {
+          paused = true;
+          vi.setSystemTime(Date.now() + AI_INDEX_SLICE_MS);
+        }
+        return Promise.resolve();
+      });
+      expect(await failed(windows('15', { batchSize: 1 }))).toBeInstanceOf(DelayedError);
+      expect(data).toMatchObject({ tries: '1:0=4', unsettled: '1' });
+      fake.reset();
+    });
+
+    it('no longer counts it when its messages are deleted meanwhile', async () => {
+      for (let seq = 1; seq <= 20; seq += 1) remove(seq);
+
+      expect(await again()).toMatchObject({
+        outcome: 'DONE',
+        counts: { embedded: 1, unsettled: 0 },
+      });
+      expect([...chunks.keys()]).toEqual(['11:0']);
+    });
+
+    it('takes it off the count once, also when the job waits again', async () => {
+      for (let seq = 1; seq <= 20; seq += 1) remove(seq);
+      gate.acquire
+        .mockImplementationOnce(() => {
+          edit(23, 'newer');
+          return Promise.resolve({ allowed: true, day: 1 });
+        })
+        .mockResolvedValueOnce({ allowed: false, reason: 'minute', retryInMs: 1000 });
+      expect(await failed(again())).toBeInstanceOf(DelayedError);
+      expect(data).toEqual({ channelId: CHANNEL, seq: '15', basis: basis(), tries: '11:0=1' });
+
+      expect(await again()).toMatchObject({ outcome: 'DONE', counts: { unsettled: 0 } });
+    });
+
+    it('does not send it again while it is there, and ends PARTIAL', async () => {
+      edit(3, 'one more edit');
+
+      expect(await again()).toMatchObject({
+        outcome: 'PARTIAL',
+        counts: { embedded: 1, unsettled: 1 },
+      });
+      expect(fake.inputs.flat().join()).not.toContain('one more edit');
+    });
   });
 
   it('does not pay for a refused text again after a delay, and still ends PARTIAL', async () => {

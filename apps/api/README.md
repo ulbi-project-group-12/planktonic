@@ -617,6 +617,14 @@ stay out until another change nearby or `ai reindex-channel`. The job also runs 
 indexed yet and embeds only those windows. Names of people and channels in `content` can be old, so a
 search must show the text of the live messages, never `content`.
 
+All of this needs every api and every worker to run a version with UL-389, so set the `EMBED_*`
+variables only then. An older api accepts an edit or a deletion and leaves the old text in
+`ai_chunks`, without an event; an older worker can take a `reindex-windows` job from the shared queue
+and drop it. A later start of the newer version repairs neither. After a rollback, or a deploy that
+mixed the versions while something was indexed, run `ai reindex-channel` for every indexed channel
+once only the newer version runs
+([docs/platform-admin.md](../../docs/platform-admin.md#index-a-channel-for-the-ai-search)).
+
 **AI requests whose job is lost (UL-847).** Every minute `ai.request_sweep` looks at the open
 `ai_requests` older than 2 minutes. The state of the `ai.generate` job in Redis decides, not the
 age: a waiting, active or delayed job is alive, so a request held back by the provider's limits is

@@ -177,15 +177,21 @@ export class ChannelWindowIndexer {
     const { confirmSend, confirmSendNow, progress: state } = run;
     const { counts } = state;
     // A refusal holds for the text and the model it was given for: both are in the hash. Once the
-    // chunk at that place is another one, it is forgotten and the new text gets its own try.
+    // chunk at that place is another one, it is forgotten and the new text gets its own try. A place
+    // that kept changing is no longer counted once it is gone; one that is still there has no try left.
     const forgetReplaced = (windows: readonly bigint[], built: readonly ChannelChunk[]) => {
       const read = new Set(windows.map(String));
+      const isRead = (key: string) => read.has(key.slice(0, key.indexOf(':')));
       const current = new Set(built.map(versionKey));
-      const kept = state.refused.filter(
-        (key) => !read.has(key.slice(0, key.indexOf(':'))) || current.has(key),
-      );
+      const kept = state.refused.filter((key) => !isRead(key) || current.has(key));
       counts.refused -= state.refused.length - kept.length;
       state.refused = kept;
+      const places = new Set(built.map(chunkKey));
+      for (const [key, count] of state.tries) {
+        if (count <= AI_INDEX_MAX_TRIES || !isRead(key) || places.has(key)) continue;
+        state.tries.delete(key);
+        counts.unsettled -= 1;
+      }
     };
     const isRefused = (chunk: ChannelChunk) => state.refused.includes(versionKey(chunk));
     const triesOf = (chunk: ChannelChunk) => state.tries.get(chunkKey(chunk)) ?? 0;

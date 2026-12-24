@@ -86,6 +86,11 @@ membership exists and `grant` refuses, or the role is set and the invite is refu
 
 ## Index a channel for the AI search
 
+Set the `EMBED_*` variables on a server only once every api and every worker there runs a version with
+UL-389. An older api leaves the text of a deleted or edited message in the index, and an older worker
+can drop the job that builds the windows around it again. See
+[after a rollback](#after-a-rollback-to-a-version-without-ul-389) if the versions did mix.
+
 The same CLI queues the indexing of one public or private channel (UL-387):
 
 ```bash
@@ -137,6 +142,26 @@ refused (`ai_index.channel_not_indexed`), an unknown id too (`ai_index.channel_n
 somebody forwarded from such a conversation to a channel is not sent either, only the note on it. The
 same goes for text whose source channel no longer exists; if it was indexed before that, run the
 command for the channel it was forwarded to.
+
+### After a rollback to a version without UL-389
+
+This also holds for a deploy during which old and new versions ran side by side while something was
+indexed. Messages that were edited or deleted through an old api still have their old text in
+`ai_chunks`, and going back to the newer version does not remove it: deleting such a message again
+changes nothing. Once every api and every worker runs the newer version, with AI switched on and the
+`EMBED_*` variables set, run the command for every indexed channel. These are the channels
+with rows and those the command was run for, as a small one may have lost its only rows:
+
+```sql
+SELECT channel_id::text FROM ai_chunks WHERE channel_id IS NOT NULL
+UNION
+SELECT target_id FROM audit_log WHERE action = 'ai_index.reindex_channel';
+```
+
+The run compares every window with the live messages. It deletes the rows whose text is gone, replaces
+the changed ones and builds what a dropped job left out; what did not change is not sent again. The
+old text is out for certain only when the job has ended `DONE` or `PARTIAL`: a changed row stays until
+its new text has been sent. A run that ends `DISABLED` or fails proves nothing, so run it again.
 
 ## Locally
 
