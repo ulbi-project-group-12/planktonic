@@ -19,6 +19,7 @@ model Workspace {
   files         File[]
   notifications Notification[]
   aiRequests    AiRequest[]
+  aiChunks      AiChunk[]
 
   @@map("workspaces")
 }

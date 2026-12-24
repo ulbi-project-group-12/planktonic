@@ -39,6 +39,7 @@ export {
   applyChannelUpdated,
   applyDirectMessagesChanged,
   invalidateChannelDetail,
+  onChannelsLost,
   subscribeToChannelAccess,
   useChannelAccessEvents,
 } from './model/access-events';

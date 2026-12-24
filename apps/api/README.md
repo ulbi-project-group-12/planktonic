@@ -173,6 +173,8 @@ variable and the rule, never the value, and the process exits 1.
 | `QUEUE_DEBUG`                                                                 | `true` or `false`: `POST /api/debug/queue/ping` (worker check)                                                                                                                                                                      | `false`                                                   |
 | `WORKER_SHUTDOWN_TIMEOUT_MS`                                                  | worker: ms to wait for active jobs after SIGTERM (1000–600000)                                                                                                                                                                      | `25000`                                                   |
 | `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `AI_CHAT_MODEL`                          | worker only (`worker-env.ts`, UL-382): any OpenAI-compatible endpoint, its key and the default chat model; all three or none. The api's schema drops them                                                                           | off (AI disabled)                                         |
+| `EMBED_BASE_URL`, `EMBED_API_KEY`, `AI_EMBED_MODEL`, `EMBED_DIM`              | worker only (UL-387): an OpenAI-compatible embedding endpoint, its key, the model (`bge-m3`) and its vector size, which must be 1024; all four or none                                                                              | off (nothing is indexed)                                  |
+| `AI_EMBED_BATCH_SIZE`, `AI_SHARED_EMBED_TPD`, `AI_SHARED_EMBED_RPM`           | worker only (UL-387): texts per request (1–100), tokens per UTC day (at least 100000 and 2500 per text of a batch) and requests per minute                                                                                          | `10`, `9000000`, `300`                                    |
 | `MOBILE_MIN_VERSION_IOS`                                                      | `major.minor.patch`: lowest iOS app version served, else 426                                                                                                                                                                        | `0.0.0` (no minimum)                                      |
 | `MOBILE_MIN_VERSION_ANDROID`                                                  | `major.minor.patch`: lowest Android app version served                                                                                                                                                                              | `0.0.0` (no minimum)                                      |
 | `MOBILE_STORE_URL_IOS`                                                        | `https://` App Store page sent with the 426                                                                                                                                                                                         | none                                                      |
@@ -521,6 +523,11 @@ Redis against `ai.shared_limits` (per minute and per UTC day; background jobs ge
 both). Over a limit, or after the provider's 429, an `ai.generate` request stays `QUEUED` with a
 queue position and its job moves to the delayed set without spending an attempt. A spent day makes
 a new interactive `POST /ai/requests` answer 429 `ai.quota_exhausted`. Keys are `ai:gate:<key>:*`.
+The embedding key `embed:shared` (UL-387) has limits of its own, from `AI_SHARED_EMBED_RPM` and
+`AI_SHARED_EMBED_TPD`, and its day window counts tokens: a call reserves an estimate, which the
+provider's usage then corrects. So the fifth of the day kept for people is a reserve by estimate: a
+background call that costs more than its estimate can take some of it, and after that background
+calls are refused until the next UTC day.
 A handler must let `ProviderGateBusyError` through, and the whole job runs again after it, so a
 handler that makes several model calls must keep what it already has.
 

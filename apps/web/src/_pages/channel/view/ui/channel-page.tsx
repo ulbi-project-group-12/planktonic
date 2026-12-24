@@ -23,7 +23,8 @@ export async function ChannelPage({ params, searchParams }: ChannelPageProps) {
   // A malformed id is ignored: the channel still opens, at its newest messages.
   const target = ChannelId.safeParse(thread === undefined ? message : undefined);
 
-  if (!ChannelId.safeParse(channelId).success) {
+  const channel = ChannelId.safeParse(channelId);
+  if (!channel.success) {
     notFound();
   }
 
@@ -40,7 +41,8 @@ export async function ChannelPage({ params, searchParams }: ChannelPageProps) {
   return (
     <ChannelView
       workspaceSlug={workspaceSlug}
-      channelId={channelId}
+      // The api writes ids in lower case, and the cache is kept by them: one channel, one entry.
+      channelId={channel.data.toLowerCase()}
       targetMessageId={target.success ? target.data.toLowerCase() : undefined}
       jumpToSeq={jumpToSeq}
       aiAssistant={isAiPanelEnabled(process.env.AI_PANEL_ENABLED)}

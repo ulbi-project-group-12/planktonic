@@ -2,11 +2,12 @@ import { useState } from 'react';
 import {
   type InfiniteData,
   type QueryClient,
+  replaceEqualDeep,
   useInfiniteQuery,
   type UseInfiniteQueryResult,
   useQueryClient,
 } from '@tanstack/react-query';
-import type { ChannelUnread, MessageResponse } from '@app/contracts';
+import { type ChannelUnread, isStaleCopy, type MessageResponse } from '@app/contracts';
 import { findChannelUnread, useGroupConversations } from '@/entities/channel';
 import {
   messagesList,
@@ -14,6 +15,14 @@ import {
   useChannelList,
   useChannelListDirectMessages,
 } from '@/shared/api';
+import {
+  followRead,
+  keepReadOnlyFields,
+  noteMessageChange,
+  type QueryRead,
+  readUnderWay,
+  withNewerPages,
+} from './message-copies';
 
 /**
  * A window of the channel's history around its first unread message (UL-233), apart from the live
@@ -182,6 +191,25 @@ function selectWindow(data: UnreadWindowData) {
 }
 
 /**
+ * The result of a read with what has changed since it began. Paging brings one page and the others
+ * as they were when it was asked for: those are taken from the cache, where events have patched them.
+ */
+function mergeWindowRead(
+  current: UnreadWindowData | undefined,
+  incoming: UnreadWindowData,
+  read: QueryRead,
+): UnreadWindowData {
+  // A write into the cache by hand.
+  if (!incoming.pages.some((page) => read.pages.has(page))) return incoming;
+  const pages = incoming.pages.map((page, index) => {
+    const cursor = incoming.pageParams[index];
+    const cached = current?.pages.find((_, at) => current.pageParams[at] === cursor);
+    return read.pages.has(page) ? page : (cached ?? page);
+  });
+  return withNewerPages(current, { ...incoming, pages }, read.changes());
+}
+
+/**
  * The window around `aroundSeq`, or an idle query while it is `null`. A snapshot paged on demand:
  * no refetch on focus or on an interval (a refetch would reload every page and move the reader),
  * and dropped as soon as the reader leaves it.
@@ -189,6 +217,8 @@ function selectWindow(data: UnreadWindowData) {
 export type UnreadWindowQuery = UseInfiniteQueryResult<{ messages: MessagesList200['messages'] }>;
 
 export function useUnreadWindow(channelId: string, aroundSeq: string | null): UnreadWindowQuery {
+  const queryClient = useQueryClient();
+  const queryKey = unreadWindowKey(channelId, aroundSeq ?? '');
   // The page param is the whole cursor union: later pages are fetched with the other two cursors.
   return useInfiniteQuery<
     MessagesList200,
@@ -197,7 +227,7 @@ export function useUnreadWindow(channelId: string, aroundSeq: string | null): Un
     ReturnType<typeof unreadWindowKey>,
     UnreadWindowCursor
   >({
-    queryKey: unreadWindowKey(channelId, aroundSeq ?? ''),
+    queryKey,
     enabled: aroundSeq !== null,
     initialPageParam: { aroundSeq: aroundSeq ?? '1' },
     getPreviousPageParam: (first, _pages, cursor) => olderWindowCursor(first, cursor),
@@ -208,8 +238,32 @@ export function useUnreadWindow(channelId: string, aroundSeq: string | null): Un
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     select: selectWindow,
-    queryFn: ({ pageParam, signal }) =>
-      messagesList(channelId, { ...pageParam, limit: String(UNREAD_WINDOW_LIMIT) }, { signal }),
+    queryFn: async ({ pageParam, signal }) => {
+      const read = followRead(queryClient, queryKey, signal, channelId);
+      const page = await messagesList(
+        channelId,
+        { ...pageParam, limit: String(UNREAD_WINDOW_LIMIT) },
+        { signal },
+      );
+      return read.take(page);
+    },
+    structuralSharing: (previous, next) => {
+      // The observer shares the selected rows here too.
+      const read =
+        next && typeof next === 'object' && 'pages' in next
+          ? readUnderWay(queryClient, queryKey)
+          : undefined;
+      return replaceEqualDeep(
+        previous,
+        read
+          ? mergeWindowRead(
+              previous as UnreadWindowData | undefined,
+              next as UnreadWindowData,
+              read,
+            )
+          : next,
+      );
+    },
   });
 }
 
@@ -233,7 +287,8 @@ export function useUnreadWindow(channelId: string, aroundSeq: string | null): Un
  * `jumpTo` (a search hit, UL-366) wins over the unread position: the window opens there at once,
  * but `pending` still says whether the read pointer is known. A new `jumpTo` in the same channel
  * opens a new window. `open` is the same kind of explicit jump to the first unread message; its
- * `revision` remounts the window even when the seq did not change.
+ * `revision` remounts the window even when the seq did not change. With `page`, the answer around
+ * that seq which the caller already has (a link to a message, UL-861), the window asks for nothing.
  */
 export function useUnreadWindowTarget(
   workspaceSlug: string,
@@ -257,7 +312,7 @@ export function useUnreadWindowTarget(
   revision: number;
   unread: ChannelUnread | undefined;
   leave: () => void;
-  open: (seq: string) => void;
+  open: (seq: string, page?: MessagesList200) => void;
 } {
   const queryClient = useQueryClient();
   // The same queries the sidebar runs: shared from the cache, and their answers re-render this.
@@ -366,11 +421,27 @@ export function useUnreadWindowTarget(
           : { ...state, aroundSeq: null, decided: true },
       );
     },
-    open: (seq) => {
+    open: (seq, page) => {
       // A window already open at this seq may have dropped the page that holds it (`maxPages`).
       const key = unreadWindowKey(channelId, seq);
       const cached = queryClient.getQueryData<UnreadWindowData>(key);
-      if (cached && !cached.pages.some((page) => page.messages.some((row) => row.seq === seq))) {
+      const holdsSeq = cached?.pages.some(({ messages }) => messages.some((r) => r.seq === seq));
+      if (page && !holdsSeq) {
+        // Dropped with the window like one it loaded itself: the default would keep it for minutes,
+        // and a cache entry never takes a shorter time later.
+        queryClient.setQueryDefaults([WINDOW_KEY], { gcTime: 0 });
+        queryClient.setQueryData<UnreadWindowData>(key, {
+          pages: [page],
+          pageParams: [{ aroundSeq: seq }],
+        });
+      } else if (page && cached) {
+        // The window has the rows already, and where the reader is among them. It is never read
+        // again by itself, so it takes what the page knows better: an edit whose event was lost.
+        queryClient.setQueryData<UnreadWindowData>(
+          key,
+          page.messages.reduce((data, row) => patchPages(data, row, isStaleCopy, true), cached),
+        );
+      } else if (cached && !holdsSeq) {
         void queryClient.resetQueries({ queryKey: key, exact: true });
       }
       setTarget((state) => ({
@@ -385,45 +456,37 @@ export function useUnreadWindowTarget(
   };
 }
 
-function keepWindowExtras(cached: MessageResponse, message: MessageResponse): MessageResponse {
-  let next = message;
-  if (next.tasks === undefined && cached.tasks !== undefined) {
-    next = { ...next, tasks: cached.tasks };
-  }
-  if (next.reactions === undefined && cached.reactions !== undefined && next.deletedAt === null) {
-    next = { ...next, reactions: cached.reactions };
-  }
-  return next;
-}
-
 /** Replaces `message` in a window page set; `keep` says whether a cached copy wins over it. */
 function patchPages(
   data: UnreadWindowData,
   message: MessageResponse,
   keep: (cached: MessageResponse, incoming: MessageResponse) => boolean,
+  fromHistory = false,
 ): UnreadWindowData {
   const pages = data.pages.map((page) => {
     const cached = page.messages.find((item) => item.id === message.id);
     if (cached === undefined || keep(cached, message)) return page;
     return {
       ...page,
-      // A mutation answer carries no task plaques (UL-284) or reaction chips (UL-246): the cached
-      // ones stay, except chips on a tombstone.
       messages: page.messages.map((item) =>
-        item.id === message.id ? keepWindowExtras(item, message) : item,
+        item.id === message.id ? keepReadOnlyFields(item, message, fromHistory) : item,
       ),
     };
   });
   return pages.some((page, index) => page !== data.pages[index]) ? { ...data, pages } : data;
 }
 
-/** Applies an edited or deleted message to every open window of its channel. */
+/**
+ * Applies an edited or deleted message to every open window of its channel. A page that is still
+ * being read for one gets it as it opens (`followMessageChanges`).
+ */
 export function patchUnreadWindows(
   queryClient: QueryClient,
   channelId: string,
   message: MessageResponse,
   keep: (cached: MessageResponse, incoming: MessageResponse) => boolean,
 ): void {
+  noteMessageChange(queryClient, channelId, message);
   queryClient.setQueriesData<UnreadWindowData>(
     { queryKey: unreadWindowsKey(channelId) },
     (current) => (current ? patchPages(current, message, keep) : current),
