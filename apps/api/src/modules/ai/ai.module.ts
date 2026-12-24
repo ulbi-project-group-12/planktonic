@@ -23,6 +23,7 @@ import { AiChunkRepository } from './index/ai-chunk.repository.js';
 import { AI_INDEX_JOBS, type AiIndexJobHandler } from './index/ai-index-job.js';
 import { AiIndexProcessor } from './index/ai-index.processor.js';
 import { ChannelIndexHandler } from './index/channel-index.handler.js';
+import { ChannelWindowsHandler } from './index/channel-windows.handler.js';
 import { ProviderGate } from './provider-gate.js';
 
 /** The api reads the gate (quota, queue estimate), the worker also takes its slots. */
@@ -107,9 +108,10 @@ export class AiModule {}
     // The search index (UL-387): a new source adds its handler to both places.
     AiChunkRepository,
     ChannelIndexHandler,
+    ChannelWindowsHandler,
     {
       provide: AI_INDEX_JOBS,
-      inject: [ChannelIndexHandler],
+      inject: [ChannelIndexHandler, ChannelWindowsHandler],
       useFactory: (...handlers: AiIndexJobHandler[]) => handlers,
     },
     AiIndexProcessor,

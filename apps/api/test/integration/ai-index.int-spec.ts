@@ -181,7 +181,11 @@ describe('indexing a channel', () => {
   it('deletes the row of a window without text and sends nothing', async () => {
     const { channelId, ids } = await channelWith(2);
     await index(channelId);
-    for (const id of ids) await deleteMessage(app(), channelId, id);
+    // Not through the route: that removes the row itself (UL-389).
+    await stand.prisma.message.updateMany({
+      where: { id: { in: ids } },
+      data: { body: '', bodyText: '', deletedAt: new Date() },
+    });
 
     expect(await sentBy(channelId)).toEqual([]);
     expect(await chunks()).toEqual([]);
@@ -395,7 +399,8 @@ describe('the clean-up after a refusal', () => {
     async () => {
       const { channelId, ids } = await channelWith(2);
       await index(channelId);
-      expect((await patchMessage(app(), channelId, ids[0]!, 'newer', 1)).ok).toBe(true);
+      // Not through the route: that removes the old row (UL-389).
+      await stand.prisma.message.update({ where: { id: ids[0]! }, data: { bodyText: 'newer' } });
       const { name } = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
       const messages = await repository().readMessages(channelId, [1n]);
       const [chunk] = buildChannelChunks(name!, [1n], messages, MODEL);

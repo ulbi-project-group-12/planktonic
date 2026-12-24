@@ -57,6 +57,13 @@ export function windowSeqs(lastSeq: bigint, from: bigint, count: number): bigint
   return seqs;
 }
 
+/** The windows that hold this message: one or two of those that exist, in order. */
+export function windowsOfSeq(seq: bigint, lastSeq: bigint): bigint[] {
+  const step = BigInt(AI_WINDOW_STEP);
+  const last = ((seq - 1n) / step) * step + 1n;
+  return last === 1n ? windowSeqs(lastSeq, 1n, 1) : windowSeqs(lastSeq, last - step, 2);
+}
+
 export function windowEnd(windowSeq: bigint): bigint {
   return windowSeq + BigInt(AI_WINDOW_SIZE - 1);
 }

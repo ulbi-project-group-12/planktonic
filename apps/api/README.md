@@ -557,9 +557,13 @@ old worker has stopped: only those windows are sent again.
   call the job waits for nothing: it asks the switch once more from memory (`aiSwitchNow`).
 - **Forwarded text.** Direct and group conversations never go to the provider, and neither does their
   text that somebody forwarded to a channel: only the forwarder's note is indexed. The type of the
-  channel the text first came from decides, whoever still reads it. A deleted original changes nothing;
-  once its channel is gone nobody can tell what it was, so that text is left out too, from the next run
-  on. Text from a public or private channel of the workspace is indexed with the note.
+  channel the text first came from decides, whoever still reads it, in every job that builds a window.
+  Text from a public or private channel of the workspace is indexed with the note. A copy is a message
+  of its own, so an edited or deleted original changes nothing. A source channel that is gone counts as
+  closed, but rows that are already stored do not follow by themselves: the text leaves the index when
+  the copy or a message in the same windows is edited or deleted, or with the next run for the
+  channel. The product has no way to delete a channel or to turn it into a conversation today; what
+  adds one must take care of these rows.
 - **The switch.** A worker that has seen AI switched off makes no further call: the job ends
   `DISABLED`, and what earlier calls sent stays sent. It learns of the change through Redis, normally
   within 2 s; if that notice is lost, it can go on sending for up to 60 s, as long as its copy of the
@@ -577,11 +581,14 @@ old worker has stopped: only those windows are sent again.
 
 How the job ends:
 
-- `DONE`: every message up to `upToSeq` (in the log line and the result) is in the index, made by the
-  current model, as of the end of the job. What was sent after the job read its last window waits for
-  the next run. A long message is cut: with its note and forwarded text it gets 2000 UTF-16 units, the
-  `…` at the cut included (`AI_CHUNK_MESSAGE_CHARS`), and the rest is not in the index. A channel
-  without any text ends so too, with an empty index.
+- `DONE`: every message up to `upToSeq` (in the log line and the result) was checked and is in the
+  index, made by the current model. `upToSeq` is no upper bound of what was sent or stored: a message
+  that comes while the last window is being read may be in it already. `DONE` does not promise that the
+  windows of a message that was edited or deleted behind the job's place are built again yet: the old
+  text is out of the index at once, and a job of their own builds them (UL-389, below). A long message
+  is cut: with its note and forwarded text it gets 2000 UTF-16 units, the `…` at the cut included
+  (`AI_CHUNK_MESSAGE_CHARS`), and the rest is not in the index. A channel without any text ends so too,
+  with an empty index.
 - `PARTIAL`: some chunks were left out, or a worker that still ran with another model wrote rows
   meanwhile. Run the command again; after a change of the model, once the old worker has stopped.
 - failed, without a retry: some chunks were refused and the index has none of this channel made by the
@@ -591,13 +598,32 @@ How the job ends:
   or the provider, but 20 texts of one page can also be at fault themselves.
 - `SKIPPED`: the channel was deleted, or is not one that is indexed.
 
-**No `EMBED_*` keys on a server before UL-389 is deployed there.** Until then deleting or
-editing a message does not touch `ai_chunks`, so its old text would stay in the index until the
-channel is indexed again.
-
-Direct and group conversations are not indexed. Indexing starts from the server CLI
+Direct and group conversations are not indexed. A whole channel is indexed from the server CLI
 ([docs/platform-admin.md](../../docs/platform-admin.md#index-a-channel-for-the-ai-search)). A new
 source is a handler in `AI_INDEX_JOBS`; its jobs carry ids only, and every one names a priority.
+
+**A deleted or edited message leaves the index at once (UL-389).** The transaction that deletes a
+message, or changes its text, also deletes the `ai_chunks` rows that name it. From its commit on no row
+holds the old text, whatever the worker, the switch or the provider do. An edit that leaves the plain
+text as it was keeps its rows. Both also write `ai.index.windows`, whose job builds the one or two
+windows around the message again at the priority `BACKGROUND`, with the same rules as above. It
+answers for these windows only: a text that was left out ends it `PARTIAL`, never as a failure because
+the rest of the channel is not indexed.
+
+The price: until that job has run, the other messages of those windows (up to 19 in each) are not
+found by the vector search, except through a neighbouring window. That takes seconds, or up to a day
+when the provider's quota is spent. When AI is off as the job runs, or the job fails for good, they
+stay out until another change nearby or `ai reindex-channel`. The job also runs in a channel nobody
+indexed yet and embeds only those windows. Names of people and channels in `content` can be old, so a
+search must show the text of the live messages, never `content`.
+
+All of this needs every api and every worker to run a version with UL-389, so set the `EMBED_*`
+variables only then. An older api accepts an edit or a deletion and leaves the old text in
+`ai_chunks`, without an event; an older worker can take a `reindex-windows` job from the shared queue
+and drop it. A later start of the newer version repairs neither. After a rollback, or a deploy that
+mixed the versions while something was indexed, run `ai reindex-channel` for every indexed channel
+once only the newer version runs
+([docs/platform-admin.md](../../docs/platform-admin.md#index-a-channel-for-the-ai-search)).
 
 **AI requests whose job is lost (UL-847).** Every minute `ai.request_sweep` looks at the open
 `ai_requests` older than 2 minutes. The state of the `ai.generate` job in Redis decides, not the

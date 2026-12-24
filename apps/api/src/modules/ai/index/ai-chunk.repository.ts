@@ -51,8 +51,8 @@ export const chunkKey = ({ windowSeq, part }: { windowSeq: bigint; part: number 
   `${String(windowSeq)}:${String(part)}`;
 
 /**
- * The only place that writes `ai_chunks`. It reads messages without a user: a reader's rights are
- * applied where the chunks are searched, never here.
+ * With `removeMessageFromIndex` below, all that writes `ai_chunks`. It reads messages without a user:
+ * a reader's rights are applied where the chunks are searched, never here.
  */
 @Injectable()
 export class AiChunkRepository {
@@ -75,10 +75,10 @@ export class AiChunkRepository {
 
   /** The models that made the rows the index has of the channel. */
   async storedModels(channelId: string): Promise<string[]> {
-    const rows = await this.prisma.aiChunk.findMany({
+    // Not `distinct`: Prisma would read a row per chunk and compare them here.
+    const rows = await this.prisma.aiChunk.groupBy({
+      by: ['model'],
       where: { sourceType: 'CHANNEL_WINDOW', sourceId: channelId },
-      distinct: ['model'],
-      select: { model: true },
     });
     return rows.map(({ model }) => model);
   }
@@ -89,10 +89,10 @@ export class AiChunkRepository {
    * is stored only when its text is still the current one, and rows of these windows that the
    * current text no longer has are deleted.
    *
-   * Every send, edit and deletion of a message locks the channel row `FOR UPDATE` first, so while
+   * Every send, edit and deletion of a message locks the channel row `FOR NO KEY UPDATE` first, so while
    * this holds it `FOR SHARE` no message can change: an old text never replaces a newer one, and a
    * deletion comes either before the read here or after the commit, when it can see the row
-   * (UL-389 relies on this). Lock order: channel, then `ai_chunks`.
+   * (`removeMessageFromIndex` relies on this). Lock order: channel, then `ai_chunks`.
    *
    * `leftOut` are chunks that get no vector now. A stored row of an older text of theirs goes
    * too: it may hold words that were edited or deleted since. One that differs only in its model
@@ -181,6 +181,24 @@ export class AiChunkRepository {
       throw new AiChunkWriteError(typeof code === 'string' ? code : name);
     }
   }
+}
+
+/**
+ * Deletes every row that names a message, in the transaction that deletes the message or changes its
+ * text (UL-389): the old text must be out of the index when that commits, however far behind the
+ * worker is and whether AI is on or off. Not a read for a user. By `message_ids` alone, so it covers
+ * rows of any source.
+ *
+ * The caller holds the channel row `FOR NO KEY UPDATE`, so no index write is half-way: one that came
+ * first is visible here, one that comes later no longer finds the old text. Lock order: channel, then
+ * `ai_chunks`, as in `write`.
+ */
+export function removeMessageFromIndex(
+  tx: Prisma.TransactionClient,
+  messageId: string,
+): Promise<number> {
+  return tx.$executeRaw`
+    DELETE FROM ai_chunks WHERE message_ids @> ARRAY[${messageId}::uuid]`;
 }
 
 type Reader = Pick<Prisma.TransactionClient, 'message' | 'aiChunk' | 'channel'>;
