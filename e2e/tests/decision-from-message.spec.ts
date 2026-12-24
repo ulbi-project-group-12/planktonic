@@ -60,7 +60,8 @@ test('a message saved as a decision is listed with a link back to it', async ({
       .fill(title);
     await dialog.getByRole('button', { name: t('project.decisions.save.submit') }).click();
     await member.getByRole('button', { name: t('project.decisions.save.openDecisions') }).click();
-    await expect(member).toHaveURL(new RegExp(`${DECISIONS_PATH}$`));
+    // The first visit to this page in the run: `next dev` compiles it before the address changes.
+    await expect(member).toHaveURL(new RegExp(`${DECISIONS_PATH}$`), { timeout: 30_000 });
     await expect(decisionCard(member, title)).toContainText(text);
 
     // The source leaves the first screen of the channel.
