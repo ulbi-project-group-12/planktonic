@@ -107,6 +107,9 @@ export class RefreshService {
     }
 
     const jti = randomUUID();
+    // The end of the new token and of the session row alike: the session lives this long since its
+    // last use (UL-874). A lowered setting shortens both, so no row outlives its only token and
+    // keeps getting pushes for a device that can no longer sign in.
     const expiresAt = new Date(
       now.getTime() + this.settings.get('session.refresh_ttl_days') * DAY_MS,
     );
@@ -126,6 +129,7 @@ export class RefreshService {
         refreshTokenHash,
         newRefreshTokenHash,
         rotatedAt,
+        expiresAt,
       )) ||
       // A native session whose concurrent request rotated this token a moment ago lands here too,
       // which is the same lost-response case. The statement re-checks every condition itself.
@@ -136,6 +140,7 @@ export class RefreshService {
           newRefreshTokenHash,
           rotatedAt,
           graceStart,
+          expiresAt,
         )));
     if (!rotated) {
       // A concurrent request already consumed this token (web), or the window closed or was

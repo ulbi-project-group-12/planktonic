@@ -392,7 +392,7 @@ describe('WorkspaceMembersSection — in English', () => {
       await screen.findByRole('button', { name: 'Role: Admin, Мария Соколова' }),
     );
     expect(await screen.findByRole('menuitem', { name: 'Admin, current role' })).toBeVisible();
-    expect(screen.getByRole('menuitem', { name: 'Owner — transferred separately' })).toBeVisible();
+    expect(screen.getByRole('menuitem', { name: 'Transfer the workspace…' })).toBeVisible();
     await userEvent.click(screen.getByRole('menuitem', { name: 'Member' }));
 
     expect(await screen.findByText('Couldn’t change the role')).toBeVisible();

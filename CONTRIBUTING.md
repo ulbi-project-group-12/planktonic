@@ -37,7 +37,9 @@ Commits inside your branch can be as small and informal as you like; they disapp
   its comments before asking a teammate to review. To ask it something, mention the bot in a PR
   comment. Its review never replaces the required human approval.
 - CI must be green. The required checks are `lint`, `typecheck`, `test`, `build`, `name-guard`,
-  `steiger`, `storybook` and `integration`.
+  `steiger`, `storybook`, `integration`, `e2e-changes`, `e2e` and `e2e-multi`. The browser jobs
+  `e2e` and `e2e-multi` are skipped, which counts as passed, when the PR changes nothing they
+  cover ([e2e/README.md](e2e/README.md)).
 
 ## Merging
 
@@ -56,7 +58,7 @@ to date: the queue does that for you.
   or rebase of `main` into your branch; a PR that merely fell behind `main` does not.
 - A push to a queued PR's branch takes it out of the queue.
 - `e2e`, `e2e-multi` and `windows-check-api` do not run in the queue: they run on the PR and again
-  on `main`.
+  on `main`. In the queue the skipped `e2e` and `e2e-multi` count as passed.
 
 ## Review
 
@@ -89,7 +91,7 @@ second line of defence:
 ## Local checks
 
 The pre-commit hook (husky + lint-staged) formats and lints your staged files only. Before pushing,
-run every check the required CI jobs run:
+run the checks of the required CI jobs:
 
 ```sh
 pnpm check:all
@@ -98,7 +100,8 @@ pnpm check:all
 It runs, in order: `pnpm format:check`, `pnpm check:pins`, `pnpm check:cyrillic`,
 `pnpm check:migrations`, `pnpm lint:root`,
 `pnpm turbo run lint typecheck test build`, `pnpm check:name`, `pnpm test:root`,
-`pnpm --filter @app/web lint:fsd` and `pnpm --filter @app/web build-storybook`.
+`pnpm --filter @app/web lint:fsd` and `pnpm --filter @app/web build-storybook`. It does not run
+the integration suite or the browser tests, which need services.
 
 ## When GitHub Actions is down
 
@@ -114,7 +117,7 @@ of a local CI run. The rules:
    It merges the head into a throwaway worktree of `origin/main` and runs
    `pnpm install --frozen-lockfile`, `check:all`, `check:cyrillic`, `check:api`, name-guard with
    the image prefix CI uses, and the integration tests against throwaway Postgres and Redis
-   containers (the images `ci.yml` pins).
+   containers (the images `ci.yml` pins). It does not run the browser tests.
    It needs Docker. `scripts/local-ci.sh main` checks `main` by itself.
 
 2. Admin-merge only after it prints `ALL GREEN #<PR> <sha> on main <main sha>` for that exact
@@ -128,7 +131,9 @@ of a local CI run. The rules:
 
 3. When Actions is back, check that `ci` ran on the merge commit on `main`. If the staging deploy
    did not follow (the `workflow_run` event was lost), redeploy that commit by hand. The dispatch
-   checks that the commit is on `main` and green before it deploys:
+   checks that the commit is on `main` and green before it deploys. Green is a successful `ci` run,
+   or else passed required checks; skipped `e2e` and `e2e-multi` count only after a successful
+   `e2e-changes`:
 
    ```sh
    gh workflow run staging.yml --ref main -f sha=<full merge commit sha>

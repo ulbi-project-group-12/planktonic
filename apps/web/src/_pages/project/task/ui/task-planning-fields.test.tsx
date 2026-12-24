@@ -25,6 +25,7 @@ const taskBody = {
   createdAt: '2026-11-30T14:05:00.000Z',
   priority: 'MEDIUM',
   dueAt: null as string | null,
+  blockedReason: null,
   sourceMessage: null,
 };
 
@@ -205,5 +206,38 @@ describe('task priority and deadline in the card (UL-279)', () => {
     });
     expect(await screen.findByText('Someone else changed the task')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('still merges over a 409 of an api rolled back to before the blocked reason (UL-304)', async () => {
+    const patches: Record<string, unknown>[] = [];
+    const older: Partial<typeof taskBody> = { ...taskBody };
+    delete older.blockedReason;
+    useTaskApi(taskBody, (patch) => {
+      patches.push(patch);
+      // Only other fields changed: the choice is sent again at the newer version.
+      return patches.length === 1
+        ? HttpResponse.json(
+            {
+              statusCode: 409,
+              code: 'task.version_conflict',
+              message: 'The task has been changed by someone else',
+              error: 'Conflict',
+              task: { ...older, title: 'Renamed', version: 7 },
+            },
+            { status: 409 },
+          )
+        : HttpResponse.json({ ...taskBody, priority: 'HIGH', version: 8 });
+    });
+
+    renderWithApi(view);
+    await userEvent.click(await screen.findByRole('button', { name: 'Priority' }));
+    await userEvent.click(screen.getByRole('option', { name: 'High' }));
+
+    await waitFor(() => {
+      expect(patches).toEqual([
+        { version: 4, priority: 'HIGH' },
+        { version: 7, priority: 'HIGH' },
+      ]);
+    });
   });
 });

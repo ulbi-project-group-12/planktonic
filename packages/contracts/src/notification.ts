@@ -186,3 +186,10 @@ export const ListNotificationsResponse = z.object({
 });
 
 export type ListNotificationsResponse = z.infer<typeof ListNotificationsResponse>;
+
+/** `GET /notifications/unread-count`: the caller's rows with no `readAt` yet. */
+export const NotificationUnreadCountResponse = z.object({
+  unreadCount: z.number().int().min(0),
+});
+
+export type NotificationUnreadCountResponse = z.infer<typeof NotificationUnreadCountResponse>;

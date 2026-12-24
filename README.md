@@ -472,14 +472,14 @@ a nonempty `instanceId`, and readiness must return 503 without leaking connectio
 | `pnpm lint:root`                           | ESLint for the root config and `scripts/`                                                                        |
 | `pnpm test:root`                           | Tests for the name, pin and Cyrillic guards (`node --test`)                                                      |
 | `pnpm turbo run lint typecheck test build` | The full pipeline, the same tasks CI runs                                                                        |
-| `pnpm check:all`                           | Every check the required CI jobs run; use it before pushing                                                      |
+| `pnpm check:all`                           | The checks of the required CI jobs, without integration and browser tests; use it before pushing                 |
 | `pnpm --filter @app/web lint:fsd`          | Steiger: FSD layers and slice boundaries in `apps/web`                                                           |
 | `pnpm --filter @app/web storybook`         | Storybook for the UI kit on http://localhost:6006                                                                |
 | `pnpm --filter @app/web build-storybook`   | Static Storybook build into `apps/web/storybook-static/`                                                         |
 
 ## Checks
 
-Before pushing, run `pnpm check:all`: every check the required CI jobs run (see
+Before pushing, run `pnpm check:all`: the checks of the required CI jobs that need no services (see
 [CONTRIBUTING.md](CONTRIBUTING.md#local-checks) for the order). To run only the Turbo pipeline that
 CI's `lint`, `typecheck`, `test` and `build` jobs share, use
 `pnpm turbo run lint typecheck test build`; a second run with no changes is served from the Turbo
@@ -584,15 +584,18 @@ checklist:
 `ci.yml` runs on every pull request, every merge queue entry (`merge_group`) and every push to
 `main`:
 
-- Seven checks: `lint` (format, pins, root lint, ESLint), `typecheck`, `test`, `build`,
-  `name-guard`, `steiger` (FSD lint of `apps/web`) and `storybook` (the Storybook build). These are
-  the required checks in the ruleset (see below).
+- The required checks in the ruleset (see below): `lint` (format, pins, root lint, ESLint),
+  `typecheck`, `test`, `build`, `name-guard`, `steiger` (FSD lint of `apps/web`), `storybook` (the
+  Storybook build), `integration`, `e2e-changes`, `e2e` and `e2e-multi`.
 - CodeRabbit reviews every non-draft PR in Russian as the AI first pass. Answer or resolve its
   comments before asking a teammate; it never approves, so the human approval stays required.
 - `integration` runs the api integration suite (`pnpm --filter @app/api test:integration`) on
-  Postgres and Redis service containers, after `pnpm db:migrate`. It is not a required check yet.
+  Postgres and Redis service containers, after `pnpm db:migrate`.
   Locally: `pnpm services:up`, then the commands in
   [apps/api/README.md](apps/api/README.md#integration-tests-real-services).
+- `e2e` and `e2e-multi` run the browser tests ([e2e/README.md](e2e/README.md)). `e2e-changes`
+  decides whether a pull request changes anything they cover; if not, both are skipped, which
+  counts as passed.
 - `pr-hygiene` only warns: a missing `UL-n` / `[no-ticket]` in the title, or more than 600 changed
   lines. It never blocks.
 - Each job restores the local Turbo cache (`.turbo/cache`) through `actions/cache`, so unchanged
@@ -702,7 +705,7 @@ request, except for `v*` tags and creating a `release/*` branch, which never go 
 The pre-push hook and the `main-push-guard` workflow stay as a second line of defence (see
 [CONTRIBUTING.md](CONTRIBUTING.md#protecting-main)).
 
-Actions: because the repository is public, the 7 required jobs (plus `pr-hygiene` on PRs) run on
+Actions: because the repository is public, the required jobs (plus `pr-hygiene` on PRs) run on
 standard GitHub-hosted runners at no cost and do not use the GitHub Free minutes allowance. If the
 repository goes private again, every CI run bills those jobs against that allowance.
 

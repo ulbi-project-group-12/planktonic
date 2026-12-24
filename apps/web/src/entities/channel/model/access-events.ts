@@ -232,6 +232,22 @@ async function refetchChannelQueries(
   await queryClient.invalidateQueries({ predicate });
 }
 
+type LostListener = (channelIds: readonly string[]) => void;
+const lostListeners = new WeakMap<QueryClient, Set<LostListener>>();
+
+/**
+ * Tells `listener` at once which channels (lower-case ids) the user has lost, before anything is
+ * asked again. For an open page that must show nothing more of them. Returns the way to stop.
+ */
+export function onChannelsLost(queryClient: QueryClient, listener: LostListener): () => void {
+  const listeners = lostListeners.get(queryClient) ?? new Set<LostListener>();
+  lostListeners.set(queryClient, listeners);
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 /**
  * `channel:removed` (ADR-0006): the user lost read access to these channels. Every channel list
  * refetches (the sidebar drops them), and so does an open channel, whose api answer is now 404:
@@ -249,6 +265,7 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
     return Promise.resolve();
   }
   const ids = parsed.data.channelIds.map((id) => id.toLowerCase());
+  for (const listener of lostListeners.get(queryClient) ?? []) listener(ids);
   const isLostChannel = (key: string) =>
     ids.some((id) => key.toLowerCase().endsWith(`/channels/${id}`));
   const isLostChannelData = (query: Query) => {
