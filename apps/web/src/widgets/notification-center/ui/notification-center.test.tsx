@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
 import type { ListNotificationsResponse, NotificationItem } from '@app/contracts';
-import { applyNotificationNew } from '@/entities/notification';
+import { applyNotificationNew, applyNotificationRead } from '@/entities/notification';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { NotificationCenter } from './notification-center';
@@ -318,9 +318,12 @@ describe('NotificationCenter (UL-341)', () => {
       nextCursor: null,
     });
     const user = await openCenter();
-    const rows = await screen.findAllByRole('menuitem');
+    const rows = await screen.findAllByRole('menuitem', { name: /mentioned you/ });
 
-    await user.keyboard('{ArrowDown}{ArrowDown}');
+    // Radix decides which item opens highlighted; walk with the arrows until the second row.
+    for (let step = 0; step < 6 && document.activeElement !== rows[1]; step += 1) {
+      await user.keyboard('{ArrowDown}');
+    }
     expect(rows[1]).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(rows[1]).toBeInTheDocument();
@@ -393,5 +396,103 @@ describe('unread badge (UL-342)', () => {
     await queryClient.invalidateQueries();
     expect(await screen.findByText('2')).toBeInTheDocument();
     expect(status).toBeEmptyDOMElement();
+  });
+});
+
+describe('reading notifications (UL-343)', () => {
+  it('marks an unread row through the api and applies the read event to row and badge', async () => {
+    const item = mention('00000000-0000-7000-8000-000000000021', { message: null });
+    let count = 1;
+    const readAt = '2026-12-21T10:00:00.000Z';
+    const reads: string[] = [];
+    server.use(
+      http.get('*/api/notifications/unread-count', () => HttpResponse.json({ unreadCount: count })),
+      http.patch('*/api/notifications/:id/read', ({ params }) => {
+        count = 0;
+        reads.push(String(params.id));
+        return HttpResponse.json({ id: params.id, readAt });
+      }),
+    );
+    serve({ items: [item], nextCursor: null });
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(<NotificationCenter />);
+    await user.click(await screen.findByRole('button', { name: /1 unread/ }));
+    expect(
+      await screen.findByRole('menuitem', { name: /Ann mentioned you in a channel/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Unread')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('menuitem', { name: 'Mark read' }));
+
+    await waitFor(() => {
+      expect(reads).toEqual([item.id]);
+    });
+    // The PATCH response alone does not rewrite the cache: the shared event handler does, in this
+    // tab exactly as in every other one.
+    expect(screen.getByText('Unread')).toBeInTheDocument();
+    applyNotificationRead(queryClient, { id: item.id, readAt });
+
+    await waitFor(() => {
+      expect(screen.queryByText('Unread')).not.toBeInTheDocument();
+    });
+    await user.keyboard('{Escape}');
+    expect(await screen.findByRole('button', { name: 'Notifications' })).toBeInTheDocument();
+  });
+
+  it('offers no read button for a row already read', async () => {
+    const item = mention('00000000-0000-7000-8000-000000000022', {
+      readAt: '2026-12-21T09:00:00.000Z',
+    });
+    const reads: string[] = [];
+    server.use(
+      http.patch('*/api/notifications/:id/read', ({ params }) => {
+        reads.push(String(params.id));
+        return HttpResponse.json({ id: params.id, readAt: item.readAt });
+      }),
+    );
+    serve({ items: [item], nextCursor: null });
+    await openCenter();
+
+    expect(
+      await screen.findByRole('menuitem', { name: /Ann mentioned you in #general/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Mark read' })).not.toBeInTheDocument();
+    expect(reads).toEqual([]);
+  });
+
+  it('read all calls its endpoint and the event marks every row of the cutoff read', async () => {
+    const first = mention('00000000-0000-7000-8000-000000000023');
+    const second = mention('00000000-0000-7000-8000-000000000024', {
+      actor: { id: ANN, name: 'Bob' },
+    });
+    let count = 2;
+    let calls = 0;
+    const upTo = new Date().toISOString();
+    server.use(
+      http.get('*/api/notifications/unread-count', () => HttpResponse.json({ unreadCount: count })),
+      http.patch('*/api/notifications/read-all', () => {
+        count = 0;
+        calls += 1;
+        return HttpResponse.json({ upTo, readCount: 2 });
+      }),
+    );
+    serve({ items: [first, second], nextCursor: null });
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(<NotificationCenter />);
+    await user.click(await screen.findByRole('button', { name: /2 unread/ }));
+    expect(await screen.findAllByText('Unread')).toHaveLength(2);
+
+    await user.click(screen.getByRole('menuitem', { name: 'Read all' }));
+
+    await waitFor(() => {
+      expect(calls).toBe(1);
+    });
+    applyNotificationRead(queryClient, { all: true, upTo });
+
+    await waitFor(() => {
+      expect(screen.queryByText('Unread')).not.toBeInTheDocument();
+    });
+    await user.keyboard('{Escape}');
+    expect(await screen.findByRole('button', { name: 'Notifications' })).toBeInTheDocument();
   });
 });

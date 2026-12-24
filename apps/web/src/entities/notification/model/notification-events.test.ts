@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   type ListNotificationsResponse,
   NOTIFICATION_NEW_EVENT,
+  NOTIFICATION_READ_EVENT,
   type NotificationItem,
 } from '@app/contracts';
 import {
@@ -11,7 +12,11 @@ import {
   getNotificationGetUnreadCountQueryKey,
   getNotificationListQueryKey,
 } from '@/shared/api';
-import { applyNotificationNew, subscribeToNotifications } from './notification-events';
+import {
+  applyNotificationNew,
+  applyNotificationRead,
+  subscribeToNotifications,
+} from './notification-events';
 
 const connectionMocks = vi.hoisted(() => {
   const tasks = new Set<() => Promise<void>>();
@@ -40,7 +45,7 @@ const ANN = '019a8f00-0000-7000-8000-00000000000a';
 const CHANNEL = '019a8f00-0000-7000-8000-00000000000b';
 const MESSAGE = '019a8f00-0000-7000-8000-00000000000c';
 
-function mention(id: string): NotificationItem {
+function mention(id: string, overrides: Partial<NotificationItem> = {}): NotificationItem {
   return {
     id,
     type: 'mention',
@@ -64,6 +69,7 @@ function mention(id: string): NotificationItem {
       deleted: false,
       channel: { type: 'PUBLIC', name: 'general', workspaceSlug: 'team' },
     },
+    ...overrides,
   };
 }
 
@@ -418,6 +424,45 @@ describe('notification:new while the list is being read', () => {
     center.unsubscribe();
   });
 
+  it('keeps a single read mark when notification:read overtakes notification:new', async () => {
+    const center = openCenter();
+    const readAt = '2026-12-21T10:00:00.000Z';
+
+    center.emit(NOTIFICATION_READ_EVENT, { id: fresh.id, readAt });
+    center.emit(NOTIFICATION_NEW_EVENT, { notification: fresh });
+    await center.answer(page([older]));
+    await center.settled();
+
+    expect(listedItems(center.queryClient).find((item) => item.id === fresh.id)?.readAt).toBe(
+      readAt,
+    );
+    center.close();
+    center.unsubscribe();
+  });
+
+  it('keeps the read-all cutoff when notification:read overtakes notification:new', async () => {
+    const center = openCenter();
+    const upTo = '2026-12-21T10:00:00.000Z';
+    const beforeCutoff = mention('019a8f00-0000-7000-8000-0000000000a4', {
+      createdAt: '2026-12-21T09:59:59.000Z',
+    });
+    const afterCutoff = mention('019a8f00-0000-7000-8000-0000000000a5', {
+      createdAt: '2026-12-21T10:00:01.000Z',
+    });
+
+    center.emit(NOTIFICATION_READ_EVENT, { all: true, upTo });
+    center.emit(NOTIFICATION_NEW_EVENT, { notification: beforeCutoff });
+    center.emit(NOTIFICATION_NEW_EVENT, { notification: afterCutoff });
+    await center.answer(page([older]));
+    await center.settled();
+
+    const items = listedItems(center.queryClient);
+    expect(items.find((item) => item.id === beforeCutoff.id)?.readAt).toBe(upTo);
+    expect(items.find((item) => item.id === afterCutoff.id)?.readAt).toBeNull();
+    center.close();
+    center.unsubscribe();
+  });
+
   it('does not duplicate an item the answer already holds', async () => {
     const center = openCenter();
 
@@ -441,5 +486,207 @@ describe('notification:new while the list is being read', () => {
 
     expect(listedIds(center.queryClient)).toEqual([older.id]);
     center.close();
+  });
+});
+
+function unreadCount(queryClient: ReturnType<typeof createQueryClient>): number | undefined {
+  return queryClient.getQueryData<{ unreadCount: number }>(getNotificationGetUnreadCountQueryKey())
+    ?.unreadCount;
+}
+
+function listedItems(queryClient: ReturnType<typeof createQueryClient>): NotificationItem[] {
+  const data = queryClient.getQueryData<{ pages: ListNotificationsResponse[] }>(
+    getNotificationListQueryKey(),
+  );
+  return data?.pages.flatMap((p) => p.items) ?? [];
+}
+
+describe('applyNotificationRead (UL-343)', () => {
+  it('marks one cached item read and decrements the count once', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const target = mention('019a8f00-0000-7000-8000-0000000000b1');
+    const other = mention('019a8f00-0000-7000-8000-0000000000b2');
+    seededList(queryClient, [target, other]);
+    queryClient.setQueryData(getNotificationGetUnreadCountQueryKey(), { unreadCount: 2 });
+    const reload = vi.fn();
+    const event = { id: target.id, readAt: '2026-12-21T10:00:00.000Z' };
+
+    expect(applyNotificationRead(queryClient, event, reload)).toBe(true);
+    expect(listedItems(queryClient).find((item) => item.id === target.id)?.readAt).toBe(
+      event.readAt,
+    );
+    expect(listedItems(queryClient).find((item) => item.id === other.id)?.readAt).toBeNull();
+    expect(unreadCount(queryClient)).toBe(1);
+    expect(reload).toHaveBeenCalledOnce();
+
+    expect(applyNotificationRead(queryClient, event, reload)).toBe(false);
+    expect(unreadCount(queryClient)).toBe(1);
+  });
+
+  it('does not decrement for an item already read or absent from the cache', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const read = {
+      ...mention('019a8f00-0000-7000-8000-0000000000b1'),
+      readAt: '2026-12-21T09:00:00.000Z',
+    };
+    seededList(queryClient, [read]);
+    queryClient.setQueryData(getNotificationGetUnreadCountQueryKey(), { unreadCount: 3 });
+
+    expect(
+      applyNotificationRead(queryClient, {
+        id: read.id,
+        readAt: '2026-12-21T10:00:00.000Z',
+      }),
+    ).toBe(false);
+    expect(
+      applyNotificationRead(queryClient, {
+        id: '019a8f00-0000-7000-8000-0000000000ff',
+        readAt: '2026-12-21T10:00:00.000Z',
+      }),
+    ).toBe(false);
+    expect(unreadCount(queryClient)).toBe(3);
+  });
+
+  it('read-all uses its creation cutoff and keeps the exact count of newer loaded rows', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const before = {
+      ...mention('019a8f00-0000-7000-8000-0000000000b1'),
+      createdAt: '2026-12-21T09:59:59.000Z',
+    };
+    const after = {
+      ...mention('019a8f00-0000-7000-8000-0000000000b2'),
+      createdAt: '2026-12-21T10:00:01.000Z',
+    };
+    seededList(queryClient, [after, before]);
+    queryClient.setQueryData(getNotificationGetUnreadCountQueryKey(), { unreadCount: 2 });
+    const upTo = '2026-12-21T10:00:00.000Z';
+
+    expect(applyNotificationRead(queryClient, { all: true, upTo })).toBe(true);
+
+    expect(listedItems(queryClient).find((item) => item.id === before.id)?.readAt).toBe(upTo);
+    expect(listedItems(queryClient).find((item) => item.id === after.id)?.readAt).toBeNull();
+    expect(unreadCount(queryClient)).toBe(1);
+  });
+
+  it('read-all zeroes a badge whose list cache cannot account for newer rows', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(getNotificationGetUnreadCountQueryKey(), { unreadCount: 7 });
+
+    applyNotificationRead(queryClient, { all: true, upTo: '2026-12-21T10:00:00.000Z' });
+
+    expect(unreadCount(queryClient)).toBe(0);
+  });
+
+  it('ignores an invalid payload', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const queryClient = createQueryClient({ retry: false });
+    const item = mention('019a8f00-0000-7000-8000-0000000000b1');
+    seededList(queryClient, [item]);
+    queryClient.setQueryData(getNotificationGetUnreadCountQueryKey(), { unreadCount: 1 });
+    const reload = vi.fn();
+
+    expect(applyNotificationRead(queryClient, { id: item.id }, reload)).toBe(false);
+
+    expect(listedItems(queryClient)[0]?.readAt).toBeNull();
+    expect(unreadCount(queryClient)).toBe(1);
+    expect(reload).not.toHaveBeenCalled();
+  });
+});
+
+describe('notification:read while the list is being read (UL-343)', () => {
+  it('marks a held live notification too, so it does not come back unread', async () => {
+    const center = openCenter();
+    const older = mention('019a8f00-0000-7000-8000-0000000000a1');
+    const fresh = mention('019a8f00-0000-7000-8000-0000000000a2');
+    center.queryClient.setQueryData(getNotificationGetUnreadCountQueryKey(), { unreadCount: 1 });
+    const readAt = '2026-12-21T10:00:00.000Z';
+
+    center.emit(NOTIFICATION_NEW_EVENT, { notification: fresh });
+    center.emit(NOTIFICATION_READ_EVENT, { id: fresh.id, readAt });
+    await center.answer(page([older]));
+    await center.settled();
+
+    const inserted = listedItems(center.queryClient).find((item) => item.id === fresh.id);
+    expect(inserted?.readAt).toBe(readAt);
+    expect(unreadCount(center.queryClient)).toBe(0);
+    center.close();
+    center.unsubscribe();
+  });
+
+  it('applies the read-all cutoff to held notifications', async () => {
+    const center = openCenter();
+    const older = mention('019a8f00-0000-7000-8000-0000000000a1');
+    const before = {
+      ...mention('019a8f00-0000-7000-8000-0000000000a2'),
+      createdAt: '2026-12-21T09:59:59.000Z',
+    };
+    const after = {
+      ...mention('019a8f00-0000-7000-8000-0000000000a3'),
+      createdAt: '2026-12-21T10:00:01.000Z',
+    };
+    const upTo = '2026-12-21T10:00:00.000Z';
+
+    center.emit(NOTIFICATION_NEW_EVENT, { notification: before });
+    center.emit(NOTIFICATION_NEW_EVENT, { notification: after });
+    center.emit(NOTIFICATION_READ_EVENT, { all: true, upTo });
+    await center.answer(page([older]));
+    await center.settled();
+
+    expect(listedItems(center.queryClient).find((item) => item.id === before.id)?.readAt).toBe(
+      upTo,
+    );
+    expect(listedItems(center.queryClient).find((item) => item.id === after.id)?.readAt).toBeNull();
+    center.close();
+    center.unsubscribe();
+  });
+
+  it('repairs a stale row in a list answer that was read before the read commit', async () => {
+    const center = openCenter();
+    const item = mention('019a8f00-0000-7000-8000-0000000000b2');
+    const readAt = '2026-12-21T10:00:00.000Z';
+
+    // The SQL query produced this unread row, the PATCH committed afterwards, and only then the
+    // answer reached the cache. The socket event is still the fact that must win.
+    center.emit(NOTIFICATION_READ_EVENT, { id: item.id, readAt });
+    await center.answer(page([item]));
+    await center.settled();
+
+    expect(listedItems(center.queryClient).find((row) => row.id === item.id)?.readAt).toBe(readAt);
+    center.close();
+    center.unsubscribe();
+  });
+
+  it('repairs a stale read-all answer by creation cutoff', async () => {
+    const center = openCenter();
+    const before = mention('019a8f00-0000-7000-8000-0000000000b3', {
+      createdAt: '2026-12-21T09:59:59.000Z',
+    });
+    const after = mention('019a8f00-0000-7000-8000-0000000000b4', {
+      createdAt: '2026-12-21T10:00:01.000Z',
+    });
+    const upTo = '2026-12-21T10:00:00.000Z';
+
+    center.emit(NOTIFICATION_READ_EVENT, { all: true, upTo });
+    await center.answer(page([before, after]));
+    await center.settled();
+
+    const items = listedItems(center.queryClient);
+    expect(items.find((row) => row.id === before.id)?.readAt).toBe(upTo);
+    expect(items.find((row) => row.id === after.id)?.readAt).toBeNull();
+    center.close();
+    center.unsubscribe();
+  });
+
+  it('stops applying read events after unsubscribe', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const item = mention('019a8f00-0000-7000-8000-0000000000b1');
+    seededList(queryClient, [item]);
+    const { socket, emit } = fakeSocket();
+    const unsubscribe = subscribeToNotifications(queryClient, socket);
+
+    unsubscribe();
+    emit(NOTIFICATION_READ_EVENT, { id: item.id, readAt: '2026-12-21T10:00:00.000Z' });
+
+    expect(listedItems(queryClient)[0]?.readAt).toBeNull();
   });
 });

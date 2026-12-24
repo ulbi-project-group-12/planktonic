@@ -552,6 +552,12 @@ import type {
   NotificationList400,
   NotificationList401,
   NotificationListParams,
+  NotificationMarkAllRead200,
+  NotificationMarkAllRead401,
+  NotificationMarkRead200,
+  NotificationMarkRead400,
+  NotificationMarkRead401,
+  NotificationMarkRead404,
   Passkey,
   PasswordResetConfirmResponse,
   PinsList200,
@@ -15118,6 +15124,184 @@ export function useNotificationGetUnreadCount<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getNotificationMarkAllReadUrl = () => {
+  return `/api/notifications/read-all`;
+};
+
+/**
+ * Marks every unread notification created at or before this request read at that instant. A notification created after the click stays unread. Repeating the request is safe: it answers how many rows this request marked and emits no event when that is zero.
+ * @summary Read all your notifications
+ */
+export const notificationMarkAllRead = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<NotificationMarkAllRead200> => {
+  return apiFetch<NotificationMarkAllRead200>(getNotificationMarkAllReadUrl(), {
+    ...options,
+    method: 'PATCH',
+  });
+};
+
+export const getNotificationMarkAllReadMutationKey = () => ['notificationMarkAllRead'] as const;
+
+export const getNotificationMarkAllReadMutationOptions = <
+  TError = ErrorType<NotificationMarkAllRead401>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof notificationMarkAllRead>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof notificationMarkAllRead>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = getNotificationMarkAllReadMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof notificationMarkAllRead>>,
+    void
+  > = () => {
+    return notificationMarkAllRead(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type NotificationMarkAllReadMutationResult = NonNullable<
+  Awaited<ReturnType<typeof notificationMarkAllRead>>
+>;
+
+export type NotificationMarkAllReadMutationError = ErrorType<NotificationMarkAllRead401>;
+
+/**
+ * Marks every unread notification created at or before this request read at that instant. A notification created after the click stays unread. Repeating the request is safe: it answers how many rows this request marked and emits no event when that is zero.
+ * @summary Read all your notifications
+ */
+export const useNotificationMarkAllRead = <
+  TError = ErrorType<NotificationMarkAllRead401>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof notificationMarkAllRead>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof notificationMarkAllRead>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getNotificationMarkAllReadMutationOptions(options), queryClient);
+};
+
+export const getNotificationMarkReadUrl = (id: string) => {
+  return `/api/notifications/${encodeURIComponent(String(id))}/read`;
+};
+
+/**
+ * Marks the caller’s own notification read. The same request repeated keeps the first readAt and emits no second event. Somebody else’s notification is indistinguishable from one that does not exist and answers 404.
+ * @summary Read one of your notifications
+ */
+export const notificationMarkRead = async (
+  id: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<NotificationMarkRead200> => {
+  return apiFetch<NotificationMarkRead200>(getNotificationMarkReadUrl(id), {
+    ...options,
+    method: 'PATCH',
+  });
+};
+
+export const getNotificationMarkReadMutationKey = () => ['notificationMarkRead'] as const;
+
+export const getNotificationMarkReadMutationOptions = <
+  TError = ErrorType<NotificationMarkRead400 | NotificationMarkRead401 | NotificationMarkRead404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof notificationMarkRead>>,
+    TError,
+    NotificationMarkReadMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof notificationMarkRead>>,
+  TError,
+  NotificationMarkReadMutationVariables,
+  TContext
+> => {
+  const mutationKey = getNotificationMarkReadMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof notificationMarkRead>>,
+    NotificationMarkReadMutationVariables
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return notificationMarkRead(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type NotificationMarkReadMutationResult = NonNullable<
+  Awaited<ReturnType<typeof notificationMarkRead>>
+>;
+
+export type NotificationMarkReadMutationError = ErrorType<
+  NotificationMarkRead400 | NotificationMarkRead401 | NotificationMarkRead404
+>;
+export type NotificationMarkReadMutationVariables = { id: string };
+
+/**
+ * Marks the caller’s own notification read. The same request repeated keeps the first readAt and emits no second event. Somebody else’s notification is indistinguishable from one that does not exist and answers 404.
+ * @summary Read one of your notifications
+ */
+export const useNotificationMarkRead = <
+  TError = ErrorType<NotificationMarkRead400 | NotificationMarkRead401 | NotificationMarkRead404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof notificationMarkRead>>,
+      TError,
+      NotificationMarkReadMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof notificationMarkRead>>,
+  TError,
+  NotificationMarkReadMutationVariables,
+  TContext
+> => {
+  return useMutation(getNotificationMarkReadMutationOptions(options), queryClient);
+};
 
 export const getNotificationLevelGetUrl = (channelId: string) => {
   return `/api/channels/${encodeURIComponent(String(channelId))}/notification-level`;

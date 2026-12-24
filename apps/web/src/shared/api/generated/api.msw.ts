@@ -536,6 +536,12 @@ import type {
   NotificationList200,
   NotificationList400,
   NotificationList401,
+  NotificationMarkAllRead200,
+  NotificationMarkAllRead401,
+  NotificationMarkRead200,
+  NotificationMarkRead400,
+  NotificationMarkRead401,
+  NotificationMarkRead404,
   Passkey,
   PasswordResetConfirmResponse,
   PinsList200,
@@ -13845,6 +13851,104 @@ export const getNotificationGetUnreadCountResponseMock401 = (
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getNotificationMarkAllReadResponseMock = (
+  overrideResponse: Partial<Extract<NotificationMarkAllRead200, object>> = {},
+): NotificationMarkAllRead200 => ({
+  upTo: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  readCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getNotificationMarkAllReadResponseMock200 = (
+  overrideResponse: Partial<Extract<NotificationMarkAllRead200, object>> = {},
+): NotificationMarkAllRead200 => ({
+  upTo: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  readCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getNotificationMarkAllReadResponseMock401 = (
+  overrideResponse: Partial<Extract<NotificationMarkAllRead401, object>> = {},
+): NotificationMarkAllRead401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getNotificationMarkReadResponseMock = (
+  overrideResponse: Partial<Extract<NotificationMarkRead200, object>> = {},
+): NotificationMarkRead200 => ({
+  id: faker.string.uuid(),
+  readAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getNotificationMarkReadResponseMock200 = (
+  overrideResponse: Partial<Extract<NotificationMarkRead200, object>> = {},
+): NotificationMarkRead200 => ({
+  id: faker.string.uuid(),
+  readAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getNotificationMarkReadResponseMock400 = (
+  overrideResponse: Partial<Extract<NotificationMarkRead400, object>> = {},
+): NotificationMarkRead400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getNotificationMarkReadResponseMock401 = (
+  overrideResponse: Partial<Extract<NotificationMarkRead401, object>> = {},
+): NotificationMarkRead401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getNotificationMarkReadResponseMock404 = (
+  overrideResponse: Partial<Extract<NotificationMarkRead404, object>> = {},
+): NotificationMarkRead404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
 
@@ -37729,6 +37833,198 @@ export const getNotificationGetUnreadCountMockHandler401 = (
   );
 };
 
+export const getNotificationMarkAllReadMockHandler = (
+  overrideResponse?:
+    | NotificationMarkAllRead200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<NotificationMarkAllRead200> | NotificationMarkAllRead200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch(
+    '*/api/notifications/read-all',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationMarkAllReadResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationMarkAllReadMockHandler200 = (
+  overrideResponse?:
+    | NotificationMarkAllRead200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<NotificationMarkAllRead200> | NotificationMarkAllRead200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch(
+    '*/api/notifications/read-all',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationMarkAllReadResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationMarkAllReadMockHandler401 = (
+  overrideResponse?:
+    | NotificationMarkAllRead401
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<NotificationMarkAllRead401> | NotificationMarkAllRead401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch(
+    '*/api/notifications/read-all',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationMarkAllReadResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationMarkReadMockHandler = (
+  overrideResponse?:
+    | NotificationMarkRead200
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }>>[0],
+      ) => Promise<NotificationMarkRead200> | NotificationMarkRead200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ id: string }>(
+    '*/api/notifications/:id/read',
+    async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationMarkReadResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationMarkReadMockHandler200 = (
+  overrideResponse?:
+    | NotificationMarkRead200
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }>>[0],
+      ) => Promise<NotificationMarkRead200> | NotificationMarkRead200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ id: string }>(
+    '*/api/notifications/:id/read',
+    async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationMarkReadResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationMarkReadMockHandler400 = (
+  overrideResponse?:
+    | NotificationMarkRead400
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }>>[0],
+      ) => Promise<NotificationMarkRead400> | NotificationMarkRead400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ id: string }>(
+    '*/api/notifications/:id/read',
+    async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationMarkReadResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationMarkReadMockHandler401 = (
+  overrideResponse?:
+    | NotificationMarkRead401
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }>>[0],
+      ) => Promise<NotificationMarkRead401> | NotificationMarkRead401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ id: string }>(
+    '*/api/notifications/:id/read',
+    async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationMarkReadResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationMarkReadMockHandler404 = (
+  overrideResponse?:
+    | NotificationMarkRead404
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }>>[0],
+      ) => Promise<NotificationMarkRead404> | NotificationMarkRead404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ id: string }>(
+    '*/api/notifications/:id/read',
+    async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationMarkReadResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getNotificationLevelGetMockHandler = (
   overrideResponse?:
     | NotificationLevelResponse
@@ -46659,6 +46955,8 @@ export const getApiMock = () => [
   getWorkHoursSetMockHandler(),
   getNotificationListMockHandler(),
   getNotificationGetUnreadCountMockHandler(),
+  getNotificationMarkAllReadMockHandler(),
+  getNotificationMarkReadMockHandler(),
   getNotificationLevelGetMockHandler(),
   getNotificationLevelSetMockHandler(),
   getPinsListMockHandler(),

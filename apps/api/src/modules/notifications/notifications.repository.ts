@@ -130,4 +130,42 @@ export class NotificationsRepository {
       where: { userId, readAt: null },
     });
   }
+
+  /**
+   * Marks the caller's own notification read once. `updateMany` is the atomic ownership and state
+   * check: a concurrent first read either waits for the row lock and finds `readAt` already set, or
+   * writes it itself. `null` means no such notification of this user (the answer is 404, even for
+   * somebody else's row); otherwise `changed` is true only in the request that wrote the mark.
+   */
+  async markRead(
+    userId: string,
+    id: string,
+    readAt: Date,
+  ): Promise<{ readAt: Date; changed: boolean } | null> {
+    const { count } = await this.prisma.notification.updateMany({
+      where: { id, userId, readAt: null },
+      data: { readAt },
+    });
+    if (count === 1) return { readAt, changed: true };
+
+    const row = await this.prisma.notification.findFirst({
+      where: { id, userId },
+      select: { readAt: true },
+    });
+    if (row?.readAt == null) return null;
+    return { readAt: row.readAt, changed: false };
+  }
+
+  /**
+   * Marks every unread notification created at or before `at` read at that same instant. The
+   * creation cutoff is part of the write itself, so a notification created after the click is not
+   * swallowed by the read-all (UL-343). Returns how many rows this call marked.
+   */
+  async markAllRead(userId: string, at: Date): Promise<number> {
+    const { count } = await this.prisma.notification.updateMany({
+      where: { userId, readAt: null, createdAt: { lte: at } },
+      data: { readAt: at },
+    });
+    return count;
+  }
 }

@@ -5,6 +5,9 @@ import {
   NOTIFICATIONS_PAGE_LIMIT,
   NotificationItem,
   NotificationKey,
+  NotificationReadAllResponse,
+  NotificationReadParams,
+  NotificationReadResponse,
   NotificationUnreadCountResponse,
   StandupReminderNotificationPayload,
   ThreadRepliesNotificationPayload,
@@ -108,5 +111,34 @@ describe('notifications (UL-341)', () => {
     expect(NotificationUnreadCountResponse.safeParse({ unreadCount: -1 }).success).toBe(false);
     expect(NotificationUnreadCountResponse.safeParse({ unreadCount: 1.5 }).success).toBe(false);
     expect(NotificationUnreadCountResponse.safeParse({}).success).toBe(false);
+  });
+
+  it('takes only a uuid notification id in the read path params (UL-343)', () => {
+    expect(NotificationReadParams.parse({ id: ID })).toEqual({ id: ID });
+    expect(NotificationReadParams.safeParse({ id: 'not-a-uuid' }).success).toBe(false);
+  });
+
+  it('checks the single-read response (UL-343)', () => {
+    const response = { id: ID, readAt: '2026-12-21T10:00:00.000Z' };
+
+    expect(NotificationReadResponse.parse(response)).toEqual(response);
+    expect(NotificationReadResponse.safeParse({ id: ID, readAt: null }).success).toBe(false);
+    expect(NotificationReadResponse.safeParse({ id: 'x', readAt: response.readAt }).success).toBe(
+      false,
+    );
+  });
+
+  it('checks the read-all response with its creation cutoff (UL-343)', () => {
+    const response = { upTo: '2026-12-21T10:00:00.000Z', readCount: 3 };
+
+    expect(NotificationReadAllResponse.parse(response)).toEqual(response);
+    expect(NotificationReadAllResponse.parse({ ...response, readCount: 0 })).toEqual({
+      ...response,
+      readCount: 0,
+    });
+    expect(NotificationReadAllResponse.safeParse({ ...response, readCount: -1 }).success).toBe(
+      false,
+    );
+    expect(NotificationReadAllResponse.safeParse({ readCount: 1 }).success).toBe(false);
   });
 });

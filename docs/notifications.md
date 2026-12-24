@@ -34,6 +34,22 @@ dedupe_key)` makes a repeat a silent no-op: `createMany({ skipDuplicates: true }
 delivery is enqueued at once (it may still wait for Do not disturb or working hours, rule A6).
 **Digest** means events are collected for a fixed window and become one row per recipient.
 
+## Reading
+
+`PATCH /notifications/:id/read` is one atomic `UPDATE ... WHERE id = $1 AND user_id = $2 AND
+read_at IS NULL`. The first writer commits `readAt`; a repeat answers the same body with that first
+`readAt` and writes nothing. An id the user does not own answers `404`, because the user may not
+see it. `PATCH /notifications/read-all` is one statement for rows with `createdAt <= upTo`; it
+writes `readAt = upTo` and reports how many rows this request changed. A notification created
+after the click stays unread.
+
+After a commit that changed rows, the api publishes `notification:read` to the recipient's
+`user:{id}` room: `{id, readAt}` for one row or `{all: true, upTo}` for the cutoff. A repeat or a
+read-all that changed nothing publishes nothing. The event is best effort (at most once), so the
+client invalidates the list and the unread count on reconnect. Every open tab uses this same event,
+including the tab that clicked: the click itself never mutates the notification cache, which keeps
+one read from decrementing the badge twice.
+
 ## The table
 
 | `type`             | Source event                                                                               | Recipients                                                                                                                                        | Timing               | `dedupeKey`                              | `groupKey`               | Telegram / push                |
