@@ -13,6 +13,7 @@ import {
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { EVENT_TIMEOUT_MS, recordEvents } from './support/events.js';
 import { authorization } from './support/http.js';
+import { impersonate } from './support/impersonate.js';
 import { useStand } from './support/stand.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
@@ -236,5 +237,22 @@ describe('notification read marks (UL-343)', () => {
     await expect(events.waitForCount(2, EVENT_TIMEOUT_MS)).rejects.toThrow();
     expect(events.events).toHaveLength(1);
     expect(await unreadCount(recipient)).toBe(0);
+  });
+
+  it("lets an impersonation session read nothing on the user's behalf (ADR-0007 §7.3)", async () => {
+    const [one] = stand.apps;
+    const recipient = await user('impersonated');
+    const row = await notification(recipient, await workspace(), 'impersonated');
+    const session = await impersonate(stand, recipient);
+
+    for (const path of [`${row.id}/read`, 'read-all']) {
+      const response = await fetch(`${await one!.getUrl()}/api/notifications/${path}`, {
+        method: 'PATCH',
+        headers: { authorization: session },
+      });
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ code: 'impersonation.read_only' });
+    }
+    expect(await unreadCount(recipient)).toBe(1);
   });
 });

@@ -1,10 +1,16 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useId, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Bell, Check, CheckCheck } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { NotificationRow, notificationView, useNotifications } from '@/entities/notification';
+import {
+  applyNotificationRead,
+  NotificationRow,
+  notificationView,
+  useNotifications,
+} from '@/entities/notification';
 import {
   getSessionStamp,
   useApiErrorText,
@@ -46,19 +52,37 @@ export function NotificationCenter({ className }: { className?: string }) {
   const notifications = useNotifications({ enabled: opened });
   const unreadCount = useNotificationGetUnreadCount();
   const apiErrorText = useApiErrorText();
+  const queryClient = useQueryClient();
+  const rowId = useId();
   const readFailed = (error: unknown) => {
     toast({ palette: 'danger', title: t('readFailed'), description: apiErrorText(error) });
   };
-  // No optimistic cache write here on purpose: the one `notification:read` handler updates this
-  // tab exactly as it updates every other tab, so the badge cannot be decremented twice (UL-343).
+  // No optimistic cache write: the answer goes through the same handler as `notification:read`, so
+  // this tab is right even when its event is lost, and a read applied twice changes nothing (UL-343).
   const readMutation = {
     onMutate: () => ({ session: getSessionStamp() }),
     onError: (error: unknown, _variables: unknown, context: { session: string } | undefined) => {
       if (context?.session === getSessionStamp()) readFailed(error);
     },
   };
-  const markRead = useNotificationMarkRead({ mutation: readMutation });
-  const markAllRead = useNotificationMarkAllRead({ mutation: readMutation });
+  const markRead = useNotificationMarkRead({
+    mutation: {
+      ...readMutation,
+      onSuccess: ({ id, readAt }, _variables, context) => {
+        if (context.session !== getSessionStamp()) return;
+        applyNotificationRead(queryClient, { id, readAt });
+      },
+    },
+  });
+  const markAllRead = useNotificationMarkAllRead({
+    mutation: {
+      ...readMutation,
+      onSuccess: ({ upTo }, _variables, context) => {
+        if (context.session !== getSessionStamp()) return;
+        applyNotificationRead(queryClient, { all: true, upTo });
+      },
+    },
+  });
   const loadedCount = unreadCount.data?.unreadCount;
   const count = loadedCount ?? 0;
   // Screen readers hear a count that rose while the page was open: not the first one, not a lower.
@@ -134,6 +158,7 @@ export function NotificationCenter({ className }: { className?: string }) {
                   // keyboard user can read every row. Selecting it does nothing; UL-344 decides
                   // what opening a row does, while this ticket's check button reads it.
                   <DropdownItem
+                    id={`${rowId}-${item.id}`}
                     className="h-auto min-w-0 flex-1 cursor-default items-start py-2"
                     onSelect={(event) => {
                       event.preventDefault();
@@ -143,7 +168,11 @@ export function NotificationCenter({ className }: { className?: string }) {
                     {item.readAt === null ? <span className="sr-only">{t('unread')}</span> : null}
                   </DropdownItem>
                 ) : (
-                  <DropdownItem asChild className="h-auto min-w-0 flex-1 items-start py-2">
+                  <DropdownItem
+                    asChild
+                    id={`${rowId}-${item.id}`}
+                    className="h-auto min-w-0 flex-1 items-start py-2"
+                  >
                     <Link href={href}>
                       <NotificationRow item={item} />
                       {item.readAt === null ? <span className="sr-only">{t('unread')}</span> : null}
@@ -152,7 +181,10 @@ export function NotificationCenter({ className }: { className?: string }) {
                 )}
                 {item.readAt === null ? (
                   <DropdownItem
+                    // Named by its own label and its row: "Mark read" alone repeats on every row.
+                    id={`${rowId}-${item.id}-read`}
                     aria-label={t('markRead')}
+                    aria-labelledby={`${rowId}-${item.id}-read ${rowId}-${item.id}`}
                     className="mt-1 size-7 shrink-0 justify-center px-0"
                     onSelect={(event) => {
                       event.preventDefault();

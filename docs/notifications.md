@@ -40,15 +40,17 @@ delivery is enqueued at once (it may still wait for Do not disturb or working ho
 read_at IS NULL`. The first writer commits `readAt`; a repeat answers the same body with that first
 `readAt` and writes nothing. An id the user does not own answers `404`, because the user may not
 see it. `PATCH /notifications/read-all` is one statement for rows with `createdAt <= upTo`; it
-writes `readAt = upTo` and reports how many rows this request changed. A notification created
-after the click stays unread.
+writes `readAt = upTo` and reports how many rows this request changed. `upTo` is the server's time
+when it handles the request, not the moment of the click: a notification created after `upTo` stays
+unread. So does one created at or before `upTo` whose transaction commits after that statement.
 
 After a commit that changed rows, the api publishes `notification:read` to the recipient's
 `user:{id}` room: `{id, readAt}` for one row or `{all: true, upTo}` for the cutoff. A repeat or a
 read-all that changed nothing publishes nothing. The event is best effort (at most once), so the
-client invalidates the list and the unread count on reconnect. Every open tab uses this same event,
-including the tab that clicked: the click itself never mutates the notification cache, which keeps
-one read from decrementing the badge twice.
+client invalidates the list and the unread count on reconnect, and the tab that clicked passes the
+answer of its `PATCH` to the same handler. Applying one read twice is safe: the loaded rows change
+at once, and the badge is never counted by hand but reread from the server. After a read-all the
+list is reread too, because `createdAt <= upTo` alone does not prove that a row was read.
 
 ## The table
 

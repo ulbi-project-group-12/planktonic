@@ -440,25 +440,36 @@ describe('notification:new while the list is being read', () => {
     center.unsubscribe();
   });
 
-  it('keeps the read-all cutoff when notification:read overtakes notification:new', async () => {
+  it('shows that late item read at once, not only after a reread in flight settles', async () => {
     const center = openCenter();
+    await center.answer(page([older]));
+    await center.settled();
+    const readAt = '2026-12-21T10:00:00.000Z';
+
+    void center.observer.refetch();
+    center.emit(NOTIFICATION_READ_EVENT, { id: fresh.id, readAt });
+    center.emit(NOTIFICATION_NEW_EVENT, { notification: fresh });
+
+    expect(listedItems(center.queryClient)).toEqual([{ ...fresh, readAt }, older]);
+    center.close();
+    center.unsubscribe();
+  });
+
+  it('settles a row read by a read-all that overtook its notification:new', async () => {
+    const center = openCenter();
+    await center.answer(page([older]));
+    await center.settled();
     const upTo = '2026-12-21T10:00:00.000Z';
-    const beforeCutoff = mention('019a8f00-0000-7000-8000-0000000000a4', {
+    const read = mention('019a8f00-0000-7000-8000-0000000000a4', {
       createdAt: '2026-12-21T09:59:59.000Z',
-    });
-    const afterCutoff = mention('019a8f00-0000-7000-8000-0000000000a5', {
-      createdAt: '2026-12-21T10:00:01.000Z',
     });
 
     center.emit(NOTIFICATION_READ_EVENT, { all: true, upTo });
-    center.emit(NOTIFICATION_NEW_EVENT, { notification: beforeCutoff });
-    center.emit(NOTIFICATION_NEW_EVENT, { notification: afterCutoff });
-    await center.answer(page([older]));
+    center.emit(NOTIFICATION_NEW_EVENT, { notification: read });
+    await center.answer(page([{ ...read, readAt: upTo }]));
     await center.settled();
 
-    const items = listedItems(center.queryClient);
-    expect(items.find((item) => item.id === beforeCutoff.id)?.readAt).toBe(upTo);
-    expect(items.find((item) => item.id === afterCutoff.id)?.readAt).toBeNull();
+    expect(listedItems(center.queryClient)).toEqual([{ ...read, readAt: upTo }]);
     center.close();
     center.unsubscribe();
   });
@@ -501,80 +512,100 @@ function listedItems(queryClient: ReturnType<typeof createQueryClient>): Notific
   return data?.pages.flatMap((p) => p.items) ?? [];
 }
 
+/** The badge's query against a server whose count the test sets; keeps every value it showed. */
+function watchedCount(queryClient: ReturnType<typeof createQueryClient>, unreadCount: number) {
+  const server = { unreadCount };
+  const shown: number[] = [];
+  const queryFn = vi.fn(() => Promise.resolve({ unreadCount: server.unreadCount }));
+  const observer = new QueryObserver(queryClient, {
+    queryKey: getNotificationGetUnreadCountQueryKey(),
+    queryFn,
+  });
+  const close = observer.subscribe(({ data }) => {
+    if (data && data.unreadCount !== shown.at(-1)) shown.push(data.unreadCount);
+  });
+  const reads = (times: number) =>
+    vi.waitFor(() => {
+      expect(queryFn).toHaveBeenCalledTimes(times);
+      expect(queryClient.isFetching({ queryKey: getNotificationGetUnreadCountQueryKey() })).toBe(0);
+    });
+  return { server, shown, reads, close };
+}
+
 describe('applyNotificationRead (UL-343)', () => {
-  it('marks one cached item read and decrements the count once', () => {
+  const readAt = '2026-12-21T10:00:00.000Z';
+
+  it('marks one cached item read at once and rereads the count, however often it is applied', async () => {
     const queryClient = createQueryClient({ retry: false });
     const target = mention('019a8f00-0000-7000-8000-0000000000b1');
     const other = mention('019a8f00-0000-7000-8000-0000000000b2');
     seededList(queryClient, [target, other]);
-    queryClient.setQueryData(getNotificationGetUnreadCountQueryKey(), { unreadCount: 2 });
-    const reload = vi.fn();
-    const event = { id: target.id, readAt: '2026-12-21T10:00:00.000Z' };
+    const badge = watchedCount(queryClient, 2);
+    await badge.reads(1);
+    badge.server.unreadCount = 1;
 
-    expect(applyNotificationRead(queryClient, event, reload)).toBe(true);
-    expect(listedItems(queryClient).find((item) => item.id === target.id)?.readAt).toBe(
-      event.readAt,
-    );
-    expect(listedItems(queryClient).find((item) => item.id === other.id)?.readAt).toBeNull();
-    expect(unreadCount(queryClient)).toBe(1);
-    expect(reload).toHaveBeenCalledOnce();
+    // The event and the answer of the tab's own PATCH.
+    applyNotificationRead(queryClient, { id: target.id, readAt });
+    applyNotificationRead(queryClient, { id: target.id, readAt });
 
-    expect(applyNotificationRead(queryClient, event, reload)).toBe(false);
-    expect(unreadCount(queryClient)).toBe(1);
+    expect(listedItems(queryClient)).toEqual([{ ...target, readAt }, other]);
+    await vi.waitFor(() => {
+      expect(unreadCount(queryClient)).toBe(1);
+    });
+    expect(badge.shown).toEqual([2, 1]);
+    badge.close();
   });
 
-  it('does not decrement for an item already read or absent from the cache', () => {
+  it('never takes a read off a count that was read after its commit', async () => {
     const queryClient = createQueryClient({ retry: false });
-    const read = {
-      ...mention('019a8f00-0000-7000-8000-0000000000b1'),
-      readAt: '2026-12-21T09:00:00.000Z',
-    };
-    seededList(queryClient, [read]);
-    queryClient.setQueryData(getNotificationGetUnreadCountQueryKey(), { unreadCount: 3 });
+    const target = mention('019a8f00-0000-7000-8000-0000000000b1');
+    // The list predates the read, the count already knows it.
+    seededList(queryClient, [target]);
+    const badge = watchedCount(queryClient, 4);
+    await badge.reads(1);
 
-    expect(
-      applyNotificationRead(queryClient, {
-        id: read.id,
-        readAt: '2026-12-21T10:00:00.000Z',
-      }),
-    ).toBe(false);
-    expect(
-      applyNotificationRead(queryClient, {
-        id: '019a8f00-0000-7000-8000-0000000000ff',
-        readAt: '2026-12-21T10:00:00.000Z',
-      }),
-    ).toBe(false);
-    expect(unreadCount(queryClient)).toBe(3);
+    applyNotificationRead(queryClient, { id: target.id, readAt });
+    await badge.reads(2);
+
+    expect(badge.shown).toEqual([4]);
+    badge.close();
   });
 
-  it('read-all uses its creation cutoff and keeps the exact count of newer loaded rows', () => {
+  it('rereads the count for a row outside the loaded list', async () => {
     const queryClient = createQueryClient({ retry: false });
-    const before = {
-      ...mention('019a8f00-0000-7000-8000-0000000000b1'),
+    seededList(queryClient, []);
+    const badge = watchedCount(queryClient, 3);
+    await badge.reads(1);
+    badge.server.unreadCount = 2;
+
+    applyNotificationRead(queryClient, { id: '019a8f00-0000-7000-8000-0000000000ff', readAt });
+
+    await vi.waitFor(() => {
+      expect(badge.shown).toEqual([3, 2]);
+    });
+    badge.close();
+  });
+
+  it('read-all marks the rows of its cutoff at once and takes the count from the server', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const before = mention('019a8f00-0000-7000-8000-0000000000b1', {
       createdAt: '2026-12-21T09:59:59.000Z',
-    };
-    const after = {
-      ...mention('019a8f00-0000-7000-8000-0000000000b2'),
+    });
+    const after = mention('019a8f00-0000-7000-8000-0000000000b2', {
       createdAt: '2026-12-21T10:00:01.000Z',
-    };
+    });
     seededList(queryClient, [after, before]);
-    queryClient.setQueryData(getNotificationGetUnreadCountQueryKey(), { unreadCount: 2 });
-    const upTo = '2026-12-21T10:00:00.000Z';
+    const badge = watchedCount(queryClient, 2);
+    await badge.reads(1);
+    badge.server.unreadCount = 1;
 
-    expect(applyNotificationRead(queryClient, { all: true, upTo })).toBe(true);
+    applyNotificationRead(queryClient, { all: true, upTo: readAt });
 
-    expect(listedItems(queryClient).find((item) => item.id === before.id)?.readAt).toBe(upTo);
-    expect(listedItems(queryClient).find((item) => item.id === after.id)?.readAt).toBeNull();
-    expect(unreadCount(queryClient)).toBe(1);
-  });
-
-  it('read-all zeroes a badge whose list cache cannot account for newer rows', () => {
-    const queryClient = createQueryClient({ retry: false });
-    queryClient.setQueryData(getNotificationGetUnreadCountQueryKey(), { unreadCount: 7 });
-
-    applyNotificationRead(queryClient, { all: true, upTo: '2026-12-21T10:00:00.000Z' });
-
-    expect(unreadCount(queryClient)).toBe(0);
+    expect(listedItems(queryClient)).toEqual([after, { ...before, readAt }]);
+    await vi.waitFor(() => {
+      expect(badge.shown).toEqual([2, 1]);
+    });
+    badge.close();
   });
 
   it('ignores an invalid payload', () => {
@@ -583,13 +614,14 @@ describe('applyNotificationRead (UL-343)', () => {
     const item = mention('019a8f00-0000-7000-8000-0000000000b1');
     seededList(queryClient, [item]);
     queryClient.setQueryData(getNotificationGetUnreadCountQueryKey(), { unreadCount: 1 });
-    const reload = vi.fn();
 
-    expect(applyNotificationRead(queryClient, { id: item.id }, reload)).toBe(false);
+    applyNotificationRead(queryClient, { id: item.id });
 
     expect(listedItems(queryClient)[0]?.readAt).toBeNull();
     expect(unreadCount(queryClient)).toBe(1);
-    expect(reload).not.toHaveBeenCalled();
+    expect(queryClient.getQueryState(getNotificationGetUnreadCountQueryKey())?.isInvalidated).toBe(
+      false,
+    );
   });
 });
 
@@ -598,7 +630,6 @@ describe('notification:read while the list is being read (UL-343)', () => {
     const center = openCenter();
     const older = mention('019a8f00-0000-7000-8000-0000000000a1');
     const fresh = mention('019a8f00-0000-7000-8000-0000000000a2');
-    center.queryClient.setQueryData(getNotificationGetUnreadCountQueryKey(), { unreadCount: 1 });
     const readAt = '2026-12-21T10:00:00.000Z';
 
     center.emit(NOTIFICATION_NEW_EVENT, { notification: fresh });
@@ -608,34 +639,6 @@ describe('notification:read while the list is being read (UL-343)', () => {
 
     const inserted = listedItems(center.queryClient).find((item) => item.id === fresh.id);
     expect(inserted?.readAt).toBe(readAt);
-    expect(unreadCount(center.queryClient)).toBe(0);
-    center.close();
-    center.unsubscribe();
-  });
-
-  it('applies the read-all cutoff to held notifications', async () => {
-    const center = openCenter();
-    const older = mention('019a8f00-0000-7000-8000-0000000000a1');
-    const before = {
-      ...mention('019a8f00-0000-7000-8000-0000000000a2'),
-      createdAt: '2026-12-21T09:59:59.000Z',
-    };
-    const after = {
-      ...mention('019a8f00-0000-7000-8000-0000000000a3'),
-      createdAt: '2026-12-21T10:00:01.000Z',
-    };
-    const upTo = '2026-12-21T10:00:00.000Z';
-
-    center.emit(NOTIFICATION_NEW_EVENT, { notification: before });
-    center.emit(NOTIFICATION_NEW_EVENT, { notification: after });
-    center.emit(NOTIFICATION_READ_EVENT, { all: true, upTo });
-    await center.answer(page([older]));
-    await center.settled();
-
-    expect(listedItems(center.queryClient).find((item) => item.id === before.id)?.readAt).toBe(
-      upTo,
-    );
-    expect(listedItems(center.queryClient).find((item) => item.id === after.id)?.readAt).toBeNull();
     center.close();
     center.unsubscribe();
   });
@@ -656,25 +659,95 @@ describe('notification:read while the list is being read (UL-343)', () => {
     center.unsubscribe();
   });
 
-  it('repairs a stale read-all answer by creation cutoff', async () => {
+  it('knows a read from the answer of its own PATCH too', async () => {
     const center = openCenter();
-    const before = mention('019a8f00-0000-7000-8000-0000000000b3', {
+    const item = mention('019a8f00-0000-7000-8000-0000000000b2');
+    const readAt = '2026-12-21T10:00:00.000Z';
+
+    // The event was lost: only the shared handler heard of the read.
+    applyNotificationRead(center.queryClient, { id: item.id, readAt });
+    await center.answer(page([item]));
+    await center.settled();
+
+    expect(listedItems(center.queryClient)).toEqual([{ ...item, readAt }]);
+    center.close();
+    center.unsubscribe();
+  });
+
+  it.each([
+    ['the first load', false],
+    ['a reread', true],
+  ])('replaces %s that may predate a read-all', async (_name, loaded) => {
+    const center = openCenter();
+    const item = mention('019a8f00-0000-7000-8000-0000000000b3', {
       createdAt: '2026-12-21T09:59:59.000Z',
     });
-    const after = mention('019a8f00-0000-7000-8000-0000000000b4', {
-      createdAt: '2026-12-21T10:00:01.000Z',
-    });
+    if (loaded) {
+      await center.answer(page([item]));
+      await center.settled();
+      void center.observer.refetch();
+    }
+    const stale = center.answers.shift()!;
     const upTo = '2026-12-21T10:00:00.000Z';
 
     center.emit(NOTIFICATION_READ_EVENT, { all: true, upTo });
-    await center.answer(page([before, after]));
+    await vi.waitFor(() => {
+      expect(center.answers).toHaveLength(1);
+    });
+    stale(page([item]));
+    await center.answer(page([{ ...item, readAt: upTo }]));
     await center.settled();
 
-    const items = listedItems(center.queryClient);
-    expect(items.find((row) => row.id === before.id)?.readAt).toBe(upTo);
-    expect(items.find((row) => row.id === after.id)?.readAt).toBeNull();
+    expect(listedItems(center.queryClient)).toEqual([{ ...item, readAt: upTo }]);
     center.close();
     center.unsubscribe();
+  });
+
+  // The worker sets `createdAt` before its transaction commits: the read-all did not see the row,
+  // the server keeps it unread, and its cutoff must not hide that.
+  describe('a notification committed after a read-all with an earlier createdAt', () => {
+    const upTo = '2026-12-21T10:00:00.000Z';
+    const late = mention('019a8f00-0000-7000-8000-0000000000b5', {
+      createdAt: '2026-12-21T09:59:59.000Z',
+    });
+
+    it('ends unread when its event comes before the read-all', async () => {
+      const center = openCenter();
+      await center.answer(page([]));
+      await center.settled();
+
+      center.emit(NOTIFICATION_NEW_EVENT, { notification: late });
+      center.emit(NOTIFICATION_READ_EVENT, { all: true, upTo });
+      await center.answer(page([late]));
+      await center.settled();
+
+      expect(listedItems(center.queryClient)).toEqual([late]);
+      center.close();
+      center.unsubscribe();
+    });
+
+    it('stays unread when its event comes after the read-all, and in every later read', async () => {
+      const center = openCenter();
+      await center.answer(page([]));
+      await center.settled();
+
+      center.emit(NOTIFICATION_READ_EVENT, { all: true, upTo });
+      // Its commit came after the reread's SQL: only the event carries it.
+      await vi.waitFor(() => {
+        expect(center.answers).toHaveLength(1);
+      });
+      center.emit(NOTIFICATION_NEW_EVENT, { notification: late });
+      await center.answer(page([]));
+      await center.settled();
+      expect(listedItems(center.queryClient)).toEqual([late]);
+
+      void center.observer.refetch();
+      await center.answer(page([late]));
+      await center.settled();
+      expect(listedItems(center.queryClient)).toEqual([late]);
+      center.close();
+      center.unsubscribe();
+    });
   });
 
   it('stops applying read events after unsubscribe', () => {

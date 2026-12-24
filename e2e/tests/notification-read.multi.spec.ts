@@ -1,10 +1,9 @@
-import { request as playwrightRequest } from '@playwright/test';
+import { expect, type Page, request as playwrightRequest, test } from '@playwright/test';
 import { openOwnerApi, uniqueId } from '../support/channel-scenario.js';
 import { openOnDistinctInstances, type BoundBrowser } from '../support/instances.js';
 import { loginAsSeedUser } from '../support/login.js';
 import { t } from '../support/messages.js';
 import { seedUsers, seedWorkspace } from '../support/seed-users.js';
-import { expect, test } from '../support/test.js';
 
 // UL-343 on the two-api stand (`pnpm e2e:multi`): two browsers of the same member are pinned to
 // different api replicas. Reading one notification in the first browser extinguishes the already
@@ -44,6 +43,24 @@ async function memberState(baseURL: string): Promise<{ id: string; unreadCount: 
 
 function bell(page: BoundBrowser['page'], count: number, includeHidden = false) {
   return page.getByRole('button', { name: bellName(count), exact: true, includeHidden });
+}
+
+/** Text from the catalog as a pattern: `#` and `.` in it mean themselves. */
+function escaped(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Starts the one-second budget of a read when the api has answered it: from there on only the
+ * socket event and the clients' own rereads are left, not Playwright's click.
+ */
+async function readDeadlineAfter(page: Page, path: RegExp, click: () => Promise<void>) {
+  const answered = page.waitForResponse(
+    (response) => response.request().method() === 'PATCH' && path.test(response.url()),
+  );
+  await click();
+  expect((await answered).status()).toBe(200);
+  return Date.now() + 1_000;
 }
 
 /** The part of a one-second realtime budget still left after the steps already taken. */
@@ -89,20 +106,28 @@ test.describe('notification reading on two api instances', () => {
       // not because a later open reread the list.
       await bell(first.page, unread).click();
       await bell(second.page, unread).click();
-      const rowText = `mentioned you in #${channel.name}`;
-      const firstRow = first.page.getByRole('menuitem', { name: new RegExp(rowText) });
-      const secondRow = second.page.getByRole('menuitem', { name: new RegExp(rowText) });
+      const mention = t('layout.notifications.mention.inChannel', {
+        name: seedUsers.owner.name,
+        channel: channel.name,
+      });
+      // From the start of the name: the row's read button is named by its label and the row's text.
+      const rowName = new RegExp(`^${escaped(mention)}`);
+      const firstRow = first.page.getByRole('menuitem', { name: rowName });
+      const secondRow = second.page.getByRole('menuitem', { name: rowName });
       await expect(firstRow).toBeVisible();
       await expect(secondRow).toBeVisible();
       await expect(secondRow).toContainText(t('layout.notifications.unread'));
 
       // One budget for the whole cross-instance trip: three independent one-second timeouts
       // would allow the second browser almost three seconds instead of the required one.
-      const readDeadline = Date.now() + 1_000;
-      const firstItem = first.page.getByRole('listitem').filter({ has: firstRow });
-      await firstItem
-        .getByRole('menuitem', { name: t('layout.notifications.markRead'), exact: true })
-        .click();
+      const readButton = first.page.getByRole('menuitem', {
+        name: new RegExp(`^${escaped(`${t('layout.notifications.markRead')} ${mention}`)}`),
+      });
+      const readDeadline = await readDeadlineAfter(
+        first.page,
+        /\/api\/notifications\/[^/]+\/read$/,
+        () => readButton.click(),
+      );
 
       await expect(bell(first.page, before.unreadCount, true)).toBeVisible({
         timeout: remaining(readDeadline),
@@ -120,13 +145,17 @@ test.describe('notification reading on two api instances', () => {
       await expect(bell(first.page, before.unreadCount)).toBeVisible();
       await expect(bell(second.page, before.unreadCount)).toBeVisible();
 
-      // Now every remaining row goes at once. The initiating browser follows the same socket event
-      // as the other one, and both badges reach zero without a reload.
+      // Now every remaining row goes at once, and both badges reach zero without a reload.
       await api.send(channel.id, `read all <@${before.id}> ${uniqueId()}`);
-      await expect(bell(first.page, before.unreadCount + 1)).toBeVisible();
-      await bell(first.page, before.unreadCount + 1).click();
-      const readAllDeadline = Date.now() + 1_000;
-      await first.page.getByRole('menuitem', { name: t('layout.notifications.readAll') }).click();
+      await expect(bell(first.page, unread)).toBeVisible();
+      // Without this the second browser could pass by never having shown the new notification.
+      await expect(bell(second.page, unread)).toBeVisible();
+      await bell(first.page, unread).click();
+      const readAllDeadline = await readDeadlineAfter(
+        first.page,
+        /\/api\/notifications\/read-all$/,
+        () => first.page.getByRole('menuitem', { name: t('layout.notifications.readAll') }).click(),
+      );
 
       // The second center is closed here, so its badge is in the accessibility tree directly.
       await expect(bell(second.page, 0)).toBeVisible({ timeout: remaining(readAllDeadline) });

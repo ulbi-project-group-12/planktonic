@@ -1,11 +1,17 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ListNotificationsResponse, NotificationItem } from '@app/contracts';
-import { applyNotificationNew, applyNotificationRead } from '@/entities/notification';
+import { applyNotificationNew } from '@/entities/notification';
 import { server } from '@/shared/api-mocks-node';
-import { renderWithApi } from '@/shared/lib/testing';
+import {
+  holdAnswer,
+  leaveFromAnotherTab,
+  renderWithApi,
+  startTestSession,
+} from '@/shared/lib/testing';
+import { Toaster } from '@/shared/ui/toast';
 import { NotificationCenter } from './notification-center';
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
@@ -121,7 +127,7 @@ describe('NotificationCenter (UL-341)', () => {
     serve({ items: [mention('00000000-0000-7000-8000-00000000000a')], nextCursor: null });
     await openCenter();
 
-    const row = await screen.findByRole('menuitem', { name: /Ann mentioned you in #general/ });
+    const row = await screen.findByRole('menuitem', { name: /^Ann mentioned you in #general/ });
     expect(row).toHaveAttribute('href', `/workspaces/team/channels/${CHANNEL}?message=${MESSAGE}`);
     expect(screen.getByText('5 minutes ago')).toBeInTheDocument();
   });
@@ -148,7 +154,7 @@ describe('NotificationCenter (UL-341)', () => {
     await openCenter();
 
     const row = await screen.findByRole('menuitem', {
-      name: /3 new replies in a thread in #general/,
+      name: /^3 new replies in a thread in #general/,
     });
     expect(row).toHaveAttribute(
       'href',
@@ -172,7 +178,7 @@ describe('NotificationCenter (UL-341)', () => {
     expect(
       await screen.findByRole('menuitem', { name: /^New replies in a thread in a channel you/ }),
     ).not.toHaveAttribute('href');
-    expect(screen.getByRole('menuitem', { name: /New notification/ })).not.toHaveAttribute('href');
+    expect(screen.getByRole('menuitem', { name: /^New notification/ })).not.toHaveAttribute('href');
   });
 
   const reminder = (id: string, payload: Record<string, unknown>) =>
@@ -201,7 +207,7 @@ describe('NotificationCenter (UL-341)', () => {
     await openCenter();
 
     const row = await screen.findByRole('menuitem', {
-      name: /Time to fill in the standup: WEB, Thu, December 10, 2026/,
+      name: /^Time to fill in the standup: WEB, Thu, December 10, 2026/,
     });
     expect(row).toHaveAttribute('href', '/workspaces/team/projects/WEB/standups/2026-12-10');
   });
@@ -213,7 +219,7 @@ describe('NotificationCenter (UL-341)', () => {
     });
     await openCenter();
 
-    const row = await screen.findByRole('menuitem', { name: /New notification/ });
+    const row = await screen.findByRole('menuitem', { name: /^New notification/ });
     expect(row).not.toHaveAttribute('href');
   });
 
@@ -244,7 +250,7 @@ describe('NotificationCenter (UL-341)', () => {
       await screen.findByText('Ann mentioned you in a channel you can no longer see'),
     ).toBeInTheDocument();
     // Reachable with the arrows, but there is nothing to open.
-    const row = screen.getByRole('menuitem', { name: /can no longer see/ });
+    const row = screen.getByRole('menuitem', { name: /^Ann .* can no longer see/ });
     expect(row).not.toHaveAttribute('href');
   });
 
@@ -318,7 +324,7 @@ describe('NotificationCenter (UL-341)', () => {
       nextCursor: null,
     });
     const user = await openCenter();
-    const rows = await screen.findAllByRole('menuitem', { name: /mentioned you/ });
+    const rows = await screen.findAllByRole('menuitem', { name: /^Ann mentioned you/ });
 
     // Radix decides which item opens highlighted; walk with the arrows until the second row.
     for (let step = 0; step < 6 && document.activeElement !== rows[1]; step += 1) {
@@ -400,7 +406,7 @@ describe('unread badge (UL-342)', () => {
 });
 
 describe('reading notifications (UL-343)', () => {
-  it('marks an unread row through the api and applies the read event to row and badge', async () => {
+  it('marks an unread row through the api and clears row and badge with no event at all', async () => {
     const item = mention('00000000-0000-7000-8000-000000000021', { message: null });
     let count = 1;
     const readAt = '2026-12-21T10:00:00.000Z';
@@ -415,23 +421,19 @@ describe('reading notifications (UL-343)', () => {
     );
     serve({ items: [item], nextCursor: null });
     const user = userEvent.setup();
-    const { queryClient } = renderWithApi(<NotificationCenter />);
+    renderWithApi(<NotificationCenter />);
     await user.click(await screen.findByRole('button', { name: /1 unread/ }));
     expect(
-      await screen.findByRole('menuitem', { name: /Ann mentioned you in a channel/ }),
+      await screen.findByRole('menuitem', { name: /^Ann mentioned you in a channel/ }),
     ).toBeInTheDocument();
     expect(screen.getByText('Unread')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('menuitem', { name: 'Mark read' }));
+    await user.click(screen.getByRole('menuitem', { name: /^Mark read/ }));
 
     await waitFor(() => {
       expect(reads).toEqual([item.id]);
     });
-    // The PATCH response alone does not rewrite the cache: the shared event handler does, in this
-    // tab exactly as in every other one.
-    expect(screen.getByText('Unread')).toBeInTheDocument();
-    applyNotificationRead(queryClient, { id: item.id, readAt });
-
+    // The socket is down: the answer goes through the same handler as the event would.
     await waitFor(() => {
       expect(screen.queryByText('Unread')).not.toBeInTheDocument();
     });
@@ -454,13 +456,13 @@ describe('reading notifications (UL-343)', () => {
     await openCenter();
 
     expect(
-      await screen.findByRole('menuitem', { name: /Ann mentioned you in #general/ }),
+      await screen.findByRole('menuitem', { name: /^Ann mentioned you in #general/ }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Mark read' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /^Mark read/ })).not.toBeInTheDocument();
     expect(reads).toEqual([]);
   });
 
-  it('read all calls its endpoint and the event marks every row of the cutoff read', async () => {
+  it('read all calls its endpoint and reads every row and the badge with no event at all', async () => {
     const first = mention('00000000-0000-7000-8000-000000000023');
     const second = mention('00000000-0000-7000-8000-000000000024', {
       actor: { id: ANN, name: 'Bob' },
@@ -473,12 +475,16 @@ describe('reading notifications (UL-343)', () => {
       http.patch('*/api/notifications/read-all', () => {
         count = 0;
         calls += 1;
+        serve({
+          items: [first, second].map((item) => ({ ...item, readAt: upTo })),
+          nextCursor: null,
+        });
         return HttpResponse.json({ upTo, readCount: 2 });
       }),
     );
     serve({ items: [first, second], nextCursor: null });
     const user = userEvent.setup();
-    const { queryClient } = renderWithApi(<NotificationCenter />);
+    renderWithApi(<NotificationCenter />);
     await user.click(await screen.findByRole('button', { name: /2 unread/ }));
     expect(await screen.findAllByText('Unread')).toHaveLength(2);
 
@@ -487,12 +493,126 @@ describe('reading notifications (UL-343)', () => {
     await waitFor(() => {
       expect(calls).toBe(1);
     });
-    applyNotificationRead(queryClient, { all: true, upTo });
 
     await waitFor(() => {
       expect(screen.queryByText('Unread')).not.toBeInTheDocument();
     });
     await user.keyboard('{Escape}');
     expect(await screen.findByRole('button', { name: 'Notifications' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['en', /^Notifications/, 'Mark read', 'Ann mentioned you in #general', 'Bob mentioned you'],
+    ['ru', /^Уведомления/, 'Отметить прочитанным', 'Ann: упоминание в #general', 'Bob: упоминание'],
+  ] as const)('names every read button by its row (%s)', async (locale, bell, label, ann, bob) => {
+    serve({
+      items: [
+        mention('00000000-0000-7000-8000-000000000025'),
+        mention('00000000-0000-7000-8000-000000000026', { actor: { id: ANN, name: 'Bob' } }),
+      ],
+      nextCursor: null,
+    });
+    const user = userEvent.setup();
+    renderWithApi(<NotificationCenter />, { locale });
+    await user.click(screen.getByRole('button', { name: bell }));
+
+    for (const text of [ann, bob]) {
+      expect(
+        await screen.findByRole('menuitem', { name: new RegExp(`^${label} ${text}`) }),
+      ).toBeInTheDocument();
+    }
+  });
+
+  const failed = () =>
+    HttpResponse.json(
+      { statusCode: 404, code: 'notification.not_found', message: 'Notification not found' },
+      { status: 404 },
+    );
+
+  async function openWithToasts() {
+    serve({ items: [mention('00000000-0000-7000-8000-000000000027')], nextCursor: null });
+    startTestSession();
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(
+      <>
+        <NotificationCenter />
+        <Toaster />
+      </>,
+    );
+    await user.click(screen.getByRole('button', { name: /^Notifications/ }));
+    await user.click(await screen.findByRole('menuitem', { name: /^Mark read/ }));
+    return { queryClient, user };
+  }
+
+  it('says so when a read fails, and keeps the row unread', async () => {
+    server.use(http.patch('*/api/notifications/:id/read', failed));
+    const { user } = await openWithToasts();
+
+    expect(await screen.findByText('Could not mark notifications as read.')).toBeInTheDocument();
+    expect(screen.getByText('Unread')).toBeInTheDocument();
+
+    // Toasts outlive a test: Escape closes this one, so that the next test starts without it.
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByText('Could not mark notifications as read.')).not.toBeInTheDocument();
+    });
+  });
+
+  it('shows no error to the next account when a read fails late', async () => {
+    const held = holdAnswer(failed);
+    server.use(http.patch('*/api/notifications/:id/read', held.handler));
+    const { queryClient } = await openWithToasts();
+    await held.asked;
+
+    await leaveFromAnotherTab();
+    held.answer();
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+
+    expect(screen.queryByText('Could not mark notifications as read.')).not.toBeInTheDocument();
+  });
+
+  it('writes nothing for the next account when a read is answered late', async () => {
+    const readAt = '2026-12-21T10:00:00.000Z';
+    const held = holdAnswer(() =>
+      HttpResponse.json({ id: '00000000-0000-7000-8000-000000000027', readAt }),
+    );
+    server.use(http.patch('*/api/notifications/:id/read', held.handler));
+    const { queryClient } = await openWithToasts();
+    await held.asked;
+
+    await leaveFromAnotherTab();
+    held.answer();
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+
+    expect(screen.getByText('Unread')).toBeInTheDocument();
+  });
+
+  it('writes nothing for the next account when a read-all is answered late', async () => {
+    const held = holdAnswer(() =>
+      HttpResponse.json({ upTo: new Date().toISOString(), readCount: 1 }),
+    );
+    server.use(http.patch('*/api/notifications/read-all', held.handler));
+    serve({ items: [mention('00000000-0000-7000-8000-000000000028')], nextCursor: null });
+    startTestSession();
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(<NotificationCenter />);
+    await user.click(screen.getByRole('button', { name: /^Notifications/ }));
+    await screen.findByText('Unread');
+    await user.click(screen.getByRole('menuitem', { name: 'Read all' }));
+    await held.asked;
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+
+    await leaveFromAnotherTab();
+    held.answer();
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+
+    expect(screen.getByText('Unread')).toBeInTheDocument();
+    expect(invalidate).not.toHaveBeenCalled();
   });
 });
