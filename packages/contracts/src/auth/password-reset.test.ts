@@ -93,6 +93,11 @@ describe('password reset responses', () => {
     expect(PasswordResetConfirmResponseSchema.parse({ status: 'password_reset' })).toEqual({
       status: 'password_reset',
     });
+    // UL-918: what still opens the account. An api of before sends none.
+    const remaining = { passkeys: 1, linked: ['github'] };
+    expect(
+      PasswordResetConfirmResponseSchema.parse({ status: 'password_reset', remaining }),
+    ).toEqual({ status: 'password_reset', remaining });
     expect(
       PasswordResetRateLimitResponseSchema.parse({
         statusCode: 429,

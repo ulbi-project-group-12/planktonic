@@ -106,7 +106,7 @@ export class PasswordResetController {
   @ApiOperation({
     summary: 'Reset the password with the emailed token',
     description:
-      'Spends the one-time token, replaces the password and revokes every session of the account. Two-factor authentication, passkeys and linked external accounts survive, unless the address was never confirmed: then two-factor authentication and passkeys set up before are removed. A started two-factor recovery is cancelled.',
+      'Spends the one-time token, replaces the password and revokes every session of the account. Two-factor authentication, passkeys and linked external accounts survive, unless the address was never confirmed: then two-factor authentication and passkeys set up before are removed. A started two-factor recovery is cancelled. The answer names the passkeys and linked accounts that remain.',
     operationId: 'Auth_confirmPasswordReset',
   })
   @ApiZodResponse(

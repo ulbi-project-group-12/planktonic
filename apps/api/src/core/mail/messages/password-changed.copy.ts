@@ -8,6 +8,14 @@ export interface PasswordChangedCopy {
   device: (device: string) => string;
   /** Written only when the change cancelled a started two-factor recovery (UL-811). */
   recoveryCancelled: string;
+  /** The number of passkeys, one item of `remaining`. */
+  passkeys: (count: number) => string;
+  /** Written only when something besides the password opens the account (UL-918). */
+  remaining: (items: string) => string;
+  /** Follows `remaining` when a passkey or a GitHub link, which the settings can remove, is there. */
+  removeUnknown: string;
+  /** Follows `remaining` for providers the settings cannot remove. */
+  cannotRemove: (providers: string) => string;
   /** What to do when the change was not the recipient's. */
   notYou: string;
   button: string;

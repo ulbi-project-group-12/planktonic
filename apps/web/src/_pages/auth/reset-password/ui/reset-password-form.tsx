@@ -9,6 +9,7 @@ import {
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
   type PasswordResetConfirmRequest,
+  type PasswordResetConfirmResponse,
   PasswordResetConfirmRequestSchema,
 } from '@app/contracts';
 import {
@@ -67,7 +68,7 @@ export function ResetPasswordForm({
   onInvalidLink,
 }: {
   token: string;
-  onSuccess: () => void;
+  onSuccess: (remaining: PasswordResetConfirmResponse['remaining']) => void;
   onInvalidLink: () => void;
 }) {
   const t = useTranslations('auth');
@@ -98,10 +99,10 @@ export function ResetPasswordForm({
       setSubmitError(undefined);
       setRateLimited(false);
       try {
-        await confirmReset.mutateAsync({
+        const { remaining } = await confirmReset.mutateAsync({
           data: { token, password: values.password, confirmPassword: values.confirmPassword },
         });
-        onSuccess();
+        onSuccess(remaining);
       } catch (error) {
         if (hasApiStatus(error, 410)) {
           onInvalidLink();

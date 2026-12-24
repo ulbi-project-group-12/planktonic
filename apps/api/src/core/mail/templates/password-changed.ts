@@ -11,6 +11,8 @@ export interface PasswordChangedLetter {
   device: string | null;
   /** The change also cancelled a started two-factor recovery. */
   recoveryCancelled: boolean;
+  /** What still opens the account; the login is written for GitHub only. */
+  remaining: { passkeys: number; linked: readonly { provider: string; login: string }[] };
   securityUrl: string;
   /** The logo lockup of the header, served from the web origin. */
   logoUrl: string;
@@ -23,21 +25,61 @@ const copyFor = (product: string): Record<MailLocale, PasswordChangedCopy> => ({
   ru: passwordChangedRu(product),
 });
 
+// Only GitHub's login is a user name: for Google and Apple it is the account's email address.
+const PROVIDER_NAMES: Partial<Record<string, string>> = {
+  github: 'GitHub',
+  google: 'Google',
+  apple: 'Apple',
+};
+
+function remainingText(
+  copy: PasswordChangedCopy,
+  { passkeys, linked }: PasswordChangedLetter['remaining'],
+): string | null {
+  const name = (provider: string) => PROVIDER_NAMES[provider] ?? provider;
+  const items = [
+    ...(passkeys > 0 ? [copy.passkeys(passkeys)] : []),
+    ...linked.map(({ provider, login }) =>
+      provider === 'github' ? `${name(provider)} (${login})` : name(provider),
+    ),
+  ];
+  if (items.length === 0) return null;
+  // The settings remove passkeys and the GitHub link, no other provider.
+  const fixed = linked.filter(({ provider }) => provider !== 'github');
+  return [
+    copy.remaining(items.join('; ')),
+    ...(passkeys > 0 || fixed.length < linked.length ? [copy.removeUnknown] : []),
+    ...(fixed.length > 0
+      ? [copy.cannotRemove(fixed.map(({ provider }) => name(provider)).join(', '))]
+      : []),
+  ].join(' ');
+}
+
 /** The password-changed security notice in `locale`; it carries no token or password. */
 export function passwordChangedLetter(
   locale: MailLocale,
-  { when, device, recoveryCancelled, securityUrl, logoUrl, productName }: PasswordChangedLetter,
+  {
+    when,
+    device,
+    recoveryCancelled,
+    remaining,
+    securityUrl,
+    logoUrl,
+    productName,
+  }: PasswordChangedLetter,
 ): { subject: string; text: string; html: string } {
   const copy = copyFor(productName)[locale];
   const subject = copy.subject;
   const details = [copy.when(when)];
   if (device) details.push(copy.device(device));
+  const stillOpen = remainingText(copy, remaining);
   const text = [
     copy.intro,
     '',
     ...details,
     '',
     ...(recoveryCancelled ? [copy.recoveryCancelled, ''] : []),
+    ...(stillOpen ? [stillOpen, ''] : []),
     copy.notYou,
     '',
     `${copy.button}:`,
@@ -54,6 +96,11 @@ export function passwordChangedLetter(
       ...(recoveryCancelled
         ? [
             `<p style="margin:0 0 24px;font-size:15px;line-height:22px">${escapeHtml(copy.recoveryCancelled)}</p>`,
+          ]
+        : []),
+      ...(stillOpen
+        ? [
+            `<p style="margin:0 0 24px;font-size:15px;line-height:22px;word-break:break-word">${escapeHtml(stillOpen)}</p>`,
           ]
         : []),
       `<p style="margin:0 0 24px;font-size:15px;line-height:22px">${escapeHtml(copy.notYou)}</p>`,

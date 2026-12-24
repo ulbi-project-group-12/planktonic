@@ -12,6 +12,12 @@ export const passwordChangedEn = (product: string): PasswordChangedCopy => ({
     'A request to turn off two-factor authentication was waiting on this account. This change ' +
     'cancelled it, so two-factor authentication stays on. If you made that request and still ' +
     'need it, sign in with the new password and start again.',
+  passkeys: (count) => `${String(count)} ${count === 1 ? 'passkey' : 'passkeys'}`,
+  remaining: (items) => `These ways into the account were not changed: ${items}.`,
+  removeUnknown: 'Remove any you do not recognise in the account settings.',
+  cannotRemove: (providers) =>
+    `${providers} sign-in cannot be removed in the settings yet: check the security of that ` +
+    'account.',
   notYou:
     'If it was not you, someone else may have access to your mailbox or account. ' +
     'Open the security settings, review two-factor authentication and devices, and reset the ' +

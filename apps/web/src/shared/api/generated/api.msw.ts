@@ -1048,6 +1048,15 @@ export const getAuthConfirmPasswordResetResponseMock = (
   overrideResponse: Partial<Extract<PasswordResetConfirmResponse, object>> = {},
 ): PasswordResetConfirmResponse => ({
   status: faker.helpers.arrayElement(['password_reset'] as const),
+  remaining: faker.helpers.arrayElement([
+    {
+      passkeys: faker.number.int({ min: 0, max: 9007199254740991 }),
+      linked: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => faker.string.alpha({ length: { min: 10, max: 20 } }),
+      ),
+    },
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -1055,6 +1064,15 @@ export const getAuthConfirmPasswordResetResponseMock200 = (
   overrideResponse: Partial<Extract<PasswordResetConfirmResponse, object>> = {},
 ): PasswordResetConfirmResponse => ({
   status: faker.helpers.arrayElement(['password_reset'] as const),
+  remaining: faker.helpers.arrayElement([
+    {
+      passkeys: faker.number.int({ min: 0, max: 9007199254740991 }),
+      linked: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => faker.string.alpha({ length: { min: 10, max: 20 } }),
+      ),
+    },
+    undefined,
+  ]),
   ...overrideResponse,
 });
 

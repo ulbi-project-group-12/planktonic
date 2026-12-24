@@ -58,6 +58,17 @@ export type PasswordResetConfirmRequest = z.infer<typeof PasswordResetConfirmReq
 export const PasswordResetConfirmResponseSchema = z
   .object({
     status: z.literal('password_reset'),
+    // Optional: an api of before UL-918, during a deploy or self-hosted, sends none.
+    remaining: z
+      .object({
+        passkeys: z.number().int().nonnegative(),
+        linked: z.array(z.string()),
+      })
+      .optional()
+      .meta({
+        description:
+          'Other ways into the account that the reset did not change: the number of passkeys and the providers of the linked accounts.',
+      }),
   })
   .meta({ id: 'PasswordResetConfirmResponse' });
 
