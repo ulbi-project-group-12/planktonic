@@ -1,7 +1,9 @@
 {
   "gate": {
     "signIn": "Sign in",
-    "checkFailed": "Could not check admin access"
+    "checkFailed": "Could not check admin access",
+    "lapsed": "Admin Mode time is over",
+    "lapsedHint": "The content is hidden until the server confirms that the mode is still open."
   },
   "mode": {
     "title": "Platform administration",

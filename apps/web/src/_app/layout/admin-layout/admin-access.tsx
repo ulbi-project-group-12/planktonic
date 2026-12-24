@@ -18,6 +18,7 @@ import {
 import { routes } from '@/shared/config';
 import { Alert, Link, Spinner } from '@/shared/ui';
 import { AdminChrome } from './admin-chrome';
+import { useModeLapsed } from './use-mode-lapsed';
 
 const isAdminModeRequired = (error: unknown) =>
   getApiErrorCode(error)?.code === 'platform.admin_mode_required';
@@ -99,6 +100,12 @@ export function AdminAccess({ children }: Readonly<{ children: ReactNode }>) {
     );
   }, [outdated, queryClient]);
 
+  const lapsed = useModeLapsed({
+    expiresAt,
+    answeredAt: mode.dataUpdatedAt,
+    failed: mode.isError,
+  });
+
   // A closed mode (exit, deadline, a 403 from any admin call) leaves no admin data behind: the
   // next entry reads everything afresh instead of a cache, and another admin on this browser sees
   // nothing the last one read.
@@ -157,5 +164,9 @@ export function AdminAccess({ children }: Readonly<{ children: ReactNode }>) {
 
   if (!mode.data.active) return <AdminModePage />;
 
-  return <AdminChrome>{children}</AdminChrome>;
+  return (
+    <AdminChrome lapsed={lapsed} onRetry={() => void mode.refetch()}>
+      {children}
+    </AdminChrome>
+  );
 }

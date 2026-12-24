@@ -1,18 +1,43 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
+import { Alert } from '@/shared/ui';
 import { AdminModeTimer } from './admin-mode-timer';
 import { AdminNav } from './admin-nav';
 
+interface AdminChromeProps {
+  children: ReactNode;
+  /** The mode's time is over and the api has not confirmed it: the content is not shown. */
+  lapsed: boolean;
+  onRetry: () => void;
+}
+
 /** The admin area's own chrome: the section nav and the Admin Mode deadline. */
-export function AdminChrome({ children }: Readonly<{ children: ReactNode }>) {
+export function AdminChrome({ children, lapsed, onRetry }: Readonly<AdminChromeProps>) {
+  const t = useTranslations('admin.gate');
+  const tCommon = useTranslations('common');
   return (
     <div className="flex min-h-full flex-col">
       <div className="border-border flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b px-6 py-1 desktop-s:px-8">
         <AdminNav />
         <AdminModeTimer />
       </div>
-      {children}
+      {lapsed ? (
+        <div className="mx-auto w-full max-w-2xl p-8">
+          <Alert
+            palette="warning"
+            title={t('lapsed')}
+            description={t('lapsedHint')}
+            action={{ label: tCommon('actions.retry'), onClick: onRetry }}
+          />
+        </div>
+      ) : null}
+      {/* Hidden, not removed: what was typed stays. `display: none` also keeps the content from
+          screen readers and from the browser's search. */}
+      <div className="flex flex-1 flex-col" hidden={lapsed}>
+        {children}
+      </div>
     </div>
   );
 }
