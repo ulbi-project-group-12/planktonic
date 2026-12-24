@@ -3,6 +3,10 @@ import type { Job, Queue } from 'bullmq';
 import type { StandupReminderNotificationPayloadInput } from '@app/contracts';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueProcessor } from '../../core/queue/queue-processor.js';
+import {
+  type CommittedNotification,
+  NotificationEventsService,
+} from '../notifications/notification-events.service.js';
 import { NotificationService } from '../notifications/notification.service.js';
 import {
   StandupRunRepository,
@@ -30,6 +34,7 @@ export class StandupRemindProcessor extends QueueProcessor {
   constructor(
     private readonly runs: StandupRunRepository,
     private readonly notifications: NotificationService,
+    private readonly events: NotificationEventsService,
     @InjectQueue(QUEUES.standupRemind) private readonly queue: Queue<StandupRemindJob>,
   ) {
     super();
@@ -82,10 +87,12 @@ export class StandupRemindProcessor extends QueueProcessor {
     };
     const recipients = await this.runs.listReminderRecipients(projectId, workspaceId);
     const failures: unknown[] = [];
+    const committed: CommittedNotification[] = [];
     for (const userId of recipients) {
+      const dedupeKey = `remind:${configId}:${localDate}:${userId}`;
       try {
         // No `channelId` for notify(): a reminder is never muted by a channel level (rule A4).
-        await this.notifications.notify({
+        const outcome = await this.notifications.notify({
           userId,
           actorId: null,
           workspaceId,
@@ -93,12 +100,16 @@ export class StandupRemindProcessor extends QueueProcessor {
           entityType: 'STANDUP_RUN',
           entityId: runId,
           payload,
-          dedupeKey: `remind:${configId}:${localDate}:${userId}`,
+          dedupeKey,
         });
+        if (outcome === 'created') committed.push({ userId, dedupeKey });
       } catch (error) {
         failures.push(error);
       }
     }
+    // The written ones committed each on its own, so they are announced even when others failed:
+    // the retry dedupes them in the database, and nothing announces them twice (UL-342).
+    await this.events.publishNew(committed);
     if (failures.length > 0) {
       // The job is retried; the dedupe key keeps the ones already written from repeating.
       throw new AggregateError(

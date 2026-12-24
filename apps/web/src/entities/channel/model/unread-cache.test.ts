@@ -11,7 +11,9 @@ import {
   applyChannelMessage,
   applyChannelOwnMessage,
   applyChannelRead,
+  beginListLoad,
   findChannelUnread,
+  settleLoadedList,
 } from './unread-cache';
 
 const CHANNEL = '019a8f00-0000-7000-8000-0000000000e1';
@@ -248,6 +250,41 @@ describe('unread cache arithmetic (UL-788)', () => {
     applyChannelMessage(queryClient, { channelId: CHANNEL, seq: '20' });
     applyChannelRead(queryClient, { channelId: CHANNEL, lastReadSeq: '12', unreadCount: 4 });
     expect(unread()).toMatchObject({ lastReadSeq: '12', unreadCount: 5 });
+  });
+
+  it('an answer that a newer one has overtaken still teaches about own messages (UL-837)', () => {
+    // 11 is the user's own and unknown here, 12 foreign, 13 own, 14 foreign.
+    const queryClient = createQueryClient({ retry: false });
+    const lists = ['WEB', 'MOBILE'].map((project) => {
+      const key = getChannelListQueryKey('team', project);
+      const answer = (unreadCount: number) =>
+        queryClient.setQueryData<ListChannelsResponse>(key, [entry('10', unreadCount)]);
+      answer(0);
+      const query = queryClient.getQueryCache().find({ queryKey: key });
+      if (!query) throw new Error('no list');
+      return {
+        begin: () => {
+          beginListLoad(queryClient, query.queryHash);
+        },
+        settle: (unreadCount: number) => {
+          answer(unreadCount);
+          settleLoadedList(queryClient, query);
+        },
+        count: () => queryClient.getQueryData<ListChannelsResponse>(key)?.[0]?.unreadCount,
+      };
+    });
+    const [web, mobile] = lists;
+    if (!web || !mobile) throw new Error('no lists');
+    applyChannelMessage(queryClient, { channelId: CHANNEL, seq: '12' });
+    mobile.begin();
+    applyChannelOwnMessage(queryClient, { channelId: CHANNEL, seq: '13' });
+    // The faster answer has counted 12 and 14, whose event is still on the way.
+    web.begin();
+    web.settle(2);
+    // The slower one had counted before 13: with it, two of 11..13 are known to be own.
+    mobile.settle(1);
+    applyChannelMessage(queryClient, { channelId: CHANNEL, seq: '14' });
+    expect([web.count(), mobile.count()]).toEqual([2, 2]);
   });
 
   it('without server counts, a legacy read subtracts only known foreign positions', () => {

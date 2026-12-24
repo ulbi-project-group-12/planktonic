@@ -45,6 +45,8 @@ export type TaskMove409Task = {
    */
   dueAt: string | null;
   /** @nullable */
+  blockedReason: string | null;
+  /** @nullable */
   sourceMessage?: TaskMove409TaskSourceMessage;
   checklist?: TaskMove409TaskChecklistItem[];
   thread?: TaskMove409TaskThread;

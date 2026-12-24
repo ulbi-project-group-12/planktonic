@@ -19,6 +19,7 @@ import { SettingsModule } from './core/settings/settings.module.js';
 import { WorkerMaintenance } from './core/settings/worker-maintenance.js';
 import { StorageModule } from './core/storage/storage.module.js';
 import { AiWorkerModule } from './modules/ai/ai.module.js';
+import { AiRequestSweepModule } from './modules/ai/sweep/ai-request-sweep.module.js';
 import { AiCatalogClient } from './modules/ai/catalog/ai-catalog.client.js';
 import { AiCatalogRepository } from './modules/ai/catalog/ai-catalog.repository.js';
 import { AiCatalogSyncProcessor } from './modules/ai/catalog/ai-catalog-sync.processor.js';
@@ -39,6 +40,9 @@ import { StandupScheduleRepository } from './modules/standups/standup-schedule.r
 import { StandupSchedulerReconciler } from './modules/standups/standup-scheduler.reconciler.js';
 import { StandupSchedulerService } from './modules/standups/standup-scheduler.service.js';
 import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.js';
+import { TaskDeadlineProcessor } from './modules/tasks/task-deadline.processor.js';
+import { TaskDeadlineRepository } from './modules/tasks/task-deadline.repository.js';
+import { TaskDueSoonProcessor } from './modules/tasks/task-due-soon.processor.js';
 
 /**
  * The worker process (worker.ts, UL-254): the same Nest codebase as the api, started as an
@@ -79,11 +83,16 @@ import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.j
     NotificationsWorkerModule,
     // The chat client (UL-382): only the worker calls the model.
     AiWorkerModule,
+    AiRequestSweepModule,
   ],
   providers: [
     WorkerMaintenance,
     QueueDebugProcessor,
     TaskAssignedProcessor,
+    // The hourly scan for near deadlines and the event it writes (UL-309).
+    TaskDeadlineRepository,
+    TaskDeadlineProcessor,
+    TaskDueSoonProcessor,
     OutboxRelayService,
     OutboxRelayProcessor,
     // Image previews (UL-266) and the hourly sweep of orphaned files (UL-766).

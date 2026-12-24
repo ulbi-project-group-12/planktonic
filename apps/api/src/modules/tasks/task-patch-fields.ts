@@ -6,6 +6,7 @@ export interface TaskPatchData {
   description?: string;
   priority?: TaskPriority;
   dueAt?: Date | null;
+  blockedReason?: string | null;
 }
 
 /** The stored task fields a patch compares against. */
@@ -14,6 +15,7 @@ export interface TaskPatchSource {
   description: string;
   priority: TaskPriority;
   dueAt: Date | null;
+  blockedReason: string | null;
 }
 
 /**
@@ -30,8 +32,8 @@ export interface TaskEventPayload {
 }
 
 export interface TaskPatchField {
-  key: 'title' | 'description' | 'priority' | 'dueAt';
-  eventKind: 'TITLE' | 'DESCRIPTION' | 'PRIORITY' | 'DUE_AT';
+  key: 'title' | 'description' | 'priority' | 'dueAt' | 'blockedReason';
+  eventKind: 'TITLE' | 'DESCRIPTION' | 'PRIORITY' | 'DUE_AT' | 'BLOCKED';
   /** The requested value in canonical form; defaults to `input[key]`. */
   read?(input: UpdateTaskRequest): TaskPatchValue | undefined;
   current(task: TaskPatchSource): TaskPatchValue;
@@ -97,5 +99,12 @@ export const TASK_PATCH_FIELDS: readonly TaskPatchField[] = [
     current: (task) => task.dueAt?.toISOString() ?? null,
     write: (dueAt) => ({ dueAt: dueAt === null ? null : new Date(dueAt) }),
     event: changelogEvent(formatDueAt),
+  },
+  {
+    // UL-304: the event keeps both texts; unblocking has `after: null`.
+    key: 'blockedReason',
+    eventKind: 'BLOCKED',
+    current: (task) => task.blockedReason,
+    write: (blockedReason) => ({ blockedReason }),
   },
 ];

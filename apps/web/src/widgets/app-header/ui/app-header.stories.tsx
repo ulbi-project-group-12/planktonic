@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import type { RequestHandler } from 'msw';
+import { http, HttpResponse, type RequestHandler } from 'msw';
 import { Sparkles } from 'lucide-react';
 import { startApiMocks } from '@/shared/api-mocks';
 import { Button } from '@/shared/ui';
@@ -48,4 +48,13 @@ export const WithAiButton: Story = {
       </Button>
     ),
   },
+};
+
+/** "Do not disturb" on: the filled sign and, on a desktop, when it ends (UL-755). */
+export const DoNotDisturbOn: Story = {
+  loaders: withApiMocks(
+    http.get('*/api/users/me/dnd', () =>
+      HttpResponse.json({ until: new Date(Date.now() + 60 * 60 * 1000).toISOString() }),
+    ),
+  ),
 };

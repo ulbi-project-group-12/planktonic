@@ -4,6 +4,7 @@ import requestConfig from './request';
 const request = vi.hoisted(() => ({
   cookie: undefined as string | undefined,
   profile: undefined as string | undefined,
+  timeZone: undefined as string | undefined,
   acceptLanguage: undefined as string | undefined,
 }));
 
@@ -17,6 +18,7 @@ vi.mock('next/headers', () => ({
         const values: Record<string, string | undefined> = {
           locale: request.cookie,
           profile_locale: request.profile,
+          time_zone: request.timeZone,
         };
         const value = values[name];
         return value === undefined ? undefined : { value };
@@ -39,6 +41,7 @@ describe('request config', () => {
   beforeEach(() => {
     request.cookie = undefined;
     request.profile = undefined;
+    request.timeZone = undefined;
     request.acceptLanguage = undefined;
   });
 
@@ -78,4 +81,18 @@ describe('request config', () => {
   it('defaults to English', async () => {
     expect((await config()).locale).toBe('en');
   });
+
+  it('formats in the zone the device saved (UL-871)', async () => {
+    request.timeZone = 'Asia/Tokyo';
+    expect((await config()).timeZone).toBe('Asia/Tokyo');
+  });
+
+  // Never undefined: next-intl would then take the zone of the server's machine.
+  it.each([undefined, '', 'Mars/Olympus', 'A'.repeat(4000)])(
+    'formats in UTC when the saved zone is %j',
+    async (value) => {
+      request.timeZone = value;
+      expect((await config()).timeZone).toBe('UTC');
+    },
+  );
 });
