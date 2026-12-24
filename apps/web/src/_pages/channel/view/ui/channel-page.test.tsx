@@ -22,6 +22,18 @@ describe('ChannelPage', () => {
     expect(notFoundMock).not.toHaveBeenCalled();
   });
 
+  it('opens an address in capital letters as the same channel and message (UL-861)', async () => {
+    const element = await ChannelPage({
+      params: Promise.resolve({ workspaceSlug: 'My-Team', channelId: UUID.toUpperCase() }),
+      searchParams: Promise.resolve({ message: UUID.toUpperCase() }),
+    });
+    expect(element.props).toMatchObject({
+      workspaceSlug: 'My-Team',
+      channelId: UUID,
+      targetMessageId: UUID,
+    });
+  });
+
   it('passes a seq from ?aroundSeq= on as the message to open (UL-366)', async () => {
     const element = await ChannelPage({
       params: Promise.resolve({ workspaceSlug: 'my-team', channelId: UUID }),

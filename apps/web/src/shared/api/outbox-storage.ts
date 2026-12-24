@@ -9,7 +9,8 @@ import { PRODUCT_SLUG } from '@app/config/product';
  * change, and one record can be written or deleted on its own. The API used here (open, getAll, put,
  * delete, clear) is small enough that a wrapper library would add more than it saves.
  *
- * It lives in `shared/api` because sign-out (`signOut`) empties it from whatever page it runs on.
+ * It lives in `shared/api` because sign-out (`signOut`) drops the account's sends from whatever page
+ * it runs on.
  *
  * Every operation is best effort: private mode, a full disk or a blocked database only mean the
  * copy is missing, never that sending fails.
@@ -29,7 +30,23 @@ export interface StoredSend {
   readonly channelId: string;
   readonly userId: string;
   readonly tabId: string;
+  /**
+   * Equal to `tabId`: that page still runs, but no longer shows the send, and any page of the account
+   * may take it. The id itself stays, because a page loaded before UL-837 deletes another account's
+   * record that no open page holds. That page also keeps this field when it takes a copy over: with
+   * its own `tabId` beside it, it says nothing.
+   */
+  readonly releasedBy?: string;
   readonly row: unknown;
+}
+
+/**
+ * Whether the copy is still in the hands `known` was read in, or free from them. Not when its page
+ * had let go of it and has taken it back since.
+ */
+function isUntaken(current: StoredSend, known: Pick<StoredSend, 'tabId' | 'releasedBy'>): boolean {
+  if (current.tabId !== known.tabId) return false;
+  return current.releasedBy === current.tabId || known.releasedBy !== known.tabId;
 }
 
 /** Identifies this page among the open tabs of the browser. */
@@ -167,45 +184,52 @@ export function saveStoredSend(
   });
 }
 
-/** Changes a stored copy, but only while `tabId` still holds it: not a deleted or a taken one. */
+/** Changes a stored copy, but only as long as `isUntaken`: not a deleted or a taken one. */
 function changeIfHeldBy(
-  { clientMsgId, tabId }: Pick<StoredSend, 'clientMsgId' | 'tabId'>,
+  known: Pick<StoredSend, 'clientMsgId' | 'tabId' | 'releasedBy'>,
   change: (store: IDBObjectStore, current: StoredSend) => void,
 ): Promise<boolean> {
   return write((store) => {
-    const request = store.get(clientMsgId);
+    const request = store.get(known.clientMsgId);
     request.onsuccess = () => {
       const current: unknown = request.result;
-      if (isStoredSend(current) && current.tabId === tabId) change(store, current);
+      if (isStoredSend(current) && isUntaken(current, known)) change(store, current);
     };
   });
 }
 
 /**
  * Makes this page the holder of a send a closed page left, so that other pages see it is in the
- * hands of an open one (UL-808). Of several pages that found the same send one gets it: `false`
- * says that another has it. `undefined`: nobody is known to, the copy is gone or storage took no
- * change.
+ * hands of an open one (UL-808). Of several pages that found the same send one gets it, as it is
+ * stored now: its page may have changed it after `send` was read. `false` says that another has it.
+ * `undefined`: nobody is known to, the copy is gone or storage took no change.
  */
-export async function claimStoredSend(send: StoredSend): Promise<boolean | undefined> {
+export async function claimStoredSend(send: StoredSend): Promise<StoredSend | false | undefined> {
   holdTabLock();
-  let claimed: boolean | undefined;
+  let claimed: StoredSend | false | undefined;
   const applied = await write((store) => {
     const request = store.get(send.clientMsgId);
     request.onsuccess = () => {
       const current: unknown = request.result;
       if (!isStoredSend(current)) return;
-      claimed = current.tabId === send.tabId;
-      if (claimed) store.put({ ...current, tabId: OUTBOX_TAB_ID });
+      claimed = isUntaken(current, send) && {
+        ...current,
+        tabId: OUTBOX_TAB_ID,
+        releasedBy: undefined,
+      };
+      if (claimed) store.put(claimed);
     };
   });
   return applied ? claimed : undefined;
 }
 
-/** Gives a send claimed here back to the closed page it came from: this page will not show it. */
-export function releaseStoredSend({ clientMsgId, tabId }: StoredSend): Promise<boolean> {
+/**
+ * Lets go of a copy this page holds: it will not show the send, so the next page of its account that
+ * opens may (UL-808, UL-837).
+ */
+export function releaseStoredSend(clientMsgId: string): Promise<boolean> {
   return changeIfHeldBy({ clientMsgId, tabId: OUTBOX_TAB_ID }, (store, current) => {
-    store.put({ ...current, tabId });
+    store.put({ ...current, releasedBy: OUTBOX_TAB_ID });
   });
 }
 
@@ -228,9 +252,26 @@ export function deleteStoredSend(clientMsgId: string): Promise<boolean> {
   return write((store) => store.delete(clientMsgId));
 }
 
-/** Empties the store: the session ended, so nothing of it may be left on this device. */
-export function clearStoredSends(): Promise<boolean> {
-  return write((store) => store.clear());
+/**
+ * The user signed out: none of their sends may be left on this device. Those of other accounts wait
+ * for their owners (UL-837). Without `userId` nobody can tell them apart, and all of them go. So
+ * does a record that names no account.
+ */
+export function clearStoredSends(userId?: string): Promise<boolean> {
+  return write((store) => {
+    if (userId === undefined) {
+      store.clear();
+      return;
+    }
+    const request = store.openCursor();
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      const { userId: owner } = cursor.value as Partial<Record<keyof StoredSend, unknown>>;
+      if (typeof owner !== 'string' || owner === userId) cursor.delete();
+      cursor.continue();
+    };
+  });
 }
 
 function isStoredSend(value: unknown): value is StoredSend {

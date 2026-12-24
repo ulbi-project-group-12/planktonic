@@ -9,6 +9,7 @@ import { RateLimitModule } from '../../core/rate-limit/rate-limit.module.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
 import { AiCitationAccess } from './ai-citation-access.js';
+import { AiEmbedder, aiEmbedderConfigFromEnv } from './ai-embedder.js';
 import { AiGenerateProcessor } from './ai-generate.processor.js';
 import { AI_HANDLERS, type AiHandler } from './ai-handler.js';
 import { AiModelBreaker } from './ai-model-breaker.js';
@@ -52,9 +53,10 @@ export class AiModule {}
 
 /**
  * Worker side: the `ai.generate` processor (UL-384) and the chat client built from
- * OPENAI_BASE_URL, OPENAI_API_KEY and AI_CHAT_MODEL (UL-382). Imported by WorkerModule only: the
- * api never holds the LLM key, and its env schema does not even read these variables
- * (core/config/worker-env.ts). Scenario handlers join `AI_HANDLERS` as they land.
+ * OPENAI_BASE_URL, OPENAI_API_KEY and AI_CHAT_MODEL (UL-382), and the embedding client built from
+ * the EMBED_* ones (UL-387). Imported by WorkerModule only: the api never holds a provider key, and
+ * its env schema does not even read these variables (core/config/worker-env.ts). Scenario handlers
+ * join `AI_HANDLERS` as they land.
  */
 @Module({
   imports: [AccessModule, MetricsModule, QueueModule.forFeature(QUEUES.aiGenerate)],
@@ -69,6 +71,23 @@ export class AiModule {}
             OPENAI_BASE_URL: config.get('OPENAI_BASE_URL', { infer: true }),
             OPENAI_API_KEY: config.get('OPENAI_API_KEY', { infer: true }),
             AI_CHAT_MODEL: config.get('AI_CHAT_MODEL', { infer: true }),
+          }),
+          gate,
+        ),
+    },
+    {
+      provide: AiEmbedder,
+      inject: [ConfigService, ProviderGate],
+      useFactory: (config: ConfigService<WorkerEnv, true>, gate: ProviderGate) =>
+        new AiEmbedder(
+          aiEmbedderConfigFromEnv({
+            EMBED_BASE_URL: config.get('EMBED_BASE_URL', { infer: true }),
+            EMBED_API_KEY: config.get('EMBED_API_KEY', { infer: true }),
+            AI_EMBED_MODEL: config.get('AI_EMBED_MODEL', { infer: true }),
+            EMBED_DIM: config.get('EMBED_DIM', { infer: true }),
+            AI_EMBED_BATCH_SIZE: config.get('AI_EMBED_BATCH_SIZE', { infer: true }),
+            AI_SHARED_EMBED_TPD: config.get('AI_SHARED_EMBED_TPD', { infer: true }),
+            AI_SHARED_EMBED_RPM: config.get('AI_SHARED_EMBED_RPM', { infer: true }),
           }),
           gate,
         ),
@@ -94,6 +113,6 @@ export class AiModule {}
     AiModelChainRepository,
     AiModelChain,
   ],
-  exports: [AiProvider],
+  exports: [AiProvider, AiEmbedder],
 })
 export class AiWorkerModule {}

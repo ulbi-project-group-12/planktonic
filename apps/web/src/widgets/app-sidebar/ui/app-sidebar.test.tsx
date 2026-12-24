@@ -46,6 +46,12 @@ afterEach(() => {
 });
 
 describe('AppSidebar', () => {
+  // jsdom has no layout: e2e/tests/long-sidebar.spec.ts measures what this class is for.
+  it('keeps the hidden texts of its entries inside its own scroll box', () => {
+    renderRu(<AppSidebar />);
+    expect(screen.getByRole('navigation')).toHaveClass('relative', 'overflow-y-auto');
+  });
+
   it('links to a direct message by the other participant’s name', async () => {
     const channelId = '019a8f00-0000-7000-8000-000000000004';
     params = { workspaceSlug: 'nav-team' };

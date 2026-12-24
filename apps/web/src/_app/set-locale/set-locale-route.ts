@@ -22,8 +22,8 @@ function isHttps(request: NextRequest): boolean {
  *
  * A choice made here also drops the mirror of a saved profile language (UL-451), which would
  * otherwise outrank it: on a page without the session (the landing) the switcher cannot save to
- * the profile, and a click must still change the language. Inside the app the switcher saves to
- * the profile instead, and the app mirrors the profile again when it next loads it.
+ * the profile, and a click must still change the language. Inside the app the profile form saves
+ * the language instead, and the app mirrors the profile again when it next loads it.
  */
 export function setLocaleRoute(request: NextRequest): NextResponse {
   const { searchParams } = request.nextUrl;

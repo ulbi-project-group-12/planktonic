@@ -14,9 +14,9 @@ export function isTaskOverdue(
 }
 
 /**
- * The zone to format a deadline in: the browser's. Without it next-intl formats in the zone the
- * server rendered the provider with (UTC in a container), while the deadline picker works in the
- * browser's zone, and the two would disagree. Use as `format.dateTime(d, 'dateTime', { timeZone })`.
+ * The zone to format a deadline in: the browser's, the zone the deadline picker works in. The
+ * app's provider formats in it too (UL-871); named here, the two agree under any provider (tests,
+ * Storybook). Use as `format.dateTime(d, 'dateTime', { timeZone })`.
  */
 export function dueAtTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;

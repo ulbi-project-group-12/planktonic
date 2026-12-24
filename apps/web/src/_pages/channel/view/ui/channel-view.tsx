@@ -38,7 +38,7 @@ interface ChannelViewProps {
 
 const columnClass = 'mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center gap-4 p-8';
 const chatColumnClass =
-  'mx-auto flex h-full w-full min-w-0 max-w-3xl flex-1 flex-col gap-2 px-4 py-2 desktop-s:gap-3 desktop-s:px-8 desktop-s:py-4';
+  'mx-auto flex h-full w-full min-w-0 max-w-3xl flex-1 flex-col gap-2 px-4 py-2 phone-short:gap-1 phone-short:py-1 desktop-s:gap-3 desktop-s:px-8 desktop-s:py-4';
 // The narrow header has these actions in its `⋯` menu (UL-853).
 const inMenuClass = 'max-desktop-s:hidden';
 // On a narrow screen the header's buttons are items of the title row itself, so that the call
@@ -196,7 +196,9 @@ export function ChannelView({
                 tabIndex={-1}
                 // Two narrow lines are as high as the buttons beside them (44 px): a name that
                 // wraps when the muted mark appears moves nothing.
-                className="wrap-anywhere max-desktop-s:line-clamp-2 max-desktop-s:min-w-0 max-desktop-s:text-h5 max-desktop-s:leading-5.5"
+                // The padding, taken back by the margin, keeps the marks of capitals like U+0419 and
+                // U+0401 inside the clipped box.
+                className="wrap-anywhere max-desktop-s:-mt-0.5 max-desktop-s:pt-0.5 max-desktop-s:line-clamp-2 max-desktop-s:min-w-0 max-desktop-s:text-h5 max-desktop-s:leading-5.5"
               >
                 {title}
               </Typography>
@@ -320,7 +322,7 @@ export function ChannelView({
         <VoiceParticipants channelId={channelId} />
         <ScreenShareStage channelId={channelId} />
         <FileDropZone
-          className="flex min-h-0 flex-1 flex-col gap-2 desktop-s:gap-3"
+          className="flex min-h-0 flex-1 flex-col gap-2 phone-short:gap-1 desktop-s:gap-3"
           disabled={isArchived || (isDirectMessage && peer?.active !== true)}
           onFiles={(files) => {
             addFilesRef.current?.(files);

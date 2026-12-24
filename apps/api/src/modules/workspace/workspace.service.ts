@@ -368,7 +368,10 @@ export class WorkspaceService {
       targetUserId,
       targetRole,
       newRole,
+      actorId,
+      (actorRole) => this.access.canChangeWorkspaceMemberRole(actorRole, targetRole, newRole),
     );
+    if (updated === 'forbidden') throw apiError(403, 'workspace.role_change_forbidden');
     if (!updated) throw apiError(409, 'workspace.member_changed');
     return WorkspaceMemberSchema.parse({
       userId: updated.userId,
@@ -913,9 +916,14 @@ export class WorkspaceService {
       throw apiError(403, 'invite.list_forbidden');
     }
 
-    const actorRole = await this.access.getWorkspaceRole(user, workspace.id);
-    const roles = actorRole === 'OWNER' ? undefined : (['MEMBER'] as const);
-    const invites = await this.repository.listActiveInvites(workspace.id, roles);
+    const active = await this.repository.listActiveInvites(workspace.id);
+    // Asked after the rows are read: a former owner whose transfer (UL-877) committed meanwhile
+    // must not see an ADMIN invite of the new one.
+    const seesAll = await this.access.can(user, 'workspace.invite.list', {
+      workspaceId: workspace.id,
+      targetRole: 'ADMIN',
+    });
+    const invites = active.filter(({ role }) => seesAll || role === 'MEMBER');
     return ListInvitesResponseSchema.parse(
       invites.map((invite) => ({
         ...invite,
@@ -930,19 +938,25 @@ export class WorkspaceService {
     if (!invite) throw apiError(404, 'invite.not_found');
 
     const user = { id: userId };
+    const refuse = async (): Promise<never> => {
+      if (!(await this.access.can(user, 'workspace.read', { workspaceId: invite.workspaceId }))) {
+        throw apiError(404, 'invite.not_found');
+      }
+      throw apiError(403, 'invite.revoke_forbidden');
+    };
     if (
       !(await this.access.can(user, 'workspace.invite.revoke', {
         workspaceId: invite.workspaceId,
         targetRole: invite.role,
       }))
     ) {
-      if (!(await this.access.can(user, 'workspace.read', { workspaceId: invite.workspaceId }))) {
-        throw apiError(404, 'invite.not_found');
-      }
-      throw apiError(403, 'invite.revoke_forbidden');
+      await refuse();
     }
 
-    await this.repository.revokeInvite(inviteId);
+    const revoked = await this.repository.revokeInvite(invite, userId, (role) =>
+      this.access.canRevokeInvite(role, invite.role),
+    );
+    if (!revoked) await refuse();
   }
 
   async getInvite(token: string): Promise<GetInviteResponse> {

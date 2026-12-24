@@ -10,8 +10,11 @@ import {
   getAuthMeQueryKey,
   getChannelListDirectMessagesQueryKey,
   getChannelListQueryKey,
+  sessionStore,
+  setAccessTokenProvider,
+  setRefreshHandler,
 } from '@/shared/api';
-import { useMarkChannelEndRead, useSendChannelRead } from './read-state';
+import { useKeepLeftMark, useMarkChannelEndRead, useSendChannelRead } from './read-state';
 import { applyChannelMessage, applyChannelRead, findChannelUnread } from '../model/unread-cache';
 
 const session = vi.hoisted(() => ({ generation: 1 }));
@@ -165,6 +168,43 @@ describe('useSendChannelRead (UL-229)', () => {
       unreadCount: 9,
     });
     expect(queryClient.getQueryState(listKey)?.isInvalidated).toBe(true);
+  });
+});
+
+describe('useKeepLeftMark (UL-837)', () => {
+  afterEach(() => {
+    sessionStore.setState({ accessToken: undefined });
+    setAccessTokenProvider(undefined);
+    setRefreshHandler(undefined);
+    vi.restoreAllMocks();
+  });
+
+  it('hands the mark to the browser at once when the page is closed, and refreshes nothing', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    sessionStore.setState({ accessToken: 'reader' });
+    setAccessTokenProvider(() => sessionStore.getState().accessToken);
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(() => useKeepLeftMark(), { wrapper });
+    const fetcher = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(new Response(null, { status: 401 }));
+    // A closing page may not live to get the new cookie, and the old one ends the session.
+    const refresh = vi.fn().mockResolvedValue('unavailable');
+    setRefreshHandler(refresh);
+    result.current(CHANNEL_ID, '11', new TypeError('Failed to fetch'));
+    window.dispatchEvent(new PageTransitionEvent('pagehide'));
+
+    // No await: a closing page gets no other turn.
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const [url, init] = fetcher.mock.calls[0] ?? [];
+    expect(url).toBe(`/api/channels/${CHANNEL_ID}/read`);
+    expect(init).toMatchObject({ method: 'POST', keepalive: true, body: '{"seq":"11"}' });
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer reader');
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(refresh).not.toHaveBeenCalled();
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 });
 
