@@ -1,8 +1,9 @@
 import { InjectQueue, Processor } from '@nestjs/bullmq';
-import type { OnApplicationBootstrap } from '@nestjs/common';
+import type { OnApplicationBootstrap, OnModuleDestroy } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueProcessor } from '../../core/queue/queue-processor.js';
+import { registerWithRetry } from '../../core/queue/register-with-retry.js';
 import { TaskDeadlineRepository } from './task-deadline.repository.js';
 
 /** The repeatable job; the only one of this queue. */
@@ -31,7 +32,12 @@ export interface TaskDeadlineResult {
  * A provider of `WorkerModule` only.
  */
 @Processor(QUEUES.tasksDeadline)
-export class TaskDeadlineProcessor extends QueueProcessor implements OnApplicationBootstrap {
+export class TaskDeadlineProcessor
+  extends QueueProcessor
+  implements OnApplicationBootstrap, OnModuleDestroy
+{
+  private stopRegistering: (() => void) | undefined;
+
   constructor(
     private readonly deadlines: TaskDeadlineRepository,
     @InjectQueue(QUEUES.tasksDeadline) private readonly queue: Queue,
@@ -42,17 +48,23 @@ export class TaskDeadlineProcessor extends QueueProcessor implements OnApplicati
   onApplicationBootstrap(): void {
     // Every worker upserts the same id, so there is one scheduler. Not awaited: while Redis is
     // unreachable the worker's connection waits for it, and startup must not wait with it.
-    this.queue
-      .upsertJobScheduler(
-        TASK_DEADLINE_SCHEDULER_ID,
-        { every: TASK_DEADLINE_EVERY_MS },
-        { name: TASK_DEADLINE_JOB },
-      )
-      .catch((error: unknown) => {
+    this.stopRegistering = registerWithRetry(
+      () =>
+        this.queue.upsertJobScheduler(
+          TASK_DEADLINE_SCHEDULER_ID,
+          { every: TASK_DEADLINE_EVERY_MS },
+          { name: TASK_DEADLINE_JOB },
+        ),
+      (error) => {
         this.logger.error(
-          `Could not schedule the task deadline scan: ${error instanceof Error ? error.message : String(error)}`,
+          `Could not schedule the task deadline scan, will retry: ${error instanceof Error ? error.message : String(error)}`,
         );
-      });
+      },
+    );
+  }
+
+  onModuleDestroy(): void {
+    this.stopRegistering?.();
   }
 
   async process(): Promise<TaskDeadlineResult> {

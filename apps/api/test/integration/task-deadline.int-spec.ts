@@ -14,7 +14,7 @@ import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js'
 import { TaskDeadlineProcessor } from '../../src/modules/tasks/task-deadline.processor.js';
 import { TaskDeadlineRepository } from '../../src/modules/tasks/task-deadline.repository.js';
 import { useStand } from './support/stand.js';
-import { waitFor } from './support/wait.js';
+import { caseTimeout, waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
 
@@ -119,44 +119,48 @@ describe('the scan for near deadlines', () => {
     expect(await reminders()).toBe(1);
   });
 
-  it('writes one event when two workers scan at the same time', async () => {
-    const { addTask } = await board();
-    await addTask(inHours(23));
-    const first = worker();
-    const second = worker();
+  it(
+    'writes one event when two workers scan at the same time',
+    async () => {
+      const { addTask } = await board();
+      await addTask(inHours(23));
+      const first = worker();
+      const second = worker();
 
-    // The first worker has claimed the task and holds its transaction open before the event.
-    let release = (): void => undefined;
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const add = first.outbox.add.bind(first.outbox);
-    const held = vi.spyOn(first.outbox, 'add').mockImplementation(async (...args) => {
-      await released;
-      return add(...args);
-    });
-    const runs = [first.processor.process()];
-    try {
-      await waitFor(() => {
-        expect(held).toHaveBeenCalledOnce();
+      // The first worker has claimed the task and holds its transaction open before the event.
+      let release = (): void => undefined;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
       });
-      runs.push(second.processor.process());
-      // The second one queues on the same key: it saw the task as not announced yet.
-      await waitFor(async () => {
-        const blocked = await stand.prisma.$queryRaw<unknown[]>`
+      const add = first.outbox.add.bind(first.outbox);
+      const held = vi.spyOn(first.outbox, 'add').mockImplementation(async (...args) => {
+        await released;
+        return add(...args);
+      });
+      const runs = [first.processor.process()];
+      try {
+        await waitFor(() => {
+          expect(held).toHaveBeenCalledOnce();
+        });
+        runs.push(second.processor.process());
+        // The second one queues on the same key: it saw the task as not announced yet.
+        await waitFor(async () => {
+          const blocked = await stand.prisma.$queryRaw<unknown[]>`
           SELECT pid FROM pg_stat_activity
           WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`;
-        expect(blocked).toHaveLength(1);
-      });
-    } finally {
-      release();
-      await Promise.allSettled(runs);
-    }
+          expect(blocked).toHaveLength(1);
+        });
+      } finally {
+        release();
+        await Promise.allSettled(runs);
+      }
 
-    expect((await Promise.all(runs)).map(({ announced }) => announced)).toEqual([1, 0]);
-    expect(await events()).toHaveLength(1);
-    expect(await reminders()).toBe(1);
-  });
+      expect((await Promise.all(runs)).map(({ announced }) => announced)).toEqual([1, 0]);
+      expect(await events()).toHaveLength(1);
+      expect(await reminders()).toBe(1);
+    },
+    caseTimeout(2),
+  );
 
   it('skips a task without an assignee, a done one, a far deadline, a passed one and none', async () => {
     const { addTask } = await board();

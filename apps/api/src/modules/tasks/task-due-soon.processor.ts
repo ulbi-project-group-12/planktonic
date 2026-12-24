@@ -11,7 +11,10 @@ export interface TaskDueSoonResult {
 /**
  * The `task.due_soon` queue (UL-309): for now only logs the event. The notification arrives with
  * UL-345 and must stay idempotent: the outbox delivers at least once, so a job can run twice;
- * `dedupeKey` per assignee is the key to deduplicate on. A provider of `WorkerModule` only.
+ * `dedupeKey` per assignee is the key to deduplicate on. An event can also be older than the task
+ * (a change right after the scan, a queue that waited for a worker): UL-345 must read the task
+ * again and skip one that is done, reassigned, no longer due then or already overdue, and a
+ * deactivated assignee. A provider of `WorkerModule` only.
  */
 @Processor(QUEUES.taskDueSoon)
 export class TaskDueSoonProcessor extends QueueProcessor {

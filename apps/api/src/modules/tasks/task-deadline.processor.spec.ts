@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 import type { Queue } from 'bullmq';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   KEEP_DUE_REMINDER_DAYS,
   TASK_DEADLINE_BATCH,
@@ -22,6 +22,11 @@ function setup() {
   );
   return { processor, deadlines, queue };
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe('TaskDeadlineProcessor', () => {
   it('scans batch after batch until one comes back short, even one another worker took', async () => {
@@ -64,14 +69,30 @@ describe('TaskDeadlineProcessor', () => {
     );
   });
 
-  it('logs a scheduler that could not be registered instead of failing the startup', async () => {
+  it('registers the scheduler again after a failure, without failing the startup', async () => {
+    vi.useFakeTimers();
     const { processor, queue } = setup();
     const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
     queue.upsertJobScheduler.mockRejectedValueOnce(new Error('Redis is down'));
 
     processor.onApplicationBootstrap();
-    await vi.waitFor(() => {
-      expect(error).toHaveBeenCalledWith(expect.stringContaining('Redis is down'));
-    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Redis is down'));
+
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(queue.upsertJobScheduler).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops registering when the worker stops', async () => {
+    vi.useFakeTimers();
+    const { processor, queue } = setup();
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    queue.upsertJobScheduler.mockRejectedValue(new Error('Redis is down'));
+
+    processor.onApplicationBootstrap();
+    await vi.advanceTimersByTimeAsync(0);
+    processor.onModuleDestroy();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(queue.upsertJobScheduler).toHaveBeenCalledOnce();
   });
 });
