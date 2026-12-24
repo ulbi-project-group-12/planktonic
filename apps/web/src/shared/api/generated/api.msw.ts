@@ -9398,15 +9398,33 @@ export const getMessagesCreateResponseMock201 = (
   ...overrideResponse,
 });
 
-export const getMessagesCreateResponseMock400 = (
-  overrideResponse: Partial<Extract<MessagesCreate400, object>> = {},
-): MessagesCreate400 => ({
-  statusCode: faker.helpers.arrayElement([400] as const),
-  code: faker.helpers.arrayElement(['validation.failed'] as const),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
-    () => ({
-      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+export const getMessagesCreateResponseMock400 = (): MessagesCreate400 =>
+  faker.helpers.arrayElement([
+    {
+      statusCode: faker.helpers.arrayElement([400] as const),
+      code: faker.helpers.arrayElement(['validation.failed'] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+          params: faker.helpers.arrayElement([
+            {
+              ...{
+                [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+                  faker.string.alpha({ length: { min: 10, max: 20 } }),
+                  faker.number.float({ fractionDigits: 2 }),
+                ]),
+              },
+            },
+            undefined,
+          ]),
+          message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+    },
+    {
+      statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
       code: faker.helpers.arrayElement(Object.values(ErrorCode)),
       params: faker.helpers.arrayElement([
         {
@@ -9420,10 +9438,9 @@ export const getMessagesCreateResponseMock400 = (
         undefined,
       ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-    }),
-  ),
-  ...overrideResponse,
-});
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  ]);
 
 export const getMessagesCreateResponseMock403 = (
   overrideResponse: Partial<Extract<MessagesCreate403, object>> = {},

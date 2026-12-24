@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
@@ -58,6 +58,65 @@ async function openCenter() {
 }
 
 describe('NotificationCenter (UL-341)', () => {
+  it('names the bell in a tooltip (UL-755)', async () => {
+    serve({ items: [], nextCursor: null });
+    const user = userEvent.setup();
+    renderWithApi(<NotificationCenter />);
+
+    await user.tab();
+
+    expect(screen.getByRole('button', { name: 'Notifications' })).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Notifications');
+  });
+
+  it('leaves no tooltip up when the closing center hands focus back (UL-755)', async () => {
+    serve({ items: [], nextCursor: null });
+    const user = await openCenter();
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Notifications' })).toHaveFocus();
+    });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
+  it('shows the tooltip on Tab after a right click outside closed the center (UL-755)', async () => {
+    serve({ items: [], nextCursor: null });
+    // The open menu takes pointer events away from the page: the click outside still happens.
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    renderWithApi(<NotificationCenter />);
+    const bell = screen.getByRole('button', { name: 'Notifications' });
+
+    await user.click(bell);
+    await user.pointer({ keys: '[MouseRight]', target: document.body });
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+    expect(bell).not.toHaveFocus();
+    await user.tab();
+
+    expect(bell).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Notifications');
+  });
+
+  it('says in the tooltip what the bell is called when something is unread (UL-755)', async () => {
+    server.use(
+      http.get('*/api/notifications/unread-count', () => HttpResponse.json({ unreadCount: 3 })),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<NotificationCenter />);
+    const bell = await screen.findByRole('button', { name: /3 unread/ });
+
+    await user.tab();
+
+    expect(bell).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      bell.getAttribute('aria-label') ?? '',
+    );
+  });
+
   it('lists a mention with its text, time and a link to the message', async () => {
     serve({ items: [mention('00000000-0000-7000-8000-00000000000a')], nextCursor: null });
     await openCenter();
