@@ -11,8 +11,13 @@ import { fileURLToPath } from 'node:url';
 /** Skipped by ci.yml when `e2e-changes` finds nothing for them to test. */
 const BROWSER_JOBS = ['e2e', 'e2e-multi'];
 const GATE = 'e2e-changes';
-/** The parts of `e2e`: `e2e-shard (1)` and so on, or plain `e2e-shard` when skipped. */
-const SHARD = /^e2e-shard(?: \(|$)/u;
+/**
+ * Jobs that only check their parts: `<parts> (1)` and so on, or plain `<parts>` when skipped.
+ */
+const SPLIT_JOBS = [
+  { job: 'e2e', parts: 'e2e-shard' },
+  { job: 'integration', parts: 'integration-shard' },
+];
 
 /**
  * @returns {string[]} why the commit is not green; empty when it is
@@ -41,14 +46,18 @@ export function notGreen(required, runs) {
     if (!passed) reasons.push(`${job}: ${found.join(', ')}`);
     else if (found.length === 0 && gate.length > 0) reasons.push(`${job} has no result`);
   }
-  // `e2e` gets its check run only after its parts end. Until then a merge queue run of the same
-  // commit may show an `e2e` that was skipped, so the parts are judged too, and once a part ran,
-  // only a passed `e2e` counts.
-  const shards = runs.filter((run) => SHARD.test(run.name)).map((run) => run.result);
-  const ran = shards.filter((result) => result !== 'skipped');
-  if (ran.some((result) => result !== 'success')) reasons.push(`e2e-shard: ${shards.join(', ')}`);
-  else if (ran.length > 0 && results('e2e').every((result) => result === 'skipped')) {
-    reasons.push('e2e-shard ran, but e2e did not');
+  // `e2e` and `integration` get their check run only after their parts end. Until then another run
+  // of the same commit (the merge queue's) may show one that passed or was skipped, so the parts
+  // are judged too, and once a part ran, a skipped job does not count.
+  for (const { job, parts } of SPLIT_JOBS) {
+    const shards = runs
+      .filter((run) => run.name === parts || run.name.startsWith(`${parts} (`))
+      .map((run) => run.result);
+    const ran = shards.filter((result) => result !== 'skipped');
+    if (ran.some((result) => result !== 'success')) reasons.push(`${parts}: ${shards.join(', ')}`);
+    else if (ran.length > 0 && results(job).every((result) => result === 'skipped')) {
+      reasons.push(`${parts} ran, but ${job} did not`);
+    }
   }
   return reasons;
 }
