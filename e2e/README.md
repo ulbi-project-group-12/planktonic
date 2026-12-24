@@ -118,6 +118,9 @@ the day open, a colleague answers in a browser of their own, and the owner's cou
 without a reload. The day is opened by `apps/api/prisma/open-standup-day.ts` through `runApiScript`,
 because the worker opens it only at the scheduled time.
 
+`tests/standup-settings-answer.spec.ts` covers the standup settings form (UL-738): the owner saves a
+configuration that survives a reload, and a colleague's answer is read from the day in the history.
+
 `tests/auth.setup.ts` signs in as the seeded member once and saves `playwright/.auth/user.json`.
 The `chromium` project reuses that state for normal tests. Ordinary authenticated tests import
 `test` from `../support/test.js`: after each test the fixture writes the current cookie jar back to

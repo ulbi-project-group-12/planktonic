@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, type Page, test } from '@playwright/test';
+import { type BrowserContext, expect, type Page, test } from '@playwright/test';
 import { runApiScript } from '../support/api-script.js';
 import { confirmEmail, registerFreshUser } from '../support/fresh-user.js';
 import { loginAsSeedUser, submitPasswordLogin, userMenu } from '../support/login.js';
@@ -21,12 +21,18 @@ const WEEKDAYS = ['1', '2', '3', '4', '5', '6', '7'] as const;
 const UTC_ZONE = /^UTC \(/;
 
 let switchOff: (() => Promise<unknown>) | undefined;
+let other: BrowserContext | undefined;
 
 // A hook, not `finally`: after a test timeout `finally` runs only when the request context is
 // already closed, and the stand's worker would go on posting the standup every day.
 test.afterEach(async () => {
-  await switchOff?.();
-  switchOff = undefined;
+  try {
+    await switchOff?.();
+  } finally {
+    await other?.close();
+    switchOff = undefined;
+    other = undefined;
+  }
 });
 
 const form = (page: Page) => ({
@@ -76,11 +82,12 @@ test('saves the standup settings and keeps an answer in the history', async ({
 }, testInfo) => {
   const colleague = await registerFreshUser(request, 'std');
   await confirmEmail(request, colleague.email);
-  const other = await browser.newContext({
+  const colleagueContext = await browser.newContext({
     baseURL: testInfo.project.use.baseURL,
     locale: testInfo.project.use.locale,
     storageState: { cookies: [], origins: [] },
   });
+  other = colleagueContext;
   const project = await createStandupProject(request, colleague);
   switchOff = project.switchOff;
   const standupsPath = `${project.path}/standups`;
@@ -126,7 +133,7 @@ test('saves the standup settings and keeps an answer in the history', async ({
   const dayPath = `${standupsPath}/${await project.latestDate()}`;
 
   await test.step('the colleague answers the day found in the history', async () => {
-    const otherPage = await other.newPage();
+    const otherPage = await colleagueContext.newPage();
     await otherPage.goto('/login');
     await submitPasswordLogin(otherPage, colleague);
     await expect(userMenu(otherPage, colleague.name)).toBeVisible();
