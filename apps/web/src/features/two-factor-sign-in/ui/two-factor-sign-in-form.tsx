@@ -38,6 +38,7 @@ export function TwoFactorSignInForm({
   // Seconds until authenticator codes are accepted again: up to a day. It does not lock the form,
   // because a recovery code still signs in.
   const [codesLimitedFor, setCodesLimitedFor] = useState<number>();
+  const codesLimitedMinutes = Math.ceil((codesLimitedFor ?? 0) / 60);
   const editsRef = useRef(0);
 
   useEffect(() => {
@@ -115,9 +116,9 @@ export function TwoFactorSignInForm({
           palette="warning"
           title={t('login.twoFactor.limited')}
           description={
-            codesLimitedFor < 3600
-              ? t('login.twoFactor.limitedMinutes', { minutes: Math.ceil(codesLimitedFor / 60) })
-              : t('login.twoFactor.limitedHours', { hours: Math.ceil(codesLimitedFor / 3600) })
+            codesLimitedMinutes < 120
+              ? t('login.twoFactor.limitedMinutes', { minutes: codesLimitedMinutes })
+              : t('login.twoFactor.limitedHours', { hours: Math.ceil(codesLimitedMinutes / 60) })
           }
         />
       ) : submitError ? (

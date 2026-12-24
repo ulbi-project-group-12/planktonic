@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import type { ConfigService } from '@nestjs/config';
 import { TwoFactorRateLimitResponseSchema } from '@app/contracts';
-import { HttpException } from '@nestjs/common';
+import { HttpException, Logger } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Env, parseTwoFactorKeyRing } from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
@@ -166,6 +166,25 @@ describe('the daily limit of failed second factors at sign-in (UL-924)', () => {
     expect(right).toEqual(wrong);
     expect(h.repository.acceptTotpStep).not.toHaveBeenCalled();
     expect(h.sessions.issueForEmailLink).not.toHaveBeenCalled();
+  });
+
+  it('logs the spent limit once per account and window, not once per refused attempt', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      await spendLimit();
+      for (let refused = 0; refused < 3; refused += 1) {
+        expect((await refusal(h.signIn(wrongCode()))).status).toBe(429);
+      }
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        `Daily limit of sign-in codes reached user=${userId}`,
+      );
+      // The mark ends with the window of the limit itself, so the next window logs again.
+      expect(h.limiter.consume).toHaveBeenLastCalledWith([
+        expect.objectContaining({ subject: userId, limit: 1, windowMs: DAY_SECONDS * 1000 }),
+      ]);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('does not count right codes, and a right code does not clear the failures before it', async () => {

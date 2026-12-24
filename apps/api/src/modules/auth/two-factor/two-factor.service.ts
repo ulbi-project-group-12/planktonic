@@ -552,7 +552,18 @@ export class TwoFactorService {
       attemptBuckets('two-factor:login:user', row.id, SIGN_IN_FAILURE_LIMITS),
     );
     if (!decision.allowed) {
-      this.logger.warn(`Daily limit of sign-in codes reached user=${row.id}`);
+      // One line per window, not one per refused attempt; the mark expires with the window.
+      const firstRefusal = await this.limiter.consume([
+        {
+          scope: 'two-factor:login:limit-logged:user',
+          subject: row.id,
+          limit: 1,
+          windowMs: decision.retryAfterMs,
+        },
+      ]);
+      if (firstRefusal.allowed) {
+        this.logger.warn(`Daily limit of sign-in codes reached user=${row.id}`);
+      }
       throw tooManyTwoFactorAttempts(decision.retryAfterMs);
     }
     let wrong = false;

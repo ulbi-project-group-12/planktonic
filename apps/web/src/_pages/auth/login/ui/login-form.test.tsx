@@ -674,24 +674,18 @@ describe('in English', () => {
   });
 
   it.each([
-    {
-      seconds: 86_400,
-      en: 'Authenticator codes will work again in 24 hours. You can sign in with a recovery code now.',
-      ru: 'Коды из приложения снова заработают через 24 часа. Сейчас можно войти с резервным кодом.',
-    },
-    {
-      seconds: 3_601,
-      en: 'Authenticator codes will work again in 2 hours. You can sign in with a recovery code now.',
-      ru: 'Коды из приложения снова заработают через 2 часа. Сейчас можно войти с резервным кодом.',
-    },
-    {
-      seconds: 61,
-      en: 'Authenticator codes will work again in 2 minutes. You can sign in with a recovery code now.',
-      ru: 'Коды из приложения снова заработают через 2 минуты. Сейчас можно войти с резервным кодом.',
-    },
+    { seconds: 3_540, enWait: '59 minutes', ruWait: '59 минут' },
+    { seconds: 3_600, enWait: '60 minutes', ruWait: '60 минут' },
+    { seconds: 3_660, enWait: '61 minutes', ruWait: '61 минуту' },
+    { seconds: 7_140, enWait: '119 minutes', ruWait: '119 минут' },
+    { seconds: 7_141, enWait: '2 hours', ruWait: '2 часа' },
+    { seconds: 7_200, enWait: '2 hours', ruWait: '2 часа' },
+    { seconds: 86_400, enWait: '24 hours', ruWait: '24 часа' },
   ])(
     'words a $seconds s limit of authenticator codes in both languages',
-    async ({ seconds, en, ru }) => {
+    async ({ seconds, enWait, ruWait }) => {
+      const en = `Authenticator codes will work again in ${enWait}. You can sign in with a recovery code now.`;
+      const ru = `Коды из приложения снова заработают через ${ruWait}. Сейчас можно войти с резервным кодом.`;
       server.use(twoFactorRequired(), dailyLimit(seconds));
       for (const [locale, text] of [
         ['en', en],
