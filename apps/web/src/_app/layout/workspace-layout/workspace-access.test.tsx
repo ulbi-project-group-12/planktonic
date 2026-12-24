@@ -8,6 +8,7 @@ import { PROJECT_ADDED_EVENT, PROJECT_REMOVED_EVENT } from '@app/contracts';
 import {
   createQueryClient,
   getWorkspaceGetBySlugQueryKey,
+  getWorkspaceGetBySlugQueryOptions,
   resetConnectionStore,
   resetSocket,
   sessionStore,
@@ -116,6 +117,57 @@ describe('WorkspaceAccess', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось загрузить пространство');
     expect(screen.queryByText('Workspace content')).not.toBeInTheDocument();
+  });
+
+  it.each([403, 404])(
+    'leaves the rest of the cache alone when another query answers %i',
+    async (status) => {
+      server.use(
+        http.get('/api/workspaces/my-team', () =>
+          HttpResponse.json({ id: '019a8f00-0000-7000-8000-000000000004', name: 'My team', slug }),
+        ),
+        http.get('/api/workspaces/other-team', () => new HttpResponse(null, { status })),
+      );
+      const { queryClient } = renderRu(
+        <WorkspaceAccess slug={slug}>Workspace content</WorkspaceAccess>,
+      );
+      expect(await screen.findByText('Workspace content')).toBeVisible();
+      const other = getWorkspaceGetBySlugQueryOptions('other-team');
+      const cached = {
+        id: '019a8f00-0000-7000-8000-000000000005',
+        name: 'Other',
+        slug: 'other-team',
+        role: 'MEMBER' as const,
+        canCreateProject: false,
+      };
+      queryClient.setQueryData(other.queryKey, cached);
+
+      await act(() => queryClient.query({ ...other, staleTime: 0 }).catch(() => undefined));
+
+      expect(queryClient.getQueryState(other.queryKey)?.status).toBe('error');
+      expect(queryClient.getQueryData(other.queryKey)).toEqual(cached);
+      expect(queryClient.getQueryData(getWorkspaceGetBySlugQueryKey(slug))).toBeDefined();
+      expect(screen.getByText('Workspace content')).toBeVisible();
+    },
+  );
+
+  it('stays closed when the page itself writes the workspace after the 404', async () => {
+    server.use(http.get('/api/workspaces/my-team', () => new HttpResponse(null, { status: 404 })));
+    const queryClient = withCachedWorkspace();
+    const key = getWorkspaceGetBySlugQueryKey(slug);
+    const cached = queryClient.getQueryData(key);
+    renderRu(<WorkspaceAccess slug={slug}>Workspace content</WorkspaceAccess>, { queryClient });
+    expect(await screen.findByRole('heading', { name: '404' })).toBeVisible();
+
+    // As the rollback of an optimistic change would: only the server's answer opens it again.
+    await act(async () => {
+      queryClient.setQueryData(key, cached);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(screen.getByRole('heading', { name: '404' })).toBeVisible();
+    expect(screen.queryByText('Workspace content')).not.toBeInTheDocument();
+    expect(queryClient.getQueryData(key)).toBeUndefined();
   });
 
   it('stays closed when a 500 follows the 404', async () => {
