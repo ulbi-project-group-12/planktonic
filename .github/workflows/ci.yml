@@ -1,10 +1,10 @@
 # CI on every pull request, every merge queue entry and every push to main (D-11, D-12, D-13).
 #
 # The job names lint, typecheck, test, build, steiger, storybook, name-guard, integration,
-# e2e-changes, e2e and e2e-multi are the required status contexts in .github/rulesets/main.json. Renaming one means changing
-# the ruleset in the same PR, or merges block on a check that never reports. Keep them stable,
-# never add a matrix to them, and never add path filters to this workflow (a skipped workflow
-# leaves required checks pending forever).
+# e2e-changes, e2e and e2e-multi are the required status contexts in .github/rulesets/main.json.
+# Renaming one means changing the ruleset in the same PR, or merges block on a check that never
+# reports. Keep them stable, never add a matrix to them, and never add path filters to this
+# workflow (a skipped workflow leaves required checks pending forever).
 #
 # Merge queue (UL-581): `main` merges through GitHub's merge queue (the `merge_queue` rule in
 # .github/rulesets/main.json). The queue builds each entry on a temporary
@@ -172,9 +172,10 @@ jobs:
   # Whether the e2e and e2e-multi jobs have anything to test. A job-level gate, not a workflow
   # path filter (see the header): the workflow always runs, and a job skipped by its own `if:`
   # reports success, so both can be required checks. This job is required too: when it fails or is
-  # cancelled, the two jobs that need it are skipped, and only its own status blocks the merge. A pull request checks out its merge commit, whose first
-  # parent is the base tip: `HEAD^1..HEAD` is the change as it would merge. A push to main always
-  # runs e2e (one run per merge); a merge queue entry never does (see the header).
+  # cancelled, the two jobs that need it are skipped, and only its own status blocks the merge.
+  # A pull request checks out its merge commit, whose first parent is the base tip:
+  # `HEAD^1..HEAD` is the change as it would merge. A push to main always runs e2e (one run per
+  # merge); a merge queue entry never does (see the header).
   e2e-changes:
     name: e2e-changes
     runs-on: ubuntu-24.04
@@ -320,8 +321,8 @@ jobs:
   # Two users on two api instances (UL-197, UL-198): the realtime compose stand (two api
   # replicas and the web app behind Traefik with the sticky cookie io_srv) built from this
   # commit, and the `*.multi.spec.ts` tests against it, demo 1 among them. A required check
-  # (UL-742), with the same `e2e-changes` gate as `e2e`. The runner is thrown away, so the stand is not taken
-  # down. Images are built without a registry cache: the first build is the slow part.
+  # (UL-742), with the same `e2e-changes` gate as `e2e`. The runner is thrown away, so the stand is
+  # not taken down. Images are built without a registry cache: the first build is the slow part.
   e2e-multi:
     name: e2e-multi
     needs: e2e-changes
