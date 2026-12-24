@@ -531,6 +531,74 @@ calls are refused until the next UTC day.
 A handler must let `ProviderGateBusyError` through, and the whole job runs again after it, so a
 handler that makes several model calls must keep what it already has.
 
+**The AI search index (UL-387).** An `ai.index` job cuts the messages of a public or private channel
+into windows of up to 20, 10 apart by `seq`, and embeds their text. A window gives one row of
+`ai_chunks`, or several when its text is over 4000 characters: `(window_seq, part)` names a row, and a
+reader of the index must expect every part. A row whose `content_hash` is stored is not sent again, so
+a retry or a second run only does what is missing.
+
+**A change of the model or its endpoint.** `ai_chunks.model` holds `AI_EMBED_MODEL` and a short hash of
+`EMBED_BASE_URL` (`storedModelName`), as another endpoint may give other vectors under the same name.
+The content hash covers it, and a search must filter by it (`AiEmbedder.model`, also in the result of
+`embed`). So after a change of either variable a run sends the whole channel again, and a job that was
+under way starts from the beginning. That is paid for also when the new address leads to the same
+model. A provider that changes the vectors behind the same address and name cannot be noticed here:
+raise `AI_CHUNK_TEXT_VERSION` then, and the next run for a channel sends all of it again.
+
+Stop the workers with the old settings before the run. One that still works can write its vector over
+a new one, also after the new job ended `DONE`, and nothing in the database tells which of the two is
+the newer. The search leaves such a row out. If they did overlap, run the command once more after the
+old worker has stopped: only those windows are sent again.
+
+- **What leaves the server.** Before each call, after the wait for a slot, the job asks the switch
+  `ai.enabled` (`aiSwitchState`) and then reads the messages of the batch again. What goes out is what
+  this last read saw: a text it finds edited or deleted is not sent, and the batch is built again. A
+  change that is committed after the read can no longer stop that one call. Between the read and the
+  call the job waits for nothing: it asks the switch once more from memory (`aiSwitchNow`).
+- **Forwarded text.** Direct and group conversations never go to the provider, and neither does their
+  text that somebody forwarded to a channel: only the forwarder's note is indexed. The type of the
+  channel the text first came from decides, whoever still reads it. A deleted original changes nothing;
+  once its channel is gone nobody can tell what it was, so that text is left out too, from the next run
+  on. Text from a public or private channel of the workspace is indexed with the note.
+- **The switch.** A worker that has seen AI switched off makes no further call: the job ends
+  `DISABLED`, and what earlier calls sent stays sent. It learns of the change through Redis, normally
+  within 2 s; if that notice is lost, it can go on sending for up to 60 s, as long as its copy of the
+  settings counts (ADR-0007). When the copy is older and cannot be read again, nothing more is sent,
+  and the job waits in the delayed set without spending an attempt. Without the `EMBED_*` variables
+  nothing is ever sent.
+- **What is stored.** The model runs outside any transaction. Before a write the windows are read
+  again under a lock on the channel, a vector whose text has changed is dropped, and the new text is
+  sent. A place whose text changes at each of 3 tries is left out (`unsettled`).
+- **Limits.** Calls go through `AiEmbedder` and the gate key `embed:shared`, whose day window counts
+  tokens (`AI_SHARED_EMBED_TPD`); a job that finds the gate closed moves to the delayed set.
+- **Refusals.** A text the provider refuses (400, 413, 422) or answers with an unusable vector is left
+  out (`refused`) and logged as `<window seq>:<part>`, and the rest of the channel is indexed. Every
+  run of the command sends such texts again, and those calls count against the day's tokens too.
+
+How the job ends:
+
+- `DONE`: every message up to `upToSeq` (in the log line and the result) is in the index, made by the
+  current model, as of the end of the job. What was sent after the job read its last window waits for
+  the next run. A long message is cut: with its note and forwarded text it gets 2000 UTF-16 units, the
+  `…` at the cut included (`AI_CHUNK_MESSAGE_CHARS`), and the rest is not in the index. A channel
+  without any text ends so too, with an empty index.
+- `PARTIAL`: some chunks were left out, or a worker that still ran with another model wrote rows
+  meanwhile. Run the command again; after a change of the model, once the old worker has stopped.
+- failed, without a retry: some chunks were refused and the index has none of this channel made by the
+  current model (rows of another model do not count), or 20 were refused on one page of 50 windows.
+  Look at the worker's log first: `no usable vector for the chunks …` names the chunks and the reason,
+  a status or what was wrong with the answer. The same reason for every chunk points to the model name
+  or the provider, but 20 texts of one page can also be at fault themselves.
+- `SKIPPED`: the channel was deleted, or is not one that is indexed.
+
+**No `EMBED_*` keys on a server before UL-389 is deployed there.** Until then deleting or
+editing a message does not touch `ai_chunks`, so its old text would stay in the index until the
+channel is indexed again.
+
+Direct and group conversations are not indexed. Indexing starts from the server CLI
+([docs/platform-admin.md](../../docs/platform-admin.md#index-a-channel-for-the-ai-search)). A new
+source is a handler in `AI_INDEX_JOBS`; its jobs carry ids only, and every one names a priority.
+
 **AI requests whose job is lost (UL-847).** Every minute `ai.request_sweep` looks at the open
 `ai_requests` older than 2 minutes. The state of the `ai.generate` job in Redis decides, not the
 age: a waiting, active or delayed job is alive, so a request held back by the provider's limits is

@@ -200,6 +200,16 @@ export const OUTBOX_EVENTS = {
     payload: z.object({ fileId: z.uuid() }),
     options: { attempts: 3, backoff: { type: 'exponential', delay: 5_000 } },
   }),
+  /**
+   * An operator asked to index a channel for the AI search (UL-387). The priority is
+   * AI_PRIORITY.BULK of modules/ai: without one the job would overtake every prioritized job.
+   */
+  'ai.index.channel': route({
+    queue: QUEUES.aiIndex,
+    job: 'reindex-channel',
+    payload: z.object({ channelId: z.uuid() }),
+    options: { priority: 20, attempts: 5, backoff: { type: 'exponential', delay: 5_000 } },
+  }),
 } as const;
 
 export type OutboxEventType = keyof typeof OUTBOX_EVENTS;

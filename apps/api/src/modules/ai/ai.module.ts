@@ -19,6 +19,10 @@ import { AiRequestsService } from './ai-requests.service.js';
 import { AiScopeAccess } from './ai-scope-access.js';
 import { AiSourcesRepository } from './ai-sources.repository.js';
 import { TaskDraftsHandler } from './handlers/task-drafts.handler.js';
+import { AiChunkRepository } from './index/ai-chunk.repository.js';
+import { AI_INDEX_JOBS, type AiIndexJobHandler } from './index/ai-index-job.js';
+import { AiIndexProcessor } from './index/ai-index.processor.js';
+import { ChannelIndexHandler } from './index/channel-index.handler.js';
 import { ProviderGate } from './provider-gate.js';
 
 /** The api reads the gate (quota, queue estimate), the worker also takes its slots. */
@@ -100,6 +104,15 @@ export class AiModule {}
     AiScopeAccess,
     AiCancelBus,
     AiGenerateProcessor,
+    // The search index (UL-387): a new source adds its handler to both places.
+    AiChunkRepository,
+    ChannelIndexHandler,
+    {
+      provide: AI_INDEX_JOBS,
+      inject: [ChannelIndexHandler],
+      useFactory: (...handlers: AiIndexJobHandler[]) => handlers,
+    },
+    AiIndexProcessor,
   ],
   exports: [AiProvider, AiEmbedder],
 })
