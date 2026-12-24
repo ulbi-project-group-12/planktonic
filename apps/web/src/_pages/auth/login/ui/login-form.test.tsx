@@ -672,4 +672,113 @@ describe('in English', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The authentication code is wrong');
     expect(screen.getByRole('button', { name: 'Back to password' })).toBeEnabled();
   });
+
+  it.each([
+    {
+      seconds: 86_400,
+      en: 'Authenticator codes will work again in 24 hours. You can sign in with a recovery code now.',
+      ru: 'Коды из приложения снова заработают через 24 часа. Сейчас можно войти с резервным кодом.',
+    },
+    {
+      seconds: 3_601,
+      en: 'Authenticator codes will work again in 2 hours. You can sign in with a recovery code now.',
+      ru: 'Коды из приложения снова заработают через 2 часа. Сейчас можно войти с резервным кодом.',
+    },
+    {
+      seconds: 61,
+      en: 'Authenticator codes will work again in 2 minutes. You can sign in with a recovery code now.',
+      ru: 'Коды из приложения снова заработают через 2 минуты. Сейчас можно войти с резервным кодом.',
+    },
+  ])(
+    'words a $seconds s limit of authenticator codes in both languages',
+    async ({ seconds, en, ru }) => {
+      server.use(twoFactorRequired(), dailyLimit(seconds));
+      for (const [locale, text] of [
+        ['en', en],
+        ['ru', ru],
+      ] as const) {
+        const user = userEvent.setup();
+        const { unmount } = renderWithApi(<LoginForm />, { locale });
+        await user.type(screen.getByLabelText('Email'), 'ada@example.com');
+        await user.type(screen.getByLabelText(locale === 'en' ? 'Password' : 'Пароль'), PASSWORD);
+        await user.click(
+          screen.getByRole('button', { name: locale === 'en' ? 'Sign in' : 'Войти' }),
+        );
+        await user.type(
+          await screen.findByLabelText(
+            locale === 'en' ? 'Authentication code' : 'Код подтверждения',
+          ),
+          '123456{Enter}',
+        );
+        expect(await screen.findByText(text)).toBeVisible();
+        unmount();
+      }
+    },
+  );
+
+  it('accepts a recovery code while authenticator codes are limited for the day', async () => {
+    server.use(
+      twoFactorRequired(),
+      dailyLimit(80_000),
+      http.get('*/api/workspaces', () =>
+        HttpResponse.json([{ id: 'ws-1', name: 'My team', slug: 'my-team' }]),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<LoginForm />, { locale: 'en' });
+
+    const code = await reachSecondStep(user);
+    await user.type(code, '123456{Enter}');
+    expect(await screen.findByText('Too many wrong authentication codes')).toBeVisible();
+
+    await user.clear(code);
+    await user.type(code, 'ABCD-EFGH');
+    // The way out stays readable while the recovery code is typed.
+    expect(screen.getByText('Too many wrong authentication codes')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Verify and sign in' }));
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith('/workspaces');
+    });
+  });
+
+  it('still locks the second step for the short sign-in limit', async () => {
+    server.use(
+      twoFactorRequired(),
+      http.post('*/api/auth/login/two-factor', () =>
+        HttpResponse.json(
+          {
+            statusCode: 429,
+            code: 'auth.too_many_login_attempts',
+            message: 'Too many login attempts',
+            retryAfterSeconds: 30,
+          },
+          { status: 429 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<LoginForm />, { locale: 'en' });
+
+    await user.type(await reachSecondStep(user), '123456{Enter}');
+    expect(await screen.findByText('Try again in 30 seconds.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Verify and sign in' })).toBeDisabled();
+  });
+
+  /** The daily limit of the second step: authenticator codes are refused, a recovery code works. */
+  function dailyLimit(retryAfterSeconds: number) {
+    return http.post('*/api/auth/login/two-factor', async ({ request }) => {
+      const { code } = (await request.json()) as { code: string };
+      if (code === 'ABCD-EFGH') return HttpResponse.json({ accessToken: 'test-access-token' });
+      return HttpResponse.json(
+        {
+          statusCode: 429,
+          code: 'auth.too_many_two_factor_attempts',
+          message: 'Too many authentication code attempts',
+          error: 'Too Many Requests',
+          retryAfterSeconds,
+        },
+        { status: 429 },
+      );
+    });
+  }
 });

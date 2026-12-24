@@ -4,17 +4,26 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
-import type { AuthTwoFactorLogin429Code } from './authTwoFactorLogin429Code';
-import type { AuthTwoFactorLogin429Message } from './authTwoFactorLogin429Message';
-import type { AuthTwoFactorLogin429StatusCode } from './authTwoFactorLogin429StatusCode';
 
-export type AuthTwoFactorLogin429 = {
-  statusCode: AuthTwoFactorLogin429StatusCode;
-  code: AuthTwoFactorLogin429Code;
-  message: AuthTwoFactorLogin429Message;
-  /**
-   * @maximum 9007199254740991
-   * @exclusiveMinimum 0
-   */
-  retryAfterSeconds: number;
-};
+export type AuthTwoFactorLogin429 =
+  | {
+      statusCode: 429;
+      code: 'auth.too_many_login_attempts';
+      message: 'Too many login attempts';
+      /**
+       * @maximum 9007199254740991
+       * @exclusiveMinimum 0
+       */
+      retryAfterSeconds: number;
+    }
+  | {
+      statusCode: 429;
+      code: 'auth.too_many_two_factor_attempts';
+      message: string;
+      error: string;
+      /**
+       * @maximum 9007199254740991
+       * @exclusiveMinimum 0
+       */
+      retryAfterSeconds: number;
+    };
