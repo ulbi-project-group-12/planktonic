@@ -710,11 +710,38 @@ describe('what outlives the window', () => {
       title: 'No answer from the server',
       description:
         'No answer about one task: it may have been created. Check the project’s tasks. ' +
-        '2 tasks were not created. Open “Suggest tasks” in the thread to continue.',
+        '2 tasks were not created. The drafts are kept until you reload the page.',
     });
 
     await openForm();
     expect(status()).toHaveTextContent('No tasks created. No answer: 1. Not sent yet: 2.');
+  });
+
+  it('does not send the person to a button that has gone with the access', async () => {
+    const held = holdAnswer(() => refusal(403, 'task.write_forbidden'));
+    useApi([draft('One'), draft('Two')]);
+    server.use(http.post(TASKS, held.handler, { once: true }));
+    const { set } = renderThread();
+    await openForm();
+    await user.click(createButton());
+    await held.asked;
+    set({ isOffered: false });
+    await close();
+    held.answer();
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByRole('button', { name: 'Suggest tasks' })).not.toBeInTheDocument();
+    expect(toast).toHaveBeenCalledWith({
+      palette: 'info',
+      title: 'No tasks created',
+      description: '2 tasks were not created. The drafts are kept until you reload the page.',
+    });
+
+    // The right is back, and so are the drafts.
+    set({ isOffered: true });
+    await openForm();
+    expect(titleOf(2)).toHaveValue('Two');
   });
 
   it('counts what was created before the task without an answer', async () => {
