@@ -133,7 +133,8 @@ export function MessageComposer({
   // How many files of the last pick or drop did not fit into the message (UL-867), per channel:
   // the composer is not remounted when the channel changes.
   const [skipped, setSkipped] = useState({ channelId, count: 0, pick: 0 });
-  const skippedCount = skipped.channelId === channelId ? skipped.count : 0;
+  // Not over an empty list: a channel left and opened again has no files any more.
+  const skippedCount = skipped.channelId === channelId && uploads.length > 0 ? skipped.count : 0;
   const addFiles = useCallback(
     (files: Iterable<File>) => {
       const { skipped: count } = addUploads(files);

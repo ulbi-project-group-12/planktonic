@@ -1219,6 +1219,20 @@ describe('MessageComposer and files that did not upload (UL-867)', () => {
     expect(screen.queryByText(/Not added/)).not.toBeInTheDocument();
   });
 
+  it('does not bring the notice back over the empty list of a channel opened again', async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderWithApi(view(CHANNEL_A));
+    await pick(
+      user,
+      Array.from({ length: 12 }, (_, index) => `f${String(index + 1)}.txt`),
+    );
+    expect(screen.getByText(/Not added: 2/)).toBeInTheDocument();
+    rerender(view(CHANNEL_B));
+    rerender(view(CHANNEL_A));
+    expect(rows()).toHaveLength(0);
+    expect(screen.queryByText(/Not added/)).not.toBeInTheDocument();
+  });
+
   it('retries every failed file with one press', async () => {
     const user = userEvent.setup();
     renderWithApi(view(CHANNEL_A));
