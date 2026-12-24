@@ -524,6 +524,8 @@ import type {
   MessagesUpdateBody,
   MobileConfigResponse,
   NativeTokenPair,
+  NotificationGetUnreadCount200,
+  NotificationGetUnreadCount401,
   NotificationLevelGet400,
   NotificationLevelGet401,
   NotificationLevelGet404,
@@ -9396,15 +9398,33 @@ export const getMessagesCreateResponseMock201 = (
   ...overrideResponse,
 });
 
-export const getMessagesCreateResponseMock400 = (
-  overrideResponse: Partial<Extract<MessagesCreate400, object>> = {},
-): MessagesCreate400 => ({
-  statusCode: faker.helpers.arrayElement([400] as const),
-  code: faker.helpers.arrayElement(['validation.failed'] as const),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
-    () => ({
-      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+export const getMessagesCreateResponseMock400 = (): MessagesCreate400 =>
+  faker.helpers.arrayElement([
+    {
+      statusCode: faker.helpers.arrayElement([400] as const),
+      code: faker.helpers.arrayElement(['validation.failed'] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+          params: faker.helpers.arrayElement([
+            {
+              ...{
+                [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+                  faker.string.alpha({ length: { min: 10, max: 20 } }),
+                  faker.number.float({ fractionDigits: 2 }),
+                ]),
+              },
+            },
+            undefined,
+          ]),
+          message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+    },
+    {
+      statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
       code: faker.helpers.arrayElement(Object.values(ErrorCode)),
       params: faker.helpers.arrayElement([
         {
@@ -9418,10 +9438,9 @@ export const getMessagesCreateResponseMock400 = (
         undefined,
       ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-    }),
-  ),
-  ...overrideResponse,
-});
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  ]);
 
 export const getMessagesCreateResponseMock403 = (
   overrideResponse: Partial<Extract<MessagesCreate403, object>> = {},
@@ -13800,6 +13819,29 @@ export const getNotificationListResponseMock400 = (
 export const getNotificationListResponseMock401 = (
   overrideResponse: Partial<Extract<NotificationList401, object>> = {},
 ): NotificationList401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getNotificationGetUnreadCountResponseMock = (
+  overrideResponse: Partial<Extract<NotificationGetUnreadCount200, object>> = {},
+): NotificationGetUnreadCount200 => ({
+  unreadCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getNotificationGetUnreadCountResponseMock200 = (
+  overrideResponse: Partial<Extract<NotificationGetUnreadCount200, object>> = {},
+): NotificationGetUnreadCount200 => ({
+  unreadCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getNotificationGetUnreadCountResponseMock401 = (
+  overrideResponse: Partial<Extract<NotificationGetUnreadCount401, object>> = {},
+): NotificationGetUnreadCount401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
@@ -37615,6 +37657,78 @@ export const getNotificationListMockHandler401 = (
   );
 };
 
+export const getNotificationGetUnreadCountMockHandler = (
+  overrideResponse?:
+    | NotificationGetUnreadCount200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<NotificationGetUnreadCount200> | NotificationGetUnreadCount200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/notifications/unread-count',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationGetUnreadCountResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationGetUnreadCountMockHandler200 = (
+  overrideResponse?:
+    | NotificationGetUnreadCount200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<NotificationGetUnreadCount200> | NotificationGetUnreadCount200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/notifications/unread-count',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationGetUnreadCountResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationGetUnreadCountMockHandler401 = (
+  overrideResponse?:
+    | NotificationGetUnreadCount401
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<NotificationGetUnreadCount401> | NotificationGetUnreadCount401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/notifications/unread-count',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationGetUnreadCountResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
 export const getNotificationLevelGetMockHandler = (
   overrideResponse?:
     | NotificationLevelResponse
@@ -46544,6 +46658,7 @@ export const getApiMock = () => [
   getWorkHoursGetMockHandler(),
   getWorkHoursSetMockHandler(),
   getNotificationListMockHandler(),
+  getNotificationGetUnreadCountMockHandler(),
   getNotificationLevelGetMockHandler(),
   getNotificationLevelSetMockHandler(),
   getPinsListMockHandler(),

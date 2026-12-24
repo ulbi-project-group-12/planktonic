@@ -5,6 +5,10 @@ import { AccessService } from '../../core/access/access.service.js';
 import type { ThreadReplyCreatedPayload } from '../../core/outbox/outbox-events.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueProcessor } from '../../core/queue/queue-processor.js';
+import {
+  type CommittedNotification,
+  NotificationEventsService,
+} from './notification-events.service.js';
 import { NotificationService } from './notification.service.js';
 import {
   digestFor,
@@ -48,6 +52,7 @@ export class ThreadDigestProcessor extends QueueProcessor {
     private readonly notifications: NotificationService,
     private readonly repository: ThreadDigestRepository,
     private readonly access: AccessService,
+    private readonly events: NotificationEventsService,
   ) {
     super();
   }
@@ -73,8 +78,12 @@ export class ThreadDigestProcessor extends QueueProcessor {
     });
   }
 
-  private closeWindow({ rootMessageId, firstReplyId }: ThreadDigestJobData): Promise<number> {
-    return this.repository.withThreadLock(rootMessageId, async (tx) => {
+  private async closeWindow({ rootMessageId, firstReplyId }: ThreadDigestJobData): Promise<number> {
+    // Filled inside the transaction, announced only after it: `withThreadLock` resolves once the
+    // rows are committed, while a rollback rejects it — and `publishNew` below is never reached,
+    // so a client never hears of a row that does not exist (UL-342).
+    const committed: CommittedNotification[] = [];
+    const created = await this.repository.withThreadLock(rootMessageId, async (tx) => {
       const thread = await this.repository.readThread(tx, rootMessageId, firstReplyId);
       if (thread === null) return 0;
       const { channelId, workspaceId, replies } = thread;
@@ -91,6 +100,7 @@ export class ThreadDigestProcessor extends QueueProcessor {
         const digest = digests.get(userId);
         if (digest === undefined) continue;
         const payload: ThreadRepliesNotificationPayload = { channelId, rootMessageId, ...digest };
+        const dedupeKey = threadDedupeKey(rootMessageId, digest.firstReplyId);
         const outcome = await this.notifications.notify(
           {
             userId,
@@ -101,16 +111,21 @@ export class ThreadDigestProcessor extends QueueProcessor {
             entityType: 'MESSAGE',
             entityId: rootMessageId,
             payload,
-            dedupeKey: threadDedupeKey(rootMessageId, digest.firstReplyId),
+            dedupeKey,
             groupKey: threadGroupKey(rootMessageId),
             channelId,
           },
           levels,
           tx,
         );
-        if (outcome === 'created') created += 1;
+        if (outcome === 'created') {
+          created += 1;
+          committed.push({ userId, dedupeKey });
+        }
       }
       return created;
     });
+    await this.events.publishNew(committed);
+    return created;
   }
 }

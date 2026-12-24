@@ -114,6 +114,61 @@ describe('MessagesRepository.create', () => {
     );
     expect(findUnique).toHaveBeenCalledTimes(1);
   });
+
+  describe('when a file is already attached (UL-881)', () => {
+    const FILE = '00000000-0000-7000-8000-0000000000f1';
+    const attachedFile = {
+      id: FILE,
+      channel_id: CHANNEL,
+      uploader_id: AUTHOR,
+      status: 'READY',
+      completed: true,
+      attached: true,
+    };
+
+    /** `stored` is what the key finds once the transaction has ended; before that, nothing. */
+    function sendWithTakenFile(stored: MessageRow | null) {
+      let ended = false;
+      const findUnique = vi.fn(() => Promise.resolve(ended ? stored : null));
+      const create = vi.fn();
+      const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
+        const result = await callback({
+          $queryRaw: mockQueryRaw([...publicChannelFacts, [attachedFile]]),
+          message: { create },
+        });
+        ended = true;
+        return result;
+      });
+      const result = setup(findUnique, $transaction).create(
+        CHANNEL,
+        AUTHOR,
+        KEY,
+        'hello',
+        canSend,
+        undefined,
+        undefined,
+        [FILE],
+      );
+      return { result, findUnique, create };
+    }
+
+    it('answers with the message the first copy of the send stored meanwhile', async () => {
+      const { result, findUnique, create } = sendWithTakenFile(row);
+
+      await expect(result).resolves.toEqual({ row, created: false });
+      expect(create).not.toHaveBeenCalled();
+      expect(findUnique).toHaveBeenLastCalledWith({
+        where: { authorId_clientMsgId: { authorId: AUTHOR, clientMsgId: KEY } },
+      });
+    });
+
+    it('refuses the file when the author has no message under the key', async () => {
+      const { result, create } = sendWithTakenFile(null);
+
+      await expect(result).resolves.toBe('attachment_invalid');
+      expect(create).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('MessagesRepository.update', () => {

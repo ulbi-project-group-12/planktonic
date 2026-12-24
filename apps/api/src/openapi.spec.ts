@@ -86,6 +86,7 @@ describe('pnpm openapi:export', () => {
       'get /api/health Health_live',
       'get /api/health/ready Health_ready',
       'get /api/notifications Notification_list',
+      'get /api/notifications/unread-count Notification_getUnreadCount',
       'get /api/push/config Push_config',
       'get /api/scheduled-messages ScheduledMessages_list',
       'get /api/users/me/dnd Dnd_get',
@@ -331,6 +332,7 @@ describe('pnpm openapi:export', () => {
         { name: 'afterSeq', in: 'query', required: false, schema: { type: 'string' } },
         { name: 'beforeSeq', in: 'query', required: false, schema: { type: 'string' } },
         { name: 'aroundSeq', in: 'query', required: false, schema: { type: 'string' } },
+        { name: 'aroundMessageId', in: 'query', required: false, schema: { format: 'uuid' } },
         { name: 'limit', in: 'query', required: false, schema: { type: 'string' } },
       ],
       responses: {
@@ -349,8 +351,12 @@ describe('pnpm openapi:export', () => {
     const errorSchema = (operation: unknown, status: number) =>
       (operation as { responses: Record<number, { content: Record<string, { schema: unknown }> }> })
         .responses[status]?.content['application/json']?.schema;
+    // A failed contract, or a file that cannot be attached (`message.attachment_invalid`, UL-881).
     expect(errorSchema(messages?.post, 400)).toMatchObject({
-      required: ['statusCode', 'code', 'message', 'issues'],
+      anyOf: [
+        { required: ['statusCode', 'code', 'message', 'issues'] },
+        { required: ['statusCode', 'code', 'message', 'error'] },
+      ],
     });
     expect(errorSchema(messages?.post, 403)).toMatchObject({
       required: ['statusCode', 'code', 'message', 'error'],

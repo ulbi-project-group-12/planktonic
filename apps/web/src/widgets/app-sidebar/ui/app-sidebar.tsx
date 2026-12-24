@@ -91,10 +91,11 @@ export function AppSidebar({
 
       {/* The sidebar has the height of the screen: a long project list scrolls inside it instead
           of running past its edge. The padding keeps the focus rings from being clipped; nothing
-          shrinks to make room (the 1px separator would vanish first). */}
+          shrinks to make room (the 1px separator would vanish first). `relative`: the `sr-only` texts
+          of the entries are absolute, and would stretch the page from outside this scroll box. */}
       <nav
         aria-label={t('nav')}
-        className="-m-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1 *:shrink-0"
+        className="relative -m-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1 *:shrink-0"
       >
         <NavItem href={routes.workspaces()} active={pathname === routes.workspaces()}>
           <Layers className="size-4" />

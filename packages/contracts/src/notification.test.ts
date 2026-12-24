@@ -5,6 +5,7 @@ import {
   NOTIFICATIONS_PAGE_LIMIT,
   NotificationItem,
   NotificationKey,
+  NotificationUnreadCountResponse,
   StandupReminderNotificationPayload,
   ThreadRepliesNotificationPayload,
 } from './notification.js';
@@ -95,5 +96,17 @@ describe('notifications (UL-341)', () => {
     expect(NotificationKey.safeParse('упоминание').success).toBe(false);
     expect(NotificationKey.safeParse('k'.repeat(201)).success).toBe(false);
     expect(NotificationKey.safeParse('').success).toBe(false);
+  });
+
+  it('accepts a non-negative integer unread count only', () => {
+    const zero = { unreadCount: 0 };
+    const several = { unreadCount: 7 };
+
+    expect(NotificationUnreadCountResponse.parse(zero)).toEqual(zero);
+    expect(NotificationUnreadCountResponse.parse(several)).toEqual(several);
+
+    expect(NotificationUnreadCountResponse.safeParse({ unreadCount: -1 }).success).toBe(false);
+    expect(NotificationUnreadCountResponse.safeParse({ unreadCount: 1.5 }).success).toBe(false);
+    expect(NotificationUnreadCountResponse.safeParse({}).success).toBe(false);
   });
 });

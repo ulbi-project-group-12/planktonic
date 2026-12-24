@@ -102,6 +102,7 @@ export {
   TooltipProvider,
   type TooltipProps,
   type TooltipSide,
+  useQuietFocusReturn,
 } from './tooltip';
 export {
   Typography,

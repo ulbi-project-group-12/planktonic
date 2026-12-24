@@ -109,7 +109,7 @@ export class StandupAnswersRepository {
   /**
    * Writes the reply in the day's thread and the answer row behind it, in one transaction.
    *
-   * The send facts are read under row locks first, the channel row `FOR UPDATE`, as in every send,
+   * The send facts are read under row locks first, the channel row before the others, as in every send,
    * edit and delete of a message. That lock also serializes two submits of one member (two tabs, a
    * double click): the second one reads the row the first committed and takes the edit path. The
    * unique `(run_id, user_id)` stays as the database's own guard.
