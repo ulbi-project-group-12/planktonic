@@ -28,7 +28,9 @@ export function RemainingAccess({
   const sentences = [
     t('remaining', { items: items.join('; ') }),
     ...(passkeys > 0 || fixed.length < linked.length ? [t('removeUnknown')] : []),
-    ...(fixed.length > 0 ? [t('cannotRemove', { providers: fixed.map(name).join(', ') })] : []),
+    ...(fixed.length > 0
+      ? [t('cannotRemove', { providers: fixed.map(name).join(', '), count: fixed.length })]
+      : []),
   ];
   return (
     <Typography as="p" size="body-s" color="text-secondary" className="text-center wrap-anywhere">

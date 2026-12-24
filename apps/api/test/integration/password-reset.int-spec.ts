@@ -460,7 +460,10 @@ it(
     });
 
     const letter = await requestResetLetter();
-    expect((await confirmToken(tokenOf(letter), NEW_PASSWORD)).status).toBe(200);
+    const confirmed = await confirmToken(tokenOf(letter), NEW_PASSWORD);
+    expect(confirmed.status).toBe(200);
+    // Read after the sweep: the planted passkey is not reported as a way in.
+    expect(await confirmed.json()).toMatchObject({ remaining: { passkeys: 0 } });
 
     const after = await stand.prisma.user.findUniqueOrThrow({ where: { id: userId } });
     expect(after.emailVerifiedAt).not.toBeNull();

@@ -291,9 +291,20 @@ describe('ResetPasswordPage', () => {
     const remaining = { passkeys: 0, linked: ['google', 'some-new-provider'] };
     await resetAnswering({ status: 'password_reset', remaining }, 'en');
     expect(screen.getByText(/not changed: Google; some-new-provider\./)).toHaveTextContent(
-      'Google, some-new-provider sign-in cannot be removed in the settings yet: check the security of that account.',
+      'Google, some-new-provider sign-in cannot be removed in the settings yet: check the security of those accounts.',
     );
     expect(screen.queryByText(/Remove any you do not recognise/)).toBeNull();
+  });
+
+  it.each([
+    ['en', ['google'], 'check the security of that account.'],
+    ['en', ['apple', 'google'], 'check the security of those accounts.'],
+    ['ru', ['google'], 'проверьте безопасность этого аккаунта.'],
+    ['ru', ['apple', 'google'], 'проверьте безопасность этих аккаунтов.'],
+  ] as const)('speaks of the accounts in %s: %j', async (locale, linked, words) => {
+    const remaining = { passkeys: 0, linked };
+    await resetAnswering({ status: 'password_reset', remaining }, locale);
+    expect(screen.getByText((text) => text.endsWith(words))).toBeVisible();
   });
 
   it.each([

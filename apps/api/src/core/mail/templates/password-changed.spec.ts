@@ -96,6 +96,33 @@ describe('passwordChangedLetter', () => {
     },
   );
 
+  it.each([
+    ['en', 'cannot be removed'],
+    ['ru', 'нельзя отключить'],
+  ] as const)('lets a GitHub link be removed in %s', (locale, words) => {
+    const remaining = { passkeys: 0, linked: [{ provider: 'github', login: 'ada' }] };
+    const told = passwordChangedLetter(locale, { ...letter, remaining });
+    expect(told.text).toContain('GitHub (ada).');
+    expect(told.text).not.toContain(words);
+    expect(told.html).not.toContain(words);
+  });
+
+  it.each([
+    ['en', 'check the security of that account.', 'check the security of those accounts.'],
+    ['ru', 'проверьте безопасность этого аккаунта.', 'проверьте безопасность этих аккаунтов.'],
+  ] as const)('speaks of one account or several in %s', (locale, one, several) => {
+    const told = (...providers: string[]) =>
+      passwordChangedLetter(locale, {
+        ...letter,
+        remaining: {
+          passkeys: 0,
+          linked: providers.map((provider) => ({ provider, login: 'ada' })),
+        },
+      }).text;
+    expect(told('google')).toContain(one);
+    expect(told('apple', 'google')).toContain(several);
+  });
+
   it('escapes a provider login in the HTML', () => {
     const remaining = { passkeys: 0, linked: [{ provider: 'github', login: '<b>ada</b>' }] };
     const { html } = passwordChangedLetter('en', { ...letter, remaining });

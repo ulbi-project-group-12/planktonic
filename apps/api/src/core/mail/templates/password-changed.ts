@@ -50,7 +50,7 @@ function remainingText(
     copy.remaining(items.join('; ')),
     ...(passkeys > 0 || fixed.length < linked.length ? [copy.removeUnknown] : []),
     ...(fixed.length > 0
-      ? [copy.cannotRemove(fixed.map(({ provider }) => name(provider)).join(', '))]
+      ? [copy.cannotRemove(fixed.map(({ provider }) => name(provider)).join(', '), fixed.length)]
       : []),
   ].join(' ');
 }

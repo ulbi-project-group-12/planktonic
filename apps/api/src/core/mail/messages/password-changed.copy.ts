@@ -15,7 +15,7 @@ export interface PasswordChangedCopy {
   /** Follows `remaining` when a passkey or a GitHub link, which the settings can remove, is there. */
   removeUnknown: string;
   /** Follows `remaining` for providers the settings cannot remove. */
-  cannotRemove: (providers: string) => string;
+  cannotRemove: (providers: string, count: number) => string;
   /** What to do when the change was not the recipient's. */
   notYou: string;
   button: string;

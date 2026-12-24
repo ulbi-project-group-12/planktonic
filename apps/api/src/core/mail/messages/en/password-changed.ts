@@ -15,9 +15,9 @@ export const passwordChangedEn = (product: string): PasswordChangedCopy => ({
   passkeys: (count) => `${String(count)} ${count === 1 ? 'passkey' : 'passkeys'}`,
   remaining: (items) => `These ways into the account were not changed: ${items}.`,
   removeUnknown: 'Remove any you do not recognise in the account settings.',
-  cannotRemove: (providers) =>
-    `${providers} sign-in cannot be removed in the settings yet: check the security of that ` +
-    'account.',
+  cannotRemove: (providers, count) =>
+    `${providers} sign-in cannot be removed in the settings yet: check the security of ` +
+    `${count === 1 ? 'that account' : 'those accounts'}.`,
   notYou:
     'If it was not you, someone else may have access to your mailbox or account. ' +
     'Open the security settings, review two-factor authentication and devices, and reset the ' +
