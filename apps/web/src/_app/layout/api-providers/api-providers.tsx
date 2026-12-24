@@ -4,8 +4,9 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { type ReactNode, useEffect, useState } from 'react';
 import { useChannelAccessEvents, useUnreadEvents } from '@/entities/channel';
+import { useNotificationEvents } from '@/entities/notification';
 import { useTaskRealtimeEvents } from '@/entities/task';
-import { usePresenceEvents } from '@/entities/workspace';
+import { usePresenceEvents, useWorkspaceChangedEvents } from '@/entities/workspace';
 import {
   createQueryClient,
   ensurePushBinding,
@@ -19,7 +20,9 @@ function LiveAccessEvents() {
   useChannelAccessEvents();
   useTaskRealtimeEvents();
   usePresenceEvents();
+  useWorkspaceChangedEvents();
   useUnreadEvents();
+  useNotificationEvents();
   return null;
 }
 

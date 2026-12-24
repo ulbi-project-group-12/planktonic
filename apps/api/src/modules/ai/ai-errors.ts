@@ -18,6 +18,17 @@ export class AiAccessLostError extends Error {
 }
 
 /**
+ * The request is no longer this run's: it ended meanwhile (another delivery of the job, a cancel)
+ * or runs again elsewhere. Nothing was sent, and the row is not this run's to change.
+ */
+export class AiRunLostError extends Error {
+  constructor() {
+    super('The AI request no longer belongs to this run');
+    this.name = 'AiRunLostError';
+  }
+}
+
+/**
  * The model answered, but the work after it failed or ran out of time. The tokens were spent
  * anyway, so the error carries them; never retried, as a second run would be billed again.
  */

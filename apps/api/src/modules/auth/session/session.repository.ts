@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Locale } from '@app/contracts';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
+import { Prisma } from '../../../generated/prisma/client.js';
 import type { SessionClient } from './session-client.js';
 import { lockExternalAccountUserProvider } from '../external-account-lock.repository.js';
 
@@ -434,37 +435,36 @@ export class SessionRepository {
   }
 
   /**
-   * Replaces the current refresh token `oldHash` with `newHash` in one conditional statement, so
+   * Replaces the current refresh token `oldHash` with `newHash` under the row lock, so
    * of two requests with the same token only one wins. The replaced token and the time are kept
    * for the native apps' retry window (`rotateWithinGrace`).
+   *
+   * `expiresAt` is the end of the new token and becomes the end of the session (UL-874), later or
+   * earlier than the old one. Only a live session matches, so a revoked or expired one never
+   * comes back, also when it ends while this call waits for the row (`updateLocked`).
    */
   async rotateRefreshToken(
     id: string,
     oldHash: string,
     newHash: string,
     now: Date,
+    expiresAt: Date,
   ): Promise<boolean> {
-    const result = await this.prisma.session.updateMany({
-      where: {
-        id,
-        revokedAt: null,
-        expiresAt: { gt: now },
-        refreshTokenHash: oldHash,
-      },
-      data: {
-        refreshTokenHash: newHash,
-        previousRefreshTokenHash: oldHash,
-        refreshRotatedAt: now,
-        lastUsedAt: now,
-      },
-    });
-    return result.count > 0;
+    return this.updateLocked(
+      id,
+      Prisma.sql`
+        UPDATE sessions
+        SET refresh_token_hash = ${newHash}, previous_refresh_token_hash = ${oldHash},
+            refresh_rotated_at = ${now}, last_used_at = ${now}, expires_at = ${expiresAt}
+        WHERE id = ${id}::uuid AND revoked_at IS NULL AND expires_at > clock_timestamp()
+          AND refresh_token_hash = ${oldHash}`,
+    );
   }
 
   /**
    * The retry window of a native session (UL-492): the token the last rotation replaced is
    * accepted once, while that rotation is newer than `graceStart`, and the current token is
-   * replaced again. The exchange clears the replaced token, so a second retry with it is reuse. The token the lost response carried stops working, so if it was really
+   * replaced again, and the session's end moves with it. The exchange clears the replaced token, so a second retry with it is reuse. The token the lost response carried stops working, so if it was really
    * received (two refreshes in flight), presenting it later ends the session as reuse. The window
    * stays anchored to the first rotation: repeating the old token never extends it. Web sessions
    * never match.
@@ -475,19 +475,34 @@ export class SessionRepository {
     newHash: string,
     now: Date,
     graceStart: Date,
+    expiresAt: Date,
   ): Promise<boolean> {
-    const result = await this.prisma.session.updateMany({
-      where: {
-        id,
-        revokedAt: null,
-        expiresAt: { gt: now },
-        client: { not: 'WEB' },
-        previousRefreshTokenHash: previousHash,
-        refreshRotatedAt: { gte: graceStart },
-      },
-      data: { refreshTokenHash: newHash, previousRefreshTokenHash: null, lastUsedAt: now },
-    });
-    return result.count > 0;
+    return this.updateLocked(
+      id,
+      Prisma.sql`
+        UPDATE sessions
+        SET refresh_token_hash = ${newHash}, previous_refresh_token_hash = NULL,
+            last_used_at = ${now}, expires_at = ${expiresAt}
+        WHERE id = ${id}::uuid AND revoked_at IS NULL AND expires_at > clock_timestamp()
+          AND client <> 'WEB'
+          AND previous_refresh_token_hash = ${previousHash}
+          AND refresh_rotated_at >= ${graceStart}`,
+    );
+  }
+
+  /**
+   * Runs `update` under the session's row lock; whether it changed the row. The lock is a statement
+   * of its own: Postgres evaluates a WHERE again after a wait only when the row was changed, so an
+   * UPDATE that merely queued behind a lock (a push registration takes one) would keep the expiry
+   * check from before the wait and revive a session that ended during it. Expiry is read on the
+   * database clock, as in `findActiveByIdWithUser`, not on the api's.
+   */
+  private async updateLocked(id: string, update: Prisma.Sql): Promise<boolean> {
+    const [, count] = await this.prisma.$transaction([
+      this.prisma.$queryRaw`SELECT 1 FROM sessions WHERE id = ${id}::uuid FOR NO KEY UPDATE`,
+      this.prisma.$executeRaw(update),
+    ]);
+    return count > 0;
   }
 
   revoke(id: string, now: Date) {

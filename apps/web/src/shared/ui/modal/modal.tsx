@@ -52,6 +52,11 @@ interface ModalProps {
   onOpen?: () => void;
   /** Close: Esc, overlay click, cross icon, swiping the sheet down. */
   onClose?: () => void;
+  /**
+   * After a closed window has left the page: focus here for a window without a radix trigger.
+   * The rest of the page is no longer hidden from a screen reader by then.
+   */
+  onCloseAutoFocus?: (event: Event) => void;
   className?: string;
 }
 
@@ -73,6 +78,7 @@ function Modal({
   primaryAction,
   secondaryAction,
   children,
+  onCloseAutoFocus,
   className,
 }: ModalProps) {
   const t = useTranslations('ui.modal');
@@ -123,6 +129,7 @@ function Modal({
         />
         <DialogPrimitive.Content
           data-slot="modal"
+          onCloseAutoFocus={onCloseAutoFocus}
           style={dragOffset > 0 ? { transform: `translateY(${String(dragOffset)}px)` } : undefined}
           className={cn(
             'fixed inset-x-0 bottom-0 z-50 flex max-h-[92dvh] flex-col rounded-t-xl bg-surface text-body-s text-fg-primary outline-none',

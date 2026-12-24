@@ -856,6 +856,10 @@ describe('ChannelMessages unread-above bar', () => {
     it.each(['a pin', 'a link'])('still follows after %s led to the last message', async (way) => {
       const view = await openAtEnd();
       try {
+        // Past its opening: a link pressed during that mounts the list anew (UL-859).
+        await act(async () => {
+          for (let frame = 0; frame < 20; frame += 1) await new Promise(requestAnimationFrame);
+        });
         if (way === 'a pin') view.jumpToPin(20);
         else view.openLinkTo(20);
         // The feed was at its end already: nothing scrolls, so no event says where it stands.
