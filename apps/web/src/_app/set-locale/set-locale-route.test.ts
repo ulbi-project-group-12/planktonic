@@ -33,15 +33,17 @@ describe('setLocaleRoute', () => {
     expect(response.cookies.get('locale')).toMatchObject({ value: 'en', secure: true });
   });
 
-  it.each(['https://evil.test', '//evil.test', 'evil'])(
-    'never leaves the site for returnTo=%s',
-    (returnTo) => {
-      const response = setLocaleRoute(
-        request(`?locale=en&returnTo=${encodeURIComponent(returnTo)}`),
-      );
-      expect(response.headers.get('location')).toBe('http://127.0.0.1:3000/');
-    },
-  );
+  it.each([
+    'https://evil.test',
+    '//evil.test',
+    '/\t/evil.test',
+    '/\n/evil.test',
+    '/\r\\evil.test',
+    'evil',
+  ])('never leaves the site for returnTo=%s', (returnTo) => {
+    const response = setLocaleRoute(request(`?locale=en&returnTo=${encodeURIComponent(returnTo)}`));
+    expect(response.headers.get('location')).toBe('http://127.0.0.1:3000/');
+  });
 
   it('drops the mirrored profile language, which would outrank the choice (UL-451)', () => {
     const response = setLocaleRoute(

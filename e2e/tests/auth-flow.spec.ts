@@ -8,6 +8,29 @@ import { t } from '../support/messages.js';
 // guest even though the chromium project reuses the seed user's saved state by default.
 test.use({ storageState: { cookies: [], origins: [] } });
 
+test('pages and the service worker carry the security headers', async ({ request }) => {
+  const policy = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'";
+  const common = {
+    'x-content-type-options': 'nosniff',
+    'referrer-policy': 'strict-origin-when-cross-origin',
+  };
+
+  const login = await request.get('/login');
+  expect(login.headers()).toMatchObject({ ...common, 'content-security-policy': policy });
+
+  // The root too: a source pattern can easily miss it.
+  const root = await request.get('/');
+  expect(root.headers()).toMatchObject({ ...common, 'content-security-policy': policy });
+
+  // The worker's own entry wins over the one for every path, and keeps the shared rules.
+  const worker = await request.get('/sw.js');
+  expect(worker.headers()).toMatchObject({
+    ...common,
+    'content-security-policy': `default-src 'self'; script-src 'self'; ${policy}`,
+    'cache-control': 'no-cache, no-store, must-revalidate',
+  });
+});
+
 test('registration, sign-in, protected page and sign-out', async ({ page }) => {
   const id = randomUUID().replaceAll('-', '').slice(0, 12);
   const user = {
