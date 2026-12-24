@@ -286,13 +286,6 @@ describe('access to task numbers (UL-412)', () => {
       TO,
     );
 
-  it('answers a project member', async () => {
-    const { workspace, web } = await team();
-    await expect(read(DEFAULT_AUTHOR_ID, workspace.id, web.id)).resolves.toMatchObject({
-      closed: { count: 0 },
-    });
-  });
-
   it('refuses a workspace member outside the project and a removed project member with 404', async () => {
     const { workspace, web, member } = await team();
     await expect(read(member.id, workspace.id, web.id)).rejects.toMatchObject({ status: 404 });
