@@ -18,7 +18,9 @@ import {
   DropdownTrigger,
   Skeleton,
   Spinner,
+  Tooltip,
   Typography,
+  useQuietFocusReturn,
 } from '@/shared/ui';
 
 /**
@@ -30,6 +32,9 @@ import {
 export function NotificationCenter({ className }: { className?: string }) {
   const t = useTranslations('layout.notifications');
   const [open, setOpen] = useState(false);
+  // The tooltip is gone while the center is open, and the focus it hands back shows none.
+  const [tipOpen, setTipOpen] = useState(false);
+  const focusReturn = useQuietFocusReturn();
   const [opened, setOpened] = useState(false);
   const notifications = useNotifications({ enabled: opened });
   const unreadCount = useNotificationGetUnreadCount();
@@ -46,12 +51,14 @@ export function NotificationCenter({ className }: { className?: string }) {
   const onOpenChange = (next: boolean) => {
     setOpen(next);
     if (!next) return;
+    setTipOpen(false);
     // The list follows notification:new live, but a reopen still reads it again: events are at
     // most once, and a fresh read is the cheapest way to settle whatever the stream missed.
     if (opened) void notifications.refetch();
     else setOpened(true);
   };
 
+  const label = count > 0 ? t('triggerUnread', { count }) : t('trigger');
   const items = notifications.data?.pages.flatMap((page) => page.items) ?? [];
 
   const body = () => {
@@ -145,22 +152,30 @@ export function NotificationCenter({ className }: { className?: string }) {
       <span role="status" className="sr-only">
         {rose ? t('triggerUnread', { count }) : null}
       </span>
-      <DropdownTrigger>
-        <Button
-          variant="secondary"
-          size="icon"
-          className={cn('relative', className)}
-          aria-label={count > 0 ? t('triggerUnread', { count }) : t('trigger')}
-        >
-          <Bell className="size-5" />
-          {count > 0 ? (
-            <span aria-hidden className="absolute -top-1 -right-1">
-              <Badge count={count} />
-            </span>
-          ) : null}
-        </Button>
-      </DropdownTrigger>
-      <DropdownContent align="end" className="max-h-[min(32rem,80svh)] w-80 overflow-y-auto">
+      <Tooltip content={label} side="bottom" open={tipOpen} onOpenChange={setTipOpen}>
+        <span className="inline-flex" onFocus={focusReturn.onFocus}>
+          <DropdownTrigger>
+            <Button
+              variant="secondary"
+              size="icon"
+              className={cn('relative', className)}
+              aria-label={label}
+            >
+              <Bell className="size-5" />
+              {count > 0 ? (
+                <span aria-hidden className="absolute -top-2 -right-1 flex">
+                  <Badge count={count} className="h-4 min-w-4 px-1" />
+                </span>
+              ) : null}
+            </Button>
+          </DropdownTrigger>
+        </span>
+      </Tooltip>
+      <DropdownContent
+        align="end"
+        className="max-h-[min(32rem,80svh)] w-80 overflow-y-auto"
+        onCloseAutoFocus={focusReturn.expectReturn}
+      >
         <DropdownLabel>{t('title')}</DropdownLabel>
         <DropdownSeparator />
         {body()}
