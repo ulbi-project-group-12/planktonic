@@ -1,7 +1,7 @@
 # CI on every pull request, every merge queue entry and every push to main (D-11, D-12, D-13).
 #
-# The job names lint, typecheck, test, build, steiger, storybook, name-guard and integration
-# are the required status contexts in .github/rulesets/main.json. Renaming one means changing
+# The job names lint, typecheck, test, build, steiger, storybook, name-guard, integration,
+# e2e-changes, e2e and e2e-multi are the required status contexts in .github/rulesets/main.json. Renaming one means changing
 # the ruleset in the same PR, or merges block on a check that never reports. Keep them stable,
 # never add a matrix to them, and never add path filters to this workflow (a skipped workflow
 # leaves required checks pending forever).
@@ -10,11 +10,13 @@
 # .github/rulesets/main.json). The queue builds each entry on a temporary
 # `gh-readonly-queue/main/pr-<n>-<sha>` branch and fires `merge_group`; the required checks must
 # report on that event too, or every queued PR times out. Never drop the `merge_group` trigger
-# while the ruleset has a `merge_queue` rule. On `merge_group` only the required jobs (and the
-# cheap gates) run: e2e, e2e-multi and windows-check-api already ran on the pull
-# request and run again on the push to main, and skipping them keeps runners free for the queue.
+# while the ruleset has a `merge_queue` rule. On `merge_group` e2e, e2e-multi and
+# windows-check-api are skipped: they already ran on the pull request and run again on the push
+# to main, and skipping them keeps runners free for the queue. e2e and e2e-multi are required,
+# which the queue accepts: a job skipped by its own `if:` reports success.
 #
-# The root script `pnpm check:all` runs the same steps locally (CONTRIBUTING "Local checks").
+# The root script `pnpm check:all` runs the same steps locally, without the integration suite and
+# the browser tests (CONTRIBUTING "Local checks").
 # When a step is added to or removed from a required job here, update that script too.
 name: ci
 
@@ -58,6 +60,7 @@ jobs:
       - run: pnpm format:check
       - run: pnpm check:pins
       - run: node --test --test-reporter=tap scripts/check-pins.test.mjs
+      - run: node --test --test-reporter=tap scripts/e2e-playwright-install.test.mjs
       # UL-457: scans the tracked files under apps/ and packages/ only. Cyrillic is allowed in
       # messages/ru, tests, fixtures (stories, api-mocks) and prisma/migrations (docs/i18n.md "Guards").
       # UI text in JSX is the i18n/no-jsx-text ESLint rule, run by `turbo run lint` below.
@@ -80,7 +83,8 @@ jobs:
   test:
     name: test
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # Took up to 9.8 min on 2026-12-24, too close to the former 10.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -165,9 +169,10 @@ jobs:
           exit 1
       - run: pnpm --filter @app/api test:integration
 
-  # Whether the e2e job has anything to test. A job-level gate, not a workflow path filter (see
-  # the header): the workflow always runs, and a skipped job reports success, so this stays safe
-  # if e2e becomes a required check. A pull request checks out its merge commit, whose first
+  # Whether the e2e and e2e-multi jobs have anything to test. A job-level gate, not a workflow
+  # path filter (see the header): the workflow always runs, and a job skipped by its own `if:`
+  # reports success, so both can be required checks. This job is required too: when it fails or is
+  # cancelled, the two jobs that need it are skipped, and only its own status blocks the merge. A pull request checks out its merge commit, whose first
   # parent is the base tip: `HEAD^1..HEAD` is the change as it would merge. A push to main always
   # runs e2e (one run per merge); a merge queue entry never does (see the header).
   e2e-changes:
@@ -199,8 +204,7 @@ jobs:
           run=$(node scripts/e2e-changed.mjs HEAD^1 HEAD)
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
-  # Browser harness (UL-207). Deliberately NOT a required check yet: the lead adds it to
-  # the ruleset only after it has run stably for about a week. It uses its own database and
+  # Browser harness (UL-207). A required check (UL-742). It uses its own database and
   # Redis logical DB so the integration job's destructive test stand can never intersect it.
   # It runs only when `e2e-changes` found something it covers.
   e2e:
@@ -208,7 +212,9 @@ jobs:
     needs: e2e-changes
     if: needs.e2e-changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # Took up to 13 min on green runs (2026-12-17 to 24), most of the excess in a slow package
+    # mirror, and every new scenario adds to it.
+    timeout-minutes: 20
     services:
       postgres:
         image: pgvector/pgvector:0.8.6-pg18@sha256:2ba9ca5f2e7daa0f0e7723cba1ee9167bab54efd3640516a44ac1a928dd67e7a
@@ -262,10 +268,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
       - name: Install the Playwright browser
         if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: pnpm --filter @app/e2e exec playwright install --with-deps chromium
+        run: scripts/e2e-playwright-install.sh install --with-deps
       - name: Install the browser's system libraries
         if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: pnpm --filter @app/e2e exec playwright install-deps chromium
+        run: scripts/e2e-playwright-install.sh install-deps
       # Object storage for the file tests (UL-273): scripts/e2e.mjs pins the api to
       # 127.0.0.1:58333 and the bucket app-dev, as the dev stand's compose.yaml has them. Same
       # image and digest as compose.yaml and the integration job; a plain container because a
@@ -313,8 +319,8 @@ jobs:
 
   # Two users on two api instances (UL-197, UL-198): the realtime compose stand (two api
   # replicas and the web app behind Traefik with the sticky cookie io_srv) built from this
-  # commit, and the `*.multi.spec.ts` tests against it, demo 1 among them. Not a required check,
-  # like `e2e`; the same `e2e-changes` gate. The runner is thrown away, so the stand is not taken
+  # commit, and the `*.multi.spec.ts` tests against it, demo 1 among them. A required check
+  # (UL-742), with the same `e2e-changes` gate as `e2e`. The runner is thrown away, so the stand is not taken
   # down. Images are built without a registry cache: the first build is the slow part.
   e2e-multi:
     name: e2e-multi
@@ -340,10 +346,10 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}-chromium
       - name: Install the Playwright browser
         if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: pnpm --filter @app/e2e exec playwright install --with-deps chromium
+        run: scripts/e2e-playwright-install.sh install --with-deps
       - name: Install the browser's system libraries
         if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: pnpm --filter @app/e2e exec playwright install-deps chromium
+        run: scripts/e2e-playwright-install.sh install-deps
       - name: Run multi-instance browser tests
         run: pnpm e2e:multi
       - name: Show the stand's container logs
