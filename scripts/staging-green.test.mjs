@@ -50,6 +50,52 @@ test('refuses a browser job that failed or did not finish, also next to a passed
   }
 });
 
+test('passes when the parts of e2e passed, also next to a merge queue run that skipped them', () => {
+  const shards = [
+    ['e2e-shard (1)', 'success'],
+    ['e2e-shard (2)', 'success'],
+  ];
+  const queue = [
+    ['e2e-shard', 'skipped'],
+    ['e2e', 'skipped'],
+  ];
+  assert.deepEqual(reasons(gate, ...shards, e2e, multi), []);
+  assert.deepEqual(reasons(gate, ...queue, ...shards, e2e, multi), []);
+});
+
+test('passes when the parts of e2e were skipped with it', () => {
+  const skipped = ['e2e-shard', 'e2e', 'e2e-multi'].map((name) => [name, 'skipped']);
+  assert.deepEqual(reasons(gate, ...skipped), []);
+});
+
+test('refuses a part of e2e that failed or did not finish while the only e2e is a skipped one', () => {
+  for (const result of ['failure', 'cancelled', 'timed_out', 'queued', 'in_progress']) {
+    assert.deepEqual(
+      reasons(
+        gate,
+        ['e2e', 'skipped'],
+        ['e2e-shard (1)', 'success'],
+        ['e2e-shard (2)', result],
+        multi,
+      ),
+      [`e2e-shard: success, ${result}`],
+    );
+  }
+});
+
+test('refuses a skipped e2e once its parts ran', () => {
+  assert.deepEqual(
+    reasons(
+      gate,
+      ['e2e', 'skipped'],
+      ['e2e-shard (1)', 'success'],
+      ['e2e-shard (2)', 'success'],
+      multi,
+    ),
+    ['e2e-shard ran, but e2e did not'],
+  );
+});
+
 test('refuses a missing browser job when e2e-changes ran', () => {
   assert.deepEqual(reasons(gate, e2e), ['e2e-multi has no result']);
 });

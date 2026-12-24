@@ -11,6 +11,8 @@ import { fileURLToPath } from 'node:url';
 /** Skipped by ci.yml when `e2e-changes` finds nothing for them to test. */
 const BROWSER_JOBS = ['e2e', 'e2e-multi'];
 const GATE = 'e2e-changes';
+/** The parts of `e2e`: `e2e-shard (1)` and so on, or plain `e2e-shard` when skipped. */
+const SHARD = /^e2e-shard(?: \(|$)/u;
 
 /**
  * @returns {string[]} why the commit is not green; empty when it is
@@ -38,6 +40,15 @@ export function notGreen(required, runs) {
     );
     if (!passed) reasons.push(`${job}: ${found.join(', ')}`);
     else if (found.length === 0 && gate.length > 0) reasons.push(`${job} has no result`);
+  }
+  // `e2e` gets its check run only after its parts end. Until then a merge queue run of the same
+  // commit may show an `e2e` that was skipped, so the parts are judged too, and once a part ran,
+  // only a passed `e2e` counts.
+  const shards = runs.filter((run) => SHARD.test(run.name)).map((run) => run.result);
+  const ran = shards.filter((result) => result !== 'skipped');
+  if (ran.some((result) => result !== 'success')) reasons.push(`e2e-shard: ${shards.join(', ')}`);
+  else if (ran.length > 0 && results('e2e').every((result) => result === 'skipped')) {
+    reasons.push('e2e-shard ran, but e2e did not');
   }
   return reasons;
 }
