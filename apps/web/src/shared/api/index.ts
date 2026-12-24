@@ -20,6 +20,7 @@ export {
 } from './errors';
 export { createQueryClient } from './query-client';
 export { useIsQueryInvalidated } from './use-is-query-invalidated';
+export { queuePushSave } from './push-binding';
 export { getSessionGeneration } from './session-generation';
 export {
   claimStoredSend,

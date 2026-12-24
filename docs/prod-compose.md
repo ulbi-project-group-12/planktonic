@@ -361,9 +361,10 @@ The api's own series (UL-173, UL-174, UL-818), on every replica:
   check for sockets of ended sessions that got no answer from Postgres. One now and then is made up
   by the next round; while it keeps growing, a socket whose disconnect signal was lost stays open.
 
-The dashboard "App by instance" (`infra/grafana/dashboards/app.json`) shows them per
+The dashboard "App by instance" (`infra/grafana/dashboards/app.json`) shows the first three per
 replica, with an `instance` variable: up, open connections, request rate, request p95, 5xx share,
-send p95 and send rate.
+send p95 and send rate. The counter of failed session checks has no panel yet: query it in
+Prometheus.
 
 `scripts/check-metrics.sh` asks Prometheus from inside its container and exits 0 only when
 every target is UP, `EXPECTED_API_REPLICAS` (default 2) api replicas are scraped as separate

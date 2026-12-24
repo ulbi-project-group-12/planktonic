@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { resetPushSavesForTests } from './push-binding';
 import { setAccessTokenProvider, setRefreshHandler } from './http-client';
 import {
   clearSignedOutFlag,
@@ -83,6 +84,7 @@ beforeEach(() => {
 
 afterEach(() => {
   resetPushBindingForTests();
+  resetPushSavesForTests();
   sessionStore.setState({ accessToken: undefined, restoreStatus: 'idle', signedOut: false });
   setAccessTokenProvider(undefined);
   setRefreshHandler(undefined);

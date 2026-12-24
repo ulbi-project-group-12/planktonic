@@ -26,25 +26,41 @@ function subscriptionRequest(subscription: PushSubscription): PushSubscriptionRe
   return { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } };
 }
 
-let lastSave = Promise.resolve();
-let savesAsked = 0;
+let lastSave: Promise<unknown> = Promise.resolve();
+let rebindsAsked = 0;
+
+/**
+ * Runs a save of this browser's subscription after the ones asked for before it, one at a time
+ * (UL-818): the api binds the browser to the session of the save that arrives last, so two at once
+ * could leave it with the older session. Every save goes through here. `save` runs after a wait, so
+ * it checks that its session has not ended before it sends.
+ */
+export function queuePushSave<T>(save: () => Promise<T>): Promise<T> {
+  const result = lastSave.then(save);
+  lastSave = result.catch(() => undefined);
+  return result;
+}
+
+/** Tests only: forget the saves of the test before, a waiting one is not sent any more. */
+export function resetPushSavesForTests(): void {
+  lastSave = Promise.resolve();
+  rebindsAsked += 1;
+}
 
 /**
  * Sends this browser's existing subscription for the signed-in account. Does nothing without the
  * notification permission or a subscription: it never asks for permission or subscribes.
  *
- * One save at a time (UL-818): the api binds the browser to the session of the save that arrives
- * last, so two at once could leave it with the older session. A save that waited is not sent once
- * a newer one is asked for (a session can change without a new generation, through a refresh after
- * a sign-in in a neighbour tab), nor after a sign-out or another sign-in here.
+ * One that waited (`queuePushSave`) is not sent once a newer one is asked for (a session can change
+ * without a new generation, through a refresh after a sign-in in a neighbour tab), nor after a
+ * sign-out or another sign-in here.
  */
 export function rebindPushSubscription(): Promise<void> {
-  savesAsked += 1;
-  const turn = savesAsked;
+  rebindsAsked += 1;
+  const turn = rebindsAsked;
   const generation = getSessionGeneration();
-  const isCurrent = () => turn === savesAsked && generation === getSessionGeneration();
-  lastSave = lastSave.then(() => saveSubscription(isCurrent));
-  return lastSave;
+  const isCurrent = () => turn === rebindsAsked && generation === getSessionGeneration();
+  return queuePushSave(() => saveSubscription(isCurrent));
 }
 
 async function saveSubscription(isCurrent: () => boolean): Promise<void> {
