@@ -15,8 +15,8 @@
 # arrived, e.g. during a GitHub Actions outage (CONTRIBUTING "When GitHub Actions is down"). It
 # must be started from main, and the commit must be on main and green: the `ci` run of its push
 # concluded success, or else every required check of the `main` ruleset passed on it
-# (scripts/staging-green.mjs says how the browser jobs count). It then builds and
-# deploys exactly that commit, the same way the workflow_run path does.
+# (scripts/staging-green.mjs says how the browser jobs and the integration parts count). It then
+# builds and deploys exactly that commit, the same way the workflow_run path does.
 name: staging
 
 on:
