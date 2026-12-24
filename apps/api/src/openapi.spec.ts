@@ -86,6 +86,7 @@ describe('pnpm openapi:export', () => {
       'get /api/health Health_live',
       'get /api/health/ready Health_ready',
       'get /api/notifications Notification_list',
+      'get /api/notifications/unread-count Notification_getUnreadCount',
       'get /api/push/config Push_config',
       'get /api/scheduled-messages ScheduledMessages_list',
       'get /api/users/me/dnd Dnd_get',

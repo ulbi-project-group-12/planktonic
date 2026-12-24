@@ -3151,6 +3151,8 @@ function createUserHandlers(user: typeof currentUser) {
     });
   return [
     http.get('*/api/users/me/dnd', dndStatus),
+    // The bell badge (UL-342): nothing unread until a story or test answers otherwise.
+    http.get('*/api/notifications/unread-count', () => HttpResponse.json({ unreadCount: 0 })),
     http.get<{ channelId: string }>('*/api/channels/:channelId/notification-level', ({ params }) =>
       HttpResponse.json({ level: notificationLevels.get(params.channelId) ?? 'ALL' }),
     ),
