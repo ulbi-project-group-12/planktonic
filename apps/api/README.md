@@ -581,11 +581,14 @@ old worker has stopped: only those windows are sent again.
 
 How the job ends:
 
-- `DONE`: every message up to `upToSeq` (in the log line and the result) is in the index, made by the
-  current model, as of the end of the job. What was sent after the job read its last window waits for
-  the next run; an edit or a deletion behind the job has a job of its own (UL-389, below). A long message is cut: with its note and forwarded text it gets 2000 UTF-16 units, the
-  `…` at the cut included (`AI_CHUNK_MESSAGE_CHARS`), and the rest is not in the index. A channel
-  without any text ends so too, with an empty index.
+- `DONE`: every message up to `upToSeq` (in the log line and the result) was checked and is in the
+  index, made by the current model. `upToSeq` is no upper bound of what was sent or stored: a message
+  that comes while the last window is being read may be in it already. `DONE` does not promise that the
+  windows of a message that was edited or deleted behind the job's place are built again yet: the old
+  text is out of the index at once, and a job of their own builds them (UL-389, below). A long message
+  is cut: with its note and forwarded text it gets 2000 UTF-16 units, the `…` at the cut included
+  (`AI_CHUNK_MESSAGE_CHARS`), and the rest is not in the index. A channel without any text ends so too,
+  with an empty index.
 - `PARTIAL`: some chunks were left out, or a worker that still ran with another model wrote rows
   meanwhile. Run the command again; after a change of the model, once the old worker has stopped.
 - failed, without a retry: some chunks were refused and the index has none of this channel made by the

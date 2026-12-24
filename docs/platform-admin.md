@@ -96,9 +96,11 @@ The command writes an outbox row and an audit record (`ai_index.reindex_channel`
 `target_id`) in one transaction. The worker does the work in the background, sends message text to the
 embedding provider and logs how the job ended, with its counts unless it failed:
 
-- `DONE`: every message up to `upToSeq=N` is indexed. Newer ones wait for the next run. A message longer
-  than 2000 characters is cut to that length, and the rest of it is not in the index. An empty index is
-  normal for a channel without text.
+- `DONE`: every message up to `upToSeq=N` was checked and is indexed. Newer ones may be in the index
+  too, so N is no upper bound of what was sent. When a message the job had already passed was edited or
+  deleted meanwhile, its old text is gone from the index, but the windows around it may still wait for
+  a job of their own. A message longer than 2000 characters is cut to that length, and the rest of it
+  is not in the index. An empty index is normal for a channel without text.
 - `PARTIAL`: `refused=N` pieces of text got no usable answer, or `unsettled=N` changed at every try, or
   a worker with another model wrote rows meanwhile. The rest is indexed. Run the command again. Every
   run sends the refused pieces again, and they count against the daily limit (`AI_SHARED_EMBED_TPD`)
