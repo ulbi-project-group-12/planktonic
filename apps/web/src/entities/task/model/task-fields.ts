@@ -82,3 +82,11 @@ export const taskDueAtField: TaskFieldConfig<'dueAt'> = {
   restore: (task, { dueAt }) => ({ ...task, dueAt }),
   equals: (a, b) => (a === null || b === null ? a === b : Date.parse(a) === Date.parse(b)),
 };
+
+/** UL-304: why the task is blocked, `null` when it is not. */
+export const taskBlockedReasonField: TaskFieldConfig<'blockedReason'> = {
+  key: 'blockedReason',
+  read: (task) => task.blockedReason,
+  apply: (task, blockedReason) => ({ ...task, blockedReason }),
+  restore: (task, { blockedReason }) => ({ ...task, blockedReason }),
+};

@@ -126,7 +126,7 @@ A database health ping goes controller → service → an indicator in `src/core
 - **Write** (new messages today; edits, reactions, threads and uploads later): reading plus an
   active channel. A write path checks it twice: `can(user, 'channel.message.send', { channel })`
   before its transaction (403 `message.send_forbidden`), then `canSendMessageFacts` on the facts it
-  re-reads inside the transaction under row locks (channel `FOR UPDATE` first, memberships
+  re-reads inside the transaction under row locks (channel `FOR NO KEY UPDATE` first, memberships
   `FOR SHARE`), so a removal or an archive cannot slip between the check and the write. There is
   no separate `assertCanWrite`: a write path takes this pair and passes its own error code.
 - **Manage** (rename, describe, archive, invite, remove members): `can(user, 'channel.manage')`,
@@ -792,9 +792,11 @@ e.g. `pnpm --filter @app/api start | pnpm dlx pino-pretty`.
   the id in `x-request-id`. A line written while a request is handled has the same `req` record.
 - The request record holds the method, the URL, `requestId`, `instanceId` and, on the completion
   line of an authenticated request, `userId`. Headers, cookies and bodies are never logged. The
-  URL loses the `token` and `X-Amz-*` query params and the invite token of
-  `/api/invites/:token` (logged as `/api/invites/[redacted]`). A new route with a secret in its
-  path must be added to `SECRET_PATH_SEGMENTS` in `src/core/logging/request-logging.ts`.
+  URL loses the `token`, `code`, `q` (search text) and `X-Amz-*` query params and the invite
+  token of `/api/invites/:token` (logged as `/api/invites/[redacted]`). A new route with a secret
+  in its path must be added to `SECRET_PATH_SEGMENTS` in `src/core/logging/request-logging.ts`.
+  Traefik's access log is separate and keeps the query string; Alloy cuts it before Loki
+  (docs/prod-compose.md).
 - `redact` is the second net for values a manual log call or a future serializer accidentally
   includes: the authorization, proxy-authorization, cookie, set-cookie, `x-hub-signature-256`
   and Telegram secret headers of any `headers` object one level down (`req`, `res`, a socket
@@ -836,7 +838,7 @@ exported variables first, then the repo-root `.env` in development.
 - **Privacy, the logs' rule (UL-169):** SDK 11 has no `sendDefaultPii`; its `dataCollection`
   defaults collect bodies, headers, cookies and query params, so every category is switched off
   in `src/core/errors/error-reporting.ts`. `beforeSend` (`scrubEvent`) is the second net: the
-  request keeps only its method and the URL as the logs filter it (no `token`/`X-Amz-*` param, no
+  request keeps only its method and the URL as the logs filter it (no `token`/`q`/`X-Amz-*` param, no
   invite token), user, breadcrumbs, extra data and frame variables are removed, and an exception
   message keeps only its first line, at most 300 characters, with bearer values and JWTs replaced
   by `[redacted]` (Prisma lists a call's arguments, message text among them, from line two on).

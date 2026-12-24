@@ -3,6 +3,7 @@
 import type { WorkspaceRole } from '@app/contracts';
 import { Check, ChevronDown } from 'lucide-react';
 import { useTranslations } from 'next-intl';
+import { useRef } from 'react';
 import {
   Dropdown,
   DropdownContent,
@@ -20,19 +21,30 @@ interface MemberRoleSelectProps {
   /** Another role change is already in flight. */
   disabled: boolean;
   onSelect: (role: AssignableRole) => void;
+  /** Opens the transfer of the workspace to this member (UL-877). */
+  onTransfer: () => void;
 }
 
 /**
  * The role pill of the members mockup — a neutral chip with a caret — opening a menu of
- * assignable roles: the current one highlighted with a check, "Owner — transferred
- * separately" muted under the separator (ownership is a separate action, ADR-0002 §2).
+ * assignable roles: the current one highlighted with a check, and under the separator the
+ * transfer of the workspace, a separate action with its own confirmation (ADR-0002 §2).
  */
-export function MemberRoleSelect({ memberName, role, disabled, onSelect }: MemberRoleSelectProps) {
+export function MemberRoleSelect({
+  memberName,
+  role,
+  disabled,
+  onSelect,
+  onTransfer,
+}: MemberRoleSelectProps) {
   const t = useTranslations('members');
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const transferChosenRef = useRef(false);
   return (
     <Dropdown>
       <DropdownTrigger>
         <button
+          ref={triggerRef}
           type="button"
           disabled={disabled}
           aria-label={t('roster.roleButton', { role: t(`roles.${role}`), name: memberName })}
@@ -46,7 +58,19 @@ export function MemberRoleSelect({ memberName, role, disabled, onSelect }: Membe
           <ChevronDown className="size-3" aria-hidden />
         </button>
       </DropdownTrigger>
-      <DropdownContent align="end" className="w-60">
+      <DropdownContent
+        align="end"
+        className="w-60"
+        // The window opens once the menu is gone and the button has the focus: opened from the
+        // menu item, it would have no element to return the focus to.
+        onCloseAutoFocus={(event) => {
+          if (!transferChosenRef.current) return;
+          transferChosenRef.current = false;
+          event.preventDefault();
+          triggerRef.current?.focus();
+          onTransfer();
+        }}
+      >
         {ASSIGNABLE_ROLES.map((option) => {
           const current = option === role;
           return (
@@ -71,8 +95,13 @@ export function MemberRoleSelect({ memberName, role, disabled, onSelect }: Membe
           );
         })}
         <DropdownSeparator />
-        <DropdownItem disabled className="h-auto py-1.5 whitespace-normal">
-          {t('roster.ownerSeparately')}
+        <DropdownItem
+          className="h-auto py-1.5 whitespace-normal"
+          onSelect={() => {
+            transferChosenRef.current = true;
+          }}
+        >
+          {t('transfer.action')}
         </DropdownItem>
       </DropdownContent>
     </Dropdown>

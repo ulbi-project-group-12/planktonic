@@ -595,6 +595,59 @@ describe('MessageComposer', () => {
     heightSpy.mockRestore();
   });
 
+  it('fits an unsent draft again when only the width changed (UL-855)', async () => {
+    let scrollHeight = 44;
+    let width = 600;
+    let resize = () => {};
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => scrollHeight);
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(() => width);
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          resize = () => {
+            callback([], this as never);
+          };
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    try {
+      const user = userEvent.setup();
+      renderWithApi(view(CHANNEL_A));
+      const input = screen.getByLabelText('Message');
+      await user.type(input, 'draft');
+      expect(input).toHaveStyle({ height: '44px' });
+
+      // The phone is turned: the same text takes two lines more.
+      scrollHeight = 92;
+      width = 340;
+      resize();
+      expect(input).toHaveStyle({ height: '92px' });
+
+      // Its own new height is no reason to measure again.
+      scrollHeight = 44;
+      resize();
+      expect(input).toHaveStyle({ height: '92px' });
+    } finally {
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // UL-855: the floor of the height is CSS (44 px on a narrow screen, 60 px on a wide one).
+  it('starts as one row and sets the measured height without a floor of its own', () => {
+    const heightSpy = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(44);
+    renderWithApi(view(CHANNEL_A));
+
+    const textarea = screen.getByLabelText<HTMLTextAreaElement>('Message');
+    expect(textarea).toHaveAttribute('rows', '1');
+    expect(textarea.style.height).toBe('44px');
+
+    heightSpy.mockRestore();
+  });
+
   it('uses keyboard shortcuts to format text', async () => {
     const user = userEvent.setup();
     renderWithApi(view(CHANNEL_A));
@@ -775,7 +828,7 @@ describe('MessageComposer', () => {
     Object.defineProperty(file, 'size', { value: 25 * 1024 * 1024 + 1 });
     await user.upload(screen.getByTestId('composer-file-input'), file);
 
-    expect(await screen.findByText('The file is larger than 25 MB.')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The file is larger than 25 MB.');
     expect(asked).not.toHaveBeenCalled();
   });
 
@@ -904,6 +957,8 @@ describe('MessageComposer upload errors (UL-272)', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('The file is larger than 25 MB.');
     expect(screen.queryByRole('button', { name: 'Retry uploading huge.txt' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Remove huge.txt' })).toBeInTheDocument();
+    // On a phone the row may be scrolled away, the line under the list is not (UL-855).
+    expect(screen.getByTestId('failed-files')).toHaveTextContent('Not uploaded (1 of 1): huge.txt');
   });
 
   it('a type the api refuses (415): says so and offers only Remove', async () => {

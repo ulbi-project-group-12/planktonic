@@ -34,20 +34,22 @@ function setup(stillMentioned: string[]) {
   const repository = {
     stillMentioned: vi.fn().mockResolvedValue(new Set(stillMentioned)),
   } as unknown as NotificationsRepository;
+  const events = { publishNew: vi.fn().mockResolvedValue(undefined) };
   const processor = new MentionNotificationProcessor(
     { notify, channelLevels } as unknown as NotificationService,
     repository,
+    events as unknown as ConstructorParameters<typeof MentionNotificationProcessor>[2],
   );
   const job = { id: 'outbox-id', data: payload } as unknown as Job<
     MentionCreatedPayload,
     MentionNotificationResult
   >;
-  return { processor, notify, channelLevels, levels, job };
+  return { processor, notify, channelLevels, levels, job, events };
 }
 
 describe('MentionNotificationProcessor (UL-341)', () => {
   it('notifies each mentioned person with the message key and the author as the actor', async () => {
-    const { processor, notify, channelLevels, levels, job } = setup([BOB, CAT]);
+    const { processor, notify, channelLevels, levels, job, events } = setup([BOB, CAT]);
 
     await expect(processor.process(job)).resolves.toEqual({ created: 2 });
 
@@ -73,7 +75,42 @@ describe('MentionNotificationProcessor (UL-341)', () => {
       levels,
     );
     expect(notify.mock.calls[1]?.[0]).toMatchObject({ userId: CAT, payload: { kind: 'HERE' } });
+    expect(events.publishNew).toHaveBeenCalledExactlyOnceWith([
+      { userId: BOB, dedupeKey: `mention:${MESSAGE}` },
+      { userId: CAT, dedupeKey: `mention:${MESSAGE}` },
+    ]);
   });
+
+  it('announces only the rows this run created', async () => {
+    const { processor, notify, job, events } = setup([BOB, CAT]);
+    notify.mockResolvedValueOnce('duplicate');
+
+    await expect(processor.process(job)).resolves.toEqual({ created: 1 });
+
+    expect(events.publishNew).toHaveBeenCalledExactlyOnceWith([
+      { userId: CAT, dedupeKey: `mention:${MESSAGE}` },
+    ]);
+  });
+
+  it.each([
+    { failing: BOB, announced: CAT },
+    { failing: CAT, announced: BOB },
+  ])(
+    'announces the committed rows when another one fails, then fails the job for a retry',
+    async ({ failing, announced }) => {
+      const { processor, notify, job, events } = setup([BOB, CAT]);
+      notify.mockImplementation(({ userId }: { userId: string }) =>
+        userId === failing ? Promise.reject(new Error('down')) : Promise.resolve('created'),
+      );
+
+      await expect(processor.process(job)).rejects.toThrow('1 of 2 notifications failed');
+
+      // The retry sees these rows as duplicates, so this run is the only one to announce them.
+      expect(events.publishNew).toHaveBeenCalledExactlyOnceWith([
+        { userId: announced, dedupeKey: `mention:${MESSAGE}` },
+      ]);
+    },
+  );
 
   it('skips someone the message no longer mentions (edited away or deleted)', async () => {
     const { processor, notify, job } = setup([CAT]);

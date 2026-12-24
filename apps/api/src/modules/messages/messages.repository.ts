@@ -275,7 +275,7 @@ export class MessagesRepository {
         if (!(await this.attachable(tx, attachmentIds, channelId, authorId))) {
           return { status: 'attachment_invalid' };
         }
-        // The channel row is locked `FOR UPDATE` in `readSendFacts` and `canSend` has seen it
+        // The channel row is locked in `readSendFacts` and `canSend` has seen it
         // active, so it still exists and is not archived: the archive rule lives in `canSend`
         // alone, and an empty result here would be a broken invariant, not a 404.
         const rows = await tx.$queryRaw<{ last_seq: bigint }[]>`
@@ -397,6 +397,11 @@ export class MessagesRepository {
    * first because the sequence UPDATE would lock it anyway; taking that lock before the membership
    * locks means concurrent sends serialize at one point instead of interleaving their lock order.
    * Public for the thread reply transaction (UL-242), which takes the same locks in the same order.
+   *
+   * The channel lock is `FOR NO KEY UPDATE`, never `FOR UPDATE` (UL-895): sends, archiving and
+   * membership changes still exclude each other, but the foreign key check of a row that names the
+   * channel (`FOR KEY SHARE`) passes. Such an insert may already hold a row this transaction is
+   * about to write, a first read mark or a pinned message, and waiting for each other is a deadlock.
    */
   async readSendFacts(
     tx: Prisma.TransactionClient,
@@ -407,7 +412,7 @@ export class MessagesRepository {
       SELECT id, type, workspace_id, project_id, archived_at
       FROM channels
       WHERE id = ${channelId}::uuid
-      FOR UPDATE`;
+      FOR NO KEY UPDATE`;
     const channel = channels[0];
     if (channel === undefined) return null;
 

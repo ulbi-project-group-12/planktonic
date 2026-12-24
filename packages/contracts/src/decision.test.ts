@@ -106,6 +106,13 @@ describe('decision contracts', () => {
     );
   });
 
+  it('accepts a source the reader cannot open, without its ids', () => {
+    const hidden = { messageId: null, channelId: null, deleted: false, channelReadable: false };
+    expect(
+      DecisionResponseSchema.parse({ ...decision, sourceMessage: hidden }).sourceMessage,
+    ).toEqual(hidden);
+  });
+
   it('requires a trimmed reason of limited length for a replacement', () => {
     const base = { title: 'Use MySQL', body: 'Because.' };
     const parse = (reason?: string) =>

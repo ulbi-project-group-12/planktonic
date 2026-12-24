@@ -4,6 +4,10 @@ import type { MentionNotificationPayload } from '@app/contracts';
 import type { MentionCreatedPayload } from '../../core/outbox/outbox-events.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueProcessor } from '../../core/queue/queue-processor.js';
+import {
+  type CommittedNotification,
+  NotificationEventsService,
+} from './notification-events.service.js';
 import { NotificationService, type NotifyOutcome } from './notification.service.js';
 import { NotificationsRepository } from './notifications.repository.js';
 
@@ -26,6 +30,7 @@ export class MentionNotificationProcessor extends QueueProcessor {
   constructor(
     private readonly notifications: NotificationService,
     private readonly repository: NotificationsRepository,
+    private readonly events: NotificationEventsService,
   ) {
     super();
   }
@@ -44,7 +49,8 @@ export class MentionNotificationProcessor extends QueueProcessor {
       channelId,
       notified.map(({ userId }) => userId),
     );
-    let created = 0;
+    const failures: unknown[] = [];
+    const committed: CommittedNotification[] = [];
     for (const { userId, kind } of notified) {
       const payload: MentionNotificationPayload = {
         channelId,
@@ -53,22 +59,38 @@ export class MentionNotificationProcessor extends QueueProcessor {
         authorId,
         kind,
       };
-      const outcome: NotifyOutcome = await this.notifications.notify(
-        {
-          userId,
-          actorId: authorId,
-          workspaceId,
-          type: 'mention',
-          entityType: 'MESSAGE',
-          entityId: messageId,
-          payload,
-          dedupeKey: `mention:${messageId}`,
-          channelId,
-        },
-        levels,
-      );
-      if (outcome === 'created') created += 1;
+      const dedupeKey = `mention:${messageId}`;
+      try {
+        const outcome: NotifyOutcome = await this.notifications.notify(
+          {
+            userId,
+            actorId: authorId,
+            workspaceId,
+            type: 'mention',
+            entityType: 'MESSAGE',
+            entityId: messageId,
+            payload,
+            dedupeKey,
+            channelId,
+          },
+          levels,
+        );
+        if (outcome === 'created') committed.push({ userId, dedupeKey });
+      } catch (error) {
+        failures.push(error);
+      }
     }
-    return { created };
+    // Every insert above committed on its own (no caller transaction), so the loop's end is
+    // after the commit: the announcements go out for rows the database really holds (UL-342).
+    // Also when others failed: the retry sees these rows as duplicates and would not announce them.
+    await this.events.publishNew(committed);
+    if (failures.length > 0) {
+      // The job is retried; the dedupe key keeps the ones already written from repeating.
+      throw new AggregateError(
+        failures,
+        `Message ${messageId}: ${String(failures.length)} of ${String(notified.length)} notifications failed`,
+      );
+    }
+    return { created: committed.length };
   }
 }

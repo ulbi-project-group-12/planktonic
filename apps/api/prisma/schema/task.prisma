@@ -61,6 +61,8 @@ model Task {
   /// and an `ASSIGNEE` event records the previous `{ id, name }` with `after: null`. The next editor
   /// may assign the task to another active member.
   assigneeId      String?      @map("assignee_id") @db.Uuid
+  /// UL-304: why the task is blocked, null when it is not. Who and when is in its `BLOCKED` events.
+  blockedReason   String?      @map("blocked_reason")
   /// UL-279: the urgency the card and the list show.
   priority        TaskPriority @default(MEDIUM)
   /// UL-279: the deadline as an instant (date and time), not a calendar date. "Overdue" is
@@ -84,6 +86,7 @@ model Task {
   attachments   Attachment[]
   /// Files uploaded for this task (UL-286), attached or not.
   files         File[]
+  dueReminders  TaskDueReminder[]
 
   @@unique([projectId, number])
   @@unique([columnId, position])

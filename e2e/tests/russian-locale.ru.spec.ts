@@ -126,20 +126,22 @@ test('the chosen language is saved in the profile and survives a reload', async 
     page.getByRole('heading', { name: ru('workspace.create.titleName'), level: 1 }),
   ).toBeVisible();
 
-  // Signed in, the header switcher saves the choice to the profile (PATCH /api/users/me) and
-  // re-renders the page in it without leaving it.
+  // Signed in, the language field in the profile settings saves the choice to the profile
+  // (PATCH /api/users/me) and re-renders the page in it without leaving it (UL-746).
+  await page.goto('/settings/profile');
+  await page
+    .getByRole('button', { name: ru('account.profile.form.language'), exact: true })
+    .click();
+  await page.getByRole('option', { name: localeName('en'), exact: true }).click();
   const saved = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === '/api/users/me' &&
       response.request().method() === 'PATCH',
   );
-  await page
-    .getByRole('group', { name: ru('common.localeSwitcher.label'), exact: true })
-    .getByRole('link', { name: localeName('en'), exact: true })
-    .click();
+  await page.getByRole('button', { name: ru('common.actions.save'), exact: true }).click();
   expect((await saved).ok()).toBe(true);
   await expect(
-    page.getByRole('heading', { name: en('workspace.create.titleName'), level: 1 }),
+    page.getByRole('heading', { name: en('account.profile.title'), level: 1 }),
   ).toBeVisible();
   await expectLanguage(page, 'en');
 
@@ -147,7 +149,7 @@ test('the chosen language is saved in the profile and survives a reload', async 
   await page.reload();
   await expectLanguage(page, 'en');
   await expect(
-    page.getByRole('heading', { name: en('workspace.create.titleName'), level: 1 }),
+    page.getByRole('heading', { name: en('account.profile.title'), level: 1 }),
   ).toBeVisible();
 
   // The choice lives in the profile, not only in this browser's cookies: a fresh browser that
