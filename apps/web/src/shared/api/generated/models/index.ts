@@ -1102,6 +1102,8 @@ export * from './mobileConfigResponse';
 export * from './mobilePlatform';
 export * from './mobilePlatformConfig';
 export * from './nativeTokenPair';
+export * from './notificationGetUnreadCount200';
+export * from './notificationGetUnreadCount401';
 export * from './notificationLevelGet400';
 export * from './notificationLevelGet400Code';
 export * from './notificationLevelGet400IssuesItem';
