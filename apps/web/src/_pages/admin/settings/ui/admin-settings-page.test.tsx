@@ -357,3 +357,59 @@ describe('AdminSettingsPage after a refusal (UL-845)', () => {
     expect(toggle()).toBeInTheDocument();
   });
 });
+
+describe('AdminSettingsPage when a read starts as the refusal arrives (UL-845)', () => {
+  it.each([
+    [0, 'cancel'],
+    [1, 'cancel'],
+    [0, 'unmount'],
+    [1, 'unmount'],
+  ])('keeps the values out, %i ticks later, ended by %s', async (gap, by) => {
+    let status = 200;
+    let hold = false;
+    asAdmin();
+    const page = renderPage();
+    const { queryClient } = page;
+    const queryKey = getAdminSettingsQueryKey();
+    await findSetting('push.include_message_text');
+    server.use(
+      http.get('*/api/admin/settings', async () => {
+        if (hold) await new Promise(() => undefined);
+        return status === 200
+          ? undefined
+          : HttpResponse.json({ statusCode: status, message: 'no' }, { status });
+      }),
+    );
+    const wait = (ms: number) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
+    const state = () => queryClient.getQueryCache().find({ queryKey })!.state;
+
+    const saved = queryClient.getQueryData(queryKey);
+    status = 404;
+    await act(async () => {
+      void queryClient.invalidateQueries({ queryKey });
+      while (state().status !== 'error') await new Promise((done) => setTimeout(done, 0));
+      for (let i = 0; i < gap; i += 1) await new Promise((done) => setTimeout(done, 0));
+      hold = true;
+      void queryClient.refetchQueries({ queryKey });
+    });
+    await wait(40);
+    if (by === 'cancel') await act(() => queryClient.cancelQueries({ queryKey }));
+    else page.unmount();
+    await wait(20);
+    expect(state().data).toBeUndefined();
+
+    hold = false;
+    status = 500;
+    await act(() => queryClient.refetchQueries({ queryKey, type: 'all' }));
+    await wait(40);
+    expect(state().data).toBeUndefined();
+    expect(screen.queryByText('push.include_message_text')).not.toBeInTheDocument();
+
+    // A save answered late writes the values, also when the page is already left.
+    act(() => {
+      queryClient.setQueryData(queryKey, saved);
+    });
+    await wait(20);
+    expect(state().data).toBeUndefined();
+  });
+});

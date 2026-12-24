@@ -35,6 +35,8 @@ import {
   getSocket,
   getStandupGetSettingsQueryKey,
   hasApiStatus,
+  keepRefusedDataOut,
+  type RefusalRule,
   registerCatchUp,
   runCatchUp,
   sessionStore,
@@ -295,7 +297,7 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
   const standupHistory = hideStandupHistoryOfChannels(queryClient, ids);
   const standupDays = dropStandupDaysOfChannels(queryClient, ids);
   // The event names ids only, and a public channel stays readable after its member is removed, so
-  // the next read decides: a success keeps the page, any failure drops it (`dropRefusedData`).
+  // the next read decides: a success keeps the page, any failure drops it (`accessRefusals`).
   const lostDetails = queryClient
     .getQueryCache()
     .findAll({ predicate: (query) => isLostChannel(firstKey(query)) });
@@ -450,32 +452,26 @@ function losesRefusedData(query: Query): boolean {
 }
 
 /**
- * Drops the data of a query as soon as the server refuses it (403, 404), whichever read was
+ * The data of a query goes as soon as the server refuses it (403, 404), whichever read was
  * refused: `task:updated` or an edit may replace the read of a recheck, and a slow read of
- * another query must not keep refused data on screen (UL-772). Channel and project pages keep
- * their data through other failures, so without this a later 5xx would show the refused object
- * again (UL-845): nothing of it comes back until a read succeeds. After `channel:removed` any
+ * another query must not keep refused data on screen (UL-772). Any other failure keeps the data.
+ * Channel and project pages keep their data through other failures, so nothing of a refused one
+ * may come back until a read succeeds (UL-845, `keepRefusedDataOut`). After `channel:removed` any
  * failed read of the channel counts as a refusal: the server has already told of the loss.
  */
-function dropRefusedData(queryClient: QueryClient): () => void {
-  return queryClient.getQueryCache().subscribe((event) => {
-    if (event.type !== 'updated') return;
-    const query = event.query as Query;
-    const { action } = event;
-    // A value written by the page itself is no answer of the server.
-    if (action.type === 'success' && !action.manual) removedReads.delete(query);
-    if (action.type !== 'error') return;
-    const { data, error } = query.state;
-    if (data === undefined || !losesRefusedData(query)) return;
-    const refused = hasApiStatus(error, 403) || hasApiStatus(error, 404);
-    if (refused || removedReads.has(query)) query.setState({ data: undefined });
-  });
-}
+const accessRefusals: RefusalRule = {
+  covers: losesRefusedData,
+  refuses: (error, query) =>
+    hasApiStatus(error, 403) || hasApiStatus(error, 404) || removedReads.has(query),
+  succeeded: (query) => {
+    removedReads.delete(query);
+  },
+};
 
 /**
  * Asks the server again about cached data the user may have lost. Closed protected queries are
  * removed; mounted ones refetch and lose their data only when the server now refuses it
- * (`dropRefusedData`). They are not reset up front: an emptied query unmounts the open card
+ * (`accessRefusals`). They are not reset up front: an emptied query unmounts the open card
  * together with the text the user is typing there. Everything else that is stale is only
  * invalidated.
  */
@@ -751,7 +747,7 @@ function invalidateChannelAccessQueries(
  * `project:removed` always join it: they also cancel task reads that `task:updated` is counted for
  * elsewhere (UL-772). On a live connection that is quiet: joining never starts `syncing`.
  *
- * While subscribed, a query the server refuses loses its data (`dropRefusedData`).
+ * While subscribed, a query the server refuses loses its data (`accessRefusals`).
  *
  * Subscribing on a live connection (a remount) runs the catch-up at once but quietly
  * (`runCatchUp`): it is not a reconnect, so it does not show the syncing banner.
@@ -805,7 +801,7 @@ export function subscribeToChannelAccess(
       return invalidateChannelAccessQueries(queryClient, refetchProjects, skipRefused);
     });
   const unregisterCatchUp = registerCatchUp(catchUpTask);
-  const stopDropping = dropRefusedData(queryClient);
+  const stopDropping = keepRefusedDataOut(queryClient, accessRefusals);
 
   socket.on(CHANNEL_REMOVED_EVENT, onRemoved);
   socket.on(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);

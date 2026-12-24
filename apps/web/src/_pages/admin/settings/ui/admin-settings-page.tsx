@@ -8,6 +8,8 @@ import {
   useAdminSettings,
   getAdminSettingsQueryKey,
   hasApiStatus,
+  keepRefusedDataOut,
+  type RefusalRule,
 } from '@/shared/api';
 import { Alert, Skeleton, Typography } from '@/shared/ui';
 import { SettingRow } from './setting-row';
@@ -37,20 +39,22 @@ function groupByCategory(settings: SystemSetting[]): CategoryGroup[] {
 }
 
 /** The system settings screen (UL-546): the registry grouped by category A–O. */
+/** A refused read takes the cached values: a later 5xx must not show them again (UL-845). */
+const settingsRefusals: RefusalRule = {
+  covers: (query) => query.queryKey[0] === getAdminSettingsQueryKey()[0],
+  refuses: (error) => hasApiStatus(error, 403) || hasApiStatus(error, 404),
+};
+
 export function AdminSettingsPage() {
   const t = useTranslations('admin.settings');
   const tCommon = useTranslations('common');
   const settings = useAdminSettings();
   const queryClient = useQueryClient();
-  // A refusal takes the cached values: a later 5xx must not show them again (UL-845).
-  const refused = hasApiStatus(settings.error, 403) || hasApiStatus(settings.error, 404);
+  // Never taken out: a read cancelled as the page closes would put the refused values back.
   useEffect(() => {
-    if (!refused) return;
-    queryClient
-      .getQueryCache()
-      .find({ queryKey: getAdminSettingsQueryKey() })
-      ?.setState({ data: undefined });
-  }, [refused, queryClient]);
+    keepRefusedDataOut(queryClient, settingsRefusals);
+  }, [queryClient]);
+  const refused = hasApiStatus(settings.error, 403) || hasApiStatus(settings.error, 404);
   const categoryKey = (category: string) => `categories.${category}` as Parameters<typeof t>[0];
   const groups = useMemo(
     () => (settings.data ? groupByCategory(settings.data.settings) : []),
