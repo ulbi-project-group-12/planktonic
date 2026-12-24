@@ -4995,10 +4995,11 @@ describe('ChannelView after a refusal (UL-845)', () => {
   }
 
   function open({ holdFirst = false } = {}) {
-    const read = { status: 200, held: holdFirst, release: () => undefined as unknown };
+    const read = { status: 200, held: holdFirst, count: 0, release: () => undefined as unknown };
     server.use(
       http.get(channelUrl, async () => {
         const { status } = read;
+        read.count += 1;
         if (read.held) {
           read.held = false;
           await new Promise<void>((resolve) => {
@@ -5020,15 +5021,15 @@ describe('ChannelView after a refusal (UL-845)', () => {
     );
     const queryClient = createQueryClient({ retry: false });
     const access = listen(queryClient);
-    renderWithApi(view(), { queryClient });
+    const { unmount } = renderWithApi(view(), { queryClient });
     const readAs = async (status: number) => {
       read.status = status;
       await settle(() => queryClient.invalidateQueries({ queryKey: detailKey }));
     };
-    const removed = () => {
-      access.listeners.get(CHANNEL_REMOVED_EVENT)?.({ channelIds: [CHANNEL_ID] });
+    const removed = (channelId = CHANNEL_ID) => {
+      access.listeners.get(CHANNEL_REMOVED_EVENT)?.({ channelIds: [channelId] });
     };
-    return { queryClient, read, readAs, removed, stop: access.stop };
+    return { queryClient, read, readAs, removed, unmount, stop: access.stop };
   }
 
   const heading = () => screen.queryByRole('heading', { level: 1, name: /secretname/ });
@@ -5062,6 +5063,98 @@ describe('ChannelView after a refusal (UL-845)', () => {
       page.stop();
     },
   );
+
+  it.each([500, 429])(
+    'shows nothing of the channel after channel:removed and a %i until a read succeeds',
+    async (status) => {
+      const page = open();
+      await userEvent.type(await screen.findByRole('combobox', { name: 'Message' }), 'unsent');
+
+      page.read.status = status;
+      await settle(page.removed);
+      expect(heading()).not.toBeInTheDocument();
+      expect(composer()).not.toBeInTheDocument();
+
+      await page.readAs(status);
+      expect(heading()).not.toBeInTheDocument();
+      await page.readAs(200);
+      expect(composer()).toHaveValue('unsent');
+      page.stop();
+    },
+  );
+
+  it('keeps the page, draft and file through channel:removed when the channel is still readable', async () => {
+    server.use(http.post('*/api/files/upload-url', () => new Promise<never>(() => undefined)));
+    const page = open();
+    const input = await screen.findByRole('combobox', { name: 'Message' });
+    await userEvent.type(input, 'unsent');
+    await userEvent.upload(
+      screen.getByTestId('composer-file-input'),
+      new File(['x'], 'notes.txt', { type: 'text/plain' }),
+    );
+
+    // Three in a row: one read each, and no more.
+    const before = page.read.count;
+    await settle(() => {
+      page.removed();
+      page.removed();
+      page.removed();
+    });
+    await settle(() => undefined);
+    expect(page.read.count - before).toBeLessThanOrEqual(3);
+
+    // The same element: the composer was never taken away.
+    expect(composer()).toBe(input);
+    expect(input).toHaveValue('unsent');
+    expect(screen.getByRole('list', { name: 'Attached files' })).toHaveTextContent('notes.txt');
+    // The mark ended with the success: a later failure keeps the page.
+    await page.readAs(500);
+    expect(composer()).toBe(input);
+    page.stop();
+  });
+
+  it('ends on the open channel when a removed person is added back during a slow read', async () => {
+    const page = open();
+    await screen.findByRole('combobox', { name: 'Message' });
+
+    page.read.status = 404;
+    page.read.held = true;
+    await settle(page.removed);
+    const releaseOld = page.read.release;
+    // Added back: the next read, of a second event here, overtakes the old one.
+    page.read.status = 200;
+    await settle(page.removed);
+    await settle(releaseOld);
+
+    expect(heading()).toBeInTheDocument();
+    expect(composer()).toBeInTheDocument();
+    page.stop();
+  });
+
+  it('changes nothing on channel:removed of another channel', async () => {
+    const page = open();
+    await screen.findByRole('combobox', { name: 'Message' });
+    const before = page.read.count;
+
+    await settle(() => {
+      page.removed(PEER_ID);
+    });
+    expect(page.read.count).toBe(before);
+    await page.readAs(500);
+    expect(composer()).toBeInTheDocument();
+    page.stop();
+  });
+
+  it('keeps nothing of a closed channel after channel:removed', async () => {
+    const page = open();
+    await screen.findByRole('combobox', { name: 'Message' });
+    page.unmount();
+
+    await settle(page.removed);
+
+    expect(page.queryClient.getQueryData(detailKey)).toBeUndefined();
+    page.stop();
+  });
 
   it('ignores a slow first read that ends after the refusal', async () => {
     const page = open({ holdFirst: true });

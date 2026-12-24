@@ -294,11 +294,19 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
   const rows = dropRowsOfChannels(queryClient, ids);
   const standupHistory = hideStandupHistoryOfChannels(queryClient, ids);
   const standupDays = dropStandupDaysOfChannels(queryClient, ids);
+  // The event names ids only, and a public channel stays readable after its member is removed, so
+  // the next read decides: a success keeps the page, any failure drops it (`dropRefusedData`).
+  const lostDetails = queryClient
+    .getQueryCache()
+    .findAll({ predicate: (query) => isLostChannel(firstKey(query)) });
+  for (const query of lostDetails) removedReads.add(query);
   // Invalidation joins a first load still in flight, which may have read before the removal.
   const channels = queryClient
     .cancelQueries({ predicate: (query) => isLostChannel(firstKey(query)) })
-    .then(() =>
-      queryClient.invalidateQueries({
+    .then(() => {
+      // Nobody is looking at a closed channel: nothing of it waits for the next visit.
+      for (const query of lostDetails) if (query.getObserversCount() === 0) query.reset();
+      return queryClient.invalidateQueries({
         predicate: (query) => {
           const key = firstKey(query);
           return (
@@ -307,8 +315,8 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
             isLostChannel(key)
           );
         },
-      }),
-    )
+      });
+    })
     .then(() => {
       queryClient.removeQueries({ predicate: isLostChannelData });
     });
@@ -427,6 +435,9 @@ function isProjectScopedProtected(query: Query): boolean {
   );
 }
 
+/** Channel reads not answered with a success since `channel:removed` named their channel. */
+const removedReads = new WeakSet<Query>();
+
 /** Whether a refusal of the query takes its cached data: protected data and the objects pages close on. */
 function losesRefusedData(query: Query): boolean {
   const key = firstKey(query);
@@ -443,15 +454,21 @@ function losesRefusedData(query: Query): boolean {
  * refused: `task:updated` or an edit may replace the read of a recheck, and a slow read of
  * another query must not keep refused data on screen (UL-772). Channel and project pages keep
  * their data through other failures, so without this a later 5xx would show the refused object
- * again (UL-845): nothing of it comes back until a read succeeds.
+ * again (UL-845): nothing of it comes back until a read succeeds. After `channel:removed` any
+ * failed read of the channel counts as a refusal: the server has already told of the loss.
  */
 function dropRefusedData(queryClient: QueryClient): () => void {
   return queryClient.getQueryCache().subscribe((event) => {
-    if (event.type !== 'updated' || event.action.type !== 'error') return;
+    if (event.type !== 'updated') return;
     const query = event.query as Query;
+    const { action } = event;
+    // A value written by the page itself is no answer of the server.
+    if (action.type === 'success' && !action.manual) removedReads.delete(query);
+    if (action.type !== 'error') return;
     const { data, error } = query.state;
     if (data === undefined || !losesRefusedData(query)) return;
-    if (hasApiStatus(error, 403) || hasApiStatus(error, 404)) query.setState({ data: undefined });
+    const refused = hasApiStatus(error, 403) || hasApiStatus(error, 404);
+    if (refused || removedReads.has(query)) query.setState({ data: undefined });
   });
 }
 
