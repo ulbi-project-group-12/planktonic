@@ -79,6 +79,24 @@ describe('DndSwitcher', () => {
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
 
+  it('shows the tooltip on Tab after a right click outside closed the menu', async () => {
+    // The open menu takes pointer events away from the page: the click outside still happens.
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    renderRu(<DndSwitcher />);
+    const trigger = await readyTrigger('Не беспокоить');
+
+    await user.click(trigger);
+    await user.pointer({ keys: '[MouseRight]', target: document.body });
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+    expect(trigger).not.toHaveFocus();
+    await user.tab();
+
+    expect(trigger).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Не беспокоить');
+  });
+
   it('gets the focus back, with no tooltip, when the time dialog closes', async () => {
     const user = userEvent.setup();
     renderRu(<DndSwitcher />);

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { Bell } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { NotificationRow, notificationView, useNotifications } from '@/entities/notification';
@@ -20,6 +20,7 @@ import {
   Spinner,
   Tooltip,
   Typography,
+  useQuietFocusReturn,
 } from '@/shared/ui';
 
 /**
@@ -33,7 +34,7 @@ export function NotificationCenter({ className }: { className?: string }) {
   const [open, setOpen] = useState(false);
   // The tooltip is gone while the center is open, and the focus it hands back shows none.
   const [tipOpen, setTipOpen] = useState(false);
-  const menuUsedRef = useRef(false);
+  const focusReturn = useQuietFocusReturn();
   const [opened, setOpened] = useState(false);
   const notifications = useNotifications({ enabled: opened });
   const unreadCount = useNotificationGetUnreadCount();
@@ -50,7 +51,6 @@ export function NotificationCenter({ className }: { className?: string }) {
   const onOpenChange = (next: boolean) => {
     setOpen(next);
     if (!next) return;
-    menuUsedRef.current = true;
     setTipOpen(false);
     // The list follows notification:new live, but a reopen still reads it again: events are at
     // most once, and a fresh read is the cheapest way to settle whatever the stream missed.
@@ -153,13 +153,7 @@ export function NotificationCenter({ className }: { className?: string }) {
         {rose ? t('triggerUnread', { count }) : null}
       </span>
       <Tooltip content={label} side="bottom" open={tipOpen} onOpenChange={setTipOpen}>
-        <span
-          className="inline-flex"
-          onFocus={(event) => {
-            if (menuUsedRef.current) event.preventDefault();
-            menuUsedRef.current = false;
-          }}
-        >
+        <span className="inline-flex" onFocus={focusReturn.onFocus}>
           <DropdownTrigger>
             <Button
               variant="secondary"
@@ -177,7 +171,11 @@ export function NotificationCenter({ className }: { className?: string }) {
           </DropdownTrigger>
         </span>
       </Tooltip>
-      <DropdownContent align="end" className="max-h-[min(32rem,80svh)] w-80 overflow-y-auto">
+      <DropdownContent
+        align="end"
+        className="max-h-[min(32rem,80svh)] w-80 overflow-y-auto"
+        onCloseAutoFocus={focusReturn.expectReturn}
+      >
         <DropdownLabel>{t('title')}</DropdownLabel>
         <DropdownSeparator />
         {body()}

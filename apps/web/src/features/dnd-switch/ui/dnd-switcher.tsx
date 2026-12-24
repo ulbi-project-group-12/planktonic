@@ -19,6 +19,7 @@ import {
   Modal,
   Tooltip,
   Typography,
+  useQuietFocusReturn,
 } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import { useClearDnd, useDndStatus, useSetDnd } from '../api/dnd';
@@ -45,7 +46,7 @@ export function DndSwitcher({ className }: { className?: string }) {
 
   // The tooltip is gone while the menu is open, and the focus the menu hands back shows none.
   const [tipOpen, setTipOpen] = useState(false);
-  const menuUsedRef = useRef(false);
+  const focusReturn = useQuietFocusReturn();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [wallTime, setWallTime] = useState('');
@@ -104,19 +105,12 @@ export function DndSwitcher({ className }: { className?: string }) {
       <Dropdown
         onOpenChange={(next) => {
           if (!next) return;
-          menuUsedRef.current = true;
           setTipOpen(false);
         }}
       >
         {/* The span takes the tooltip: DropdownTrigger hands its props to the button itself. */}
         <Tooltip content={label} side="bottom" open={tipOpen} onOpenChange={setTipOpen}>
-          <span
-            className="inline-flex"
-            onFocus={(event) => {
-              if (menuUsedRef.current) event.preventDefault();
-              menuUsedRef.current = false;
-            }}
-          >
+          <span className="inline-flex" onFocus={focusReturn.onFocus}>
             <DropdownTrigger>
               <Button
                 ref={triggerRef}
@@ -147,7 +141,7 @@ export function DndSwitcher({ className }: { className?: string }) {
             </DropdownTrigger>
           </span>
         </Tooltip>
-        <DropdownContent align="end" className="w-64">
+        <DropdownContent align="end" className="w-64" onCloseAutoFocus={focusReturn.expectReturn}>
           {endLabel ? (
             <>
               <DropdownLabel className="normal-case tracking-normal">
@@ -205,7 +199,7 @@ export function DndSwitcher({ className }: { className?: string }) {
         // The menu item that opened it is gone: without this the focus falls to the page.
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          menuUsedRef.current = true;
+          focusReturn.expectReturn();
           triggerRef.current?.focus();
         }}
         primaryAction={{ label: t('turnOn'), disabled: setDnd.isPending, onClick: submitTime }}
