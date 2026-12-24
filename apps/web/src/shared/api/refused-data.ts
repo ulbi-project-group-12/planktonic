@@ -77,5 +77,7 @@ export function keepRefusedDataOut(queryClient: QueryClient, rule: RefusalRule):
     if (keeper.rules.size > 0) return;
     keeper.stop?.();
     keeper.stop = undefined;
+    // Nothing watches for a success from now on, so an old refusal cannot be trusted later.
+    keeper.refusals = new WeakMap();
   };
 }

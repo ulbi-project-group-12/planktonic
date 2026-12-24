@@ -38,13 +38,13 @@ function groupByCategory(settings: SystemSetting[]): CategoryGroup[] {
   return [...groups.values()];
 }
 
-/** The system settings screen (UL-546): the registry grouped by category A–O. */
 /** A refused read takes the cached values: a later 5xx must not show them again (UL-845). */
 const settingsRefusals: RefusalRule = {
   covers: (query) => query.queryKey[0] === getAdminSettingsQueryKey()[0],
   refuses: (error) => hasApiStatus(error, 403) || hasApiStatus(error, 404),
 };
 
+/** The system settings screen (UL-546): the registry grouped by category A–O. */
 export function AdminSettingsPage() {
   const t = useTranslations('admin.settings');
   const tCommon = useTranslations('common');

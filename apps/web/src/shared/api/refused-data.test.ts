@@ -95,6 +95,21 @@ describe('keepRefusedDataOut', () => {
     stop();
   });
 
+  it('forgets its refusals when the last rule is gone', async () => {
+    const { queryClient, read, open, data } = setup();
+    const remove = keepRefusedDataOut(queryClient, rule);
+    const stop = await open();
+    await read(404);
+    remove();
+    await read(200);
+
+    keepRefusedDataOut(queryClient, rule);
+    await read(500);
+
+    expect(data()).toBe('secret');
+    stop();
+  });
+
   it('subscribes once per client and lets go with the last rule', () => {
     const { queryClient } = setup();
     const cache = queryClient.getQueryCache();
