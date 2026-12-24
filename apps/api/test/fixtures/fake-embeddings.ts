@@ -27,6 +27,10 @@ export interface FakeEmbeddingsAnswer {
   dimension?: number;
   /** Puts a value into the last vector that is not a finite number: JSON writes NaN as null. */
   notANumber?: boolean;
+  /** Puts a finite number into the last vector that float4 cannot hold. */
+  tooLarge?: boolean;
+  /** Makes every value of the last vector this one. */
+  allValues?: number;
   /** Lists the items in the reverse order, each with its right `index`. */
   shuffled?: boolean;
   /** Gives every item the index 0. */
@@ -130,14 +134,16 @@ export class FakeEmbeddings {
   }
 
   private bodyFor({ body: { model, input } }: FakeEmbeddingsRequest) {
-    const { missing = 0, dimension, notANumber, shuffled, sameIndex } = this.answer;
-    const { promptTokens = input.join('').length } = this.answer;
+    const { missing = 0, dimension, notANumber, tooLarge, shuffled, sameIndex } = this.answer;
+    const { promptTokens = input.join('').length, allValues } = this.answer;
     const data = input.slice(0, input.length - missing).map((text, index) => ({
       object: 'embedding',
       index: sameIndex ? 0 : index,
       embedding: fakeEmbedding(text, dimension),
     }));
     if (notANumber) data.at(-1)?.embedding.splice(-1, 1, Number.NaN);
+    if (tooLarge) data.at(-1)?.embedding.splice(-1, 1, 1e39);
+    if (allValues !== undefined) data.at(-1)?.embedding.fill(allValues);
     if (shuffled) data.reverse();
     return {
       object: 'list',

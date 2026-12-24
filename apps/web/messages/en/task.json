@@ -107,6 +107,22 @@
     "deleted": "The message was deleted.",
     "noAccess": "You can’t read the channel of this message."
   },
+  "blocked": {
+    "action": "Mark as blocked",
+    "title": "Blocked",
+    "fieldName": "blocked reason",
+    "reasonLabel": "What is it waiting for?",
+    "reasonPlaceholder": "For example, waiting for the API from the backend",
+    "reasonRequired": "Say what the task is waiting for",
+    "reasonTooLong": "The reason must be {max} characters or fewer",
+    "counter": "{count} of {max} characters",
+    "submit": "Block",
+    "edit": "Edit reason",
+    "unblock": "Unblock",
+    "boardMark": "Blocked",
+    "boardMarkReason": "Blocked: {reason}",
+    "group": "Blocking"
+  },
   "edit": {
     "action": "Edit",
     "editTitle": "Edit title",
@@ -173,6 +189,8 @@
       "status": "Status",
       "assignee": "Assignee",
       "due": "Due date",
+      "priority": "Priority",
+      "blocked": "Blocking",
       "unknown": "Field {kind}"
     }
   },

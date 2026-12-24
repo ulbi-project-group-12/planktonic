@@ -61,6 +61,7 @@ import {
   hasPendingChannelSend,
   removePendingChannelSend,
 } from './composer-drafts';
+import { keepReadOnlyFields, withNewerCopies } from './message-copies';
 import { getNewMessagesStore, isUnseenMessage } from './new-messages';
 import { patchUnreadWindows } from './unread-window';
 import { classifySendError, keyOf, OfflineError } from './outgoing-messages';
@@ -271,24 +272,14 @@ function keepNewerCopies(
   incoming: ChannelMessagesData,
 ): ChannelMessagesData {
   if (!current) return incoming;
-  const cached = new Map(
-    current.pages.flatMap((page) => page.messages).map((message) => [message.id, message]),
-  );
-  const newer = (message: MessageResponse) => {
-    const known = cached.get(message.id);
-    return known !== undefined && isStaleCopy(known, message) ? known : message;
-  };
-  if (!incoming.pages.some((page) => page.messages.some((message) => newer(message) !== message))) {
-    return incoming;
-  }
-  return {
-    ...incoming,
-    pages: incoming.pages.map((page) =>
-      page.messages.some((message) => newer(message) !== message)
-        ? { ...page, messages: page.messages.map(newer) }
-        : page,
-    ),
-  };
+  const cached = current.pages.flatMap((page) => page.messages);
+  const pages = incoming.pages.map((page) => {
+    const messages = withNewerCopies(page.messages, cached);
+    return messages === page.messages ? page : { ...page, messages };
+  });
+  return pages.some((page, index) => page !== incoming.pages[index])
+    ? { ...incoming, pages }
+    : incoming;
 }
 
 function preserveLiveTail(
@@ -1157,36 +1148,6 @@ export function removeOutgoingMessage(
 export interface EditMessageCallbacks {
   onSaved?: (message: MessageResponse, variables: MessagesUpdateMutationVariables) => void;
   onError?: (error: unknown, variables: MessagesUpdateMutationVariables) => void;
-}
-
-/**
- * The server's copy of a message, with the history-only fields of the cached one it replaces:
- * task plaques (UL-284), the thread summary (UL-242) and reaction chips (UL-246). A tombstone
- * shows no chips, so they are not carried onto one. Nor onto a copy from a history read
- * (`fromHistory`): a history read always has the chips, so a missing list means the last reaction
- * was taken back.
- */
-function keepReadOnlyFields(
-  cached: MessageResponse,
-  message: MessageResponse,
-  fromHistory = false,
-): MessageResponse {
-  let next = message;
-  if (next.tasks === undefined && cached.tasks !== undefined) {
-    next = { ...next, tasks: cached.tasks };
-  }
-  if (next.thread === undefined && cached.thread !== undefined) {
-    next = { ...next, thread: cached.thread };
-  }
-  if (
-    !fromHistory &&
-    next.reactions === undefined &&
-    cached.reactions !== undefined &&
-    next.deletedAt === null
-  ) {
-    next = { ...next, reactions: cached.reactions };
-  }
-  return next;
 }
 
 /**

@@ -220,6 +220,27 @@ describe('AccessService', () => {
     expect(repository.findWorkspaceRole).not.toHaveBeenCalled();
   });
 
+  it('decides a role change and an invite revocation from the given roles alone', () => {
+    const changes = [OWNER, ADMIN, MEMBER, null].flatMap((actorRole) =>
+      [OWNER, ADMIN, MEMBER].flatMap((from) =>
+        [OWNER, ADMIN, MEMBER]
+          .filter((to) => service.canChangeWorkspaceMemberRole(actorRole, from, to))
+          .map((to) => `${String(actorRole)}: ${from} to ${to}`),
+      ),
+    );
+    expect(changes).toEqual(['OWNER: ADMIN to MEMBER', 'OWNER: MEMBER to ADMIN']);
+    const revocations = [OWNER, ADMIN, MEMBER, null].flatMap((role) =>
+      [OWNER, ADMIN, MEMBER, undefined]
+        .filter((targetRole) => service.canRevokeInvite(role, targetRole))
+        .map((targetRole) => `${String(role)} revokes ${String(targetRole)}`),
+    );
+    expect(revocations).toEqual([
+      'OWNER revokes ADMIN',
+      'OWNER revokes MEMBER',
+      'ADMIN revokes MEMBER',
+    ]);
+  });
+
   it('decides a removal from the given roles alone, for the check under the row lock', () => {
     const allowed = [OWNER, ADMIN, MEMBER, null].flatMap((actorRole) =>
       [OWNER, ADMIN, MEMBER, undefined]

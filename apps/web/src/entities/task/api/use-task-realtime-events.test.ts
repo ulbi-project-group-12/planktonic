@@ -310,6 +310,7 @@ describe('applyTaskMoved (UL-299)', () => {
       priority: 'MEDIUM',
       assignee: null,
       dueAt: null,
+      blockedReason: null,
       version,
     };
     return {

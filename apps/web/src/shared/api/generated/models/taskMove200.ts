@@ -45,6 +45,8 @@ export type TaskMove200 = {
    */
   dueAt: string | null;
   /** @nullable */
+  blockedReason: string | null;
+  /** @nullable */
   sourceMessage?: TaskMove200SourceMessage;
   checklist?: TaskMove200ChecklistItem[];
   thread?: TaskMove200Thread;
