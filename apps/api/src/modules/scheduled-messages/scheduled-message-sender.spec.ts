@@ -4,9 +4,10 @@ import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.j
 import type { MessageRow, MessagesRepository } from '../messages/messages.repository.js';
 import type { MessagesService } from '../messages/messages.service.js';
 import { ScheduledMessageSender } from './scheduled-message-sender.js';
-import type {
-  ScheduledMessageRow,
-  ScheduledMessagesRepository,
+import {
+  type ScheduledMessageRow,
+  type ScheduledMessagesRepository,
+  SendSupersededError,
 } from './scheduled-messages.repository.js';
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
@@ -53,7 +54,11 @@ const stored: MessageRow = {
 function setup(create: MessagesService['create'], earlier: MessageRow | null = null) {
   const messages = { create: vi.fn(create) };
   const findByKey = vi.fn().mockResolvedValue(earlier);
-  const repository = { markSent: vi.fn(), markFailed: vi.fn() };
+  const repository = {
+    markSent: vi.fn().mockResolvedValue(true),
+    markFailed: vi.fn().mockResolvedValue(true),
+    markSentIn: vi.fn(),
+  };
   const publish = vi.fn();
   const sender = new ScheduledMessageSender(
     messages as unknown as MessagesService,
@@ -75,8 +80,20 @@ describe('ScheduledMessageSender', () => {
 
     await expect(sender.send(scheduled, onTime)).resolves.toEqual({ outcome: 'sent', message });
 
-    expect(messages.create).toHaveBeenCalledWith(CHANNEL, AUTHOR, KEY, 'good morning');
-    expect(repository.markSent).toHaveBeenCalledWith(scheduled.id, stored.id);
+    expect(messages.create).toHaveBeenCalledWith(
+      CHANNEL,
+      AUTHOR,
+      KEY,
+      'good morning',
+      undefined,
+      [],
+      expect.any(Function),
+    );
+    // Marked sent by the transaction that inserts the message.
+    const tx = {} as never;
+    await messages.create.mock.calls[0]![6]!(tx);
+    expect(repository.markSentIn).toHaveBeenCalledWith(tx, scheduled);
+    expect(repository.markSent).toHaveBeenCalledWith(scheduled.id, 2, stored.id);
     expect(publish).toHaveBeenCalledWith(`user:${AUTHOR}`, 'scheduled-messages:changed', {
       channelId: CHANNEL,
     });
@@ -92,7 +109,7 @@ describe('ScheduledMessageSender', () => {
 
     expect(result).toMatchObject({ outcome: 'sent', message: { id: stored.id, seq: '7' } });
     expect(messages.create).not.toHaveBeenCalled();
-    expect(repository.markSent).toHaveBeenCalledWith(scheduled.id, stored.id);
+    expect(repository.markSent).toHaveBeenCalledWith(scheduled.id, 2, stored.id);
   });
 
   it.each([
@@ -114,6 +131,7 @@ describe('ScheduledMessageSender', () => {
     expect(repository.markSent).not.toHaveBeenCalled();
     expect(repository.markFailed).toHaveBeenCalledWith(
       scheduled.id,
+      2,
       'message.client_msg_id_reused',
     );
   });
@@ -131,7 +149,7 @@ describe('ScheduledMessageSender', () => {
         status,
         code,
       });
-      expect(repository.markFailed).toHaveBeenCalledWith(scheduled.id, code);
+      expect(repository.markFailed).toHaveBeenCalledWith(scheduled.id, 2, code);
       expect(repository.markSent).not.toHaveBeenCalled();
       expect(publish).toHaveBeenCalledOnce();
     },
@@ -153,7 +171,11 @@ describe('ScheduledMessageSender', () => {
       code: 'scheduled_message.expired',
     });
     expect(messages.create).not.toHaveBeenCalled();
-    expect(repository.markFailed).toHaveBeenCalledWith(scheduled.id, 'scheduled_message.expired');
+    expect(repository.markFailed).toHaveBeenCalledWith(
+      scheduled.id,
+      2,
+      'scheduled_message.expired',
+    );
   });
 
   it('sends a late one when the author asks to send it now', async () => {
@@ -173,7 +195,7 @@ describe('ScheduledMessageSender', () => {
 
     await sender.giveUp(scheduled);
 
-    expect(repository.markFailed).toHaveBeenCalledWith(scheduled.id, 'server.internal');
+    expect(repository.markFailed).toHaveBeenCalledWith(scheduled.id, 2, 'server.internal');
     expect(repository.markSent).not.toHaveBeenCalled();
     expect(publish).toHaveBeenCalled();
   });
@@ -183,7 +205,60 @@ describe('ScheduledMessageSender', () => {
 
     await sender.giveUp(scheduled);
 
-    expect(repository.markSent).toHaveBeenCalledWith(scheduled.id, stored.id);
+    expect(repository.markSent).toHaveBeenCalledWith(scheduled.id, 2, stored.id);
     expect(repository.markFailed).not.toHaveBeenCalled();
+  });
+
+  it('ends without a word when another change took the message over (UL-590)', async () => {
+    const { sender, repository, publish } = setup(() => Promise.reject(new SendSupersededError()));
+
+    await expect(sender.send(scheduled, onTime)).resolves.toEqual({ outcome: 'stale' });
+    expect(repository.markSent).not.toHaveBeenCalled();
+    expect(repository.markFailed).not.toHaveBeenCalled();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('does not report a refusal of a message another sender owns by now', async () => {
+    const { sender, repository, publish } = setup(() =>
+      Promise.reject(apiError(403, 'message.send_forbidden')),
+    );
+    repository.markFailed.mockResolvedValue(false);
+
+    await expect(sender.send(scheduled, onTime)).resolves.toEqual({ outcome: 'stale' });
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('marks its version sent when a concurrent run stored the message first', async () => {
+    const message = { id: stored.id } as never;
+    const { sender, repository, publish } = setup(() =>
+      Promise.resolve({ message, created: false }),
+    );
+    // Whoever marked it, the message is in the channel: never "stale".
+    repository.markSent.mockResolvedValue(false);
+
+    await expect(sender.send(scheduled, onTime)).resolves.toEqual({ outcome: 'sent', message });
+    expect(repository.markSent).toHaveBeenCalledWith(scheduled.id, 2, stored.id);
+    expect(publish).toHaveBeenCalledOnce();
+  });
+
+  it('tells nobody when it gives up on a message another sender owns by now', async () => {
+    const { sender, repository, publish } = setup(() => Promise.reject(new Error('unused')));
+    repository.markFailed.mockResolvedValue(false);
+
+    await sender.giveUp(scheduled);
+
+    expect(publish).not.toHaveBeenCalled();
+  });
+
+  it('tells the author when it gives up after the send was committed and marked', async () => {
+    const { sender, repository, publish } = setup(
+      () => Promise.reject(new Error('unused')),
+      stored,
+    );
+    repository.markSent.mockResolvedValue(false);
+
+    await sender.giveUp(scheduled);
+
+    expect(publish).toHaveBeenCalledOnce();
   });
 });

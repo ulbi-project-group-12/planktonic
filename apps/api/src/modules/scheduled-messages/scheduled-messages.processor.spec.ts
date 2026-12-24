@@ -33,6 +33,7 @@ function job(name: string, attemptsMade = 0) {
 function setup(claims: (ScheduledMessageRow | null)[]) {
   const claimForJob = vi.fn();
   for (const claim of claims) claimForJob.mockResolvedValueOnce(claim);
+  const findById = vi.fn().mockResolvedValue(null);
   const findDue = vi.fn().mockResolvedValue([row]);
   const findStaleSending = vi.fn().mockResolvedValue([]);
   const releaseStale = vi.fn();
@@ -44,6 +45,7 @@ function setup(claims: (ScheduledMessageRow | null)[]) {
   const processor = new ScheduledMessagesProcessor(
     {
       claimForJob,
+      findById,
       findDue,
       findStaleSending,
       releaseStale,
@@ -54,6 +56,7 @@ function setup(claims: (ScheduledMessageRow | null)[]) {
   return {
     processor,
     claimForJob,
+    findById,
     findDue,
     findStaleSending,
     releaseStale,
@@ -77,13 +80,40 @@ describe('ScheduledMessagesProcessor', () => {
     expect(send).toHaveBeenCalledWith(row, { enforceLateness: true });
   });
 
-  it('does nothing on a second run of a job whose message is already sent', async () => {
-    // The first run claimed and sent it; the row is SENT now, so the claim finds nothing.
-    const { processor, send } = setup([row, null]);
+  it('sends nothing on a second run of a job whose message is already sent, but tells the author', async () => {
+    // The first run may have died between the commit and the notice (UL-590).
+    const { processor, send, findById, notify } = setup([row, null]);
+    const sent = { ...row, status: 'SENT', messageId: 'm-1' };
+    findById.mockResolvedValue(sent);
 
     await processor.process(job('send'));
-    await expect(processor.process(job('send'))).resolves.toEqual({ outcome: 'skipped' });
+    await expect(processor.process(job('send'))).resolves.toEqual({
+      outcome: 'sent',
+      messageId: 'm-1',
+    });
     expect(send).toHaveBeenCalledOnce();
+    expect(notify).toHaveBeenCalledExactlyOnceWith(sent);
+  });
+
+  it.each([
+    ['deleted', null],
+    ['edited', { ...row, status: 'PENDING', version: 4 }],
+    ['sent by another version', { ...row, status: 'SENT', messageId: 'm-1', version: 4 }],
+  ])('skips a stale job whose message was %s', async (_what, current) => {
+    const { processor, send, findById, notify } = setup([null]);
+    findById.mockResolvedValue(current);
+
+    await expect(processor.process(job('send'))).resolves.toEqual({ outcome: 'skipped' });
+    expect(send).not.toHaveBeenCalled();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('skips, without a retry, a send that another change took over', async () => {
+    const { processor, send, giveUp } = setup([row]);
+    send.mockResolvedValue({ outcome: 'stale' });
+
+    await expect(processor.process(job('send', 4))).resolves.toEqual({ outcome: 'skipped' });
+    expect(giveUp).not.toHaveBeenCalled();
   });
 
   it('retries a transient error and fails the message after the last attempt', async () => {

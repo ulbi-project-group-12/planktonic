@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../core/prisma/prisma.service.js';
-import { ScheduledMessagesRepository } from './scheduled-messages.repository.js';
+import type { Prisma } from '../../generated/prisma/client.js';
+import {
+  ScheduledMessagesRepository,
+  SendSupersededError,
+} from './scheduled-messages.repository.js';
 
 const ID = '019a8f00-0000-7000-8000-0000000000aa';
 const AUTHOR = '00000000-0000-7000-8000-000000000002';
@@ -56,5 +60,58 @@ describe('ScheduledMessagesRepository (UL-201)', () => {
       where: { id: ID, version: 2, status: 'SENDING' },
       data: { status: 'PENDING', failureCode: null, sendAt: NEXT_WEEK, version: 1 },
     });
+  });
+});
+
+describe('ScheduledMessagesRepository: only the claimed version is marked (UL-590)', () => {
+  it.each([
+    [1, true],
+    [0, false],
+  ])(
+    'marks it sent or failed by its version, and says whether it did (%i row)',
+    async (count, changed) => {
+      const { repository, scheduledMessage } = setup();
+      scheduledMessage.updateMany.mockResolvedValue({ count });
+
+      await expect(repository.markSent(ID, 2, 'm-1')).resolves.toBe(changed);
+      expect(scheduledMessage.updateMany).toHaveBeenLastCalledWith({
+        where: { id: ID, version: 2, status: 'SENDING' },
+        data: { status: 'SENT', messageId: 'm-1', failureCode: null },
+      });
+      await expect(repository.markFailed(ID, 2, 'server.internal')).resolves.toBe(changed);
+      expect(scheduledMessage.updateMany).toHaveBeenLastCalledWith({
+        where: { id: ID, version: 2, status: 'SENDING' },
+        data: { status: 'FAILED', failureCode: 'server.internal' },
+      });
+    },
+  );
+
+  function transaction(count: number) {
+    const updateMany = vi.fn().mockResolvedValue({ count });
+    const findUniqueOrThrow = vi.fn().mockResolvedValue({ id: 'm-1' });
+    const tx = { message: { findUniqueOrThrow }, scheduledMessage: { updateMany } };
+    return { tx: tx as unknown as Prisma.TransactionClient, updateMany };
+  }
+  const claimed = { id: ID, version: 2, authorId: AUTHOR, clientMsgId: 'key' };
+
+  it('marks it sent inside the transaction that inserts its message', async () => {
+    const { repository, scheduledMessage } = setup();
+    const { tx, updateMany } = transaction(1);
+
+    await repository.markSentIn(tx, claimed);
+
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: ID, version: 2, status: 'SENDING' },
+      data: { status: 'SENT', messageId: 'm-1', failureCode: null },
+    });
+    expect(scheduledMessage.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('throws in that transaction when the claim is no longer its own', async () => {
+    const { repository } = setup();
+
+    await expect(repository.markSentIn(transaction(0).tx, claimed)).rejects.toBeInstanceOf(
+      SendSupersededError,
+    );
   });
 });
