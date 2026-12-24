@@ -1,4 +1,4 @@
-import { QueryObserver } from '@tanstack/react-query';
+import { InfiniteQueryObserver, QueryObserver } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   type ListNotificationsResponse,
@@ -188,11 +188,11 @@ describe('subscribeToNotifications', () => {
     const queryClient = createQueryClient({ retry: false });
     const key = getNotificationGetUnreadCountQueryKey();
     const responses = [
-      // The first load read before the commit and answers after the event.
+      // The first load read before the commit and is still running when the event's read starts.
       new Promise<{ unreadCount: number }>((resolve) => {
         setTimeout(() => {
           resolve({ unreadCount: 2 });
-        }, 0);
+        }, 400);
       }),
       Promise.resolve({ unreadCount: 3 }),
     ];
@@ -209,6 +209,36 @@ describe('subscribeToNotifications', () => {
     });
     expect(queryFn).toHaveBeenCalledTimes(2);
     unobserve();
+  });
+
+  it('reads the count once for a burst of events, and not after the unsubscribe', async () => {
+    vi.useFakeTimers();
+    try {
+      const queryClient = createQueryClient({ retry: false });
+      const queryFn = vi.fn().mockResolvedValue({ unreadCount: 2 });
+      const observer = new QueryObserver(queryClient, {
+        queryKey: getNotificationGetUnreadCountQueryKey(),
+        queryFn,
+      });
+      const unobserve = observer.subscribe(() => undefined);
+      await vi.advanceTimersByTimeAsync(0);
+      queryFn.mockClear();
+      const { socket, emit } = fakeSocket();
+      const unsubscribe = subscribeToNotifications(queryClient, socket);
+      const notification = mention('019a8f00-0000-7000-8000-0000000000a2');
+
+      for (let i = 0; i < 50; i += 1) emit(NOTIFICATION_NEW_EVENT, { notification });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(queryFn).toHaveBeenCalledOnce();
+
+      emit(NOTIFICATION_NEW_EVENT, { notification });
+      unsubscribe();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(queryFn).toHaveBeenCalledOnce();
+      unobserve();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('invalidates the count and the list on connect, since events may have been missed', async () => {
@@ -232,5 +262,122 @@ describe('subscribeToNotifications', () => {
     subscribeToNotifications(queryClient, socket);
 
     expect(connectionMocks.runCatchUp).toHaveBeenCalledOnce();
+  });
+});
+
+/** An open center whose reads the test answers by hand, in the order they were asked. */
+function openCenter() {
+  const queryClient = createQueryClient({ retry: false });
+  const answers: ((page: ListNotificationsResponse) => void)[] = [];
+  const queryFn = vi.fn(
+    () =>
+      new Promise<ListNotificationsResponse>((resolve) => {
+        answers.push(resolve);
+      }),
+  );
+  const observer = new InfiniteQueryObserver(queryClient, {
+    queryKey: getNotificationListQueryKey(),
+    queryFn,
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last: ListNotificationsResponse) => last.nextCursor ?? undefined,
+  });
+  const { socket, emit } = fakeSocket();
+  const unsubscribe = subscribeToNotifications(queryClient, socket);
+  const close = observer.subscribe(() => undefined);
+  const settled = () =>
+    vi.waitFor(() => {
+      expect(queryClient.isFetching({ queryKey: getNotificationListQueryKey() })).toBe(0);
+    });
+  const answer = async (response: ListNotificationsResponse) => {
+    await vi.waitFor(() => {
+      expect(answers).not.toHaveLength(0);
+    });
+    answers.shift()!(response);
+  };
+  return { queryClient, observer, queryFn, emit, answer, settled, unsubscribe, close };
+}
+
+describe('notification:new while the list is being read', () => {
+  const older = mention('019a8f00-0000-7000-8000-0000000000a1');
+  const oldest = mention('019a8f00-0000-7000-8000-0000000000a0');
+  const fresh = mention('019a8f00-0000-7000-8000-0000000000a2');
+  const fresher = mention('019a8f00-0000-7000-8000-0000000000a3');
+
+  it('keeps the items when the first load answers with a page read before them', async () => {
+    const center = openCenter();
+
+    center.emit(NOTIFICATION_NEW_EVENT, { notification: fresh });
+    center.emit(NOTIFICATION_NEW_EVENT, { notification: fresher });
+    await center.answer(page([older]));
+    await center.settled();
+
+    expect(listedIds(center.queryClient)).toEqual([fresher.id, fresh.id, older.id]);
+    // No extra read, however many events came in.
+    expect(center.queryFn).toHaveBeenCalledOnce();
+    center.close();
+    center.unsubscribe();
+  });
+
+  it('keeps the item when the reread of a reopened center answers with an older page', async () => {
+    const center = openCenter();
+    await center.answer(page([older]));
+    await center.settled();
+
+    void center.observer.refetch();
+    center.emit(NOTIFICATION_NEW_EVENT, { notification: fresh });
+    expect(listedIds(center.queryClient)).toEqual([fresh.id, older.id]);
+    await center.answer(page([older]));
+    await center.settled();
+
+    expect(listedIds(center.queryClient)).toEqual([fresh.id, older.id]);
+
+    // Held for that one read only: a later read is the truth again.
+    void center.observer.refetch();
+    await center.answer(page([older]));
+    await center.settled();
+    expect(listedIds(center.queryClient)).toEqual([older.id]);
+    center.close();
+    center.unsubscribe();
+  });
+
+  it('keeps the item and every page when it arrives during "load more"', async () => {
+    const center = openCenter();
+    await center.answer({ items: [older], nextCursor: older.id });
+    await center.settled();
+
+    void center.observer.fetchNextPage();
+    center.emit(NOTIFICATION_NEW_EVENT, { notification: fresh });
+    await center.answer(page([oldest]));
+    await center.settled();
+
+    expect(listedIds(center.queryClient)).toEqual([fresh.id, older.id, oldest.id]);
+    expect(center.queryFn).toHaveBeenCalledTimes(2);
+    center.close();
+    center.unsubscribe();
+  });
+
+  it('does not duplicate an item the answer already holds', async () => {
+    const center = openCenter();
+
+    center.emit(NOTIFICATION_NEW_EVENT, { notification: fresh });
+    await center.answer(page([fresh, older]));
+    await center.settled();
+
+    expect(listedIds(center.queryClient)).toEqual([fresh.id, older.id]);
+    center.close();
+    center.unsubscribe();
+  });
+
+  it('adds nothing after the unsubscribe (sign-out)', async () => {
+    const center = openCenter();
+    center.emit(NOTIFICATION_NEW_EVENT, { notification: fresh });
+
+    center.unsubscribe();
+    expect(center.queryClient.getQueryCache().hasListeners()).toBe(false);
+    await center.answer(page([older]));
+    await center.settled();
+
+    expect(listedIds(center.queryClient)).toEqual([older.id]);
+    center.close();
   });
 });

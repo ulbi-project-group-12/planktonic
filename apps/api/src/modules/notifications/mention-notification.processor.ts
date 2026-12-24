@@ -49,7 +49,7 @@ export class MentionNotificationProcessor extends QueueProcessor {
       channelId,
       notified.map(({ userId }) => userId),
     );
-    let created = 0;
+    const failures: unknown[] = [];
     const committed: CommittedNotification[] = [];
     for (const { userId, kind } of notified) {
       const payload: MentionNotificationPayload = {
@@ -60,28 +60,37 @@ export class MentionNotificationProcessor extends QueueProcessor {
         kind,
       };
       const dedupeKey = `mention:${messageId}`;
-      const outcome: NotifyOutcome = await this.notifications.notify(
-        {
-          userId,
-          actorId: authorId,
-          workspaceId,
-          type: 'mention',
-          entityType: 'MESSAGE',
-          entityId: messageId,
-          payload,
-          dedupeKey,
-          channelId,
-        },
-        levels,
-      );
-      if (outcome === 'created') {
-        created += 1;
-        committed.push({ userId, dedupeKey });
+      try {
+        const outcome: NotifyOutcome = await this.notifications.notify(
+          {
+            userId,
+            actorId: authorId,
+            workspaceId,
+            type: 'mention',
+            entityType: 'MESSAGE',
+            entityId: messageId,
+            payload,
+            dedupeKey,
+            channelId,
+          },
+          levels,
+        );
+        if (outcome === 'created') committed.push({ userId, dedupeKey });
+      } catch (error) {
+        failures.push(error);
       }
     }
     // Every insert above committed on its own (no caller transaction), so the loop's end is
     // after the commit: the announcements go out for rows the database really holds (UL-342).
+    // Also when others failed: the retry sees these rows as duplicates and would not announce them.
     await this.events.publishNew(committed);
-    return { created };
+    if (failures.length > 0) {
+      // The job is retried; the dedupe key keeps the ones already written from repeating.
+      throw new AggregateError(
+        failures,
+        `Message ${messageId}: ${String(failures.length)} of ${String(notified.length)} notifications failed`,
+      );
+    }
+    return { created: committed.length };
   }
 }

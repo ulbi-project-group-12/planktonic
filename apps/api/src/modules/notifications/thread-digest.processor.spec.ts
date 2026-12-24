@@ -62,6 +62,7 @@ function setup(found: DigestThread | null = thread) {
     recipients,
     withThreadLock,
     tx,
+    events,
     run,
   };
 }
@@ -131,6 +132,37 @@ describe('ThreadDigestProcessor (UL-347)', () => {
     const access = s.filterChannelReaders.mock.invocationCallOrder[0]!;
     expect(access).toBeGreaterThan(s.channelLevels.mock.invocationCallOrder[0]!);
     expect(access).toBeLessThan(s.notify.mock.invocationCallOrder[0]!);
+  });
+
+  it('announces the digests only after the transaction has committed', async () => {
+    const { events, withThreadLock, tx, run } = setup();
+    withThreadLock.mockImplementation(async (_rootId, work) => {
+      const created = await work(tx);
+      // Still inside the transaction: the rows may yet be rolled back.
+      expect(events.publishNew).not.toHaveBeenCalled();
+      return created;
+    });
+
+    await run('digest', { rootMessageId: ROOT, firstReplyId: REPLY });
+
+    expect(events.publishNew).toHaveBeenCalledExactlyOnceWith([
+      { userId: ANN, dedupeKey: `thread:${ROOT}:${REPLY}` },
+    ]);
+  });
+
+  it('announces nothing when the transaction rolls back', async () => {
+    const { events, notify, withThreadLock, tx, run } = setup();
+    withThreadLock.mockImplementation(async (_rootId, work) => {
+      await work(tx);
+      throw new Error('commit failed');
+    });
+
+    await expect(run('digest', { rootMessageId: ROOT, firstReplyId: REPLY })).rejects.toThrow(
+      'commit failed',
+    );
+
+    expect(notify).toHaveBeenCalledOnce();
+    expect(events.publishNew).not.toHaveBeenCalled();
   });
 
   it('keys a digest by the first reply the person has not seen, not by the window', async () => {

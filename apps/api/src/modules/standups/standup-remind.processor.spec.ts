@@ -35,7 +35,7 @@ function setup(result: OpenRunResult) {
   );
   const process = () =>
     processor.process({ data: { configId: CONFIG }, opts: {} } as Job<StandupRemindJob>);
-  return { runs, notify, process };
+  return { runs, notify, events, process };
 }
 
 describe('StandupRemindProcessor reminders (UL-372)', () => {
@@ -50,7 +50,7 @@ describe('StandupRemindProcessor reminders (UL-372)', () => {
   it.each(['created', 'exists'] as const)(
     'reminds every member once, keyed by config, day and user, when the run is %s',
     async (status) => {
-      const { runs, notify, process } = setup(
+      const { runs, notify, events, process } = setup(
         status === 'created' ? { status, ...run, ...thread } : { status, ...run },
       );
       await process();
@@ -72,6 +72,12 @@ describe('StandupRemindProcessor reminders (UL-372)', () => {
             workspaceSlug: 'team',
             projectKey: 'WEB',
           },
+          dedupeKey: `remind:${CONFIG}:2026-12-10:${userId}`,
+        })),
+      );
+      expect(events.publishNew).toHaveBeenCalledExactlyOnceWith(
+        ['ann', 'bob', 'carl'].map((userId) => ({
+          userId,
           dedupeKey: `remind:${CONFIG}:2026-12-10:${userId}`,
         })),
       );
@@ -106,12 +112,18 @@ describe('StandupRemindProcessor reminders (UL-372)', () => {
   });
 
   it('reminds the others when one reminder fails, then fails the job for a retry', async () => {
-    const { notify, process } = setup({ status: 'created', ...run, ...thread });
+    const { notify, events, process } = setup({ status: 'created', ...run, ...thread });
     notify.mockImplementation(({ userId }) =>
-      userId === 'ann' ? Promise.reject(new Error('down')) : Promise.resolve('duplicate'),
+      userId === 'ann'
+        ? Promise.reject(new Error('down'))
+        : Promise.resolve(userId === 'bob' ? 'created' : 'duplicate'),
     );
 
     await expect(process()).rejects.toThrow('1 of 3 reminders failed');
     expect(notify).toHaveBeenCalledTimes(3);
+    // Only the row this run wrote: the retry sees it as a duplicate and stays silent about it.
+    expect(events.publishNew).toHaveBeenCalledExactlyOnceWith([
+      { userId: 'bob', dedupeKey: `remind:${CONFIG}:2026-12-10:bob` },
+    ]);
   });
 });
