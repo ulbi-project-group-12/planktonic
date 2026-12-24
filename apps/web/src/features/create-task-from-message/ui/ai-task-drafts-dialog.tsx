@@ -369,7 +369,7 @@ function DraftsForm({
 
   const isRunning = Boolean(drafts?.run);
   const isBlocked = isRunning || drafts?.sending === true || assignees.status === 'loading';
-  const send = async (indexes: number[]) => {
+  const send = async (indexes: number[], isRepeat = false) => {
     const names = indexes.flatMap((index) => [
       draftField(index, 'title'),
       draftField(index, 'description'),
@@ -377,9 +377,15 @@ function DraftsForm({
     if (!(await form.trigger(names, { shouldFocus: true }))) return;
     // Read after the wait: a second press may have begun a run during it.
     const current = getThreadDrafts(draftsKey);
-    if (current?.edited?.requestId !== requestId || current?.run || current?.sending) return;
-    const rows = indexes.flatMap<DraftTaskToSend>((index) => {
-      const task = draftTaskSchema.safeParse(current?.edited?.tasks[index]);
+    const latest = current?.edited;
+    if (!latest || latest.requestId !== requestId || current.run || current.sending) return;
+    // Only what the pressed button is for: the rows may have changed during the wait too.
+    const allowed = isRepeat
+      ? indexes.filter((index) => latest.results[index]?.status === 'unknown')
+      : rowsToSend(latest).filter((index) => indexes.includes(index));
+    if (allowed.length === 0) return;
+    const rows = allowed.flatMap<DraftTaskToSend>((index) => {
+      const task = draftTaskSchema.safeParse(latest.tasks[index]);
       if (!task.success) return [];
       const assigneeId = knownAssignee(task.data.assigneeId, assignees);
       return [{ index, task: { ...task.data, assigneeId } }];
@@ -408,7 +414,7 @@ function DraftsForm({
               assignees={assignees}
               result={edited?.results[index] ?? null}
               locked={isRunning}
-              onSendAgain={() => void send([index])}
+              onSendAgain={() => void send([index], true)}
             />
           ))}
         </ol>

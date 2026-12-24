@@ -14,8 +14,12 @@ export type DraftTaskResult =
     }
   /** The server said no; `null` when there was no connection to send it over. */
   | { status: 'failed'; error: unknown }
-  /** No answer: the task may exist, so only the person may send it again. */
-  | { status: 'unknown' };
+  /**
+   * A request without an answer: the task may exist, so only the person may send it again. The row
+   * stays so until a request creates the task. `repeatError` is why the last repeat did not, as in
+   * `failed`; it says nothing about the requests before it.
+   */
+  | { status: 'unknown'; repeatError?: unknown };
 
 /** The drafts of one answer, as the person has edited them. A row is known by its index. */
 interface EditedDrafts {
@@ -159,10 +163,14 @@ export function setTaskResult(key: string, index: number, result: DraftTaskResul
   );
 }
 
-/** Whether every task the person kept exists: nothing is left to come back to. */
+/**
+ * Whether every task the person kept exists: nothing is left to come back to. A task that may exist
+ * is, ticked or not: nothing else remembers it.
+ */
 export function isFinished({ tasks, results }: EditedDrafts): boolean {
   return (
     results.some((result) => result?.status === 'created') &&
+    results.every((result) => result?.status !== 'unknown') &&
     tasks.every((task, index) => !task.create || results[index]?.status === 'created')
   );
 }

@@ -206,6 +206,7 @@ function DraftTaskResultText({
 }) {
   const t = useTranslations('task.aiDrafts.result');
   const errorText = useApiErrorText();
+  const reasonOf = (error: unknown) => (error === null ? t('offline') : errorText(error));
   switch (result.status) {
     case 'sending':
       return t('sending');
@@ -224,11 +225,7 @@ function DraftTaskResultText({
         </>
       );
     case 'failed':
-      return (
-        <span className="text-danger">
-          {t('failed', { reason: result.error === null ? t('offline') : errorText(result.error) })}
-        </span>
-      );
+      return <span className="text-danger">{t('failed', { reason: reasonOf(result.error) })}</span>;
     case 'unknown':
       return (
         <>
@@ -236,6 +233,9 @@ function DraftTaskResultText({
           <Link href={routes.projectTasks(workspaceSlug, projectKey)} className={linkClassName}>
             {t('tasks')}
           </Link>
+          {result.repeatError === undefined
+            ? null
+            : ` ${t('repeatFailed', { reason: reasonOf(result.repeatError) })}`}
         </>
       );
   }

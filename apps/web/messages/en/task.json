@@ -133,7 +133,7 @@
     "summary": "{created, plural, =0 {No tasks created.} one {# task created.} other {# tasks created.}}{failed, plural, =0 {} other { Not created: #.}}{unknown, plural, =0 {} other { No answer: #.}}{left, plural, =0 {} other { Not sent yet: #.}}",
     "stopped": "{created, plural, =0 {No tasks created} one {# task created} other {# tasks created}}",
     "stoppedLeft": "{left, plural, one {# task was} other {# tasks were}} not created. The drafts are kept until you reload the page.",
-    "stoppedNoAnswer": "No answer from the server",
+    "stoppedNoAnswer": "Not clear whether the task was created",
     "stoppedUnknown": "No answer about one task: it may have been created. Check the project’s tasks.",
     "stoppedRefused": "The assignee wasn’t set: {keys}.",
     "stoppedUnconfirmed": "No answer about the assignee, check it: {keys}.",
@@ -144,7 +144,8 @@
       "assigneeUnconfirmed": "No answer about the assignee. Check it in the task.",
       "failed": "Not created. {reason}",
       "offline": "No connection, so nothing was sent.",
-      "unknown": "No answer from the server: the task may have been created. Check the project’s tasks.",
+      "unknown": "No answer from the server: the task may have been created. Check the project’s tasks before you send it again, or it may appear twice.",
+      "repeatFailed": "The repeat didn’t go through. {reason}",
       "tasks": "Open the tasks",
       "sendAgain": "Send again"
     }

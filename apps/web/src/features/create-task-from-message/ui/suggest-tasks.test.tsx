@@ -171,10 +171,18 @@ async function openForm() {
 }
 
 /** "Send again" ignores the pointer right after a run; this is somebody who has read the row. */
+const realNow = performance.now.bind(performance);
+let settledMs = 0;
 const letSettle = () => {
-  const now = performance.now.bind(performance);
-  vi.spyOn(performance, 'now').mockImplementation(() => now() + SETTLED_PRESS_GUARD_MS);
+  settledMs += SETTLED_PRESS_GUARD_MS;
+  vi.spyOn(performance, 'now').mockImplementation(() => realNow() + settledMs);
 };
+
+/** Opens the window again on a form where maybe nothing is left to create. */
+async function reopenForm() {
+  await open();
+  await screen.findByRole('group', { name: 'Task 1' });
+}
 
 const setOnline = (isOnline: boolean) => {
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(isOnline);
@@ -471,6 +479,201 @@ describe('the form', () => {
     await ended();
   });
 
+  describe('a task whose answer was lost', () => {
+    const again = () => within(row(1)).getByRole('button', { name: 'Send again' });
+    const useLostTask = (second: () => Response) =>
+      useApi([draft('One')], (_body, attempt) =>
+        attempt === 1 ? HttpResponse.error() : attempt === 2 ? second() : undefined,
+      );
+    const loseTheAnswer = async () => {
+      renderThread();
+      await openForm();
+      await user.click(createButton());
+      await screen.findByText('No tasks created. No answer: 1.');
+      letSettle();
+    };
+
+    it('stays unclear when "Send again" is refused, until a send creates it', async () => {
+      const api = useLostTask(() => refusal(429, 'request.rate_limited'));
+      await loseTheAnswer();
+      await user.click(again());
+      await waitFor(() => {
+        expect(within(row(1)).getByRole('status')).toHaveTextContent(
+          'The repeat didn’t go through',
+        );
+      });
+      expect(status()).toHaveTextContent('No tasks created. No answer: 1.');
+      expect(within(row(1)).getByRole('status')).toHaveTextContent('may have been created');
+      expect(createButton()).toBeDisabled();
+
+      await close();
+      await reopenForm();
+      expect(within(row(1)).getByRole('status')).toHaveTextContent('may have been created');
+      expect(createButton()).toBeDisabled();
+
+      letSettle();
+      await user.click(again());
+      expect(await screen.findByText('1 task created.')).toBeInTheDocument();
+      expect(api.created).toHaveLength(3);
+    });
+
+    it('stays unclear when "Send again" had no connection', async () => {
+      const api = useLostTask(() => HttpResponse.error());
+      await loseTheAnswer();
+      setOnline(false);
+      await user.click(again());
+      await waitFor(() => {
+        expect(within(row(1)).getByRole('status')).toHaveTextContent('nothing was sent');
+      });
+      setOnline(true);
+      expect(status()).toHaveTextContent('No tasks created. No answer: 1.');
+      expect(createButton()).toBeDisabled();
+      await user.click(createButton());
+      expect(api.created).toHaveLength(2);
+    });
+
+    it('is not called "not created" by the toast when its repeat is refused after closing', async () => {
+      useLostTask(() => refusal(429, 'request.rate_limited'));
+      await loseTheAnswer();
+      const held = holdAnswer(() => refusal(429, 'request.rate_limited'));
+      server.use(http.post(TASKS, held.handler, { once: true }));
+      await user.click(again());
+      await held.asked;
+      await close();
+      held.answer();
+      await waitFor(() => {
+        expect(toast).toHaveBeenCalledTimes(1);
+      });
+      expect(toast).toHaveBeenCalledWith({
+        palette: 'warning',
+        title: 'Not clear whether the task was created',
+        description:
+          'No answer about one task: it may have been created. Check the project’s tasks.',
+      });
+    });
+
+    it('is kept for the next opening even when it is unticked', async () => {
+      const api = useApi([draft('One'), draft('Two')], ({ title }) =>
+        title === 'One' ? HttpResponse.error() : undefined,
+      );
+      renderThread();
+      await openForm();
+      await user.click(createButton());
+      await screen.findByText('No tasks created. No answer: 1. Not sent yet: 1.');
+      await user.click(createButton());
+      await screen.findByText('1 task created. No answer: 1.');
+      await user.click(within(row(1)).getByRole('checkbox'));
+      await close();
+      await reopenForm();
+      expect(within(row(1)).getByRole('status')).toHaveTextContent('may have been created');
+      expect(api.requests).toHaveLength(1);
+    });
+  });
+
+  it('does not say that nothing was sent when the connection came back during the request', async () => {
+    useApi([draft('One')], () => {
+      setOnline(true);
+      return HttpResponse.error();
+    });
+    renderThread();
+    await openForm();
+    setOnline(false);
+    await user.click(createButton());
+    expect(await screen.findByText('No tasks created. No answer: 1.')).toBeInTheDocument();
+    expect(createButton()).toBeDisabled();
+  });
+
+  // Every order counts what the server has saved and compares it with what the rows say.
+  it.each(Array.from({ length: 12 }, (_, index) => index + 1))(
+    'never says "not created" about a saved task, in the random order %i',
+    async (seed) => {
+      let state = seed * 7919;
+      const pick = <T,>(items: readonly T[]): T => {
+        state = (state * 48271) % 2147483647;
+        return items[state % items.length] as T;
+      };
+      const TITLES = ['One', 'Two', 'Three'] as const;
+      const saved = { One: 0, Two: 0, Three: 0 };
+      const sent = { One: 0, Two: 0, Three: 0 };
+      const steps: string[] = [];
+      let isOffline = false;
+      useApi(
+        TITLES.map((title) => draft(title, title === 'Two' ? ANN.id : null)),
+        (body) => {
+          const title = body.title as (typeof TITLES)[number];
+          sent[title] += 1;
+          const outcome = isOffline ? 'offline' : pick(['ok', '4xx', '5xx', 'lost'] as const);
+          steps.push(`${title}: ${outcome}`);
+          if (outcome === 'offline') return HttpResponse.error();
+          if (outcome === '4xx') return refusal(429, 'request.rate_limited');
+          if (outcome === 'ok' || pick([true, false])) saved[title] += 1;
+          if (outcome === '5xx') return refusal(500, 'server.internal');
+          return outcome === 'lost' ? HttpResponse.error() : undefined;
+        },
+      );
+      let patches = 0;
+      server.use(
+        http.patch(`${TASKS}/:key`, () => {
+          patches += 1;
+          return pick([
+            () => HttpResponse.json({}),
+            () => refusal(409, 'task.version_conflict'),
+            () => refusal(500, 'server.internal'),
+            () => HttpResponse.error(),
+          ])();
+        }),
+      );
+      const textOf = (index: number) => within(row(index + 1)).getByRole('status').textContent;
+      const total = () => Object.values(sent).reduce((sum, count) => sum + count, 0);
+      /** The press has sent something, and its run has ended. */
+      const settled = (before: number) =>
+        waitFor(() => {
+          expect(total()).toBeGreaterThan(before);
+          expect(status()).not.toHaveTextContent('Creating tasks');
+        });
+      const isDisabled = (button: HTMLElement) => button.hasAttribute('disabled');
+      renderThread();
+      await openForm();
+
+      for (let step = 0; step < 8; step += 1) {
+        const texts = TITLES.map((_, index) => textOf(index));
+        if (texts.every((text) => text.startsWith('Created'))) break;
+        const before = { ...sent };
+        const repeats = screen.queryAllByRole('button', { name: 'Send again' });
+        const isRepeat = repeats.length > 0 && (isDisabled(createButton()) || pick([true, false]));
+        const button = isRepeat ? pick(repeats) : createButton();
+        isOffline = pick([true, false, false, false]);
+        steps.push(`${isRepeat ? 'send again' : 'create'}${isOffline ? ' offline' : ''}`);
+        setOnline(!isOffline);
+        // `fireEvent` has no `detail`, as the keyboard: the guard of a double tap lets it through.
+        const sentBefore = total();
+        fireEvent.click(button);
+        await settled(sentBefore);
+        setOnline(true);
+
+        if (!isRepeat) {
+          TITLES.forEach((title, index) => {
+            const mayBeSent = texts[index] === '' || texts[index]?.startsWith('Not created');
+            if (!mayBeSent) expect(sent[title], steps.join(', ')).toBe(before[title]);
+          });
+        }
+        if (pick([true, false]) && !TITLES.every((_, i) => textOf(i).startsWith('Created'))) {
+          steps.push('close and reopen');
+          await close();
+          await reopenForm();
+        }
+        TITLES.forEach((title, index) => {
+          const text = textOf(index);
+          const trail = `${title} says "${text}" after ${steps.join(', ')}`;
+          if (text === '' || text.startsWith('Not created')) expect(saved[title], trail).toBe(0);
+          else if (text.startsWith('Created')) expect(saved[title], trail).toBeGreaterThan(0);
+          else expect(text, trail).toContain('may have been created');
+        });
+      }
+      expect(patches).toBeLessThanOrEqual(1);
+    },
+  );
+
   it('knows that nothing was sent when there was no connection', async () => {
     const api = useApi([draft('One'), draft('Two')], () => HttpResponse.error());
     renderThread();
@@ -728,7 +931,7 @@ describe('what outlives the window', () => {
     });
     expect(toast).toHaveBeenCalledWith({
       palette: 'warning',
-      title: 'No answer from the server',
+      title: 'Not clear whether the task was created',
       description:
         'No answer about one task: it may have been created. Check the project’s tasks. ' +
         '2 tasks were not created. The drafts are kept until you reload the page.',

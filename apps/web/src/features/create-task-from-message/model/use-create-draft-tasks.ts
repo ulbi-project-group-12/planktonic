@@ -11,6 +11,7 @@ import { getSessionStamp, isApiError, useTaskUpdate } from '@/shared/api';
 import type { DraftTask } from './task-drafts-schema';
 import {
   dropFinishedDrafts,
+  getThreadDrafts,
   isWindowOpen,
   noteWindow,
   setTaskResult,
@@ -97,8 +98,9 @@ export function useCreateDraftTasks({
       });
     } catch (error) {
       if (isRefused(error)) return { status: 'failed', error };
-      // Without a network at the start, a network failure means that nothing has left.
-      if (wasOffline && error instanceof TypeError) return { status: 'failed', error: null };
+      // Without a network from start to end, a network failure means that nothing has left.
+      if (wasOffline && !navigator.onLine && error instanceof TypeError)
+        return { status: 'failed', error: null };
       return { status: 'unknown' };
     }
     if (session !== getSessionStamp()) return null;
@@ -127,8 +129,14 @@ export function useCreateDraftTasks({
     for (const [done, { index, task }] of rows.entries()) {
       if (!opening.isOpen) break;
       updateThreadDrafts(key, () => ({ run: { done, total: rows.length } }));
+      const mayExist = getThreadDrafts(key)?.edited?.results[index]?.status === 'unknown';
       setTaskResult(key, index, { status: 'sending' });
-      const result = await createOne(task, session);
+      const answer = await createOne(task, session);
+      // A repeat that failed proves nothing about the request before it.
+      const result: DraftTaskResult | null =
+        mayExist && answer?.status === 'failed'
+          ? { status: 'unknown', repeatError: answer.error }
+          : answer;
       // After a sign-out there is nobody to tell.
       if (result === null || session !== getSessionStamp()) return;
       setTaskResult(key, index, result);
