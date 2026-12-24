@@ -1,11 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { SettingsService } from '../../core/settings/settings.service.js';
-import { aiSwitchState } from './ai-switch.js';
+import { aiSwitchNow, aiSwitchState } from './ai-switch.js';
 
 const settings = (fresh: boolean, enabled: boolean) =>
-  ({ ensureFresh: () => Promise.resolve(fresh), get: () => enabled }) as unknown as SettingsService;
+  ({
+    ensureFresh: () => Promise.resolve(fresh),
+    isFresh: () => fresh,
+    get: () => enabled,
+  }) as unknown as SettingsService;
 
-describe('aiSwitchState', () => {
+describe('the switch of the AI', () => {
   it.each([
     [true, true, 'on'],
     [true, false, 'off'],
@@ -14,5 +18,19 @@ describe('aiSwitchState', () => {
     [false, false, 'unknown'],
   ] as const)('fresh=%s enabled=%s is %s', async (fresh, enabled, state) => {
     expect(await aiSwitchState(settings(fresh, enabled))).toBe(state);
+    expect(aiSwitchNow(settings(fresh, enabled))).toBe(state);
+  });
+
+  it('is read again before the answer only where the caller can wait', async () => {
+    let fresh = false;
+    const stub = settings(true, true);
+    vi.spyOn(stub, 'isFresh').mockImplementation(() => fresh);
+    vi.spyOn(stub, 'ensureFresh').mockImplementation(() => {
+      fresh = true;
+      return Promise.resolve(true);
+    });
+
+    expect(aiSwitchNow(stub)).toBe('unknown');
+    expect(await aiSwitchState(stub)).toBe('on');
   });
 });

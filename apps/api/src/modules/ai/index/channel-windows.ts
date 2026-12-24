@@ -27,7 +27,7 @@ export interface WindowMessage {
   seq: bigint;
   authorName: string;
   bodyText: string;
-  /** Raw Markdown of a forwarded message: every reader of the channel sees it. */
+  /** Raw Markdown of a forwarded message; null too when its source may not be indexed. */
   forwardedBody: string | null;
   createdAt: Date;
   editedAt: Date | null;

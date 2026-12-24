@@ -33,7 +33,8 @@ interface Row {
   id: string;
   seq: bigint;
   bodyText: string;
-  forwardedBody: null;
+  forwardedBody: string | null;
+  forwardedChannelId: string | null;
   createdAt: Date;
   editedAt: Date | null;
   deletedAt: Date | null;
@@ -53,6 +54,8 @@ interface Chunk {
 let channel: { type: string; name: string | null; lastSeq: bigint } | null;
 let rows: Row[];
 let chunks: Map<string, Chunk>;
+/** The other channels of the workspace, by id. */
+let sources: Map<string, string>;
 let writeError: Error | undefined;
 
 /** The queries of AiChunkRepository, answered from memory. */
@@ -83,7 +86,17 @@ const prisma = {
     }
     return Promise.resolve(0);
   },
-  channel: { findUnique: () => Promise.resolve(channel) },
+  channel: {
+    findUnique: () => Promise.resolve(channel),
+    findMany: ({ where }: { where: Prisma.ChannelWhereInput }) => {
+      expect(where.workspace).toEqual({ channels: { some: { id: CHANNEL } } });
+      const { in: ids } = where.id as { in: string[] };
+      const { in: types } = where.type as { in: string[] };
+      return Promise.resolve(
+        ids.filter((id) => types.includes(sources.get(id) ?? '')).map((id) => ({ id })),
+      );
+    },
+  },
   message: {
     findMany: ({ where }: { where: { OR: { seq: { gte: bigint; lte: bigint } }[] } }) =>
       Promise.resolve(
@@ -124,7 +137,10 @@ const gate = {
 const updateData = vi.fn<(data: unknown) => Promise<void>>();
 const moveToDelayed = vi.fn<(timestamp: number, token?: string) => Promise<void>>();
 let aiEnabled: () => boolean;
+/** Whether the settings can be read. */
 let settingsFresh: () => boolean;
+/** The snapshot got too old; a read makes it fresh again. */
+let snapshotOld: boolean;
 let beforeDelete: (() => void) | undefined;
 let data: Record<string, string>;
 
@@ -142,7 +158,12 @@ function run({ batchSize = 10, configured = true, model = 'bge-m3' } = {}): Prom
     gate as unknown as ProviderGate,
   );
   const settings = settingsStub();
-  vi.spyOn(settings, 'ensureFresh').mockImplementation(() => Promise.resolve(settingsFresh()));
+  const isFresh = () => settingsFresh() && !snapshotOld;
+  vi.spyOn(settings, 'isFresh').mockImplementation(isFresh);
+  vi.spyOn(settings, 'ensureFresh').mockImplementation(() => {
+    if (settingsFresh()) snapshotOld = false;
+    return Promise.resolve(isFresh());
+  });
   vi.spyOn(settings, 'get').mockImplementation(() => aiEnabled());
   const repository = new AiChunkRepository(prisma as unknown as PrismaService);
   const processor = new AiIndexProcessor(
@@ -169,6 +190,7 @@ function post(count: number, text = SECRET): void {
       seq,
       bodyText: `${text} ${String(seq)}`,
       forwardedBody: null,
+      forwardedChannelId: null,
       createdAt: new Date('2026-12-22T09:00:00Z'),
       editedAt: null,
       deletedAt: null,
@@ -187,9 +209,11 @@ beforeEach(() => {
   channel = { type: 'PUBLIC', name: 'general', lastSeq: 0n };
   rows = [];
   chunks = new Map();
+  sources = new Map();
   writeError = undefined;
   aiEnabled = () => true;
   settingsFresh = () => true;
+  snapshotOld = false;
   beforeDelete = undefined;
   data = { channelId: CHANNEL };
   gate.acquire.mockReset().mockResolvedValue({ allowed: true, day: 1 });
@@ -352,6 +376,25 @@ describe('ai.index reindex-channel', () => {
       expect(fake.requests).toHaveLength(0);
     });
 
+    it('is not sent after a wait for the settings that follows its last read', async () => {
+      post(5);
+      let reads = 0;
+      const { findMany } = prisma.message;
+      vi.spyOn(prisma.message, 'findMany').mockImplementation((query) => {
+        reads += 1;
+        // The third read is the last one before the call. To read the settings again would work.
+        if (reads === 3) snapshotOld = true;
+        return findMany(query);
+      });
+
+      expect(await failure()).toBeInstanceOf(DelayedError);
+      expect(fake.requests).toHaveLength(0);
+
+      // No try is spent: the job reads everything again and goes on.
+      expect(data).toEqual({ channelId: CHANNEL });
+      expect(await run()).toMatchObject({ outcome: 'DONE', counts: { embedded: 1 } });
+    });
+
     it('is left out after three tries, and its old row goes', async () => {
       post(35);
       await run();
@@ -398,6 +441,89 @@ describe('ai.index reindex-channel', () => {
     // Not a failure either: the provider did answer.
     expect(result).toMatchObject({ outcome: 'PARTIAL', counts: { unsettled: 1 } });
     expect(fake.requests).toHaveLength(3);
+  });
+
+  describe('text forwarded to the channel', () => {
+    const SOURCE = '0198c1a2-0000-7000-8000-0000000000b1';
+    const forwarded = (seq: number, bodyText: string, source: string | null = SOURCE) =>
+      Object.assign(rows[seq - 1]!, {
+        bodyText,
+        forwardedBody: `**words** of the source ${String(seq)}`,
+        forwardedChannelId: source,
+      });
+
+    it.each(['PUBLIC', 'PRIVATE'])('is indexed from a %s channel', async (type) => {
+      post(2);
+      sources.set(SOURCE, type);
+      forwarded(2, 'my note');
+
+      await run();
+
+      expect(chunks.get('1:0')?.content).toMatch(/\nmy note\nwords of the source 2$/);
+    });
+
+    it.each([
+      ['a direct conversation', SOURCE, 'DM'],
+      ['a group conversation', SOURCE, 'GROUP'],
+      ['a channel that is gone', SOURCE, undefined],
+      ['an unknown place', null, undefined],
+    ])('is left out from %s, and the note stays', async (_name, source, type) => {
+      post(3);
+      if (type !== undefined) sources.set(SOURCE, type);
+      forwarded(2, 'my note', source);
+      // Without a note nothing is left of the message.
+      forwarded(3, '', source);
+
+      expect(await run()).toMatchObject({ outcome: 'DONE', counts: { embedded: 1 } });
+
+      expect(fake.inputs.flat()).toEqual([expect.stringMatching(/\nmy note$/)]);
+      expect(fake.inputs.flat().join()).not.toContain('words of the source');
+      expect(chunks.get('1:0')?.messageIds).toEqual(['m1', 'm2']);
+      // The next run builds the same text.
+      expect(await rerun()).toEqual([]);
+    });
+
+    it('is not sent when its source goes while the call waits for its slot', async () => {
+      post(1);
+      sources.set(SOURCE, 'PRIVATE');
+      forwarded(1, 'my note');
+      gate.acquire.mockImplementationOnce(() => {
+        sources.delete(SOURCE);
+        return Promise.resolve({ allowed: true, day: 1 });
+      });
+
+      expect(await run()).toMatchObject({ outcome: 'DONE', counts: { embedded: 1, stale: 0 } });
+
+      expect(fake.inputs.flat()).toEqual([expect.stringMatching(/\nmy note$/)]);
+    });
+
+    it('loses its vector when its source goes while the provider works', async () => {
+      post(1);
+      sources.set(SOURCE, 'PRIVATE');
+      forwarded(1, 'my note');
+      fake.whileOpen = () => {
+        sources.delete(SOURCE);
+      };
+
+      expect(await run()).toMatchObject({ outcome: 'DONE', counts: { embedded: 1, stale: 1 } });
+
+      expect(chunks.get('1:0')?.content).toMatch(/\nmy note$/);
+    });
+
+    it('costs one query for all sources of a read', async () => {
+      post(20);
+      for (let seq = 1; seq <= 20; seq += 1) {
+        const source = `source-${String(seq % 5)}`;
+        sources.set(source, 'PUBLIC');
+        forwarded(seq, 'my note', source);
+      }
+      const messageReads = vi.spyOn(prisma.message, 'findMany');
+      const sourceReads = vi.spyOn(prisma.channel, 'findMany');
+
+      await run();
+
+      expect(sourceReads).toHaveBeenCalledTimes(messageReads.mock.calls.length);
+    });
   });
 
   describe('after a change of the model', () => {

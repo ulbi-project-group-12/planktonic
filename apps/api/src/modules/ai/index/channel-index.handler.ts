@@ -82,12 +82,13 @@ const TEXT_REFUSED_STATUSES: readonly (number | undefined)[] = [400, 413, 422];
  * by its place, so it does not keep the rest of the channel out. The job then ends `PARTIAL`, and
  * the next command tries the text again. When nothing of the channel is in the index, it fails.
  *
- * What people did meanwhile counts at every step. The text is read again right before its call: a
- * deleted or edited one does not go out, only a request already on its way does. It is read once
+ * What people did meanwhile counts at every step. The text is read again right before its call: one
+ * that this read no longer finds, or finds changed, does not go out. It is read once
  * more under a lock before its vector is stored. What changed is built and tried again.
  *
  * Private channels are indexed like public ones, archived ones too; the search checks the reader.
- * Direct and group conversations are not (the lead's decision, 2026-12-22).
+ * Direct and group conversations are not (the lead's decision, 2026-12-22), and neither is their
+ * text that somebody forwarded to a channel (`readWindowMessages`).
  */
 @Injectable()
 export class ChannelIndexHandler implements AiIndexJobHandler {
@@ -99,7 +100,7 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
     private readonly embedder: AiEmbedder,
   ) {}
 
-  async run({ data, save, confirmSend }: AiIndexRun): Promise<AiIndexResult> {
+  async run({ data, save, confirmSend, confirmSendNow }: AiIndexRun): Promise<AiIndexResult> {
     const job = JobData.parse(data);
     const { channelId } = job;
     const { model } = this.embedder;
@@ -221,8 +222,8 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
                 await confirmSend();
                 const changed = await this.changedSince(channelId, model, batch);
                 if (changed.length > 0) throw new BatchChangedError(changed);
-                // Once more, from memory: the switch may have gone off during those reads.
-                await confirmSend();
+                // The switch may have gone off during those reads. No wait from here to the call.
+                confirmSendNow();
               },
             });
             const stale = await this.store(channelId, model, batch, (at) => vectors[at], counts);

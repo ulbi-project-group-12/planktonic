@@ -1,14 +1,23 @@
 import type { SettingsService } from '../../core/settings/settings.service.js';
 
+type AiSwitchState = 'on' | 'off' | 'unknown';
+
 /**
- * The admin's switch `ai.enabled`, for the moment right before a text goes to a provider.
+ * The admin's switch `ai.enabled`, before a text goes to a provider. It may wait some seconds for a
+ * fresh read of the settings.
  * `unknown`: the settings were never read, or not within the limit of ADR-0007, so the switch may
  * have changed since. Nothing may be sent then: only `on` is a permission.
  */
 export async function aiSwitchState(
-  settings: Pick<SettingsService, 'ensureFresh' | 'get'>,
-): Promise<'on' | 'off' | 'unknown'> {
-  if (!(await settings.ensureFresh())) return 'unknown';
+  settings: Pick<SettingsService, 'ensureFresh' | 'isFresh' | 'get'>,
+): Promise<AiSwitchState> {
+  await settings.ensureFresh();
+  return aiSwitchNow(settings);
+}
+
+/** The same from memory, without a wait: for a check between the last read of a text and its call. */
+export function aiSwitchNow(settings: Pick<SettingsService, 'isFresh' | 'get'>): AiSwitchState {
+  if (!settings.isFresh()) return 'unknown';
   return settings.get('ai.enabled') ? 'on' : 'off';
 }
 

@@ -99,23 +99,33 @@ The command writes an outbox row and an audit record (`ai_index.reindex_channel`
 `target_id`) in one transaction. The worker does the work in the background, sends message text to the
 embedding provider and logs how the job ended, with its counts unless it failed:
 
-- `DONE`: the whole channel is indexed. An empty index is normal for a channel without text.
+- `DONE`: every window of the channel is indexed. Of a message longer than 2000 characters only the
+  first 2000 are in the index. An empty index is normal for a channel without text.
 - `PARTIAL`: `refused=N` pieces of text got no usable answer, or `unsettled=N` changed at every try, or
-  a worker with another model wrote rows meanwhile. The rest is indexed. Run the command again.
+  a worker with another model wrote rows meanwhile. The rest is indexed. Run the command again. Every
+  run sends the refused pieces again, and they count against the daily limit (`AI_SHARED_EMBED_TPD`)
+  each time, so do not repeat it when the log shows the same pieces refused for the same reason.
 - failed: pieces were refused and nothing of the channel is indexed with the current model, or 20 were
-  refused on one page of 50 windows. Check `AI_EMBED_MODEL` and the provider, then run the command
-  again.
+  refused on one page of 50 windows. Look at the worker's log first: the lines with
+  `no usable vector for the chunks` name the pieces and the reason, with the provider's status. The
+  same reason for all of them points to `AI_EMBED_MODEL` or the provider; otherwise the texts
+  themselves may be at fault. Run the command again once the cause is gone.
 - `SKIPPED`: the channel was deleted meanwhile.
-- `DISABLED`: AI was switched off (`ai.enabled`) while the job ran. No more calls are made; text that
-  earlier calls sent stays sent. When AI is off, or the `EMBED_*` variables are missing, before the job
-  starts, nothing is sent and no line with counts is logged. Run the command again later.
+- `DISABLED`: the worker saw AI switched off (`ai.enabled`) while the job ran. It makes no more calls;
+  text that earlier calls sent stays sent. When it had seen that before the job started, or the
+  `EMBED_*` variables are missing, nothing is sent and no line with counts is logged. Run the command
+  again later.
 
-The worker's copy of the system settings counts for 60 seconds after it was read. When it is older and
-cannot be read again, the job waits and sends nothing (`nothing more is sent` in the log).
+Switching AI off normally reaches the worker within 2 seconds, through Redis. If that notice is lost,
+the worker can go on sending for up to 60 seconds: its copy of the system settings counts for that long
+after it was read. When the copy is older and cannot be read again, the job waits and sends nothing
+(`nothing more is sent` in the log).
 
 Running the command twice is safe: windows that did not change are not sent again. After a change of
 `AI_EMBED_MODEL` everything is sent, and paid for, again. Direct and group conversations are
-refused (`ai_index.channel_not_indexed`), an unknown id too (`ai_index.channel_not_found`).
+refused (`ai_index.channel_not_indexed`), an unknown id too (`ai_index.channel_not_found`). Text that
+somebody forwarded from such a conversation to a channel is not sent either, only the note on it. The
+same goes for text whose source channel no longer exists.
 
 ## Locally
 
