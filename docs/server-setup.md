@@ -514,7 +514,7 @@ done
 printf 'GlitchTip token: '; read -rs TOKEN; echo
 ```
 
-Store the same value in both environments. The last command prints a short checksum: note it for step 9.
+Store the same value in both environments. The last command prints a short checksum: note it for step 8.
 
 ```bash
 for env in staging production; do printf '%s' "$TOKEN" | gh secret set SENTRY_AUTH_TOKEN --env "$env"; done
@@ -584,21 +584,7 @@ gh run view "$run" --log | grep -E 'source maps to Sentry|source map upload fail
   upload: step 5. `Permission denied (publickey)`: step 6. Then repeat this step. A failed deploy
   leaves the running version in place.
 
-**8. No repository-level copies.** The environments must be the only place. Do this only when step 7 is
-green: there is no undo. "Not found" is a fine answer to a delete.
-
-```bash
-gh secret list
-for name in DEPLOY_HOST DEPLOY_KNOWN_HOSTS DEPLOY_SSH_KEY SENTRY_AUTH_TOKEN; do
-  gh secret delete "$name"
-done
-```
-
-- Check: `gh secret list` shows none of the four. Then repeat the staging deploy of step 7: it now
-  proves that all the values come from the environment.
-- Back: if a deploy reports an empty secret, repeat its step, 4, 5 or 6.
-
-**9. Proof from a branch and a tag.** A throw-away workflow prints `set` or `empty` for each secret.
+**8. Proof from a branch and a tag.** A throw-away workflow prints `set` or `empty` for each secret.
 Only the run from the tag may read the `production` secrets, and there the workflow also tries them: it
 logs in to the server, runs nothing, and reads the release list in GlitchTip with the token. It prints
 the key's fingerprint and the token's checksum, never a value.
@@ -665,12 +651,13 @@ publish a release from it.
 git tag v0.0.0-secret-proof && git push origin v0.0.0-secret-proof
 ```
 
-- Check, in the logs of the two runs:
+- Check, in the logs of the two runs. `no-environment` may still print `set`: that is a repository-level
+  copy, which step 9 removes.
 
-  | Run from                      | `no-environment` | `staging`                | `production`             |
-  | ----------------------------- | ---------------- | ------------------------ | ------------------------ |
-  | the branch                    | four `empty`     | refused, no step has run | refused, no step has run |
-  | the `v0.0.0-secret-proof` tag | four `empty`     | refused, no step has run | four `set`, job is green |
+  | Run from                      | `staging`                | `production`             |
+  | ----------------------------- | ------------------------ | ------------------------ |
+  | the branch                    | refused, no step has run | refused, no step has run |
+  | the `v0.0.0-secret-proof` tag | refused, no step has run | four `set`, job is green |
 
 - After step 6 the fingerprint in the `production` log must be the new key's, and after step 5 the
   checksum must be the one you noted: a login or a read alone could also come from the old value.
@@ -678,7 +665,31 @@ git tag v0.0.0-secret-proof && git push origin v0.0.0-secret-proof
   the run. A green `production` job has logged in to the server and read GlitchTip.
 - Back: if `production` fails or shows an old value, repeat step 4, 5 or 6 for that secret, then
   `gh run rerun <run>` on the tag's run.
-- Clean up, once both runs have finished:
+
+**9. No repository-level copies.** The environments must be the only place. There is no undo, so do this
+only when steps 7 and 8 are green and both `gh secret list --env <env>` show all four names. "Not
+found" is a fine answer to a delete.
+
+```bash
+gh secret list
+for name in DEPLOY_HOST DEPLOY_KNOWN_HOSTS DEPLOY_SSH_KEY SENTRY_AUTH_TOKEN; do
+  gh secret delete "$name"
+done
+```
+
+Then run both proofs again:
+
+```bash
+for run in $(gh run list --commit "$(git rev-parse chore/secret-proof)" --json databaseId --jq '.[].databaseId'); do
+  gh run rerun "$run"
+done
+```
+
+- Check: `gh secret list` shows none of the four. In both runs `no-environment` prints four `empty`, and
+  the rest is as in step 8. Then repeat the staging deploy of step 7. Now every value comes from the
+  environments.
+- Back: if a value is empty, repeat its step, 4, 5 or 6.
+- Clean up, once everything has finished:
 
   ```bash
   for run in $(gh run list --commit "$(git rev-parse chore/secret-proof)" --json databaseId --jq '.[].databaseId'); do
@@ -693,8 +704,8 @@ git tag v0.0.0-secret-proof && git push origin v0.0.0-secret-proof
 server and GlitchTip refuse an old value for both environments at once.
 
 If you did step 5, revoke the old token in GlitchTip. If you did not do step 6, stop here: the key on
-the server is the one in use. Otherwise work on the server (`ssh deploy@<server-ip>`), and keep that
-session open until the end.
+the server is the one in use. Otherwise open two sessions on the server (`ssh deploy@<server-ip>`),
+work in one, and keep both until the end.
 
 Find the old CI key: the fingerprint that logged in during the deploys before step 6.
 
@@ -704,26 +715,39 @@ sudo journalctl -u ssh --since '7 days ago' | grep 'Accepted publickey for deplo
 ```
 
 Stop if a person or another service also logs in with that key: give them their own key first.
-Compare it with your own (`ssh-keygen -lf <your key>.pub`). Then run this; `diff` must show that only
-the old key's line is gone:
+Compare it with your own (`ssh-keygen -lf <your key>.pub`). Then write the new list next to the live
+one, which stays as it is:
 
 ```bash
 old='SHA256:<fingerprint of the old CI key>'
-cd ~/.ssh && cp -p authorized_keys authorized_keys.bak
+cd ~/.ssh && cp -p authorized_keys authorized_keys.bak && cp -p authorized_keys.bak authorized_keys.new
 while IFS= read -r line || [ -n "$line" ]; do
   fp=$(printf '%s\n' "$line" | ssh-keygen -lf - 2>/dev/null | cut -d' ' -f2)
   [ "$fp" = "$old" ] || printf '%s\n' "$line"
 done < authorized_keys.bak > authorized_keys.new
 diff authorized_keys.bak authorized_keys.new
+ls -l authorized_keys authorized_keys.new
+wc -l authorized_keys.bak authorized_keys.new
+ssh-keygen -lf authorized_keys.new
 ```
 
-Only when `diff` shows just the old key: `cat authorized_keys.new > authorized_keys`.
+Go on only if `diff` shows just the old key's line, the new file has the same owner and mode and one
+line less, and the last list has your key and the new CI key. The swap replaces the file in one move,
+and only if nobody has changed the live one since the copy:
 
-- Check: a new login with your own key works from a second terminal, `ssh-keygen -lf` no longer lists
-  the old fingerprint, and the staging deploy of step 7 is green once more.
-- Back, in the open session: `cat ~/.ssh/authorized_keys.bak > ~/.ssh/authorized_keys`.
-- Finish: `rm ~/.ssh/authorized_keys.bak ~/.ssh/authorized_keys.new` on the server, delete any saved
-  copy of the old private key, and `unset HOST hostkey` locally.
+```bash
+cmp authorized_keys authorized_keys.bak && mv authorized_keys.new authorized_keys
+```
+
+If `cmp` reports a difference, nothing has changed: run the block above again.
+
+- Check, before you close either session: a new login with your own key works from another terminal,
+  `ssh-keygen -lf ~/.ssh/authorized_keys` no longer lists the old fingerprint, and the staging deploy of
+  step 7 is green once more.
+- Back, in an open session:
+  `cd ~/.ssh && cp -p authorized_keys.bak authorized_keys.new && mv authorized_keys.new authorized_keys`.
+- Finish: `rm ~/.ssh/authorized_keys.bak` on the server, delete any saved copy of the old private key,
+  and `unset HOST hostkey` locally.
 
 ## Error tracking (GlitchTip)
 
