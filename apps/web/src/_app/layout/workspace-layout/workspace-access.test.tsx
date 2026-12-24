@@ -107,6 +107,17 @@ describe('WorkspaceAccess', () => {
     expect(screen.queryByText('Workspace content')).not.toBeInTheDocument();
   });
 
+  it('closes an open workspace when a refetch answers 403', async () => {
+    server.use(http.get('/api/workspaces/my-team', () => new HttpResponse(null, { status: 403 })));
+
+    renderRu(<WorkspaceAccess slug={slug}>Workspace content</WorkspaceAccess>, {
+      queryClient: withCachedWorkspace(),
+    });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось загрузить пространство');
+    expect(screen.queryByText('Workspace content')).not.toBeInTheDocument();
+  });
+
   it('stays closed when a 500 follows the 404', async () => {
     server.use(http.get('/api/workspaces/my-team', () => new HttpResponse(null, { status: 404 })));
     const { queryClient } = renderRu(
@@ -397,25 +408,54 @@ describe('WorkspaceAccess and the loss of a project (UL-300)', () => {
       expect(await screen.findByLabelText('Note')).toBeVisible();
     });
 
-    it('drops the refused workspace even when the project is added in the same tick as the 404', async () => {
-      const { api, queryClient, removeProject, listeners } = await openPage();
+    it('keeps the refused workspace out when a read started with the 404 is cancelled', async () => {
+      const { api, queryClient, removeProject, addProject, listeners } = await openPage();
       api.status = 404;
+      // The first event comes in the same tick as the 404, before React has rendered it.
       const unsubscribe = queryClient.getQueryCache().subscribe(({ query }) => {
         if (query.state.error === null) return;
         unsubscribe();
         api.status = 500;
-        for (const projectKey of ['WEB', 'OPS']) {
-          for (const listener of listeners.get(PROJECT_ADDED_EVENT) ?? []) {
-            listener({ ...added, projectKey });
-          }
-        }
+        api.hold = true;
+        for (const listener of listeners.get(PROJECT_ADDED_EVENT) ?? []) listener(added);
       });
       onTestFinished(unsubscribe);
-
       await removeProject(lost);
+      await waitFor(() => {
+        expect(api.answers).toHaveLength(1);
+      });
+      api.hold = false;
+
+      // The second one cancels that read, which puts back the state from before it.
+      await addProject({ ...added, projectKey: 'OPS' });
+      api.answers[0]!();
 
       expect(await screen.findByRole('alert')).toBeVisible();
       expect(screen.queryByLabelText('Note')).not.toBeInTheDocument();
+      expect(queryClient.getQueryData(getWorkspaceGetBySlugQueryKey(slug))).toBeUndefined();
+    });
+
+    it('keeps the refused workspace out when an older state of it is put back', async () => {
+      const { api, queryClient, removeProject } = await openPage();
+      const query = queryClient
+        .getQueryCache()
+        .find({ queryKey: getWorkspaceGetBySlugQueryKey(slug) })!;
+      const before = query.state;
+      api.status = 404;
+      await removeProject(lost);
+      expect(await screen.findByRole('heading', { name: '404' })).toBeVisible();
+      const states = recordStates();
+
+      // What a cancel does for a read that began before the refusal was in.
+      act(() => {
+        query.setState(before);
+      });
+      expect(await screen.findByRole('heading', { name: '404' })).toBeVisible();
+      api.status = 500;
+      await act(() => queryClient.refetchQueries({ queryKey: query.queryKey }));
+
+      expect(await screen.findByRole('alert')).toBeVisible();
+      expect(states).not.toContain('page');
     });
 
     it('does not read an open workspace, or one the event does not name', async () => {

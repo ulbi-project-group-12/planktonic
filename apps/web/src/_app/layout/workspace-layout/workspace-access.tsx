@@ -1,6 +1,6 @@
 'use client';
 
-import { useQueryClient } from '@tanstack/react-query';
+import { type Query, type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { type ReactNode, useEffect } from 'react';
@@ -22,6 +22,44 @@ import {
 import { routes } from '@/shared/config';
 import { Button, Link } from '@/shared/ui';
 
+/** The server's own "no": a lost session, a lost right or a lost workspace. */
+function isRefusal(error: unknown): boolean {
+  return hasApiStatus(error, 401) || hasApiStatus(error, 403) || hasApiStatus(error, 404);
+}
+
+/**
+ * Takes the workspace out of the cache in the moment the server refuses it, before anything else
+ * can run, and keeps it out until a read succeeds. Otherwise the cached workspace would outlive the
+ * refusal, and the next failed read (a 500) would count as "access was granted, the network
+ * blinked" and open the workspace again. Not in an effect after the render: a read started before
+ * that effect remembers the old state, and cancelling it puts the old workspace back. The same can
+ * come from a read that replaced the refused one, so what a cancel puts back is dropped as well.
+ */
+function dropRefusedWorkspace(queryClient: QueryClient, slug: string): () => void {
+  const cache = queryClient.getQueryCache();
+  const [url] = getWorkspaceGetBySlugQueryKey(slug);
+  let refusal: unknown;
+  const drop = (query: Query) => {
+    if (refusal === undefined || query.state.data === undefined) return;
+    query.setState({ data: undefined, error: refusal as Error, status: 'error' });
+  };
+  const current = cache.find({ queryKey: getWorkspaceGetBySlugQueryKey(slug) });
+  if (current && isRefusal(current.state.error)) {
+    refusal = current.state.error;
+    drop(current);
+  }
+  return cache.subscribe((event) => {
+    if (event.type !== 'updated') return;
+    const query = event.query as Query;
+    if (query.queryKey[0] !== url) return;
+    const { action } = event;
+    // A value written by the page itself is no answer of the server.
+    if (action.type === 'success' && !action.manual) refusal = undefined;
+    if (action.type === 'error' && isRefusal(action.error)) refusal = action.error;
+    drop(query);
+  });
+}
+
 /**
  * A lost project may mean the whole workspace is lost (UL-300): `project:removed` does not say
  * which, so the workspace is read again. A 404 closes every page of it at once; any other answer
@@ -41,7 +79,7 @@ function useRecheckOnProjectAccess(slug: string): void {
     if (!signedIn) return;
     const socket = getSocket();
     const queryKey = getWorkspaceGetBySlugQueryKey(slug);
-    const isRefused = () => hasApiStatus(queryClient.getQueryState(queryKey)?.error, 404);
+    const isRefused = () => isRefusal(queryClient.getQueryState(queryKey)?.error);
     const recheck = () => {
       void queryClient
         .cancelQueries({ queryKey })
@@ -72,18 +110,7 @@ export function WorkspaceAccess({ slug, children }: { slug: string; children: Re
   const queryClient = useQueryClient();
   const workspace = useWorkspaceGetBySlug(slug);
   useRecheckOnProjectAccess(slug);
-  const denied = hasApiStatus(workspace.error, 404) || hasApiStatus(workspace.error, 401);
-
-  // A refusal also drops the answer of the earlier successful check. Otherwise the cached
-  // workspace would outlive it, and the next failed refetch (a 500) would count as "access was
-  // granted, the network blinked" and open the workspace again.
-  useEffect(() => {
-    if (!denied) return;
-    queryClient
-      .getQueryCache()
-      .find({ queryKey: getWorkspaceGetBySlugQueryKey(slug) })
-      ?.setState({ data: undefined });
-  }, [denied, queryClient, slug]);
+  useEffect(() => dropRefusedWorkspace(queryClient, slug), [queryClient, slug]);
 
   if (workspace.isPending) return <p role="status">{t('loading')}</p>;
 
@@ -97,8 +124,8 @@ export function WorkspaceAccess({ slug, children }: { slug: string; children: Re
     }
 
     // A failed background refetch (a network blip on window focus) must not replace an open
-    // workspace with an error: access was granted, and only a 404 or a 401 takes it back (and
-    // clears the data, see above).
+    // workspace with an error: access was granted, and only a refusal takes it back (and drops the
+    // data, see above).
     if (workspace.data === undefined) {
       return (
         <div>
