@@ -152,6 +152,26 @@ describe('applyReply', () => {
     expect(read(queryClient)?.pages[0]?.replies).toHaveLength(1);
   });
 
+  it('never replaces a tombstone, whatever its version, with a live copy', () => {
+    const tombstone = reply(1, { version: 2, body: '', deletedAt: root.createdAt });
+    const queryClient = cached([{ replies: [tombstone], hasMore: false }]);
+
+    applyReply(queryClient, CHANNEL, reply(1, { version: 2, body: 'live' }));
+
+    expect(read(queryClient)?.pages[0]?.replies).toEqual([tombstone]);
+  });
+
+  it('keeps the tasks for a copy that does not carry them, not for one from a read', () => {
+    const tasks = [{ key: 'WEB-1', projectKey: 'WEB', title: 'Task', status: 'TODO' as const }];
+    const queryClient = cached([{ replies: [reply(1, { tasks })], hasMore: false }]);
+
+    applyReply(queryClient, CHANNEL, reply(1));
+    expect(read(queryClient)?.pages[0]?.replies).toEqual([reply(1, { tasks })]);
+
+    applyReply(queryClient, CHANNEL, reply(1), true);
+    expect(read(queryClient)?.pages[0]?.replies).toEqual([reply(1)]);
+  });
+
   it('does not append past unloaded pages, and creates no cache for a closed thread', () => {
     const queryClient = cached([{ replies: [reply(1)], hasMore: true }]);
 

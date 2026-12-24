@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { Bell, BellOff, CalendarClock, Clock, Sunrise } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { CalendarClock, CircleMinus, CircleOff, Clock, Sunrise } from 'lucide-react';
 import { useFormatter, useTranslations } from 'next-intl';
 import { DND_MAX_DURATION_MS } from '@app/contracts';
 import { cn } from '@/shared/lib';
@@ -17,7 +17,9 @@ import {
   Field,
   Input,
   Modal,
+  Tooltip,
   Typography,
+  useQuietFocusReturn,
 } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import { useClearDnd, useDndStatus, useSetDnd } from '../api/dnd';
@@ -42,6 +44,10 @@ export function DndSwitcher({ className }: { className?: string }) {
   const now = useNow();
   const until = activeUntil(status.data?.until, now);
 
+  // The tooltip is gone while the menu is open, and the focus the menu hands back shows none.
+  const [tipOpen, setTipOpen] = useState(false);
+  const focusReturn = useQuietFocusReturn();
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [wallTime, setWallTime] = useState('');
   const [fieldError, setFieldError] = useState<string>();
@@ -92,28 +98,50 @@ export function DndSwitcher({ className }: { className?: string }) {
   };
 
   const busy = setDnd.isPending || clearDnd.isPending;
-  const Icon = until ? BellOff : Bell;
+  const label = endLabel ? t('triggerActive', { time: endLabel }) : t('trigger');
 
   return (
     <>
-      <Dropdown>
-        <DropdownTrigger>
-          <Button
-            variant="secondary"
-            size={endLabel ? 'm' : 'icon'}
-            className={cn(endLabel && 'gap-1.5 px-2.5', className)}
-            aria-label={endLabel ? t('triggerActive', { time: endLabel }) : t('trigger')}
-            disabled={status.isPending}
-          >
-            <Icon className={cn('size-5', until && 'text-brand-primary')} />
-            {endLabel ? (
-              <span className="hidden text-body-s desktop-s:inline" aria-hidden>
-                {t('untilShort', { time: endLabel })}
-              </span>
-            ) : null}
-          </Button>
-        </DropdownTrigger>
-        <DropdownContent align="end" className="w-64">
+      <Dropdown
+        onOpenChange={(next) => {
+          if (!next) return;
+          setTipOpen(false);
+        }}
+      >
+        {/* The span takes the tooltip: DropdownTrigger hands its props to the button itself. */}
+        <Tooltip content={label} side="bottom" open={tipOpen} onOpenChange={setTipOpen}>
+          <span className="inline-flex" onFocus={focusReturn.onFocus}>
+            <DropdownTrigger>
+              <Button
+                ref={triggerRef}
+                variant="secondary"
+                size="icon"
+                // Wider only where the time is shown: on a phone the header does not move.
+                className={cn(
+                  endLabel && 'desktop-s:w-auto desktop-s:gap-1.5 desktop-s:px-2.5',
+                  className,
+                )}
+                aria-label={label}
+                disabled={status.isPending}
+              >
+                {/* Not a bell: that is the notification center's sign (UL-755). The disc fills while
+                    on, so the state does not rest on colour alone where the time is hidden. */}
+                <CircleMinus
+                  className={cn(
+                    'size-5',
+                    until && 'fill-brand-primary text-brand-primary [&>path]:stroke-surface',
+                  )}
+                />
+                {endLabel ? (
+                  <span className="hidden text-body-s desktop-s:inline" aria-hidden>
+                    {t('untilShort', { time: endLabel })}
+                  </span>
+                ) : null}
+              </Button>
+            </DropdownTrigger>
+          </span>
+        </Tooltip>
+        <DropdownContent align="end" className="w-64" onCloseAutoFocus={focusReturn.expectReturn}>
           {endLabel ? (
             <>
               <DropdownLabel className="normal-case tracking-normal">
@@ -125,7 +153,7 @@ export function DndSwitcher({ className }: { className?: string }) {
                   clearDnd.mutate(undefined, { onError: failed });
                 }}
               >
-                <Bell className="size-4" />
+                <CircleOff className="size-4" />
                 {t('turnOff')}
               </DropdownItem>
               <DropdownSeparator />
@@ -167,6 +195,12 @@ export function DndSwitcher({ className }: { className?: string }) {
         title={t('dialogTitle')}
         onClose={() => {
           setDialogOpen(false);
+        }}
+        // The menu item that opened it is gone: without this the focus falls to the page.
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          focusReturn.expectReturn();
+          triggerRef.current?.focus();
         }}
         primaryAction={{ label: t('turnOn'), disabled: setDnd.isPending, onClick: submitTime }}
         secondaryAction={{

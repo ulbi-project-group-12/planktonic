@@ -24,7 +24,10 @@ export function compareSeq(a: MessageResponse, b: MessageResponse): number {
  * wins: every edit and the delete increment it, so a lower one is a read from before them. Equal
  * versions are the same state, and the later copy may replace it.
  */
-export function isStaleCopy(known: MessageResponse, incoming: MessageResponse): boolean {
+export function isStaleCopy(
+  known: Pick<MessageResponse, 'version' | 'deletedAt'>,
+  incoming: Pick<MessageResponse, 'version' | 'deletedAt'>,
+): boolean {
   if (known.deletedAt !== null && incoming.deletedAt === null) return true;
   return incoming.version < known.version;
 }

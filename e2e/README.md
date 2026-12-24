@@ -106,6 +106,10 @@ both tabs (UL-837), signing in in one of them brings back the unsent messages of
 to the login screen by itself, an answer to the member's request that arrives only then leaves no
 toast, name or language behind, and the owner who signs in there sees nothing of the member.
 
+`tests/late-reply-answer.spec.ts` covers a sign-out while a thread reply waits for its answer
+(UL-897): the stored copy of the reply goes with its author, and the owner, who then signs in in the
+same tab and opens the same thread, does not get the answer that comes only then.
+
 `tests/long-sidebar.spec.ts` covers a sidebar longer than the screen with unread channels in it, at 1024
 and 1280 px: it scrolls inside itself and does not stretch the page (found with UL-851).
 
