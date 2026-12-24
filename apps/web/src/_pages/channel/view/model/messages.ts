@@ -61,7 +61,15 @@ import {
   hasPendingChannelSend,
   removePendingChannelSend,
 } from './composer-drafts';
-import { keepReadOnlyFields, withNewerCopies } from './message-copies';
+import {
+  followMessageChanges,
+  followRead,
+  keepReadOnlyFields,
+  READ_CHANGES_LIMIT,
+  readUnderWay,
+  withNewerCopies,
+  withNewerPages,
+} from './message-copies';
 import { getNewMessagesStore, isUnseenMessage } from './new-messages';
 import { patchUnreadWindows } from './unread-window';
 import { classifySendError, keyOf, OfflineError } from './outgoing-messages';
@@ -259,27 +267,6 @@ function mergeRefetchedPage(
     messages,
     hasMore: page.hasMore || merged.length > CHANNEL_MESSAGES_LIMIT,
   };
-}
-
-/**
- * A refetch of several pages reads each page with no regard to the cache, and only the newest one
- * is merged with it (`mergeRefetchedPage`): a page read before an edit or a delete landed would
- * bring the old row back. Every message the cache holds in a newer copy (a tombstone, a higher
- * version, see `isStaleCopy`) keeps that copy, whatever page and `seq` it is on.
- */
-function keepNewerCopies(
-  current: ChannelMessagesData | undefined,
-  incoming: ChannelMessagesData,
-): ChannelMessagesData {
-  if (!current) return incoming;
-  const cached = current.pages.flatMap((page) => page.messages);
-  const pages = incoming.pages.map((page) => {
-    const messages = withNewerCopies(page.messages, cached);
-    return messages === page.messages ? page : { ...page, messages };
-  });
-  return pages.some((page, index) => page !== incoming.pages[index])
-    ? { ...incoming, pages }
-    : incoming;
 }
 
 function preserveLiveTail(
@@ -563,7 +550,14 @@ export async function catchUpChannelMessages(
     return;
   }
   const confirmed = data.pages.toReversed().flatMap((page) => page.messages);
-  const result = await catchUp(confirmed, (query) => messagesList(channelId, query));
+  // A message it brings can be edited or deleted before the last page is there.
+  const followed = followMessageChanges(queryClient, channelId, { limit: READ_CHANGES_LIMIT });
+  const result = await catchUp(confirmed, (query) => messagesList(channelId, query))
+    .then(({ kind, messages }) => ({
+      kind,
+      messages: withNewerCopies([...messages], [], followed.changes()),
+    }))
+    .finally(followed.stop);
   // The reader may have scrolled into history while the request ran.
   if (isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) {
     await catchUpHistoryCount(queryClient, channelId);
@@ -883,7 +877,13 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
         return replaceEqualDeep(previous, next);
       }
       const current = previous as ChannelMessagesData | undefined;
-      const incoming = next as ChannelMessagesData;
+      // A read has no regard to what was edited or deleted since it began: the message can be in the
+      // cache, or on a page that this read is the first to bring.
+      const incoming = withNewerPages(
+        current,
+        next as ChannelMessagesData,
+        readUnderWay(queryClient, queryKey)?.changes() ?? [],
+      );
       const oldest = incoming.pages.at(-1);
       const cursor = incoming.pageParams.at(-1);
       const expectedCursor = current && readOlderCursor(current);
@@ -925,8 +925,7 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
         const fresh = incoming.pages.flatMap((page) => page.messages);
         return replaceEqualDeep(current, applyMessageChanges(current, fresh, true));
       }
-      const checked = keepNewerCopies(current, incoming);
-      const settled = fetchingOlder ? checked : boundLivePage(preserveLiveTail(current, checked));
+      const settled = fetchingOlder ? incoming : boundLivePage(preserveLiveTail(current, incoming));
       return replaceEqualDeep(current, settled);
     },
     refetchInterval: (query) =>
@@ -935,6 +934,7 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
     refetchOnMount: (query) => !isViewingHistory(query.state.data),
     select: selectMessages,
     queryFn: async ({ pageParam, signal }) => {
+      followRead(queryClient, queryKey, signal, channelId);
       if (pageParam !== null) {
         const page = await messagesList(
           channelId,
@@ -1219,7 +1219,8 @@ function applyMessageChange(
 /**
  * Replaces one cached message with the server's copy of it, in whichever page holds it. A cached
  * read still in flight started before the mutation and would bring stale data back, so it is
- * cancelled. Its rollback keeps live messages added meanwhile: query-core moves the revert point
+ * cancelled; the first read is not, since nothing would ask for the feed again (`followRead` puts
+ * its copy right). Its rollback keeps live messages added meanwhile: query-core moves the revert point
  * along with every `setQueryData` made during the fetch.
  */
 async function replaceMessageInCache(
@@ -1228,7 +1229,9 @@ async function replaceMessageInCache(
   message: MessageResponse,
 ): Promise<void> {
   const queryKey = messagesQueryKey(channelId);
-  await queryClient.cancelQueries({ queryKey });
+  if (queryClient.getQueryData(queryKey) !== undefined) {
+    await queryClient.cancelQueries({ queryKey });
+  }
   queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) =>
     current ? applyMessageChange(current, message) : current,
   );

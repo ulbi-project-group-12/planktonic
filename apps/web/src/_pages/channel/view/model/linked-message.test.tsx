@@ -89,6 +89,18 @@ describe('useLinkedMessage: what changes while an answer is on its way', () => {
     unmount();
   });
 
+  it('is not kept once the feed is closed', () => {
+    const { result, unmount, note } = setup(500, 'internal.unexpected');
+    note('a', 2);
+    const { changes } = result.current;
+    expect(changes()).toEqual([copy('a', 2)]);
+
+    unmount();
+    note('b', 2);
+
+    expect(changes()).toEqual([]);
+  });
+
   it('is not kept for a message that does not exist', async () => {
     const { result, note } = setup(404, 'message.not_found');
     note('a', 2);

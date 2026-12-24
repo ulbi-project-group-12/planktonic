@@ -1,7 +1,9 @@
 import { useEffect } from 'react';
 import {
   type InfiniteData,
+  infiniteQueryOptions,
   type QueryClient,
+  replaceEqualDeep,
   useInfiniteQuery,
   useMutation,
   useQueryClient,
@@ -9,6 +11,7 @@ import {
 import { createStore, useStore } from 'zustand';
 import {
   type GetThreadResponse,
+  isStaleCopy,
   type MessageResponse,
   THREAD_RECENT_REPLIERS_LIMIT,
   THREAD_REPLY_DELETED_EVENT,
@@ -37,6 +40,18 @@ import {
   confirmPendingChannelSend,
   failPendingChannelSend,
 } from './composer-drafts';
+import {
+  followMessageChanges,
+  followRead,
+  keepReadOnlyFields,
+  type MessageCopy,
+  noteMessageChange,
+  onMessageChange,
+  type QueryRead,
+  READ_CHANGES_LIMIT,
+  readUnderWay,
+  withNewerCopies,
+} from './message-copies';
 import { applyThreadSummary } from './messages';
 import { classifySendError, keyOf, OfflineError } from './outgoing-messages';
 
@@ -128,32 +143,100 @@ export function selectThread(data: ThreadData): ThreadView | null {
     }
   }
   replies.sort((a, b) => a.threadSeq - b.threadSeq);
-  return { root: withNewestSummary(newest, data.pages).root, replies };
+  return { root: newestRoot(newest.root, data.pages), replies };
 }
 
-/** `page` with the newest summary of `pages` if its own is older: a count never goes back. */
-function withNewestSummary(
-  page: GetThreadResponse,
+/**
+ * The newest copy of the root among one just read, those of the cached `pages` and `changes`, with
+ * the newest summary: a count never goes back. Of equal ones the one just read is taken.
+ */
+function newestRoot(
+  read: MessageResponse,
   pages: readonly GetThreadResponse[],
-): GetThreadResponse {
-  let newest = page.root.thread;
-  for (const { root } of pages) {
-    if (root.thread && root.thread.replyCount > (newest?.replyCount ?? 0)) newest = root.thread;
+  changes: readonly MessageCopy[] = [],
+): MessageResponse {
+  const cached = pages.map((page) => page.root);
+  const [root = read] = withNewerCopies([read], cached, changes);
+  let { thread } = read;
+  for (const { thread: other } of cached) {
+    if (other && other.replyCount > (thread?.replyCount ?? 0)) thread = other;
   }
-  return newest === page.root.thread ? page : { ...page, root: { ...page.root, thread: newest } };
+  return thread === root.thread ? root : { ...root, thread };
 }
 
-/** A page read from the server, with what the cache already has past its end. */
-function withNewerReplies(
+const repliesOf = (pages: readonly GetThreadResponse[]) => pages.flatMap((page) => page.replies);
+
+/** `pages` without the replies in `taken`, which another page holds. */
+function without(pages: GetThreadResponse[], taken: readonly ThreadReplyResponse[]) {
+  const ids = new Set(taken.map((reply) => reply.id));
+  return pages.map((page) => ({
+    ...page,
+    replies: page.replies.filter((reply) => !ids.has(reply.id)),
+  }));
+}
+
+/**
+ * Adds a page that was read from `after` on to what is cached now. Of every message the newest copy
+ * stays, of equal ones the server's. Two reads can bring the same page: it is there once.
+ */
+function addPage(
+  data: ThreadData,
   page: GetThreadResponse,
-  cached: readonly GetThreadResponse[],
-  pageParam: number,
-): GetThreadResponse {
-  const counted = withNewestSummary(page, cached);
-  if (page.hasMore) return counted;
-  const end = page.replies.at(-1)?.threadSeq ?? pageParam;
-  const newer = cached.flatMap(({ replies }) => replies.filter((reply) => reply.threadSeq > end));
-  return { ...counted, replies: [...counted.replies, ...newer] };
+  after: number,
+  changes: readonly MessageCopy[],
+): ThreadData {
+  const root = newestRoot(page.root, data.pages, changes);
+  const replies = withNewerCopies(page.replies, repliesOf(data.pages), changes);
+  const pages = without(data.pages, replies);
+  const pageParams = [...data.pageParams];
+  const index = pageParams.indexOf(after);
+  const same = pages[index];
+  if (same) {
+    // What the cached one has besides came after this answer was read.
+    pages[index] = { ...page, replies: [...replies, ...same.replies] };
+  } else {
+    pages.push({ ...page, replies });
+    pageParams.push(after);
+  }
+  return { pages: pages.map((item) => ({ ...item, root })), pageParams };
+}
+
+/**
+ * The result of a read by the query (`incoming`) with what the cache (`current`) has got since the
+ * read began, which it would replace. "Load more" brings one page and the cached ones as they were
+ * when it was asked for. A write into the cache by hand comes here too and stays as it is.
+ */
+function mergeRead(
+  current: ThreadData | undefined,
+  incoming: ThreadData,
+  read: QueryRead,
+): ThreadData {
+  const last = incoming.pages.at(-1);
+  if (!last || !read.pages.has(last)) return incoming;
+  const changes = read.changes();
+  if (current && !incoming.pages.every((page) => read.pages.has(page))) {
+    return addPage(current, last, incoming.pageParams.at(-1) ?? 0, changes);
+  }
+  const cached = current?.pages ?? [];
+  const root = newestRoot(last.root, [...cached, ...incoming.pages], changes);
+  const known = repliesOf(cached);
+  const pages = incoming.pages.map((page) => ({
+    ...page,
+    replies: withNewerCopies(page.replies, known, changes),
+  }));
+  const extra = without(cached, repliesOf(pages));
+  // What another read has added meanwhile stays, and so does what has come by events, unless the
+  // thread goes on after this read: then that is still to be loaded.
+  const later = last.hasMore ? extra.slice(pages.length) : [];
+  const end = pages.at(-1);
+  if (end && !last.hasMore) end.replies = [...end.replies, ...repliesOf(extra)];
+  return {
+    pages: [...pages, ...later].map((page) => ({ ...page, root })),
+    pageParams: [
+      ...incoming.pageParams,
+      ...(last.hasMore ? (current?.pageParams.slice(pages.length) ?? []) : []),
+    ],
+  };
 }
 
 /**
@@ -178,8 +261,9 @@ function nextThreadSeq(
 ): number | undefined {
   const last = pages.at(-1);
   if (!last) return undefined;
-  if (last.hasMore) return last.replies.at(-1)?.threadSeq ?? lastPageParam;
   const loaded = contiguousThreadSeq(pages.flatMap((page) => page.replies));
+  // From the first hole: a live reply can stand past the end of its page.
+  if (last.hasMore) return loaded;
   const known = Math.max(...pages.map((page) => page.root.thread?.replyCount ?? 0));
   // A page after the first that brought nothing: asking again would never end. With less loaded than
   // it started from, a re-read has left a hole before it, and that is still to be read.
@@ -187,28 +271,82 @@ function nextThreadSeq(
   return known > loaded && !isStuck ? loaded : undefined;
 }
 
+/** Whether a changed message is the root of this thread or a reply in it. */
+const isInThread = (rootId: string) => (message: MessageCopy) =>
+  message.id === rootId || ('parentId' in message && message.parentId === rootId);
+
 /**
- * The open thread: the root first, then the replies oldest to newest (as Slack's
- * `conversations.replies`), paged forward by `threadSeq`.
+ * Reads one page outside the thread's query. `take` puts it into the cache with what was edited or
+ * deleted while it was on its way. Returns null, with nothing taken, once the session has ended.
  */
-export function useThread(channelId: string, rootId: string) {
-  return useInfiniteQuery({
-    queryKey: threadQueryKey(channelId, rootId),
+async function readPage(
+  queryClient: QueryClient,
+  channelId: string,
+  rootId: string,
+  { after, limit }: { after: number; limit: number },
+  take: (page: GetThreadResponse, changes: readonly MessageCopy[]) => void,
+): Promise<GetThreadResponse | null> {
+  const stamp = getSessionStamp();
+  const followed = followMessageChanges(queryClient, channelId, {
+    isWanted: isInThread(rootId),
+    limit: READ_CHANGES_LIMIT,
+  });
+  try {
+    const page = await threadsList(channelId, rootId, {
+      afterThreadSeq: String(after),
+      limit: String(limit),
+    });
+    // A late page must not reach the next account.
+    if (stamp !== getSessionStamp()) return null;
+    take(page, followed.changes());
+    if (followed.isCut()) {
+      void queryClient.invalidateQueries({ queryKey: threadQueryKey(channelId, rootId) });
+    }
+    return page;
+  } finally {
+    followed.stop();
+  }
+}
+
+/** The query of `useThread`. Exported for its tests. */
+export function threadQuery(queryClient: QueryClient, channelId: string, rootId: string) {
+  const queryKey = threadQueryKey(channelId, rootId);
+  return infiniteQueryOptions({
+    queryKey,
     initialPageParam: 0,
-    queryFn: async ({ client, pageParam, signal }) => {
+    queryFn: async ({ pageParam, signal }) => {
+      const read = followRead(queryClient, queryKey, signal, channelId, isInThread(rootId));
       const page = await threadsList(
         channelId,
         rootId,
         { afterThreadSeq: String(pageParam), limit: String(THREAD_REPLIES_LIMIT) },
         { signal },
       );
-      // The result replaces the cached pages, and with them what events have brought since.
-      const cached = client.getQueryData<ThreadData>(threadQueryKey(channelId, rootId));
-      return cached ? withNewerReplies(page, cached.pages, pageParam) : page;
+      read.pages.add(page);
+      return page;
+    },
+    structuralSharing: (previous, next) => {
+      // The observer shares the selected thread here too.
+      const read =
+        next && typeof next === 'object' && 'pages' in next
+          ? readUnderWay(queryClient, queryKey)
+          : undefined;
+      return replaceEqualDeep(
+        previous,
+        read ? mergeRead(previous as ThreadData | undefined, next as ThreadData, read) : next,
+      );
     },
     getNextPageParam: (_page, pages, pageParam) => nextThreadSeq(pages, pageParam),
     select: selectThread,
   });
+}
+
+/**
+ * The open thread: the root first, then the replies oldest to newest (as Slack's
+ * `conversations.replies`), paged forward by `threadSeq`.
+ */
+export function useThread(channelId: string, rootId: string) {
+  return useInfiniteQuery(threadQuery(useQueryClient(), channelId, rootId));
 }
 
 /**
@@ -237,12 +375,14 @@ function summaryWith(
  * existing copy (same id) is replaced in its page when the server's is not older, a new reply is
  * appended to the last page, and the root's summary on every page counts it (so the panel's
  * count follows an own send at once). Nothing is created when the thread is not cached: the panel
- * reads it fresh when it opens.
+ * reads it fresh when it opens. A copy from an event or an answer has no task plaques and keeps the
+ * cached ones; one from a thread read (`fromRead`) has them all.
  */
 export function applyReply(
   queryClient: QueryClient,
   channelId: string,
   reply: ThreadReplyResponse,
+  fromRead = false,
 ): void {
   queryClient.setQueryData<ThreadData>(threadQueryKey(channelId, reply.parentId), (data) => {
     if (!data) return data;
@@ -251,9 +391,9 @@ export function applyReply(
       const index = page.replies.findIndex((item) => item.id === reply.id);
       if (index === -1) continue;
       const current = page.replies[index];
-      if (current && current.version > reply.version) return data;
+      if (!current || isStaleCopy(current, reply)) return data;
       const replies = [...page.replies];
-      replies[index] = reply;
+      replies[index] = fromRead ? reply : keepReadOnlyFields(current, reply);
       const next = [...pages];
       next[pageIndex] = { ...page, replies };
       return { ...data, pages: next };
@@ -284,41 +424,48 @@ export async function loadThreadToEnd(
   rootId: string,
 ): Promise<void> {
   const queryKey = threadQueryKey(channelId, rootId);
-  const stamp = getSessionStamp();
   for (;;) {
     const data = queryClient.getQueryData<ThreadData>(queryKey);
     const after = data && nextThreadSeq(data.pages, data.pageParams.at(-1) ?? 0);
     if (after === undefined) return;
-    const page = await threadsList(channelId, rootId, {
-      afterThreadSeq: String(after),
-      limit: String(THREAD_REPLIES_LIMIT),
-    });
-    // A late page must not reach the next account.
-    if (stamp !== getSessionStamp()) return;
-    queryClient.setQueryData<ThreadData>(queryKey, (current) =>
-      current
-        ? {
-            pages: [...current.pages, page],
-            pageParams: [...current.pageParams, after],
-          }
-        : current,
+    const page = await readPage(
+      queryClient,
+      channelId,
+      rootId,
+      { after, limit: THREAD_REPLIES_LIMIT },
+      (read, changes) => {
+        queryClient.setQueryData<ThreadData>(
+          queryKey,
+          (current) => current && addPage(current, read, after, changes),
+        );
+      },
     );
-    if (page.replies.length === 0) return;
+    if (!page || page.replies.length === 0) return;
   }
 }
 
 /**
- * Applies a mutation answer to the thread cache. A thread read in flight started before the
- * mutation committed and would bring the old copy back, so it is cancelled first (query-core
- * restores the cache it had, and later reads see the new copy).
+ * Applies the server's copy of a changed reply. A read in flight may be older: it is told, and goes
+ * on, since a first read or "Load more" brings what nothing else would.
  */
-async function applyAnswer(
+function applyChange(queryClient: QueryClient, channelId: string, reply: ThreadReplyResponse) {
+  noteMessageChange(queryClient, channelId, reply);
+  applyReply(queryClient, channelId, reply);
+}
+
+/**
+ * Applies a mutation answer, unless the session it was sent in (`stamp`) has ended. Exported for
+ * its tests.
+ */
+export function applyAnswer(
   queryClient: QueryClient,
   channelId: string,
   reply: ThreadReplyResponse,
-): Promise<void> {
-  await queryClient.cancelQueries({ queryKey: threadQueryKey(channelId, reply.parentId) });
-  applyReply(queryClient, channelId, reply);
+  stamp: string,
+): boolean {
+  if (stamp !== getSessionStamp()) return false;
+  applyChange(queryClient, channelId, reply);
+  return true;
 }
 
 /** What a reply send needs: the thread, and the key and text of the logical message. */
@@ -351,9 +498,10 @@ export function useSendReply() {
         createdAt: Date.now(),
         status: 'pending',
       });
+      return getSessionStamp();
     },
-    onSuccess: async (reply, { channelId, rootId }) => {
-      await applyAnswer(queryClient, channelId, reply);
+    onSuccess: async (reply, { channelId, rootId }, stamp) => {
+      if (!applyAnswer(queryClient, channelId, reply, stamp)) return;
       const queryKey = threadQueryKey(channelId, rootId);
       const isCached = () =>
         queryClient
@@ -362,11 +510,12 @@ export function useSendReply() {
       if (queryClient.getQueryData(queryKey) !== undefined && !isCached()) {
         // The reply lies past the loaded pages: load the thread to its end, so the reply shows
         // before its optimistic row goes away. If that fails, read the thread again.
-        const stamp = getSessionStamp();
         try {
           await loadThreadToEnd(queryClient, channelId, rootId);
-          if (stamp === getSessionStamp()) applyReply(queryClient, channelId, reply);
+          if (stamp !== getSessionStamp()) return;
+          applyReply(queryClient, channelId, reply);
         } catch {
+          if (stamp !== getSessionStamp()) return;
           await queryClient.invalidateQueries({ queryKey });
         }
       }
@@ -393,7 +542,10 @@ export function useEditReply() {
         body: variables.body,
         version: variables.version,
       }),
-    onSuccess: (reply, { channelId }) => applyAnswer(queryClient, channelId, reply),
+    onMutate: () => getSessionStamp(),
+    onSuccess: (reply, { channelId }, stamp) => {
+      applyAnswer(queryClient, channelId, reply, stamp);
+    },
   });
 }
 
@@ -403,7 +555,10 @@ export function useDeleteReply() {
   return useMutation({
     mutationFn: async (variables: { channelId: string; rootId: string; replyId: string }) =>
       await threadsDelete(variables.channelId, variables.rootId, variables.replyId),
-    onSuccess: (reply, { channelId }) => applyAnswer(queryClient, channelId, reply),
+    onMutate: () => getSessionStamp(),
+    onSuccess: (reply, { channelId }, stamp) => {
+      applyAnswer(queryClient, channelId, reply, stamp);
+    },
   });
 }
 
@@ -430,6 +585,20 @@ export function applyThreadRoot(
       if (cached !== undefined && cached.replyCount > thread.replyCount) return page;
       return { ...page, root: { ...page.root, thread } };
     });
+    return { ...data, pages };
+  });
+}
+
+/** Changes the root on every page of its cached thread. A thread that is not cached is left alone. */
+function updateRoot(
+  queryClient: QueryClient,
+  channelId: string,
+  rootId: string,
+  update: (root: MessageResponse, pages: readonly GetThreadResponse[]) => MessageResponse,
+): void {
+  queryClient.setQueryData<ThreadData>(threadQueryKey(channelId, rootId), (data) => {
+    if (!data) return data;
+    const pages = data.pages.map((page) => ({ ...page, root: update(page.root, data.pages) }));
     return { ...data, pages };
   });
 }
@@ -483,7 +652,8 @@ export function applyThreadReplyNewEvent(
 
 /**
  * Applies a `thread:reply:updated` or `thread:reply:deleted` payload: the cached copy is replaced
- * unless it is newer (`applyReply`). A reply that is not loaded is left alone.
+ * unless it is newer (`applyReply`). A reply that is not loaded goes in as a new one does; a read
+ * that is on its way and may bring it is told.
  */
 export function applyThreadReplyChangedEvent(
   queryClient: QueryClient,
@@ -497,7 +667,7 @@ export function applyThreadReplyChangedEvent(
   }
   const { reply } = parsed.data;
   if (reply.channelId !== channelId) return;
-  applyReply(queryClient, channelId, reply);
+  applyChange(queryClient, channelId, reply);
 }
 
 /**
@@ -524,19 +694,26 @@ export async function catchUpThread(
   const isLoaded = data.pages.at(-1)?.hasMore === false;
   let after = loadedThreadSeq(data);
   for (;;) {
-    const page = await threadsList(channelId, rootId, {
-      afterThreadSeq: String(after),
-      limit: String(isLoaded ? THREAD_REPLIES_LIMIT : 1),
-    });
-    // A late page must not reach the next account.
-    if (stamp !== getSessionStamp()) return;
-    if (isLoaded) {
-      for (const reply of page.replies) applyReply(queryClient, channelId, reply);
-    }
-    if (page.root.thread !== undefined) {
-      applyThreadRoot(queryClient, channelId, rootId, page.root.thread);
-      applyThreadSummary(queryClient, channelId, rootId, page.root.thread);
-    }
+    const page = await readPage(
+      queryClient,
+      channelId,
+      rootId,
+      { after, limit: isLoaded ? THREAD_REPLIES_LIMIT : 1 },
+      (read, changes) => {
+        if (isLoaded) {
+          for (const reply of withNewerCopies(read.replies, [], changes)) {
+            applyReply(queryClient, channelId, reply, true);
+          }
+        }
+        updateRoot(queryClient, channelId, rootId, (_root, pages) =>
+          newestRoot(read.root, pages, changes),
+        );
+        if (read.root.thread !== undefined) {
+          applyThreadSummary(queryClient, channelId, rootId, read.root.thread);
+        }
+      },
+    );
+    if (!page) return;
     const next = page.replies.at(-1)?.threadSeq;
     if (!isLoaded || !page.hasMore || next === undefined) return;
     after = next;
@@ -545,8 +722,9 @@ export async function catchUpThread(
 
 /**
  * The thread events of one open channel (UL-245): they patch the thread caches and the roots'
- * thread lines in the feed, whether or not a thread is open. Unsubscribing removes only these
- * listeners; the session socket stays open.
+ * thread lines in the feed, whether or not a thread is open. An edit or a delete of a root, which the
+ * feed hears, reaches its cached thread too. Unsubscribing removes only these listeners; the session
+ * socket stays open.
  */
 export function subscribeToThreadEvents(
   channelId: string,
@@ -563,7 +741,13 @@ export function subscribeToThreadEvents(
   socket.on(THREAD_REPLY_NEW_EVENT, onReply);
   socket.on(THREAD_REPLY_UPDATED_EVENT, onChanged);
   socket.on(THREAD_REPLY_DELETED_EVENT, onChanged);
+  const unfollowRoots = onMessageChange(queryClient, channelId, (message) => {
+    updateRoot(queryClient, channelId, message.id, (root) =>
+      isStaleCopy(root, message) ? root : keepReadOnlyFields(root, { ...message, seq: root.seq }),
+    );
+  });
   return () => {
+    unfollowRoots();
     socket.off(THREAD_REPLY_NEW_EVENT, onReply);
     socket.off(THREAD_REPLY_UPDATED_EVENT, onChanged);
     socket.off(THREAD_REPLY_DELETED_EVENT, onChanged);

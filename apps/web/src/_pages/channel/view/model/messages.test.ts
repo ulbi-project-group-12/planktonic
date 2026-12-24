@@ -41,6 +41,7 @@ import {
 } from './composer-drafts';
 import * as composerDrafts from './composer-drafts';
 import { getNewMessagesStore } from './new-messages';
+import { applyReactionChangedEvent } from './reactions';
 import {
   createQueryClient,
   type MessagesList200,
@@ -49,7 +50,7 @@ import {
   useAuthMe,
 } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
-import { renderWithApi } from '@/shared/lib/testing';
+import { holdAnswer, renderWithApi } from '@/shared/lib/testing';
 
 const connectionMocks = vi.hoisted(() => {
   const tasks = new Set<() => Promise<void>>();
@@ -919,6 +920,120 @@ describe('useChannelMessages', () => {
     const data = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey());
     expect(data?.pages.map((page) => page.messages.length)).toEqual([50, 50, 2]);
     expect(feed?.data?.offset).toBe(-2);
+  });
+
+  describe('a message that changes while its page is on its way (UL-897)', () => {
+    const deleted = msg(1, { body: '', version: 2, deletedAt: '2026-11-18T12:00:00.000Z' });
+    const cachedRow = (queryClient: ReturnType<typeof createQueryClient>) =>
+      queryClient
+        .getQueryData<InfiniteData<MessagesList200>>(queryKey())
+        ?.pages.flatMap((page) => page.messages)
+        .find((message) => message.id === deleted.id);
+
+    it('is not brought back by an older page', async () => {
+      const queryClient = createQueryClient({ retry: false });
+      queryClient.setQueryData(queryKey(), feedData({ messages: [msg(2)], hasMore: true }));
+      let feed: ReturnType<typeof useChannelMessages> | undefined;
+      renderWithApi(
+        createElement(MessagesProbe, {
+          observe: (result: ReturnType<typeof useChannelMessages>) => {
+            feed = { ...result };
+          },
+        }),
+        { queryClient },
+      );
+      const held = holdAnswer(() => HttpResponse.json({ messages: [msg(1)], hasMore: false }));
+      server.use(http.get(`*/api/channels/${CHANNEL}/messages`, held.handler));
+      const loading = feed?.fetchNextPage();
+      await held.asked;
+      act(() => {
+        applyMessageDeletedEvent(queryClient, CHANNEL, { message: deleted });
+      });
+      held.answer();
+      await act(async () => {
+        await loading;
+      });
+
+      expect(cachedRow(queryClient)).toEqual(deleted);
+    });
+
+    // The version stays the same with a reaction, so the rule above does not see it. Remove `fails`
+    // with the fix.
+    it.fails('has the reaction that came while an older page was bringing it', async () => {
+      const queryClient = createQueryClient({ retry: false });
+      queryClient.setQueryData(queryKey(), feedData({ messages: [msg(2)], hasMore: true }));
+      const { result } = renderHook(() => useChannelMessages(CHANNEL, AUTHOR), {
+        wrapper: ({ children }) =>
+          createElement(QueryClientProvider, { client: queryClient }, children),
+      });
+      const held = holdAnswer(() => HttpResponse.json({ messages: [msg(1)], hasMore: false }));
+      server.use(http.get(`*/api/channels/${CHANNEL}/messages`, held.handler));
+      const loading = result.current.fetchNextPage();
+      await held.asked;
+      const chip = { emoji: '👍', count: 1 };
+      applyReactionChangedEvent(
+        queryClient,
+        CHANNEL,
+        {
+          channelId: CHANNEL,
+          messageId: msg(1).id,
+          emoji: chip.emoji,
+          actorId: OTHER_AUTHOR,
+          actorReacted: true,
+          reactions: [chip],
+        },
+        AUTHOR,
+      );
+      held.answer();
+      await act(() => loading);
+
+      expect(cachedRow(queryClient)?.reactions).toEqual([{ ...chip, mine: false }]);
+    });
+
+    it('is not brought back by the first read, which the answer to a delete does not stop', async () => {
+      const queryClient = createQueryClient({ retry: false });
+      const held = holdAnswer(() => HttpResponse.json({ messages: [msg(1)], hasMore: false }));
+      server.use(
+        http.get(`*/api/channels/${CHANNEL}/messages`, held.handler),
+        http.delete(`*/api/channels/${CHANNEL}/messages/${deleted.id}`, () =>
+          HttpResponse.json(deleted),
+        ),
+      );
+      const { result } = renderHook(
+        () => {
+          useChannelMessages(CHANNEL, AUTHOR);
+          return useDeleteMessage();
+        },
+        {
+          wrapper: ({ children }) =>
+            createElement(QueryClientProvider, { client: queryClient }, children),
+        },
+      );
+      await held.asked;
+      await act(() => result.current.mutateAsync({ channelId: CHANNEL, messageId: deleted.id }));
+      held.answer();
+
+      await waitFor(() => {
+        expect(cachedRow(queryClient)).toEqual(deleted);
+      });
+    });
+
+    it('is not brought back by a catch-up', async () => {
+      const queryClient = createQueryClient({ retry: false });
+      queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));
+      const late = msg(2, { body: '', version: 2, deletedAt: deleted.deletedAt });
+      const held = holdAnswer(() => HttpResponse.json({ messages: [msg(2)], hasMore: false }));
+      server.use(http.get(`*/api/channels/${CHANNEL}/messages`, held.handler));
+      const caughtUp = catchUpChannelMessages(queryClient, CHANNEL);
+      await held.asked;
+      applyMessageDeletedEvent(queryClient, CHANNEL, { message: late });
+      held.answer();
+      await caughtUp;
+
+      expect(
+        queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0]?.messages[1],
+      ).toEqual(late);
+    });
   });
 
   it('fills a live seq gap without dropping the loaded history', async () => {
