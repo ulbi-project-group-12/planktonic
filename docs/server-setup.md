@@ -667,7 +667,7 @@ git tag v0.0.0-secret-proof && git push origin v0.0.0-secret-proof
   `gh run rerun <run>` on the tag's run.
 
 **9. No repository-level copies.** The environments must be the only place. There is no undo, so do this
-only when steps 7 and 8 are green and both `gh secret list --env <env>` show all four names. "Not
+only when step 7 and the `production` job of step 8 are green and both `gh secret list --env <env>` show all four names. "Not
 found" is a fine answer to a delete.
 
 ```bash
