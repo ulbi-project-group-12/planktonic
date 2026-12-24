@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { confirmEmail, registerFreshUser } from '../support/fresh-user.js';
 import { expectSignedIn, submitPasswordLogin } from '../support/login.js';
 import { t } from '../support/messages.js';
@@ -29,6 +29,36 @@ function adminNav(page: Page) {
   return page.getByRole('navigation', { name: t('admin.nav.title'), exact: true });
 }
 
+// Cleaned up in a hook, not in the test body: after a test timeout the page is already closed when
+// a `finally` in the body runs.
+let guestContext: BrowserContext | undefined;
+let settingMayBeChanged = false;
+
+test.afterEach(async ({ page }) => {
+  const context = guestContext;
+  const restore = settingMayBeChanged;
+  guestContext = undefined;
+  settingMayBeChanged = false;
+  try {
+    if (restore) await emptySetting(page);
+  } finally {
+    await context?.close();
+  }
+});
+
+async function emptySetting(page: Page) {
+  await page.goto('/admin/settings');
+  const setting = settingRow(page);
+  // Wait for the registry before reading the state of the row.
+  await expect(setting.unset).toBeVisible();
+  // Not dirty, so no Save button, when the change never reached the api.
+  await setting.unset.check();
+  if (await setting.save.isVisible()) {
+    await setting.save.click();
+    await expect(setting.save).toBeHidden();
+  }
+}
+
 test('keeps the platform admin closed without Admin Mode and journals a setting change', async ({
   page,
   request,
@@ -41,8 +71,8 @@ test('keeps the platform admin closed without Admin Mode and journals a setting 
   await test.step('an ordinary user gets the not-found page', async () => {
     const user = await registerFreshUser(request, 'usr');
     await confirmEmail(request, user.email);
-    const context = await browser.newContext({ baseURL, locale: 'en-US' });
-    const guest = await context.newPage();
+    guestContext = await browser.newContext({ baseURL, locale: 'en-US' });
+    const guest = await guestContext.newPage();
     await guest.goto('/login');
     await submitPasswordLogin(guest, user);
     await expectSignedIn(guest, user.name);
@@ -51,7 +81,6 @@ test('keeps the platform admin closed without Admin Mode and journals a setting 
     await expect(guest.getByRole('heading', { name: '404', level: 1 })).toBeVisible();
     await expect(guest.getByLabel(t('admin.mode.code'), { exact: true })).toBeHidden();
     await expect(adminNav(guest)).toBeHidden();
-    await context.close();
   });
 
   // The admin: a confirmed account with 2FA and no workspace, as the grant requires.
@@ -80,48 +109,32 @@ test('keeps the platform admin closed without Admin Mode and journals a setting 
   });
 
   const marker = `e2e UL-741 ${randomUUID()}`;
-  const change = { saveSent: false };
-  try {
-    await test.step('the admin changes a setting', async () => {
-      await page.goto('/admin/settings');
-      const setting = settingRow(page);
-      await setting.unset.uncheck();
-      await setting.value.fill(marker);
-      change.saveSent = true;
-      await setting.save.click();
-      // The row starts over from the saved value: nothing is left to save.
-      await expect(setting.save).toBeHidden();
+  await test.step('the admin changes a setting', async () => {
+    await page.goto('/admin/settings');
+    const setting = settingRow(page);
+    await setting.unset.uncheck();
+    await setting.value.fill(marker);
+    settingMayBeChanged = true;
+    await setting.save.click();
+    // The row starts over from the saved value: nothing is left to save.
+    await expect(setting.save).toBeHidden();
 
-      await page.reload();
-      await expect(setting.value).toHaveValue(marker);
-    });
+    await page.reload();
+    await expect(setting.value).toHaveValue(marker);
+  });
 
-    await test.step('the journal shows the change and who made it', async () => {
-      await page.goto('/admin/journal');
-      // Newest first, and no other test changes this key: the first record is this change.
-      const record = page
-        .getByRole('rowgroup')
-        .filter({ hasText: `setting:${KEY}` })
-        .first();
-      await expect(record).toContainText('settings.update');
-      await expect(record).toContainText(adminId.slice(0, 8));
-      await record
-        .getByRole('button', { name: t('admin.journal.details.expand'), exact: true })
-        .click();
-      await expect(record).toContainText(marker);
-    });
-  } finally {
-    if (change.saveSent) {
-      await page.goto('/admin/settings');
-      const setting = settingRow(page);
-      // Wait for the registry before reading the state of the row.
-      await expect(setting.unset).toBeVisible();
-      // Not dirty, so no Save button, when the change never reached the api.
-      await setting.unset.check();
-      if (await setting.save.isVisible()) {
-        await setting.save.click();
-        await expect(setting.save).toBeHidden();
-      }
-    }
-  }
+  await test.step('the journal shows the change and who made it', async () => {
+    await page.goto('/admin/journal');
+    // Newest first, and no other test changes this key: the first record is this change.
+    const record = page
+      .getByRole('rowgroup')
+      .filter({ hasText: `setting:${KEY}` })
+      .first();
+    await expect(record).toContainText('settings.update');
+    await expect(record).toContainText(adminId.slice(0, 8));
+    await record
+      .getByRole('button', { name: t('admin.journal.details.expand'), exact: true })
+      .click();
+    await expect(record).toContainText(marker);
+  });
 });
