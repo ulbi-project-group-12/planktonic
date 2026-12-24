@@ -504,6 +504,8 @@ export {
   MessageDeletedEvent,
   MessageNewEvent,
   MessageUpdatedEvent,
+  NOTIFICATION_NEW_EVENT,
+  NotificationNewEvent,
   PROJECT_ADDED_EVENT,
   ProjectAddedEvent,
   PROJECT_CHANGED_EVENT,
@@ -537,6 +539,8 @@ export {
   TYPING_SEND_INTERVAL_MS,
   TypingEvent,
   TypingRequest,
+  WORKSPACE_CHANGED_EVENT,
+  WorkspaceChangedEvent,
 } from './realtime.js';
 export {
   PRESENCE_OFFLINE_GRACE_MS,
@@ -1047,6 +1051,7 @@ export {
   NotificationKey,
   NotificationMessage,
   NotificationType,
+  NotificationUnreadCountResponse,
   StandupReminderNotificationPayload,
   type StandupReminderNotificationPayloadInput,
   THREAD_REPLIES_AUTHORS_LIMIT,

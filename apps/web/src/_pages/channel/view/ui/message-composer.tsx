@@ -16,7 +16,7 @@ import {
 import { LoaderCircle, Lock, Paperclip, Send } from 'lucide-react';
 import { MESSAGE_ATTACHMENTS_MAX, MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
 import { useChannelMembers } from '@/entities/channel';
-import { useAuthMe } from '@/shared/api';
+import { getSessionStamp, useAuthMe } from '@/shared/api';
 import { cn, uuidv7 } from '@/shared/lib';
 import { ComposerAttachments, useFileUploads } from '@/features/upload-files';
 import { useApiErrorText } from '@/shared/api';
@@ -345,6 +345,7 @@ export function MessageComposer({
         : uuidv7();
     scheduleAttemptRef.current = { draftKey, body, clientMsgId };
     const sentDraft = draft;
+    const stamp = getSessionStamp();
     let stored;
     try {
       stored = await schedule.mutateAsync({
@@ -352,9 +353,12 @@ export function MessageComposer({
         data: { clientMsgId, body, sendAt: sendAt.toISOString() },
       });
     } catch (error) {
+      if (stamp !== getSessionStamp()) return false;
       toast({ palette: 'danger', title: tSchedule('failed'), description: errorText(error) });
       return false;
     }
+    // The draft and the screen are the next person's by now.
+    if (stamp !== getSessionStamp()) return false;
     scheduleAttemptRef.current = null;
     clearChannelDraftIf(draftKey, sentDraft);
     typing.sent();

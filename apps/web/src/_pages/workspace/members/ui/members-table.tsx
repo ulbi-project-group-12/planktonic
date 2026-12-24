@@ -45,6 +45,8 @@ interface MembersTableProps {
   /** Role of the person looking at the table — decides who gets the role dropdown. */
   viewerRole: WorkspaceRole | undefined;
   onError: (message: string | undefined) => void;
+  /** The owner chose to transfer the workspace to this member. */
+  onTransfer: (member: MemberRow) => void;
 }
 
 /**
@@ -53,7 +55,13 @@ interface MembersTableProps {
  * viewer may edit a dropdown between ADMIN and MEMBER (ADR-0002 §2). A failed change keeps
  * the row as the server holds it: the list only updates through the refetch after the request.
  */
-export function MembersTable({ members, workspaceSlug, viewerRole, onError }: MembersTableProps) {
+export function MembersTable({
+  members,
+  workspaceSlug,
+  viewerRole,
+  onError,
+  onTransfer,
+}: MembersTableProps) {
   const t = useTranslations('members');
   const roleChangeErrorMessage = useRoleChangeErrorMessage();
   const changeRole = useChangeMemberRole(workspaceSlug);
@@ -106,6 +114,9 @@ export function MembersTable({ members, workspaceSlug, viewerRole, onError }: Me
               disabled={changeRole.isPending}
               onSelect={(role) => {
                 selectRole(member, role);
+              }}
+              onTransfer={() => {
+                onTransfer(member);
               }}
             />
           );

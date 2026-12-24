@@ -25,6 +25,7 @@ import {
 import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
 import { userRoom } from '../../src/core/realtime/rooms.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
+import { RealtimeGateway } from '../../src/modules/realtime/realtime.gateway.js';
 import { recordEvents, type EventRecorder } from './support/events.js';
 import {
   deleteMessage,
@@ -340,15 +341,19 @@ describe('mentions: @here, edit and delete (UL-235)', () => {
   });
 
   it('mentions only channel members for <!here> in a PRIVATE channel, no deactivated one', async () => {
-    const { channelId, workspaceId, projectId, member, second } = await team('PRIVATE');
+    const { channelId, workspaceId, projectId, member, second, outsider } = await team('PRIVATE');
     const gone = await user('gone');
     await stand.prisma.workspaceMember.create({
       data: { workspaceId, userId: gone, role: 'MEMBER' },
     });
     await stand.prisma.projectMember.create({ data: { projectId, userId: gone, role: 'MEMBER' } });
     await stand.prisma.channelMember.create({ data: { channelId, userId: gone, role: 'MEMBER' } });
-    const goneListener = await listen(apps[1]!, 'gone on 2', gone);
     await stand.prisma.user.update({ where: { id: gone }, data: { deactivatedAt: new Date() } });
+    // The server drops the sockets of a deactivated user, at the check after the handshake or at a
+    // later one (RealtimeGateway.confirm, RealtimeService.disconnectEndedSessions), so theirs may be
+    // closed before the control event. Somebody else's socket in their room hears the same events.
+    const goneRoom = await listen(apps[1]!, "in gone's room on 2", outsider);
+    apps[1]!.get(RealtimeGateway).server.local.in(userRoom(outsider)).socketsJoin(userRoom(gone));
     const notInChannel = await listen(apps[1]!, 'second on 2', second);
 
     const message = await post(channelId, `${HERE_MENTION} private`);
@@ -357,7 +362,7 @@ describe('mentions: @here, edit and delete (UL-235)', () => {
       { userId: member, channelId, seq: BigInt(message.seq), kind: 'HERE' },
     ]);
     await expectOnly(second, notInChannel.events, []);
-    await expectOnly(gone, goneListener.events, []);
+    await expectOnly(gone, goneRoom.events, []);
   });
 });
 
