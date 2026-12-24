@@ -5,6 +5,7 @@ import { aroundSplit, isStaleCopy, type MessageResponse } from '@app/contracts';
 import { createQueryClient, getChannelListDirectMessagesQueryKey } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { holdAnswer, renderWithApi } from '@/shared/lib/testing';
+import { noteMessageChange, READ_CHANGES_LIMIT } from './message-copies';
 import { updateMessageReactions } from './reactions';
 import {
   firstUnreadTarget,
@@ -274,6 +275,42 @@ describe('useUnreadWindow: a message that changes while a page is on its way', (
     expect(rowOf(61)?.reactions).toEqual([CHIP]);
     expect(rowOf(100)).toEqual(msg(100));
   });
+
+  it.each([
+    { what: 'replies in threads', fields: { parentId: msg(1).id }, isRefused: false },
+    { what: 'messages', fields: {}, isRefused: true },
+  ])(
+    'does not show an old copy when more $what change than it remembers',
+    async ({ fields, isRefused }) => {
+      const { queryClient, rowOf, load } = await open();
+      const held = holdAnswer(() =>
+        HttpResponse.json({ messages: range(75, 100), hasMore: false }),
+      );
+      server.use(http.get('*/api/channels/:channelId/messages', held.handler));
+      const loading = load();
+      await held.asked;
+      const deleted = msg(80, { body: '', version: 2, deletedAt: '2026-12-10T11:00:00.000Z' });
+      patchUnreadWindows(queryClient, CHANNEL, deleted, isStaleCopy);
+      for (let n = 0; n < READ_CHANGES_LIMIT; n += 1) {
+        noteMessageChange(queryClient, CHANNEL, { ...msg(1000 + n), ...fields });
+      }
+      // What is read after this page fails: nothing but the page itself can be on screen.
+      server.use(
+        http.get(
+          '*/api/channels/:channelId/messages',
+          () => new HttpResponse(null, { status: 500 }),
+        ),
+      );
+      held.answer();
+      await act(() => loading);
+
+      await waitFor(() => {
+        expect(queryClient.isFetching()).toBe(0);
+      });
+      expect(rowOf(80)).toEqual(isRefused ? undefined : deleted);
+      expect(rowOf(74)).toEqual(msg(74));
+    },
+  );
 
   it('lets a reaction go that a re-read no longer has', async () => {
     const { queryClient, rowOf } = await open();

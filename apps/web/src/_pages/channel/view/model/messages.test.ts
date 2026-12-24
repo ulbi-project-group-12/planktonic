@@ -40,6 +40,7 @@ import {
   usePendingChannelSends,
 } from './composer-drafts';
 import * as composerDrafts from './composer-drafts';
+import { noteMessageChange, READ_CHANGES_LIMIT } from './message-copies';
 import { getNewMessagesStore } from './new-messages';
 import { applyReactionChangedEvent } from './reactions';
 import {
@@ -1034,6 +1035,67 @@ describe('useChannelMessages', () => {
         queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0]?.messages[1],
       ).toEqual(late);
     });
+
+    it('is not brought back by a catch-up during which more changed than it remembers', async () => {
+      const queryClient = createQueryClient({ retry: false });
+      const cached = feedData({ messages: [msg(1)], hasMore: false });
+      queryClient.setQueryData(queryKey(), cached);
+      const held = holdAnswer(() => HttpResponse.json({ messages: [msg(2)], hasMore: false }));
+      server.use(http.get(`*/api/channels/${CHANNEL}/messages`, held.handler));
+      const caughtUp = catchUpChannelMessages(queryClient, CHANNEL);
+      await held.asked;
+      applyMessageDeletedEvent(queryClient, CHANNEL, {
+        message: msg(2, { body: '', version: 2, deletedAt: deleted.deletedAt }),
+      });
+      for (let n = 0; n < READ_CHANGES_LIMIT; n += 1) {
+        noteMessageChange(queryClient, CHANNEL, msg(1000 + n));
+      }
+      held.answer();
+      await caughtUp;
+
+      expect(queryClient.getQueryData(queryKey())).toBe(cached);
+      // The feed is read again instead.
+      expect(queryClient.getQueryState(queryKey())?.isInvalidated).toBe(true);
+    });
+
+    it.each([
+      { read: 'an older page', cached: [msg(2)] },
+      { read: 'the first read', cached: undefined },
+    ])(
+      'is not brought back by $read during which more changed than it remembers',
+      async ({ cached }) => {
+        const queryClient = createQueryClient({ retry: false });
+        if (cached) {
+          queryClient.setQueryData(queryKey(), feedData({ messages: cached, hasMore: true }));
+        }
+        const held = holdAnswer(() => HttpResponse.json({ messages: [msg(1)], hasMore: false }));
+        server.use(http.get(`*/api/channels/${CHANNEL}/messages`, held.handler));
+        const { result } = renderHook(() => useChannelMessages(CHANNEL, AUTHOR), {
+          wrapper: ({ children }) =>
+            createElement(QueryClientProvider, { client: queryClient }, children),
+        });
+        if (cached) void result.current.fetchNextPage();
+        await held.asked;
+        applyMessageDeletedEvent(queryClient, CHANNEL, { message: deleted });
+        for (let n = 0; n < READ_CHANGES_LIMIT; n += 1) {
+          noteMessageChange(queryClient, CHANNEL, msg(1000 + n));
+        }
+        server.use(
+          http.get(
+            `*/api/channels/${CHANNEL}/messages`,
+            () => new HttpResponse(null, { status: 500 }),
+          ),
+        );
+        held.answer();
+
+        await waitFor(() => {
+          expect(result.current.fetchStatus).toBe('idle');
+          expect(result.current.failureReason).toMatchObject({ status: 500 });
+        });
+        const data = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey());
+        expect(data?.pages.flatMap((page) => page.messages)).toEqual(cached);
+      },
+    );
   });
 
   it('fills a live seq gap without dropping the loaded history', async () => {

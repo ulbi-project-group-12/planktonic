@@ -471,10 +471,11 @@ describe('the memory of a read', () => {
     { name: 'a read by the query', load: (world: World) => world.observer.fetchNextPage() },
     {
       name: 'the load to the end',
-      load: (world: World) => loadThreadToEnd(world.queryClient, CHANNEL, ROOT),
+      load: (world: World) =>
+        loadThreadToEnd(world.queryClient, CHANNEL, ROOT).catch(() => undefined),
     },
   ])(
-    'is limited: with more changes than it holds, $name is followed by another',
+    'is limited: with more changes than it holds, $name brings nothing and is followed by another',
     async ({ load }) => {
       const world = createWorld(6);
       await open(world);
@@ -492,6 +493,7 @@ describe('the memory of a read', () => {
       await vi.waitFor(() => {
         expect(world.requests).toHaveLength(1);
       });
+      expect(seqs(world)).toEqual([1, 2, 3]);
       await answerAll(world);
 
       void world.observer.fetchNextPage();

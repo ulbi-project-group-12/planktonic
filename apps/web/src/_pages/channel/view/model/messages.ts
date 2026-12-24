@@ -569,6 +569,11 @@ export async function catchUpChannelMessages(
     await catchUpHistoryCount(queryClient, channelId);
     return;
   }
+  if (followed.isCut()) {
+    // What it brings can be older than an edit or a delete that is forgotten by now.
+    await queryClient.invalidateQueries({ queryKey });
+    return;
+  }
 
   if (result.kind === 'reset') {
     if (preserveHistoryWindow(queryClient, channelId)) {
@@ -940,9 +945,9 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
     refetchOnMount: (query) => !isViewingHistory(query.state.data),
     select: selectMessages,
     queryFn: async ({ pageParam, signal }) => {
-      followRead(queryClient, queryKey, signal, channelId);
+      const read = followRead(queryClient, queryKey, signal, channelId);
       if (pageParam !== null) {
-        const page = await messagesList(
+        const answer = await messagesList(
           channelId,
           {
             beforeSeq: pageParam.beforeSeq,
@@ -950,10 +955,11 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
           },
           { signal },
         );
+        const page = read.take(answer);
         return { ...page, offset: pageParam.endOffset - page.messages.length };
       }
 
-      const page = await messagesList(channelId, historyParams, { signal });
+      const page = read.take(await messagesList(channelId, historyParams, { signal }));
       const current = queryClient.getQueryData<ChannelMessagesData>(queryKey);
       const currentPage = current?.pages[0];
       const merged = mergeRefetchedPage(currentPage, page, (current?.pages.length ?? 0) > 1);

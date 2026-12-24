@@ -4,9 +4,9 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GetThreadResponse, ThreadReplyResponse } from '@app/contracts';
-import { createQueryClient } from '@/shared/api';
+import { createQueryClient, signOut } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
-import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
+import { holdAnswer, startTestSession } from '@/shared/lib/testing';
 import {
   addPendingChannelSend,
   getPendingChannelSend,
@@ -83,21 +83,24 @@ const target = { channelId: CHANNEL, rootId: ROOT };
 const sent = reply(2, { body: 'sent' });
 const draftKey = threadDraftKey(ROOT);
 
-/** Another person comes in this tab. They have the thread, and a send with the same key. */
-async function changePerson(queryClient: QueryClient) {
-  await act(() => leaveFromAnotherTab({ queryClient }));
-  startTestSession();
-  resetComposerDrafts();
+/**
+ * Signs out, as the button does. The cache and the unsent replies then hold what the next session
+ * has put there; a sign-in and a second person in the browser are the subject of
+ * `e2e/tests/late-reply-answer.spec.ts`.
+ */
+async function endSession(queryClient: QueryClient) {
+  await act(() => signOut());
+  queryClient.clear();
   addPendingChannelSend(draftKey, {
     clientMsgId: sent.clientMsgId,
-    body: 'theirs',
+    body: 'later',
     createdAt: 0,
     status: 'pending',
   });
-  const theirs = thread([reply(1, { body: 'theirs' })], true);
-  queryClient.setQueryData(KEY, theirs);
+  const later = thread([reply(1, { body: 'later' })], true);
+  queryClient.setQueryData(KEY, later);
   return () => {
-    expect(queryClient.getQueryData(KEY)).toBe(theirs);
+    expect(queryClient.getQueryData(KEY)).toBe(later);
     expect(queryClient.getQueryState(KEY)?.isInvalidated).toBe(false);
     expect(hasPendingChannelSend(draftKey, sent.clientMsgId)).toBe(true);
   };
@@ -146,24 +149,24 @@ describe('an answer to an own reply', () => {
   });
 
   it.each(ANSWERS)(
-    'to $name does not reach the next person',
+    'to $name does nothing after a sign-out',
     async ({ method, path, answer, ask }) => {
       const { queryClient, result } = setup(thread([reply(1)]));
       const held = holdAnswer(() => HttpResponse.json(answer));
       server.use(http[method](path, held.handler));
       const asked = ask(result.current);
       await held.asked;
-      const expectTheirs = await changePerson(queryClient);
+      const expectUntouched = await endSession(queryClient);
 
       held.answer();
       await act(() => asked);
 
-      expectTheirs();
+      expectUntouched();
     },
   );
 });
 
-it('a late refusal of a reply does not fail what the next person sends', async () => {
+it('a refusal of a reply after a sign-out does not fail a later one', async () => {
   const { queryClient, result } = setup(thread([reply(1)]));
   const held = holdAnswer(() => new HttpResponse(null, { status: 422 }));
   server.use(http.post(REPLIES, held.handler));
@@ -171,12 +174,12 @@ it('a late refusal of a reply does not fail what the next person sends', async (
     .mutateAsync({ ...target, clientMsgId: sent.clientMsgId, body: 'sent' })
     .catch(() => 'refused');
   await held.asked;
-  const expectTheirs = await changePerson(queryClient);
+  const expectUntouched = await endSession(queryClient);
 
   held.answer();
   expect(await act(() => asked)).toBe('refused');
 
-  expectTheirs();
+  expectUntouched();
   expect(getPendingChannelSend(draftKey, sent.clientMsgId)?.status).toBe('pending');
 });
 
@@ -203,20 +206,20 @@ describe('the load after an own reply that lies past the loaded pages', () => {
       how: 'is answered',
       respond: () => HttpResponse.json({ root, replies: [sent], hasMore: false }),
     },
-  ])('does not touch what the next person has when it $how late', async ({ respond }) => {
+  ])('does not touch what is there after a sign-out when it $how late', async ({ respond }) => {
     const { queryClient, result } = setup(thread([reply(1)], true));
     const held = holdAnswer(respond);
     server.use(answerSend(), http.get(REPLIES, held.handler));
     const asked = ask(result.current);
     await held.asked;
-    const expectTheirs = await changePerson(queryClient);
+    const expectUntouched = await endSession(queryClient);
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
 
     held.answer();
     await act(() => asked);
 
     expect(invalidate).not.toHaveBeenCalled();
-    expectTheirs();
+    expectUntouched();
   });
 });
 

@@ -41,6 +41,7 @@ import {
   failPendingChannelSend,
 } from './composer-drafts';
 import {
+  ChangesLostError,
   followMessageChanges,
   followRead,
   keepReadOnlyFields,
@@ -277,7 +278,8 @@ const isInThread = (rootId: string) => (message: MessageCopy) =>
 
 /**
  * Reads one page outside the thread's query. `take` puts it into the cache with what was edited or
- * deleted while it was on its way. Returns null, with nothing taken, once the session has ended.
+ * deleted while it was on its way. Returns null, with nothing taken, once the session has ended, and
+ * fails when more has changed than it remembers.
  */
 async function readPage(
   queryClient: QueryClient,
@@ -298,10 +300,11 @@ async function readPage(
     });
     // A late page must not reach the next account.
     if (stamp !== getSessionStamp()) return null;
-    take(page, followed.changes());
     if (followed.isCut()) {
       void queryClient.invalidateQueries({ queryKey: threadQueryKey(channelId, rootId) });
+      throw new ChangesLostError();
     }
+    take(page, followed.changes());
     return page;
   } finally {
     followed.stop();
@@ -322,8 +325,7 @@ export function threadQuery(queryClient: QueryClient, channelId: string, rootId:
         { afterThreadSeq: String(pageParam), limit: String(THREAD_REPLIES_LIMIT) },
         { signal },
       );
-      read.pages.add(page);
-      return page;
+      return read.take(page);
     },
     structuralSharing: (previous, next) => {
       // The observer shares the selected thread here too.

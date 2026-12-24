@@ -245,8 +245,7 @@ export function useUnreadWindow(channelId: string, aroundSeq: string | null): Un
         { ...pageParam, limit: String(UNREAD_WINDOW_LIMIT) },
         { signal },
       );
-      read.pages.add(page);
-      return page;
+      return read.take(page);
     },
     structuralSharing: (previous, next) => {
       // The observer shares the selected rows here too.

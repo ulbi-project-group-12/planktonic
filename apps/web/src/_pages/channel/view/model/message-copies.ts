@@ -128,11 +128,13 @@ export interface FollowedChanges {
 }
 
 interface FollowOptions {
-  /** Which messages the page can hold; all of the channel by default. */
+  /** Which messages the page can hold; by default those of the feed, so no replies in threads. */
   isWanted?: (message: MessageCopy) => boolean;
   /** How many messages are kept; the oldest go first. */
   limit?: number;
 }
+
+const isInFeed = (message: MessageCopy) => !('parentId' in message);
 
 /**
  * Collects the edits and deletes in a channel while a page of it is being read. The api may have
@@ -142,7 +144,7 @@ interface FollowOptions {
 export function followMessageChanges(
   queryClient: QueryClient,
   channelId: string,
-  { isWanted = () => true, limit = Infinity }: FollowOptions = {},
+  { isWanted = isInFeed, limit = Infinity }: FollowOptions = {},
 ): FollowedChanges {
   const newest = new Map<string, MessageCopy>();
   let cut = false;
@@ -168,7 +170,10 @@ export function followMessageChanges(
   return { changes: () => [...newest.values()], isCut: () => cut, stop };
 }
 
-/** How many changed messages one read remembers. More of them, and it is followed by another read. */
+/**
+ * How many changed messages one read remembers. With more of them its answer can hold an old copy
+ * that nothing tells apart, so it is not used, and another read follows.
+ */
 export const READ_CHANGES_LIMIT = 200;
 
 /** A read of a paged query that is on its way: one page, or all of them one after another. */
@@ -177,6 +182,16 @@ export interface QueryRead {
   changes: () => MessageCopy[];
   /** The pages the api has answered with. The other ones of its result are older cached pages. */
   pages: WeakSet<object>;
+  /** Takes an answer of the api. Throws `ChangesLostError` when it cannot be put right. */
+  take: <Page extends object>(page: Page) => Page;
+}
+
+/** More messages have changed during a read than it remembers (`READ_CHANGES_LIMIT`). */
+export class ChangesLostError extends Error {
+  constructor() {
+    super('Too many messages changed during the read');
+    this.name = 'ChangesLostError';
+  }
 }
 
 const reads = new WeakMap<Query, QueryRead & { signal: AbortSignal; end: () => void }>();
@@ -184,7 +199,9 @@ const reads = new WeakMap<Query, QueryRead & { signal: AbortSignal; end: () => v
 /**
  * For the `queryFn` of a paged query, before its request: follows the changes in the channel until
  * the whole read is in the cache, has failed for good or was cancelled. `signal` is the same for all
- * pages and attempts of one read. `structuralSharing` finds them with `readUnderWay`.
+ * pages and attempts of one read. `structuralSharing` finds them with `readUnderWay`. A read that
+ * remembers too little fails, so the cache keeps its rows, which events have patched, and is read
+ * again.
  */
 export function followRead(
   queryClient: QueryClient,
@@ -199,7 +216,11 @@ export function followRead(
   if (before?.signal === signal) return before;
   before?.end();
   const pages = new WeakSet<object>();
-  if (!query) return { changes: () => [], pages };
+  const add = <Page extends object>(page: Page) => {
+    pages.add(page);
+    return page;
+  };
+  if (!query) return { changes: () => [], pages, take: add };
   const followed = followMessageChanges(queryClient, channelId, {
     isWanted,
     limit: READ_CHANGES_LIMIT,
@@ -220,7 +241,11 @@ export function followRead(
       });
     }
   });
-  const read = { changes: followed.changes, pages, signal, end };
+  const take = <Page extends object>(page: Page) => {
+    if (followed.isCut()) throw new ChangesLostError();
+    return add(page);
+  };
+  const read = { changes: followed.changes, pages, take, signal, end };
   reads.set(query, read);
   return read;
 }
