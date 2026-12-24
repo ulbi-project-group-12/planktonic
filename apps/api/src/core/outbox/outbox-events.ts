@@ -41,6 +41,22 @@ export const TaskAssignedPayloadSchema = z.object({
 export type TaskAssignedPayload = z.infer<typeof TaskAssignedPayloadSchema>;
 
 /**
+ * `task.due_soon` (UL-309): the task is due within 24 hours; `assignee` is who had it at scan time.
+ * `dedupeKey` is `due:<taskId>:<UTC date of dueAt>` (docs/notifications.md). It does not name the
+ * assignee: a new one gets an event with the same key, unique per user in UL-345.
+ */
+export const TaskDueSoonPayloadSchema = z.object({
+  dedupeKey: z.string().min(1),
+  task: z.object({ id: z.uuid(), key: z.string().min(1), title: z.string() }),
+  project: z.object({ id: z.uuid(), key: z.string().min(1) }),
+  workspaceId: z.uuid(),
+  assignee: person,
+  dueAt: z.iso.datetime(),
+});
+
+export type TaskDueSoonPayload = z.infer<typeof TaskDueSoonPayloadSchema>;
+
+/**
  * `mention.created` (UL-341): the people a message newly mentions (on send, or on an edit that
  * names someone new), written with their `mentions` rows in the message's transaction. The
  * worker calls `NotificationService.notify()` once per recipient with `dedupeKey =
@@ -127,6 +143,12 @@ export const OUTBOX_EVENTS = {
     queue: QUEUES.taskAssigned,
     job: 'assigned',
     payload: TaskAssignedPayloadSchema,
+  }),
+  /** A task is due within 24 hours (UL-309), written with its `task_due_reminders` row. */
+  'task.due_soon': route({
+    queue: QUEUES.taskDueSoon,
+    job: 'due-soon',
+    payload: TaskDueSoonPayloadSchema,
   }),
   /**
    * A message mentioned people (UL-341): their notifications. Retried with backoff for a database

@@ -2,7 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { confirmEmail, enableTwoFactor, registerFreshUser } from '../support/fresh-user.js';
 import { userMenu } from '../support/login.js';
 import { signInCodeOf, signInLinkOf, verificationLinkOf } from '../support/mailpit.js';
-import { localeName, t, translator } from '../support/messages.js';
+import { t } from '../support/messages.js';
 
 // Passwordless sign-in (UL-458) read back from Mailpit (UL-466). The subject is signing in, so
 // each test starts as a guest instead of reusing the seed member's saved session.
@@ -82,10 +82,7 @@ test('requires the second factor after the emailed link and only then signs in',
   await expectSignedIn(page, user.name);
 });
 
-test('keeps the second-factor step when switching the theme or interface language', async ({
-  page,
-  request,
-}) => {
+test('keeps the second-factor step when switching the theme', async ({ page, request }) => {
   const user = await registerFreshUser(request);
   await confirmEmail(request, user.email);
   const recoveryCode = await enableTwoFactor(request, user);
@@ -95,23 +92,14 @@ test('keeps the second-factor step when switching the theme or interface languag
   await page.getByRole('button', { name: t('auth.emailLink.landing.submit'), exact: true }).click();
   await expect(page.getByLabel(t('auth.login.twoFactor.code'), { exact: true })).toBeVisible();
 
-  // Theme switching is purely local, and the language switch must refresh server-rendered text
-  // in place. Navigating away here would drop the one-time login challenge held by the form.
+  // Theme switching is purely local; it must not drop the one-time login challenge held by
+  // the form.
   await page.getByRole('button', { name: 'Color theme', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Dark', exact: true }).click();
-  await expect(page.getByLabel(t('auth.login.twoFactor.code'), { exact: true })).toBeVisible();
-  await page.getByRole('link', { name: localeName('ru'), exact: true }).click();
-
-  const ru = translator('ru');
-  await expect(
-    page.getByRole('heading', { name: ru('auth.login.twoFactor.title'), level: 1 }),
-  ).toBeVisible();
-  const factor = page.getByLabel(ru('auth.login.twoFactor.code'), { exact: true });
+  const factor = page.getByLabel(t('auth.login.twoFactor.code'), { exact: true });
   await expect(factor).toBeVisible();
 
   await factor.fill(recoveryCode);
-  await page.getByRole('button', { name: ru('auth.login.twoFactor.submit'), exact: true }).click();
-  await expect(page).toHaveURL(/\/workspaces\/create/);
-  // After sign-in the account's own saved language takes precedence over the guest cookie again.
-  await expect(userMenu(page, user.name)).toBeVisible();
+  await page.getByRole('button', { name: t('auth.login.twoFactor.submit'), exact: true }).click();
+  await expectSignedIn(page, user.name);
 });

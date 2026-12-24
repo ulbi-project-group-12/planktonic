@@ -20,6 +20,7 @@ export {
   type UseTaskFieldMutationOptions,
 } from './api/use-task-field-mutation';
 export {
+  taskBlockedReasonField,
   taskDescriptionField,
   taskStatusField,
   taskDueAtField,

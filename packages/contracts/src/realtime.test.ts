@@ -43,6 +43,10 @@ import {
   TYPING_SEND_INTERVAL_MS,
   TypingEvent,
   TypingRequest,
+  WORKSPACE_CHANGED_EVENT,
+  WorkspaceChangedEvent,
+  NOTIFICATION_NEW_EVENT,
+  NotificationNewEvent,
 } from './realtime.js';
 
 const message = {
@@ -397,6 +401,23 @@ describe('ProjectChangedEvent', () => {
   });
 });
 
+describe('WorkspaceChangedEvent (UL-877)', () => {
+  const event = { workspaceSlug: 'team', kind: 'role', at: '2026-12-23T10:00:00.000Z' };
+
+  it('is named workspace:changed and says what changed and when', () => {
+    expect(WORKSPACE_CHANGED_EVENT).toBe('workspace:changed');
+    expect(WorkspaceChangedEvent.parse(event)).toEqual(event);
+    expect(WorkspaceChangedEvent.parse({ ...event, kind: 'removed' }).kind).toBe('removed');
+  });
+
+  it.each([{ workspaceSlug: 'Not A Slug' }, { kind: 'name' }, { at: 'yesterday' }])(
+    'rejects %o',
+    (field) => {
+      expect(WorkspaceChangedEvent.safeParse({ ...event, ...field }).success).toBe(false);
+    },
+  );
+});
+
 describe('TaskMovedEvent (UL-299)', () => {
   const event = {
     workspaceSlug: 'team',
@@ -466,8 +487,10 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         PROJECT_ADDED_EVENT,
         PROJECT_CHANGED_EVENT,
         PROJECT_REMOVED_EVENT,
+        WORKSPACE_CHANGED_EVENT,
         'ai:status',
         'ai:delta',
+        'notification:new',
       ].sort(),
     );
   });
@@ -508,6 +531,40 @@ describe('ReadUpdatedEvent', () => {
     ).toBe(false);
     expect(
       ReadUpdatedEvent.safeParse({ channelId, lastReadSeq: '50', mentionCount: -1 }).success,
+    ).toBe(false);
+  });
+});
+
+const notification = {
+  id: '00000000-0000-7000-8000-000000000010',
+  type: 'mention',
+  entityType: 'MESSAGE',
+  entityId: '00000000-0000-7000-8000-000000000020',
+  payload: {},
+  groupKey: null,
+  createdAt: '2026-12-21T10:00:00.000Z',
+  readAt: null,
+  actor: null,
+  message: null,
+};
+
+describe('NotificationNewEvent', () => {
+  it('is named notification:new', () => {
+    expect(NOTIFICATION_NEW_EVENT).toBe('notification:new');
+  });
+
+  it('carries the full notification', () => {
+    const event = { notification };
+
+    expect(NotificationNewEvent.parse(event)).toEqual(event);
+  });
+
+  it('rejects a missing or invalid notification', () => {
+    expect(NotificationNewEvent.safeParse({}).success).toBe(false);
+    expect(
+      NotificationNewEvent.safeParse({
+        notification: { ...notification, id: 'not-a-uuid' },
+      }).success,
     ).toBe(false);
   });
 });

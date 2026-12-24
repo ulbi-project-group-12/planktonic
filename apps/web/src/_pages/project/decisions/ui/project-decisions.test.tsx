@@ -1,9 +1,10 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CHANNEL_REMOVED_EVENT } from '@app/contracts';
 import { server } from '@/shared/api-mocks-node';
-import { sessionStore } from '@/shared/api';
+import { createQueryClient, getDecisionListQueryKey, getSocket, sessionStore } from '@/shared/api';
 import { renderWithApi } from '@/shared/lib/testing';
 import { ProjectDecisions } from './project-decisions';
 
@@ -36,7 +37,18 @@ const decision = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+const HIDDEN_SOURCE = {
+  messageId: null,
+  channelId: null,
+  deleted: false,
+  channelReadable: false,
+};
+
 describe('ProjectDecisions', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   beforeEach(() => {
     sessionStore.setState({ accessToken: undefined });
   });
@@ -59,12 +71,7 @@ describe('ProjectDecisions', () => {
       http.get(url, () =>
         HttpResponse.json([
           decision({
-            sourceMessage: {
-              messageId: MESSAGE_ID,
-              channelId: CHANNEL_ID,
-              deleted: false,
-              channelReadable: false,
-            },
+            sourceMessage: HIDDEN_SOURCE,
           }),
         ]),
       ),
@@ -75,6 +82,41 @@ describe('ProjectDecisions', () => {
       await screen.findByText('The discussion is in a channel you can’t read'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Open the discussion/ })).not.toBeInTheDocument();
+  });
+
+  it('takes the link away while the page is open when the reader loses the channel', async () => {
+    let answer = decision();
+    server.use(http.get(url, () => HttpResponse.json([answer])));
+    const on = vi.spyOn(getSocket(), 'on');
+    renderWithApi(<ProjectDecisions workspaceSlug={SLUG} projectKey={KEY} />, { locale: 'en' });
+    expect(await screen.findByRole('link', { name: 'Open the discussion' })).toBeInTheDocument();
+
+    answer = decision({ sourceMessage: HIDDEN_SOURCE });
+    const listener = on.mock.calls.find(([event]) => event === CHANNEL_REMOVED_EVENT)?.[1] as
+      ((payload: unknown) => void) | undefined;
+    act(() => listener?.({ channelIds: [CHANNEL_ID] }));
+
+    expect(
+      await screen.findByText('The discussion is in a channel you can’t read'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open the discussion' })).not.toBeInTheDocument();
+    expect(screen.getByText('Transactions and JSONB.')).toBeInTheDocument();
+  });
+
+  it('reads the list again on a new visit, however fresh the cached one is', async () => {
+    let answer = decision();
+    server.use(http.get(url, () => HttpResponse.json([answer])));
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(getDecisionListQueryKey(SLUG, KEY), [decision()]);
+    answer = decision({ sourceMessage: HIDDEN_SOURCE });
+    renderWithApi(<ProjectDecisions workspaceSlug={SLUG} projectKey={KEY} />, {
+      locale: 'en',
+      queryClient,
+    });
+
+    expect(
+      await screen.findByText('The discussion is in a channel you can’t read'),
+    ).toBeInTheDocument();
   });
 
   it('shows an empty state', async () => {

@@ -10,7 +10,8 @@ export function readCookie(name: string): string | undefined {
   return undefined;
 }
 
-function writeCookie(name: string, value: string, maxAge: number): void {
+/** A cookie the server reads on the next request, for this host only. */
+export function writeCookie(name: string, value: string, maxAge: number): void {
   const secure = window.location.protocol === 'https:' ? '; Secure' : '';
   document.cookie = `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${String(maxAge)}; SameSite=Lax${secure}`;
 }

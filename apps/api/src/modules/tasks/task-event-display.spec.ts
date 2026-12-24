@@ -29,4 +29,10 @@ describe('taskEventDisplayValue', () => {
     expect(taskEventDisplayValue({ id: 'u1' })).toBe('{"id":"u1"}');
     expect(taskEventDisplayValue(['a', 'b'])).toBe('["a","b"]');
   });
+
+  it('shows the display string of the priority and deadline payload (UL-279)', () => {
+    expect(taskEventDisplayValue({ from: 'MEDIUM', fromString: 'Medium' })).toBe('Medium');
+    expect(taskEventDisplayValue({ to: 'HIGH', toString: 'High' })).toBe('High');
+    expect(taskEventDisplayValue({ to: null, toString: null })).toBeNull();
+  });
 });

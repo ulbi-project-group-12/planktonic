@@ -45,6 +45,8 @@ export type TaskList200Item = {
    */
   dueAt: string | null;
   /** @nullable */
+  blockedReason: string | null;
+  /** @nullable */
   sourceMessage?: TaskList200ItemSourceMessage;
   checklist?: TaskList200ItemChecklistItem[];
   thread?: TaskList200ItemThread;

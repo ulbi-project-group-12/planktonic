@@ -1,12 +1,13 @@
 import { useTranslations } from 'next-intl';
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown } from 'lucide-react';
-import { Virtuoso } from 'react-virtuoso';
+import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import type { MessageResponse } from '@app/contracts';
 import { cn } from '@/shared/lib';
 import { Button, Spinner, Typography } from '@/shared/ui';
 import { buildFeedRows, type FeedRow } from '../model/messages';
 import type { UnreadWindowQuery } from '../model/unread-window';
+import { showStartOfTallRow } from './tall-row';
 
 // Virtuoso requires positive indices; the feed can grow upwards by the whole channel history.
 const WINDOW_BASE_INDEX = 1_000_000_000;
@@ -51,10 +52,15 @@ interface UnreadWindowFeedProps {
    * reached its end (newer messages that arrived meanwhile then wait below it).
    */
   onLeave: (newestSeq?: string) => void;
-  /** A jump to a message (a search hit, UL-366): the window opens centred on it, not at the top. */
+  /**
+   * A jump to a message (a search hit, UL-366): the window opens centred on it, not at the top. A
+   * message taller than the window opens at its start.
+   */
   centered?: boolean;
   /** The row to highlight, from `useJumpHighlight` in the parent: it outlives this window. */
   highlightSeq?: string | null;
+  /** Another message is being looked up (a link, UL-861); the feed status region announces it. */
+  busy?: boolean;
 }
 
 /** How long a jumped-to message stays highlighted. */
@@ -130,6 +136,7 @@ export function UnreadWindowFeed({
   onLeave,
   centered = false,
   highlightSeq = null,
+  busy = false,
 }: UnreadWindowFeedProps) {
   const t = useTranslations('chat.feed');
   const tCommon = useTranslations('common.actions');
@@ -137,6 +144,23 @@ export function UnreadWindowFeed({
   // Confirmed rows only: own sends go to the live feed, which a send switches back to.
   const rows = useMemo(() => buildFeedRows(messages, [], currentUserId), [messages, currentUserId]);
   const firstIndex = windowFirstItemIndex(messages, aroundSeq);
+  const listRef = useRef<VirtuosoHandle>(null);
+  const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  const setScrollers = useCallback(
+    (element: HTMLElement | Window | null) => {
+      setScroller(element instanceof HTMLElement ? element : null);
+      scrollerRef(element);
+    },
+    [scrollerRef],
+  );
+  const openedIndexRef = useRef(0);
+  openedIndexRef.current = firstUnreadIndex(messages, aroundSeq);
+  useEffect(() => {
+    if (!centered || !scroller) return undefined;
+    return showStartOfTallRow(scroller, `[data-message-seq="${aroundSeq}"]`, () => {
+      listRef.current?.scrollToIndex({ index: openedIndexRef.current, align: 'start' });
+    });
+  }, [aroundSeq, centered, scroller]);
   const {
     fetchNextPage,
     fetchPreviousPage,
@@ -180,6 +204,7 @@ export function UnreadWindowFeed({
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       <Virtuoso
+        ref={listRef}
         key={`${channelId}:${aroundSeq}`}
         role="log"
         aria-label={t('label')}
@@ -199,7 +224,7 @@ export function UnreadWindowFeed({
         endReached={() => {
           if (hasNextPage && !feed.isFetching) void fetchNextPage({ cancelRefetch: false });
         }}
-        scrollerRef={scrollerRef}
+        scrollerRef={setScrollers}
         atBottomStateChange={(atBottom) => {
           // The newest message is on screen: the live feed shows the same end, and keeps it live.
           if (atBottom && !hasNextPage && !feed.isFetching) onLeave(messages.at(-1)?.seq);
@@ -218,6 +243,8 @@ export function UnreadWindowFeed({
       <div className="absolute right-4 bottom-3 flex items-center gap-2">
         {isFetchingNextPage ? (
           <Spinner size="s" role="status" aria-label={t('loadingNewer')} />
+        ) : busy ? (
+          <Spinner size="s" aria-hidden />
         ) : null}
         <Button
           type="button"
