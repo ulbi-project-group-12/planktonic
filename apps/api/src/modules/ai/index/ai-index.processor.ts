@@ -7,7 +7,7 @@ import { QueueProcessor } from '../../../core/queue/queue-processor.js';
 import { SettingsService } from '../../../core/settings/settings.service.js';
 import { AiEmbedder } from '../ai-embedder.js';
 import { AiEmbedFailedError, AiEmbedResponseInvalidError } from '../ai-errors.js';
-import { AiDisabledError, aiSwitchState, AiSwitchUnknownError } from '../ai-switch.js';
+import { AiDisabledError, aiSwitchNow, aiSwitchState, AiSwitchUnknownError } from '../ai-switch.js';
 import {
   AI_EMBED_GATE_KEY,
   ProviderGateBusyError,
@@ -71,9 +71,10 @@ export class AiIndexProcessor extends QueueProcessor {
         data: job.data,
         save: (data) => job.updateData(data),
         confirmSend: async () => {
-          const now = await aiSwitchState(this.settings);
-          if (now === 'off') throw new AiDisabledError();
-          if (now === 'unknown') throw new AiSwitchUnknownError();
+          requireOn(await aiSwitchState(this.settings));
+        },
+        confirmSendNow: () => {
+          requireOn(aiSwitchNow(this.settings));
         },
       });
     } catch (error) {
@@ -108,6 +109,11 @@ export class AiIndexProcessor extends QueueProcessor {
     }
     throw new DelayedError();
   }
+}
+
+function requireOn(state: ReturnType<typeof aiSwitchNow>): void {
+  if (state === 'off') throw new AiDisabledError();
+  if (state === 'unknown') throw new AiSwitchUnknownError();
 }
 
 /**

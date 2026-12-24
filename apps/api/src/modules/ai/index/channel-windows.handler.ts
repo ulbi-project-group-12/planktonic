@@ -40,7 +40,7 @@ export class ChannelWindowsHandler implements AiIndexJobHandler {
     this.indexer = new ChannelWindowIndexer(chunks, embedder);
   }
 
-  async run({ data, save, confirmSend }: AiIndexRun): Promise<AiIndexResult> {
+  async run({ data, save, confirmSend, confirmSendNow }: AiIndexRun): Promise<AiIndexResult> {
     const job = JobData.parse(data);
     const { channelId, seq } = job;
     const { model } = this.embedder;
@@ -57,6 +57,7 @@ export class ChannelWindowsHandler implements AiIndexJobHandler {
       windows: windowsOfSeq(BigInt(seq), channel.lastSeq),
       priority: AI_PRIORITY.BACKGROUND,
       confirmSend,
+      confirmSendNow,
       deadline: Date.now() + AI_INDEX_SLICE_MS,
       progress,
       // `seq` again every time: without it the job could not go on after a delay.

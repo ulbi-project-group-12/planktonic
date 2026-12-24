@@ -134,7 +134,8 @@ export class SettingsService implements OnModuleInit, OnApplicationShutdown {
     return this.isFresh();
   }
 
-  private isFresh(): boolean {
+  /** `ensureFresh` without the read and the wait, for a caller that must act at once. */
+  isFresh(): boolean {
     return performance.now() - this.readAt <= SETTINGS_MAX_STALENESS_MS;
   }
 

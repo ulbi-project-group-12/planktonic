@@ -64,6 +64,17 @@ describe('SettingsService.ensureFresh (UL-387)', () => {
     expect(await settings.ensureFresh()).toBe(true);
   });
 
+  it('has an answer without a read', async () => {
+    const { settings, listOverrides } = setup();
+    expect(settings.isFresh()).toBe(false);
+    await settings.reload();
+    expect(settings.isFresh()).toBe(true);
+
+    vi.advanceTimersByTime(SETTINGS_MAX_STALENESS_MS + 1);
+    expect(settings.isFresh()).toBe(false);
+    expect(listOverrides).toHaveBeenCalledTimes(1);
+  });
+
   it('is false before the first read', async () => {
     const { settings, listOverrides } = setup();
     listOverrides.mockRejectedValue(new Error('no database'));

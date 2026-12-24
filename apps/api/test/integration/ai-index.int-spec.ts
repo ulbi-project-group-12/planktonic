@@ -1,6 +1,7 @@
 // UL-387: the `ai.index` job and its command on real Postgres, Redis and BullMQ, with a fake
 // embeddings server. A second run calls the model for nothing, a vector whose text changed while it
 // was made is never stored, and message text stays out of the outbox and the audit journal.
+import { randomUUIDv7 } from 'node:crypto';
 import type { INestApplicationContext } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
@@ -25,6 +26,7 @@ import { AI_EMBED_GATE_KEY, ProviderGate } from '../../src/modules/ai/provider-g
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { FakeEmbeddings, fakeEmbedding } from '../fixtures/fake-embeddings.js';
 import {
+  authorization,
   createChannel,
   deleteMessage,
   patchMessage,
@@ -217,6 +219,102 @@ describe('indexing a channel', () => {
 
     expect((await chunks()).map(({ windowSeq }) => windowSeq)).toEqual([1n, 11n, 21n]);
     expect(await sentBy(channelId)).toEqual([]);
+  });
+});
+
+describe('text forwarded to an indexed channel', () => {
+  /** A PRIVATE target, and a source per name in the same workspace that the author reads. */
+  async function arrange<T extends string>(names: readonly T[]) {
+    const channelId = await createChannel(stand.prisma);
+    const { workspaceId, projectId } = await stand.prisma.channel.update({
+      where: { id: channelId },
+      data: {
+        type: 'PRIVATE',
+        members: { create: { userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' } },
+      },
+    });
+    const sources = {} as Record<T, { channelId: string; messageId: string }>;
+    for (const name of names) {
+      const source = await stand.prisma.channel.create({
+        data: {
+          type: 'PRIVATE',
+          name,
+          workspaceId,
+          projectId,
+          createdById: DEFAULT_AUTHOR_ID,
+          members: { create: { userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' } },
+        },
+      });
+      const messageId = await post(source.id, `words of ${name}`);
+      const response = await fetch(
+        `${await app().getUrl()}/api/channels/${source.id}/messages/${messageId}/forward`,
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: await authorization(app()),
+          },
+          body: JSON.stringify({
+            targetChannelId: channelId,
+            clientMsgId: randomUUIDv7(),
+            note: `note on ${name}`,
+          }),
+        },
+      );
+      expect(response.status).toBe(201);
+      sources[name] = { channelId: source.id, messageId };
+    }
+    return { channelId, sources };
+  }
+
+  it('is sent and stored only when its source is a channel that may be indexed', async () => {
+    const names = ['public', 'private', 'direct', 'group', 'deleted-message', 'foreign'] as const;
+    const { channelId, sources } = await arrange(names);
+    // The type counts when the index is built, so it is enough to change it here.
+    for (const [name, type] of [
+      ['public', 'PUBLIC'],
+      ['direct', 'DM'],
+      ['group', 'GROUP'],
+    ] as const) {
+      await stand.prisma.channel.update({
+        where: { id: sources[name].channelId },
+        data: { type },
+      });
+    }
+    const original = sources['deleted-message'];
+    expect((await deleteMessage(app(), original.channelId, original.messageId)).ok).toBe(true);
+    // No route makes this one: a channel of another workspace.
+    await stand.prisma.message.updateMany({
+      where: { channelId, forwardedChannelId: sources.foreign.channelId },
+      data: { forwardedChannelId: await createChannel(stand.prisma) },
+    });
+
+    expect(await index(channelId)).toMatchObject({ outcome: 'DONE', counts: { embedded: 1 } });
+
+    const [row] = await chunks();
+    for (const text of [row!.content, fake.inputs.flat().join()]) {
+      for (const name of names) expect(text).toContain(`note on ${name}`);
+      for (const name of ['public', 'private', 'deleted-message'])
+        expect(text).toContain(`words of ${name}`);
+      for (const name of ['direct', 'group', 'foreign'])
+        expect(text).not.toContain(`words of ${name}`);
+    }
+    expect(await sentBy(channelId)).toEqual([]);
+  });
+
+  it('goes from the index with the next run once its source channel is deleted', async () => {
+    const { channelId, sources } = await arrange(['private']);
+    await index(channelId);
+    expect((await chunks())[0]?.content).toContain('words of private');
+
+    // The product does not delete a channel yet; its messages do not go with it by themselves.
+    await stand.prisma.message.deleteMany({ where: { channelId: sources.private.channelId } });
+    await stand.prisma.channel.delete({ where: { id: sources.private.channelId } });
+
+    expect(await sentBy(channelId)).toEqual([expect.stringMatching(/\nnote on private$/)]);
+    expect((await chunks()).map(({ content }) => content)).toEqual([
+      expect.not.stringContaining('words of private'),
+    ]);
   });
 });
 

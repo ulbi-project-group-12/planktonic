@@ -112,6 +112,7 @@ export interface WindowIndexRun {
   priority: AiPriority;
   /** As in `AiIndexRun`. */
   confirmSend: () => Promise<void>;
+  confirmSendNow: () => void;
   /** Only the first call may start after this time. */
   deadline: number;
   progress: WindowProgress;
@@ -135,9 +136,9 @@ const TEXT_REFUSED_STATUSES: readonly (number | undefined)[] = [400, 413, 422];
  * is gone and embeds the chunks whose text is new. Shared by every job that indexes a channel. A
  * window whose hash is stored needs no call, so running it again is free.
  *
- * What people did meanwhile counts at every step. The text is read again right before its call: a
- * deleted or edited one does not go out, only a request already on its way does. It is read once
- * more under a lock before its vector is stored. What changed is built and tried again.
+ * What people did meanwhile counts at every step. The text is read again right before its call: one
+ * that this read no longer finds, or finds changed, does not go out. It is read once more under a
+ * lock before its vector is stored. What changed is built and tried again.
  *
  * A text the provider refuses, or answers with a vector that cannot be used, is left out and logged
  * by its place, so it does not keep the rest out.
@@ -152,8 +153,8 @@ export class ChannelWindowIndexer {
 
   /** `DONE`: each of these windows was tried; what was left out is in the counts. */
   async index(run: WindowIndexRun): Promise<'DONE' | 'SKIPPED' | 'DISABLED' | 'PAUSED'> {
-    const { channelId, channelName, model, windows, priority, confirmSend, deadline, save } = run;
-    const { progress: state } = run;
+    const { channelId, channelName, model, windows, priority, deadline, save } = run;
+    const { confirmSend, confirmSendNow, progress: state } = run;
     const { counts } = state;
     // A refusal holds for the text and the model it was given for: both are in the hash. Once the
     // chunk at that place is another one, it is forgotten and the new text gets its own try.
@@ -221,8 +222,8 @@ export class ChannelWindowIndexer {
               await confirmSend();
               const changed = await this.changedSince(channelId, model, batch);
               if (changed.length > 0) throw new BatchChangedError(changed);
-              // Once more, from memory: the switch may have gone off during those reads.
-              await confirmSend();
+              // The switch may have gone off during those reads. No wait from here to the call.
+              confirmSendNow();
             },
           });
           const stale = await this.store(channelId, model, batch, (at) => vectors[at], counts);

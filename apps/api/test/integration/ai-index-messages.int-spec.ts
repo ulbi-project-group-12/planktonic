@@ -388,6 +388,62 @@ describe('editing a message', () => {
   });
 });
 
+describe('a forwarded message', () => {
+  /** Makes a message a copy of one from another channel of the workspace, as forwarding stores it. */
+  async function forwardedFrom(type: 'PRIVATE' | 'DM', channelId: string, messageId: string) {
+    const { workspaceId, projectId } = await stand.prisma.channel.findUniqueOrThrow({
+      where: { id: channelId },
+    });
+    const source = await stand.prisma.channel.create({
+      data: {
+        type,
+        name: type === 'DM' ? null : 'source',
+        workspaceId,
+        projectId: type === 'DM' ? null : projectId,
+        createdById: DEFAULT_AUTHOR_ID,
+      },
+    });
+    await stand.prisma.message.update({
+      where: { id: messageId },
+      data: { forwardedBody: `words of ${type}`, forwardedChannelId: source.id },
+    });
+    return source.id;
+  }
+
+  it('is built again without the text of a direct conversation, and leaves when deleted', async () => {
+    const { channelId, ids } = await indexed(3);
+    await forwardedFrom('DM', channelId, ids[0]!);
+    await forwardedFrom('PRIVATE', channelId, ids[1]!);
+    expect((await patchMessage(app(), channelId, ids[0]!, 'new note', 1)).status).toBe(200);
+
+    const { sent } = await rebuild();
+
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain('\nnew note\n');
+    expect(sent[0]).toContain('words of PRIVATE');
+    expect(sent[0]).not.toContain('words of DM');
+    expect((await chunks()).map(({ content }) => content)).toEqual(sent);
+
+    expect((await deleteMessage(app(), channelId, ids[1]!)).status).toBe(200);
+    expect(await rowsWith(ids[1]!, 'words of PRIVATE')).toEqual([]);
+  });
+
+  it('keeps its row when its source channel goes, until its window is built again', async () => {
+    const { channelId, ids } = await indexed(3);
+    const source = await forwardedFrom('PRIVATE', channelId, ids[0]!);
+    await index(channelId);
+    await stand.prisma.channel.delete({ where: { id: source } });
+
+    await expectIndexed(ids[0]!, 'words of PRIVATE');
+    expect(await events()).toEqual([]);
+
+    expect((await patchMessage(app(), channelId, ids[2]!, 'edited', 1)).status).toBe(200);
+    const { sent } = await rebuild();
+    expect(sent).toEqual([expect.not.stringContaining('words of PRIVATE')]);
+    expect((await chunks()).map(({ content }) => content)).toEqual(sent);
+  });
+});
+
 describe('a deletion and the indexer at once', () => {
   it('stores no vector of a message deleted while the provider worked', async () => {
     const { channelId, ids } = await indexed(2);

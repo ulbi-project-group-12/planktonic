@@ -40,7 +40,8 @@ const JobData = WindowState.extend({
  * nothing of the channel is in the index, it fails.
  *
  * Private channels are indexed like public ones, archived ones too; the search checks the reader.
- * Direct and group conversations are not (the lead's decision, 2026-12-22).
+ * Direct and group conversations are not (the lead's decision, 2026-12-22), and neither is their
+ * text that somebody forwarded to a channel (`readWindowMessages`).
  */
 @Injectable()
 export class ChannelIndexHandler implements AiIndexJobHandler {
@@ -55,7 +56,12 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
     this.indexer = new ChannelWindowIndexer(chunks, embedder);
   }
 
-  async run({ data, save: saveData, confirmSend }: AiIndexRun): Promise<AiIndexResult> {
+  async run({
+    data,
+    save: saveData,
+    confirmSend,
+    confirmSendNow,
+  }: AiIndexRun): Promise<AiIndexResult> {
     const job = JobData.parse(data);
     const { channelId } = job;
     const { model } = this.embedder;
@@ -85,6 +91,7 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
         windows,
         priority: AI_PRIORITY.BULK,
         confirmSend,
+        confirmSendNow,
         deadline,
         progress,
         save,

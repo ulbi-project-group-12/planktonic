@@ -201,11 +201,17 @@ export function removeMessageFromIndex(
     DELETE FROM ai_chunks WHERE message_ids @> ARRAY[${messageId}::uuid]`;
 }
 
-type Reader = Pick<Prisma.TransactionClient, 'message' | 'aiChunk'>;
+type Reader = Pick<Prisma.TransactionClient, 'message' | 'aiChunk' | 'channel'>;
 
 /**
  * Live messages people wrote in the channel feed. Thread replies have no `seq`, a standup's own
  * posts are of another kind.
+ *
+ * Text forwarded from a direct or group conversation is left out, as the conversation itself is: the
+ * forwarder's note stays. So is text whose source channel is gone, since nothing tells what it was.
+ * A copy always names the channel of the first original, and keeps it when that message is deleted.
+ * Every build of a window reads through here, so the text that is sent, compared and stored follows
+ * one rule.
  */
 async function readWindowMessages(
   db: Reader,
@@ -226,14 +232,48 @@ async function readWindowMessages(
       seq: true,
       bodyText: true,
       forwardedBody: true,
+      forwardedChannelId: true,
       createdAt: true,
       editedAt: true,
       author: { select: { name: true } },
     },
   });
-  return rows.flatMap(({ author, seq, ...row }) =>
-    seq === null ? [] : [{ ...row, seq, authorName: author.name }],
+  const open = await indexedSources(
+    db,
+    channelId,
+    rows.flatMap(({ forwardedChannelId }) => forwardedChannelId ?? []),
   );
+  return rows.flatMap(({ author, seq, forwardedBody, forwardedChannelId, ...row }) =>
+    seq === null
+      ? []
+      : [
+          {
+            ...row,
+            seq,
+            authorName: author.name,
+            forwardedBody:
+              forwardedChannelId !== null && open.has(forwardedChannelId) ? forwardedBody : null,
+          },
+        ],
+  );
+}
+
+/** Which of the channels that text was forwarded from are indexed themselves: one query for all. */
+async function indexedSources(
+  db: Reader,
+  channelId: string,
+  sources: readonly string[],
+): Promise<ReadonlySet<string>> {
+  if (sources.length === 0) return new Set();
+  const channels = await db.channel.findMany({
+    where: {
+      id: { in: [...new Set(sources)] },
+      type: { in: ['PUBLIC', 'PRIVATE'] },
+      workspace: { channels: { some: { id: channelId } } },
+    },
+    select: { id: true },
+  });
+  return new Set(channels.map(({ id }) => id));
 }
 
 /** Not a read for a user: the indexer compares hashes and never returns a text. */
