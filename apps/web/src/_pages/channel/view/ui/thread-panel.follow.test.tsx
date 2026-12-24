@@ -402,6 +402,21 @@ describe('ThreadPanel: following new replies (UL-851)', () => {
     expect(thread.asked).toEqual([0]);
   });
 
+  it('counts by the replies of its own thread only', async () => {
+    const thread = serveThread(9, 4);
+    const { arrive } = await openThread(4);
+    // An own reply with the same number, in another thread of the channel: no reply to skip here.
+    const other = { ...reply(10, ME), id: idOf(1, 99), parentId: idOf(4, 1) };
+    act(() => {
+      const payload = { reply: other, thread: summary(10) };
+      for (const listener of getSocket().listeners(THREAD_REPLY_NEW_EVENT)) listener(payload);
+    });
+
+    await arrive(thread);
+
+    expect(pill()).toHaveTextContent('1 new reply');
+  });
+
   it('counts replies past the loaded pages, and reads on to the end on a click', async () => {
     const thread = serveThread(9, 4);
     const { arrive } = await openThread(4);

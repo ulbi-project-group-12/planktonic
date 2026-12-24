@@ -13,6 +13,7 @@ import {
   AiEmbedder,
   aiEmbedderConfigFromEnv,
   estimateEmbedTokens,
+  storedModelName,
 } from './ai-embedder.js';
 import {
   AiEmbedFailedError,
@@ -103,7 +104,8 @@ describe('AiEmbedder.embed', () => {
       authorization: `Bearer ${API_KEY}`,
       body: { model: 'bge-m3', input: INPUTS, encoding_format: 'float' },
     });
-    expect(result.model).toBe('bge-m3');
+    // Under the name the rows get: the search compares by it.
+    expect(result.model).toBe(storedModelName({ model: 'bge-m3', baseURL: fake.baseUrl }));
     expect(result.vectors).toEqual(INPUTS.map((text) => fakeEmbedding(text)));
     expect(result.vectors[0]).toHaveLength(AI_CHUNK_DIM);
   });
@@ -181,6 +183,15 @@ describe('AiEmbedder.embed', () => {
       expect(gate.settle).toHaveBeenCalledOnce();
     },
   );
+
+  it('names the inputs whose own vector is bad, and none when the whole answer is', async () => {
+    fake.answer = { zeroFor: 'number two' };
+    expect(await errorOf()).toMatchObject({ problem: 'no_direction', inputs: [1] });
+    fake.answer = { zeroFor: SECRET };
+    expect(await errorOf()).toMatchObject({ problem: 'no_direction', inputs: [0, 1, 2] });
+    fake.answer = { dimension: AI_CHUNK_DIM - 1 };
+    expect(await errorOf()).toMatchObject({ problem: 'dimension', inputs: [] });
+  });
 
   it('sends nothing when the gate is closed', async () => {
     gate.acquire.mockResolvedValue({ allowed: false, reason: 'day', retryInMs: 5000 });
@@ -292,6 +303,26 @@ describe('AiEmbedder.embed', () => {
   });
 });
 
+describe('storedModelName', () => {
+  const name = (baseURL: string, model = 'bge-m3') => storedModelName({ model, baseURL });
+  const base = name('https://one.example.test/v1');
+
+  it('tells models and endpoints apart, and shows no address', () => {
+    expect(base).toMatch(/^bge-m3@[0-9a-f]{12}$/);
+    expect(name('https://two.example.test/v1')).not.toBe(base);
+    expect(name('https://one.example.test/v2')).not.toBe(base);
+    expect(name('https://one.example.test/v1', 'other')).not.toBe(base);
+  });
+
+  it.each([
+    'https://one.example.test/v1/',
+    'https://ONE.example.test:443/v1',
+    'https://user:password@one.example.test/v1',
+  ])('is the same for %s', (url) => {
+    expect(name(url)).toBe(base);
+  });
+});
+
 describe('AiEmbedder without EMBED_* variables', () => {
   it('is off and sends nothing', async () => {
     const off = embedder(aiEmbedderConfigFromEnv(validateWorkerEnv(BASE_ENV)));
@@ -320,5 +351,36 @@ describe('the smallest day limit', () => {
         gateLimits(config!.limits, AI_PRIORITY.BULK).backgroundRpd,
       );
     }
+  });
+
+  it('asks `beforeSend` once a slot is taken; a throw sends nothing and gives the tokens back', async () => {
+    const stop = new Error('stop');
+    const beforeSend = vi.fn(() => {
+      expect(gate.acquire).toHaveBeenCalledOnce();
+      return Promise.reject(stop);
+    });
+
+    await expect(
+      embedder().embed({ inputs: INPUTS, priority: AI_PRIORITY.BULK, beforeSend }),
+    ).rejects.toBe(stop);
+
+    expect(fake.requests).toHaveLength(0);
+    expect(gate.settle).toHaveBeenCalledExactlyOnceWith(
+      AI_EMBED_GATE_KEY,
+      AI_PRIORITY.BULK,
+      -ESTIMATE,
+      DAY,
+    );
+  });
+
+  it('hands over the usable vectors of an answer that is unusable for one text', async () => {
+    fake.answer = { zeroFor: INPUTS[1]! };
+
+    const error = (await errorOf()) as AiEmbedResponseInvalidError;
+
+    expect(error.inputs).toEqual([1]);
+    expect(error.usable).toEqual(
+      new Map([0, 2].map((index) => [index, fakeEmbedding(INPUTS[index]!)])),
+    );
   });
 });

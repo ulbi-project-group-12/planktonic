@@ -200,6 +200,28 @@ export const OUTBOX_EVENTS = {
     payload: z.object({ fileId: z.uuid() }),
     options: { attempts: 3, backoff: { type: 'exponential', delay: 5_000 } },
   }),
+  /**
+   * An operator asked to index a channel for the AI search (UL-387). The priority is
+   * AI_PRIORITY.BULK of modules/ai: without one the job would overtake every prioritized job.
+   */
+  'ai.index.channel': route({
+    queue: QUEUES.aiIndex,
+    job: 'reindex-channel',
+    payload: z.object({ channelId: z.uuid() }),
+    options: { priority: 20, attempts: 5, backoff: { type: 'exponential', delay: 5_000 } },
+  }),
+  /**
+   * A message of a public or private channel was edited or deleted (UL-389): the worker builds the
+   * index windows around its `seq` again. Written by the api, which does not know if indexing is
+   * on: without a provider the job ends at once. The priority is AI_PRIORITY.BACKGROUND.
+   */
+  'ai.index.windows': route({
+    queue: QUEUES.aiIndex,
+    job: 'reindex-windows',
+    // `seq` is a bigint: a string on the way.
+    payload: z.object({ channelId: z.uuid(), seq: z.string().regex(/^[1-9]\d{0,18}$/) }),
+    options: { priority: 10, attempts: 5, backoff: { type: 'exponential', delay: 5_000 } },
+  }),
 } as const;
 
 export type OutboxEventType = keyof typeof OUTBOX_EVENTS;
