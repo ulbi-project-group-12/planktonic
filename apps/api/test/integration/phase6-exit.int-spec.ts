@@ -119,7 +119,9 @@ async function onlineIn(app: INestApplication, slug: string, asUserId: string): 
   return WorkspacePresenceResponseSchema.parse(await response.json()).onlineUserIds;
 }
 
-describe('phase 6 on the two-instance stand (UL-251)', () => {
+const RUNS = Array.from({ length: 10 }, (_, index) => index + 1);
+
+describe.each(RUNS)('phase 6 on the two-instance stand (UL-251), run %i', () => {
   it(
     'keeps a user online who closes one of two sockets on different instances',
     async () => {
