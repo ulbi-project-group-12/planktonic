@@ -252,7 +252,7 @@ function DraftsStatus({ ai }: { ai: ReturnType<typeof useTaskDraftsRequest> }) {
     return <p className="text-danger">{errorText(request.error, 'ai.generation_failed')}</p>;
   }
   if (request?.status === 'DONE') {
-    // The api hides the answer from an author who can no longer read the thread.
+    // The api hides the answer once the thread is deleted or its author can no longer read it.
     if (request.result === null) return <p>{t('hidden')}</p>;
     // The text of the answer is the api's own English line: the window has its words for it.
     if (!request.result.taskDrafts?.length) return <p>{t('empty')}</p>;

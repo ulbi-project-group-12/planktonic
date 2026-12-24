@@ -267,7 +267,11 @@ describe('the request for drafts', () => {
   });
 
   it.each([
-    ['a hidden answer', null, 'The answer is hidden: you no longer have access'],
+    [
+      'a hidden answer',
+      null,
+      'The answer is hidden: the discussion was deleted or you no longer have access to it.',
+    ],
     ['an empty answer', [], 'No tasks found in this discussion.'],
   ])('says so for %s, without a form', async (_name, drafts, text) => {
     useApi(drafts);
@@ -378,7 +382,7 @@ describe('the form', () => {
 
   it('sends only the failed task with the next press', async () => {
     const api = useApi(FIVE, ({ title }, attempt) =>
-      title === 'Three' && attempt === 1 ? refusal(500, 'server.internal') : undefined,
+      title === 'Three' && attempt === 1 ? refusal(403, 'task.write_forbidden') : undefined,
     );
     renderThread();
     await openForm();
@@ -395,6 +399,8 @@ describe('the form', () => {
 
   it.each([
     ['no answer', () => HttpResponse.error()],
+    // The code is on every unhandled error: the task may have been saved before it.
+    ['a failure of the api', () => refusal(500, 'server.internal')],
     ['a proxy that lost the answer', () => new HttpResponse('Bad gateway', { status: 502 })],
   ])('never repeats a task by itself after %s', async (_name, lost) => {
     const api = useApi([draft('One'), draft('Two')], ({ title }, attempt) =>
@@ -483,6 +489,7 @@ describe('the form', () => {
     ['refused', () => refusal(409, 'task.version_conflict'), 'The assignee wasn’t set.'],
     ['refused', () => refusal(403, 'task.write_forbidden'), 'The assignee wasn’t set.'],
     ['lost', () => HttpResponse.error(), 'No answer about the assignee.'],
+    ['lost', () => refusal(500, 'server.internal'), 'No answer about the assignee.'],
   ])('keeps a task whose assignee was %s as created', async (_name, answer, text) => {
     const api = useApi([draft('One', ANN.id)]);
     server.use(http.patch(`${TASKS}/:key`, answer));
@@ -493,6 +500,20 @@ describe('the form', () => {
     expect(within(row(1)).getByRole('status')).toHaveTextContent(text);
     expect(createButton()).toBeDisabled();
     expect(api.created).toHaveLength(1);
+  });
+
+  it('sends no more tasks after an assignee request without an answer', async () => {
+    const api = useApi([draft('One', ANN.id), draft('Two')]);
+    server.use(http.patch(`${TASKS}/:key`, () => HttpResponse.error(), { once: true }));
+    renderThread();
+    await openForm();
+    await user.click(createButton());
+    expect(await screen.findByText('1 task created. Not sent yet: 1.')).toBeInTheDocument();
+    expect(api.titles()).toEqual(['One']);
+
+    await user.click(createButton());
+    expect(await screen.findByText('2 tasks created.')).toBeInTheDocument();
+    expect(api.titles()).toEqual(['One', 'Two']);
   });
 
   it('checks only the ticked tasks and goes to the first wrong field', async () => {

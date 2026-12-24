@@ -115,7 +115,7 @@
     "cancelled": "The request was cancelled",
     "notSent": "Couldn’t send the request. Check the connection and try again.",
     "retryAt": "You can try again after {time}.",
-    "hidden": "The answer is hidden: you no longer have access to this discussion.",
+    "hidden": "The answer is hidden: the discussion was deleted or you no longer have access to it.",
     "empty": "No tasks found in this discussion.",
     "again": "Suggest again",
     "againHint": "New suggestions will replace this list.",

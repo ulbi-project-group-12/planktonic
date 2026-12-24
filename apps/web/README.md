@@ -317,10 +317,11 @@ invisible without giving up its place (UL-836).
 
 ## AI panel
 
-The header's AI button is rendered only where the web server's environment has
-`AI_PANEL_ENABLED=true` (that exact value; `compose.prod.yml` passes it with an empty default).
-Otherwise there is no button, its code is not loaded and nothing asks for a question's status. It
-is off everywhere until a worker can answer: UL-397 switches it on, stack by stack.
+The header's AI button and "Suggest tasks" in a thread (UL-410) are rendered only where the web
+server's environment has `AI_PANEL_ENABLED=true` (that exact value; `compose.prod.yml` passes it
+with an empty default). Otherwise there is no button, the panel's code is not loaded and nothing
+asks for a question's status. It is off everywhere until a worker can answer: UL-397 switches it
+on, stack by stack.
 
 To see it earlier: `AI_PANEL_ENABLED=true pnpm dev`, `AI_PANEL_ENABLED=true pnpm e2e`, or the
 Storybook stories `widgets/AskAi` and `widgets/AiPanel`, which do not ask the flag.

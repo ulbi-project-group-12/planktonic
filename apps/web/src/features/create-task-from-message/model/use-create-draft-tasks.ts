@@ -7,7 +7,7 @@ import {
   taskKeys,
   useCreateTaskInProject,
 } from '@/entities/task';
-import { getApiErrorCode, getSessionStamp, isApiError, useTaskUpdate } from '@/shared/api';
+import { getSessionStamp, isApiError, useTaskUpdate } from '@/shared/api';
 import type { DraftTask } from './task-drafts-schema';
 import {
   dropFinishedDrafts,
@@ -25,11 +25,11 @@ export interface DraftTaskToSend {
 }
 
 /**
- * Whether the api itself refused the request, so nothing was saved. A proxy's 502 or 504 has no
- * code: the api may have done the work and only its answer is lost.
+ * Whether the api refused the request, so nothing was saved. A 5xx does not say that, with an error
+ * code or without: the api may have saved the work and failed, or been cut off, after it.
  */
 function isRefused(error: unknown): boolean {
-  return isApiError(error) && (error.status < 500 || getApiErrorCode(error) !== undefined);
+  return isApiError(error) && error.status < 500;
 }
 
 interface UseCreateDraftTasksOptions {
@@ -134,6 +134,7 @@ export function useCreateDraftTasks({
       setTaskResult(key, index, result);
       outcomes.push(result);
       if (result.status === 'unknown') break;
+      if (result.status === 'created' && result.assignee === 'unconfirmed') break;
       if (result.status === 'failed' && result.error === null) break;
     }
     updateThreadDrafts(key, () => ({ run: null }));
