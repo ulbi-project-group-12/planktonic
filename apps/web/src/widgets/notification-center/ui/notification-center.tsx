@@ -5,8 +5,10 @@ import { useRef, useState } from 'react';
 import { Bell } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { NotificationRow, notificationView, useNotifications } from '@/entities/notification';
+import { useNotificationGetUnreadCount } from '@/shared/api';
 import { cn } from '@/shared/lib';
 import {
+  Badge,
   Button,
   Dropdown,
   DropdownContent,
@@ -23,7 +25,8 @@ import {
 /**
  * The bell in the header and the notification center behind it (UL-341): the caller's
  * notifications, newest first, with loading, empty and error states. The list loads when the
- * center first opens; the live badge and reading come with UL-342 and UL-343.
+ * center first opens and follows `notification:new` live (UL-342); the badge on the bell counts
+ * the unread ones. Reading them away comes with UL-343.
  */
 export function NotificationCenter({ className }: { className?: string }) {
   const t = useTranslations('layout.notifications');
@@ -33,17 +36,29 @@ export function NotificationCenter({ className }: { className?: string }) {
   const menuUsedRef = useRef(false);
   const [opened, setOpened] = useState(false);
   const notifications = useNotifications({ enabled: opened });
+  const unreadCount = useNotificationGetUnreadCount();
+  const loadedCount = unreadCount.data?.unreadCount;
+  const count = loadedCount ?? 0;
+  // Screen readers hear a count that rose while the page was open: not the first one, not a lower.
+  const [knownCount, setKnownCount] = useState(loadedCount);
+  const [rose, setRose] = useState(false);
+  if (loadedCount !== knownCount) {
+    setKnownCount(loadedCount);
+    setRose(knownCount !== undefined && count > knownCount);
+  }
 
   const onOpenChange = (next: boolean) => {
     setOpen(next);
     if (!next) return;
     menuUsedRef.current = true;
     setTipOpen(false);
-    // No live updates yet (UL-342): opening the center again is how a user checks for new ones.
+    // The list follows notification:new live, but a reopen still reads it again: events are at
+    // most once, and a fresh read is the cheapest way to settle whatever the stream missed.
     if (opened) void notifications.refetch();
     else setOpened(true);
   };
 
+  const label = count > 0 ? t('triggerUnread', { count }) : t('trigger');
   const items = notifications.data?.pages.flatMap((page) => page.items) ?? [];
 
   const body = () => {
@@ -134,7 +149,10 @@ export function NotificationCenter({ className }: { className?: string }) {
 
   return (
     <Dropdown open={open} onOpenChange={onOpenChange}>
-      <Tooltip content={t('trigger')} side="bottom" open={tipOpen} onOpenChange={setTipOpen}>
+      <span role="status" className="sr-only">
+        {rose ? t('triggerUnread', { count }) : null}
+      </span>
+      <Tooltip content={label} side="bottom" open={tipOpen} onOpenChange={setTipOpen}>
         <span
           className="inline-flex"
           onFocus={(event) => {
@@ -146,10 +164,15 @@ export function NotificationCenter({ className }: { className?: string }) {
             <Button
               variant="secondary"
               size="icon"
-              className={cn(className)}
-              aria-label={t('trigger')}
+              className={cn('relative', className)}
+              aria-label={label}
             >
               <Bell className="size-5" />
+              {count > 0 ? (
+                <span aria-hidden className="absolute -top-1 -right-1">
+                  <Badge count={count} />
+                </span>
+              ) : null}
             </Button>
           </DropdownTrigger>
         </span>

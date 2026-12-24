@@ -12,6 +12,7 @@ import {
 } from './session';
 import { getSessionGeneration } from './session-generation';
 import { ensureSocketSession, resetSocket } from './socket';
+import { rememberProfileLocale } from '@/shared/i18n';
 
 vi.mock('socket.io-client', () => ({ io: vi.fn() }));
 
@@ -25,12 +26,14 @@ const BOB = tokenOf('bob');
 
 const replace = vi.fn();
 const reload = vi.fn();
+const openPath = (pathname: string) =>
+  vi.stubGlobal('location', { replace, reload, pathname, protocol: 'http:' });
 /** Every token the store held during the test. */
 let heldTokens: (string | undefined)[] = [];
 let stopWatching: () => void;
 
 beforeEach(() => {
-  vi.stubGlobal('location', { replace, reload, protocol: 'http:' });
+  openPath('/workspaces/team/channels/1');
   sessionStore.setState({ accessToken: ADA, restoreStatus: 'done', signedOut: false });
   ensureSessionHandlers();
   heldTokens = [];
@@ -174,6 +177,43 @@ describe('another account signed in from a neighbour tab (UL-804)', () => {
     expect(reload).not.toHaveBeenCalled();
     window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
     expect(reload).toHaveBeenCalled();
+  });
+
+  it.each(['/invite', '/verify-email', '/channel-invite/team/channel-id/invite-id'])(
+    'loads %s again for the new user instead of leaving it (UL-837)',
+    async (pathname) => {
+      openPath(pathname);
+      mockApi(BOB);
+      await refreshAccessToken();
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(replace).not.toHaveBeenCalled();
+      expect(heldTokens).not.toContain(BOB);
+    },
+  );
+
+  it.each(['/', '/settings/profile', '/workspaces/invite', '/invitees', '/channel-invite'])(
+    'leaves %s for the start page',
+    async (pathname) => {
+      openPath(pathname);
+      mockApi(BOB);
+      await refreshAccessToken();
+      expect(replace).toHaveBeenCalledExactlyOnceWith('/workspaces');
+      expect(reload).not.toHaveBeenCalled();
+    },
+  );
+
+  it('forgets the saved language of the previous user (UL-837)', async () => {
+    rememberProfileLocale('ru');
+    try {
+      expect(document.cookie).toContain('profile_locale=ru');
+      mockApi(BOB);
+      await refreshAccessToken();
+      expect(document.cookie).not.toContain('profile_locale');
+      expect(document.cookie).toContain('locale=ru');
+    } finally {
+      document.cookie = 'profile_locale=; Path=/; Max-Age=0';
+      document.cookie = 'locale=; Path=/; Max-Age=0';
+    }
   });
 
   it('still ends the session when the browser was signed out meanwhile', async () => {

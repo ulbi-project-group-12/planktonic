@@ -46,6 +46,7 @@ export function DndSwitcher({ className }: { className?: string }) {
   // The tooltip is gone while the menu is open, and the focus the menu hands back shows none.
   const [tipOpen, setTipOpen] = useState(false);
   const menuUsedRef = useRef(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [wallTime, setWallTime] = useState('');
   const [fieldError, setFieldError] = useState<string>();
@@ -118,6 +119,7 @@ export function DndSwitcher({ className }: { className?: string }) {
           >
             <DropdownTrigger>
               <Button
+                ref={triggerRef}
                 variant="secondary"
                 size="icon"
                 // Wider only where the time is shown: on a phone the header does not move.
@@ -199,6 +201,12 @@ export function DndSwitcher({ className }: { className?: string }) {
         title={t('dialogTitle')}
         onClose={() => {
           setDialogOpen(false);
+        }}
+        // The menu item that opened it is gone: without this the focus falls to the page.
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          menuUsedRef.current = true;
+          triggerRef.current?.focus();
         }}
         primaryAction={{ label: t('turnOn'), disabled: setDnd.isPending, onClick: submitTime }}
         secondaryAction={{

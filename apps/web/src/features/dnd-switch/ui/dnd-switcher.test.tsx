@@ -79,6 +79,22 @@ describe('DndSwitcher', () => {
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
   });
 
+  it('gets the focus back, with no tooltip, when the time dialog closes', async () => {
+    const user = userEvent.setup();
+    renderRu(<DndSwitcher />);
+    const trigger = await readyTrigger('Не беспокоить');
+
+    await user.click(trigger);
+    await user.click(screen.getByRole('menuitem', { name: /До времени/ }));
+    await screen.findByLabelText('Дата и время');
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => {
+      expect(trigger).toHaveFocus();
+    });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
   it('switches on for an hour and shows the end in the profile zone', async () => {
     const user = userEvent.setup();
     renderRu(<DndSwitcher />);
