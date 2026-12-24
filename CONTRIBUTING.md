@@ -131,7 +131,9 @@ of a local CI run. The rules:
 
 3. When Actions is back, check that `ci` ran on the merge commit on `main`. If the staging deploy
    did not follow (the `workflow_run` event was lost), redeploy that commit by hand. The dispatch
-   checks that the commit is on `main` and green before it deploys:
+   checks that the commit is on `main` and green before it deploys. Green is a successful `ci` run,
+   or else passed required checks; skipped `e2e` and `e2e-multi` count only after a successful
+   `e2e-changes`:
 
    ```sh
    gh workflow run staging.yml --ref main -f sha=<full merge commit sha>
