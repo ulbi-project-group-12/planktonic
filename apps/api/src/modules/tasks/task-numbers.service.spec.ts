@@ -78,16 +78,20 @@ describe('the period of TaskNumbersRepository.forProject', () => {
   it.each([
     ['empty', FROM],
     ['reversed', after(-1)],
-    ['longer than 92 days', after(92 * day + 1)],
+    ['longer than 93 days', after(93 * day + 1)],
     ['of an invalid date', new Date(Number.NaN)],
   ])('refuses a period that is %s', async (_name, to) => {
     await expect(repository.forProject(SCOPE.projectId, FROM, to)).rejects.toThrow(RangeError);
     expect(queryRaw).not.toHaveBeenCalled();
   });
 
-  it('takes exactly 92 days', async () => {
+  it.each([
+    // Q4 2026 in Europe/Berlin: the clocks go back inside it, so it is 92 days and an hour.
+    ['a quarter with a clock change', '2026-09-30T22:00:00.000Z', '2026-12-31T23:00:00.000Z'],
+    ['exactly 93 days', '2026-10-01T00:00:00.000Z', '2027-01-02T00:00:00.000Z'],
+  ])('takes %s', async (_name, from, to) => {
     await expect(
-      repository.forProject(SCOPE.projectId, FROM, after(92 * day)),
+      repository.forProject(SCOPE.projectId, new Date(from), new Date(to)),
     ).resolves.toBeDefined();
   });
 });

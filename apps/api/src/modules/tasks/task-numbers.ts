@@ -31,4 +31,5 @@ export interface TaskNumbers {
 }
 
 export const TASK_NUMBERS_LIST_MAX = 50;
-export const TASK_NUMBERS_PERIOD_MAX_DAYS = 92;
+/** The longest calendar quarter is 92 days; the day of slack holds a clock change in any zone. */
+export const TASK_NUMBERS_PERIOD_MAX_DAYS = 93;

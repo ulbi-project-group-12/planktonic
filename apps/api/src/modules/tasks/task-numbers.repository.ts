@@ -36,7 +36,7 @@ export class TaskNumbersRepository {
     const length = to.getTime() - from.getTime();
     // Written this way round so that an invalid date (NaN) throws too.
     if (!(length > 0 && length <= TASK_NUMBERS_PERIOD_MAX_DAYS * DAY_MS)) {
-      throw new RangeError('Task numbers: the period must be 1 ms to 92 days long');
+      throw new RangeError('Task numbers: the period must be 1 ms to 93 days long');
     }
     const [closed, blockers] = await Promise.all([
       this.closed(projectId, from, to),
