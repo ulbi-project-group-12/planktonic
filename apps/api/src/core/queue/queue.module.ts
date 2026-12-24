@@ -15,8 +15,8 @@ const DAY_S = 24 * 60 * 60;
  * Applied to every job unless its `add()` says otherwise. Finished jobs are trimmed so Redis does
  * not grow with them; failed ones stay 14 days for inspection (STACK §10), the newest 1000 of a
  * queue at most (UL-906). BullMQ applies these limits when the next job of the queue finishes with
- * the same status, not on a timer, so an idle queue keeps older or extra jobs until then. Attempts, backoff and priority are per queue and per job: a
- * queue sets its own in its producer.
+ * the same status, not on a timer, so an idle queue keeps older or extra jobs until then. Attempts,
+ * backoff and priority are per queue and per job: a queue sets its own in its producer.
  */
 export const DEFAULT_JOB_OPTIONS: DefaultJobOptions = {
   removeOnComplete: { age: DAY_S, count: 1000 },

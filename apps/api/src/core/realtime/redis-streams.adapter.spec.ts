@@ -138,3 +138,14 @@ it.each([
   expect(sockets.size).toBe(0);
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it('does not keep the process alive for the rest of a drop', () => {
+  vi.useFakeTimers();
+  const { prepareDrop } = lappedServer(DROP_MIN_PER_STEP + 1);
+  const setTimer = vi.spyOn(globalThis, 'setTimeout');
+
+  prepareDrop()();
+
+  expect(setTimer).toHaveBeenCalledOnce();
+  expect((setTimer.mock.results[0]!.value as NodeJS.Timeout).hasRef()).toBe(false);
+});

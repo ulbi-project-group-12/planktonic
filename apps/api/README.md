@@ -491,10 +491,10 @@ resumes after the reconnect. Every job keeps BullMQ's defaults (one attempt) unl
 says otherwise.
 
 Finished jobs are trimmed by `DEFAULT_JOB_OPTIONS`: at most 1000 completed ones, none older than a
-day; at most 1000 failed ones per queue, none older than 14 days. BullMQ has no timer for this: it applies the limits when
-the next job of the same queue finishes with the same status. So on an idle queue (or one where
-nothing fails any more) old jobs stay in Redis past those limits until the next completion or
-failure.
+day; at most 1000 failed ones per queue, none older than 14 days. BullMQ has no timer for this: it
+applies the limits when the next job of the same queue finishes with the same status. So on an idle
+queue (or one where nothing fails any more) old jobs stay in Redis past those limits until the next
+completion or failure.
 
 **No worker running.** A job stays `waiting` in Redis and runs once a worker starts
 (`test/integration/queue.int-spec.ts` checks both).

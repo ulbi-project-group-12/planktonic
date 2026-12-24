@@ -127,6 +127,8 @@ describe('StreamLapWatch', () => {
     await vi.advanceTimersByTimeAsync(LAP_DROP_PAUSE_MS / 2);
     await lap();
     expect(dropped).toEqual([1]);
+    // One timer for both: a second one would find nothing to drop and still lengthen the pause.
+    expect(vi.getTimerCount()).toBe(1);
 
     await vi.advanceTimersByTimeAsync(LAP_DROP_PAUSE_MS / 2);
 
@@ -160,6 +162,17 @@ describe('StreamLapWatch', () => {
     expect(dropped).toHaveLength(3);
     await vi.advanceTimersByTimeAsync(LAP_DROP_PAUSE_MS);
     expect(dropped).toHaveLength(4);
+  });
+
+  it('does not keep the process alive for a waiting drop', async () => {
+    const { lap } = setUp();
+    await lap();
+    const setTimer = vi.spyOn(globalThis, 'setTimeout');
+
+    await lap();
+
+    expect(setTimer).toHaveBeenCalledOnce();
+    expect((setTimer.mock.results[0]!.value as NodeJS.Timeout).hasRef()).toBe(false);
   });
 
   it('forgets a waiting drop on shutdown', async () => {
