@@ -152,7 +152,7 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
   told of by the digest.
 - Both jobs are tried 8 times over about 10 minutes. A window whose job is lost anyway is made up
   for by the next digest of the thread, if that opens within the hour; otherwise its replies are in
-  no digest. For the same reason someone who turns the channel's level back to `ALL` can be told
+  no digest. For the same reason someone whose level goes back to `ALL`, the channel's or its project's, can be told
   of replies up to an hour older.
 - A standup answer (UL-373) is a thread reply too, but it opens no window, is not counted and does
   not make its author a recipient: a standup day would otherwise notify the whole team.

@@ -12,8 +12,8 @@ import { NotificationLevelRepository } from './notification-level.repository.js'
 
 /**
  * The caller's own notification level of a channel (UL-348) and of a project (UL-349). Only a
- * channel they can read and a project they can see: any other answers 404. A write to a channel
- * checks that twice, the second time under row locks.
+ * channel they can read and a project they can see: any other answers 404. A write checks
+ * that twice, the second time under row locks.
  */
 @Injectable()
 export class NotificationLevelService {
@@ -47,7 +47,8 @@ export class NotificationLevelService {
     userId: string,
     project: ProjectKeyParams,
   ): Promise<NotificationLevelResponse> {
-    return this.repository.findProjectLevel(userId, await this.requireProject(userId, project));
+    const { projectId } = await this.requireProject(userId, project);
+    return this.repository.findProjectLevel(userId, projectId);
   }
 
   async setForProject(
@@ -55,12 +56,12 @@ export class NotificationLevelService {
     project: ProjectKeyParams,
     { level }: SetNotificationLevelRequest,
   ): Promise<NotificationLevelResponse> {
-    await this.writer.saveProject(userId, await this.requireProject(userId, project), level);
+    await this.writeProject(userId, project, level);
     return { level, source: 'PROJECT' };
   }
 
-  async resetForProject(userId: string, project: ProjectKeyParams): Promise<void> {
-    await this.writer.saveProject(userId, await this.requireProject(userId, project), null);
+  resetForProject(userId: string, project: ProjectKeyParams): Promise<void> {
+    return this.writeProject(userId, project, null);
   }
 
   private async writeChannel(
@@ -75,12 +76,27 @@ export class NotificationLevelService {
     if (!saved) throw apiError(404, 'channel.not_found');
   }
 
-  /** The project's id, or 404: an invisible project is "not found" (ADR-0002 §0). */
-  private async requireProject(userId: string, { slug, key }: ProjectKeyParams): Promise<string> {
+  private async writeProject(
+    userId: string,
+    address: ProjectKeyParams,
+    level: NotificationLevel | null,
+  ): Promise<void> {
+    const project = await this.requireProject(userId, address);
+    const saved = await this.writer.saveProject(
+      userId,
+      project,
+      level,
+      (workspaceRole, projectRole) => this.access.canReadProjectFacts(workspaceRole, projectRole),
+    );
+    if (!saved) throw apiError(404, 'project.not_found');
+  }
+
+  /** The project's ids, or 404: an invisible project is "not found" (ADR-0002 §0). */
+  private async requireProject(userId: string, { slug, key }: ProjectKeyParams) {
     const project = await this.repository.findProject(slug, key);
     if (!project || !(await this.access.can({ id: userId }, 'project.read', project))) {
       throw apiError(404, 'project.not_found');
     }
-    return project.projectId;
+    return project;
   }
 }

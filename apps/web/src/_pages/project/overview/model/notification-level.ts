@@ -33,12 +33,16 @@ export function useIsChangingProjectLevel(slug: string, key: string) {
   };
 }
 
-/** The cached level of a channel, unless it is the channel's own: that one no project changes. */
+/**
+ * The cached level of a channel, unless it is the channel's own: that one no project changes. One
+ * being loaded counts too: its answer may still carry the old level of the project.
+ */
 function isInheritedChannelLevel({ queryKey: [path], state }: Query): boolean {
   return (
     typeof path === 'string' &&
     /^\/api\/channels\/[^/]+\/notification-level$/.test(path) &&
-    (state.data as NotificationLevelResponse | undefined)?.source !== 'CHANNEL'
+    (state.fetchStatus === 'fetching' ||
+      (state.data as NotificationLevelResponse | undefined)?.source !== 'CHANNEL')
   );
 }
 

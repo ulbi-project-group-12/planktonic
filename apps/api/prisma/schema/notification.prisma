@@ -39,9 +39,10 @@ model Notification {
   @@map("notifications")
 }
 
-// What a user wants to hear from one place (UL-348, docs/notifications.md A4). No row means `ALL`.
-// `scope_id` is polymorphic (a channel now, a project with UL-349), so it has no foreign key: a row
-// of a channel the user left, or of a deleted one, is never read and does no harm.
+// What a user wants to hear from one place (UL-348, docs/notifications.md A4). No row: a
+// channel follows its project (UL-349), and a project or a channel without one is at `ALL`.
+// `scope_id` is polymorphic (a channel or a project), so it has no foreign key: a row of one the
+// user left is kept for their return, and a row of a deleted one does no harm.
 model NotificationPref {
   id        String                @id @default(dbgenerated("uuidv7()")) @db.Uuid
   userId    String                @map("user_id") @db.Uuid

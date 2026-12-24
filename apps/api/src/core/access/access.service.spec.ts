@@ -430,6 +430,15 @@ describe('AccessService', () => {
     },
   );
 
+  it('decides project access from facts alone, for the check under the row lock', () => {
+    expect(service.canReadProjectFacts(MEMBER, 'MEMBER')).toBe(true);
+    expect(service.canReadProjectFacts(MEMBER, null)).toBe(false);
+    expect(service.canReadProjectFacts(ADMIN, null)).toBe(true);
+    expect(service.canReadProjectFacts(OWNER, null)).toBe(true);
+    expect(service.canReadProjectFacts(null, 'ADMIN')).toBe(false);
+    expect(repository.findWorkspaceRole).not.toHaveBeenCalled();
+  });
+
   it('decides task access from facts alone, for the check under the row lock', () => {
     expect(service.canReadTaskFacts(MEMBER, 'MEMBER')).toBe(true);
     expect(service.canWriteTaskFacts(MEMBER, 'ADMIN')).toBe(true);

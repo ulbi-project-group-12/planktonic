@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { NotificationLevel } from '@app/contracts';
 import type { Prisma } from '../../generated/prisma/client.js';
+import type { ProjectRole, WsRole } from '../../generated/prisma/enums.js';
 import type { MessageSendFacts } from '../../core/access/access.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { MessagesRepository } from '../messages/messages.repository.js';
@@ -35,11 +36,34 @@ export class NotificationLevelWriteRepository {
   }
 
   /**
-   * The same for a project, without locks: the row of a project the user has just left is never
-   * read, since no notification is made for a channel they cannot read. Idempotent.
+   * The same for a project. The roles are locked in the order a removal takes them: the workspace
+   * membership, then the project's.
    */
-  saveProject(userId: string, projectId: string, level: NotificationLevel | null): Promise<void> {
-    return this.write(this.prisma, { userId, scopeType: 'PROJECT', scopeId: projectId }, level);
+  saveProject(
+    userId: string,
+    { workspaceId, projectId }: { workspaceId: string; projectId: string },
+    level: NotificationLevel | null,
+    canRead: (workspaceRole: WsRole | null, projectRole: ProjectRole | null) => boolean,
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const workspaceMembers = await tx.$queryRaw<{ role: WsRole }[]>`
+        SELECT wm.role FROM workspace_members wm
+        JOIN users u ON u.id = wm.user_id
+        WHERE wm.workspace_id = ${workspaceId}::uuid AND wm.user_id = ${userId}::uuid
+          AND u.deactivated_at IS NULL
+        FOR SHARE OF wm, u
+      `;
+      const projectMembers = await tx.$queryRaw<{ role: ProjectRole }[]>`
+        SELECT role FROM project_members
+        WHERE project_id = ${projectId}::uuid AND user_id = ${userId}::uuid
+        FOR SHARE
+      `;
+      if (!canRead(workspaceMembers[0]?.role ?? null, projectMembers[0]?.role ?? null)) {
+        return false;
+      }
+      await this.write(tx, { userId, scopeType: 'PROJECT', scopeId: projectId }, level);
+      return true;
+    });
   }
 
   private async write(

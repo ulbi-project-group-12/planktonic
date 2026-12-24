@@ -24,6 +24,7 @@ import { NotificationService } from '../../src/modules/notifications/notificatio
 import { NotificationsRepository } from '../../src/modules/notifications/notifications.repository.js';
 import { authorization, postMessage } from './support/http.js';
 import { useStand } from './support/stand.js';
+import { LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
 
@@ -390,4 +391,54 @@ describe('project notification level (UL-349)', () => {
     await stand.prisma.projectMember.create({ data: { projectId, userId: ann, role: 'MEMBER' } });
     await expect(level(ann, channelId)).resolves.toBe('NONE');
   });
+
+  it.each([
+    ['a new level', { level: 'NONE' }, 0],
+    ['a reset', RESET, 1],
+  ])('refuses %s that waited for a removal from the project', async (_case, body, rows) => {
+    const { projectId, slug, ann } = await team();
+    if (rows > 0) expect((await callProject(ann, slug, { level: 'ALL' })).status).toBe(200);
+
+    let write: Promise<Response> | undefined;
+    await stand.prisma.$transaction(
+      async (tx) => {
+        // The removal is not committed yet: the first check of the request still sees the member.
+        const [holder] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        await tx.projectMember.delete({
+          where: { projectId_userId: { projectId, userId: ann } },
+        });
+        write = callProject(ann, slug, body);
+        await waitFor(async () => {
+          const [blocked] = await stand.prisma.$queryRaw<{ waiting: boolean }[]>`
+            SELECT EXISTS (
+              SELECT 1 FROM pg_stat_activity
+              WHERE ${holder!.pid}::int = ANY(pg_blocking_pids(pid))
+            ) AS waiting
+          `;
+          expect(blocked?.waiting).toBe(true);
+        });
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
+
+    const response = await write!;
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ code: 'project.not_found' });
+    // Nothing is written, and nothing is removed.
+    expect(await stand.prisma.notificationPref.count({ where: { userId: ann } })).toBe(rows);
+  });
+
+  it.each(['OWNER', 'ADMIN'] as const)(
+    'lets a workspace %s who is not in the project set and remove a level',
+    async (role) => {
+      const { projectId, slug, ann } = await team();
+      await stand.prisma.workspaceMember.updateMany({ where: { userId: ann }, data: { role } });
+      await stand.prisma.projectMember.deleteMany({ where: { projectId, userId: ann } });
+
+      const saved = await callProject(ann, slug, { level: 'MENTIONS' });
+      await expect(read(saved)).resolves.toEqual({ level: 'MENTIONS', source: 'PROJECT' });
+      expect((await callProject(ann, slug, RESET)).status).toBe(204);
+      expect(await stand.prisma.notificationPref.count()).toBe(0);
+    },
+  );
 });

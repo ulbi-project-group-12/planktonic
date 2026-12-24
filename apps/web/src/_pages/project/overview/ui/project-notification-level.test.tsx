@@ -176,6 +176,31 @@ describe('ProjectNotificationLevel (UL-349)', () => {
     expect(queryClient.getQueryData(own)).toEqual({ level: 'MENTIONS', source: 'CHANNEL' });
   });
 
+  it('drops the answer of a channel level that was being loaded meanwhile', async () => {
+    const user = userEvent.setup();
+    const { queryClient } = render();
+    const queryKey = getNotificationLevelGetQueryKey('loading');
+    queryClient.setQueryData(queryKey, { level: 'MENTIONS', source: 'CHANNEL' });
+    let release: (level: unknown) => void = () => undefined;
+    const held = new Promise((resolve) => {
+      release = resolve;
+    });
+    // The channel was just reset; this answer was read before the project changes.
+    const loading = queryClient
+      .query({ queryKey, queryFn: () => held, staleTime: 0 })
+      .catch(() => undefined);
+
+    await user.click(await trigger('All (default)'));
+    await user.click(option('Nothing'));
+    await waitFor(() => {
+      expect(queryClient.getQueryData(queryKey)).toBeUndefined();
+    });
+    release({ level: 'ALL', source: 'DEFAULT' });
+    await loading;
+
+    expect(queryClient.getQueryData(queryKey)).toBeUndefined();
+  });
+
   it('offers a retry when the level cannot be loaded', async () => {
     server.use(http.get(URL, () => HttpResponse.json({}, { status: 500 }), { once: true }));
     const user = userEvent.setup();

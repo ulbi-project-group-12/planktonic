@@ -11,6 +11,7 @@ const CHANNEL = '0193b3a0-7c1e-7000-8000-000000000011';
 
 const PROJECT = '0193b3a0-7c1e-7000-8000-000000000012';
 const WORKSPACE = '0193b3a0-7c1e-7000-8000-000000000010';
+const IDS = { projectId: PROJECT, workspaceId: WORKSPACE };
 const ADDRESS = {
   slug: WorkspaceSlug.parse('alpha'),
   key: ProjectKey.parse('WEB'),
@@ -23,9 +24,9 @@ function setup(readable: boolean, stillReadable = true) {
   const can = vi.fn().mockResolvedValue(readable);
   const findWithSource = vi.fn().mockResolvedValue({ level: 'MENTIONS', source: 'PROJECT' });
   const findProjectLevel = vi.fn().mockResolvedValue({ level: 'ALL', source: 'DEFAULT' });
-  const findProject = vi.fn().mockResolvedValue({ projectId: PROJECT, workspaceId: WORKSPACE });
+  const findProject = vi.fn().mockResolvedValue(IDS);
   const saveChannel = vi.fn().mockResolvedValue(stillReadable);
-  const saveProject = vi.fn().mockResolvedValue(undefined);
+  const saveProject = vi.fn().mockResolvedValue(stillReadable);
   const service = new NotificationLevelService(
     { assertCanRead, can } as unknown as AccessService,
     { findWithSource, findProjectLevel, findProject } as unknown as NotificationLevelRepository,
@@ -101,14 +102,25 @@ describe('NotificationLevelService, projects (UL-349)', () => {
     await service.resetForProject(BOB, ADDRESS);
 
     expect(can).toHaveBeenCalledTimes(3);
-    expect(can).toHaveBeenCalledWith({ id: BOB }, 'project.read', {
-      projectId: PROJECT,
-      workspaceId: WORKSPACE,
-    });
+    expect(can).toHaveBeenCalledWith({ id: BOB }, 'project.read', IDS);
     expect(saveProject.mock.calls).toEqual([
-      [BOB, PROJECT, 'NONE'],
-      [BOB, PROJECT, null],
+      [BOB, IDS, 'NONE', expect.any(Function)],
+      [BOB, IDS, null, expect.any(Function)],
     ]);
+  });
+
+  it('answers 404 when the access ends between the check and the write', async () => {
+    const { service } = setup(true, false);
+
+    for (const call of [
+      () => service.setForProject(BOB, ADDRESS, { level: 'NONE' }),
+      () => service.resetForProject(BOB, ADDRESS),
+    ]) {
+      await expect(call()).rejects.toMatchObject({
+        status: 404,
+        response: { code: 'project.not_found' },
+      });
+    }
   });
 
   it.each(['hidden', 'missing'])(
