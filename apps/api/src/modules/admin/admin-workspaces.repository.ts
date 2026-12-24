@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { AdminWorkspacesQuery } from '@app/contracts';
 import { FileStatus, Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
+import type { CursorPosition } from './admin-workspaces.cursor.js';
 import { limitedTransaction } from './limited-transaction.repository.js';
 
 const CARD_OWNERS_LIMIT = 100;
@@ -20,6 +21,11 @@ export interface AdminWorkspaceRow {
   projectCount: number;
   /** Text: the total of many files does not fit a JS number. */
   fileBytes: string;
+}
+
+export interface AdminWorkspaceListRow extends AdminWorkspaceRow {
+  /** `lower(name)`: what the list is ordered by under `sort=name`. */
+  sortName: string;
 }
 
 /** Every workspace with its counts. */
@@ -61,31 +67,28 @@ const COUNTED_WITH_BYTES = Prisma.sql`
     GROUP BY workspace_id
   ) grouped ON grouped.workspace_id = w.id`;
 
-/** The order of each sort, and the condition "after the cursor row" in that order. */
-const SORTS: Record<
-  AdminWorkspacesQuery['sort'],
-  { order: Prisma.Sql; after: (cursor: string) => Prisma.Sql }
-> = {
-  newest: {
-    order: Prisma.sql`l.id DESC`,
-    after: (cursor) => Prisma.sql`l.id < ${cursor}::uuid`,
-  },
-  name: {
-    order: Prisma.sql`lower(l.name), l.id`,
-    after: (cursor) => Prisma.sql`(lower(l.name), l.id) >
-      (SELECT lower(c.name), c.id FROM listed c WHERE c.id = ${cursor}::uuid)`,
-  },
-  members: {
-    order: Prisma.sql`l."memberCount" DESC, l.id DESC`,
-    after: (cursor) => Prisma.sql`(l."memberCount", l.id) <
-      (SELECT c."memberCount", c.id FROM listed c WHERE c.id = ${cursor}::uuid)`,
-  },
-  storage: {
-    order: Prisma.sql`l.bytes DESC, l.id DESC`,
-    after: (cursor) => Prisma.sql`(l.bytes, l.id) <
-      (SELECT c.bytes, c.id FROM listed c WHERE c.id = ${cursor}::uuid)`,
-  },
+/** The order of each sort. */
+const ORDERS: Record<AdminWorkspacesQuery['sort'], Prisma.Sql> = {
+  newest: Prisma.sql`l.id DESC`,
+  name: Prisma.sql`lower(l.name), l.id`,
+  members: Prisma.sql`l."memberCount" DESC, l.id DESC`,
+  storage: Prisma.sql`l.bytes DESC, l.id DESC`,
 };
+
+/** "After the cursor" in the order of its sort: by the values it holds, not by its row's now. */
+function after(position: CursorPosition): Prisma.Sql {
+  const id = Prisma.sql`${position.id}::uuid`;
+  switch (position.sort) {
+    case 'newest':
+      return Prisma.sql`l.id < ${id}`;
+    case 'name':
+      return Prisma.sql`(lower(l.name), l.id) > (${position.value}, ${id})`;
+    case 'members':
+      return Prisma.sql`(l."memberCount", l.id) < (${position.value}::int, ${id})`;
+    case 'storage':
+      return Prisma.sql`(l.bytes, l.id) < (${position.value}::numeric, ${id})`;
+  }
+}
 
 /**
  * Reads for the admin's workspaces list and card (UL-564). Counts only: nothing of a channel, a
@@ -103,13 +106,13 @@ export class AdminWorkspacesRepository {
     return limitedTransaction(this.prisma, work);
   }
 
-  async exists(tx: Prisma.TransactionClient, workspaceId: string): Promise<boolean> {
-    return (await tx.workspace.count({ where: { id: workspaceId } })) > 0;
-  }
-
   /** One row more than the page, to tell whether another page follows. */
-  list(tx: Prisma.TransactionClient, query: AdminWorkspacesQuery): Promise<AdminWorkspaceRow[]> {
-    const sort = SORTS[query.sort];
+  list(
+    tx: Prisma.TransactionClient,
+    query: AdminWorkspacesQuery,
+    position: CursorPosition | undefined,
+  ): Promise<AdminWorkspaceListRow[]> {
+    const order = ORDERS[query.sort];
     const filters: Prisma.Sql[] = [Prisma.sql`TRUE`];
     if (query.q !== undefined) {
       const pattern = containsPattern(query.q);
@@ -121,27 +124,27 @@ export class AdminWorkspacesRepository {
     if (query.createdTo !== undefined) {
       filters.push(Prisma.sql`l."createdAt" < ${new Date(query.createdTo)}`);
     }
-    if (query.cursor !== undefined) filters.push(sort.after(query.cursor));
+    if (position !== undefined) filters.push(after(position));
     const where = Prisma.join(filters, ' AND ');
     const limit = query.limit + 1;
     if (query.sort === 'storage') {
-      return tx.$queryRaw<AdminWorkspaceRow[]>`
+      return tx.$queryRaw<AdminWorkspaceListRow[]>`
         WITH listed AS (${COUNTED_WITH_BYTES})
         SELECT l.id, l.name, l.slug, l."createdAt", l."memberCount", l."projectCount",
-          l.bytes::text AS "fileBytes"
+          l.bytes::text AS "fileBytes", lower(l.name) AS "sortName"
         FROM listed l
         WHERE ${where}
-        ORDER BY ${sort.order}
+        ORDER BY ${order}
         LIMIT ${limit}`;
     }
     // The other orders do not need the sizes: they are summed for the rows of the page only.
-    return tx.$queryRaw<AdminWorkspaceRow[]>`
+    return tx.$queryRaw<AdminWorkspaceListRow[]>`
       WITH listed AS (${counted(Prisma.sql`TRUE`)}),
-      page AS (SELECT l.* FROM listed l WHERE ${where} ORDER BY ${sort.order} LIMIT ${limit})
+      page AS (SELECT l.* FROM listed l WHERE ${where} ORDER BY ${order} LIMIT ${limit})
       SELECT l.id, l.name, l.slug, l."createdAt", l."memberCount", l."projectCount",
-        stored.bytes::text AS "fileBytes"
+        stored.bytes::text AS "fileBytes", lower(l.name) AS "sortName"
       FROM page l ${OWN_BYTES}
-      ORDER BY ${sort.order}`;
+      ORDER BY ${order}`;
   }
 
   /** One workspace with its owners, or null for an unknown id. */

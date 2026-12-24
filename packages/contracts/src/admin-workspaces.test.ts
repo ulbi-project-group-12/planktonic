@@ -4,7 +4,7 @@ import { AdminWorkspacesQuerySchema } from './admin-workspaces.js';
 const accepts = (query: Record<string, unknown>) =>
   AdminWorkspacesQuerySchema.safeParse(query).success;
 
-const CURSOR = '01936b2e-0000-7000-8000-000000000001';
+const CURSOR = 'w.WyJuZXdlc3QiXQ';
 
 describe('AdminWorkspacesQuerySchema', () => {
   it('applies the defaults to an empty query and drops unknown keys', () => {
@@ -37,6 +37,8 @@ describe('AdminWorkspacesQuerySchema', () => {
     { q: 'a\u0000b' },
     { sort: 'projects' },
     { cursor: 'abc' },
+    { cursor: '01936b2e-0000-7000-8000-000000000001' },
+    { cursor: `w.${'a'.repeat(2047)}` },
     { limit: '0' },
     { limit: '101' },
     { createdFrom: 'yesterday' },

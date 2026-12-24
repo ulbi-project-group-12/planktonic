@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AuditService } from '../../core/audit/audit.service.js';
+import { decodeCursor, encodeCursor } from './admin-workspaces.cursor.js';
 import type { AdminWorkspacesRepository } from './admin-workspaces.repository.js';
 import { AdminWorkspacesService } from './admin-workspaces.service.js';
 
@@ -21,14 +22,14 @@ const rows = IDS.map((id) => ({
   memberCount: 1,
   projectCount: 0,
   fileBytes: '9007199254740993',
+  sortName: 'acme',
 }));
 
-function setup({ found = rows, card = true, cursorExists = true } = {}) {
+function setup({ found = rows, card = true } = {}) {
   const record = vi.fn().mockResolvedValue({ id: 'audit' });
   const owners = [{ id: OWNER_ID, name: 'Ada', email: 'ada@example.com', deactivatedAt: null }];
   const repository = {
     transaction: (work: (tx: unknown) => unknown) => Promise.resolve(work(TX)),
-    exists: vi.fn().mockResolvedValue(cursorExists),
     list: vi.fn().mockResolvedValue(found),
     card: vi.fn().mockResolvedValue(card ? { ...rows[0], owners } : null),
   };
@@ -36,7 +37,7 @@ function setup({ found = rows, card = true, cursorExists = true } = {}) {
     repository as unknown as AdminWorkspacesRepository,
     { record } as unknown as AuditService,
   );
-  return { service, record };
+  return { service, record, list: repository.list };
 }
 
 describe('AdminWorkspacesService', () => {
@@ -47,7 +48,11 @@ describe('AdminWorkspacesService', () => {
 
     expect(page.items.map((item) => item.id)).toEqual([IDS[0]]);
     expect(page.items[0]!.fileBytes).toBe('9007199254740993');
-    expect(page.nextCursor).toBe(IDS[0]);
+    expect(decodeCursor(page.nextCursor!, 'name')).toEqual({
+      sort: 'name',
+      value: 'acme',
+      id: IDS[0],
+    });
     expect(record).toHaveBeenCalledExactlyOnceWith(TX, {
       actor,
       action: 'admin.workspace.list',
@@ -74,12 +79,26 @@ describe('AdminWorkspacesService', () => {
     expect(record).toHaveBeenCalledOnce();
   });
 
-  it('refuses a cursor that names nothing, without a record', async () => {
-    const { service, record } = setup({ cursorExists: false });
+  it('reads on from the values in the cursor and journals its id alone', async () => {
+    const { service, record, list } = setup({ found: [] });
+    const from = { sort: 'name' as const, value: 'secret name', id: IDS[1]! };
+    const query = { sort: 'name' as const, cursor: encodeCursor(from), limit: 50 };
 
-    await expect(
-      service.list({ sort: 'name', cursor: IDS[0]!, limit: 50 }, caller),
-    ).rejects.toMatchObject({ status: 400 });
+    await service.list(query, caller);
+
+    expect(list).toHaveBeenCalledExactlyOnceWith(TX, query, from);
+    expect(record.mock.calls[0]![1]).toMatchObject({ meta: { cursor: IDS[1] } });
+    expect(JSON.stringify(record.mock.calls)).not.toContain(query.cursor);
+  });
+
+  it('refuses a cursor of another sort, without a read or a record', async () => {
+    const { service, record, list } = setup();
+    const cursor = encodeCursor({ sort: 'newest', id: IDS[0]! });
+
+    await expect(service.list({ sort: 'name', cursor, limit: 50 }, caller)).rejects.toMatchObject({
+      status: 400,
+    });
+    expect(list).not.toHaveBeenCalled();
     expect(record).not.toHaveBeenCalled();
   });
 

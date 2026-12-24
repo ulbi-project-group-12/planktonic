@@ -5670,7 +5670,10 @@ export const getAdminWorkspacesResponseMock = (
     projectCount: faker.number.int({ min: 0, max: 9007199254740991 }),
     fileBytes: faker.helpers.fromRegExp('^\\d+$'),
   })),
-  nextCursor: faker.helpers.arrayElement([faker.string.uuid(), null]),
+  nextCursor: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
   ...overrideResponse,
 });
 
@@ -5687,7 +5690,10 @@ export const getAdminWorkspacesResponseMock200 = (
     projectCount: faker.number.int({ min: 0, max: 9007199254740991 }),
     fileBytes: faker.helpers.fromRegExp('^\\d+$'),
   })),
-  nextCursor: faker.helpers.arrayElement([faker.string.uuid(), null]),
+  nextCursor: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
   ...overrideResponse,
 });
 

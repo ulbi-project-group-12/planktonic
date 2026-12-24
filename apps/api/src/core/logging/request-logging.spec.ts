@@ -53,6 +53,9 @@ describe('stripSensitiveQueryParams', () => {
     expect(stripSensitiveQueryParams('/api/admin/workspaces?q=acme&cursor=1')).toBe(
       '/api/admin/workspaces?cursor=1',
     );
+    expect(stripSensitiveQueryParams('/api/admin/workspaces?cursor=w.eyJ9&sort=name')).toBe(
+      '/api/admin/workspaces?sort=name',
+    );
     expect(stripSensitiveQueryParams('/x?seq=1&q_marker=2')).toBe('/x?seq=1&q_marker=2');
   });
 

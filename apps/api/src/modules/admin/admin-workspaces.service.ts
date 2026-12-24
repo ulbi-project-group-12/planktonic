@@ -10,7 +10,9 @@ import {
 import { AuditService } from '../../core/audit/audit.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import type { AdminRequestFacts } from './admin-mode.service.js';
+import { type CursorPosition, decodeCursor, encodeCursor } from './admin-workspaces.cursor.js';
 import {
+  type AdminWorkspaceListRow,
   type AdminWorkspaceRow,
   AdminWorkspacesRepository,
 } from './admin-workspaces.repository.js';
@@ -45,6 +47,19 @@ function unknownCursor(): BadRequestException {
   return new BadRequestException(body);
 }
 
+function position(sort: AdminWorkspacesQuery['sort'], row: AdminWorkspaceListRow): CursorPosition {
+  switch (sort) {
+    case 'newest':
+      return { sort, id: row.id };
+    case 'name':
+      return { sort, value: row.sortName, id: row.id };
+    case 'members':
+      return { sort, value: row.memberCount, id: row.id };
+    case 'storage':
+      return { sort, value: row.fileBytes, id: row.id };
+  }
+}
+
 /** The admin's workspaces (UL-564): the list and one workspace's card, both journaled. */
 @Injectable()
 export class AdminWorkspacesService {
@@ -61,12 +76,14 @@ export class AdminWorkspacesService {
     query: AdminWorkspacesQuery,
     { userId, sessionId, request }: Caller,
   ): Promise<AdminWorkspacesResponse> {
+    let from: CursorPosition | undefined;
+    if (query.cursor !== undefined) {
+      const decoded = decodeCursor(query.cursor, query.sort);
+      if (!decoded) throw unknownCursor();
+      from = decoded;
+    }
     const { page, nextCursor } = await this.repository.transaction(async (tx) => {
-      // The next page is found by the values of the cursor's row, so the row has to be there.
-      if (query.cursor !== undefined && !(await this.repository.exists(tx, query.cursor))) {
-        throw unknownCursor();
-      }
-      const rows = await this.repository.list(tx, query);
+      const rows = await this.repository.list(tx, query, from);
       const shown = rows.slice(0, query.limit);
       await this.audit.record(tx, {
         actor: { kind: 'user', userId, sessionId },
@@ -77,13 +94,15 @@ export class AdminWorkspacesService {
           searched: query.q !== undefined,
           filters: { createdFrom: query.createdFrom, createdTo: query.createdTo },
           sort: query.sort,
-          cursor: query.cursor,
+          // The id only: a cursor can hold a name.
+          cursor: from?.id,
           limit: query.limit,
         },
       });
+      const last = rows.length > query.limit ? shown.at(-1) : undefined;
       return {
         page: shown,
-        nextCursor: rows.length > query.limit ? (shown.at(-1)?.id ?? null) : null,
+        nextCursor: last ? encodeCursor(position(query.sort, last)) : null,
       };
     });
     return { items: page.map(item), nextCursor };

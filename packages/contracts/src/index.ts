@@ -1037,6 +1037,7 @@ export {
   AdminUsersResponseSchema,
 } from './admin-overview.js';
 export {
+  ADMIN_WORKSPACES_CURSOR_MAX_LENGTH,
   ADMIN_WORKSPACES_DEFAULT_PAGE_SIZE,
   ADMIN_WORKSPACES_PAGE_LIMIT,
   type AdminWorkspace,

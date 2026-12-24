@@ -394,17 +394,62 @@ describe('GET /admin/workspaces', () => {
     }
   });
 
-  it('refuses a cursor that names no workspace, journaling nothing', async () => {
+  it('does not repeat or skip the others when the cursor row changes between pages', async () => {
     const support = await admin();
+    const extra: string[] = [];
+    for (const name of ['One', 'Two', 'Three', 'Four']) extra.push((await createUser(name)).id);
+    const sized = (name: string, members: number, size: number) =>
+      workspace(name, { members: extra.slice(0, members), files: [size] });
+    await sized('a', 4, 400);
+    const b = await sized('b', 3, 300);
+    await sized('c', 2, 200);
+    await sized('d', 1, 100);
 
-    const response = await call('GET', `/admin/workspaces?cursor=${UNKNOWN_ID}`, support.header);
+    for (const sort of ['name', 'members', 'storage']) {
+      const first = await list(support.header, `?sort=${sort}&limit=2`);
+      expect(names(first), sort).toEqual(['a', 'b']);
+      // The last row shown moves to the other end of each order.
+      await stand.prisma.workspace.update({ where: { id: b.id }, data: { name: 'z' } });
+      await stand.prisma.workspaceMember.deleteMany({
+        where: { workspaceId: b.id, role: 'MEMBER' },
+      });
+      await stand.prisma.file.updateMany({ where: { workspaceId: b.id }, data: { size: 1 } });
 
-    expect(response.status).toBe(400);
-    expect(response.body).toMatchObject({
-      code: 'validation.failed',
-      issues: [{ path: 'cursor' }],
-    });
-    expect(await records('admin.workspace.list')).toHaveLength(0);
+      const second = await list(
+        support.header,
+        `?sort=${sort}&limit=2&cursor=${first.nextCursor!}`,
+      );
+
+      expect(names(second).slice(0, 2), sort).toEqual(['c', 'd']);
+
+      await stand.prisma.workspace.update({ where: { id: b.id }, data: { name: 'b' } });
+      await stand.prisma.workspaceMember.createMany({
+        data: extra.slice(0, 3).map((userId) => ({ workspaceId: b.id, userId, role: 'MEMBER' })),
+      });
+      await stand.prisma.file.updateMany({ where: { workspaceId: b.id }, data: { size: 300 } });
+    }
+  });
+
+  it('refuses a broken cursor and one of another sort, journaling nothing', async () => {
+    const support = await admin();
+    await workspace('One');
+    await workspace('Two');
+    const { nextCursor } = await list(support.header, '?sort=name&limit=1');
+
+    for (const query of [
+      `?cursor=${UNKNOWN_ID}`,
+      '?cursor=w.bm90LWpzb24',
+      `?sort=members&cursor=${nextCursor!}`,
+    ]) {
+      const response = await call('GET', `/admin/workspaces${query}`, support.header);
+
+      expect(response.status, query).toBe(400);
+      expect(response.body, query).toMatchObject({
+        code: 'validation.failed',
+        issues: [{ path: 'cursor' }],
+      });
+    }
+    expect(await records('admin.workspace.list')).toHaveLength(1);
   });
 
   it('journals each answered page with its ids, without the search text', async () => {
