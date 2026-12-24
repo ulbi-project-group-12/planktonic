@@ -550,6 +550,8 @@ import type {
   MessagesUpdateBody,
   MobileConfigResponse,
   NativeTokenPair,
+  NotificationGetUnreadCount200,
+  NotificationGetUnreadCount401,
   NotificationLevelGet400,
   NotificationLevelGet401,
   NotificationLevelGet404,
@@ -885,6 +887,12 @@ import type {
   WorkspaceRemoveMember403,
   WorkspaceRemoveMember404,
   WorkspaceRemoveMember409,
+  WorkspaceTransferOwnership200,
+  WorkspaceTransferOwnership400,
+  WorkspaceTransferOwnership401,
+  WorkspaceTransferOwnership403,
+  WorkspaceTransferOwnership404,
+  WorkspaceTransferOwnership409,
 } from './models';
 
 import { apiFetch } from '../http-client';
@@ -15267,6 +15275,132 @@ export function useNotificationList<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getNotificationGetUnreadCountUrl = () => {
+  return `/api/notifications/unread-count`;
+};
+
+/**
+ * @summary How many unread notifications you have
+ */
+export const notificationGetUnreadCount = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<NotificationGetUnreadCount200> => {
+  return apiFetch<NotificationGetUnreadCount200>(getNotificationGetUnreadCountUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getNotificationGetUnreadCountQueryKey = () => {
+  return [`/api/notifications/unread-count`] as const;
+};
+
+export const getNotificationGetUnreadCountQueryOptions = <
+  TData = Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+  TError = ErrorType<NotificationGetUnreadCount401>,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<Awaited<ReturnType<typeof notificationGetUnreadCount>>, TError, TData>
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getNotificationGetUnreadCountQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof notificationGetUnreadCount>>> = ({
+    signal,
+  }) => notificationGetUnreadCount({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type NotificationGetUnreadCountQueryResult = NonNullable<
+  Awaited<ReturnType<typeof notificationGetUnreadCount>>
+>;
+export type NotificationGetUnreadCountQueryError = ErrorType<NotificationGetUnreadCount401>;
+
+/** @summary How many unread notifications you have */
+export function useNotificationGetUnreadCount<
+  TData = Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+  TError = ErrorType<NotificationGetUnreadCount401>,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof notificationGetUnreadCount>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+          TError,
+          Awaited<ReturnType<typeof notificationGetUnreadCount>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary How many unread notifications you have */
+export function useNotificationGetUnreadCount<
+  TData = Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+  TError = ErrorType<NotificationGetUnreadCount401>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof notificationGetUnreadCount>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+          TError,
+          Awaited<ReturnType<typeof notificationGetUnreadCount>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary How many unread notifications you have */
+export function useNotificationGetUnreadCount<
+  TData = Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+  TError = ErrorType<NotificationGetUnreadCount401>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof notificationGetUnreadCount>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary How many unread notifications you have */
+export function useNotificationGetUnreadCount<
+  TData = Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+  TError = ErrorType<NotificationGetUnreadCount401>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof notificationGetUnreadCount>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getNotificationGetUnreadCountQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getNotificationLevelGetUrl = (channelId: string) => {
   return `/api/channels/${encodeURIComponent(String(channelId))}/notification-level`;
 };
@@ -22438,6 +22572,112 @@ export const useInviteCreate = <
   TContext
 > => {
   return useMutation(getInviteCreateMutationOptions(options), queryClient);
+};
+
+export const getWorkspaceTransferOwnershipUrl = (slug: string, userId: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/members/${encodeURIComponent(String(userId))}/ownership`;
+};
+
+/**
+ * @summary Transfer the workspace to a member; the former owner becomes an admin
+ */
+export const workspaceTransferOwnership = async (
+  slug: string,
+  userId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<WorkspaceTransferOwnership200> => {
+  return apiFetch<WorkspaceTransferOwnership200>(getWorkspaceTransferOwnershipUrl(slug, userId), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getWorkspaceTransferOwnershipMutationKey = () =>
+  ['workspaceTransferOwnership'] as const;
+
+export const getWorkspaceTransferOwnershipMutationOptions = <
+  TError = ErrorType<
+    | WorkspaceTransferOwnership400
+    | WorkspaceTransferOwnership401
+    | WorkspaceTransferOwnership403
+    | WorkspaceTransferOwnership404
+    | WorkspaceTransferOwnership409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof workspaceTransferOwnership>>,
+    TError,
+    WorkspaceTransferOwnershipMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof workspaceTransferOwnership>>,
+  TError,
+  WorkspaceTransferOwnershipMutationVariables,
+  TContext
+> => {
+  const mutationKey = getWorkspaceTransferOwnershipMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof workspaceTransferOwnership>>,
+    WorkspaceTransferOwnershipMutationVariables
+  > = (props) => {
+    const { slug, userId } = props ?? {};
+
+    return workspaceTransferOwnership(slug, userId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WorkspaceTransferOwnershipMutationResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceTransferOwnership>>
+>;
+
+export type WorkspaceTransferOwnershipMutationError = ErrorType<
+  | WorkspaceTransferOwnership400
+  | WorkspaceTransferOwnership401
+  | WorkspaceTransferOwnership403
+  | WorkspaceTransferOwnership404
+  | WorkspaceTransferOwnership409
+>;
+export type WorkspaceTransferOwnershipMutationVariables = { slug: string; userId: string };
+
+/** @summary Transfer the workspace to a member; the former owner becomes an admin */
+export const useWorkspaceTransferOwnership = <
+  TError = ErrorType<
+    | WorkspaceTransferOwnership400
+    | WorkspaceTransferOwnership401
+    | WorkspaceTransferOwnership403
+    | WorkspaceTransferOwnership404
+    | WorkspaceTransferOwnership409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof workspaceTransferOwnership>>,
+      TError,
+      WorkspaceTransferOwnershipMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof workspaceTransferOwnership>>,
+  TError,
+  WorkspaceTransferOwnershipMutationVariables,
+  TContext
+> => {
+  return useMutation(getWorkspaceTransferOwnershipMutationOptions(options), queryClient);
 };
 
 export const getInvitePreviewUrl = () => {

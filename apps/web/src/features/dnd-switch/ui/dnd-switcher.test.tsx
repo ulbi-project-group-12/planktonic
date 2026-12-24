@@ -48,6 +48,71 @@ describe('DndSwitcher', () => {
     });
   });
 
+  it('has its own sign and a tooltip, on keyboard focus too', async () => {
+    const user = userEvent.setup();
+    renderRu(<DndSwitcher />);
+    const trigger = await readyTrigger('Не беспокоить');
+    // Not the notification center's bell (UL-755).
+    expect(trigger.querySelector('svg')).toHaveClass('lucide-circle-minus');
+    expect(trigger.querySelector('svg')).not.toHaveClass('fill-brand-primary');
+
+    await user.tab();
+
+    expect(trigger).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Не беспокоить');
+  });
+
+  it('leaves no tooltip up when the closing menu hands focus back', async () => {
+    const user = userEvent.setup();
+    renderRu(<DndSwitcher />);
+    const trigger = await readyTrigger('Не беспокоить');
+
+    await user.click(trigger);
+    // Not over the open menu either.
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => {
+      expect(trigger).toHaveFocus();
+    });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
+  it('shows the tooltip on Tab after a right click outside closed the menu', async () => {
+    // The open menu takes pointer events away from the page: the click outside still happens.
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    renderRu(<DndSwitcher />);
+    const trigger = await readyTrigger('Не беспокоить');
+
+    await user.click(trigger);
+    await user.pointer({ keys: '[MouseRight]', target: document.body });
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+    expect(trigger).not.toHaveFocus();
+    await user.tab();
+
+    expect(trigger).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Не беспокоить');
+  });
+
+  it('gets the focus back, with no tooltip, when the time dialog closes', async () => {
+    const user = userEvent.setup();
+    renderRu(<DndSwitcher />);
+    const trigger = await readyTrigger('Не беспокоить');
+
+    await user.click(trigger);
+    await user.click(screen.getByRole('menuitem', { name: /До времени/ }));
+    await screen.findByLabelText('Дата и время');
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => {
+      expect(trigger).toHaveFocus();
+    });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
   it('switches on for an hour and shows the end in the profile zone', async () => {
     const user = userEvent.setup();
     renderRu(<DndSwitcher />);
@@ -81,7 +146,9 @@ describe('DndSwitcher', () => {
     renderRu(<DndSwitcher />);
 
     const label = `Не беспокоить до ${timeIn(until, 'ru')}`;
-    await user.click(await readyTrigger(label));
+    const active = await readyTrigger(label);
+    expect(active.querySelector('svg')).toHaveClass('fill-brand-primary');
+    await user.click(active);
     expect(screen.getByText(`Приостановлено до ${timeIn(until, 'ru')}`)).toBeInTheDocument();
     await user.click(screen.getByRole('menuitem', { name: /Выключить/ }));
 

@@ -31,15 +31,29 @@ export type Translate = (key: string, values?: Record<string, string>) => string
 
 /**
  * The text of `key` (`namespace.path.to.message`, as `useTranslations` sees it) in `locale`, with
- * simple `{name}` arguments filled in. ICU plurals and rich-text tags are not supported: use a
- * role or a regular expression for those.
+ * simple `{name}` arguments and `{name, plural, one {# …} other {# …}}` filled in. Other ICU syntax
+ * and rich-text tags are not supported: use a role or a regular expression for those.
  */
 export function translator(locale: Locale): Translate {
+  const plurals = new Intl.PluralRules(locale);
   return (key, values = {}) => {
     const [namespace, ...path] = key.split('.');
     const message = namespace === undefined ? undefined : lookup(locale, namespace, path);
     if (typeof message !== 'string') throw new Error(`No ${locale} message for ${key}`);
-    return message.replace(/\{(\w+)\}/g, (match, name: string) => values[name] ?? match);
+    return message
+      .replace(
+        /\{(\w+), plural,((?:\s*\w+ \{[^{}]*\})+)\s*\}/g,
+        (match, name: string, forms: string) => {
+          const value = values[name];
+          if (value === undefined) return match;
+          const texts = new Map(
+            Array.from(forms.matchAll(/(\w+) \{([^{}]*)\}/g), ([, form, text]) => [form, text]),
+          );
+          const text = texts.get(plurals.select(Number(value))) ?? texts.get('other');
+          return text?.replaceAll('#', value) ?? match;
+        },
+      )
+      .replace(/\{(\w+)\}/g, (match, name: string) => values[name] ?? match);
   };
 }
 

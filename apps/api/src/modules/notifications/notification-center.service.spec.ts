@@ -37,6 +37,7 @@ function setup(rows: NotificationRow[]) {
   const repository = {
     list: vi.fn().mockResolvedValue(rows),
     findMessages: vi.fn().mockResolvedValue([message(M1, READABLE), message(M2, CLOSED)]),
+    countUnread: vi.fn(),
   };
   const access = { listAllReadableChannelIds: vi.fn().mockResolvedValue([READABLE]) };
   const service = new NotificationCenterService(
@@ -95,5 +96,15 @@ describe('NotificationCenterService.list (UL-341)', () => {
     const { service } = setup([row('0193b3a0-7c1e-7000-8000-000000000101', M1)]);
 
     await expect(service.list(BOB, { limit: 2 })).resolves.toMatchObject({ nextCursor: null });
+  });
+});
+
+describe('NotificationCenterService.unreadCount (UL-342)', () => {
+  it("returns the repository count of the caller's unread rows", async () => {
+    const { service, repository } = setup([]);
+    repository.countUnread.mockResolvedValue(7);
+
+    await expect(service.unreadCount(BOB)).resolves.toEqual({ unreadCount: 7 });
+    expect(repository.countUnread).toHaveBeenCalledWith(BOB);
   });
 });

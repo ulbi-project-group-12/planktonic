@@ -50,7 +50,8 @@
     },
     "standupReminder": {
       "text": "Time to fill in the standup: {project}, {date}"
-    }
+    },
+    "triggerUnread": "Notifications, {count, plural, one {# unread notification} other {# unread notifications}}"
   },
   "header": {
     "openMenu": "Open menu",

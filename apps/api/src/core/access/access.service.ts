@@ -349,10 +349,7 @@ export class AccessService {
       case 'workspace.member.remove':
         return this.canRemoveWorkspaceMember(role, targetRole);
       case 'workspace.member.role.change':
-        return (
-          (targetRole === ADMIN && newRole === MEMBER) ||
-          (targetRole === MEMBER && newRole === ADMIN)
-        );
+        return this.canChangeWorkspaceMemberRole(role, targetRole, newRole);
       case 'workspace.ownership.transfer': {
         if (!targetUserId || targetUserId === user.id) return false;
         const target = await this.getWorkspaceRole({ id: targetUserId }, workspaceId);
@@ -433,6 +430,28 @@ export class AccessService {
   /** The `project.create` row of the matrix for a role already read under a row lock. */
   canCreateProject(role: WsRole | null): boolean {
     return role !== null && workspaceRoles['project.create'].some((allowed) => allowed === role);
+  }
+
+  /** The `workspace.member.role.change` row of the matrix for a role read under a row lock. */
+  canChangeWorkspaceMemberRole(
+    actorRole: WsRole | null,
+    targetRole: WsRole | undefined,
+    newRole: WsRole | undefined,
+  ): boolean {
+    return (
+      actorRole !== null &&
+      workspaceRoles['workspace.member.role.change'].some((role) => role === actorRole) &&
+      ((targetRole === ADMIN && newRole === MEMBER) || (targetRole === MEMBER && newRole === ADMIN))
+    );
+  }
+
+  /** The `workspace.invite.revoke` row of the matrix for a role already read under a row lock. */
+  canRevokeInvite(role: WsRole | null, targetRole: WsRole | undefined): boolean {
+    return (
+      role !== null &&
+      workspaceRoles['workspace.invite.revoke'].some((allowed) => allowed === role) &&
+      invitationRoleAllowed(role, targetRole)
+    );
   }
 
   /** The `workspace.invite.create` row of the matrix for a role already read under a row lock. */
