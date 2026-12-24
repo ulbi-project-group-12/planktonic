@@ -4,6 +4,7 @@ import { createClient, type RedisClientType } from 'redis';
 import type { SettingsService } from '../../core/settings/settings.service.js';
 import type { ChainModel } from './ai-model-chain.repository.js';
 import { AI_CHAT_TIMEOUT_MS } from './ai-provider.js';
+import { AI_CATALOG_SYNC_EVERY_MS } from './catalog/ai-catalog-sync.processor.js';
 
 const MINUTE_MS = 60_000;
 
@@ -26,8 +27,11 @@ export type BreakerState = 'closed' | 'open' | 'unknown';
 
 /** What a job may do with a model now, and what it hands back with the outcome. */
 export interface BreakerPass {
-  /** `probe`: half-open, and this job is the one that may try. */
-  state: BreakerState | 'probe';
+  /**
+   * `probe`: half-open, and this job is the one that may try. `gone`: open, because the provider
+   * did not know the model.
+   */
+  state: BreakerState | 'probe' | 'gone';
   /** Of a `probe` only. */
   token?: string;
 }
@@ -36,6 +40,8 @@ export interface BreakerFailure {
   /** The model's upstream answered 429: opens at once. Otherwise the failure is counted. */
   upstream: boolean;
   retryAfterMs?: number;
+  /** The provider does not know the model: open until the catalog sync has had its turn. */
+  gone?: boolean;
 }
 
 /**
@@ -52,7 +58,8 @@ export function openTimes(baseMs: number, capMs: number): number[] {
 /*
  * Four keys per model, `ai:breaker:<provider>:<model id>:*`:
  *
- * - `open`      exists while the breaker is open; its TTL is the time left.
+ * - `open`      exists while the breaker is open; its TTL is the time left. `gone`
+ *               when the provider does not know the model, else `1`.
  * - `step`      openings since the last success. With no `open` next to it: half-open.
  * - `failures`  counted failures of the current window, while closed.
  * - `probe`     the token of the one job that tries a half-open model.
@@ -62,21 +69,22 @@ export function openTimes(baseMs: number, capMs: number): number[] {
 
 // KEYS: open, step, probe. ARGV: token, probe TTL.
 const ENTER_SCRIPT = `
-  if redis.call('EXISTS', KEYS[1]) == 1 then return 'open' end
+  local open = redis.call('GET', KEYS[1])
+  if open then return open == 'gone' and 'gone' or 'open' end
   if redis.call('EXISTS', KEYS[2]) == 0 then return 'closed' end
   if redis.call('SET', KEYS[3], ARGV[1], 'NX', 'PX', ARGV[2]) then return 'probe' end
   return 'open'
 `;
 
-// KEYS: open, step, probe, failures. ARGV: token, upstream, threshold, window, step TTL, then the
-// open times. Returns 1 when the breaker is open afterwards.
+// KEYS: open, step, probe, failures. ARGV: token, why ('' for a counted failure, else the value of
+// `open`), threshold, window, step TTL, then the open times. Returns 1 when the breaker is open afterwards.
 const FAILED_SCRIPT = `
   local probe = redis.call('GET', KEYS[3]) == ARGV[1]
   if probe then redis.call('DEL', KEYS[3]) end
   -- Opened while this call ran: one outage does not double its own time.
   if redis.call('EXISTS', KEYS[1]) == 1 then return 1 end
   local reopen = probe and redis.call('EXISTS', KEYS[2]) == 1
-  if ARGV[2] ~= '1' and not reopen then
+  if ARGV[2] == '' and not reopen then
     local count = redis.call('INCR', KEYS[4])
     if count == 1 then redis.call('PEXPIRE', KEYS[4], ARGV[4]) end
     if count < tonumber(ARGV[3]) then return 0 end
@@ -84,7 +92,7 @@ const FAILED_SCRIPT = `
   local step = redis.call('INCR', KEYS[2])
   redis.call('PEXPIRE', KEYS[2], ARGV[5])
   redis.call('DEL', KEYS[4])
-  redis.call('SET', KEYS[1], '1', 'PX', ARGV[5 + math.min(step, #ARGV - 5)])
+  redis.call('SET', KEYS[1], ARGV[2] == 'gone' and 'gone' or '1', 'PX', ARGV[5 + math.min(step, #ARGV - 5)])
   return 1
 `;
 
@@ -141,14 +149,15 @@ export class AiModelBreaker implements OnApplicationShutdown {
       }),
     );
     if (state === undefined) return { state: 'unknown' };
-    return state === 'probe' ? { state, token } : { state: state === 'open' ? 'open' : 'closed' };
+    if (state === 'probe') return { state, token };
+    return { state: state === 'open' || state === 'gone' ? state : 'closed' };
   }
 
   /** The model did not answer; the state afterwards. */
   async failed(
     model: ChainModel,
     pass: BreakerPass,
-    { upstream, retryAfterMs }: BreakerFailure,
+    { upstream, retryAfterMs, gone = false }: BreakerFailure,
   ): Promise<BreakerState> {
     if (pass.state === 'unknown') return 'unknown';
     // Read per call: an admin's change applies without a restart.
@@ -156,14 +165,16 @@ export class AiModelBreaker implements OnApplicationShutdown {
     const cooldownMs = cooldownSeconds * 1000;
     // An admin's longer cooldown wins over our cap.
     const cap = Math.max(cooldownMs, upstream ? BREAKER_MAX_UPSTREAM_OPEN_MS : BREAKER_MAX_OPEN_MS);
-    const times = openTimes((upstream ? retryAfterMs : undefined) ?? cooldownMs, cap);
+    const times = gone
+      ? [AI_CATALOG_SYNC_EVERY_MS]
+      : openTimes((upstream ? retryAfterMs : undefined) ?? cooldownMs, cap);
     const key = keysOf(model);
     const open = await this.run((client) =>
       client.eval(FAILED_SCRIPT, {
         keys: [key.open, key.step, key.probe, key.failures],
         arguments: [
           pass.token ?? '',
-          upstream ? '1' : '0',
+          gone ? 'gone' : upstream ? '1' : '',
           String(failureThreshold),
           String(BREAKER_WINDOW_MS),
           String(STEP_TTL_MS),

@@ -8,6 +8,8 @@ export interface FakeReply {
   status: number;
   headers?: Record<string, string>;
   body: unknown;
+  /** How the body ends: whole (default), never after its first half, or cut off there. */
+  ends?: 'stalls' | 'cut';
 }
 
 export type FakeAnswer = FakeReply | (() => FakeReply | Promise<FakeReply>);
@@ -53,6 +55,12 @@ export const key429 = (retryAfter: number): FakeReply => ({
 export const fails = (status: number, message = 'down'): FakeReply => ({
   status,
   body: { error: { message, code: status } },
+});
+
+/** A provider that failed after its 200 was sent, as OpenRouter documents it. */
+export const failsIn200 = (code: number): FakeReply => ({
+  status: 200,
+  body: { id: 'gen-fake', error: { message: 'down', code, metadata: {} } },
 });
 
 export class FakeChat {
@@ -108,9 +116,16 @@ export class FakeChat {
     this.asked.push(model);
     const next = this.scripts.get(model)?.shift() ?? this.byDefault;
     try {
-      const { status, headers, body } = typeof next === 'function' ? await next() : next;
+      const { status, headers, body, ends } = typeof next === 'function' ? await next() : next;
+      const text = body === undefined ? '' : JSON.stringify(body);
       response.writeHead(status, { 'content-type': 'application/json', ...headers });
-      response.end(JSON.stringify(body));
+      if (ends === undefined) {
+        response.end(text);
+        return;
+      }
+      response.write(text.slice(0, text.length / 2), () => {
+        if (ends === 'cut') response.destroy();
+      });
     } catch {
       response.destroy();
     }

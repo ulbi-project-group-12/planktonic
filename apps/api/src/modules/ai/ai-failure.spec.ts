@@ -44,6 +44,12 @@ describe('classifyAiFailure', () => {
     [new ProviderGateUnavailableError(), 'ai.generation_failed', true],
     [new Error('bug'), 'ai.generation_failed', false],
     [new AiModelUnavailableError('m'), 'ai.generation_failed', true],
+    // An earlier model's bad answer was paid for: a second attempt would buy it again.
+    [
+      new AiTokensSpentError('m', 1, 1, { cause: httpError(503), final: true }),
+      'ai.generation_failed',
+      false,
+    ],
     [new AiTokensSpentError('m', 1, 1, { cause: httpError(503) }), 'ai.generation_failed', true],
     [
       new AiTokensSpentError('m', 1, 1, { cause: httpError(401) }),
@@ -125,7 +131,8 @@ describe('classifyModelFailure (UL-548)', () => {
     [httpError(401), 'other'],
     [httpError(402), 'other'],
     [httpError(403), 'other'],
-    [httpError(404), 'other'],
+    [httpError(404), 'gone'],
+    [new AiTokensSpentError('m', 1, 1, { cause: httpError(502) }), 'unavailable'],
     [httpError(429), 'other'],
     [httpError(503, { code: 'insufficient_quota' }), 'other'],
     [new ProviderGateBusyError({ reason: 'cooldown', retryInMs: 1 }), 'other'],

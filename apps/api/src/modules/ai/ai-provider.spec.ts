@@ -3,11 +3,24 @@
 import { Logger } from '@nestjs/common';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { APIConnectionError, APIConnectionTimeoutError, APIUserAbortError } from 'openai';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import {
+  FakeChat,
+  type FakeReply,
+  fails,
+  failsIn200,
+  says,
+} from '../../../test/fixtures/fake-chat.js';
 import { validateWorkerEnv } from '../../core/config/worker-env.js';
 import { AiNotConfiguredError, AiResponseInvalidError } from './ai-errors.js';
-import { AiModelUnavailableError } from './ai-failure.js';
+import {
+  AiModelUnavailableError,
+  classifyAiFailure,
+  classifyModelFailure,
+  spentTokens,
+} from './ai-failure.js';
 import {
   AI_DEFAULT_MAX_OUTPUT_TOKENS,
   AiProvider,
@@ -383,11 +396,92 @@ describe('AiProvider.chat on a 429 of the model’s upstream (UL-548)', () => {
     await expect(ask(provider(), { fallback: true })).rejects.toBeInstanceOf(ProviderGateBusyError);
     expect(gate.throttled).toHaveBeenCalledTimes(1);
   });
+});
 
-  it('takes an error inside a 200 body for an empty answer', async () => {
-    openai.reply = () => ({ status: 200, json: { error: { code: 502, message: PROMPT } } });
+describe('AiProvider.chat on a failure after the headers (UL-548)', () => {
+  const fake = new FakeChat(says('{}'));
+  const provider = () => providerFor({ OPENAI_BASE_URL: fake.baseURL, AI_CHAT_MODEL: 'm' });
+  const failure = (reply: FakeReply, extra: Parameters<typeof ask>[1] = {}) => {
+    fake.script('m', reply);
+    return ask(provider(), extra).catch((caught: unknown) => caught);
+  };
+  const usage = { prompt_tokens: 40, completion_tokens: 2 };
 
-    await expect(ask(provider())).rejects.toMatchObject({ problem: 'empty', tokensIn: 0 });
+  beforeAll(() => fake.start());
+  afterAll(() => fake.stop());
+
+  it.each([
+    ['its body stalls', { ...says(ANSWER), ends: 'stalls' }],
+    ['the body of its error stalls', { ...fails(503), ends: 'stalls' }],
+  ] as [string, FakeReply][])('ends the call at its limit when %s', async (_name, reply) => {
+    const error = await failure(reply, { timeoutMs: 150 });
+
+    expect(error).toBeInstanceOf(APIConnectionTimeoutError);
+    expect(classifyModelFailure(error)).toBe('timeout');
+    expect(loggedText()).toContain('error=APIConnectionTimeoutError');
+  });
+
+  it('is still a cancel when the caller stops a stalled body', async () => {
+    const controller = new AbortController();
+    setTimeout(() => {
+      controller.abort();
+    }, 50);
+
+    const error = await failure({ ...says(ANSWER), ends: 'stalls' }, { signal: controller.signal });
+
+    expect(error).toBeInstanceOf(APIUserAbortError);
+  });
+
+  it('takes a body cut off half-way for a lost connection, without its text', async () => {
+    const error = await failure({ ...says(ANSWER), ends: 'cut' });
+
+    expect(error).toBeInstanceOf(APIConnectionError);
+    expect(classifyModelFailure(error)).toBe('unavailable');
+    expect((error as Error).cause).toBeUndefined();
+    expect((error as Error).message).not.toContain(ANSWER);
+  });
+
+  it.each([
+    [502, 'unavailable', true],
+    [408, 'unavailable', true],
+    [404, 'gone', false],
+    [403, 'other', false],
+    ['odd', 'unavailable', true],
+  ])('reads code %s of an error in a 200 like that status', async (code, kind, retryable) => {
+    const error = await failure({
+      status: 200,
+      body: { id: 'gen', error: { code, message: PROMPT } },
+    });
+
+    expect(classifyModelFailure(error)).toBe(kind);
+    expect(classifyAiFailure(error).retryable).toBe(retryable);
+    expect(gate.succeeded).not.toHaveBeenCalled();
+    expect(loggedText()).not.toContain(PROMPT);
+  });
+
+  it.each([
+    ['with an error of its own', { error: { code: 502, message: PROMPT } }],
+    ['without one', {}],
+  ])('refuses an answer the provider broke off, %s, and keeps its tokens', async (_name, more) => {
+    const message = { role: 'assistant', content: '{"summary":"s","points":[]}' };
+    const choices = [{ index: 0, message, finish_reason: 'error', ...more }];
+
+    const error = await failure({ status: 200, body: { choices, usage } });
+
+    expect(classifyModelFailure(error)).toBe('unavailable');
+    expect(spentTokens(error)).toEqual({ model: 'm', tokensIn: 40, tokensOut: 2 });
+  });
+
+  it('takes a 429 in a 200 for the upstream’s: our key was let through', async () => {
+    const error = await failure(failsIn200(429), { fallback: true });
+    expect(error).toBeInstanceOf(AiModelUnavailableError);
+    expect(gate.throttled).not.toHaveBeenCalled();
+
+    expect(await failure(failsIn200(429))).toBeInstanceOf(ProviderGateBusyError);
+  });
+
+  it('takes a 200 without a body for an empty answer', async () => {
+    expect(await failure({ status: 200, body: undefined })).toMatchObject({ problem: 'empty' });
   });
 });
 

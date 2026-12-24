@@ -536,25 +536,32 @@ handler that makes several model calls must keep what it already has.
 3 per job; `AiRequest.model` is the one that answered, the tokens are those of all tries. With no
 such model, the call goes to `AI_CHAT_MODEL` alone and nothing below applies. What a failure does:
 
-| Failure                                                                                          | What happens                                               |
-| ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
-| 429 that names the model's own provider (`error.metadata.provider_name`, `provider_code`, `raw`) | its breaker opens at once; next model in the same job      |
-| any other 429, or no free slot                                                                   | our key's limit: the job waits, no other model is asked    |
-| 5xx, 408, a lost connection                                                                      | counted by the breaker; next model                         |
-| our own timeout                                                                                  | counted; the call fails, as the run has no time left       |
-| an answer that is empty or not the JSON asked for                                                | one more try on the next model; the breaker is not touched |
-| 400, 401, 402, 403, 404, `insufficient_quota`, a truncated answer, a cancel, lost access         | the call fails; no other model                             |
+| Failure                                                                                          | What happens                                            |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| 429 that names the model's own provider (`error.metadata.provider_name`, `provider_code`, `raw`) | its breaker opens at once; next model in the same job   |
+| any other 429, or no free slot                                                                   | our key's limit: the job waits, no other model is asked |
+| 5xx, 408, a lost connection                                                                      | counted by the breaker; next model                      |
+| 404: the provider does not have the model                                                        | out for 6 h (the catalog sync's interval); next model   |
+| our own timeout, the body included                                                               | counted; the job's second attempt is left               |
+| an answer that is empty or not the JSON asked for                                                | one more try on the next model, then final              |
+| 400, 401, 402, 403, `insufficient_quota`, a truncated answer, a cancel, lost access              | the call fails; no other model                          |
 
 The breaker of a model (`ai:breaker:<provider>:<model id>:*` in Redis, shared by all workers) opens
 after `ai.breaker.failureThreshold` failures within 5 minutes, for `cooldownSeconds`, or for the
 `Retry-After` of an upstream 429. Then one job may try the model: a success closes the breaker, a
 failure opens it for twice as long, up to 15 minutes (30 after an upstream 429). When every model
-is held back, the first one is tried anyway; without Redis the models are asked in order.
+is held back, the first one is tried anyway (one that answered 404 only when all did); without Redis
+the models are asked in order.
+
+A failure counts the same wherever it comes: in the status, in the body of a 200 (`error`, or
+`finish_reason: "error"`, where a 429 is always the upstream's), or as a body that breaks off. A bad
+answer is final after its second try, because another attempt would pay for the same one again.
 
 When upstream 429s are all a job got, it waits for the first breaker to end as it does for our key's
-limit: until 30 minutes after the request was made (10 for an interactive one), then it fails. No
-further model is asked when less than 60 s of the run are left, or when the gate has no slot after a
-failure of another kind: that failure then ends the call.
+limit: until 30 minutes after the request was made (10 for an interactive one), then it fails. Each
+call may take 180 s, or what the run has left less 10 s, so that a model that hangs is counted and
+the job keeps its second attempt. No further model is asked when less than 60 s of the run are left,
+or when the gate has no slot after a failure of another kind: that failure then ends the call.
 
 A provider with a gate key of its own (a workspace's, UL-537) gets one call and never falls back.
 

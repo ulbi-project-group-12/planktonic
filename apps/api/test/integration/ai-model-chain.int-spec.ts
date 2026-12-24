@@ -31,6 +31,7 @@ import {
   type AiPriority,
 } from '../../src/modules/ai/ai-priority.js';
 import { AiProvider } from '../../src/modules/ai/ai-provider.js';
+import { AI_CATALOG_SYNC_EVERY_MS } from '../../src/modules/ai/catalog/ai-catalog-sync.processor.js';
 import { AiRequestsRepository } from '../../src/modules/ai/ai-requests.repository.js';
 import { AiScopeAccess } from '../../src/modules/ai/ai-scope-access.js';
 import { AI_CHAT_GATE_KEY, ProviderGate } from '../../src/modules/ai/provider-gate.js';
@@ -40,6 +41,7 @@ import {
   FakeChat,
   type FakeReply,
   fails,
+  failsIn200,
   key429,
   says,
   upstream429,
@@ -88,16 +90,21 @@ function gate(rpm = 1000): ProviderGate {
   return created;
 }
 
-function provider(baseURL = shared.baseURL, gateKey?: string, rpm?: number): AiProvider {
+function provider(
+  baseURL = shared.baseURL,
+  gateKey?: string,
+  rpm?: number,
+  timeoutMs?: number,
+): AiProvider {
   return new AiProvider(
-    { baseURL, apiKey: 'int-test-key', defaultModel: ENV_MODEL },
+    { baseURL, apiKey: 'int-test-key', defaultModel: ENV_MODEL, timeoutMs },
     gate(rpm),
     gateKey,
   );
 }
 
 /** A chain as one worker has it: with Redis clients of its own. */
-function chain(breakerUrl = redisUrl(), rpm?: number): AiModelChain {
+function chain(breakerUrl = redisUrl(), rpm?: number, timeoutMs?: number): AiModelChain {
   const settings = settingsStub({
     'ai.breaker': { failureThreshold: 5, cooldownSeconds: COOLDOWN_MS / 1000 },
   });
@@ -106,7 +113,7 @@ function chain(breakerUrl = redisUrl(), rpm?: number): AiModelChain {
     breaker.onApplicationShutdown();
   });
   return new AiModelChain(
-    provider(undefined, undefined, rpm),
+    provider(undefined, undefined, rpm, timeoutMs),
     new AiModelChainRepository(prisma()),
     breaker,
   );
@@ -426,6 +433,78 @@ describe('a bad answer with no slot left for the next model', () => {
       model: ONE,
       tokensIn: FAKE_USAGE.prompt_tokens,
     });
+  });
+});
+
+describe('a failure after the headers', () => {
+  it.each([
+    ['a body cut off half-way', { ...says('{"text":"half"}'), ends: 'cut' }],
+    ['an error in a 200', failsIn200(502)],
+  ] as [string, FakeReply][])('%s is a failure of the model', async (_name, reply) => {
+    await model(ONE);
+    await model(TWO);
+    shared.script(ONE, reply);
+
+    expect((await ask(chain())).model).toBe(TWO);
+    expect(await stand.redis.get(key(ONE, 'failures'))).toBe('1');
+  });
+
+  it('an upstream 429 in a 200 opens the breaker, and never pauses the key', async () => {
+    await model(ONE);
+    await model(TWO);
+    shared.script(ONE, failsIn200(429));
+
+    expect((await ask(chain())).model).toBe(TWO);
+    expect(await isOpen(ONE)).toBe(true);
+    expect(await stand.redis.exists(`ai:gate:${AI_CHAT_GATE_KEY}:cooldown`)).toBe(0);
+  });
+
+  it('a body that never ends counts against its model and leaves the job its retry', async () => {
+    await model(ONE);
+    await model(TWO);
+    shared.script(ONE, fails(503));
+    shared.script(TWO, { ...says('{"text":"half"}'), ends: 'stalls' });
+    const id = await request();
+
+    await expect(processor(chain(undefined, undefined, 500)).process(job(id))).rejects.toThrow(
+      'ai.provider_timeout',
+    );
+
+    expect(await statusOf(id)).toBe('QUEUED');
+    expect(await stand.redis.get(key(TWO, 'failures'))).toBe('1');
+  });
+});
+
+describe('a model the provider no longer has', () => {
+  it('is out until the next catalog sync, and is not the one tried when all are open', async () => {
+    await model(ONE);
+    await model(TWO);
+    shared.script(ONE, fails(404));
+    shared.script(TWO, says('{"text":"ok"}'), upstream429());
+    const worker = chain();
+
+    expect((await ask(worker)).model).toBe(TWO);
+    expect(await openFor(ONE)).toBeGreaterThan(AI_CATALOG_SYNC_EVERY_MS - 60_000);
+
+    await swallow(1, worker);
+    expect(await isOpen(TWO)).toBe(true);
+    expect((await ask(worker)).model).toBe(TWO);
+    expect(shared.countOf(ONE)).toBe(1);
+  });
+});
+
+describe('a bad answer before a model that is down', () => {
+  it('ends the request at once: a second attempt would pay for it again', async () => {
+    await model(ONE);
+    await model(TWO);
+    shared.script(ONE, NOT_JSON);
+    shared.script(TWO, fails(503));
+    const id = await request();
+
+    expect(await processor(chain()).process(job(id))).toBe('ERROR');
+
+    expect(shared.asked).toEqual([ONE, TWO]);
+    expect(await stored(id)).toMatchObject({ model: ONE, tokensIn: FAKE_USAGE.prompt_tokens });
   });
 });
 
