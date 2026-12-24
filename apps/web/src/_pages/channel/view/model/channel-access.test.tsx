@@ -25,8 +25,8 @@ const refusal = (status: number, code: string) =>
 let queryClient: QueryClient;
 
 /** The hook over three reads whose requests the test answers one by one. */
-function setup() {
-  queryClient = createQueryClient({ retry: false });
+function setup(client = createQueryClient({ retry: false })) {
+  queryClient = client;
   const requests: { read: Read; ok: () => void; fail: (error: Error) => void }[] = [];
   const useRead = (read: Read, channelId: string) =>
     useQuery({
@@ -171,6 +171,40 @@ describe('useChannelRefused', () => {
     await (await ask('lookup')).fail(refusal(403, 'channel.forbidden'));
     await (await ask('live')).ok();
     expect(refused()).toBe(false);
+  });
+
+  it.each(READS)(
+    'keeps a refusal of the %s read for the next visit, its query gone',
+    async (read) => {
+      const first = setup();
+      const older = read === 'live' ? null : await first.ask('live');
+      await (await first.ask(read)).fail(refusal(403, 'channel.forbidden'));
+      first.hook.unmount();
+      // Nobody is there: a window and a lookup go at once, an answer from before still comes.
+      if (read !== 'live') queryClient.removeQueries({ queryKey: keysOf(CHANNEL)[read] });
+      await older?.ok();
+      const second = setup(queryClient);
+      expect(second.refused()).toBe(true);
+      await (await second.ask('live')).ok();
+      expect(second.refused()).toBe(false);
+      second.hook.unmount();
+      expect(setup(queryClient).refused()).toBe(false);
+    },
+  );
+
+  it('ends once nothing of the channel is cached any more, as at the end of a session', async () => {
+    const first = setup();
+    await (await first.ask('lookup')).fail(refusal(403, 'channel.forbidden'));
+    first.hook.unmount();
+    queryClient.clear();
+    expect(setup(queryClient).refused()).toBe(false);
+  });
+
+  it('is of one client: another tab or session finds out by itself', async () => {
+    const first = setup();
+    await (await first.ask('lookup')).fail(refusal(403, 'channel.forbidden'));
+    expect(first.refused()).toBe(true);
+    expect(setup().refused()).toBe(false);
   });
 
   it('is of its own channel, and knows a refusal from an earlier visit', async () => {

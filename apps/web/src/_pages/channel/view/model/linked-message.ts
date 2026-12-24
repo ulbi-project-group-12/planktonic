@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getApiErrorCode,
   getSessionStamp,
@@ -7,6 +7,7 @@ import {
   messagesList,
   type MessagesList200,
 } from '@/shared/api';
+import { followMessageChanges } from './message-copies';
 import { UNREAD_WINDOW_LIMIT } from './unread-window';
 
 /** The window around the message of a link: the answer to `aroundMessageId`, and the row's `seq`. */
@@ -94,6 +95,16 @@ export function useLinkedMessage({
   const open = key !== null && !shown && current.seq === null && !current.closed;
   if (open && !refused && feedReady && !current.asked) current = { ...current, asked: true };
 
+  // Before the request is sent: what is edited or deleted until its answer is used.
+  const queryClient = useQueryClient();
+  const changesRef = useRef<ReturnType<typeof followMessageChanges>['changes']>([]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const { changes, stop } = followMessageChanges(queryClient, channelId);
+    changesRef.current = changes;
+    return stop;
+  }, [channelId, open, queryClient]);
+
   const query = useQuery({
     queryKey: [...linkedMessagesKey(channelId), messageId ?? ''],
     // Not switched off by a failure: a request paused offline has not been sent, and is only sent
@@ -125,7 +136,8 @@ export function useLinkedMessage({
   // Read at the call, so `giveUp` keeps its identity: effects of the feed depend on it.
   const waitingRef = useRef(false);
   const offline = open && query.isPaused;
-  waitingRef.current = resolving || offline || (open && query.isFetching);
+  // Also before the first page of the feed: nothing has been asked yet, but it will be.
+  waitingRef.current = (open && current.outcome === null) || offline || (open && query.isFetching);
   const close = useCallback(() => {
     setState((previous) => ({ ...previous, closed: true }));
   }, []);
@@ -139,6 +151,8 @@ export function useLinkedMessage({
     offline,
     /** The answer, until `markOpened` says that the window was opened with it. */
     found: open && !refused ? query.data : undefined,
+    /** What was edited or deleted since the link was opened: `found` may be from before that. */
+    changesRef,
     /** Where the window for this link was opened, `null` before that. */
     seq: current.seq,
     /** The link has led somewhere, or the reader is done with it: the live feed leaves it alone. */

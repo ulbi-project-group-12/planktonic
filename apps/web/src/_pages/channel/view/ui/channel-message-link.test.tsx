@@ -14,13 +14,22 @@ import {
   renderWithApi,
   startTestSession,
 } from '@/shared/lib/testing';
-import { applyMessageNewEvent, messagesQueryKey, returnToLatestMessages } from '../model/messages';
+import {
+  applyMessageDeletedEvent,
+  applyMessageNewEvent,
+  applyMessageUpdatedEvent,
+  messagesQueryKey,
+  returnToLatestMessages,
+} from '../model/messages';
 import { getNewMessagesStore } from '../model/new-messages';
 import { unreadWindowsKey } from '../model/unread-window';
 import { ChannelMessages } from './channel-messages';
 
 const ROW = 50;
 const VIEWPORT = 300;
+
+/** After how many frames the mocked list makes its opening scroll. */
+const opening = vi.hoisted(() => ({ frames: 12 }));
 
 // jsdom has no layout, so the mocked list moves its element as the real one does in a browser: to
 // the place it opens at only some frames after it was mounted, and to any other place at once.
@@ -55,7 +64,7 @@ vi.mock('react-virtuoso', async (importOriginal) => {
       let frame = 0;
       const open = () => {
         frames += 1;
-        if (frames < 12) {
+        if (frames < opening.frames) {
           frame = requestAnimationFrame(open);
           return;
         }
@@ -342,6 +351,7 @@ describe('a link to a message of the channel (UL-859)', () => {
   });
   afterEach(() => {
     vi.restoreAllMocks();
+    opening.frames = 12;
   });
 
   const open = (
@@ -534,6 +544,18 @@ describe('a link to a message of the channel (UL-859)', () => {
     measureRow(3, 2, VIEWPORT + 100);
     open(channelId, 3);
     await screen.findByText('foreign 3');
+    await expectAt(2 * ROW);
+  });
+
+  it('waits with a tall message for a list that takes long to open', async () => {
+    opening.frames = 40;
+    const { channelId } = await serveChannel({ count: 80, liveFrom: 41 });
+    measureRow(3, 2, VIEWPORT + 100);
+    open(channelId, 3);
+    await screen.findByText('foreign 3');
+    await waitFor(() => {
+      expect(document.querySelector('[data-opening]')).not.toBeInTheDocument();
+    });
     await expectAt(2 * ROW);
   });
 
@@ -1045,9 +1067,7 @@ describe('a link to a message of the channel (UL-859)', () => {
       scrollBy(100);
       expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
       await answer();
-      await waitFor(() => {
-        expect(jumpedTo() ?? '').toContain('foreign 12');
-      });
+      await screen.findByText('foreign 12');
     });
 
     it('stays where the reader scrolled while there was no connection', async () => {
@@ -1246,6 +1266,118 @@ describe('a link to a message of the channel (UL-859)', () => {
       await settle();
       expect(screen.queryByText('foreign 12')).not.toBeInTheDocument();
       expect(feed().scrollTop).toBe(END - 200);
+    });
+
+    it('does not take a scroll of the page for one of the reader once another link is pressed', async () => {
+      const { channelId, asked, byId } = await serveChannel({ count: 80, liveFrom: 41 });
+      const view = open(channelId);
+      await screen.findByText('foreign 80');
+      await expectAt(END);
+      const { held, release } = gate();
+      byId.held = held;
+      view.go(12);
+      await waitFor(() => {
+        expect(asked.byId).toHaveLength(1);
+      });
+      // A turn of the wheel that has moved nothing yet.
+      fireEvent.wheel(feed(), { deltaY: -200 });
+      view.go(13);
+      await waitFor(() => {
+        expect(asked.byId).toHaveLength(2);
+      });
+      scrollBy(-200);
+      release();
+      expect(await screen.findByText('foreign 13')).toBeInTheDocument();
+    });
+
+    it('stays at the end for a message sent before the first page has come', async () => {
+      const { channelId, asked, latest } = await serveChannel({ count: 80, liveFrom: 41 });
+      const { held, release } = gate();
+      latest.held = held;
+      const view = open(channelId, 12);
+      view.go(12, 1);
+      release();
+      await screen.findByText('foreign 80');
+      await expectAt(END);
+      expect(asked.byId).toEqual([]);
+    });
+
+    it('opens the window without what was edited or deleted meanwhile', async () => {
+      const { channelId, asked, byId } = await serveChannel({ count: 80, liveFrom: 41 });
+      const view = open(channelId);
+      await screen.findByText('foreign 80');
+      const change = (seq: number, kind: 'edit' | 'delete', version = 2) => {
+        const row = { ...message(seq, channelId), version };
+        const now = new Date(1_800_000_000_000).toISOString();
+        act(() => {
+          if (kind === 'edit') {
+            applyMessageUpdatedEvent(view.queryClient, channelId, {
+              message: { ...row, body: `edited ${String(seq)} v${String(version)}`, editedAt: now },
+            });
+          } else {
+            applyMessageDeletedEvent(view.queryClient, channelId, {
+              message: { ...row, body: '', deletedAt: now },
+            });
+          }
+        });
+      };
+      // The api reads its page before all of these commit: `serveChannel` never learns of them.
+      change(41, 'delete');
+      const { held, release } = gate();
+      byId.held = held;
+      view.go(38);
+      await waitFor(() => {
+        expect(asked.byId).toHaveLength(1);
+      });
+      change(42, 'edit');
+      change(35, 'edit', 3);
+      change(35, 'edit', 2);
+      change(36, 'edit', 3);
+      change(36, 'delete', 3);
+      release();
+      expect(await screen.findByText('foreign 38')).toBeInTheDocument();
+      expect(screen.getByText('edited 42 v2')).toBeInTheDocument();
+      expect(screen.getByText('edited 35 v3')).toBeInTheDocument();
+      for (const seq of [35, 36, 41, 42]) {
+        expect(screen.queryByText(`foreign ${String(seq)}`)).not.toBeInTheDocument();
+      }
+      expect(screen.queryByText('edited 36 v3')).not.toBeInTheDocument();
+      expect(screen.getByText('foreign 37')).toBeInTheDocument();
+    });
+
+    it('keeps the channel hidden for a reader who comes back after the lookup was refused', async () => {
+      const { channelId, byId, latest } = await serveChannel({ count: 80, liveFrom: 41 });
+      const visit = open(channelId);
+      await screen.findByText('foreign 80');
+      Object.assign(byId, { status: 403, code: 'channel.forbidden' });
+      visit.go(12);
+      await screen.findByRole('button', { name: 'Retry' });
+      visit.leave();
+      // The refused lookup leaves the cache with its last reader.
+      await settle();
+
+      act(() => {
+        onlineManager.setOnline(false);
+      });
+      const view = open(channelId, undefined, visit.queryClient);
+      expect(screen.queryByText('foreign 80')).not.toBeInTheDocument();
+      await settle();
+      expect(screen.queryByText('foreign 80')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+
+      // Nor does a refused read show them, or another visit after that.
+      latest.status = 403;
+      act(() => {
+        onlineManager.setOnline(true);
+      });
+      await settle();
+      expect(screen.queryByText('foreign 80')).not.toBeInTheDocument();
+      view.leave();
+      latest.status = 200;
+      open(channelId, undefined, visit.queryClient);
+      expect(screen.queryByText('foreign 80')).not.toBeInTheDocument();
+      // Access is back.
+      expect(await screen.findByText('foreign 80')).toBeInTheDocument();
     });
 
     it('writes nothing into the next channel when the answer comes after a switch', async () => {

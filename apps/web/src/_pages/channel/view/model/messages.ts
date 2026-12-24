@@ -61,6 +61,7 @@ import {
   hasPendingChannelSend,
   removePendingChannelSend,
 } from './composer-drafts';
+import { withNewerCopies } from './message-copies';
 import { getNewMessagesStore, isUnseenMessage } from './new-messages';
 import { patchUnreadWindows } from './unread-window';
 import { classifySendError, keyOf, OfflineError } from './outgoing-messages';
@@ -271,24 +272,14 @@ function keepNewerCopies(
   incoming: ChannelMessagesData,
 ): ChannelMessagesData {
   if (!current) return incoming;
-  const cached = new Map(
-    current.pages.flatMap((page) => page.messages).map((message) => [message.id, message]),
-  );
-  const newer = (message: MessageResponse) => {
-    const known = cached.get(message.id);
-    return known !== undefined && isStaleCopy(known, message) ? known : message;
-  };
-  if (!incoming.pages.some((page) => page.messages.some((message) => newer(message) !== message))) {
-    return incoming;
-  }
-  return {
-    ...incoming,
-    pages: incoming.pages.map((page) =>
-      page.messages.some((message) => newer(message) !== message)
-        ? { ...page, messages: page.messages.map(newer) }
-        : page,
-    ),
-  };
+  const cached = current.pages.flatMap((page) => page.messages);
+  const pages = incoming.pages.map((page) => {
+    const messages = withNewerCopies(page.messages, cached);
+    return messages === page.messages ? page : { ...page, messages };
+  });
+  return pages.some((page, index) => page !== incoming.pages[index])
+    ? { ...incoming, pages }
+    : incoming;
 }
 
 function preserveLiveTail(

@@ -14,6 +14,7 @@ import {
   useChannelList,
   useChannelListDirectMessages,
 } from '@/shared/api';
+import { noteMessageChange } from './message-copies';
 
 /**
  * A window of the channel's history around its first unread message (UL-233), apart from the live
@@ -395,7 +396,11 @@ export function useUnreadWindowTarget(
   };
 }
 
-function keepWindowExtras(cached: MessageResponse, message: MessageResponse): MessageResponse {
+/** Gives an answer without them the plaques (UL-284) and chips (UL-246) of the row it replaces. */
+export function keepWindowExtras(
+  cached: MessageResponse,
+  message: MessageResponse,
+): MessageResponse {
   let next = message;
   if (next.tasks === undefined && cached.tasks !== undefined) {
     next = { ...next, tasks: cached.tasks };
@@ -427,13 +432,17 @@ function patchPages(
   return pages.some((page, index) => page !== data.pages[index]) ? { ...data, pages } : data;
 }
 
-/** Applies an edited or deleted message to every open window of its channel. */
+/**
+ * Applies an edited or deleted message to every open window of its channel. A page that is still
+ * being read for one gets it as it opens (`followMessageChanges`).
+ */
 export function patchUnreadWindows(
   queryClient: QueryClient,
   channelId: string,
   message: MessageResponse,
   keep: (cached: MessageResponse, incoming: MessageResponse) => boolean,
 ): void {
+  noteMessageChange(queryClient, channelId, message);
   queryClient.setQueriesData<UnreadWindowData>(
     { queryKey: unreadWindowsKey(channelId) },
     (current) => (current ? patchPages(current, message, keep) : current),

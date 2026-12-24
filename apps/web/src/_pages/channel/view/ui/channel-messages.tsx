@@ -87,9 +87,10 @@ import { FeedRowFrame, UnreadWindowFeed, useJumpHighlight } from './unread-windo
 import { LinkedMessageNotice } from './linked-message-notice';
 import { showStartOfTallRow } from './tall-row';
 import { useLinkedMessage } from '../model/linked-message';
+import { withNewerCopies } from '../model/message-copies';
 import { useChannelRefused } from '../model/channel-access';
 import { useReaderScroll } from '../model/reader-scroll';
-import { useUnreadWindow, useUnreadWindowTarget } from '../model/unread-window';
+import { keepWindowExtras, useUnreadWindow, useUnreadWindowTarget } from '../model/unread-window';
 
 interface ChannelMessagesProps {
   workspaceSlug: string;
@@ -1502,10 +1503,12 @@ export function ChannelMessages({
   }, [confirmed, holdsFeed, takeAsKnown]);
 
   // An open feed is there to read while a link is looked up (UL-861): whoever scrolls it is not taken
-  // away by a late answer. A press of Retry starts over.
+  // away by a late answer. A press of Retry and another link start over.
   useReaderScroll(
     showWindow ? windowScroller : scrollerElement,
-    link.resolving || link.notice === 'failed' ? String(link.retries) : null,
+    link.resolving || link.notice === 'failed'
+      ? `${targetKey ?? ''}:${String(link.retries)}`
+      : null,
     () => {
       const inNotice = document.activeElement?.closest('[data-link-notice]') != null;
       // The notice goes away with the link, and the focus of a pressed Retry with it.
@@ -1517,7 +1520,9 @@ export function ChannelMessages({
 
   // A message that is not in the live feed: the window opens around it with the page the api has
   // answered with. Before the paint, so the rows on screen are replaced in one step.
-  const { found: linkFound, markOpened: markLinkOpened } = link;
+  const { found: linkFound, changesRef: linkChangesRef, markOpened: markLinkOpened } = link;
+  const confirmedNowRef = useRef(confirmed);
+  confirmedNowRef.current = confirmed;
   const openWindowRef = useRef(unreadTarget.open);
   openWindowRef.current = unreadTarget.open;
   /** The link whose Retry was pressed. */
@@ -1526,13 +1531,18 @@ export function ChannelMessages({
     // Signed out in another tab meanwhile: the answer is not for whoever is next.
     if (linkFound?.sessionStamp !== getSessionStamp()) return;
     markLinkOpened(linkFound.seq);
-    openWindowRef.current(linkFound.seq, linkFound.page);
+    // The api may have read the page before an edit or a delete that has already been told of.
+    const known = [...confirmedNowRef.current, ...linkChangesRef.current];
+    openWindowRef.current(linkFound.seq, {
+      ...linkFound.page,
+      messages: withNewerCopies(linkFound.page.messages, known, keepWindowExtras),
+    });
     // The pressed Retry goes away: the row it was pressed for takes the focus.
     if (linkRetriedRef.current === targetKey) {
       setFocusUnreadRequest({ channelId, seq: linkFound.seq });
     }
     linkRetriedRef.current = null;
-  }, [channelId, linkFound, markLinkOpened, targetKey]);
+  }, [channelId, linkChangesRef, linkFound, markLinkOpened, targetKey]);
 
   const jumpedToRef = useRef<string | null>(null);
   useEffect(() => {

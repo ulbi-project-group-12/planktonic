@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import {
   hashKey,
   notifyManager,
@@ -41,26 +41,54 @@ function knownRefusals(queryClient: QueryClient, channelId: string): Map<string,
   return new Map(refused.map(({ queryHash }) => [queryHash, { byAny: false, older: new Map() }]));
 }
 
-/** Follows the reads of one channel and keeps what they were refused. */
+/**
+ * Follows the reads of one channel and keeps what they were refused, also while nobody has the
+ * channel open: its cached rows wait there for the next visit.
+ */
 function createRefusalStore(queryClient: QueryClient, channelId: string) {
   const isRead = readsOf(channelId);
   const live = messagesQueryKey(channelId);
   const liveHash = hashKey(live);
   const [lookup] = linkedMessagesKey(channelId);
   const cache = queryClient.getQueryCache();
-  const refusals = knownRefusals(queryClient, channelId);
-
-  const subscribe = (onChange: () => void) => {
-    // One that came before the subscription.
+  const refusals = new Map<string, Refusal>();
+  /** Takes over what the cache tells of the time when nobody followed it. */
+  const catchUp = () => {
     for (const [hash, refusal] of knownRefusals(queryClient, channelId)) {
       if (!refusals.has(hash)) refusals.set(hash, refusal);
     }
-    return cache.subscribe((event) => {
+  };
+  const listeners = new Set<() => void>();
+  let stop: (() => void) | undefined;
+
+  /** One look at the cache is enough again once there is nobody to tell and nothing to keep. */
+  const settle = () => {
+    if (listeners.size > 0 || refusals.size > 0) return;
+    stop?.();
+    stop = undefined;
+  };
+  const tell = () => {
+    notifyManager.schedule(() => {
+      for (const listener of listeners) listener();
+    });
+    settle();
+  };
+  const follow = () => {
+    catchUp();
+    stop ??= cache.subscribe((event) => {
       const query = event.query as Query;
       if (!isRead(query)) return;
       if (event.type === 'removed') {
         const refusal = refusals.get(query.queryHash);
         if (refusal) refusal.byAny = true;
+        // With the last rows nothing is left to hide: the end of a session, a long absence.
+        const holdsRows = cache
+          .findAll({ predicate: isRead })
+          .some(({ queryKey }) => queryKey[0] !== lookup);
+        if (refusals.size > 0 && !holdsRows) {
+          refusals.clear();
+          tell();
+        }
         return;
       }
       if (event.type !== 'updated') return;
@@ -71,7 +99,7 @@ function createRefusalStore(queryClient: QueryClient, channelId: string) {
           byAny: query.queryKey[0] === lookup,
           older: new Map(sent.map((other) => [other.queryHash, other.promise])),
         });
-        notifyManager.schedule(onChange);
+        tell();
       } else if (action.type === 'success' && refusals.size > 0) {
         if (action.manual) {
           // Whoever writes into a refused feed (a save that went through) may well read it again.
@@ -86,22 +114,48 @@ function createRefusalStore(queryClient: QueryClient, channelId: string) {
           const ends = byAny || hash === query.queryHash;
           if (ends && older.get(query.queryHash) !== query.promise) refusals.delete(hash);
         }
-        notifyManager.schedule(onChange);
+        tell();
       }
     });
   };
-  return { subscribe, isRefused: () => refusals.size > 0 };
+  return {
+    subscribe: (onChange: () => void) => {
+      listeners.add(onChange);
+      follow();
+      return () => {
+        listeners.delete(onChange);
+        settle();
+      };
+    },
+    isRefused: () => {
+      if (!stop) catchUp();
+      return refusals.size > 0;
+    },
+  };
+}
+
+const stores = new WeakMap<QueryClient, Map<string, ReturnType<typeof createRefusalStore>>>();
+
+/** The one store of a channel: a refusal outlives the visit that found it out. */
+function getRefusalStore(queryClient: QueryClient, channelId: string) {
+  const channels =
+    stores.get(queryClient) ?? new Map<string, ReturnType<typeof createRefusalStore>>();
+  stores.set(queryClient, channels);
+  const store = channels.get(channelId) ?? createRefusalStore(queryClient, channelId);
+  channels.set(channelId, store);
+  return store;
 }
 
 /**
  * Whether the api refuses the channel's messages, whichever read has found that out. A refusal of
  * the live feed or a window holds until that read succeeds again, one of a link's lookup until any
  * read does. Only a request sent after the refusal counts: an older answer proves nothing, and
- * neither does a live event or an edit written into the cache.
+ * neither does a live event or an edit written into the cache. Leaving the channel ends no refusal:
+ * its rows stay cached, and the next visit would show them until the api has answered, or for good
+ * without a connection. It goes with those rows, at the latest with the session.
  */
 export function useChannelRefused(channelId: string): boolean {
-  const queryClient = useQueryClient();
-  const store = useMemo(() => createRefusalStore(queryClient, channelId), [queryClient, channelId]);
+  const store = getRefusalStore(useQueryClient(), channelId);
   // An external store like the queries themselves: React shows a refusal and its reason together.
   return useSyncExternalStore(store.subscribe, store.isRefused, () => false);
 }
