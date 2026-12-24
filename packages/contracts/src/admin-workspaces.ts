@@ -10,6 +10,8 @@ const count = z.number().int().nonnegative();
 
 export const ADMIN_WORKSPACES_PAGE_LIMIT = 100;
 export const ADMIN_WORKSPACES_DEFAULT_PAGE_SIZE = 50;
+/** Room for the longest workspace name in any script, encoded. */
+export const ADMIN_WORKSPACES_CURSOR_MAX_LENGTH = 2048;
 
 export const AdminWorkspaceSort = z.enum(['newest', 'name', 'members', 'storage']);
 
@@ -21,7 +23,10 @@ export type AdminWorkspaceSort = z.infer<typeof AdminWorkspaceSort>;
  * - `q`: part of the name or the slug, any case; `%` and `_` are ordinary characters.
  * - `createdFrom` (inclusive) and `createdTo` (exclusive): when it was created.
  * - `sort`: `newest`, `name`, `members` (most first) or `storage` (most bytes first).
- * - `cursor`: the `nextCursor` of the previous page, with the same other fields.
+ * - `cursor`: the `nextCursor` of the previous page, with the same `sort` and filters. Opaque: it
+ *   holds the sort value and the id of the last row shown, as they were then, so a later change
+ *   of that workspace moves no other one between pages. A workspace that itself changes its place
+ *   meanwhile can show twice or not at all.
  *
  * Every answered page is journaled (`admin.workspace.list`): the ids shown, never the search text.
  */
@@ -31,7 +36,11 @@ export const AdminWorkspacesQuerySchema = z
     createdFrom: z.iso.datetime({ offset: true }).optional(),
     createdTo: z.iso.datetime({ offset: true }).optional(),
     sort: AdminWorkspaceSort.default('newest'),
-    cursor: z.uuid().optional(),
+    cursor: z
+      .string()
+      .max(ADMIN_WORKSPACES_CURSOR_MAX_LENGTH)
+      .regex(/^w\.[A-Za-z0-9_-]+$/, 'cursor must be a nextCursor returned by a previous page')
+      .optional(),
     limit: integerText(ADMIN_WORKSPACES_PAGE_LIMIT)
       .pipe(z.number().min(1).max(ADMIN_WORKSPACES_PAGE_LIMIT))
       .default(ADMIN_WORKSPACES_DEFAULT_PAGE_SIZE),
@@ -72,7 +81,7 @@ export type AdminWorkspace = z.infer<typeof AdminWorkspaceSchema>;
 
 export const AdminWorkspacesResponseSchema = z.object({
   items: z.array(AdminWorkspaceSchema),
-  nextCursor: z.uuid().nullable().meta({
+  nextCursor: z.string().nullable().meta({
     description: 'Pass as `cursor` for the next page; null on the last page.',
   }),
 });

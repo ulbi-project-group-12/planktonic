@@ -20,6 +20,7 @@ import { BRAND_THEME_COLOR } from '../../manifest';
 import { ApiProviders } from '../api-providers';
 import { ServiceWorkerRegistration } from './service-worker-registration';
 import { getThemeInitScript } from './theme-init-script';
+import { ViewerTimeZone } from './viewer-time-zone';
 
 /**
  * `metadataBase` is the origin the visitor used (UL-449): absolute URLs in metadata (og:image)
@@ -66,14 +67,16 @@ export async function RootLayout({ children }: Readonly<{ children: ReactNode }>
         />
       </head>
       <body>
-        {/* Client components get the locale, this locale's messages and the formats from
-            the request config. */}
+        {/* Client components get the locale, this locale's messages, the formats and the time
+            zone from the request config; the browser then corrects the zone (UL-871). */}
         <NextIntlClientProvider>
-          {/* Radix Tooltip throws outside a provider: one for the whole app. */}
-          <ApiProviders>
-            <TooltipProvider>{children}</TooltipProvider>
-          </ApiProviders>
-          <Toaster />
+          <ViewerTimeZone>
+            {/* Radix Tooltip throws outside a provider: one for the whole app. */}
+            <ApiProviders>
+              <TooltipProvider>{children}</TooltipProvider>
+            </ApiProviders>
+            <Toaster />
+          </ViewerTimeZone>
         </NextIntlClientProvider>
         <ServiceWorkerRegistration />
       </body>

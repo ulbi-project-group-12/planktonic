@@ -6,7 +6,7 @@ import { Prisma } from '../../generated/prisma/client.js';
 const MAX_SEQ = 9_223_372_036_854_775_807n;
 
 /**
- * The upsert behind every read mark (UL-229, ADR-0003 "How seq works" §4): moves the caller's
+ * The upsert behind an explicit read mark (UL-229, ADR-0003 "How seq works" §4): moves the caller's
  * pointer to the seq the `source` row gives, never back. `source` is a `SELECT` of
  * `(user_id, channel_id, last_read_seq)`; no row means no write. `GREATEST` makes concurrent marks
  * commutative, so two marks with 50 and 40 leave 50 in either order. `last_read_at` changes only
@@ -51,17 +51,20 @@ export function unreadCountExcludingOwn(
 /**
  * Moves the author's own pointer to the `seq` of the message they just sent when nothing foreign is
  * unread in between, inside the send transaction. The pointer stays before a foreign unread message
- * instead: sending must not mark that message read (UL-787). Without a read-state row the target is
- * the new seq unconditionally, so a first message in a channel with history still starts the caller
- * there rather than turning the whole history unread.
+ * instead: sending must not mark that message read (UL-787). Without a read-state row the pointer
+ * is the new seq unconditionally, so a first message in a channel with history still starts the
+ * caller there rather than turning the whole history unread.
+ *
+ * The condition stands in `DO UPDATE … WHERE`, not in the inserted values: there `rs` is the row as
+ * it is once locked, so a first explicit mark that commits while this insert waits for it is judged
+ * too, and what that mark left unread stays unread (UL-895). A false condition writes nothing. The
+ * messages are read in the statement's snapshot, which has every earlier seq of the channel: the
+ * send holds the channel row.
  *
  * The interval is open at the new seq: the row just inserted is the author's own. `NOT EXISTS`
  * walks `(channel_id, seq)` upward from the pointer only to the first foreign row; a soft-deleted
  * one still blocks the move, as it still would in the unread count. With no foreign row the walk is
- * normally empty, because the previous own send already moved the pointer to its seq. The target is
- * chosen in the insert's source query because `ON CONFLICT` expressions cannot look at other rows;
- * the upsert itself stays the monotonic `GREATEST`, so an explicit mark that wins the row-lock race
- * is never moved back, and a mark that explicitly passed the foreign message lets this send move on.
+ * normally empty, because the previous own send already moved the pointer to its seq.
  */
 export async function markOwnMessageRead(
   tx: Prisma.TransactionClient,
@@ -69,25 +72,19 @@ export async function markOwnMessageRead(
   channelId: string,
   seq: bigint,
 ): Promise<void> {
-  const source = Prisma.sql`
-    SELECT proposed.user_id, proposed.channel_id,
-      CASE
-        WHEN state.last_read_seq IS NULL THEN proposed.seq
-        WHEN proposed.seq <= state.last_read_seq THEN state.last_read_seq
-        WHEN NOT EXISTS (
-          SELECT 1 FROM messages fm
-          WHERE fm.channel_id = proposed.channel_id AND fm.author_id <> proposed.user_id
-            AND fm.seq > state.last_read_seq
-            AND fm.seq < proposed.seq
-        ) THEN proposed.seq
-        ELSE state.last_read_seq
-      END AS last_read_seq
-    FROM (
-      SELECT ${userId}::uuid AS user_id, ${channelId}::uuid AS channel_id, ${seq}::bigint AS seq
-    ) proposed
-    LEFT JOIN channel_read_states state
-      ON state.user_id = proposed.user_id AND state.channel_id = proposed.channel_id`;
-  await tx.$executeRaw(upsertReadPointer(source));
+  await tx.$executeRaw(Prisma.sql`
+    INSERT INTO channel_read_states AS rs (user_id, channel_id, last_read_seq, last_read_at)
+    VALUES (${userId}::uuid, ${channelId}::uuid, ${seq}::bigint, now())
+    ON CONFLICT (user_id, channel_id) DO UPDATE SET
+      last_read_seq = EXCLUDED.last_read_seq,
+      last_read_at = EXCLUDED.last_read_at
+    WHERE EXCLUDED.last_read_seq > rs.last_read_seq
+      AND NOT EXISTS (
+        SELECT 1 FROM messages fm
+        WHERE fm.channel_id = rs.channel_id AND fm.author_id <> rs.user_id
+          AND fm.seq > rs.last_read_seq
+          AND fm.seq < EXCLUDED.last_read_seq
+      )`);
 }
 
 /** Prisma access for read marks (STACK §3.1). */

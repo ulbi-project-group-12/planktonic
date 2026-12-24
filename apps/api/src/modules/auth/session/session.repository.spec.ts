@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../../core/prisma/prisma.service.js';
+import type { Prisma } from '../../../generated/prisma/client.js';
 import { SessionRepository } from './session.repository.js';
 
 const row = {
@@ -85,5 +86,61 @@ describe('SessionRepository.createIfTwoFactorUnchanged', () => {
     ).resolves.toBe(false);
     expect(tx.twoFactorLoginChallenge.deleteMany).not.toHaveBeenCalled();
     expect(tx.session.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('SessionRepository rotation (UL-874)', () => {
+  const now = new Date('2026-12-07T23:00:00.000Z');
+  const graceStart = new Date('2026-12-07T22:59:30.000Z');
+  const expiresAt = new Date('2026-12-14T23:00:00.000Z');
+
+  // What the SQL matches is proved on Postgres: auth-session and mobile-refresh int-specs.
+  function setupRotation(count: number) {
+    const calls: { sql: string; values: unknown[] }[] = [];
+    const prisma = {
+      $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => {
+        calls.push({ sql: strings.join('?'), values });
+        return Promise.resolve([]);
+      },
+      $executeRaw: (query: Prisma.Sql) => {
+        calls.push({ sql: query.sql, values: query.values });
+        return Promise.resolve(count);
+      },
+      $transaction: (operations: Promise<unknown>[]) => Promise.all(operations),
+    };
+    return { calls, repository: new SessionRepository(prisma as unknown as PrismaService) };
+  }
+
+  const rotations = [
+    [
+      'the rotation',
+      (repository: SessionRepository) =>
+        repository.rotateRefreshToken(row.id, 'old', 'new', now, expiresAt),
+    ],
+    [
+      'the retry window',
+      (repository: SessionRepository) =>
+        repository.rotateWithinGrace(row.id, 'old', 'new', now, graceStart, expiresAt),
+    ],
+  ] as const;
+
+  it.each(rotations)(
+    '%s locks the row, then moves the end of a live session',
+    async (_, rotate) => {
+      const { calls, repository } = setupRotation(1);
+      await expect(rotate(repository)).resolves.toBe(true);
+      expect(calls).toHaveLength(2);
+      const [lock, update] = calls;
+      expect(lock!.sql).toContain('FOR NO KEY UPDATE');
+      expect(lock!.values).toEqual([row.id]);
+      expect(update!.sql).toContain('expires_at = ?');
+      expect(update!.sql).toContain('revoked_at IS NULL AND expires_at > clock_timestamp()');
+      expect(update!.values).toContain(expiresAt);
+    },
+  );
+
+  it.each(rotations)('%s reports a session that ended meanwhile', async (_, rotate) => {
+    const { repository } = setupRotation(0);
+    await expect(rotate(repository)).resolves.toBe(false);
   });
 });

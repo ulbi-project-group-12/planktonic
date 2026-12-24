@@ -1,7 +1,10 @@
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { PrismaService } from '../../core/prisma/prisma.service.js';
 
-/** Below Prisma's own 5 s transaction limit: Postgres stops the query before the client gives up. */
+/**
+ * The limit of one statement. Prisma's own 5 s limit is for the whole transaction, so two slow
+ * statements in a row can pass this one and still be ended by Prisma.
+ */
 const STATEMENT_TIMEOUT_MS = 4000;
 
 /** Runs `work` in one transaction with a time limit on each of its statements. */

@@ -1,0 +1,18 @@
+/// Who was already told that a task's deadline is near (UL-309). The hourly `tasks.deadline` scan
+/// writes a row and its `task.due_soon` outbox event in one transaction; the primary key makes a
+/// repeated run, a second worker or a restart write neither. Rows are deleted a week after the
+/// deadline's date.
+model TaskDueReminder {
+  taskId     String   @map("task_id") @db.Uuid
+  assigneeId String   @map("assignee_id") @db.Uuid
+  /// The UTC calendar date of `Task.dueAt` (docs/notifications.md): a deadline moved to another
+  /// date is announced again, one moved within the same date is not.
+  dueDate    DateTime @map("due_date") @db.Date
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  task     Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  assignee User @relation(fields: [assigneeId], references: [id], onDelete: Cascade)
+
+  @@id([taskId, assigneeId, dueDate])
+  @@map("task_due_reminders")
+}

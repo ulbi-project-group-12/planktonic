@@ -149,6 +149,8 @@ export {
   TASK_TITLE_MAX_LENGTH,
   type TaskAssigneeEventValue,
   TaskAssigneeEventValueSchema,
+  TASK_BLOCKED_REASON_MAX_LENGTH,
+  TaskBlockedReasonSchema,
   TaskDescriptionSchema,
   type ChecklistItemParams,
   ChecklistItemParamsSchema,
@@ -502,6 +504,8 @@ export {
   MessageDeletedEvent,
   MessageNewEvent,
   MessageUpdatedEvent,
+  NOTIFICATION_NEW_EVENT,
+  NotificationNewEvent,
   PROJECT_ADDED_EVENT,
   ProjectAddedEvent,
   PROJECT_CHANGED_EVENT,
@@ -535,6 +539,8 @@ export {
   TYPING_SEND_INTERVAL_MS,
   TypingEvent,
   TypingRequest,
+  WORKSPACE_CHANGED_EVENT,
+  WorkspaceChangedEvent,
 } from './realtime.js';
 export {
   PRESENCE_OFFLINE_GRACE_MS,
@@ -1031,6 +1037,7 @@ export {
   AdminUsersResponseSchema,
 } from './admin-overview.js';
 export {
+  ADMIN_WORKSPACES_CURSOR_MAX_LENGTH,
   ADMIN_WORKSPACES_DEFAULT_PAGE_SIZE,
   ADMIN_WORKSPACES_PAGE_LIMIT,
   type AdminWorkspace,
@@ -1061,6 +1068,7 @@ export {
   NotificationKey,
   NotificationMessage,
   NotificationType,
+  NotificationUnreadCountResponse,
   StandupReminderNotificationPayload,
   type StandupReminderNotificationPayloadInput,
   THREAD_REPLIES_AUTHORS_LIMIT,

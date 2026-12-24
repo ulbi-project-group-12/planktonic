@@ -9,7 +9,6 @@ import { useTranslations } from 'next-intl';
 import { WorkspaceSlug } from '@app/contracts';
 import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
 import { DndSwitcher } from '@/features/dnd-switch';
-import { LocaleSwitcher } from '@/features/locale-switch';
 import { HeaderSearchField } from '@/features/search-messages';
 import { ThemeSwitcher } from '@/features/theme-switch';
 import { clearPendingTaskEdits } from '@/entities/task';
@@ -105,8 +104,6 @@ export function AppHeader({ onOpenMobileSidebar, notificationCenter, aiPanel }: 
       <div className="flex min-w-0 items-center gap-1 desktop-s:gap-2">
         {onOpenMobileSidebar ? <CompactWorkspaceSwitcher onClick={onOpenMobileSidebar} /> : null}
 
-        {/* On a phone the header has no room for it: the mobile menu carries the switcher. */}
-        <LocaleSwitcher className={onOpenMobileSidebar ? 'hidden desktop-s:flex' : undefined} />
         {notificationCenter}
         <DndSwitcher />
         {aiPanel}

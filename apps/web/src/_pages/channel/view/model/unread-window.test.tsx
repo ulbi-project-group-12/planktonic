@@ -4,7 +4,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { aroundSplit, isStaleCopy, type MessageResponse } from '@app/contracts';
 import { createQueryClient, getChannelListDirectMessagesQueryKey } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
-import { renderWithApi } from '@/shared/lib/testing';
+import { holdAnswer, renderWithApi } from '@/shared/lib/testing';
+import { noteMessageChange, READ_CHANGES_LIMIT } from './message-copies';
+import { updateMessageReactions } from './reactions';
 import {
   firstUnreadTarget,
   newerWindowCursor,
@@ -21,6 +23,7 @@ const CHANNEL = '00000000-0000-7000-8000-0000000000a1';
 const AUTHOR = '00000000-0000-7000-8000-0000000000a2';
 const ME = '00000000-0000-7000-8000-0000000000a3';
 const SLUG = 'unread-window-test';
+const CHIP = { emoji: '👍', count: 1, mine: false };
 
 function msg(seq: number, overrides: Partial<MessageResponse> = {}): MessageResponse {
   const n = String(seq).padStart(12, '0');
@@ -230,6 +233,99 @@ describe('useUnreadWindow', () => {
       expect(feed?.data?.messages.at(-1)?.seq).toBe('210');
     });
     expect(feed?.hasNextPage).toBe(false);
+  });
+});
+
+describe('useUnreadWindow: a message that changes while a page is on its way', () => {
+  async function open() {
+    serveChannel(100);
+    const queryClient = createQueryClient({ retry: false });
+    let feed: UnreadWindowQuery | undefined;
+    renderWithApi(<WindowProbe aroundSeq="50" observe={(next) => (feed = next)} />, {
+      queryClient,
+    });
+    await waitFor(() => {
+      expect(feed?.data?.messages).toHaveLength(UNREAD_WINDOW_LIMIT);
+    });
+    const rowOf = (seq: number) => feed?.data?.messages.find((row) => row.seq === String(seq));
+    return { queryClient, rowOf, load: () => feed!.fetchNextPage() };
+  }
+
+  it('keeps its newest copy, loaded already or brought by that page', async () => {
+    const { queryClient, rowOf, load } = await open();
+    const held = holdAnswer(() => HttpResponse.json({ messages: range(75, 100), hasMore: false }));
+    server.use(http.get('*/api/channels/:channelId/messages', held.handler));
+    const loading = load();
+    await held.asked;
+    const edited = msg(60, { body: 'edited', version: 2 });
+    const deleted = msg(80, { body: '', version: 2, deletedAt: '2026-12-10T11:00:00.000Z' });
+    act(() => {
+      patchUnreadWindows(queryClient, CHANNEL, edited, isStaleCopy);
+      patchUnreadWindows(queryClient, CHANNEL, deleted, isStaleCopy);
+      // The version stays: only the cached row says that somebody has reacted.
+      updateMessageReactions(queryClient, CHANNEL, msg(61).id, () => [CHIP]);
+    });
+    held.answer();
+    await act(() => loading);
+
+    await waitFor(() => {
+      expect(rowOf(80)).toEqual(deleted);
+    });
+    expect(rowOf(60)).toEqual(edited);
+    expect(rowOf(61)?.reactions).toEqual([CHIP]);
+    expect(rowOf(100)).toEqual(msg(100));
+  });
+
+  it.each([
+    { what: 'replies in threads', fields: { parentId: msg(1).id }, isRefused: false },
+    { what: 'messages', fields: {}, isRefused: true },
+  ])(
+    'does not show an old copy when more $what change than it remembers',
+    async ({ fields, isRefused }) => {
+      const { queryClient, rowOf, load } = await open();
+      const held = holdAnswer(() =>
+        HttpResponse.json({ messages: range(75, 100), hasMore: false }),
+      );
+      server.use(http.get('*/api/channels/:channelId/messages', held.handler));
+      const loading = load();
+      await held.asked;
+      const deleted = msg(80, { body: '', version: 2, deletedAt: '2026-12-10T11:00:00.000Z' });
+      patchUnreadWindows(queryClient, CHANNEL, deleted, isStaleCopy);
+      for (let n = 0; n < READ_CHANGES_LIMIT; n += 1) {
+        noteMessageChange(queryClient, CHANNEL, { ...msg(1000 + n), ...fields });
+      }
+      // What is read after this page fails: nothing but the page itself can be on screen.
+      server.use(
+        http.get(
+          '*/api/channels/:channelId/messages',
+          () => new HttpResponse(null, { status: 500 }),
+        ),
+      );
+      held.answer();
+      await act(() => loading);
+
+      await waitFor(() => {
+        expect(queryClient.isFetching()).toBe(0);
+      });
+      expect(rowOf(80)).toEqual(isRefused ? undefined : deleted);
+      expect(rowOf(74)).toEqual(msg(74));
+    },
+  );
+
+  it('lets a reaction go that a re-read no longer has', async () => {
+    const { queryClient, rowOf } = await open();
+    act(() => {
+      updateMessageReactions(queryClient, CHANNEL, msg(61).id, () => [CHIP]);
+    });
+    await waitFor(() => {
+      expect(rowOf(61)?.reactions).toEqual([CHIP]);
+    });
+
+    await act(() => queryClient.refetchQueries({ queryKey: unreadWindowKey(CHANNEL, '50') }));
+
+    await waitFor(() => {
+      expect(rowOf(61)).toEqual(msg(61));
+    });
   });
 });
 
@@ -700,6 +796,28 @@ describe('useUnreadWindowTarget', () => {
       target?.open('101');
     });
     expect(queryClient.getQueryData(key)).toBeUndefined();
+  });
+
+  it('takes from the page of a link what its own rows have missed, a removed reaction too', () => {
+    const queryClient = createQueryClient({ retry: false });
+    let target: ReturnType<typeof useUnreadWindowTarget> | undefined;
+    renderWithApi(<TargetProbe channelId={CHANNEL} observe={(next) => (target = next)} />, {
+      queryClient,
+    });
+    const key = unreadWindowKey(CHANNEL, '5');
+    queryClient.setQueryData(key, {
+      pages: [{ messages: [msg(4, { version: 3 }), msg(5, { reactions: [CHIP] })], hasMore: true }],
+      pageParams: [{ aroundSeq: '5' }],
+    });
+
+    act(() => {
+      target?.open('5', { messages: [msg(4), msg(5)], hasMore: true });
+    });
+
+    expect(queryClient.getQueryData(key)).toEqual({
+      pages: [{ messages: [msg(4, { version: 3 }), msg(5)], hasMore: true }],
+      pageParams: [{ aroundSeq: '5' }],
+    });
   });
 
   describe('a jump to a message (UL-366)', () => {

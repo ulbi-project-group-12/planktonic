@@ -283,7 +283,11 @@ const seqQueryParam = (name: string, zero: boolean) =>
  * - `aroundSeq`: a window around one message (the first unread, UL-233): up to `floor(limit / 2)`
  *   messages with a smaller `seq`, then the rest of `limit` from `aroundSeq` itself onwards. The
  *   message need not exist (a deleted row is a tombstone, a seq past the end gives the tail).
- * - The three cursors are mutually exclusive. All absent: the newest page.
+ * - `aroundMessageId`: the window of `aroundSeq`, for a client that knows only the message's id (a
+ *   link to a message, UL-861). A deleted message is found (its tombstone keeps the `seq`); an id
+ *   that is not a message of this channel's feed is 404 `message.not_found`, whatever the reason:
+ *   unknown, in another channel, or a thread reply.
+ * - The four cursors are mutually exclusive. All absent: the newest page.
  * - `limit`: page size, `1..MESSAGES_PAGE_LIMIT`, default `MESSAGES_PAGE_LIMIT`.
  *
  * Unknown keys are dropped, not rejected: caches and proxies add their own.
@@ -293,6 +297,7 @@ export const GetMessagesQuery = z
     afterSeq: seqQueryParam('afterSeq', true),
     beforeSeq: seqQueryParam('beforeSeq', false),
     aroundSeq: seqQueryParam('aroundSeq', false),
+    aroundMessageId: z.uuid().optional(),
     limit: z
       .string()
       .regex(/^[1-9][0-9]*$/, 'limit must be a positive integer')
@@ -303,12 +308,13 @@ export const GetMessagesQuery = z
   })
   .refine(
     (query) =>
-      [query.afterSeq, query.beforeSeq, query.aroundSeq].filter((cursor) => cursor !== undefined)
-        .length <= 1,
-    { message: 'afterSeq, beforeSeq and aroundSeq cannot be used together' },
+      [query.afterSeq, query.beforeSeq, query.aroundSeq, query.aroundMessageId].filter(
+        (cursor) => cursor !== undefined,
+      ).length <= 1,
+    { message: 'afterSeq, beforeSeq, aroundSeq and aroundMessageId cannot be used together' },
   );
 
-/** How a `GET` with `aroundSeq` splits `limit`: this many older messages, the rest from the seq on. */
+/** How a `GET` with `aroundSeq` or `aroundMessageId` splits `limit`: this many older messages, the rest from the seq on. */
 export const aroundSplit = (limit: number): { before: number; after: number } => {
   const before = Math.floor(limit / 2);
   return { before, after: limit - before };
@@ -326,11 +332,11 @@ export type GetMessagesQuery = z.output<typeof GetMessagesQuery>;
  * - with `afterSeq`: more messages newer than the page exist (the client fell too far behind, so
  *   it drops its feed and loads the newest page instead of paging forward, UL-130);
  * - with `beforeSeq`: older messages exist before the page;
- * - with `aroundSeq`: older messages exist before the window (and `hasMoreAfter` says whether newer
+ * - with `aroundSeq` or `aroundMessageId`: older messages exist before the window (and `hasMoreAfter` says whether newer
  *   ones exist after it);
  * - without a cursor (the newest page): older messages exist.
  *
- * `hasMoreAfter` is sent only with `aroundSeq` (UL-233).
+ * `hasMoreAfter` is sent only with `aroundSeq` (UL-233) and `aroundMessageId` (UL-861).
  */
 export const GetMessagesResponse = z.object({
   messages: z.array(MessageResponse),

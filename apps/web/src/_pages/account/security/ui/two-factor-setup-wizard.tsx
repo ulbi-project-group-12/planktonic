@@ -17,11 +17,11 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { toCanvas } from 'qrcode';
-import { getApiErrorCode, isApiError, useApiErrorText } from '@/shared/api';
+import { needsReauth, ReauthModal } from '@/widgets/confirm-identity';
+import { isApiError, useApiErrorText } from '@/shared/api';
 import { cn } from '@/shared/lib';
 import { Alert, Button, Field, Input, Modal, Typography } from '@/shared/ui';
 import { useConfirmTwoFactorSetup, useStartTwoFactorSetup } from '../api/two-factor';
-import { ReauthModal } from './reauth-modal';
 
 interface PendingSetup {
   secret: string;
@@ -30,10 +30,6 @@ interface PendingSetup {
 type SetupStep = 'intro' | 'connect' | 'verify' | 'recovery';
 /** The request an `auth.reauth_required` answer refused, repeated once the session re-authenticates. */
 type ReauthRetry = 'start' | 'confirm';
-
-function needsReauth(cause: unknown): boolean {
-  return isApiError(cause) && getApiErrorCode(cause)?.code === 'auth.reauth_required';
-}
 
 const stepOrder: readonly SetupStep[] = ['intro', 'connect', 'verify', 'recovery'];
 const stepIcons: Record<SetupStep, LucideIcon> = {
