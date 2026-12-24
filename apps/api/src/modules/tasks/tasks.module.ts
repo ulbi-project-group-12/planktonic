@@ -13,6 +13,8 @@ import { TaskEventsService } from './task-events.service.js';
 import { TaskLinkedMessagesController } from './task-message-links.controller.js';
 import { TaskMessageLinksRepository } from './task-message-links.repository.js';
 import { TaskMessageLinksService } from './task-message-links.service.js';
+import { TaskNumbersRepository } from './task-numbers.repository.js';
+import { TaskNumbersService } from './task-numbers.service.js';
 import { TasksController } from './tasks.controller.js';
 import { TasksRepository } from './tasks.repository.js';
 import { TasksService } from './tasks.service.js';
@@ -37,7 +39,9 @@ import { TasksService } from './tasks.service.js';
     TaskMessageLinksRepository,
     TaskFilesService,
     TaskFilesRepository,
+    TaskNumbersService,
+    TaskNumbersRepository,
   ],
-  exports: [TasksRepository],
+  exports: [TasksRepository, TaskNumbersService, TaskNumbersRepository],
 })
 export class TasksModule {}
