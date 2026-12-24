@@ -140,6 +140,12 @@ import { RegisterService } from './register/register.service.js';
     { provide: APP_GUARD, useClass: AuthGuard },
   ],
   // The socket handshake checks the same access token as the REST guard (UL-184).
-  exports: [AccessTokenVerifier, TwoFactorService, SessionIssuer, PasswordResetService],
+  exports: [
+    AccessTokenVerifier,
+    TwoFactorService,
+    SessionIssuer,
+    PasswordResetService,
+    ReauthService,
+  ],
 })
 export class AuthModule {}

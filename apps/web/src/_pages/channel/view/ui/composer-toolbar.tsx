@@ -1,5 +1,6 @@
 import { useTranslations } from 'next-intl';
 import { Bold, Code, Link, List } from 'lucide-react';
+import { cn } from '@/shared/lib';
 import { Button, Tooltip } from '@/shared/ui';
 import type { MarkdownFormat } from '../model/markdown-format';
 
@@ -7,6 +8,7 @@ interface ComposerToolbarProps {
   disabled?: boolean;
   activeFormat?: MarkdownFormat | null;
   onFormat: (format: MarkdownFormat) => void;
+  className?: string;
 }
 
 const toolbarItems = [
@@ -36,11 +38,20 @@ const toolbarItems = [
   },
 ];
 
-export function ComposerToolbar({ disabled, activeFormat, onFormat }: ComposerToolbarProps) {
+export function ComposerToolbar({
+  disabled,
+  activeFormat,
+  onFormat,
+  className,
+}: ComposerToolbarProps) {
   const t = useTranslations('chat.composer');
 
   return (
-    <div role="toolbar" aria-label={t('toolbar')} className="flex items-center gap-1 px-2 py-1.5">
+    <div
+      role="toolbar"
+      aria-label={t('toolbar')}
+      className={cn('flex items-center gap-1 px-2 py-1.5', className)}
+    >
       {toolbarItems.map(({ format, icon: Icon, labelKey, tooltipKey }) => {
         const isActive = activeFormat === format;
         return (

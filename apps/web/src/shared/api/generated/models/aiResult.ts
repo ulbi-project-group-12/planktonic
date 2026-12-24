@@ -5,9 +5,12 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { AiCitation } from './aiCitation';
+import type { AiTaskDraft } from './aiTaskDraft';
 
 export interface AiResult {
   text: string;
   sufficient: boolean;
   citations: AiCitation[];
+  /** @maxItems 10 */
+  taskDrafts?: AiTaskDraft[];
 }

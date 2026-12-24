@@ -23,10 +23,14 @@ import {
   getDecisionListQueryKey,
   getMentionListMineQueryKey,
   getMessagesListQueryKey,
+  getPinsListQueryKey,
   getProjectGetByKeyQueryKey,
   getProjectListMembersQueryKey,
   getProjectListMemberCandidatesQueryKey,
   getProjectListQueryKey,
+  getSavedMessageListInChannelQueryKey,
+  getSavedMessageListQueryKey,
+  getSearchMessagesQueryKey,
   getStandupGetRunQueryKey,
   getStandupGetSettingsQueryKey,
   getStandupListRunsQueryKey,
@@ -100,13 +104,17 @@ function seeded() {
     lostFeed: getMessagesListQueryKey(LOST, { limit: '50' }),
     keptFeed: getMessagesListQueryKey(KEPT, { limit: '50' }),
     lostMembers: getChannelListMembersQueryKey('team', LOST),
+    lostSaved: getSavedMessageListInChannelQueryKey(LOST),
+    keptSaved: getSavedMessageListInChannelQueryKey(KEPT),
+    lostPins: getPinsListQueryKey(LOST),
+    keptPins: getPinsListQueryKey(KEPT),
   };
   for (const key of Object.values(keys)) queryClient.setQueryData(key, { cached: true });
   return { queryClient, keys };
 }
 
 describe('applyChannelRemoved', () => {
-  it('refetches channel lists and the lost channel, and drops its feed and roster', async () => {
+  it('refetches channel lists and the lost channel, and drops its feed, roster, pins and saved marks', async () => {
     const { queryClient, keys } = seeded();
 
     await applyChannelRemoved(queryClient, { channelIds: [LOST.toUpperCase()] });
@@ -117,9 +125,13 @@ describe('applyChannelRemoved', () => {
     expect(state(keys.lostDetail)?.isInvalidated).toBe(true);
     expect(state(keys.lostFeed)).toBeUndefined();
     expect(state(keys.lostMembers)).toBeUndefined();
+    expect(state(keys.lostSaved)).toBeUndefined();
+    expect(state(keys.lostPins)).toBeUndefined();
     // Other channels keep their cache.
     expect(state(keys.keptDetail)?.isInvalidated).toBe(false);
     expect(state(keys.keptFeed)?.isInvalidated).toBe(false);
+    expect(state(keys.keptSaved)?.isInvalidated).toBe(false);
+    expect(state(keys.keptPins)?.isInvalidated).toBe(false);
   });
 
   it('ignores an invalid payload', async () => {
@@ -1738,21 +1750,31 @@ describe('subscribeToChannelAccess', () => {
     list.stop();
   });
 
-  describe('the mentions of "My work" (UL-311)', () => {
-    interface MentionPage {
+  describe.each([
+    { list: 'the mentions of "My work" (UL-311)', keyOf: getMentionListMineQueryKey },
+    { list: 'the saved messages (UL-854)', keyOf: getSavedMessageListQueryKey },
+    {
+      list: 'the search results (UL-854)',
+      keyOf: (slug: string) => getSearchMessagesQueryKey(slug, { q: 'deploy', limit: '20' }),
+    },
+  ])('$list', ({ keyOf }) => {
+    interface RowPage {
       items: { id: string; channel: { id: string } }[];
       nextCursor: string | null;
     }
     const row = (id: string, channelId: string) => ({ id, channel: { id: channelId } });
-    const FIRST: MentionPage = { items: [row('a', LOST), row('b', KEPT)], nextCursor: 'older' };
-    const OLDER: MentionPage = { items: [row('c', KEPT), row('d', LOST)], nextCursor: 'oldest' };
+    const FIRST: RowPage = { items: [row('a', LOST), row('b', KEPT)], nextCursor: 'older' };
+    const OLDER: RowPage = {
+      items: [row('c', KEPT), row('d', LOST.toUpperCase())],
+      nextCursor: 'oldest',
+    };
 
-    /** The open section with two loaded pages; every later read is answered by hand. */
-    async function openMentions() {
+    /** The open list with two loaded pages; every later read is answered by hand. */
+    async function openList() {
       const queryClient = createQueryClient({ retry: false });
-      const reads: { resolve: (page: MentionPage) => void; reject: (error: Error) => void }[] = [];
+      const reads: { resolve: (page: RowPage) => void; reject: (error: Error) => void }[] = [];
       const queryFn = vi
-        .fn<() => Promise<MentionPage>>()
+        .fn<() => Promise<RowPage>>()
         .mockResolvedValueOnce(FIRST)
         .mockResolvedValueOnce(OLDER)
         .mockImplementation(
@@ -1762,10 +1784,10 @@ describe('subscribeToChannelAccess', () => {
             }),
         );
       const observer = new InfiniteQueryObserver(queryClient, {
-        queryKey: getMentionListMineQueryKey('team'),
+        queryKey: keyOf('team'),
         queryFn,
         initialPageParam: undefined as string | undefined,
-        getNextPageParam: (page: MentionPage) => page.nextCursor ?? undefined,
+        getNextPageParam: (page: RowPage) => page.nextCursor ?? undefined,
         staleTime: Infinity,
       });
       const stop = observer.subscribe(() => undefined);
@@ -1783,10 +1805,10 @@ describe('subscribeToChannelAccess', () => {
     }
 
     it('takes the rows of a lost channel out of every page at once, even when the refetch fails', async () => {
-      const { queryClient, observer, reads, shown, stop } = await openMentions();
+      const { queryClient, observer, reads, shown, stop } = await openList();
 
       const applied = applyChannelRemoved(queryClient, { channelIds: [LOST.toUpperCase()] });
-      expect(queryClient.getQueryData(getMentionListMineQueryKey('team'))).toMatchObject({
+      expect(queryClient.getQueryData(keyOf('team'))).toMatchObject({
         pages: [{ items: [row('b', KEPT)] }, { items: [row('c', KEPT)] }],
       });
 
@@ -1801,7 +1823,7 @@ describe('subscribeToChannelAccess', () => {
     });
 
     it('does not let a page read before the removal bring the rows back', async () => {
-      const { queryClient, observer, reads, shown, stop } = await openMentions();
+      const { queryClient, observer, reads, shown, stop } = await openList();
       const more = observer.fetchNextPage();
       await vi.waitFor(() => {
         expect(reads).toHaveLength(1);
@@ -1821,9 +1843,93 @@ describe('subscribeToChannelAccess', () => {
       stop();
     });
 
+    it('does not let a refetch from before the removal bring the rows back', async () => {
+      const { queryClient, observer, reads, shown, stop } = await openList();
+      void observer.refetch();
+      expect(reads).toHaveLength(1);
+
+      const applied = applyChannelRemoved(queryClient, { channelIds: [LOST] });
+      await vi.waitFor(() => {
+        expect(reads).toHaveLength(2);
+      });
+      reads[0]!.resolve(FIRST);
+      reads[1]!.reject(new Error('offline'));
+      await applied;
+
+      expect(shown()).toEqual(['b', 'c']);
+      stop();
+    });
+
+    it('takes out the rows of two channels lost one right after the other', async () => {
+      const { queryClient, reads, shown, stop } = await openList();
+
+      const first = applyChannelRemoved(queryClient, { channelIds: [LOST] });
+      await vi.waitFor(() => {
+        expect(reads).toHaveLength(1);
+      });
+      const second = applyChannelRemoved(queryClient, { channelIds: [KEPT] });
+      await vi.waitFor(() => {
+        expect(reads).toHaveLength(2);
+      });
+      reads[0]!.resolve(FIRST);
+      reads[1]!.reject(new Error('offline'));
+      await Promise.all([first, second]);
+
+      expect(shown()).toEqual([]);
+      expect(queryClient.getQueryState(keyOf('team'))?.isInvalidated).toBe(true);
+      stop();
+    });
+
+    it('leaves alone a list without rows of the lost channel, unless it is being read', async () => {
+      const { queryClient, observer, reads, shown, stop } = await openList();
+      const loaded = shown();
+
+      await applyChannelRemoved(queryClient, { channelIds: [DM] });
+      expect(reads).toHaveLength(0);
+      expect(queryClient.getQueryState(keyOf('team'))?.isInvalidated).toBe(false);
+
+      // An answer from before the removal may hold rows of it: the read is sent again.
+      void observer.refetch();
+      const applied = applyChannelRemoved(queryClient, { channelIds: [DM] });
+      await vi.waitFor(() => {
+        expect(reads).toHaveLength(2);
+      });
+      reads[0]!.resolve({ items: [row('x', DM)], nextCursor: null });
+      reads[1]!.reject(new Error('offline'));
+      await applied;
+
+      expect(shown()).toEqual(loaded);
+      stop();
+    });
+
+    it('sends the first load again: it may hold rows of the lost channel', async () => {
+      const queryClient = createQueryClient({ retry: false });
+      const reads: ((page: RowPage) => void)[] = [];
+      const observer = new InfiniteQueryObserver(queryClient, {
+        queryKey: keyOf('team'),
+        queryFn: () => new Promise<RowPage>((resolve) => reads.push(resolve)),
+        initialPageParam: undefined,
+        getNextPageParam: () => undefined,
+      });
+      const stop = observer.subscribe(() => undefined);
+
+      const applied = applyChannelRemoved(queryClient, { channelIds: [LOST] });
+      await vi.waitFor(() => {
+        expect(reads).toHaveLength(2);
+      });
+      reads[0]!(FIRST);
+      reads[1]!({ items: [row('b', KEPT)], nextCursor: null });
+      await applied;
+
+      expect(observer.getCurrentResult().data?.pages).toEqual([
+        { items: [row('b', KEPT)], nextCursor: null },
+      ]);
+      stop();
+    });
+
     it('filters a closed list too, and marks it stale', async () => {
       const queryClient = createQueryClient({ retry: false });
-      const key = getMentionListMineQueryKey('team');
+      const key = keyOf('team');
       queryClient.setQueryData(key, { pages: [FIRST], pageParams: [undefined] });
 
       await applyChannelRemoved(queryClient, { channelIds: [LOST] });
@@ -1833,8 +1939,8 @@ describe('subscribeToChannelAccess', () => {
     });
 
     it('empties an open list on project:removed before the server answers, in that workspace only', async () => {
-      const { queryClient, reads, shown, stop } = await openMentions();
-      const other = getMentionListMineQueryKey('other-team');
+      const { queryClient, reads, shown, stop } = await openList();
+      const other = keyOf('other-team');
       queryClient.setQueryData(other, { pages: [FIRST], pageParams: [undefined] });
 
       const applied = applyProjectRemoved(queryClient, {
@@ -1853,10 +1959,64 @@ describe('subscribeToChannelAccess', () => {
       stop();
     });
 
+    it('removes a closed list on project:removed, in that workspace only', async () => {
+      const queryClient = createQueryClient({ retry: false });
+      for (const slug of ['team', 'other-team']) {
+        queryClient.setQueryData(keyOf(slug), { pages: [FIRST], pageParams: [undefined] });
+      }
+
+      await applyProjectRemoved(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+
+      expect(queryClient.getQueryState(keyOf('team'))).toBeUndefined();
+      expect(queryClient.getQueryData(keyOf('other-team'))).toMatchObject({ pages: [FIRST] });
+      expect(queryClient.getQueryState(keyOf('other-team'))?.isInvalidated).toBe(false);
+    });
+
+    it('keeps an open list on a late project:removed until the server answers', async () => {
+      const { queryClient, reads, shown, stop } = await openList();
+      const project = { workspaceSlug: 'team', projectKey: 'WEB' };
+      await applyProjectAdded(queryClient, { ...project, addedAt: '2026-12-21T10:00:01.000Z' });
+
+      const applied = applyProjectRemoved(queryClient, {
+        ...project,
+        removedAt: '2026-12-21T10:00:00.000Z',
+      });
+      await vi.waitFor(() => {
+        expect(reads).toHaveLength(1);
+      });
+      expect(shown()).toEqual(['a', 'b', 'c', 'd']);
+      reads[0]!.resolve({ items: [row('b', KEPT)], nextCursor: null });
+      await applied;
+
+      expect(shown()).toEqual(['b']);
+      stop();
+    });
+
+    it.each([403, 404])(
+      'empties an open list the server refuses with %i on a reconnect',
+      async (status) => {
+        const { socket, emit } = fakeSocket();
+        const { queryClient, reads, shown, stop } = await openList();
+        const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+        emit('disconnect');
+        const caughtUp = runRegisteredCatchUp();
+        await vi.waitFor(() => {
+          expect(reads).toHaveLength(1);
+        });
+        reads[0]!.reject(new ApiError(status, { statusCode: status, code: 'workspace.not_found' }));
+        await caughtUp;
+
+        expect(shown()).toBeUndefined();
+        unsubscribe();
+        stop();
+      },
+    );
+
     it('reads an open list again on a reconnect and removes a closed one', async () => {
       const { socket, emit } = fakeSocket();
-      const { queryClient, reads, shown, stop } = await openMentions();
-      const closed = getMentionListMineQueryKey('other-team');
+      const { queryClient, reads, shown, stop } = await openList();
+      const closed = keyOf('other-team');
       queryClient.setQueryData(closed, { pages: [FIRST], pageParams: [undefined] });
       const unsubscribe = subscribeToChannelAccess(queryClient, socket);
 
@@ -1876,7 +2036,7 @@ describe('subscribeToChannelAccess', () => {
 
     it('drops the rows when the whole workspace is refused after a removal', async () => {
       const { socket, emit } = fakeSocket();
-      const { queryClient, reads, shown, stop } = await openMentions();
+      const { queryClient, reads, shown, stop } = await openList();
       const unsubscribe = subscribeToChannelAccess(queryClient, socket);
 
       emit(CHANNEL_REMOVED_EVENT, { channelIds: [LOST] });
@@ -1891,6 +2051,29 @@ describe('subscribeToChannelAccess', () => {
       unsubscribe();
       stop();
     });
+  });
+
+  it('never sends a search that is switched off (UL-854)', async () => {
+    const { socket, emit } = fakeSocket();
+    const queryClient = createQueryClient({ retry: false });
+    const queryFn = vi.fn(() => Promise.resolve({ items: [], nextCursor: null }));
+    const stop = new InfiniteQueryObserver(queryClient, {
+      queryKey: getSearchMessagesQueryKey('team', { q: '' }),
+      queryFn,
+      initialPageParam: null,
+      getNextPageParam: () => null,
+      enabled: false,
+    }).subscribe(() => undefined);
+    const unsubscribe = subscribeToChannelAccess(queryClient, socket);
+
+    await applyChannelRemoved(queryClient, { channelIds: [LOST] });
+    await applyProjectRemoved(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+    emit('disconnect');
+    await runRegisteredCatchUp();
+
+    expect(queryFn).not.toHaveBeenCalled();
+    unsubscribe();
+    stop();
   });
 
   describe('the standup days (UL-374)', () => {
@@ -1947,6 +2130,70 @@ describe('subscribeToChannelAccess', () => {
       expect(queryClient.getQueryData(keptDay)).toEqual(day(KEPT));
       expect(queryClient.getQueryState(keptDay)?.isInvalidated).toBe(false);
       expect(queryClient.getQueryData(keptThread)).toEqual({ cached: true });
+    });
+
+    it('hides the count of the lost channel in the history, even when its read fails (UL-854)', async () => {
+      const queryClient = createQueryClient({ retry: false });
+      const key = [...getStandupListRunsQueryKey('team', 'WEB'), 'infinite'];
+      const run = (channelId: string | null, answerCount: number | null) => ({
+        channelId,
+        threadRootId: channelId && ROOT,
+        answerCount,
+      });
+      const queryFn = vi
+        .fn<() => Promise<unknown>>()
+        .mockResolvedValueOnce({ runs: [run(LOST, 3), run(KEPT, 2)] })
+        .mockRejectedValue(new Error('offline'));
+      const observer = new InfiniteQueryObserver(queryClient, {
+        queryKey: key,
+        queryFn,
+        initialPageParam: undefined,
+        getNextPageParam: () => undefined,
+      });
+      const stop = observer.subscribe(() => undefined);
+      await vi.waitFor(() => {
+        expect(observer.getCurrentResult().isSuccess).toBe(true);
+      });
+
+      await applyChannelRemoved(queryClient, { channelIds: [LOST.toUpperCase()] });
+
+      expect(queryFn).toHaveBeenCalledTimes(2);
+      expect(queryClient.getQueryData(key)).toMatchObject({
+        pages: [{ runs: [run(null, null), run(KEPT, 2)] }],
+      });
+      stop();
+    });
+
+    it('leaves alone a history without days of the lost channel (UL-854)', async () => {
+      const queryClient = createQueryClient({ retry: false });
+      const key = [...getStandupListRunsQueryKey('team', 'WEB'), 'infinite'];
+      const data = { pages: [{ runs: [day(KEPT)], nextBefore: null }], pageParams: [undefined] };
+      queryClient.setQueryData(key, data);
+
+      await applyChannelRemoved(queryClient, { channelIds: [LOST] });
+
+      expect(queryClient.getQueryData(key)).toEqual(data);
+      expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+    });
+
+    it('reads a day whose last read failed again on project:added (UL-854)', async () => {
+      const { queryClient, observer, reads, stop } = openDay(day(LOST));
+      const removed = applyChannelRemoved(queryClient, { channelIds: [LOST] });
+      await vi.waitFor(() => {
+        expect(reads).toHaveLength(1);
+      });
+      reads[0]!.reject(new Error('offline'));
+      await removed;
+
+      const added = applyProjectAdded(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+      await vi.waitFor(() => {
+        expect(reads).toHaveLength(2);
+      });
+      reads[1]!.resolve(day(LOST));
+      await added;
+
+      expect(observer.getCurrentResult().data).toEqual(day(LOST));
+      stop();
     });
 
     it('hides the names of an open day before the server answers, even when it does not', async () => {

@@ -1,11 +1,46 @@
-// Errors of the chat client (UL-382). Their messages never carry the prompt or the model's answer:
-// a job's failure reason is stored in Redis and may reach a log.
+// Errors of the model clients (UL-382, UL-387). Their messages never carry the prompt, the text to
+// embed or the model's answer: a job's failure reason is stored in Redis and may reach a log.
 
 /** The worker has no OPENAI_* variables: AI features are off on this server. */
 export class AiNotConfiguredError extends Error {
   constructor() {
     super('AI provider is not configured (OPENAI_BASE_URL, OPENAI_API_KEY, AI_CHAT_MODEL)');
     this.name = 'AiNotConfiguredError';
+  }
+}
+
+/** The author lost the right to read the scope after the run started: nothing was sent. */
+export class AiAccessLostError extends Error {
+  constructor() {
+    super('The author can no longer read the scope of the AI request');
+    this.name = 'AiAccessLostError';
+  }
+}
+
+/**
+ * The request is no longer this run's: it ended meanwhile (another delivery of the job, a cancel)
+ * or runs again elsewhere. Nothing was sent, and the row is not this run's to change.
+ */
+export class AiRunLostError extends Error {
+  constructor() {
+    super('The AI request no longer belongs to this run');
+    this.name = 'AiRunLostError';
+  }
+}
+
+/**
+ * The model answered, but the work after it failed or ran out of time. The tokens were spent
+ * anyway, so the error carries them; never retried, as a second run would be billed again.
+ */
+export class AiAfterAnswerError extends Error {
+  constructor(
+    readonly model: string,
+    readonly tokensIn: number,
+    readonly tokensOut: number,
+    options: ErrorOptions,
+  ) {
+    super('AI request failed after the model had answered', options);
+    this.name = 'AiAfterAnswerError';
   }
 }
 
@@ -28,5 +63,52 @@ export class AiResponseInvalidError extends Error {
       `AI response rejected (${problem}) from model ${model}${issues.length > 0 ? `: ${issues.join('; ')}` : ''}`,
     );
     this.name = 'AiResponseInvalidError';
+  }
+}
+
+/** The worker has no EMBED_* variables: nothing is embedded on this server. */
+export class AiEmbedNotConfiguredError extends Error {
+  constructor() {
+    super(
+      'AI embeddings are not configured (EMBED_BASE_URL, EMBED_API_KEY, AI_EMBED_MODEL, EMBED_DIM)',
+    );
+    this.name = 'AiEmbedNotConfiguredError';
+  }
+}
+
+/**
+ * The embedding request failed. Made fresh, with no `cause`: the provider's own error may repeat
+ * the text it was sent.
+ */
+export class AiEmbedFailedError extends Error {
+  constructor(
+    /** The SDK's error class, e.g. `BadRequestError` or `APIConnectionTimeoutError`. */
+    readonly kind: string,
+    /** The provider's HTTP status; undefined when it did not answer. */
+    readonly status: number | undefined,
+  ) {
+    super(`AI embedding request failed (${kind}, status ${String(status ?? 'none')})`);
+    this.name = 'AiEmbedFailedError';
+  }
+}
+
+export type AiEmbedResponseProblem =
+  | 'count'
+  | 'index'
+  | 'dimension'
+  /** Not finite in float4, the type of the column. */
+  | 'not_a_number'
+  /** Its length is 0 or endless in float4, so its cosine distance to anything is NaN. */
+  | 'no_direction';
+
+/** The model answered with vectors that cannot be stored or compared. The tokens were spent anyway. */
+export class AiEmbedResponseInvalidError extends Error {
+  constructor(
+    readonly problem: AiEmbedResponseProblem,
+    readonly model: string,
+    readonly tokens: number,
+  ) {
+    super(`AI embedding response rejected (${problem}) from model ${model}`);
+    this.name = 'AiEmbedResponseInvalidError';
   }
 }
