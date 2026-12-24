@@ -15,7 +15,7 @@ import { MetricsService } from '../../src/core/metrics/metrics.service.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
 import { settingsStub } from '../../src/core/settings/settings.testing.js';
-import { AiEmbedder } from '../../src/modules/ai/ai-embedder.js';
+import { AiEmbedder, storedModelName } from '../../src/modules/ai/ai-embedder.js';
 import { AI_PRIORITY } from '../../src/modules/ai/ai-priority.js';
 import { AiChunkRepository } from '../../src/modules/ai/index/ai-chunk.repository.js';
 import type { AiIndexResult } from '../../src/modules/ai/index/ai-index-job.js';
@@ -144,7 +144,7 @@ describe('indexing a channel', () => {
         channelId,
         projectId: channel.projectId,
         workspaceId: channel.workspaceId,
-        model: MODEL,
+        model: storedModelName({ model: MODEL, baseURL: fake.baseUrl }),
         contentHash: expect.stringMatching(/^[0-9a-f]{64}$/) as string,
       });
       expect(row.content).toMatch(

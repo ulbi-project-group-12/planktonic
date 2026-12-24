@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import OpenAI, { APIError } from 'openai';
 import { AI_CHUNK_DIM, type EmbedEnv } from '../../core/config/worker-env.js';
@@ -44,6 +45,7 @@ export interface AiEmbedRequest {
 export interface AiEmbedResult {
   /** One vector of AI_CHUNK_DIM numbers, finite in float4, per input, in the order of the inputs. */
   vectors: number[][];
+  /** As `AiEmbedder.model`: a search compares only rows of this one. */
   model: string;
   tokens: number;
 }
@@ -78,6 +80,17 @@ export function aiEmbedderConfigFromEnv(env: EmbedEnv): AiEmbedderConfig | null 
   };
 }
 
+/**
+ * What rows of `ai_chunks` name as their model: the provider's name for it and a short hash of the
+ * endpoint. Another endpoint may give vectors of another space under the same name, and those must
+ * neither count as indexed nor be compared. The key of the endpoint is no part of it.
+ */
+export function storedModelName({ model, baseURL }: { model: string; baseURL: string }): string {
+  const { origin, pathname } = new URL(baseURL);
+  const endpoint = createHash('sha256').update(`${origin}${pathname.replace(/\/+$/, '')}`);
+  return `${model}@${endpoint.digest('hex').slice(0, 12)}`;
+}
+
 /** No tokenizer here: two characters per token is a rough guess, corrected by the real usage. */
 export function estimateEmbedTokens(inputs: readonly string[]): number {
   const chars = inputs.reduce((total, input) => total + input.length, 0);
@@ -94,11 +107,14 @@ export function estimateEmbedTokens(inputs: readonly string[]): number {
 export class AiEmbedder {
   private readonly logger = new Logger(AiEmbedder.name);
   private readonly client: OpenAI | null;
+  /** What every vector is stored and searched under, see `storedModelName`; null without a provider. */
+  readonly model: string | null;
 
   constructor(
     private readonly config: AiEmbedderConfig | null,
     private readonly gate: ProviderGate,
   ) {
+    this.model = config === null ? null : storedModelName(config);
     this.client =
       config === null
         ? null
@@ -118,18 +134,14 @@ export class AiEmbedder {
     return this.client !== null;
   }
 
-  /** The model every vector comes from; null without a provider. */
-  get model(): string | null {
-    return this.config?.model ?? null;
-  }
-
   /** The most inputs of one call. */
   get batchSize(): number {
     return this.config?.batchSize ?? 1;
   }
 
   async embed({ inputs, priority, beforeSend, signal }: AiEmbedRequest): Promise<AiEmbedResult> {
-    if (this.client === null || this.config === null) throw new AiEmbedNotConfiguredError();
+    if (this.client === null || this.config === null || this.model === null)
+      throw new AiEmbedNotConfiguredError();
     const { model, batchSize, limits } = this.config;
     // A larger call could cost more than a whole day allows and wait for ever.
     if (
@@ -198,7 +210,7 @@ export class AiEmbedder {
       throw new AiEmbedResponseInvalidError(problem, model, tokens, refused, usable);
     }
     this.logger.log(`embed ok ${usage}`);
-    return { vectors, model, tokens };
+    return { vectors, model: this.model, tokens };
   }
 }
 

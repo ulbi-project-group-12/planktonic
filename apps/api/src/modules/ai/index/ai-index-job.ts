@@ -33,6 +33,8 @@ export class AiIndexNothingStoredError extends Error {
 export interface AiIndexResult {
   outcome: 'DONE' | 'PARTIAL' | 'SKIPPED' | 'DISABLED' | 'PAUSED';
   counts?: AiIndexCounts;
+  /** With `DONE` and `PARTIAL` of a channel: the messages up to this `seq` were read. */
+  upToSeq?: string;
 }
 
 export interface AiIndexRun {

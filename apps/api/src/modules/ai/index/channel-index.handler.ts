@@ -18,6 +18,7 @@ import {
   AI_WINDOW_STEP,
   buildChannelChunks,
   type ChannelChunk,
+  windowEnd,
   windowSeqs,
 } from './channel-windows.js';
 
@@ -45,6 +46,8 @@ const JobData = z.object({
   basis: z.string().optional(),
   /** The first window not done yet: a `seq`, so a string. */
   cursor: z.string().regex(/^\d+$/).optional(),
+  /** The last `seq` of the channel when the windows before `cursor` were read. */
+  upTo: z.string().regex(/^\d+$/).optional(),
   /** Chunks of that page the provider refused or gave no usable vector for, as `versionKey`s. */
   refused: z
     .string()
@@ -117,18 +120,20 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
       refused: Number(saved.leftOut ?? 0),
       unsettled: Number(saved.unsettled ?? 0),
     };
-    const end = (outcome: AiIndexResult['outcome']): AiIndexResult => {
+    const end = (outcome: AiIndexResult['outcome'], upToSeq?: string): AiIndexResult => {
+      const reach = upToSeq === undefined ? '' : `upToSeq=${upToSeq} `;
       this.logger.log(
-        `channel ${channelId}: ${outcome} ${Object.entries(counts)
+        `channel ${channelId}: ${outcome} ${reach}${Object.entries(counts)
           .map(([name, count]) => `${name}=${String(count)}`)
           .join(' ')}`,
       );
-      return { outcome, counts };
+      return { outcome, counts, ...(upToSeq === undefined ? {} : { upToSeq }) };
     };
     if (model === null) return end('DISABLED');
 
     const deadline = Date.now() + AI_INDEX_SLICE_MS;
     let from = BigInt(saved.cursor ?? '1');
+    let upTo = BigInt(saved.upTo ?? '0');
     let refused = saved.refused?.split(',') ?? [];
     let single = saved.single !== undefined;
     const tries = new Map(
@@ -142,6 +147,7 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
         channelId,
         basis,
         cursor: String(from),
+        ...(upTo > 0n ? { upTo: String(upTo) } : {}),
         ...(refused.length > 0 ? { refused: refused.join(',') } : {}),
         ...(single ? { single: '1' } : {}),
         ...(tries.size > 0
@@ -171,7 +177,13 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
       if (!isIndexed(channel)) return end('SKIPPED');
       const windows = windowSeqs(channel.lastSeq, from, AI_INDEX_PAGE_WINDOWS);
       const last = windows.at(-1);
-      if (last === undefined) return end(await this.finalOutcome(channelId, model, counts));
+      if (last === undefined) {
+        return end(await this.finalOutcome(channelId, model, counts), String(upTo));
+      }
+      // The window before was not full when it was read. With the next one open it is: it is read
+      // again, as its new messages may be in no other window.
+      const before = from - BigInt(AI_WINDOW_STEP);
+      if (before > 0n && windowEnd(before) > upTo) windows.unshift(before);
 
       const built = await this.build(channelId, channel.name, windows, model);
       const missing = await this.sync(channelId, model, windows, built, counts);
@@ -260,6 +272,7 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
       }
 
       from = last + BigInt(AI_WINDOW_STEP);
+      upTo = channel.lastSeq;
       refused = [];
       single = false;
       tries.clear();
@@ -268,7 +281,11 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
     }
   }
 
-  /** `DONE` promises that the index has the whole channel, and only vectors of this model. */
+  /**
+   * `DONE` promises that the index has every message up to `upToSeq`, and only vectors of this model,
+   * as of now: a worker that still runs with another model can write a row later. No check here can
+   * stop it, since nothing in the database says which of two workers is the newer one.
+   */
   private async finalOutcome(
     channelId: string,
     model: string,
