@@ -532,26 +532,44 @@ A handler must let `ProviderGateBusyError` through, and the whole job runs again
 handler that makes several model calls must keep what it already has.
 
 **The AI search index (UL-387).** An `ai.index` job cuts the messages of a public or private channel
-into windows of up to 20, 10 apart by `seq`, embeds their text and stores each as a row of
-`ai_chunks`. A window whose `content_hash` is stored is not sent again, so a retry or a second run
-only does what is missing. The messages of a batch are read right before its call, so a deletion can
-miss at most the call in flight. The model runs outside any transaction: before a write the windows
-are read again under a lock on the channel, and a vector whose text has changed is dropped. Calls go
-through `AiEmbedder` and the gate key `embed:shared`, whose day window counts tokens
-(`AI_SHARED_EMBED_TPD`); a job that finds the gate closed moves to the delayed set. Without the
-`EMBED_*` variables, or with `ai.enabled` off, a job ends `DISABLED` and no text leaves the server.
-The switch is asked right before every call through `aiSwitchState`: when the settings were not read
-within the last 60 s (ADR-0007), nothing more is sent and the job waits in the delayed set, without
-spending an attempt, until they can be read. A text the provider refuses (400, 413, 422) or
-answers with an unusable vector is left out and logged as `<window seq>:<part>`, and the rest of the
-channel is indexed. How the job ends:
+into windows of up to 20, 10 apart by `seq`, and embeds their text. A window gives one row of
+`ai_chunks`, or several when its text is over 4000 characters: `(window_seq, part)` names a row, and a
+reader of the index must expect every part. A row whose `content_hash` is stored is not sent again, so
+a retry or a second run only does what is missing. The hash covers the model too: after a change of
+`AI_EMBED_MODEL` a run sends the whole channel again, and a job that was under way starts from the
+beginning.
 
-- `DONE`: nothing was left out. A channel without any text ends so too, with an empty index.
-- `PARTIAL`: some chunks were left out, and the index has at least one chunk of this channel made by
-  the current model.
-- failed, without a retry: some chunks were left out and the index has none of this channel made by
-  the current model (rows of another model do not count), or 20 were left out on one page of 50
-  windows. The model name or the provider is wrong then.
+- **What leaves the server.** Right before each call, after the wait for a slot, the job asks the
+  switch `ai.enabled` (`aiSwitchState`) and reads the messages of the batch again. A text that was
+  edited or deleted by then is not sent; the batch is built again. Only a request that is already on
+  its way can still carry it. Switching AI off stops the next calls the same way: the job ends
+  `DISABLED`, and what earlier calls sent stays sent. Nothing at all is sent when AI is off, or the
+  `EMBED_*` variables are missing, before the first call.
+- **The switch.** The worker's copy of the settings counts for 60 s after it was read (ADR-0007). When
+  it is older and cannot be read again, nothing more is sent, and the job waits in the delayed set
+  without spending an attempt.
+- **What is stored.** The model runs outside any transaction. Before a write the windows are read
+  again under a lock on the channel, a vector whose text has changed is dropped, and the new text is
+  sent. A place whose text changes at each of 3 tries is left out (`unsettled`).
+- **Limits.** Calls go through `AiEmbedder` and the gate key `embed:shared`, whose day window counts
+  tokens (`AI_SHARED_EMBED_TPD`); a job that finds the gate closed moves to the delayed set.
+- **Refusals.** A text the provider refuses (400, 413, 422) or answers with an unusable vector is left
+  out (`refused`) and logged as `<window seq>:<part>`, and the rest of the channel is indexed.
+
+How the job ends:
+
+- `DONE`: the index has the whole channel, made by the current model. A channel without any text ends
+  so too, with an empty index.
+- `PARTIAL`: some chunks were left out, or a worker that still ran with another model wrote rows
+  meanwhile. Run the command again; after a change of the model, once the old worker has stopped.
+- failed, without a retry: some chunks were refused and the index has none of this channel made by the
+  current model (rows of another model do not count), or 20 were refused on one page of 50 windows.
+  The model name or the provider is wrong then.
+- `SKIPPED`: the channel was deleted, or is not one that is indexed.
+
+**No `EMBED_*` keys on a server before UL-389 is deployed there.** Until then deleting or
+editing a message does not touch `ai_chunks`, so its old text would stay in the index until the
+channel is indexed again.
 
 Direct and group conversations are not indexed. Indexing starts from the server CLI
 ([docs/platform-admin.md](../../docs/platform-admin.md#index-a-channel-for-the-ai-search)). A new

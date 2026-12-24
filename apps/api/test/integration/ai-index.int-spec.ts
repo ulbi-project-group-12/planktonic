@@ -5,7 +5,7 @@ import type { INestApplicationContext } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { type Job, Queue, Worker } from 'bullmq';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiIndexCommandService } from '../../src/cli/ai-index/ai-index-command.service.js';
 import { CliModule } from '../../src/cli/cli.module.js';
 import { EXIT, runAiCommand } from '../../src/cli/run-cli.js';
@@ -220,16 +220,38 @@ describe('a vector whose text changed meanwhile', () => {
   it('is dropped after an edit and after a deletion', async () => {
     const { channelId, ids } = await channelWith(31);
     fake.whileOpen = async () => {
+      fake.whileOpen = undefined;
       expect((await patchMessage(app(), channelId, ids[0]!, 'newer', 1)).ok).toBe(true);
       expect((await deleteMessage(app(), channelId, ids[30]!)).ok).toBe(true);
     };
 
     // Message 1 is in the first window only, message 31 in the last one.
-    expect(await index(channelId)).toMatchObject({ counts: { embedded: 1, stale: 2 } });
-    expect((await chunks()).map(({ windowSeq }) => windowSeq)).toEqual([11n]);
+    expect(await index(channelId)).toMatchObject({
+      outcome: 'DONE',
+      counts: { embedded: 3, stale: 2 },
+    });
 
-    expect(await sentBy(channelId)).toHaveLength(2);
-    expect((await chunks())[0]?.content).toContain('\nnewer\n');
+    expect(fake.inputs.map((inputs) => inputs.length)).toEqual([3, 2]);
+    const rows = await chunks();
+    expect(rows.map(({ windowSeq }) => windowSeq)).toEqual([1n, 11n, 21n]);
+    expect(rows[0]?.content).toContain('\nnewer\n');
+    expect(rows.flatMap(({ messageIds }) => messageIds)).not.toContain(ids[30]);
+    expect(await sentBy(channelId)).toEqual([]);
+  });
+
+  it('is not made at all when the message is deleted while the call waits for its slot', async () => {
+    const { channelId, ids } = await channelWith(2);
+    const acquire = gate.acquire.bind(gate);
+    vi.spyOn(gate, 'acquire').mockImplementationOnce(async (...args) => {
+      const slot = await acquire(...args);
+      expect((await deleteMessage(app(), channelId, ids[0]!)).ok).toBe(true);
+      return slot;
+    });
+
+    expect(await index(channelId)).toMatchObject({ outcome: 'DONE', counts: { embedded: 1 } });
+
+    expect(fake.inputs.flat()).toEqual([expect.not.stringContaining(`${SECRET} 1\n`)]);
+    expect((await chunks()).map(({ messageIds }) => messageIds)).toEqual([[ids[1]]]);
   });
 
   it.each([

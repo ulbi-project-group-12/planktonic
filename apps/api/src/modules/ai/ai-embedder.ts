@@ -193,9 +193,9 @@ export class AiEmbedder {
     const vectors = readVectors(response, inputs.length);
     const usage = `${call} tokens=${String(tokens)} durationMs=${durationSince(startedAt)}`;
     if (!Array.isArray(vectors)) {
-      const { problem, inputs: refused } = vectors;
+      const { problem, inputs: refused, usable } = vectors;
       this.logger.warn(`embed rejected problem=${problem} ${usage}`);
-      throw new AiEmbedResponseInvalidError(problem, model, tokens, refused);
+      throw new AiEmbedResponseInvalidError(problem, model, tokens, refused, usable);
     }
     this.logger.log(`embed ok ${usage}`);
     return { vectors, model, tokens };
@@ -236,7 +236,9 @@ function reportedTokens(
 function readVectors(
   response: unknown,
   count: number,
-): number[][] | { problem: AiEmbedResponseProblem; inputs?: number[] } {
+):
+  | number[][]
+  | { problem: AiEmbedResponseProblem; inputs?: number[]; usable?: Map<number, number[]> } {
   const items = field(response, 'data');
   if (!Array.isArray(items) || items.length !== count) return { problem: 'count' };
   const byIndex = new Map<number, unknown>();
@@ -249,7 +251,7 @@ function readVectors(
   // `count` items on fewer places: some input has two vectors and another one none.
   if (byIndex.size !== count) return { problem: 'index' };
 
-  const vectors: number[][] = [];
+  const usable = new Map<number, number[]>();
   // These two depend on the text, so the caller learns which ones: the rest can go without them.
   const refused: number[] = [];
   let problem: AiEmbedResponseProblem | undefined;
@@ -258,13 +260,13 @@ function readVectors(
     if (!Array.isArray(vector) || vector.length !== AI_CHUNK_DIM) return { problem: 'dimension' };
     const bad = vectorProblem(vector);
     if (bad === undefined) {
-      vectors.push(vector as number[]);
+      usable.set(index, vector as number[]);
     } else {
       problem ??= bad;
       refused.push(index);
     }
   }
-  return problem === undefined ? vectors : { problem, inputs: refused };
+  return problem === undefined ? [...usable.values()] : { problem, inputs: refused, usable };
 }
 
 function vectorProblem(vector: unknown[]): 'not_a_number' | 'no_direction' | undefined {

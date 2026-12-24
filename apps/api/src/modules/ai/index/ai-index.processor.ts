@@ -39,7 +39,8 @@ const SETTINGS_WAIT_MS = 5_000;
  * - An answer that cannot be stored, or a request the provider refuses for good, is not retried:
  *   the next one would be billed for the same result.
  *
- * A job's data, result and failure reason stay in Redis for days: ids and numbers only.
+ * A job's data, result and failure reason stay in Redis for days: ids, numbers and the model's
+ * name only.
  */
 @Processor(QUEUES.aiIndex, { concurrency: 2 })
 export class AiIndexProcessor extends QueueProcessor {

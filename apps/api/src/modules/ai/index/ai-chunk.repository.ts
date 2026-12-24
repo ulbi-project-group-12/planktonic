@@ -73,13 +73,14 @@ export class AiChunkRepository {
     return readStoredChunks(this.prisma, channelId, windows);
   }
 
-  /** Whether the index has anything of the channel that this model made. */
-  async hasChunks(channelId: string, model: string): Promise<boolean> {
-    const row = await this.prisma.aiChunk.findFirst({
-      where: { sourceType: 'CHANNEL_WINDOW', sourceId: channelId, model },
-      select: { id: true },
+  /** The models that made the rows the index has of the channel. */
+  async storedModels(channelId: string): Promise<string[]> {
+    const rows = await this.prisma.aiChunk.findMany({
+      where: { sourceType: 'CHANNEL_WINDOW', sourceId: channelId },
+      distinct: ['model'],
+      select: { model: true },
     });
-    return row !== null;
+    return rows.map(({ model }) => model);
   }
 
   /**
@@ -93,7 +94,7 @@ export class AiChunkRepository {
    * deletion comes either before the read here or after the commit, when it can see the row
    * (UL-389 relies on this). Lock order: channel, then `ai_chunks`.
    *
-   * `refused` are chunks that got no usable vector. A stored row of an older text of theirs goes
+   * `leftOut` are chunks that get no vector now. A stored row of an older text of theirs goes
    * too: it may hold words that were edited or deleted since. One that differs only in its model
    * stays: its text is right, and after a wrong model name it must not be paid for again.
    */
@@ -102,9 +103,9 @@ export class AiChunkRepository {
     model: string,
     windows: readonly bigint[],
     embedded: readonly EmbeddedChunk[],
-    refused: readonly ChannelChunk[] = [],
+    leftOut: readonly ChannelChunk[] = [],
   ): Promise<ChunkWriteResult> {
-    const refusedKeys = new Set(refused.map(chunkKey));
+    const leftOutKeys = new Set(leftOut.map(chunkKey));
     const vectors = new Map(embedded.map(({ chunk, vector }) => [chunk, vectorLiteral(vector)]));
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -127,7 +128,7 @@ export class AiChunkRepository {
         const gone = (await readStoredChunks(tx, channelId, windows)).filter((row) => {
           const chunk = current.get(chunkKey(row));
           if (!chunk) return true;
-          if (!refusedKeys.has(chunkKey(row))) return false;
+          if (!leftOutKeys.has(chunkKey(row))) return false;
           return chunkHash(row.model, chunk.messageIds, chunk.content) !== row.contentHash;
         });
         // By the hash that was read, too: another job shares the channel lock and may have put a new

@@ -350,4 +350,15 @@ describe('the smallest day limit', () => {
       DAY,
     );
   });
+
+  it('hands over the usable vectors of an answer that is unusable for one text', async () => {
+    fake.answer = { zeroFor: INPUTS[1]! };
+
+    const error = (await errorOf()) as AiEmbedResponseInvalidError;
+
+    expect(error.inputs).toEqual([1]);
+    expect(error.usable).toEqual(
+      new Map([0, 2].map((index) => [index, fakeEmbedding(INPUTS[index]!)])),
+    );
+  });
 });

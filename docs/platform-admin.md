@@ -92,17 +92,30 @@ The same CLI queues the indexing of one public or private channel (UL-387):
 docker compose exec api node dist/cli.js ai reindex-channel <channel id> --reason "UL-600: pilot"
 ```
 
-It writes an outbox row and an audit record (`ai_index.reindex_channel`, the channel in `target_id`)
-in one transaction. The worker does the work in the background and logs the counts; `PARTIAL refused=N`
-means that N pieces of text got no usable answer and are not in the index. The job fails when such
-pieces were left out and nothing of the channel is indexed with the current model, or when 20 were
-left out on one page of 50 windows: check `AI_EMBED_MODEL` and the provider, then run the command
-again. `DONE` with an empty index is normal for a channel without text. While the worker cannot read
-the system settings, the job waits and sends nothing (`nothing more is sent` in the log). It sends message
-text to the embedding provider of the `EMBED_*` variables; without them, or with `ai.enabled` off, the
-job ends without sending anything, and the command has to be run again later. Running it twice is
-safe: windows that did not change are not sent again. Direct and group conversations are refused
-(`ai_index.channel_not_indexed`), an unknown id too (`ai_index.channel_not_found`).
+Set the `EMBED_*` variables on a server only after UL-389 is deployed there: before it, the old
+text of a deleted or edited message stays in the index until its channel is indexed again.
+
+The command writes an outbox row and an audit record (`ai_index.reindex_channel`, the channel in
+`target_id`) in one transaction. The worker does the work in the background, sends message text to the
+embedding provider and logs how the job ended, with its counts unless it failed:
+
+- `DONE`: the whole channel is indexed. An empty index is normal for a channel without text.
+- `PARTIAL`: `refused=N` pieces of text got no usable answer, or `unsettled=N` changed at every try, or
+  a worker with another model wrote rows meanwhile. The rest is indexed. Run the command again.
+- failed: pieces were refused and nothing of the channel is indexed with the current model, or 20 were
+  refused on one page of 50 windows. Check `AI_EMBED_MODEL` and the provider, then run the command
+  again.
+- `SKIPPED`: the channel was deleted meanwhile.
+- `DISABLED`: AI was switched off (`ai.enabled`) while the job ran. No more calls are made; text that
+  earlier calls sent stays sent. When AI is off, or the `EMBED_*` variables are missing, before the job
+  starts, nothing is sent and no line with counts is logged. Run the command again later.
+
+The worker's copy of the system settings counts for 60 seconds after it was read. When it is older and
+cannot be read again, the job waits and sends nothing (`nothing more is sent` in the log).
+
+Running the command twice is safe: windows that did not change are not sent again. After a change of
+`AI_EMBED_MODEL` everything is sent, and paid for, again. Direct and group conversations are
+refused (`ai_index.channel_not_indexed`), an unknown id too (`ai_index.channel_not_found`).
 
 ## Locally
 
