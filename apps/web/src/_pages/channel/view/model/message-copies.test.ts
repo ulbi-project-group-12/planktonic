@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { MessageResponse } from '@app/contracts';
-import { createQueryClient } from '@/shared/api';
+import { createQueryClient, sessionStore } from '@/shared/api';
+import { startTestSession } from '@/shared/lib/testing';
 import { followMessageChanges, noteMessageChange, withNewerCopies } from './message-copies';
 
 const CHANNEL = '019a8f00-0000-7000-8000-0000000000c1';
@@ -91,6 +92,35 @@ describe('followMessageChanges', () => {
     expect(changes()).toEqual([row('a', 3)]);
     stop();
     noteMessageChange(client, CHANNEL, row('late', 2));
+    expect(changes()).toEqual([]);
+  });
+
+  it('keeps the latest ones up to its limit, and says when it has dropped one', () => {
+    const client = createQueryClient();
+    const { changes, isCut } = followMessageChanges(client, CHANNEL, { limit: 2 });
+    noteMessageChange(client, CHANNEL, row('a', 2));
+    noteMessageChange(client, CHANNEL, row('b', 2));
+    noteMessageChange(client, CHANNEL, row('a', 3));
+    expect(isCut()).toBe(false);
+
+    noteMessageChange(client, CHANNEL, row('c', 2));
+
+    expect(isCut()).toBe(true);
+    expect(changes()).toEqual([row('b', 2), row('c', 2)]);
+  });
+
+  it('forgets everything when the session ends', () => {
+    startTestSession();
+    const client = createQueryClient();
+    const { changes } = followMessageChanges(client, CHANNEL);
+    noteMessageChange(client, CHANNEL, row('a', 2));
+
+    // An ordinary refresh of the token does not end it.
+    sessionStore.setState({ accessToken: 'second-token' });
+    expect(changes()).toHaveLength(1);
+    sessionStore.setState({ accessToken: undefined });
+    expect(changes()).toEqual([]);
+    noteMessageChange(client, CHANNEL, row('b', 2));
     expect(changes()).toEqual([]);
   });
 });

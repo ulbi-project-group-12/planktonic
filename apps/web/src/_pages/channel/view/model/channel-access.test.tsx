@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import {
   type QueryClient,
+  type QueryKey,
   QueryClientProvider,
   QueryObserver,
   useQuery,
@@ -33,15 +34,21 @@ let queryClient: QueryClient;
 /** The hook over three reads whose requests the test answers one by one. */
 function setup(client = createQueryClient({ retry: false })) {
   queryClient = client;
-  const requests: { read: Read; ok: () => void; fail: (error: Error) => void }[] = [];
+  const requests: {
+    read: Read;
+    queryKey: QueryKey;
+    ok: () => void;
+    fail: (error: Error) => void;
+  }[] = [];
   const useRead = (read: Read, channelId: string) =>
     useQuery({
       queryKey: keysOf(channelId)[read],
       enabled: false,
-      queryFn: () =>
+      queryFn: ({ queryKey }) =>
         new Promise((resolve, reject) => {
           requests.push({
             read,
+            queryKey,
             ok: () => {
               resolve({ pages: [], pageParams: [] });
             },
@@ -69,22 +76,34 @@ function setup(client = createQueryClient({ retry: false })) {
     act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 5));
     });
+  /** Until the read is over; the refusal store hears of it a tick later. */
+  const settled = async (queryKey: QueryKey) => {
+    await waitFor(() => {
+      // The query itself can be gone by then.
+      expect(queryClient.getQueryState(queryKey)?.fetchStatus ?? 'idle').toBe('idle');
+    });
+    await flush();
+  };
   /** Sends a request; the answer settles it. */
   const ask = async (read: Read) => {
+    const sent = requests.length;
     act(() => {
       void hook.result.current.reads[read].refetch();
     });
+    const request = await waitFor(() => {
+      const last = requests[sent];
+      if (last?.read !== read) throw new Error('not sent');
+      return last;
+    });
     await flush();
-    const request = requests.at(-1);
-    if (request?.read !== read) throw new Error('not sent');
     return {
       ok: async () => {
         request.ok();
-        await flush();
+        await settled(request.queryKey);
       },
       fail: async (error: Error) => {
         request.fail(error);
-        await flush();
+        await settled(request.queryKey);
       },
     };
   };
