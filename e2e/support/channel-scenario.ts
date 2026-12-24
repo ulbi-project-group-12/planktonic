@@ -33,10 +33,24 @@ export function messageRow(page: Page, text: string) {
   return feed(page).getByRole('article').filter({ hasText: text });
 }
 
-/** Sends through the composer and waits until the feed shows the message. */
+/**
+ * Sends through the composer, expects the api to store the message and waits until the feed shows
+ * it. A send that is meant to fail or to stay queued takes the steps itself.
+ */
 export async function sendMessage(page: Page, text: string): Promise<void> {
   await page.getByLabel(t('chat.composer.label'), { exact: true }).fill(text);
-  await page.getByRole('button', { name: t('chat.composer.send') }).click();
+  // The feed shows a failed send too: without the status the test would fail later, at a receiver
+  // that saw nothing. A 401 is the client renewing its token before it sends again.
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (answer) =>
+        answer.request().method() === 'POST' &&
+        /^\/api\/channels\/[^/]+\/messages$/.test(new URL(answer.url()).pathname) &&
+        answer.status() !== 401,
+    ),
+    page.getByRole('button', { name: t('chat.composer.send') }).click(),
+  ]);
+  expect(response.status(), 'the answer to the send').toBe(201);
   await expect(feed(page).getByText(text, { exact: true })).toBeVisible();
 }
 
