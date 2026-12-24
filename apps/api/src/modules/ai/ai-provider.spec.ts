@@ -480,6 +480,44 @@ describe('AiProvider.chat on a failure after the headers (UL-548)', () => {
     expect(await failure(failsIn200(429))).toBeInstanceOf(ProviderGateBusyError);
   });
 
+  const good = '{"summary":"s","points":[]}';
+
+  it.each(['', false, null, 0])('ignores an `error` that says nothing: %j', async (error) => {
+    const message = { role: 'assistant', content: good };
+    fake.script('m', {
+      status: 200,
+      body: { error, choices: [{ message, finish_reason: 'stop', error }], usage },
+    });
+
+    expect((await ask(provider())).data).toEqual({ summary: 's', points: [] });
+  });
+
+  it('takes a plain text in `error` for a failure', async () => {
+    const error = await failure({ status: 200, body: { error: PROMPT } });
+
+    expect(classifyModelFailure(error)).toBe('unavailable');
+  });
+
+  it.each([
+    ['an empty choice', [{}]],
+    ['no choice at all', [null]],
+    ['choices that are no list', { 0: {} }],
+    ['content of another type', [{ message: { content: 42 } }]],
+    ['parts without text', [{ message: { content: [{ type: 'image_url' }, null] } }]],
+  ])('refuses %s as an empty answer, with its tokens', async (_name, choices) => {
+    const error = await failure({ status: 200, body: { choices, usage } });
+
+    expect(error).toMatchObject({ problem: 'empty', tokensIn: 40, tokensOut: 2 });
+    expect(classifyModelFailure(error)).toBe('bad_answer');
+  });
+
+  it('joins an answer that comes as text parts', async () => {
+    const content = [good.slice(0, 9), good.slice(9)].map((text) => ({ type: 'text', text }));
+    fake.script('m', { status: 200, body: { choices: [{ message: { content } }], usage } });
+
+    expect((await ask(provider())).data).toEqual({ summary: 's', points: [] });
+  });
+
   it('takes a 200 without a body for an empty answer', async () => {
     expect(await failure({ status: 200, body: undefined })).toMatchObject({ problem: 'empty' });
   });

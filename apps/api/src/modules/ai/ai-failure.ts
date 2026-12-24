@@ -121,13 +121,22 @@ export function isUpstreamThrottle(error: unknown): boolean {
  * (OpenRouter's "Errors and Debugging"). `error.code` is the status it would have had.
  */
 export function failureInBody(completion: unknown): APIError | null {
-  const choices = field(completion, 'choices');
-  const choice: unknown = Array.isArray(choices) ? choices[0] : undefined;
-  const error = field(completion, 'error') ?? field(choice, 'error') ?? undefined;
+  const choice = firstChoice(completion);
+  // An empty text, `false` or null beside a good answer is no failure.
+  const error = [field(completion, 'error'), field(choice, 'error')].find(
+    (value) =>
+      (typeof value === 'object' && value !== null) || (typeof value === 'string' && value),
+  );
   if (error === undefined && field(choice, 'finish_reason') !== 'error') return null;
   const code = Number(field(error, 'code'));
   const status = Number.isInteger(code) && code >= 400 && code < 600 ? code : 502;
   return APIError.generate(status, { error: error ?? {} }, undefined, new Headers());
+}
+
+/** The first choice of an answer, whatever the server put there. */
+export function firstChoice(completion: unknown): unknown {
+  const choices = field(completion, 'choices');
+  return Array.isArray(choices) ? (choices as unknown[])[0] : undefined;
 }
 
 export function field(value: unknown, name: string): unknown {

@@ -10,6 +10,7 @@ import {
   asProviderThrottle,
   failureInBody,
   field,
+  firstChoice,
   isUpstreamThrottle,
 } from './ai-failure.js';
 import type { AiPriority } from './ai-priority.js';
@@ -203,24 +204,23 @@ export class AiProvider {
     await this.gate.succeeded(this.gateKey);
 
     const { tokensIn, tokensOut } = tokensOf(completion);
-    // Without `choices`, whatever the SDK's type says, it is an empty answer.
-    const choice = (completion as Partial<NonNullable<typeof completion>> | undefined)
-      ?.choices?.[0];
+    const choice = firstChoice(completion);
+    const cutOff = field(choice, 'finish_reason') === 'length';
     const usage = `model=${model} tokensIn=${String(tokensIn)} tokensOut=${String(tokensOut)} durationMs=${durationSince(startedAt)}`;
     const reject = (problem: AiResponseInvalidError['problem'], issues: string[] = []) => {
       this.logger.warn(`chat rejected problem=${problem} ${usage}`);
       return new AiResponseInvalidError(problem, model, tokensIn, tokensOut, issues);
     };
 
-    const content = choice?.message.content;
-    if (content === undefined || content === null || content.trim() === '') {
-      throw reject(choice?.finish_reason === 'length' ? 'truncated' : 'empty');
+    const content = textOf(field(field(choice, 'message'), 'content'));
+    if (content.trim() === '') {
+      throw reject(cutOff ? 'truncated' : 'empty');
     }
     let json: unknown;
     try {
       json = JSON.parse(withoutCodeFence(content));
     } catch {
-      throw reject(choice?.finish_reason === 'length' ? 'truncated' : 'not_json');
+      throw reject(cutOff ? 'truncated' : 'not_json');
     }
     // The provider may ignore the schema (not every one supports json_schema): zod decides.
     const parsed = request.schema.safeParse(json);
@@ -245,6 +245,19 @@ function failureOf(
   if (deadline.aborted) return new APIConnectionTimeoutError();
   // A connection lost in the body, or a body cut short. No cause: it may quote the answer.
   return caught instanceof APIError ? caught : new APIConnectionError({});
+}
+
+/**
+ * The text of an answer. The SDK knows a string only, but OpenRouter's schema also allows a list of
+ * parts: their texts joined. Anything else is no text, so an empty answer.
+ */
+function textOf(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return (content as unknown[])
+    .map((part) => field(part, 'text'))
+    .filter((text) => typeof text === 'string')
+    .join('');
 }
 
 function tokensOf(completion: unknown): { tokensIn: number; tokensOut: number } {
