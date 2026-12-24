@@ -28,8 +28,8 @@ because Cloudflare hides it.
   on the server and never leaves it: the secrets are generated there (see step 5), staging and
   production have different ones, and none is in git, CI or chat. Anyone with SSH access can
   read them.
-- **GitHub Actions:** the deploy workflow logs in as `deploy` with its own key (repository secret
-  `DEPLOY_SSH_KEY`, see "Deploys"). Removing its line from `authorized_keys` stops all deploys.
+- **GitHub Actions:** the deploy workflow logs in as `deploy` with its own key (environment secret
+  `DEPLOY_SSH_KEY`, see "Deploy secrets"). Removing its line from `authorized_keys` stops all deploys.
 - **Cloudflare:** the lead's account. DNS changes go through the lead.
 
 ## Open ports
@@ -369,20 +369,264 @@ every request (70 of 70 with 200 while api and web were replaced).
 releases: publish a GitHub Release for a commit that has been on staging. A rollback is a
 release (or a re-run of the release workflow) of the previous tag.
 
-**Secrets** (repository → Settings → Secrets and variables → Actions):
-
-| Secret               | Value                                                                           |
-| -------------------- | ------------------------------------------------------------------------------- |
-| `DEPLOY_HOST`        | the server address                                                              |
-| `DEPLOY_KNOWN_HOSTS` | `ssh-keyscan -t ed25519 <server-ip>`, checked against the server                |
-| `DEPLOY_SSH_KEY`     | a private key made only for CI, its public half in `deploy`'s `authorized_keys` |
-
-The repository is public, so GitHub Environments work on the Free plan: every deploy shows up
+**Secrets** live in the GitHub environments, see "Deploy secrets" below. Every deploy shows up
 under the `staging` and `production` environments.
 
 **By hand** (same steps, e.g. while GitHub is down): `ssh deploy@<server-ip>`, then
 `cd /opt/app/<stack> && git fetch --tags && git checkout --detach <commit> && scripts/deploy.sh <tag>`,
 piping a token with `read:packages` on stdin if the packages are private.
+
+### Deploy secrets
+
+Four secrets, each in both GitHub environments (Settings → Environments) and nowhere else:
+
+| Secret               | Value                                                                           |
+| -------------------- | ------------------------------------------------------------------------------- |
+| `DEPLOY_HOST`        | the server address                                                              |
+| `DEPLOY_KNOWN_HOSTS` | the server's host key line, `<server-ip> ssh-ed25519 <key>`                     |
+| `DEPLOY_SSH_KEY`     | a private key made only for CI, its public half in `deploy`'s `authorized_keys` |
+| `SENTRY_AUTH_TOKEN`  | the GlitchTip token for source maps (`apps/web/README.md`, "Error reporting")   |
+
+| Environment  | Runs allowed from | Used by                                                               |
+| ------------ | ----------------- | --------------------------------------------------------------------- |
+| `staging`    | branch `main`     | `staging.yml`: after `ci`, and by hand (`gh workflow run --ref main`) |
+| `production` | tags `v*`         | `release.yml`: releases and pre-releases                              |
+
+- GitHub checks the ref of the run, not the commit being deployed. A job that names an environment
+  from any other ref fails before it starts and reads nothing.
+- Only org admins create `v*` tags (`.github/rulesets/tags.json`). `release.yml` creates no tag: the
+  tag comes from the admin who publishes the release.
+- A re-run keeps the ref and the workflow files of the original run and reads the secrets as they are
+  now, so re-running an earlier release still deploys. GitHub allows it for 30 days after the first
+  run; for an older tag use "By hand" above. A release from before the image job named an
+  environment builds without the source map upload when it is re-run; nothing else changes.
+- The image jobs use the environment with `deployment: false`, so only real deploys are recorded.
+  A required reviewer on `production` would be asked twice per release, for the images and the
+  deploy, and a custom (GitHub App) protection rule would fail the image jobs.
+
+#### Set up or rotate the secrets
+
+For an org admin, on their own machine, in an up-to-date checkout of `main`, with `gh` signed in and
+their own SSH access to the server. Run the steps in this order, in one terminal, while no deploy or
+release is running. The tag rule and the environment rules come first, so a new key is never stored
+where another ref could read it. An environment secret wins over a repository secret of the same
+name, so deploys keep working between the steps.
+
+GitHub never shows a stored secret again. The commands below read values from a hidden prompt, a
+pipe or a short-lived file, never from the command line. Do not add `--body` or `set -x`.
+
+```bash
+export GH_REPO=<owner>/<repo>
+printf 'Server address: '; read -rs HOST; echo
+```
+
+**1. Tag rule.** Changes the `release-tags` ruleset.
+
+```bash
+id=$(gh api "repos/$GH_REPO/rulesets" --jq '.[] | select(.name == "release-tags") | .id')
+gh api -X PUT "repos/$GH_REPO/rulesets/$id" --input .github/rulesets/tags.json --jq '[.rules[].type]'
+gh api "repos/$GH_REPO/tags" --paginate --jq '.[] | "\(.name) \(.commit.sha)"'
+```
+
+- Check: the second command prints `creation`, `update` and `deletion`; every `v*` tag in the list is
+  a release you know. Delete one you do not know before you go on.
+- Back: `jq '.rules |= map(select(.type != "creation"))' .github/rulesets/tags.json | gh api -X PUT "repos/$GH_REPO/rulesets/$id" --input -`
+
+**2. Environment rules.** Limits `staging` to `main` and `production` to `v*` tags.
+
+```bash
+for env in staging production; do
+  gh api -X PUT "repos/$GH_REPO/environments/$env" --silent \
+    -F 'deployment_branch_policy[protected_branches]=false' \
+    -F 'deployment_branch_policy[custom_branch_policies]=true'
+done
+gh api -X POST "repos/$GH_REPO/environments/staging/deployment-branch-policies" --silent \
+  -f name=main -f type=branch
+gh api -X POST "repos/$GH_REPO/environments/production/deployment-branch-policies" --silent \
+  -f name='v*' -f type=tag
+```
+
+- Check: this prints `staging branch main` and `production tag v*`, nothing else:
+
+  ```bash
+  for env in staging production; do
+    gh api "repos/$GH_REPO/environments/$env/deployment-branch-policies" \
+      --jq ".branch_policies[] | \"$env \(.type) \(.name)\""
+  done
+  ```
+
+- Back: `echo '{"deployment_branch_policy":null}' | gh api -X PUT "repos/$GH_REPO/environments/<env>" --input -`
+
+**3. Server address and host key.** Adds two secrets to each environment. The host key is read over
+your own, already trusted, connection.
+
+```bash
+hostkey=$(ssh "deploy@$HOST" cat /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f1,2)
+[ -n "$hostkey" ] && for env in staging production; do
+  printf '%s' "$HOST" | gh secret set DEPLOY_HOST --env "$env"
+  printf '%s %s\n' "$HOST" "$hostkey" | gh secret set DEPLOY_KNOWN_HOSTS --env "$env"
+done
+```
+
+- Check: `gh secret list --env staging` and `gh secret list --env production` show both names.
+- Back: `gh secret delete <name> --env <env>`.
+
+**4. Source map token.** Create a new token in GlitchTip (**Profile → Auth Tokens**,
+`project:releases` only) and paste it at each prompt.
+
+```bash
+gh secret set SENTRY_AUTH_TOKEN --env staging
+gh secret set SENTRY_AUTH_TOKEN --env production
+```
+
+- Check and back: as in step 3. Without the token images still build, only without the upload.
+
+**5. New deploy key, beside the old one.** The server accepts both keys from here on; the
+environments get the new one. The private key exists only in a private temporary folder and is
+deleted at the end.
+
+```bash
+dir=$(mktemp -d)
+ssh-keygen -q -t ed25519 -N '' -C "github-actions-$(date +%F)" -f "$dir/key"
+ssh-keygen -lf "$dir/key.pub"   # note the SHA256:... fingerprint of the new key
+{ echo; cat "$dir/key.pub"; } | ssh "deploy@$HOST" \
+  'cp -p ~/.ssh/authorized_keys ~/.ssh/authorized_keys.bak && cat >> ~/.ssh/authorized_keys'
+```
+
+Try it, without your own keys or SSH settings:
+
+```bash
+ssh -F /dev/null -i "$dir/key" -o IdentitiesOnly=yes -o IdentityAgent=none "deploy@$HOST" true && echo OK
+```
+
+Only after `OK`, store it. The last line deletes the local copy whatever happened before it:
+
+```bash
+for env in staging production; do gh secret set DEPLOY_SSH_KEY --env "$env" < "$dir/key"; done
+rm -rf "$dir"
+```
+
+- Check: both `gh secret list --env <env>` show all four names. If one is missing, repeat the step
+  with another new key.
+- Back: `gh secret delete DEPLOY_SSH_KEY --env <env>` for both, then on the server
+  `cp -p ~/.ssh/authorized_keys.bak ~/.ssh/authorized_keys`. If no repository secret holds an older
+  key, deploys stop until the environments have a working one.
+
+**6. Check deploy.** Deploys the newest green `main` to staging again, then the running release to
+production.
+
+```bash
+sha=$(gh run list --workflow ci --branch main --event push --status success -L 1 --json headSha --jq '.[0].headSha')
+gh workflow run staging.yml --ref main -f sha="$sha"
+```
+
+When it is green, and if the newest release is the one production runs and its run is less than 30
+days old, re-run only its deploy job. It puts the same images in place again:
+
+```bash
+run=$(gh run list --workflow release -L 1 --json databaseId --jq '.[0].databaseId')
+job=$(gh run view "$run" --json jobs --jq '.jobs[] | select(.name == "deploy / deploy") | .databaseId')
+gh run rerun --job "$job"
+```
+
+- Check: both runs are green; the `images (web)` log of the staging run has no
+  `source map upload failed`, and GlitchTip lists the release `sha-<commit>`. On the server,
+  `sudo journalctl -u ssh --since '1 hour ago' | grep 'Accepted publickey for deploy'` shows the new
+  key's fingerprint at the time of each deploy.
+- Back: as in step 5. A failed deploy leaves the running version in place.
+
+**7. No repository-level copies.** The environments must be the only place.
+
+```bash
+gh secret list
+for name in DEPLOY_HOST DEPLOY_KNOWN_HOSTS DEPLOY_SSH_KEY SENTRY_AUTH_TOKEN; do
+  gh secret delete "$name"   # "not found" is fine
+done
+```
+
+- Check: `gh secret list` shows none of the four. Then repeat the staging deploy of step 6: it now
+  proves that all the values come from the environment.
+- Back: there is no undo. If a deploy reports an empty secret, set it in the environment (steps 3 to 5).
+
+**8. Proof from a branch.** A throw-away workflow prints whether each secret is empty, never a value.
+
+```bash
+git switch -c chore/secret-proof origin/main
+cat > .github/workflows/secret-proof.yml <<'YAML'
+name: secret-proof
+on: push
+permissions: {}
+jobs:
+  no-environment:
+    runs-on: ubuntu-24.04
+    steps:
+      - &proof
+        shell: bash
+        env:
+          A: ${{ secrets.DEPLOY_HOST }}
+          B: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          C: ${{ secrets.DEPLOY_SSH_KEY }}
+          D: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          bad=0
+          for v in A B C D; do
+            if [[ -z "${!v}" ]]; then echo "$v is empty"; else echo "::error::$v is set"; bad=1; fi
+          done
+          exit "$bad"
+  with-environment:
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [staging, production]
+    runs-on: ubuntu-24.04
+    environment:
+      name: ${{ matrix.environment }}
+      deployment: false
+    steps:
+      - *proof
+YAML
+git add .github/workflows/secret-proof.yml
+git commit -m "chore: secret proof" && git push -u origin chore/secret-proof
+```
+
+- Check: `no-environment` is green with four `is empty` lines. Both `with-environment` jobs are
+  refused before their first step, because the branch is not allowed to deploy to the environment.
+- Clean up:
+
+  ```bash
+  gh run delete "$(gh run list --branch chore/secret-proof --workflow secret-proof -L 1 --json databaseId --jq '.[0].databaseId')"
+  git push origin --delete chore/secret-proof
+  git switch --detach origin/main && git branch -D chore/secret-proof
+  ```
+
+**9. Remove the old key.** On the server (`ssh deploy@<server-ip>`), and keep that session open until
+the end. Find the old CI key: the fingerprint that logged in during the deploys before step 5.
+
+```bash
+ssh-keygen -lf ~/.ssh/authorized_keys
+sudo journalctl -u ssh --since '7 days ago' | grep 'Accepted publickey for deploy'
+```
+
+Stop if a person or another service also logs in with that key: give them their own key first.
+Compare it with your own (`ssh-keygen -lf <your key>.pub`). Then:
+
+```bash
+old='SHA256:<fingerprint of the old CI key>'
+cd ~/.ssh && cp -p authorized_keys authorized_keys.bak
+while IFS= read -r line || [ -n "$line" ]; do
+  fp=$(printf '%s\n' "$line" | ssh-keygen -lf - 2>/dev/null | cut -d' ' -f2)
+  [ "$fp" = "$old" ] || printf '%s\n' "$line"
+done < authorized_keys.bak > authorized_keys.new
+diff authorized_keys.bak authorized_keys.new   # only the old key's line is gone
+```
+
+Only when `diff` shows just the old key: `cat authorized_keys.new > authorized_keys`.
+
+- Check: a new login with your own key works from a second terminal, `ssh-keygen -lf` no longer lists
+  the old fingerprint, and the staging deploy of step 6 is green once more.
+- Back, in the open session: `cat ~/.ssh/authorized_keys.bak > ~/.ssh/authorized_keys`.
+- Finish: `rm ~/.ssh/authorized_keys.bak ~/.ssh/authorized_keys.new` on the server, delete any saved
+  copy of the old private key, revoke the old GlitchTip token, and `unset HOST hostkey` locally.
 
 ## Error tracking (GlitchTip)
 
@@ -468,7 +712,8 @@ shell stays in `/opt/app/prod`:
      staging stack's with `SENTRY_ENVIRONMENT=staging`). It is read when the container starts,
      not baked into the image, and the browser gets it per page; it is public by design, since the
      browser sends with it (through the `/monitoring` tunnel on the app's own origin, UL-177).
-     The source map upload token is a real secret: the `SENTRY_AUTH_TOKEN` GitHub Actions secret,
+     The source map upload token is a real secret: `SENTRY_AUTH_TOKEN` in both GitHub
+     environments (see "Deploy secrets"),
      created under **Profile → Auth Tokens** with `project:releases` only, next to the
      `SENTRY_URL`, `SENTRY_ORG` and `SENTRY_WEB_PROJECT` repository variables
      (`apps/web/README.md`, "Error reporting").

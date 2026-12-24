@@ -619,8 +619,9 @@ older line would move it backwards, so deploys always name an explicit version (
   (`.github/rulesets/release-create.json`), and only a reviewed PR can change one, so a tag on a
   feature branch or an unmerged commit never becomes an image. Until then, any writer can push a
   `release/X.Y` branch, so check the branch before you publish.
-- **Release tags are immutable** once the rulesets are applied (`.github/rulesets/tags.json`): a
-  `v*` tag cannot be moved or deleted, except by an org admin.
+- **Release tags belong to org admins** once the rulesets are applied (`.github/rulesets/tags.json`):
+  nobody else can create, move or delete a `v*` tag. Publishing a release creates its tag, so an org
+  admin publishes it.
 - **A human publishes.** A release created by a workflow's `GITHUB_TOKEN` does not trigger
   `release.yml`, so publish in the UI or with `gh release create` and your own token.
 - **Hotfix:** fix it in a PR to `main`, cherry-pick the commit to `release/x.y` through a PR, then
@@ -689,8 +690,8 @@ The rules live as code in `.github/repo-settings.json` and `.github/rulesets/`, 
   the lead too.
 - **Secret scanning and push protection:** on, so GitHub flags committed secrets and rejects a
   push that contains a known token format.
-- **`release/*` and `v*` tags:** only an org admin creates a `release/*` branch; tags cannot be
-  moved or deleted except by an org admin.
+- **`release/*` and `v*` tags:** only an org admin creates a `release/*` branch, and only an org
+  admin creates, moves or deletes a `v*` tag.
 
 **Who approves.** The team is horizontal: every developer has write access through the org team
 `devs`, so any teammate's approval counts, on every path (the TZ asks for cross-review, not the
