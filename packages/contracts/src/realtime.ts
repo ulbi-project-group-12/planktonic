@@ -11,6 +11,7 @@ import { BoardPositionSchema, TaskKeySchema } from './task.js';
 import { ThreadReplyResponse } from './thread.js';
 import { ProjectKey } from './project.js';
 import { WorkspaceSlug } from './workspace.js';
+import { NotificationItem } from './notification.js';
 
 /**
  * The realtime contract: how a client opens the socket, what the server sends over it and which
@@ -152,6 +153,9 @@ export const PROJECT_ADDED_EVENT = 'project:added';
 export const PROJECT_REMOVED_EVENT = 'project:removed';
 /** `project:changed`: this user's role in a project changed (UL-572). Sent to `user:{id}` after the commit. The client refetches the project card and its member list, so the admin controls follow the new role without a reload. At most once and only a UI hint: every action is checked by the server. */
 export const PROJECT_CHANGED_EVENT = 'project:changed';
+export const WORKSPACE_CHANGED_EVENT = 'workspace:changed';
+
+export const NOTIFICATION_NEW_EVENT = 'notification:new';
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -465,6 +469,16 @@ export const MentionNewEvent = z.object({
 });
 
 export type MentionNewEvent = z.infer<typeof MentionNewEvent>;
+/**
+ * `notification:new`: a notification was committed for this user (UL-342). Sent to `user:{id}`
+ * after the commit with the same full item `GET /notifications` returns, so the client patches
+ * its cache without a refetch. At most once: a reconnect invalidates the notification queries.
+ */
+export const NotificationNewEvent = z.object({
+  notification: NotificationItem,
+});
+
+export type NotificationNewEvent = z.infer<typeof NotificationNewEvent>;
 
 /**
  * `task:created`: a task was created from a message (UL-285), so the message gets its plaque. Sent
@@ -603,6 +617,23 @@ export const ProjectChangedEvent = z.object({
 export type ProjectChangedEvent = z.infer<typeof ProjectChangedEvent>;
 
 /**
+ * `workspace:changed`: this user's own access to a workspace changed: their role (`role`) or the
+ * membership itself (`removed`). Sent to `user:{id}` of the people concerned only, after the
+ * commit. It names no role and nobody else: the client reads the workspace again, together with
+ * what depends on the workspace role. At most once and only a UI hint: every action is checked by
+ * the server. `at` is when the change was made, by the database clock.
+ *
+ * Sent today for a transfer of ownership (UL-877), once to the former owner and once to the new one.
+ */
+export const WorkspaceChangedEvent = z.object({
+  workspaceSlug: WorkspaceSlug,
+  kind: z.enum(['role', 'removed']),
+  at: z.iso.datetime(),
+});
+
+export type WorkspaceChangedEvent = z.infer<typeof WorkspaceChangedEvent>;
+
+/**
  * `account:impersonation` (UL-550, ADR-0007 §7.8): support signed in as this user, read-only, or
  * that sign-in ended. Sent to the user's own sessions (`user:{id}`), never to the impersonation
  * session itself; the client shows a notice. The letter is the durable copy; this is the in-app one.
@@ -688,9 +719,11 @@ export interface ServerToClientEvents {
   [PROJECT_ADDED_EVENT]: (event: ProjectAddedEvent) => void;
   [PROJECT_REMOVED_EVENT]: (event: ProjectRemovedEvent) => void;
   [PROJECT_CHANGED_EVENT]: (event: ProjectChangedEvent) => void;
+  [WORKSPACE_CHANGED_EVENT]: (event: WorkspaceChangedEvent) => void;
   [ACCOUNT_IMPERSONATION_EVENT]: (event: AccountImpersonationEvent) => void;
   [AI_STATUS_EVENT]: (event: AiStatusEvent) => void;
   [AI_DELTA_EVENT]: (event: AiDeltaEvent) => void;
+  [NOTIFICATION_NEW_EVENT]: (event: NotificationNewEvent) => void;
 }
 
 /**
@@ -728,8 +761,10 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [PROJECT_ADDED_EVENT]: ProjectAddedEvent,
   [PROJECT_REMOVED_EVENT]: ProjectRemovedEvent,
   [PROJECT_CHANGED_EVENT]: ProjectChangedEvent,
+  [WORKSPACE_CHANGED_EVENT]: WorkspaceChangedEvent,
   [AI_STATUS_EVENT]: AiStatusEvent,
   [AI_DELTA_EVENT]: AiDeltaEvent,
+  [NOTIFICATION_NEW_EVENT]: NotificationNewEvent,
 } as const satisfies {
   [E in keyof ServerToClientEvents]: z.ZodType<Parameters<ServerToClientEvents[E]>[0]>;
 };

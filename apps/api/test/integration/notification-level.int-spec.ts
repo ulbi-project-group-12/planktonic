@@ -18,6 +18,7 @@ import {
   MentionNotificationProcessor,
   type MentionNotificationResult,
 } from '../../src/modules/notifications/mention-notification.processor.js';
+import type { NotificationEventsService } from '../../src/modules/notifications/notification-events.service.js';
 import { NotificationLevelRepository } from '../../src/modules/notifications/notification-level.repository.js';
 import { NotificationService } from '../../src/modules/notifications/notification.service.js';
 import { NotificationsRepository } from '../../src/modules/notifications/notifications.repository.js';
@@ -30,7 +31,13 @@ function processor() {
   const prisma = stand.prisma as unknown as PrismaService;
   const repository = new NotificationsRepository(prisma);
   const service = new NotificationService(repository, new NotificationLevelRepository(prisma));
-  return new MentionNotificationProcessor(service, repository);
+  // Events are covered in notifications.int-spec; here the announce is a no-op.
+  const events = { publishNew: () => Promise.resolve() };
+  return new MentionNotificationProcessor(
+    service,
+    repository,
+    events as unknown as NotificationEventsService,
+  );
 }
 
 async function user(name: string): Promise<string> {

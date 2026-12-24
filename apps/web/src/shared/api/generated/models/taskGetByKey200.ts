@@ -45,6 +45,8 @@ export type TaskGetByKey200 = {
    */
   dueAt: string | null;
   /** @nullable */
+  blockedReason: string | null;
+  /** @nullable */
   sourceMessage?: TaskGetByKey200SourceMessage;
   checklist?: TaskGetByKey200ChecklistItem[];
   thread?: TaskGetByKey200Thread;

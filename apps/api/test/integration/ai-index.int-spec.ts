@@ -5,7 +5,7 @@ import type { INestApplicationContext } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
 import { type Job, Queue, Worker } from 'bullmq';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AiIndexCommandService } from '../../src/cli/ai-index/ai-index-command.service.js';
 import { CliModule } from '../../src/cli/cli.module.js';
 import { EXIT, runAiCommand } from '../../src/cli/run-cli.js';
@@ -179,7 +179,11 @@ describe('indexing a channel', () => {
   it('deletes the row of a window without text and sends nothing', async () => {
     const { channelId, ids } = await channelWith(2);
     await index(channelId);
-    for (const id of ids) await deleteMessage(app(), channelId, id);
+    // Not through the route: that removes the row itself (UL-389).
+    await stand.prisma.message.updateMany({
+      where: { id: { in: ids } },
+      data: { body: '', bodyText: '', deletedAt: new Date() },
+    });
 
     expect(await sentBy(channelId)).toEqual([]);
     expect(await chunks()).toEqual([]);
@@ -220,16 +224,38 @@ describe('a vector whose text changed meanwhile', () => {
   it('is dropped after an edit and after a deletion', async () => {
     const { channelId, ids } = await channelWith(31);
     fake.whileOpen = async () => {
+      fake.whileOpen = undefined;
       expect((await patchMessage(app(), channelId, ids[0]!, 'newer', 1)).ok).toBe(true);
       expect((await deleteMessage(app(), channelId, ids[30]!)).ok).toBe(true);
     };
 
     // Message 1 is in the first window only, message 31 in the last one.
-    expect(await index(channelId)).toMatchObject({ counts: { embedded: 1, stale: 2 } });
-    expect((await chunks()).map(({ windowSeq }) => windowSeq)).toEqual([11n]);
+    expect(await index(channelId)).toMatchObject({
+      outcome: 'DONE',
+      counts: { embedded: 3, stale: 2 },
+    });
 
-    expect(await sentBy(channelId)).toHaveLength(2);
-    expect((await chunks())[0]?.content).toContain('\nnewer\n');
+    expect(fake.inputs.map((inputs) => inputs.length)).toEqual([3, 2]);
+    const rows = await chunks();
+    expect(rows.map(({ windowSeq }) => windowSeq)).toEqual([1n, 11n, 21n]);
+    expect(rows[0]?.content).toContain('\nnewer\n');
+    expect(rows.flatMap(({ messageIds }) => messageIds)).not.toContain(ids[30]);
+    expect(await sentBy(channelId)).toEqual([]);
+  });
+
+  it('is not made at all when the message is deleted while the call waits for its slot', async () => {
+    const { channelId, ids } = await channelWith(2);
+    const acquire = gate.acquire.bind(gate);
+    vi.spyOn(gate, 'acquire').mockImplementationOnce(async (...args) => {
+      const slot = await acquire(...args);
+      expect((await deleteMessage(app(), channelId, ids[0]!)).ok).toBe(true);
+      return slot;
+    });
+
+    expect(await index(channelId)).toMatchObject({ outcome: 'DONE', counts: { embedded: 1 } });
+
+    expect(fake.inputs.flat()).toEqual([expect.not.stringContaining(`${SECRET} 1\n`)]);
+    expect((await chunks()).map(({ messageIds }) => messageIds)).toEqual([[ids[1]]]);
   });
 
   it.each([
@@ -264,6 +290,48 @@ describe('a vector whose text changed meanwhile', () => {
 
       expect(await write.pending).toEqual({ written: 0, stale: 1, deleted: 0 });
       expect(await chunks()).toEqual([]);
+    },
+    caseTimeout(1),
+  );
+});
+
+describe('the clean-up after a refusal', () => {
+  it(
+    'leaves a row that another job replaced after it was read',
+    async () => {
+      const { channelId, ids } = await channelWith(2);
+      await index(channelId);
+      // Not through the route: that removes the old row (UL-389).
+      await stand.prisma.message.update({ where: { id: ids[0]! }, data: { bodyText: 'newer' } });
+      const { name } = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
+      const messages = await repository().readMessages(channelId, [1n]);
+      const [chunk] = buildChannelChunks(name!, [1n], messages, MODEL);
+      const [stored] = await chunks();
+
+      const cleanUp = await stand.prisma.$transaction(
+        async (tx) => {
+          // The other job: it has replaced the row and has not committed yet.
+          await tx.$queryRaw`SELECT id FROM channels WHERE id = ${channelId}::uuid FOR SHARE`;
+          await tx.aiChunk.update({
+            where: { id: stored!.id },
+            data: { content: chunk!.content, contentHash: chunk!.contentHash },
+          });
+          const [{ pid }] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
+          // Reads the old row, then its delete waits for the row.
+          const pending = repository().write(channelId, MODEL, [1n], [], [chunk!]);
+          pending.catch(() => undefined);
+          await waitFor(async () => {
+            const waiting = await stand.prisma.$queryRaw<{ pid: number }[]>`
+              SELECT pid FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`;
+            expect(waiting).toHaveLength(1);
+          });
+          return { pending };
+        },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
+      );
+
+      expect(await cleanUp.pending).toEqual({ written: 0, stale: 0, deleted: 0 });
+      expect(await chunks()).toMatchObject([{ id: stored!.id, contentHash: chunk!.contentHash }]);
     },
     caseTimeout(1),
   );

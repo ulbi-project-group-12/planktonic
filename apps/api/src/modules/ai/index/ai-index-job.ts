@@ -7,24 +7,43 @@ export interface AiIndexCounts {
   deleted: number;
   /** Vectors dropped because their text changed meanwhile. */
   stale: number;
+  /** Chunks left out by the whole job: their text was refused or got a vector nobody can use. */
+  refused: number;
+  /** Chunks left out by the whole job: their text changed at every try. */
+  unsettled: number;
+}
+
+/** The provider gave nothing usable for a whole channel. Final: a retry would pay for it again. */
+export class AiIndexNothingStoredError extends Error {
+  constructor(channelId: string, refused: number) {
+    super(
+      `AI index: nothing of the channel ${channelId} is in the index, chunks left out: ${String(refused)}`,
+    );
+    this.name = 'AiIndexNothingStoredError';
+  }
 }
 
 /**
- * `PAUSED`: there is more to do, the job goes to the back of the queue. `DISABLED`: the admin's
- * switch is off, or the server has no embedding provider. The counts are those of the last run
- * when a job was paused or delayed.
+ * `PARTIAL`: every window was tried, and the index is not complete: `refused` and `unsettled` chunks
+ * are not in it, or a row of another model is. `PAUSED`: there is more to do, the job goes to the
+ * back of the queue. `DISABLED`: the admin's switch is off, or the server has no embedding provider;
+ * nothing more is sent, but an earlier call of the job may have been. All counts but those two are
+ * of the last run when a job was paused or delayed.
  */
 export interface AiIndexResult {
-  outcome: 'DONE' | 'SKIPPED' | 'DISABLED' | 'PAUSED';
+  outcome: 'DONE' | 'PARTIAL' | 'SKIPPED' | 'DISABLED' | 'PAUSED';
   counts?: AiIndexCounts;
 }
 
 export interface AiIndexRun {
   data: unknown;
-  /** Replaces the job's data, so a later run continues there. Ids and numbers only. */
+  /** Replaces the job's data, so a later run continues there. Ids, numbers and the model's name only. */
   save: (data: Record<string, string>) => Promise<void>;
-  /** Ask before every model call: the switch may turn while a long job runs. */
-  enabled: () => boolean;
+  /**
+   * Right before every model call: throws `AiDisabledError` when the admin has switched AI off, and
+   * `AiSwitchUnknownError` when that cannot be told. The handler lets the second one through.
+   */
+  confirmSend: () => Promise<void>;
 }
 
 /**

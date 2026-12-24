@@ -4,15 +4,28 @@ import { AiEmbedder } from '../ai-embedder.js';
 import { AI_PRIORITY } from '../ai-priority.js';
 import { AiChunkRepository } from './ai-chunk.repository.js';
 import type { AiIndexJobHandler, AiIndexResult, AiIndexRun } from './ai-index-job.js';
-import { ChannelWindowIndexer, countsText, isIndexed, noCounts } from './channel-window-indexer.js';
+import {
+  AI_INDEX_SLICE_MS,
+  ChannelWindowIndexer,
+  countsText,
+  isIndexed,
+  WindowProgress,
+  WindowState,
+} from './channel-window-indexer.js';
 import { windowsOfSeq } from './channel-windows.js';
 
 const EVENT = OUTBOX_EVENTS['ai.index.windows'];
+
+/** The event names the message's place; a job that had to wait also remembers its windows. */
+const JobData = EVENT.payload.extend(WindowState.shape);
 
 /**
  * Builds the one or two windows of a changed message again (UL-389). The job names the message's
  * place, never its text: the windows are read as they are when it runs, so jobs may repeat, run
  * late or in any order.
+ *
+ * It says nothing about the rest of the channel, which may not be indexed at all: a text that was
+ * left out ends it `PARTIAL`, also when the channel has no other row.
  */
 @Injectable()
 export class ChannelWindowsHandler implements AiIndexJobHandler {
@@ -27,25 +40,29 @@ export class ChannelWindowsHandler implements AiIndexJobHandler {
     this.indexer = new ChannelWindowIndexer(chunks, embedder);
   }
 
-  async run({ data, enabled }: AiIndexRun): Promise<AiIndexResult> {
-    const { channelId, seq } = EVENT.payload.parse(data);
+  async run({ data, save, confirmSend }: AiIndexRun): Promise<AiIndexResult> {
+    const job = JobData.parse(data);
+    const { channelId, seq } = job;
     const { model } = this.embedder;
-    if (model === null || !enabled()) return { outcome: 'DISABLED' };
+    if (model === null) return { outcome: 'DISABLED' };
     const channel = await this.chunks.findChannel(channelId);
     if (!isIndexed(channel)) return { outcome: 'SKIPPED' };
 
-    const counts = noCounts();
-    const outcome = await this.indexer.index(
-      {
-        channelId,
-        channelName: channel.name,
-        model,
-        windows: windowsOfSeq(BigInt(seq), channel.lastSeq),
-        priority: AI_PRIORITY.BACKGROUND,
-        enabled,
-      },
-      counts,
-    );
+    const progress = new WindowProgress(model, job);
+    const { counts } = progress;
+    const tried = await this.indexer.index({
+      channelId,
+      channelName: channel.name,
+      model,
+      windows: windowsOfSeq(BigInt(seq), channel.lastSeq),
+      priority: AI_PRIORITY.BACKGROUND,
+      confirmSend,
+      deadline: Date.now() + AI_INDEX_SLICE_MS,
+      progress,
+      // `seq` again every time: without it the job could not go on after a delay.
+      save: () => save({ channelId, seq, ...progress.data() }),
+    });
+    const outcome = tried === 'DONE' && counts.refused + counts.unsettled > 0 ? 'PARTIAL' : tried;
     // One line per edit and deletion of the whole product: not at the normal level.
     this.logger.debug(`channel ${channelId} seq ${seq}: ${outcome} ${countsText(counts)}`);
     return { outcome, counts };

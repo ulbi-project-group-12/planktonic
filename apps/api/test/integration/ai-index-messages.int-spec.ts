@@ -26,6 +26,7 @@ import {
   deleteMessage,
   deleteReply,
   patchMessage,
+  patchReply,
   postMessage,
   postReply,
 } from './support/http.js';
@@ -63,7 +64,7 @@ afterEach(() => {
 function job(
   name: string,
   data: Record<string, string>,
-  configured = true,
+  { configured = true, enabled = true } = {},
 ): Promise<AiIndexResult> {
   const embedder = new AiEmbedder(
     configured
@@ -84,7 +85,7 @@ function job(
       new ChannelWindowsHandler(repository, embedder),
     ],
     embedder,
-    settingsStub(),
+    settingsStub({ 'ai.enabled': enabled }),
     new MetricsService(),
   );
   const fakeJob = { name, data, updateData: () => Promise.resolve() };
@@ -278,7 +279,9 @@ describe('deleting a message', () => {
     expect(await chunks()).toEqual([]);
     const [event] = await events();
     const data = event!.payload as Record<string, string>;
-    expect(await job('reindex-windows', data, false)).toEqual({ outcome: 'DISABLED' });
+    expect(await job('reindex-windows', data, { configured: false })).toEqual({
+      outcome: 'DISABLED',
+    });
   });
 
   it('works in a channel that was never indexed', async () => {
@@ -327,24 +330,52 @@ describe('deleting a message', () => {
 });
 
 describe('editing a message', () => {
-  it('keeps the rows until the job embeds the one window again', async () => {
+  it('takes the rows of the old text at once and has the one window built again', async () => {
     const { channelId, ids } = await indexed(25);
     const before = await chunks();
 
     expect((await patchMessage(app(), channelId, ids[4]!, 'edited', 1)).status).toBe(200);
 
-    expect(await chunks()).toEqual(before);
+    expect(await rowsWith(ids[4]!, textOf(5))).toEqual([]);
+    expect(await chunks()).toEqual([before[1]]);
     expect(await events()).toMatchObject([{ payload: { channelId, seq: '5' } }]);
     expect((await rebuild()).sent).toEqual([expect.stringContaining('\nedited\n')]);
-    expect(await rowsWith('', textOf(5))).toEqual([]);
     expect((await chunks())[1]).toEqual(before[1]);
+  });
+
+  it('leaves no row with the old text while AI is off', async () => {
+    const { channelId, ids } = await indexed(2);
+
+    expect((await patchMessage(app(), channelId, ids[0]!, 'removed', 1)).status).toBe(200);
+    expect(await rowsWith(ids[0]!, textOf(1))).toEqual([]);
+
+    const [event] = await events();
+    const data = event!.payload as Record<string, string>;
+    expect(await job('reindex-windows', data, { enabled: false })).toEqual({ outcome: 'DISABLED' });
+    expect(await rowsWith(ids[0]!, textOf(1))).toEqual([]);
+  });
+
+  it('removes a row that names an edited reply', async () => {
+    const { channelId, ids } = await indexed(1);
+    const before = await chunks();
+    const response = await postReply(app(), channelId, ids[0]!, 'a reply');
+    const reply = (await response.json()) as { id: string };
+    await insertThreadChunk(channelId, ids[0]!, reply.id);
+
+    const edited = await patchReply(app(), channelId, ids[0]!, reply.id, 'edited', 1);
+    expect(edited.status).toBe(200);
+
+    expect(await chunks()).toEqual(before);
+    expect(await events()).toEqual([]);
   });
 
   it('sends nothing when the text is the same', async () => {
     const { channelId, ids } = await indexed(2);
+    const before = await chunks();
 
     expect((await patchMessage(app(), channelId, ids[0]!, textOf(1), 1)).status).toBe(200);
 
+    expect(await chunks()).toEqual(before);
     expect((await rebuild()).sent).toEqual([]);
   });
 
@@ -364,16 +395,39 @@ describe('a deletion and the indexer at once', () => {
     const [edit] = await events();
     fake.reset();
     fake.whileOpen = async () => {
+      fake.whileOpen = undefined;
       expect((await deleteMessage(app(), channelId, ids[0]!)).status).toBe(200);
     };
 
     const data = edit!.payload as Record<string, string>;
     expect(await job('reindex-windows', data)).toMatchObject({
-      counts: { embedded: 0, stale: 1 },
+      outcome: 'DONE',
+      counts: { embedded: 1, stale: 1 },
     });
 
-    expect(fake.inputs.flat().join()).toContain(textOf(1));
-    expect(await chunks()).toEqual([]);
+    const [first, second, ...more] = fake.inputs.flat();
+    expect(first).toContain(textOf(1));
+    expect(second).not.toContain(textOf(1));
+    expect(more).toEqual([]);
+    expect((await chunks()).map(({ messageIds }) => messageIds)).toEqual([[ids[1]]]);
+  });
+
+  it('ends with one current row per window when both jobs run at once', async () => {
+    const { channelId, ids } = await indexed(25);
+    await patchMessage(app(), channelId, ids[14]!, 'edited', 1);
+    const [edit] = await events();
+
+    await Promise.all([
+      index(channelId),
+      job('reindex-windows', edit!.payload as Record<string, string>),
+    ]);
+
+    const rows = await chunks();
+    expect(rows.map(({ windowSeq }) => windowSeq)).toEqual([1n, 11n]);
+    for (const { content } of rows) expect(content).toContain('\nedited\n');
+    fake.reset();
+    await index(channelId);
+    expect(fake.requests).toHaveLength(0);
   });
 
   it(

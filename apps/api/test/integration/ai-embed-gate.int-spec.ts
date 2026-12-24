@@ -78,6 +78,19 @@ it('keeps a fifth of the day for people', async () => {
   expect(await counters(AI_EMBED_GATE_KEY)).toEqual({ day: 1000, background: 800, minute: 3 });
 });
 
+it('refuses background calls after one cost more than its estimate and went over their share', async () => {
+  const slot = await acquire(700, BULK);
+  await gate.settle(AI_EMBED_GATE_KEY, BULK, 200, slot.allowed ? slot.day : undefined);
+  expect(await counters(AI_EMBED_GATE_KEY)).toMatchObject({ day: 900, background: 900 });
+
+  for (const priority of [BACKGROUND, BULK]) {
+    expect(await acquire(1, priority)).toMatchObject({ allowed: false, reason: 'day' });
+  }
+  // Spent tokens do not come back: people have what is left of the day, not the whole fifth.
+  expect(await acquire(101, INTERACTIVE)).toMatchObject({ allowed: false, reason: 'day' });
+  expect(await acquire(100, INTERACTIVE)).toMatchObject({ allowed: true });
+});
+
 it('looks with the same limits without taking anything', async () => {
   await acquire(600);
 

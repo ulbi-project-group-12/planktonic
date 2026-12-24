@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { expect, it } from 'vitest';
@@ -72,4 +72,24 @@ it('explains an empty history', async () => {
   expect(
     await screen.findByText('No standup days yet: the first one appears after the scheduled time.'),
   ).toBeInTheDocument();
+});
+
+it.each([
+  { status: 500, kept: true },
+  { status: 429, kept: true },
+  { status: 401, kept: false },
+  { status: 403, kept: false },
+  { status: 404, kept: false },
+])('a refresh that fails with $status keeps the loaded days: $kept (UL-854)', async (failed) => {
+  server.use(
+    http.get(url, () => HttpResponse.json({ runs: [run('2026-12-10', 3)], nextBefore: null })),
+  );
+  const { queryClient } = renderWithApi(<StandupHistory workspaceSlug={slug} projectKey={key} />);
+  expect(await screen.findByText('3 answers')).toBeInTheDocument();
+
+  server.use(http.get(url, () => HttpResponse.json(null, { status: failed.status })));
+  await act(() => queryClient.refetchQueries());
+
+  expect(await screen.findByText('Couldn’t load the standup history')).toBeInTheDocument();
+  expect(screen.queryAllByText('3 answers')).toHaveLength(failed.kept ? 1 : 0);
 });

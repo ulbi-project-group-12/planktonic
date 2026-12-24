@@ -15,7 +15,9 @@ import {
   postMessage,
   postReply,
 } from './support/http.js';
+import { raceUnderChannelLock } from './support/locks.js';
 import { useStand } from './support/stand.js';
+import { caseTimeout } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
 
@@ -212,6 +214,35 @@ describe('pins against Postgres', () => {
     expect(tombstone.status).toBe(404);
     expect(await tombstone.json()).toMatchObject({ code: 'message.not_found' });
   });
+
+  it.each([
+    { name: 'deleting', method: 'DELETE', path: '', status: 200, pins: 0 },
+    { name: 'replying to', method: 'POST', path: '/replies', status: 201, pins: 1 },
+  ])(
+    '$name a message while someone pins it: both succeed, no deadlock (UL-895)',
+    async ({ method, path, status, pins }) => {
+      const channelId = await createChannel(stand.prisma);
+      const message = await send(channelId, 'pinned right now');
+      const reader = await createUser(channelId, true);
+      const url = `${await app().getUrl()}/api/channels/${channelId}/messages/${message.id}${path}`;
+      const headers = {
+        'content-type': 'application/json',
+        authorization: await authorization(app()),
+      };
+      const body = JSON.stringify({ clientMsgId: randomUUIDv7(), body: 'reply' });
+
+      const { write, other } = await raceUnderChannelLock(
+        stand.prisma,
+        DEFAULT_AUTHOR_ID,
+        () => fetch(url, { method, headers, ...(method === 'POST' && { body }) }),
+        () => pin(channelId, message.id, reader),
+      );
+
+      expect({ write: write.status, pin: other.status }).toEqual({ write: status, pin: 200 });
+      expect(await stand.prisma.pin.count({ where: { messageId: message.id } })).toBe(pins);
+    },
+    caseTimeout(2),
+  );
 
   it('a malformed message id is a validation error', async () => {
     const channelId = await createChannel(stand.prisma);

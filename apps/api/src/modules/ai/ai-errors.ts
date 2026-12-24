@@ -92,14 +92,25 @@ export class AiEmbedFailedError extends Error {
   }
 }
 
-export type AiEmbedResponseProblem = 'count' | 'index' | 'dimension' | 'not_a_number';
+export type AiEmbedResponseProblem =
+  | 'count'
+  | 'index'
+  | 'dimension'
+  /** Not finite in float4, the type of the column. */
+  | 'not_a_number'
+  /** Its length is 0 or endless in float4, so its cosine distance to anything is NaN. */
+  | 'no_direction';
 
-/** The model answered with vectors that cannot be stored. The tokens were spent anyway. */
+/** The model answered with vectors that cannot be stored or compared. The tokens were spent anyway. */
 export class AiEmbedResponseInvalidError extends Error {
   constructor(
     readonly problem: AiEmbedResponseProblem,
     readonly model: string,
     readonly tokens: number,
+    /** The places of the inputs whose own vector was refused; empty when the whole answer is bad. */
+    readonly inputs: readonly number[] = [],
+    /** The vectors of the other inputs, by place: paid for, and good to store. */
+    readonly usable: ReadonlyMap<number, readonly number[]> = new Map(),
   ) {
     super(`AI embedding response rejected (${problem}) from model ${model}`);
     this.name = 'AiEmbedResponseInvalidError';

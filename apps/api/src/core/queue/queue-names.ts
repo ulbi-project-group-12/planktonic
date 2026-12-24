@@ -18,6 +18,10 @@ export const QUEUES = {
   filesSweep: 'files.sweep',
   /** A task got a new assignee (UL-292): the notification of UL-345 starts here. */
   taskAssigned: 'task.assigned',
+  /** Hourly scan for deadlines within the next 24 hours (UL-309): writes `task.due_soon` events. */
+  tasksDeadline: 'tasks.deadline',
+  /** A task's deadline is near (UL-309): the notification of UL-345 starts here. */
+  taskDueSoon: 'task.due_soon',
   /** Mention notifications (UL-341): a `mention.created` outbox event → `notify()` per person. */
   notifyMention: 'notify.mention',
   /** Thread digests (UL-347): a reply opens a 10-minute window, its delayed job notifies. */

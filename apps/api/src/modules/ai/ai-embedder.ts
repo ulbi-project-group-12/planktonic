@@ -23,16 +23,26 @@ export const AI_EMBED_MAX_INPUT_CHARS = 4_000;
 /** One request's ceiling, its body included: a batch of short texts takes seconds. */
 export const AI_EMBED_TIMEOUT_MS = 60_000;
 
+/**
+ * The highest usage an answer may report: this many times the estimate, plus a fixed part for short
+ * texts. A number above it is a mistake of the server: counted as is, it would close the key until
+ * midnight for nothing.
+ */
+const USAGE_CAP_FACTOR = 10;
+const USAGE_CAP_EXTRA_TOKENS = 100;
+
 export interface AiEmbedRequest {
   /** At most `batchSize` texts of up to AI_EMBED_MAX_INPUT_CHARS each. */
   inputs: readonly string[];
   /** The priority of the job that asks: background work leaves a part of the limits to people. */
   priority: AiPriority;
+  /** Runs once a slot is taken, right before the request goes out; a throw stops it unsent. */
+  beforeSend?: () => Promise<void>;
   signal?: AbortSignal;
 }
 
 export interface AiEmbedResult {
-  /** One vector of AI_CHUNK_DIM finite numbers per input, in the order of the inputs. */
+  /** One vector of AI_CHUNK_DIM numbers, finite in float4, per input, in the order of the inputs. */
   vectors: number[][];
   model: string;
   tokens: number;
@@ -118,7 +128,7 @@ export class AiEmbedder {
     return this.config?.batchSize ?? 1;
   }
 
-  async embed({ inputs, priority, signal }: AiEmbedRequest): Promise<AiEmbedResult> {
+  async embed({ inputs, priority, beforeSend, signal }: AiEmbedRequest): Promise<AiEmbedResult> {
     if (this.client === null || this.config === null) throw new AiEmbedNotConfiguredError();
     const { model, batchSize, limits } = this.config;
     // A larger call could cost more than a whole day allows and wait for ever.
@@ -135,9 +145,16 @@ export class AiEmbedder {
     const estimate = estimateEmbedTokens(inputs);
     const slot = await this.gate.acquire(AI_EMBED_GATE_KEY, priority, { limits, cost: estimate });
     if (!slot.allowed) throw new ProviderGateBusyError(slot);
+    try {
+      await beforeSend?.();
+    } catch (error) {
+      // Nothing was sent, so the tokens go back to the day.
+      await this.gate.settle(AI_EMBED_GATE_KEY, priority, -estimate, slot.day);
+      throw error;
+    }
 
     const call = `model=${model} inputs=${String(inputs.length)}`;
-    // The SDK's own timeout ends with the headers: this one also covers a body that never comes.
+    // One limit for the whole call, a body that never comes included.
     const deadline = new AbortController();
     const timer = setTimeout(() => {
       deadline.abort();
@@ -151,7 +168,7 @@ export class AiEmbedder {
       );
     } catch (error) {
       const status = error instanceof APIError ? (error as { status?: number }).status : undefined;
-      const kind = failureKind(error, signal, deadline.signal);
+      const kind = failureKind(error, deadline.signal);
       this.logger.warn(
         `embed failed ${call} status=${String(status ?? 'none')} error=${kind} durationMs=${durationSince(startedAt)}`,
       );
@@ -164,27 +181,29 @@ export class AiEmbedder {
     }
     await this.gate.succeeded(AI_EMBED_GATE_KEY);
 
-    const tokens = usedTokens(response, estimate) ?? estimate;
+    const { used, discarded } = reportedTokens(response, estimate);
+    if (discarded.length > 0) {
+      this.logger.warn(
+        `embed usage discarded ${call} reported=${discarded.join(',')} estimate=${String(estimate)}`,
+      );
+    }
+    const tokens = used ?? estimate;
     await this.gate.settle(AI_EMBED_GATE_KEY, priority, tokens - estimate, slot.day);
 
     const vectors = readVectors(response, inputs.length);
     const usage = `${call} tokens=${String(tokens)} durationMs=${durationSince(startedAt)}`;
-    if (typeof vectors === 'string') {
-      this.logger.warn(`embed rejected problem=${vectors} ${usage}`);
-      throw new AiEmbedResponseInvalidError(vectors, model, tokens);
+    if (!Array.isArray(vectors)) {
+      const { problem, inputs: refused, usable } = vectors;
+      this.logger.warn(`embed rejected problem=${problem} ${usage}`);
+      throw new AiEmbedResponseInvalidError(problem, model, tokens, refused, usable);
     }
     this.logger.log(`embed ok ${usage}`);
     return { vectors, model, tokens };
   }
 }
 
-/** An abort has another class before the headers than in the body: name both by their cause. */
-function failureKind(
-  error: unknown,
-  caller: AbortSignal | undefined,
-  deadline: AbortSignal,
-): string {
-  if (caller?.aborted) return 'APIUserAbortError';
+/** The SDK gets the time limit as a signal, so it would name it a cancel by the caller. */
+function failureKind(error: unknown, deadline: AbortSignal): string {
   if (deadline.aborted) return 'APIConnectionTimeoutError';
   return error instanceof Error ? error.constructor.name : 'unknown';
 }
@@ -196,41 +215,78 @@ function field(value: unknown, name: string): unknown {
     : undefined;
 }
 
-/**
- * What the provider counted. A number far above the estimate is a mistake of the server: counted as
- * is, it would close the key until midnight for nothing.
- */
-function usedTokens(response: unknown, estimate: number): number | undefined {
-  const highest = estimate * 10 + 100;
+/** What the provider counted, and the numbers it reported that cannot be right. */
+function reportedTokens(
+  response: unknown,
+  estimate: number,
+): { used?: number; discarded: number[] } {
+  const highest = estimate * USAGE_CAP_FACTOR + USAGE_CAP_EXTRA_TOKENS;
   const usage = field(response, 'usage');
-  return [field(usage, 'prompt_tokens'), field(usage, 'total_tokens')].find(
-    (value): value is number =>
-      Number.isSafeInteger(value) && (value as number) > 0 && (value as number) <= highest,
-  );
+  const discarded: number[] = [];
+  for (const value of [field(usage, 'prompt_tokens'), field(usage, 'total_tokens')]) {
+    if (typeof value !== 'number') continue;
+    if (Number.isSafeInteger(value) && value > 0 && value <= highest)
+      return { used: value, discarded };
+    discarded.push(value);
+  }
+  return { discarded };
 }
 
 /** The vectors in the order of the inputs, or why the answer cannot be used. */
-function readVectors(response: unknown, count: number): number[][] | AiEmbedResponseProblem {
+function readVectors(
+  response: unknown,
+  count: number,
+):
+  | number[][]
+  | { problem: AiEmbedResponseProblem; inputs?: number[]; usable?: Map<number, number[]> } {
   const items = field(response, 'data');
-  if (!Array.isArray(items) || items.length !== count) return 'count';
+  if (!Array.isArray(items) || items.length !== count) return { problem: 'count' };
   const byIndex = new Map<number, unknown>();
   for (const item of items as unknown[]) {
     const index = field(item, 'index');
     if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= count)
-      return 'index';
+      return { problem: 'index' };
     byIndex.set(index, field(item, 'embedding'));
   }
   // `count` items on fewer places: some input has two vectors and another one none.
-  if (byIndex.size !== count) return 'index';
+  if (byIndex.size !== count) return { problem: 'index' };
 
-  const vectors: number[][] = [];
+  const usable = new Map<number, number[]>();
+  // These two depend on the text, so the caller learns which ones: the rest can go without them.
+  const refused: number[] = [];
+  let problem: AiEmbedResponseProblem | undefined;
   for (let index = 0; index < count; index += 1) {
     const vector = byIndex.get(index);
-    if (!Array.isArray(vector) || vector.length !== AI_CHUNK_DIM) return 'dimension';
-    if (!vector.every((value) => Number.isFinite(value))) return 'not_a_number';
-    vectors.push(vector as number[]);
+    if (!Array.isArray(vector) || vector.length !== AI_CHUNK_DIM) return { problem: 'dimension' };
+    const bad = vectorProblem(vector);
+    if (bad === undefined) {
+      usable.set(index, vector as number[]);
+    } else {
+      problem ??= bad;
+      refused.push(index);
+    }
   }
-  return vectors;
+  return problem === undefined ? [...usable.values()] : { problem, inputs: refused, usable };
+}
+
+function vectorProblem(vector: unknown[]): 'not_a_number' | 'no_direction' | undefined {
+  if (!vector.every(isFloat4)) return 'not_a_number';
+  return hasDirection(vector as number[]) ? undefined : 'no_direction';
+}
+
+/** The column holds float4: a number that is finite here may still be too large for it. */
+function isFloat4(value: unknown): boolean {
+  return typeof value === 'number' && Number.isFinite(Math.fround(value));
+}
+
+/** pgvector sums the squares in float4 as well, where tiny ones become 0 and huge ones infinite. */
+function hasDirection(vector: readonly number[]): boolean {
+  let squares = 0;
+  for (const value of vector) {
+    const stored = Math.fround(value);
+    squares = Math.fround(squares + Math.fround(stored * stored));
+  }
+  return squares > 0 && Number.isFinite(squares);
 }
 
 function durationSince(startedAt: number): string {

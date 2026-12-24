@@ -126,7 +126,7 @@ A database health ping goes controller → service → an indicator in `src/core
 - **Write** (new messages today; edits, reactions, threads and uploads later): reading plus an
   active channel. A write path checks it twice: `can(user, 'channel.message.send', { channel })`
   before its transaction (403 `message.send_forbidden`), then `canSendMessageFacts` on the facts it
-  re-reads inside the transaction under row locks (channel `FOR UPDATE` first, memberships
+  re-reads inside the transaction under row locks (channel `FOR NO KEY UPDATE` first, memberships
   `FOR SHARE`), so a removal or an archive cannot slip between the check and the write. There is
   no separate `assertCanWrite`: a write path takes this pair and passes its own error code.
 - **Manage** (rename, describe, archive, invite, remove members): `can(user, 'channel.manage')`,
@@ -525,31 +525,67 @@ queue position and its job moves to the delayed set without spending an attempt.
 a new interactive `POST /ai/requests` answer 429 `ai.quota_exhausted`. Keys are `ai:gate:<key>:*`.
 The embedding key `embed:shared` (UL-387) has limits of its own, from `AI_SHARED_EMBED_RPM` and
 `AI_SHARED_EMBED_TPD`, and its day window counts tokens: a call reserves an estimate, which the
-provider's usage then corrects.
+provider's usage then corrects. So the fifth of the day kept for people is a reserve by estimate: a
+background call that costs more than its estimate can take some of it, and after that background
+calls are refused until the next UTC day.
 A handler must let `ProviderGateBusyError` through, and the whole job runs again after it, so a
 handler that makes several model calls must keep what it already has.
 
 **The AI search index (UL-387).** An `ai.index` job cuts the messages of a public or private channel
-into windows of up to 20, 10 apart by `seq`, embeds their text and stores each as a row of
-`ai_chunks`. A window whose `content_hash` is stored is not sent again, so a retry or a second run
-only does what is missing. The messages of a batch are read right before its call, so a deletion can
-miss at most the call in flight. The model runs outside any transaction: before a write the windows
-are read again under a lock on the channel, and a vector whose text has changed is dropped. Calls go
-through `AiEmbedder` and the gate key `embed:shared`, whose day window counts tokens
-(`AI_SHARED_EMBED_TPD`); a job that finds the gate closed moves to the delayed set. Without the
-`EMBED_*` variables, or with `ai.enabled` off, a job ends `DISABLED` and no text leaves the server.
-Until the worker has read the settings, a job waits.
+into windows of up to 20, 10 apart by `seq`, and embeds their text. A window gives one row of
+`ai_chunks`, or several when its text is over 4000 characters: `(window_seq, part)` names a row, and a
+reader of the index must expect every part. A row whose `content_hash` is stored is not sent again, so
+a retry or a second run only does what is missing. The hash covers the model too: after a change of
+`AI_EMBED_MODEL` a run sends the whole channel again, and a job that was under way starts from the
+beginning.
+
+- **What leaves the server.** Right before each call, after the wait for a slot, the job asks the
+  switch `ai.enabled` (`aiSwitchState`) and reads the messages of the batch again. A text that was
+  edited or deleted by then is not sent; the batch is built again. Only a request that is already on
+  its way can still carry it. Switching AI off stops the next calls the same way: the job ends
+  `DISABLED`, and what earlier calls sent stays sent. Nothing at all is sent when AI is off, or the
+  `EMBED_*` variables are missing, before the first call.
+- **The switch.** The worker's copy of the settings counts for 60 s after it was read (ADR-0007). When
+  it is older and cannot be read again, nothing more is sent, and the job waits in the delayed set
+  without spending an attempt.
+- **What is stored.** The model runs outside any transaction. Before a write the windows are read
+  again under a lock on the channel, a vector whose text has changed is dropped, and the new text is
+  sent. A place whose text changes at each of 3 tries is left out (`unsettled`).
+- **Limits.** Calls go through `AiEmbedder` and the gate key `embed:shared`, whose day window counts
+  tokens (`AI_SHARED_EMBED_TPD`); a job that finds the gate closed moves to the delayed set.
+- **Refusals.** A text the provider refuses (400, 413, 422) or answers with an unusable vector is left
+  out (`refused`) and logged as `<window seq>:<part>`, and the rest of the channel is indexed.
+
+How the job ends:
+
+- `DONE`: every window was tried, nothing was left out, and all rows are of the current model. What
+  people send behind the job's place meanwhile waits for the next run. A channel without any text ends
+  so too, with an empty index.
+- `PARTIAL`: some chunks were left out, or a worker that still ran with another model wrote rows
+  meanwhile. Run the command again; after a change of the model, once the old worker has stopped.
+- failed, without a retry: some chunks were refused and the index has none of this channel made by the
+  current model (rows of another model do not count), or 20 were refused on one page of 50 windows.
+  The model name or the provider is wrong then.
+- `SKIPPED`: the channel was deleted, or is not one that is indexed.
+
 Direct and group conversations are not indexed. A whole channel is indexed from the server CLI
 ([docs/platform-admin.md](../../docs/platform-admin.md#index-a-channel-for-the-ai-search)). A new
 source is a handler in `AI_INDEX_JOBS`; its jobs carry ids only, and every one names a priority.
 
-Deleting a message deletes the `ai_chunks` rows that name it in the same transaction (UL-389), so a
-worker that is behind or switched off never leaves deleted text in the index. A deletion and an edit
-also write `ai.index.windows`, whose job builds the one or two windows around that message again at
-the priority `BACKGROUND`; until it runs, an edited window keeps its old text, so a search must read
-the text from the live messages, never from `content`. The job also runs in a channel
-nobody indexed yet and embeds only those windows. If indexing is off when the job runs, it ends
-without building them, and `ai reindex-channel` fills the gap later.
+**A deleted or edited message leaves the index at once (UL-389).** The transaction that deletes a
+message, or changes its text, also deletes the `ai_chunks` rows that name it. From its commit on no row
+holds the old text, whatever the worker, the switch or the provider do. An edit that leaves the plain
+text as it was keeps its rows. Both also write `ai.index.windows`, whose job builds the one or two
+windows around the message again at the priority `BACKGROUND`, with the same rules as above. It
+answers for these windows only: a text that was left out ends it `PARTIAL`, never as a failure because
+the rest of the channel is not indexed.
+
+The price: until that job has run, the other messages of those windows (up to 19 in each) are not
+found by the vector search, except through a neighbouring window. That takes seconds, or up to a day
+when the provider's quota is spent. When AI is off as the job runs, or the job fails for good, they
+stay out until another change nearby or `ai reindex-channel`. The job also runs in a channel nobody
+indexed yet and embeds only those windows. Names of people and channels in `content` can be old, so a
+search must show the text of the live messages, never `content`.
 
 **AI requests whose job is lost (UL-847).** Every minute `ai.request_sweep` looks at the open
 `ai_requests` older than 2 minutes. The state of the `ai.generate` job in Redis decides, not the
@@ -814,9 +850,11 @@ e.g. `pnpm --filter @app/api start | pnpm dlx pino-pretty`.
   the id in `x-request-id`. A line written while a request is handled has the same `req` record.
 - The request record holds the method, the URL, `requestId`, `instanceId` and, on the completion
   line of an authenticated request, `userId`. Headers, cookies and bodies are never logged. The
-  URL loses the `token` and `X-Amz-*` query params and the invite token of
-  `/api/invites/:token` (logged as `/api/invites/[redacted]`). A new route with a secret in its
-  path must be added to `SECRET_PATH_SEGMENTS` in `src/core/logging/request-logging.ts`.
+  URL loses the `token`, `code`, `q` (search text) and `X-Amz-*` query params and the invite
+  token of `/api/invites/:token` (logged as `/api/invites/[redacted]`). A new route with a secret
+  in its path must be added to `SECRET_PATH_SEGMENTS` in `src/core/logging/request-logging.ts`.
+  Traefik's access log is separate and keeps the query string; Alloy cuts it before Loki
+  (docs/prod-compose.md).
 - `redact` is the second net for values a manual log call or a future serializer accidentally
   includes: the authorization, proxy-authorization, cookie, set-cookie, `x-hub-signature-256`
   and Telegram secret headers of any `headers` object one level down (`req`, `res`, a socket
@@ -858,7 +896,7 @@ exported variables first, then the repo-root `.env` in development.
 - **Privacy, the logs' rule (UL-169):** SDK 11 has no `sendDefaultPii`; its `dataCollection`
   defaults collect bodies, headers, cookies and query params, so every category is switched off
   in `src/core/errors/error-reporting.ts`. `beforeSend` (`scrubEvent`) is the second net: the
-  request keeps only its method and the URL as the logs filter it (no `token`/`X-Amz-*` param, no
+  request keeps only its method and the URL as the logs filter it (no `token`/`q`/`X-Amz-*` param, no
   invite token), user, breadcrumbs, extra data and frame variables are removed, and an exception
   message keeps only its first line, at most 300 characters, with bearer values and JWTs replaced
   by `[redacted]` (Prisma lists a call's arguments, message text among them, from line two on).

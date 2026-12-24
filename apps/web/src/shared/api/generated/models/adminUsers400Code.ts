@@ -5,9 +5,8 @@
  * OpenAPI spec version: 1.0.0
  */
 
-export type MessagesCreate400Code =
-  (typeof MessagesCreate400Code)[keyof typeof MessagesCreate400Code];
+export type AdminUsers400Code = (typeof AdminUsers400Code)[keyof typeof AdminUsers400Code];
 
-export const MessagesCreate400Code = {
+export const AdminUsers400Code = {
   validationfailed: 'validation.failed',
 } as const;

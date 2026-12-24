@@ -114,6 +114,61 @@ describe('MessagesRepository.create', () => {
     );
     expect(findUnique).toHaveBeenCalledTimes(1);
   });
+
+  describe('when a file is already attached (UL-881)', () => {
+    const FILE = '00000000-0000-7000-8000-0000000000f1';
+    const attachedFile = {
+      id: FILE,
+      channel_id: CHANNEL,
+      uploader_id: AUTHOR,
+      status: 'READY',
+      completed: true,
+      attached: true,
+    };
+
+    /** `stored` is what the key finds once the transaction has ended; before that, nothing. */
+    function sendWithTakenFile(stored: MessageRow | null) {
+      let ended = false;
+      const findUnique = vi.fn(() => Promise.resolve(ended ? stored : null));
+      const create = vi.fn();
+      const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
+        const result = await callback({
+          $queryRaw: mockQueryRaw([...publicChannelFacts, [attachedFile]]),
+          message: { create },
+        });
+        ended = true;
+        return result;
+      });
+      const result = setup(findUnique, $transaction).create(
+        CHANNEL,
+        AUTHOR,
+        KEY,
+        'hello',
+        canSend,
+        undefined,
+        undefined,
+        [FILE],
+      );
+      return { result, findUnique, create };
+    }
+
+    it('answers with the message the first copy of the send stored meanwhile', async () => {
+      const { result, findUnique, create } = sendWithTakenFile(row);
+
+      await expect(result).resolves.toEqual({ row, created: false });
+      expect(create).not.toHaveBeenCalled();
+      expect(findUnique).toHaveBeenLastCalledWith({
+        where: { authorId_clientMsgId: { authorId: AUTHOR, clientMsgId: KEY } },
+      });
+    });
+
+    it('refuses the file when the author has no message under the key', async () => {
+      const { result, create } = sendWithTakenFile(null);
+
+      await expect(result).resolves.toBe('attachment_invalid');
+      expect(create).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('MessagesRepository.update', () => {
@@ -134,6 +189,7 @@ describe('MessagesRepository.update', () => {
       const findUnique = vi.fn().mockResolvedValue(currentRow);
       const tx = {
         $queryRaw: mockQueryRaw(publicChannelFacts),
+        $executeRaw: vi.fn().mockResolvedValue(0),
         message: { updateMany, findUnique },
       };
       return callback(tx);
@@ -162,7 +218,11 @@ describe('MessagesRepository.update', () => {
       };
       const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
         callback({
-          $queryRaw: mockQueryRaw([...publicChannelFacts, [{ body: bodyBefore }]]),
+          $queryRaw: mockQueryRaw([
+            ...publicChannelFacts,
+            [{ body: bodyBefore, body_text: bodyBefore }],
+          ]),
+          $executeRaw: vi.fn().mockResolvedValue(0),
           message: {
             updateMany: vi.fn().mockResolvedValue({ count: 1 }),
             findUnique: vi.fn().mockResolvedValue({ ...updatedRow, ...stored }),
@@ -353,6 +413,7 @@ describe('MessagesRepository.update', () => {
     let capturedTx:
       | {
           $queryRaw: ReturnType<typeof vi.fn>;
+          $executeRaw: ReturnType<typeof vi.fn>;
           message: { updateMany: ReturnType<typeof vi.fn>; findUnique: ReturnType<typeof vi.fn> };
         }
       | undefined;
@@ -361,6 +422,7 @@ describe('MessagesRepository.update', () => {
       const findUnique = vi.fn().mockResolvedValue(updatedRow);
       capturedTx = {
         $queryRaw: vi.fn().mockImplementation(mockQueryRaw(publicChannelFacts)),
+        $executeRaw: vi.fn().mockResolvedValue(0),
         message: { updateMany, findUnique },
       };
       return callback(capturedTx);
@@ -730,7 +792,13 @@ describe('the AI search index (UL-389)', () => {
     canModerate: () => false,
   };
 
-  function transaction(type: string, stored: Partial<MessageRow> = {}, count = 1) {
+  /** `before`: the text an edit replaces. */
+  function transaction(
+    type: string,
+    stored: Partial<MessageRow> = {},
+    count = 1,
+    before = 'hello',
+  ) {
     const [channels, ...rest] = publicChannelFacts;
     // DM: the caller's and the peer's workspace rows, the caller's membership, the peer.
     const direct = [
@@ -748,6 +816,7 @@ describe('the AI search index (UL-389)', () => {
       $queryRaw: mockQueryRaw([
         [{ ...channels?.[0], type, project_id: type === 'PUBLIC' ? PROJECT : null }],
         ...(type === 'PUBLIC' ? rest : direct),
+        [{ body: before, body_text: before }],
       ]),
       $executeRaw,
       message: {
@@ -781,12 +850,15 @@ describe('the AI search index (UL-389)', () => {
     ]);
   });
 
-  it('queues the windows of an edit and removes nothing', async () => {
-    const { tx, $executeRaw, repository } = transaction('PUBLIC');
+  it.each([
+    ['removes the rows of an edited text', 'hello', 1],
+    ['keeps the rows of a text that stays the same', 'edited', 0],
+  ])('%s and queues the windows', async (_name, before, removals) => {
+    const { tx, $executeRaw, repository } = transaction('PUBLIC', {}, 1, before);
 
     await repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, access);
 
-    expect($executeRaw).not.toHaveBeenCalled();
+    expect($executeRaw).toHaveBeenCalledTimes(removals);
     expect(outbox.add.mock.calls).toEqual([
       [tx, 'ai.index.windows', { channelId: CHANNEL, seq: '1' }],
     ]);

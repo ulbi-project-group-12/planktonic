@@ -4,6 +4,7 @@ import { type ChannelType, Prisma } from '../../../generated/prisma/client.js';
 import {
   buildChannelChunks,
   type ChannelChunk,
+  chunkHash,
   windowEnd,
   type WindowMessage,
 } from './channel-windows.js';
@@ -20,6 +21,7 @@ export interface StoredChunk {
   windowSeq: bigint;
   part: number;
   contentHash: string;
+  model: string;
 }
 
 export interface EmbeddedChunk {
@@ -39,11 +41,7 @@ export interface ChunkWriteResult {
  * BullMQ keeps the message of a failed job.
  */
 export class AiChunkWriteError extends Error {
-  constructor(
-    readonly code: string,
-    /** The same vectors would fail again. */
-    readonly permanent = false,
-  ) {
+  constructor(readonly code: string) {
     super(`AI index: the chunks were not written (${code})`);
     this.name = 'AiChunkWriteError';
   }
@@ -53,8 +51,8 @@ export const chunkKey = ({ windowSeq, part }: { windowSeq: bigint; part: number 
   `${String(windowSeq)}:${String(part)}`;
 
 /**
- * With `removeMessageFromIndex` below, all that writes `ai_chunks`. It reads messages without a user: a reader's rights are
- * applied where the chunks are searched, never here.
+ * With `removeMessageFromIndex` below, all that writes `ai_chunks`. It reads messages without a user:
+ * a reader's rights are applied where the chunks are searched, never here.
  */
 @Injectable()
 export class AiChunkRepository {
@@ -75,23 +73,39 @@ export class AiChunkRepository {
     return readStoredChunks(this.prisma, channelId, windows);
   }
 
+  /** The models that made the rows the index has of the channel. */
+  async storedModels(channelId: string): Promise<string[]> {
+    // Not `distinct`: Prisma would read a row per chunk and compare them here.
+    const rows = await this.prisma.aiChunk.groupBy({
+      by: ['model'],
+      where: { sourceType: 'CHANNEL_WINDOW', sourceId: channelId },
+    });
+    return rows.map(({ model }) => model);
+  }
+
   /**
    * Writes what still holds. The embedding call happened outside any transaction, so the text may
    * have changed since: under a lock on the channel the windows are read and built again, a vector
    * is stored only when its text is still the current one, and rows of these windows that the
    * current text no longer has are deleted.
    *
-   * Every send, edit and deletion of a message locks the channel row `FOR UPDATE` first, so while
+   * Every send, edit and deletion of a message locks the channel row `FOR NO KEY UPDATE` first, so while
    * this holds it `FOR SHARE` no message can change: an old text never replaces a newer one, and a
    * deletion comes either before the read here or after the commit, when it can see the row
-   * (UL-389 relies on this). Lock order: channel, then `ai_chunks`.
+   * (`removeMessageFromIndex` relies on this). Lock order: channel, then `ai_chunks`.
+   *
+   * `leftOut` are chunks that get no vector now. A stored row of an older text of theirs goes
+   * too: it may hold words that were edited or deleted since. One that differs only in its model
+   * stays: its text is right, and after a wrong model name it must not be paid for again.
    */
   async write(
     channelId: string,
     model: string,
     windows: readonly bigint[],
     embedded: readonly EmbeddedChunk[],
+    leftOut: readonly ChannelChunk[] = [],
   ): Promise<ChunkWriteResult> {
+    const leftOutKeys = new Set(leftOut.map(chunkKey));
     const vectors = new Map(embedded.map(({ chunk, vector }) => [chunk, vectorLiteral(vector)]));
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -108,18 +122,26 @@ export class AiChunkRepository {
         const current = new Map(
           buildChannelChunks(channel.name, windows, messages, model).map((chunk) => [
             chunkKey(chunk),
-            chunk.contentHash,
+            chunk,
           ]),
         );
-        const gone = (await readStoredChunks(tx, channelId, windows)).filter(
-          (row) => !current.has(chunkKey(row)),
-        );
-        if (gone.length > 0) {
-          await tx.aiChunk.deleteMany({ where: { id: { in: gone.map(({ id }) => id) } } });
-        }
+        const gone = (await readStoredChunks(tx, channelId, windows)).filter((row) => {
+          const chunk = current.get(chunkKey(row));
+          if (!chunk) return true;
+          if (!leftOutKeys.has(chunkKey(row))) return false;
+          return chunkHash(row.model, chunk.messageIds, chunk.content) !== row.contentHash;
+        });
+        // By the hash that was read, too: another job shares the channel lock and may have put a new
+        // vector into the same row since. PostgreSQL checks it again after waiting for that job.
+        const { count: deleted } =
+          gone.length === 0
+            ? { count: 0 }
+            : await tx.aiChunk.deleteMany({
+                where: { OR: gone.map(({ id, contentHash }) => ({ id, contentHash })) },
+              });
 
         const valid = embedded.filter(
-          ({ chunk }) => current.get(chunkKey(chunk)) === chunk.contentHash,
+          ({ chunk }) => current.get(chunkKey(chunk))?.contentHash === chunk.contentHash,
         );
         if (valid.length > 0) {
           const rows = valid.map(
@@ -150,7 +172,7 @@ export class AiChunkRepository {
         return {
           written: valid.length,
           stale: embedded.length - valid.length,
-          deleted: gone.length,
+          deleted,
         };
       });
     } catch (error) {
@@ -162,12 +184,13 @@ export class AiChunkRepository {
 }
 
 /**
- * Deletes every row that names a message, in the transaction that deletes the message (UL-389): its
- * text must be out of the index when that commits, however far behind the worker is. Not a read for
- * a user. By `message_ids` alone, so it covers rows of any source.
+ * Deletes every row that names a message, in the transaction that deletes the message or changes its
+ * text (UL-389): the old text must be out of the index when that commits, however far behind the
+ * worker is and whether AI is on or off. Not a read for a user. By `message_ids` alone, so it covers
+ * rows of any source.
  *
- * The caller holds the channel row `FOR UPDATE`, so no index write is half-way: one that came first
- * is visible here, one that comes later no longer finds the message. Lock order: channel, then
+ * The caller holds the channel row `FOR NO KEY UPDATE`, so no index write is half-way: one that came
+ * first is visible here, one that comes later no longer finds the old text. Lock order: channel, then
  * `ai_chunks`, as in `write`.
  */
 export function removeMessageFromIndex(
@@ -221,14 +244,11 @@ function readStoredChunks(
 ): Promise<StoredChunk[]> {
   return db.aiChunk.findMany({
     where: { sourceType: 'CHANNEL_WINDOW', sourceId: channelId, windowSeq: { in: [...windows] } },
-    select: { id: true, windowSeq: true, part: true, contentHash: true },
+    select: { id: true, windowSeq: true, part: true, contentHash: true, model: true },
   });
 }
 
-/** The column holds float4: a number that is finite here may still be too large for it. */
+/** AiEmbedder has checked the size and that every number fits the column. */
 function vectorLiteral(vector: readonly number[]): string {
-  if (!vector.every((value) => Number.isFinite(Math.fround(value)))) {
-    throw new AiChunkWriteError('vector_out_of_range', true);
-  }
   return `[${vector.join(',')}]`;
 }
