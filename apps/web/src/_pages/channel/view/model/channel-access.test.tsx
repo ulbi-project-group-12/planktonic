@@ -1,8 +1,14 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { type QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import {
+  type QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+  useQuery,
+} from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, createQueryClient } from '@/shared/api';
+import { applyChannelRemoved } from '@/entities/channel';
+import { ApiError, createQueryClient, getChannelGetByIdQueryKey } from '@/shared/api';
 import { useChannelRefused } from './channel-access';
 import { linkedMessagesKey } from './linked-message';
 import { messagesQueryKey } from './messages';
@@ -198,6 +204,34 @@ describe('useChannelRefused', () => {
     first.hook.unmount();
     queryClient.clear();
     expect(setup(queryClient).refused()).toBe(false);
+  });
+
+  it('takes a removal from the channel for a refusal, until a read sent after it', async () => {
+    const { ask, refused } = setup();
+    // The page of the channel is still finding out: its rows stay in the cache meanwhile.
+    const page = new QueryObserver(queryClient, {
+      queryKey: getChannelGetByIdQueryKey('dev', CHANNEL),
+      queryFn: () => new Promise(() => {}),
+    }).subscribe(() => undefined);
+    const live = await ask('live');
+    const lookup = await ask('lookup');
+    act(() => {
+      void applyChannelRemoved(queryClient, { channelIds: [OTHER] });
+    });
+    expect(refused()).toBe(false);
+    act(() => {
+      void applyChannelRemoved(queryClient, { channelIds: [CHANNEL.toUpperCase()] });
+    });
+    await waitFor(() => {
+      expect(refused()).toBe(true);
+    });
+    await lookup.ok();
+    await live.ok();
+    expect(queryClient.getQueryData(keysOf(CHANNEL).lookup)).toBeUndefined();
+    expect(refused()).toBe(true);
+    await (await ask('live')).ok();
+    expect(refused()).toBe(false);
+    page();
   });
 
   it('is of one client: another tab or session finds out by itself', async () => {

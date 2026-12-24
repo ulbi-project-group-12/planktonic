@@ -53,27 +53,44 @@ describe('withNewerCopies', () => {
     expect(withNewerCopies([tombstone], [row('a', 2)])).toEqual([tombstone]);
   });
 
-  it('lets the caller keep what only the replaced row carries', () => {
-    const tasks: MessageResponse['tasks'] = [];
-    const rows = withNewerCopies([{ ...row('a', 1), tasks }], [row('a', 2)], (old, copy) => ({
-      ...copy,
-      tasks: old.tasks,
-    }));
-    expect(rows).toEqual([{ ...row('a', 2), tasks }]);
+  const tasks: MessageResponse['tasks'] = [];
+  const thread = { replyCount: 1, lastReplyAt: DELETED_AT, recentReplierIds: [] };
+  const reactions: MessageResponse['reactions'] = [];
+
+  it('keeps what an event does not carry, from the page or from a cached copy', () => {
+    const extras = { tasks, thread, reactions };
+    const rich = { ...row('a', 1), ...extras };
+    expect(withNewerCopies([rich], [], [row('a', 2)])).toEqual([{ ...row('a', 2), ...extras }]);
+    // The cached copy has taken the same event, or has missed it.
+    for (const version of [1, 2]) {
+      const cached = { ...row('a', version), ...extras };
+      expect(withNewerCopies([row('a', 1)], [cached], [row('a', 2)])).toEqual([
+        { ...row('a', 2), ...extras },
+      ]);
+    }
+  });
+
+  it('brings no chips back that a cached copy no longer has, nor onto a tombstone', () => {
+    const page = { ...row('a', 1), thread, reactions };
+    expect(withNewerCopies([page], [row('a', 2)])).toEqual([{ ...row('a', 2), thread }]);
+    const tombstone = row('a', 2, DELETED_AT);
+    expect(withNewerCopies([page], [], [tombstone])).toEqual([{ ...tombstone, thread }]);
   });
 });
 
 describe('followMessageChanges', () => {
-  it('collects the changes of its channel and client until it is stopped', () => {
+  it('collects the newest copies of its channel and client until it is stopped', () => {
     const client = createQueryClient();
     noteMessageChange(client, CHANNEL, row('early', 2));
     const { changes, stop } = followMessageChanges(client, CHANNEL);
+    noteMessageChange(client, CHANNEL, row('a', 1));
+    noteMessageChange(client, CHANNEL, row('a', 3));
     noteMessageChange(client, CHANNEL.toUpperCase(), row('a', 2));
     noteMessageChange(client, 'another', row('b', 2));
     noteMessageChange(createQueryClient(), CHANNEL, row('c', 2));
-    expect(changes).toEqual([row('a', 2)]);
+    expect(changes()).toEqual([row('a', 3)]);
     stop();
     noteMessageChange(client, CHANNEL, row('late', 2));
-    expect(changes).toHaveLength(1);
+    expect(changes()).toEqual([]);
   });
 });

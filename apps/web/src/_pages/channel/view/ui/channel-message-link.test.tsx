@@ -1,10 +1,12 @@
 import { act, configure, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { MessageResponse } from '@app/contracts';
 import { onlineManager, type QueryClient } from '@tanstack/react-query';
 import type { Ref } from 'react';
 import { type VirtuosoHandle, VirtuosoMockContext, type VirtuosoProps } from 'react-virtuoso';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { applyChannelRemoved } from '@/entities/channel';
 import { server } from '@/shared/api-mocks-node';
 import { createQueryClient, sessionStore } from '@/shared/api';
 import { uuidv7 } from '@/shared/lib';
@@ -18,6 +20,7 @@ import {
   applyMessageDeletedEvent,
   applyMessageNewEvent,
   applyMessageUpdatedEvent,
+  applyThreadSummary,
   messagesQueryKey,
   returnToLatestMessages,
 } from '../model/messages';
@@ -282,7 +285,11 @@ async function serveChannel({
     while (all.length < to) all.push(message(all.length + 1, id));
     from = to - 49;
   };
-  return { channelId: id, asked, latest, older, list, window, byId, reads, grow };
+  /** A change on the server that no live event tells of. */
+  const change = (seq: number, fields: Partial<MessageResponse>) => {
+    Object.assign(all[seq - 1] ?? {}, fields);
+  };
+  return { channelId: id, change, asked, latest, older, list, window, byId, reads, grow };
 }
 
 const subject = (channelId: string, target?: number, sendCount = 0) => (
@@ -1343,6 +1350,103 @@ describe('a link to a message of the channel (UL-859)', () => {
       }
       expect(screen.queryByText('edited 36 v3')).not.toBeInTheDocument();
       expect(screen.getByText('foreign 37')).toBeInTheDocument();
+    });
+
+    it('keeps the threads of messages that are edited meanwhile', async () => {
+      const { channelId, asked, byId, change } = await serveChannel({ count: 80, liveFrom: 41 });
+      const view = open(channelId);
+      await screen.findByText('foreign 80');
+      const threadOf = (replyCount: number) => ({
+        replyCount,
+        lastReplyAt: new Date().toISOString(),
+        recentReplierIds: [],
+      });
+      // Only the page of the link holds this one.
+      change(35, { thread: threadOf(2) });
+      const { held, release } = gate();
+      byId.held = held;
+      view.go(38);
+      await waitFor(() => {
+        expect(asked.byId).toHaveLength(1);
+      });
+      act(() => {
+        applyThreadSummary(view.queryClient, channelId, idOf(42), threadOf(3));
+        for (const seq of [35, 42]) {
+          applyMessageUpdatedEvent(view.queryClient, channelId, {
+            message: { ...message(seq, channelId), version: 2, body: `edited ${String(seq)}` },
+          });
+        }
+      });
+      expect(await screen.findByText('edited 42')).toBeInTheDocument();
+      expect(screen.getByText(/3 replies/)).toBeInTheDocument();
+      release();
+      expect(await screen.findByText('foreign 38')).toBeInTheDocument();
+      expect(screen.getByText('edited 42')).toBeInTheDocument();
+      expect(screen.getByText('edited 35')).toBeInTheDocument();
+      expect(screen.getByText(/2 replies/)).toBeInTheDocument();
+      expect(screen.getByText(/3 replies/)).toBeInTheDocument();
+    });
+
+    it('brings the open window up to date when its link is opened again', async () => {
+      const { channelId, asked, change, window } = await serveChannel({
+        count: 80,
+        liveFrom: 41,
+      });
+      // The rows after it do not come: every row is on the screen here, so the window would end.
+      window.next = new Promise(() => {});
+      const view = open(channelId, 12);
+      await screen.findByText('foreign 12');
+      await expectAt(middleOf(5));
+      act(() => {
+        applyMessageDeletedEvent(view.queryClient, channelId, {
+          message: {
+            ...message(14, channelId),
+            version: 5,
+            body: '',
+            deletedAt: new Date().toISOString(),
+          },
+        });
+      });
+      change(12, { version: 2, body: 'edited 12' });
+      change(13, { version: 2, body: 'edited 13' });
+      view.go();
+      await settle();
+      // The window stays open without the link.
+      expect(screen.getByText('foreign 12')).toBeInTheDocument();
+      view.go(12);
+      expect(await screen.findByText('edited 12')).toBeInTheDocument();
+      expect(asked.byId).toHaveLength(2);
+      expect(screen.getByText('edited 13')).toBeInTheDocument();
+      expect(screen.queryByText('foreign 14')).not.toBeInTheDocument();
+      await expectAt(middleOf(5));
+    });
+
+    it('does not open on a page read before the reader was removed from the channel', async () => {
+      const { channelId, asked, byId, latest } = await serveChannel({ count: 80, liveFrom: 41 });
+      const view = open(channelId);
+      await screen.findByText('foreign 80');
+      const { held, release } = gate();
+      byId.held = held;
+      view.go(12);
+      await waitFor(() => {
+        expect(asked.byId).toHaveLength(1);
+      });
+      const answer = gate();
+      latest.held = answer.held;
+      latest.status = 403;
+      await act(() => applyChannelRemoved(view.queryClient, { channelIds: [channelId] }));
+      release();
+      await settle();
+      expect(screen.queryByText('foreign 12')).not.toBeInTheDocument();
+      answer.release();
+      await settle();
+      expect(screen.queryByText('foreign 12')).not.toBeInTheDocument();
+      expect(screen.queryByText('foreign 80')).not.toBeInTheDocument();
+
+      // Invited back.
+      latest.status = 200;
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      expect(await screen.findByText('foreign 12')).toBeInTheDocument();
     });
 
     it('keeps the channel hidden for a reader who comes back after the lookup was refused', async () => {

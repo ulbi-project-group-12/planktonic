@@ -90,7 +90,7 @@ import { useLinkedMessage } from '../model/linked-message';
 import { withNewerCopies } from '../model/message-copies';
 import { useChannelRefused } from '../model/channel-access';
 import { useReaderScroll } from '../model/reader-scroll';
-import { keepWindowExtras, useUnreadWindow, useUnreadWindowTarget } from '../model/unread-window';
+import { useUnreadWindow, useUnreadWindowTarget } from '../model/unread-window';
 
 interface ChannelMessagesProps {
   workspaceSlug: string;
@@ -1520,7 +1520,7 @@ export function ChannelMessages({
 
   // A message that is not in the live feed: the window opens around it with the page the api has
   // answered with. Before the paint, so the rows on screen are replaced in one step.
-  const { found: linkFound, changesRef: linkChangesRef, markOpened: markLinkOpened } = link;
+  const { found: linkFound, changes: linkChanges, markOpened: markLinkOpened } = link;
   const confirmedNowRef = useRef(confirmed);
   confirmedNowRef.current = confirmed;
   const openWindowRef = useRef(unreadTarget.open);
@@ -1531,18 +1531,16 @@ export function ChannelMessages({
     // Signed out in another tab meanwhile: the answer is not for whoever is next.
     if (linkFound?.sessionStamp !== getSessionStamp()) return;
     markLinkOpened(linkFound.seq);
+    const { page } = linkFound;
     // The api may have read the page before an edit or a delete that has already been told of.
-    const known = [...confirmedNowRef.current, ...linkChangesRef.current];
-    openWindowRef.current(linkFound.seq, {
-      ...linkFound.page,
-      messages: withNewerCopies(linkFound.page.messages, known, keepWindowExtras),
-    });
+    const messages = withNewerCopies(page.messages, confirmedNowRef.current, linkChanges());
+    openWindowRef.current(linkFound.seq, { ...page, messages });
     // The pressed Retry goes away: the row it was pressed for takes the focus.
     if (linkRetriedRef.current === targetKey) {
       setFocusUnreadRequest({ channelId, seq: linkFound.seq });
     }
     linkRetriedRef.current = null;
-  }, [channelId, linkChangesRef, linkFound, markLinkOpened, targetKey]);
+  }, [channelId, linkChanges, linkFound, markLinkOpened, targetKey]);
 
   const jumpedToRef = useRef<string | null>(null);
   useEffect(() => {

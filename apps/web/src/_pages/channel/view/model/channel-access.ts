@@ -6,6 +6,7 @@ import {
   type QueryClient,
   useQueryClient,
 } from '@tanstack/react-query';
+import { onChannelsLost } from '@/entities/channel';
 import { getApiErrorCode, isAccessRefusal } from '@/shared/api';
 import { linkedMessagesKey } from './linked-message';
 import { messagesQueryKey } from './messages';
@@ -24,6 +25,9 @@ function readsOf(channelId: string): (query: Query) => boolean {
 export function isChannelRefusal(error: unknown): boolean {
   return isAccessRefusal(error) && getApiErrorCode(error)?.code !== 'message.not_found';
 }
+
+/** Stands for the read that was refused when the server says that the reader was removed. */
+const REMOVED = 'channel:removed';
 
 /** A read that was refused, and the requests on their way at that moment, each by its promise. */
 interface Refusal {
@@ -49,7 +53,8 @@ function createRefusalStore(queryClient: QueryClient, channelId: string) {
   const isRead = readsOf(channelId);
   const live = messagesQueryKey(channelId);
   const liveHash = hashKey(live);
-  const [lookup] = linkedMessagesKey(channelId);
+  const lookups = linkedMessagesKey(channelId);
+  const [lookup] = lookups;
   const cache = queryClient.getQueryCache();
   const refusals = new Map<string, Refusal>();
   /** Takes over what the cache tells of the time when nobody followed it. */
@@ -73,9 +78,22 @@ function createRefusalStore(queryClient: QueryClient, channelId: string) {
     });
     settle();
   };
-  const follow = () => {
-    catchUp();
-    stop ??= cache.subscribe((event) => {
+  /** A refusal known from now on: the requests on their way are from before it. */
+  const refuse = (hash: string, byAny: boolean) => {
+    const sent = cache.findAll({ predicate: isRead, fetchStatus: 'fetching' });
+    const older = new Map(sent.map((other) => [other.queryHash, other.promise]));
+    refusals.set(hash, { byAny, older });
+    tell();
+  };
+  const followLoss = () =>
+    onChannelsLost(queryClient, (ids) => {
+      if (!ids.includes(channelId.toLowerCase())) return;
+      refuse(REMOVED, true);
+      // Its answer would be new to the reader: a page of the channel read before the removal.
+      void queryClient.cancelQueries({ queryKey: lookups });
+    });
+  const followReads = () =>
+    cache.subscribe((event) => {
       const query = event.query as Query;
       if (!isRead(query)) return;
       if (event.type === 'removed') {
@@ -94,12 +112,7 @@ function createRefusalStore(queryClient: QueryClient, channelId: string) {
       if (event.type !== 'updated') return;
       const { action } = event;
       if (action.type === 'error' && isChannelRefusal(action.error)) {
-        const sent = cache.findAll({ predicate: isRead, fetchStatus: 'fetching' });
-        refusals.set(query.queryHash, {
-          byAny: query.queryKey[0] === lookup,
-          older: new Map(sent.map((other) => [other.queryHash, other.promise])),
-        });
-        tell();
+        refuse(query.queryHash, query.queryKey[0] === lookup);
       } else if (action.type === 'success' && refusals.size > 0) {
         if (action.manual) {
           // Whoever writes into a refused feed (a save that went through) may well read it again.
@@ -117,6 +130,13 @@ function createRefusalStore(queryClient: QueryClient, channelId: string) {
         tell();
       }
     });
+  const follow = () => {
+    catchUp();
+    if (stop) return;
+    const stops = [followReads(), followLoss()];
+    stop = () => {
+      for (const end of stops) end();
+    };
   };
   return {
     subscribe: (onChange: () => void) => {
@@ -147,7 +167,8 @@ function getRefusalStore(queryClient: QueryClient, channelId: string) {
 }
 
 /**
- * Whether the api refuses the channel's messages, whichever read has found that out. A refusal of
+ * Whether the api refuses the channel's messages, whichever read has found that out, or the event
+ * that the reader was removed from the channel, which any later read ends. A refusal of
  * the live feed or a window holds until that read succeeds again, one of a link's lookup until any
  * read does. Only a request sent after the refusal counts: an older answer proves nothing, and
  * neither does a live event or an edit written into the cache. Leaving the channel ends no refusal:

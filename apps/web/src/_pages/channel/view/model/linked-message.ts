@@ -7,7 +7,7 @@ import {
   messagesList,
   type MessagesList200,
 } from '@/shared/api';
-import { followMessageChanges } from './message-copies';
+import { type FollowedChanges, followMessageChanges } from './message-copies';
 import { UNREAD_WINDOW_LIMIT } from './unread-window';
 
 /** The window around the message of a link: the answer to `aroundMessageId`, and the row's `seq`. */
@@ -16,6 +16,11 @@ export interface LinkedMessage {
   page: MessagesList200;
   /** The session the answer belongs to: a sign-out in another tab can come before it is used. */
   sessionStamp: ReturnType<typeof getSessionStamp>;
+}
+
+function unfollow(followed: { current: FollowedChanges | null }): void {
+  followed.current?.stop();
+  followed.current = null;
 }
 
 /** Every lookup in one channel. */
@@ -95,16 +100,6 @@ export function useLinkedMessage({
   const open = key !== null && !shown && current.seq === null && !current.closed;
   if (open && !refused && feedReady && !current.asked) current = { ...current, asked: true };
 
-  // Before the request is sent: what is edited or deleted until its answer is used.
-  const queryClient = useQueryClient();
-  const changesRef = useRef<ReturnType<typeof followMessageChanges>['changes']>([]);
-  useEffect(() => {
-    if (!open) return undefined;
-    const { changes, stop } = followMessageChanges(queryClient, channelId);
-    changesRef.current = changes;
-    return stop;
-  }, [channelId, open, queryClient]);
-
   const query = useQuery({
     queryKey: [...linkedMessagesKey(channelId), messageId ?? ''],
     // Not switched off by a failure: a request paused offline has not been sent, and is only sent
@@ -131,6 +126,27 @@ export function useLinkedMessage({
   }
   if (current !== state) setState(current);
 
+  // What is edited or deleted while an answer is on its way, until it is used. Nothing is kept once
+  // there is none to come: not found, or the last attempt failed.
+  const queryClient = useQueryClient();
+  const followedRef = useRef<FollowedChanges | null>(null);
+  const follow = useCallback(() => {
+    followedRef.current ??= followMessageChanges(queryClient, channelId);
+  }, [channelId, queryClient]);
+  const awaited =
+    open && current.outcome !== 'notFound' && !(query.isError && query.fetchStatus === 'idle');
+  useEffect(() => {
+    // Asked again at each Retry too: one that failed at once has changed nothing else.
+    if (awaited) follow();
+    else unfollow(followedRef);
+  }, [awaited, current.retries, follow]);
+  useEffect(
+    () => () => {
+      unfollow(followedRef);
+    },
+    [follow],
+  );
+
   const { refetch } = query;
   const resolving = open && feedLoaded && current.outcome === null;
   // Read at the call, so `giveUp` keeps its identity: effects of the feed depend on it.
@@ -151,8 +167,8 @@ export function useLinkedMessage({
     offline,
     /** The answer, until `markOpened` says that the window was opened with it. */
     found: open && !refused ? query.data : undefined,
-    /** What was edited or deleted since the link was opened: `found` may be from before that. */
-    changesRef,
+    /** What was edited or deleted since `found` was asked for: it may be from before that. */
+    changes: useCallback(() => followedRef.current?.changes() ?? [], []),
     /** Where the window for this link was opened, `null` before that. */
     seq: current.seq,
     /** The link has led somewhere, or the reader is done with it: the live feed leaves it alone. */
@@ -162,8 +178,9 @@ export function useLinkedMessage({
     }, []),
     retry: useCallback(() => {
       setState((previous) => ({ ...previous, retries: previous.retries + 1 }));
+      follow();
       void refetch();
-    }, [refetch]),
+    }, [follow, refetch]),
     /** Changes with every press of Retry. */
     retries: current.retries,
     close,

@@ -6,7 +6,7 @@ import {
   type UseInfiniteQueryResult,
   useQueryClient,
 } from '@tanstack/react-query';
-import type { ChannelUnread, MessageResponse } from '@app/contracts';
+import { type ChannelUnread, isStaleCopy, type MessageResponse } from '@app/contracts';
 import { findChannelUnread, useGroupConversations } from '@/entities/channel';
 import {
   messagesList,
@@ -14,7 +14,7 @@ import {
   useChannelList,
   useChannelListDirectMessages,
 } from '@/shared/api';
-import { noteMessageChange } from './message-copies';
+import { keepReadOnlyFields, noteMessageChange } from './message-copies';
 
 /**
  * A window of the channel's history around its first unread message (UL-233), apart from the live
@@ -381,6 +381,13 @@ export function useUnreadWindowTarget(
           pages: [page],
           pageParams: [{ aroundSeq: seq }],
         });
+      } else if (page && cached) {
+        // The window has the rows already, and where the reader is among them. It is never read
+        // again by itself, so it takes what the page knows better: an edit whose event was lost.
+        queryClient.setQueryData<UnreadWindowData>(
+          key,
+          page.messages.reduce((data, row) => patchPages(data, row, isStaleCopy, true), cached),
+        );
       } else if (cached && !holdsSeq) {
         void queryClient.resetQueries({ queryKey: key, exact: true });
       }
@@ -396,36 +403,20 @@ export function useUnreadWindowTarget(
   };
 }
 
-/** Gives an answer without them the plaques (UL-284) and chips (UL-246) of the row it replaces. */
-export function keepWindowExtras(
-  cached: MessageResponse,
-  message: MessageResponse,
-): MessageResponse {
-  let next = message;
-  if (next.tasks === undefined && cached.tasks !== undefined) {
-    next = { ...next, tasks: cached.tasks };
-  }
-  if (next.reactions === undefined && cached.reactions !== undefined && next.deletedAt === null) {
-    next = { ...next, reactions: cached.reactions };
-  }
-  return next;
-}
-
 /** Replaces `message` in a window page set; `keep` says whether a cached copy wins over it. */
 function patchPages(
   data: UnreadWindowData,
   message: MessageResponse,
   keep: (cached: MessageResponse, incoming: MessageResponse) => boolean,
+  fromHistory = false,
 ): UnreadWindowData {
   const pages = data.pages.map((page) => {
     const cached = page.messages.find((item) => item.id === message.id);
     if (cached === undefined || keep(cached, message)) return page;
     return {
       ...page,
-      // A mutation answer carries no task plaques (UL-284) or reaction chips (UL-246): the cached
-      // ones stay, except chips on a tombstone.
       messages: page.messages.map((item) =>
-        item.id === message.id ? keepWindowExtras(item, message) : item,
+        item.id === message.id ? keepReadOnlyFields(item, message, fromHistory) : item,
       ),
     };
   });
