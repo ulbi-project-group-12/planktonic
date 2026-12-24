@@ -568,19 +568,19 @@ export const ProjectAddedEvent = z.object({
 export type ProjectAddedEvent = z.infer<typeof ProjectAddedEvent>;
 
 /**
- * `project:removed`: this user's membership in a project ended (UL-571). Sent to `user:{id}` after
- * the commit. The client refetches the project list and any cached project detail, so the sidebar
- * and an open project overview follow the new state. The project may still be visible to a workspace
+ * `project:removed`: this user's membership in a project, or in its workspace, ended (UL-571). Sent
+ * to `user:{id}` after the commit. The client refetches the project list and any cached project
+ * detail, so the sidebar and an open project overview follow the new state. The project may still be visible to a workspace
  * owner or admin without a project membership, so the event means the user's own membership ended,
  * not necessarily that the project disappears entirely. At most once: the list is also read on
  * connect.
  *
  * A removal from the workspace sends one per project the user could read there (UL-300), also for
- * an owner or admin who read it without a membership.
+ * an admin who read it by their workspace role, without a project membership.
  *
- * `removedAt` is when that membership ended, by the database clock (UL-772). The event may arrive
- * after the `project:added` of a newer membership: one with `removedAt` earlier than the last
- * `addedAt` is about an ended membership. A client then asks the server what the user may read
+ * `removedAt` is when that project or workspace membership ended, by the database clock (UL-772).
+ * The event may arrive after the `project:added` of a newer membership: one with `removedAt` earlier
+ * than the last `addedAt` is about an ended membership. A client then asks the server what the user may read
  * instead of clearing the project at once. Without the field (an older server) or without a known
  * `addedAt`, the event is about the current membership.
  */

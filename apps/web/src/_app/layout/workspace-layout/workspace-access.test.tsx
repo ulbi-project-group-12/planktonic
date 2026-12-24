@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { io } from 'socket.io-client';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { PROJECT_REMOVED_EVENT } from '@app/contracts';
+import { PROJECT_ADDED_EVENT, PROJECT_REMOVED_EVENT } from '@app/contracts';
 import {
   createQueryClient,
   getWorkspaceGetBySlugQueryKey,
@@ -191,15 +191,17 @@ describe('WorkspaceAccess and the loss of a project (UL-300)', () => {
       </WorkspaceAccess>
     );
     const { queryClient, unmount } = renderWithApi(page);
-    const removeProject = (...payloads: unknown[]) =>
+    const send = (event: string, payloads: unknown[]) =>
       act(async () => {
         for (const payload of payloads) {
-          for (const listener of listeners.get(PROJECT_REMOVED_EVENT) ?? []) listener(payload);
+          for (const listener of listeners.get(event) ?? []) listener(payload);
         }
         // One macrotask: a read the event starts is in flight after it.
         await new Promise((resolve) => setTimeout(resolve, 0));
       });
-    return { api, page, queryClient, unmount, removeProject, listeners };
+    const removeProject = (...payloads: unknown[]) => send(PROJECT_REMOVED_EVENT, payloads);
+    const addProject = (...payloads: unknown[]) => send(PROJECT_ADDED_EVENT, payloads);
+    return { api, page, queryClient, unmount, removeProject, addProject, listeners };
   }
 
   /** The same, loaded and with unsaved text in the field. */
@@ -217,7 +219,9 @@ describe('WorkspaceAccess and the loss of a project (UL-300)', () => {
         ? 'page'
         : screen.queryByRole('heading', { name: '404' })
           ? '404'
-          : 'loading';
+          : screen.queryByRole('alert')
+            ? 'failed'
+            : 'loading';
       if (states.at(-1) !== state) states.push(state);
     };
     record();
@@ -267,11 +271,13 @@ describe('WorkspaceAccess and the loss of a project (UL-300)', () => {
 
   it('stops listening when the workspace is left', async () => {
     const { unmount, listeners } = await openPage();
-    expect(listeners.get(PROJECT_REMOVED_EVENT)?.size).toBe(1);
+    const sizes = () =>
+      [PROJECT_REMOVED_EVENT, PROJECT_ADDED_EVENT].map((event) => listeners.get(event)?.size);
+    expect(sizes()).toEqual([1, 1]);
 
     unmount();
 
-    expect(listeners.get(PROJECT_REMOVED_EVENT)?.size).toBe(0);
+    expect(sizes()).toEqual([0, 0]);
   });
 
   it.each([
@@ -331,5 +337,100 @@ describe('WorkspaceAccess and the loss of a project (UL-300)', () => {
     renderWithApi(page, { queryClient });
 
     expect(await screen.findByLabelText('Note')).toBeVisible();
+  });
+
+  describe('when a project is added', () => {
+    const added = { workspaceSlug: slug, projectKey: 'WEB', addedAt: '2026-12-22T10:05:00.000Z' };
+
+    it('opens the closed page again, without a reload', async () => {
+      const { api, removeProject, addProject } = await openPage();
+      api.status = 404;
+      await removeProject(lost);
+      expect(await screen.findByRole('heading', { name: '404' })).toBeVisible();
+      api.status = 200;
+
+      await addProject(added);
+
+      // A new page: the text typed before the removal is gone with the old one.
+      expect(await screen.findByLabelText('Note')).toHaveValue('');
+    });
+
+    it('does not close the page with a refusal from before the return', async () => {
+      const { api, queryClient, removeProject, addProject } = await openPage();
+      const states = recordStates();
+      api.status = 404;
+      api.hold = true;
+      await removeProject(lost);
+      await waitFor(() => {
+        expect(api.answers).toHaveLength(1);
+      });
+      api.status = 200;
+      api.hold = false;
+
+      await addProject(added);
+      api.answers[0]!();
+
+      await waitFor(() => {
+        expect(api.reads).toBe(3);
+        expect(queryClient.isFetching()).toBe(0);
+      });
+      expect(states).toEqual(['page']);
+      expect(screen.getByLabelText('Note')).toHaveValue('draft');
+    });
+
+    it('shows nothing of the workspace until a read succeeds: a 500, then a 200', async () => {
+      const { api, removeProject, addProject } = await openPage();
+      api.status = 404;
+      await removeProject(lost);
+      expect(await screen.findByRole('heading', { name: '404' })).toBeVisible();
+      const states = recordStates();
+      api.status = 500;
+
+      // Two at once: the second cancels the read of the first, which puts the older state back.
+      await addProject(added, { ...added, projectKey: 'OPS' });
+
+      expect(await screen.findByRole('alert')).toBeVisible();
+      expect(states).not.toContain('page');
+
+      api.status = 200;
+      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByLabelText('Note')).toBeVisible();
+    });
+
+    it('drops the refused workspace even when the project is added in the same tick as the 404', async () => {
+      const { api, queryClient, removeProject, listeners } = await openPage();
+      api.status = 404;
+      const unsubscribe = queryClient.getQueryCache().subscribe(({ query }) => {
+        if (query.state.error === null) return;
+        unsubscribe();
+        api.status = 500;
+        for (const projectKey of ['WEB', 'OPS']) {
+          for (const listener of listeners.get(PROJECT_ADDED_EVENT) ?? []) {
+            listener({ ...added, projectKey });
+          }
+        }
+      });
+      onTestFinished(unsubscribe);
+
+      await removeProject(lost);
+
+      expect(await screen.findByRole('alert')).toBeVisible();
+      expect(screen.queryByLabelText('Note')).not.toBeInTheDocument();
+    });
+
+    it('does not read an open workspace, or one the event does not name', async () => {
+      const { api, queryClient, removeProject, addProject } = await openPage();
+      await addProject(added);
+      expect(queryClient.isFetching()).toBe(0);
+      expect(api.reads).toBe(1);
+
+      api.status = 404;
+      await removeProject(lost);
+      expect(await screen.findByRole('heading', { name: '404' })).toBeVisible();
+      await addProject({ ...added, workspaceSlug: 'other-team' }, { workspaceSlug: slug });
+
+      expect(queryClient.isFetching()).toBe(0);
+      expect(api.reads).toBe(2);
+    });
   });
 });

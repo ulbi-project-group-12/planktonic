@@ -5,7 +5,12 @@ import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { type ReactNode, useEffect } from 'react';
 import { useStore } from 'zustand';
-import { PROJECT_REMOVED_EVENT, ProjectRemovedEvent } from '@app/contracts';
+import {
+  PROJECT_ADDED_EVENT,
+  PROJECT_REMOVED_EVENT,
+  ProjectAddedEvent,
+  ProjectRemovedEvent,
+} from '@app/contracts';
 import { NotFoundPage } from '@/_pages/system/not-found';
 import {
   getSocket,
@@ -20,28 +25,43 @@ import { Button, Link } from '@/shared/ui';
 /**
  * A lost project may mean the whole workspace is lost (UL-300): `project:removed` does not say
  * which, so the workspace is read again. A 404 closes every page of it at once; any other answer
- * leaves the open page, and the text typed there, as it is. The cancel ends a read sent before the
- * removal: a first load is otherwise joined, and its late 200 would open the page. After a 404 there
- * is nothing left to close, and another read would only flash the loading state over that page.
+ * leaves the open page, and the text typed there, as it is. After a 404 there is nothing left to
+ * close, and another read would only flash the loading state over that page.
+ *
+ * `project:added` opens a closed workspace again: the person came back. It is read only when it was
+ * refused, or is being read now, which may still answer from before the return.
+ *
+ * The cancel ends a read sent before the event: a first load is otherwise joined, and its late
+ * answer would win.
  */
-function useRecheckOnProjectRemoved(slug: string): void {
+function useRecheckOnProjectAccess(slug: string): void {
   const queryClient = useQueryClient();
   const signedIn = useStore(sessionStore, (state) => state.accessToken !== undefined);
   useEffect(() => {
     if (!signedIn) return;
     const socket = getSocket();
-    const onProjectRemoved = (payload: unknown) => {
-      const parsed = ProjectRemovedEvent.safeParse(payload);
-      if (!parsed.success || parsed.data.workspaceSlug !== slug) return;
-      const queryKey = getWorkspaceGetBySlugQueryKey(slug);
-      if (hasApiStatus(queryClient.getQueryState(queryKey)?.error, 404)) return;
+    const queryKey = getWorkspaceGetBySlugQueryKey(slug);
+    const isRefused = () => hasApiStatus(queryClient.getQueryState(queryKey)?.error, 404);
+    const recheck = () => {
       void queryClient
         .cancelQueries({ queryKey })
         .then(() => queryClient.invalidateQueries({ queryKey }));
     };
+    const onProjectRemoved = (payload: unknown) => {
+      const parsed = ProjectRemovedEvent.safeParse(payload);
+      if (!parsed.success || parsed.data.workspaceSlug !== slug || isRefused()) return;
+      recheck();
+    };
+    const onProjectAdded = (payload: unknown) => {
+      const parsed = ProjectAddedEvent.safeParse(payload);
+      if (!parsed.success || parsed.data.workspaceSlug !== slug) return;
+      if (isRefused() || queryClient.isFetching({ queryKey, exact: true }) > 0) recheck();
+    };
     socket.on(PROJECT_REMOVED_EVENT, onProjectRemoved);
+    socket.on(PROJECT_ADDED_EVENT, onProjectAdded);
     return () => {
       socket.off(PROJECT_REMOVED_EVENT, onProjectRemoved);
+      socket.off(PROJECT_ADDED_EVENT, onProjectAdded);
     };
   }, [queryClient, signedIn, slug]);
 }
@@ -51,7 +71,7 @@ export function WorkspaceAccess({ slug, children }: { slug: string; children: Re
   const pathname = usePathname();
   const queryClient = useQueryClient();
   const workspace = useWorkspaceGetBySlug(slug);
-  useRecheckOnProjectRemoved(slug);
+  useRecheckOnProjectAccess(slug);
   const denied = hasApiStatus(workspace.error, 404) || hasApiStatus(workspace.error, 401);
 
   // A refusal also drops the answer of the earlier successful check. Otherwise the cached
