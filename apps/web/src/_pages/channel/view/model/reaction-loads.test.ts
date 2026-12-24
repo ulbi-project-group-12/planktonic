@@ -409,6 +409,43 @@ describe('this reader’s own reaction while a page loads (UL-903)', () => {
     expect(chipsIn(client, feedKey, 1)).toEqual([chip('👍', 1, true)]);
   });
 
+  it('stays for each of two clicks when their events never come', async () => {
+    const client = createQueryClient({ retry: false });
+    seedFeed(client, [msg(1)]);
+    const { result } = renderHook(
+      () => {
+        useChannelMessages(CHANNEL, ME);
+        return useToggleReaction(CHANNEL);
+      },
+      { wrapper: wrapperOf(client) },
+    );
+    const both = [chip('👍', 1, true), chip('🎉', 1, true)];
+    const first = holdAnswer(() =>
+      HttpResponse.json({ messageId: msg(1).id, reactions: both.slice(0, 1) }),
+    );
+    const page = holdAnswer(() => HttpResponse.json({ messages: [msg(1)], hasMore: false }));
+    server.use(
+      http.put(REACTION, first.handler, { once: true }),
+      http.put(REACTION, () => HttpResponse.json({ messageId: msg(1).id, reactions: both })),
+      http.get(MESSAGES, page.handler),
+    );
+    const click = (emoji: string) =>
+      result.current.mutateAsync({ messageId: msg(1).id, emoji, on: true });
+    const clicks = [click('👍'), click('🎉')];
+    await first.asked;
+    await waitFor(() => {
+      expect(chipsIn(client, feedKey, 1)).toEqual(both);
+    });
+    const read = client.refetchQueries({ queryKey: feedKey });
+    await page.asked;
+    first.answer();
+    await act(() => Promise.all(clicks));
+    page.answer();
+    await act(() => read);
+
+    expect(chipsIn(client, feedKey, 1)).toEqual(both);
+  });
+
   it('stays when the page is answered first', async () => {
     const { client, put, page, toggled, read } = await clickAndRead();
     page.answer();

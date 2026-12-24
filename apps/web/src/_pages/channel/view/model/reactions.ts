@@ -214,9 +214,13 @@ export function useToggleReaction(
         reconcile(queryClient, channelId);
       } else {
         // A read that began after the click can have missed it, and its event can be lost.
-        const mine = summary.reactions.some((chip) => chip.emoji === emoji && chip.mine);
+        // The clicks before it in the queue have noted nothing: the summary has the marks of all.
         const { reactions } = summary;
-        noteReactionChange(queryClient, channelId, { messageId, emoji, mine, reactions });
+        const mine = new Map([
+          [emoji, false],
+          ...reactions.map((chip) => [chip.emoji, chip.mine] as const),
+        ]);
+        noteReactionChange(queryClient, channelId, { messageId, mine, reactions });
       }
     },
     onError: (error, { messageId, emoji }, context) => {
@@ -301,8 +305,7 @@ export function applyReactionChangedEvent(
   if (pending.size > 0) changedWhileTogglingOf(queryClient).add(`${channelId}:${event.messageId}`);
   noteReactionChange(queryClient, channelId, {
     messageId: event.messageId,
-    emoji: event.emoji,
-    mine: own ? event.actorReacted : undefined,
+    mine: own ? new Map([[event.emoji, event.actorReacted]]) : undefined,
     reactions: event.reactions,
   });
   updateMessageReactions(queryClient, channelId, event.messageId, (chips) => {

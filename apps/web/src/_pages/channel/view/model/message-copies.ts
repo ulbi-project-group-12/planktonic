@@ -121,9 +121,8 @@ export const onMessageChange = messageNotes.follow;
 /** The reactions of a message after one of them was put or taken back. */
 export interface ReactionChange {
   messageId: string;
-  emoji: string;
-  /** Whether this reader has `emoji` now; `undefined` when somebody else changed it. */
-  mine?: boolean;
+  /** Which emojis this reader has now, as far as the change tells: nothing when it is another's. */
+  mine?: ReadonlyMap<string, boolean>;
   /** All of them, without `mine` of the others, which a `reaction:changed` does not know. */
   reactions: readonly Pick<MessageReaction, 'emoji' | 'count'>[];
 }
@@ -159,10 +158,10 @@ interface HeardReactions {
 
 function addHeardReactions(
   heard: Map<string, HeardReactions>,
-  { messageId, emoji, mine, reactions, at }: ReactionChange & { at: number },
+  { messageId, mine, reactions, at }: ReactionChange & { at: number },
 ): void {
   const own = heard.get(messageId)?.own ?? new Map<string, { at: number; mine: boolean }>();
-  if (mine !== undefined) own.set(emoji, { at, mine });
+  for (const [emoji, has] of mine ?? []) own.set(emoji, { at, mine: has });
   heard.set(messageId, { at, reactions, own });
 }
 

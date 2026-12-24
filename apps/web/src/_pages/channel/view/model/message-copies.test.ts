@@ -135,8 +135,7 @@ describe('withReactions (UL-903)', () => {
   const chip = (count: number, mine = false) => ({ emoji: '👍', count, mine });
   const heard = (count: number, mine?: boolean) => ({
     messageId: 'a',
-    emoji: '👍',
-    mine,
+    mine: mine === undefined ? undefined : new Map([['👍', mine]]),
     reactions: [{ emoji: '👍', count }],
   });
 
