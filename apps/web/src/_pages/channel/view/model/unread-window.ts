@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   type InfiniteData,
   type QueryClient,
+  replaceEqualDeep,
   useInfiniteQuery,
   type UseInfiniteQueryResult,
   useQueryClient,
@@ -14,7 +15,14 @@ import {
   useChannelList,
   useChannelListDirectMessages,
 } from '@/shared/api';
-import { keepReadOnlyFields, noteMessageChange } from './message-copies';
+import {
+  followRead,
+  keepReadOnlyFields,
+  noteMessageChange,
+  type QueryRead,
+  readUnderWay,
+  withNewerPages,
+} from './message-copies';
 
 /**
  * A window of the channel's history around its first unread message (UL-233), apart from the live
@@ -183,6 +191,25 @@ function selectWindow(data: UnreadWindowData) {
 }
 
 /**
+ * The result of a read with what has changed since it began. Paging brings one page and the others
+ * as they were when it was asked for: those are taken from the cache, where events have patched them.
+ */
+function mergeWindowRead(
+  current: UnreadWindowData | undefined,
+  incoming: UnreadWindowData,
+  read: QueryRead,
+): UnreadWindowData {
+  // A write into the cache by hand.
+  if (!incoming.pages.some((page) => read.pages.has(page))) return incoming;
+  const pages = incoming.pages.map((page, index) => {
+    const cursor = incoming.pageParams[index];
+    const cached = current?.pages.find((_, at) => current.pageParams[at] === cursor);
+    return read.pages.has(page) ? page : (cached ?? page);
+  });
+  return withNewerPages(current, { ...incoming, pages }, read.changes());
+}
+
+/**
  * The window around `aroundSeq`, or an idle query while it is `null`. A snapshot paged on demand:
  * no refetch on focus or on an interval (a refetch would reload every page and move the reader),
  * and dropped as soon as the reader leaves it.
@@ -190,6 +217,8 @@ function selectWindow(data: UnreadWindowData) {
 export type UnreadWindowQuery = UseInfiniteQueryResult<{ messages: MessagesList200['messages'] }>;
 
 export function useUnreadWindow(channelId: string, aroundSeq: string | null): UnreadWindowQuery {
+  const queryClient = useQueryClient();
+  const queryKey = unreadWindowKey(channelId, aroundSeq ?? '');
   // The page param is the whole cursor union: later pages are fetched with the other two cursors.
   return useInfiniteQuery<
     MessagesList200,
@@ -198,7 +227,7 @@ export function useUnreadWindow(channelId: string, aroundSeq: string | null): Un
     ReturnType<typeof unreadWindowKey>,
     UnreadWindowCursor
   >({
-    queryKey: unreadWindowKey(channelId, aroundSeq ?? ''),
+    queryKey,
     enabled: aroundSeq !== null,
     initialPageParam: { aroundSeq: aroundSeq ?? '1' },
     getPreviousPageParam: (first, _pages, cursor) => olderWindowCursor(first, cursor),
@@ -209,8 +238,32 @@ export function useUnreadWindow(channelId: string, aroundSeq: string | null): Un
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
     select: selectWindow,
-    queryFn: ({ pageParam, signal }) =>
-      messagesList(channelId, { ...pageParam, limit: String(UNREAD_WINDOW_LIMIT) }, { signal }),
+    queryFn: async ({ pageParam, signal }) => {
+      const read = followRead(queryClient, queryKey, signal, channelId);
+      const page = await messagesList(
+        channelId,
+        { ...pageParam, limit: String(UNREAD_WINDOW_LIMIT) },
+        { signal },
+      );
+      return read.take(page);
+    },
+    structuralSharing: (previous, next) => {
+      // The observer shares the selected rows here too.
+      const read =
+        next && typeof next === 'object' && 'pages' in next
+          ? readUnderWay(queryClient, queryKey)
+          : undefined;
+      return replaceEqualDeep(
+        previous,
+        read
+          ? mergeWindowRead(
+              previous as UnreadWindowData | undefined,
+              next as UnreadWindowData,
+              read,
+            )
+          : next,
+      );
+    },
   });
 }
 

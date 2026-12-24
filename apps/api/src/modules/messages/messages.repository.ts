@@ -237,7 +237,9 @@ export class MessagesRepository {
    *
    * A lookup before the transaction is only a fast path: a late retry then takes no channel lock and
    * spends no transaction, so a retry storm does not queue behind real sends. It is not the guard;
-   * two concurrent requests both miss it, and the index decides between them.
+   * two concurrent requests both miss it, and the index decides between them. With files the retry
+   * stops earlier, at files the first request has already attached, so a refused file is answered
+   * only after one more lookup by the key (UL-881).
    *
    * The access facts are read again inside the transaction under row locks before `canSend` is
    * evaluated, so removing the author from the workspace, project, or channel cannot slip between
@@ -321,7 +323,13 @@ export class MessagesRepository {
       });
       if (outcome.status === 'missing') return null;
       if (outcome.status === 'forbidden') return 'forbidden';
-      if (outcome.status === 'attachment_invalid') return 'attachment_invalid';
+      if (outcome.status === 'attachment_invalid') {
+        // The files may be taken by the first copy of this very send (UL-881), which committed while
+        // this one waited for the channel row. A copy still open cannot be missed here: it holds
+        // that row, so this transaction would not have read the files yet.
+        const stored = await this.findByKey(authorId, clientMsgId);
+        return stored === null ? 'attachment_invalid' : { row: stored, created: false };
+      }
       return { row: outcome.row, created: true, mentions: outcome.mentions };
     } catch (error) {
       if (!isUniqueViolation(error)) {
