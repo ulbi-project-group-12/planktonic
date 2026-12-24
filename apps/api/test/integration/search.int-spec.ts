@@ -592,6 +592,26 @@ describe('GET /workspaces/:slug/search/messages', () => {
       expect(shown).not.toMatch(/<\/?(?:b|mark)>/);
     });
 
+    it.each([
+      ['a short message', 0],
+      ['the passage of a long message', 80],
+    ])('keeps angle brackets of the text and of a name in %s', async (_, words) => {
+      const f = await fixture();
+      const ann = await member(f);
+      await stand.prisma.user.update({ where: { id: ann }, data: { name: 'Ann <b>Lee</b>' } });
+      const filler = 'lorem '.repeat(words);
+      await send(
+        f.publicChannelId,
+        `${filler}\`Array<string>\` ${mentionToken(ann)} rollback \u0004 ${filler}`,
+      );
+
+      const [hit] = (await search(f.slug, 'rollback')).items;
+      expect(marked(hit)).toEqual(['rollback']);
+      const shown = hit?.fragments.map((part) => part.text).join('') ?? '';
+      expect(shown).toContain('Array<string> @Ann <b>Lee</b> rollback');
+      expect(shown).not.toContain('\u0004');
+    });
+
     it('does not let control characters in a message pose as highlight markers', async () => {
       const f = await fixture();
       await send(f.publicChannelId, 'deploy \u0002fake\u0003 marker');

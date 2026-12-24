@@ -51,15 +51,23 @@ const HEADLINE_WHOLE = `HighlightAll=true, ${HEADLINE_MARKERS}`;
 const HEADLINE_FRAGMENTS = `MaxFragments=2, MaxWords=30, MinWords=12, ShortWord=2, FragmentDelimiter=" … ", ${HEADLINE_MARKERS}`;
 
 /**
+ * `<` and `>` travel through `ts_headline` as two other control characters: when it cuts fragments
+ * it takes `<…>` for an XML tag and drops it, from the message and from a name alike (UL-846).
+ */
+const ANGLE_BRACKETS = '<>';
+const ANGLE_STAND_INS = '\u0004\u0005';
+
+/**
  * `text` with the words `query` matches between the highlight markers, whole when short and cut to
  * fragments when long.
  */
 function headlineOf(text: Prisma.Sql, query: string): Prisma.Sql {
-  const clean = Prisma.sql`translate(${text}, ${HIGHLIGHT_START + HIGHLIGHT_STOP}, '')`;
-  return Prisma.sql`CASE WHEN char_length(${text}) <= ${HEADLINE_WHOLE_MAX}
+  // The brackets become the stand-ins; the markers and stand-ins the text had itself are removed.
+  const clean = Prisma.sql`translate(${text}, ${ANGLE_BRACKETS + HIGHLIGHT_START + HIGHLIGHT_STOP + ANGLE_STAND_INS}, ${ANGLE_STAND_INS})`;
+  return Prisma.sql`translate(CASE WHEN char_length(${text}) <= ${HEADLINE_WHOLE_MAX}
     THEN ts_headline('russian', ${clean}, websearch_to_tsquery('russian', ${query}), ${HEADLINE_WHOLE})
     ELSE ts_headline('russian', ${clean}, websearch_to_tsquery('russian', ${query}), ${HEADLINE_FRAGMENTS})
-  END`;
+  END, ${ANGLE_STAND_INS}, ${ANGLE_BRACKETS})`;
 }
 
 /** Where the previous page ended: its last hit's rank and id. */

@@ -157,8 +157,19 @@ describe('messagePlainText', () => {
       expect(named(`<@${ann}> <@${other}>`)).toBe('@Ann @');
     });
 
-    it('removes a forged placeholder, so it cannot point at a name', () => {
-      expect(named(`\uE0000\uE001 <@${ann}>`)).toBe('0 @Ann');
+    it('keeps the private-use characters of the body, and none of them points at a name', () => {
+      expect(named(`\uE000 <@${ann}> \`\uE001\`\n\`\`\`\n\uE002\n\`\`\``)).toBe(
+        '\uE000 @Ann \uE001\n\uE002',
+      );
+    });
+
+    it('keeps a link whose label is at the length limit a link', () => {
+      const label = 'x'.repeat(499);
+      expect(named(`[<@${ann}>${label}](https://y.z)`)).toBe(`@Ann${label}`);
+    });
+
+    it('gives each mention its own name when one of them is dropped with a link address', () => {
+      expect(named(`[a](<@${ann}>) <@${other}>`, { [ann]: 'Ann', [other]: 'Bob' })).toBe('a @Bob');
     });
 
     it('changes nothing in a text without the option', () => {

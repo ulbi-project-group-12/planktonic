@@ -41,19 +41,29 @@ export function messagePlainText(body: string, { mentionName }: PlainTextOptions
   const lines: string[] = [];
   let fence: string | null = null;
   // A name is put in after all the markup steps, so that they cannot eat a part of it. Until then
-  // a placeholder of private-use characters holds its place; one that the message itself carries
-  // is removed first, so it cannot point at a name.
-  const names: string[] = [];
-  const source = mentionName === undefined ? body : body.replace(PLACEHOLDER_CHARACTERS, '');
+  // one private-use character holds its place: one, like the `@` of the stored text, so that no
+  // length limit below sees a difference, and one that the body does not have, so the body's own
+  // characters stay as they are and none can point at a name.
+  const names = new Map<string, string>();
+  let candidate = PRIVATE_USE_FIRST;
+  const placeholderFor = (name: string): string => {
+    for (; candidate <= PRIVATE_USE_LAST; candidate += 1) {
+      const placeholder = String.fromCharCode(candidate);
+      if (body.includes(placeholder)) continue;
+      candidate += 1;
+      names.set(placeholder, `@${name}`);
+      return placeholder;
+    }
+    return '@';
+  };
   const mention =
     mentionName === undefined
       ? () => '@'
       : (_token: string, id: string) => {
           const name = mentionName(id.toLowerCase());
-          if (name === undefined) return '@';
-          return `${PLACEHOLDER_START}${String(names.push(name) - 1)}${PLACEHOLDER_END}`;
+          return name === undefined ? '@' : placeholderFor(name);
         };
-  for (const raw of source.split(/\r\n?|\n/)) {
+  for (const raw of body.split(/\r\n?|\n/)) {
     const line = raw.replace(QUOTE_PREFIX, '');
     const marker = FENCE.exec(line)?.[1];
     if (fence !== null) {
@@ -76,11 +86,8 @@ export function messagePlainText(body: string, { mentionName }: PlainTextOptions
     .map((line) => line.replace(/[ \t]+/g, ' ').trim())
     .filter((line) => line !== '')
     .join('\n');
-  if (names.length === 0) return text;
-  return text.replace(
-    PLACEHOLDER,
-    (_placeholder, index: string) => `@${names[Number(index)] ?? ''}`,
-  );
+  if (names.size === 0) return text;
+  return text.replace(PRIVATE_USE, (character) => names.get(character) ?? character);
 }
 
 export interface PlainTextOptions {
@@ -93,10 +100,10 @@ export interface PlainTextOptions {
 
 type MentionReplacer = (token: string, id: string) => string;
 
-const PLACEHOLDER_START = '\uE000';
-const PLACEHOLDER_END = '\uE001';
-const PLACEHOLDER_CHARACTERS = /[\uE000\uE001]/g;
-const PLACEHOLDER = /\uE000(\d+)\uE001/g;
+/** The private use area of the BMP: 6400 characters, more than a message body can hold. */
+const PRIVATE_USE_FIRST = 0xe000;
+const PRIVATE_USE_LAST = 0xf8ff;
+const PRIVATE_USE = /[\uE000-\uF8FF]/g;
 
 /** `>` quote markers at the start of a line, nested or not. */
 const QUOTE_PREFIX = /^(?:[ \t]*>)+[ \t]?/;
