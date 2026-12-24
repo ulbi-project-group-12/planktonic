@@ -101,6 +101,33 @@ it('stores posted messages, pages them and answers a retry with the same row', a
   expect(page.hasMore).toBe(false);
 });
 
+it('answers the page around a message by its seq and by its id', async () => {
+  await postWorkspace({ name: 'Around Team', slug: 'around-team' });
+  await postProject('around-team', { name: 'Web', key: 'WEB' });
+  const json = { method: 'POST', headers: { 'content-type': 'application/json' } };
+  const created = await fetch(
+    'http://api.example.invalid/api/workspaces/around-team/projects/WEB/channels',
+    { ...json, body: JSON.stringify({ name: 'general' }) },
+  );
+  const { id: channelId } = (await created.json()) as { id: string };
+  const ids: string[] = [];
+  for (let count = 0; count < 8; count += 1) {
+    const sent = await fetch(`http://api.example.invalid/api/channels/${channelId}/messages`, {
+      ...json,
+      body: JSON.stringify({ clientMsgId: uuidv7(), body: 'hello' }),
+    });
+    ids.push(((await sent.json()) as { id: string }).id);
+  }
+
+  const byId = await messagesList(channelId, { aroundMessageId: ids[3], limit: '4' });
+  expect(byId.messages.map((message) => message.id)).toEqual(ids.slice(1, 5));
+  expect(byId).toMatchObject({ hasMore: true, hasMoreAfter: true });
+  expect(await messagesList(channelId, { aroundSeq: '4', limit: '4' })).toEqual(byId);
+  await expect(messagesList(channelId, { aroundMessageId: uuidv7() })).rejects.toMatchObject({
+    status: 404,
+    body: { code: 'message.not_found' },
+  });
+});
 it('counts only foreign unread messages and does not let an own send jump over them', async () => {
   await postWorkspace({ name: 'Unread Team', slug: 'unread-team' });
   await postProject('unread-team', { name: 'Web', key: 'WEB' });
@@ -1205,6 +1232,26 @@ it('refuses role changes from a member session, for the owner row and to the sam
 
   const sameRole = await patchMemberRole('mem-four', MARIA_ID, { role: 'ADMIN' });
   expect(sameRole.status).toBe(403);
+});
+
+it('transfers the workspace once, answers a repeat the same and refuses everybody else', async () => {
+  await postWorkspace({ name: 'Member Team Ten', slug: 'mem-ten' });
+  const transfer = (userId: string, headers: HeadersInit = {}) =>
+    fetch(`http://api.example.invalid/api/workspaces/mem-ten/members/${userId}/ownership`, {
+      method: 'POST',
+      headers,
+    });
+
+  expect((await transfer(MARIA_ID, MEMBER_HEADERS)).status).toBe(403);
+  expect((await transfer(ADA_ID)).status).toBe(403);
+  expect((await transfer('019a8f00-0000-7000-8000-000000000999')).status).toBe(404);
+  for (const response of [await transfer(MARIA_ID), await transfer(MARIA_ID)]) {
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ userId: MARIA_ID, role: 'OWNER' });
+  }
+  expect((await transfer(DMITRY_ID)).status).toBe(403);
+  const workspace = await fetch('http://api.example.invalid/api/workspaces/mem-ten');
+  expect(await workspace.json()).toMatchObject({ role: 'ADMIN' });
 });
 
 it('answers 400 for a role outside the contract (OWNER is not assignable)', async () => {

@@ -5,8 +5,8 @@ import type { ListNotificationsResponse } from '@app/contracts';
 import { getNotificationListQueryKey, notificationList } from '@/shared/api';
 
 /**
- * The caller's notifications, newest first, page by page (UL-341). No live updates yet (UL-342):
- * the list is read when the center opens and on focus, and is correct after a reload.
+ * The caller's notifications, newest first, page by page (UL-341). The list is read when the center
+ * opens and on focus; in between `notification:new` adds to it live (UL-342, `useNotificationEvents`).
  */
 export function useNotifications({ enabled = true }: { enabled?: boolean } = {}) {
   return useInfiniteQuery({

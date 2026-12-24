@@ -9,7 +9,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { AppModule } from './app.module.js';
 import { AiGenerateProcessor } from './modules/ai/ai-generate.processor.js';
 import { AI_HANDLERS, type AiHandler } from './modules/ai/ai-handler.js';
+import { AiEmbedder } from './modules/ai/ai-embedder.js';
 import { AiProvider } from './modules/ai/ai-provider.js';
+import { AiIndexProcessor } from './modules/ai/index/ai-index.processor.js';
 import { AiCatalogSyncProcessor } from './modules/ai/catalog/ai-catalog-sync.processor.js';
 import { AiRequestSweepProcessor } from './modules/ai/sweep/ai-request-sweep.processor.js';
 import { ExpiredLinksSweepProcessor } from './modules/auth/expired-links/expired-links-sweep.processor.js';
@@ -25,6 +27,8 @@ import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor
 import { ScheduledMessagesProcessor } from './modules/scheduled-messages/scheduled-messages.processor.js';
 import { StandupRemindProcessor } from './modules/standups/standup-remind.processor.js';
 import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.js';
+import { TaskDeadlineProcessor } from './modules/tasks/task-deadline.processor.js';
+import { TaskDueSoonProcessor } from './modules/tasks/task-due-soon.processor.js';
 import { WorkerModule } from './worker.module.js';
 
 const opened: TestingModule[] = [];
@@ -57,6 +61,8 @@ describe('processor registration', () => {
     expect(await processorsOf(WorkerModule)).toEqual([
       QueueDebugProcessor,
       TaskAssignedProcessor,
+      TaskDeadlineProcessor,
+      TaskDueSoonProcessor,
       OutboxRelayProcessor,
       FilePreviewProcessor,
       FileSweepProcessor,
@@ -70,6 +76,7 @@ describe('processor registration', () => {
       MentionNotificationProcessor,
       ThreadDigestProcessor,
       AiGenerateProcessor,
+      AiIndexProcessor,
       AiRequestSweepProcessor,
     ]);
   });
@@ -77,7 +84,7 @@ describe('processor registration', () => {
 
 // UL-382: only the worker holds the LLM client and its key.
 describe('AI provider registration', () => {
-  async function providesAi(root: object): Promise<boolean> {
+  async function providesAi(root: object, client: unknown): Promise<boolean> {
     const moduleRef = await Test.createTestingModule({
       imports: [root as never, DiscoveryModule],
     }).compile();
@@ -85,13 +92,16 @@ describe('AI provider registration', () => {
     return moduleRef
       .get(DiscoveryService)
       .getProviders()
-      .some((wrapper) => wrapper.token === AiProvider);
+      .some((wrapper) => wrapper.token === client);
   }
 
-  it('provides AiProvider in WorkerModule and not in AppModule', async () => {
-    expect(await providesAi(WorkerModule)).toBe(true);
-    expect(await providesAi(AppModule)).toBe(false);
-  });
+  it.each([AiProvider, AiEmbedder])(
+    'provides %o in WorkerModule and not in AppModule',
+    async (client) => {
+      expect(await providesAi(WorkerModule, client)).toBe(true);
+      expect(await providesAi(AppModule, client)).toBe(false);
+    },
+  );
 
   it('registers the scenario handlers, one per kind', async () => {
     const moduleRef = await Test.createTestingModule({ imports: [WorkerModule] }).compile();

@@ -7,9 +7,14 @@
 import type { ErrorCode } from './errorCode';
 import type { ErrorParams } from './errorParams';
 
-export type MessagesCreate400IssuesItem = {
-  path: string;
+export type WorkspaceTransferOwnership403 = {
+  /**
+   * @minimum -9007199254740991
+   * @maximum 9007199254740991
+   */
+  statusCode: number;
   code: ErrorCode;
   params?: ErrorParams;
   message: string;
+  error: string;
 };

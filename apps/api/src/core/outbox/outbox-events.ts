@@ -41,6 +41,22 @@ export const TaskAssignedPayloadSchema = z.object({
 export type TaskAssignedPayload = z.infer<typeof TaskAssignedPayloadSchema>;
 
 /**
+ * `task.due_soon` (UL-309): the task is due within 24 hours; `assignee` is who had it at scan time.
+ * `dedupeKey` is `due:<taskId>:<UTC date of dueAt>` (docs/notifications.md). It does not name the
+ * assignee: a new one gets an event with the same key, unique per user in UL-345.
+ */
+export const TaskDueSoonPayloadSchema = z.object({
+  dedupeKey: z.string().min(1),
+  task: z.object({ id: z.uuid(), key: z.string().min(1), title: z.string() }),
+  project: z.object({ id: z.uuid(), key: z.string().min(1) }),
+  workspaceId: z.uuid(),
+  assignee: person,
+  dueAt: z.iso.datetime(),
+});
+
+export type TaskDueSoonPayload = z.infer<typeof TaskDueSoonPayloadSchema>;
+
+/**
  * `mention.created` (UL-341): the people a message newly mentions (on send, or on an edit that
  * names someone new), written with their `mentions` rows in the message's transaction. The
  * worker calls `NotificationService.notify()` once per recipient with `dedupeKey =
@@ -128,6 +144,12 @@ export const OUTBOX_EVENTS = {
     job: 'assigned',
     payload: TaskAssignedPayloadSchema,
   }),
+  /** A task is due within 24 hours (UL-309), written with its `task_due_reminders` row. */
+  'task.due_soon': route({
+    queue: QUEUES.taskDueSoon,
+    job: 'due-soon',
+    payload: TaskDueSoonPayloadSchema,
+  }),
   /**
    * A message mentioned people (UL-341): their notifications. Retried with backoff for a database
    * hiccup; the unique `(user_id, dedupe_key)` makes a retry write nothing twice.
@@ -177,6 +199,28 @@ export const OUTBOX_EVENTS = {
     job: 'preview',
     payload: z.object({ fileId: z.uuid() }),
     options: { attempts: 3, backoff: { type: 'exponential', delay: 5_000 } },
+  }),
+  /**
+   * An operator asked to index a channel for the AI search (UL-387). The priority is
+   * AI_PRIORITY.BULK of modules/ai: without one the job would overtake every prioritized job.
+   */
+  'ai.index.channel': route({
+    queue: QUEUES.aiIndex,
+    job: 'reindex-channel',
+    payload: z.object({ channelId: z.uuid() }),
+    options: { priority: 20, attempts: 5, backoff: { type: 'exponential', delay: 5_000 } },
+  }),
+  /**
+   * A message of a public or private channel was edited or deleted (UL-389): the worker builds the
+   * index windows around its `seq` again. Written by the api, which does not know if indexing is
+   * on: without a provider the job ends at once. The priority is AI_PRIORITY.BACKGROUND.
+   */
+  'ai.index.windows': route({
+    queue: QUEUES.aiIndex,
+    job: 'reindex-windows',
+    // `seq` is a bigint: a string on the way.
+    payload: z.object({ channelId: z.uuid(), seq: z.string().regex(/^[1-9]\d{0,18}$/) }),
+    options: { priority: 10, attempts: 5, backoff: { type: 'exponential', delay: 5_000 } },
   }),
 } as const;
 

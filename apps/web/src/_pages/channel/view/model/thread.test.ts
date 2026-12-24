@@ -9,8 +9,9 @@ import {
   type ThreadReplyResponse,
   type ThreadSummary,
 } from '@app/contracts';
-import { createQueryClient, runCatchUp, threadsList } from '@/shared/api';
+import { createQueryClient, runCatchUp, sessionStore, threadsList } from '@/shared/api';
 import { messagesQueryKey } from './messages';
+import { startTestSession } from '@/shared/lib/testing';
 import {
   applyReply,
   applyThreadReplyChangedEvent,
@@ -151,6 +152,26 @@ describe('applyReply', () => {
     expect(read(queryClient)?.pages[0]?.replies).toHaveLength(1);
   });
 
+  it('never replaces a tombstone, whatever its version, with a live copy', () => {
+    const tombstone = reply(1, { version: 2, body: '', deletedAt: root.createdAt });
+    const queryClient = cached([{ replies: [tombstone], hasMore: false }]);
+
+    applyReply(queryClient, CHANNEL, reply(1, { version: 2, body: 'live' }));
+
+    expect(read(queryClient)?.pages[0]?.replies).toEqual([tombstone]);
+  });
+
+  it('keeps the tasks for a copy that does not carry them, not for one from a read', () => {
+    const tasks = [{ key: 'WEB-1', projectKey: 'WEB', title: 'Task', status: 'TODO' as const }];
+    const queryClient = cached([{ replies: [reply(1, { tasks })], hasMore: false }]);
+
+    applyReply(queryClient, CHANNEL, reply(1));
+    expect(read(queryClient)?.pages[0]?.replies).toEqual([reply(1, { tasks })]);
+
+    applyReply(queryClient, CHANNEL, reply(1), true);
+    expect(read(queryClient)?.pages[0]?.replies).toEqual([reply(1)]);
+  });
+
   it('does not append past unloaded pages, and creates no cache for a closed thread', () => {
     const queryClient = cached([{ replies: [reply(1)], hasMore: true }]);
 
@@ -219,6 +240,15 @@ describe('live thread events (UL-245)', () => {
     expect(threadOf(queryClient)?.pages[0]?.root.thread?.replyCount).toBe(3);
     const view = selectThread(threadOf(queryClient)!);
     expect(view?.replies.map((item) => item.threadSeq)).toEqual([1, 2, 3]);
+  });
+
+  it('gives the root the newest summary, not that of the last page', () => {
+    const pages = [
+      { root: { ...root, thread: summary(3) }, replies: [reply(1)], hasMore: true },
+      { root: { ...root, thread: summary(2) }, replies: [reply(2)], hasMore: false },
+    ];
+
+    expect(selectThread({ pages, pageParams: [0, 1] })?.root.thread).toEqual(summary(3));
   });
 
   it('updates the feed line of a root whose thread is not open, and creates no thread cache', () => {
@@ -305,11 +335,29 @@ describe('live thread events (UL-245)', () => {
     expect(feedRootOf(queryClient)?.thread).toEqual(summary(3));
   });
 
-  it('has nothing to catch up for an uncached thread or one with pages left to load', async () => {
+  it('has nothing to catch up for an uncached thread', async () => {
     await catchUpThread(createQueryClient(), CHANNEL, ROOT);
-    await catchUpThread(withThreadAndFeed([reply(1)], true), CHANNEL, ROOT);
 
     expect(threadsList).not.toHaveBeenCalled();
+  });
+
+  it('learns only the number of replies for a thread with pages left to load', async () => {
+    const queryClient = withThreadAndFeed([reply(1)], true);
+    vi.mocked(threadsList).mockResolvedValue({
+      root: { ...root, thread: summary(4) },
+      replies: [reply(2)],
+      hasMore: true,
+    });
+
+    await catchUpThread(queryClient, CHANNEL, ROOT);
+
+    expect(vi.mocked(threadsList).mock.calls.map((call) => call[2])).toEqual([
+      { afterThreadSeq: '1', limit: '1' },
+    ]);
+    const view = selectThread(threadOf(queryClient)!);
+    expect(view?.root.thread).toEqual(summary(4));
+    expect(view?.replies.map((item) => item.threadSeq)).toEqual([1]);
+    expect(feedRootOf(queryClient)?.thread).toEqual(summary(4));
   });
 
   it('subscribes to the three events, catches up on a gap and unsubscribes', async () => {
@@ -413,5 +461,79 @@ describe('own replies in the cache (review fixes)', () => {
     expect(result && selectThread(result)?.replies.map((item) => item.threadSeq)).toEqual([
       1, 2, 3,
     ]);
+  });
+
+  it('stops when the server has nothing past the end, whatever the count says', async () => {
+    const queryClient = cached([{ replies: [reply(1)], hasMore: false }]);
+    applyReply(queryClient, CHANNEL, reply(3));
+    vi.mocked(threadsList)
+      .mockResolvedValueOnce({ root, replies: [reply(3)], hasMore: false })
+      // Fails the test: without its guard the loop would never end.
+      .mockRejectedValue(new Error('asked again'));
+
+    await loadThreadToEnd(queryClient, CHANNEL, ROOT);
+
+    expect(threadsList).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the hole that a re-read has left before the last page', async () => {
+    const queryClient = cached([{ replies: [reply(1), reply(2)], hasMore: true }]);
+    // The re-read dropped 3 and 4 while the page after them was on its way.
+    queryClient.setQueryData<ThreadData>(threadQueryKey(CHANNEL, ROOT), (current) => ({
+      pages: [
+        ...current!.pages,
+        { root: { ...root, thread: undefined }, replies: [reply(5)], hasMore: false },
+      ],
+      pageParams: [0, 4],
+    }));
+    applyReply(queryClient, CHANNEL, reply(6));
+    vi.mocked(threadsList)
+      .mockResolvedValueOnce({ root, replies: [reply(3), reply(4)], hasMore: true })
+      .mockResolvedValueOnce({ root, replies: [reply(5), reply(6)], hasMore: false })
+      .mockRejectedValue(new Error('asked again'));
+
+    await loadThreadToEnd(queryClient, CHANNEL, ROOT);
+
+    expect(selectThread(read(queryClient)!)?.replies.map((item) => item.threadSeq)).toEqual([
+      1, 2, 3, 4, 5, 6,
+    ]);
+  });
+
+  describe('when the session ends while a page is on its way', () => {
+    const page = (replies: ThreadReplyResponse[], hasMore: boolean): GetThreadResponse => ({
+      root: {
+        ...root,
+        thread: { replyCount: 9, lastReplyAt: root.createdAt, recentReplierIds: [] },
+      },
+      replies,
+      hasMore,
+    });
+
+    it.each([
+      { load: loadThreadToEnd, name: 'the read to the end', hasMore: true },
+      { load: catchUpThread, name: 'the catch-up', hasMore: false },
+      { load: catchUpThread, name: 'the catch-up of the count', hasMore: true },
+    ])('$name leaves the next account alone', async ({ load, hasMore }) => {
+      startTestSession();
+      const queryClient = cached([{ replies: [reply(1)], hasMore }]);
+      const late = Promise.withResolvers<GetThreadResponse>();
+      vi.mocked(threadsList)
+        .mockReturnValueOnce(late.promise)
+        .mockRejectedValue(new Error('asked for the next account'));
+      const loading = load(queryClient, CHANNEL, ROOT);
+      await vi.waitFor(() => {
+        expect(threadsList).toHaveBeenCalledTimes(1);
+      });
+
+      sessionStore.setState({ accessToken: undefined });
+      queryClient.clear();
+      const next = data([{ replies: [reply(1)], hasMore }]);
+      queryClient.setQueryData(threadQueryKey(CHANNEL, ROOT), next);
+      late.resolve(page([reply(2)], true));
+      await loading;
+
+      expect(read(queryClient)).toBe(next);
+      expect(threadsList).toHaveBeenCalledTimes(1);
+    });
   });
 });

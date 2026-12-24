@@ -146,6 +146,28 @@ it('lets a native app repeat a refresh whose response it lost, inside the window
   expect((await refreshNative(next)).status).toBe(401);
 });
 
+it('extends the session through the retry window, but never one that has expired (UL-874)', async () => {
+  const weekMs = 7 * 24 * 60 * 60 * 1000;
+  await register();
+  const { sid, refreshToken } = await signInNative();
+  await refreshedToken(await refreshNative(refreshToken));
+  const setEnd = (expiresAt: Date) =>
+    stand.prisma.session.update({ where: { id: sid }, data: { expiresAt } });
+
+  const past = new Date(Date.now() - 1000);
+  await setEnd(past);
+  expect((await refreshNative(refreshToken)).status).toBe(401);
+  expect((await sessionRow(sid)).expiresAt).toEqual(past);
+
+  await setEnd(new Date(Date.now() + 60 * 60 * 1000));
+  const before = Date.now();
+  const retried = await refreshedToken(await refreshNative(refreshToken, 1));
+  const { expiresAt } = await sessionRow(sid);
+  expect(expiresAt.getTime()).toBeGreaterThanOrEqual(before + weekMs);
+  const { exp } = jwt.decode<{ exp: number }>(retried);
+  expect(exp).toBe(Math.floor(expiresAt.getTime() / 1000));
+});
+
 it('ends the session when a replaced native token comes back after the window', async () => {
   await register();
   const { sid, refreshToken, accessToken } = await signInNative();

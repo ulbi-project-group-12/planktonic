@@ -1,0 +1,65 @@
+// The AI search index (UL-387, STACK §7.2): pieces of text cut from channels, threads, tasks and so
+// on, each with its embedding. Derived data: every row can be built again from its source, so it
+// goes with the workspace, project or channel it came from.
+//
+// - A row with a `channelId` is for the readers of that channel only: a search filters it by the
+//   channel and never by its project, as a private channel's chunk names its project too.
+//   `projectId` gives access only to a row whose `channelId` is null.
+// - A search also filters by `model = <AiEmbedder.model>`, the model's name and a hash of its
+//   endpoint: after either changes, rows of the old one stay until their source is indexed again,
+//   and vectors of the two cannot be compared.
+// - `embedding` is a required `Unsupported` column, so the client has no `create` or `upsert` here:
+//   rows are written with raw SQL in a repository. Its size is AI_CHUNK_DIM in
+//   src/core/config/worker-env.ts; another size needs a migration and a full re-index.
+// - Raw SQL only (not expressed here): CHECK ai_chunks_scope_check, so a chunk always has a channel
+//   or a project to filter access by; CHECK ai_chunks_message_ids_check, as Prisma leaves a list
+//   column nullable.
+// - No vector index: the search prefilters by the B-tree indexes and compares exactly.
+
+enum AiChunkSource {
+  CHANNEL_WINDOW
+  THREAD
+  TASK
+  DECISION
+  STANDUP_ANSWER
+  PULL_REQUEST
+
+  @@map("ai_chunk_source")
+}
+
+model AiChunk {
+  id              String                      @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  sourceType      AiChunkSource               @map("source_type")
+  /// What the text was cut from: the channel of a window, else the root message, task, decision,
+  /// answer or pull request. No foreign key: the table depends on `sourceType`.
+  sourceId        String                      @map("source_id") @db.Uuid
+  /// The first `seq` of a channel window; 0 for every other source.
+  windowSeq       BigInt                      @default(0) @map("window_seq")
+  /// The place among the parts of a text too long for one row.
+  part            Int                         @default(0)
+  workspaceId     String                      @map("workspace_id") @db.Uuid
+  projectId       String?                     @map("project_id") @db.Uuid
+  channelId       String?                     @map("channel_id") @db.Uuid
+  /// The messages whose text is in `content`. No foreign keys: PostgreSQL has none for arrays.
+  messageIds      String[]                    @default([]) @map("message_ids") @db.Uuid
+  content         String
+  /// SHA-256 (hex) of the text format version, the model, `messageIds` and `content`: an equal hash
+  /// needs no call.
+  contentHash     String                      @map("content_hash")
+  model           String
+  sourceUpdatedAt DateTime                    @map("source_updated_at") @db.Timestamptz(3)
+  createdAt       DateTime                    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime                    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  embedding       Unsupported("vector(1024)")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  project   Project?  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  channel   Channel?  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@unique([sourceType, sourceId, windowSeq, part])
+  @@index([workspaceId])
+  @@index([projectId])
+  @@index([channelId])
+  @@index([messageIds], type: Gin)
+  @@map("ai_chunks")
+}

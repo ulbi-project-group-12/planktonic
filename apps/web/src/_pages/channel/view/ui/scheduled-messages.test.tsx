@@ -1,11 +1,13 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ScheduledMessageResponse } from '@app/contracts';
+import { signOut } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
-import { renderWithApi } from '@/shared/lib/testing';
-import { resetComposerDrafts } from '../model/composer-drafts';
+import { holdAnswer, renderWithApi, startTestSession } from '@/shared/lib/testing';
+import * as toastModule from '@/shared/ui/toast';
+import { resetComposerDrafts, setChannelDraft } from '../model/composer-drafts';
 import { MessageComposer, type MentionSource } from './message-composer';
 import { ScheduledMessagesPanel } from './scheduled-messages-panel';
 
@@ -178,6 +180,41 @@ describe('scheduling from the composer', () => {
     expect(textarea).toHaveValue('first and more');
   });
 
+  it.each([201, 500])(
+    'says and clears nothing when the answer (%i) comes after a sign-out',
+    async (status) => {
+      startTestSession();
+      const held = holdAnswer(() => HttpResponse.json(scheduled(), { status }));
+      server.use(http.post(`*/api/channels/${CHANNEL}/scheduled-messages`, held.handler));
+      const user = userEvent.setup();
+      const { queryClient } = renderWithApi(
+        <MessageComposer channelId={CHANNEL} channelName="general" isArchived={false} />,
+      );
+      const textarea = screen.getByLabelText('Message');
+      await user.type(textarea, 'same words');
+      await user.click(screen.getByRole('button', { name: 'Schedule message' }));
+      await user.click(await screen.findByRole('menuitem', { name: /In 1 hour/ }));
+      await held.asked;
+      const toast = vi.spyOn(toastModule, 'toast');
+      onTestFinished(() => {
+        toast.mockRestore();
+      });
+      await act(() => signOut());
+      act(() => {
+        setChannelDraft(CHANNEL, 'same words');
+      });
+
+      held.answer();
+      await waitFor(() => {
+        expect(queryClient.isMutating()).toBe(0);
+      });
+      await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+      expect(textarea).toHaveValue('same words');
+      expect(toast).not.toHaveBeenCalled();
+    },
+  );
+
   it('offers no scheduling for an empty draft', () => {
     renderWithApi(<MessageComposer channelId={CHANNEL} channelName="general" isArchived={false} />);
     expect(screen.getByRole('button', { name: 'Schedule message' })).toBeDisabled();
@@ -221,7 +258,7 @@ describe('scheduling from the composer', () => {
     const file = new File(['x'], 'huge.bin', { type: 'application/octet-stream' });
     Object.defineProperty(file, 'size', { value: 25 * 1024 * 1024 + 1 });
     await user.upload(screen.getByTestId('composer-file-input'), file);
-    await screen.findByText('The file is larger than 25 MB.');
+    await screen.findByRole('alert');
 
     expect(screen.getByRole('button', { name: 'Schedule message' })).toBeDisabled();
     expect(
