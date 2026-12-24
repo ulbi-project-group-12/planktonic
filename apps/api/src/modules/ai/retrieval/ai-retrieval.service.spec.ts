@@ -2,7 +2,12 @@ import { Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccessService } from '../../../core/access/access.service.js';
 import type { AiEmbedder } from '../ai-embedder.js';
-import { AiAccessLostError, AiEmbedNotConfiguredError } from '../ai-errors.js';
+import {
+  AiAccessLostError,
+  AiEmbedNotConfiguredError,
+  AiEmbedResponseInvalidError,
+} from '../ai-errors.js';
+import { classifyAiFailure } from '../ai-failure.js';
 import { AI_PRIORITY } from '../ai-priority.js';
 import { ProviderGateBusyError } from '../provider-gate.js';
 import {
@@ -159,6 +164,16 @@ describe('AiRetrievalService', () => {
     embed.mockRejectedValue(busy);
     await expect(search()).rejects.toBe(busy);
     expect(calls).toEqual([]);
+  });
+
+  it('ends a refused question vector as a failure with a code, never as nothing found', async () => {
+    const refused = new AiEmbedResponseInvalidError('no_direction', 'model', 1);
+    embed.mockRejectedValue(refused);
+
+    await expect(search()).rejects.toBe(refused);
+    expect(calls).toEqual([]);
+    // What the pipeline stores and shows the author.
+    expect(classifyAiFailure(refused)).toEqual({ code: 'ai.generation_failed', retryable: false });
   });
 
   it('logs counts, never the question', async () => {

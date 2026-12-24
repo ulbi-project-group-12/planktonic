@@ -9,7 +9,7 @@ import { AccessService } from '../../src/core/access/access.service.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { settingsStub } from '../../src/core/settings/settings.testing.js';
 import { AiEmbedder } from '../../src/modules/ai/ai-embedder.js';
-import { AiAccessLostError } from '../../src/modules/ai/ai-errors.js';
+import { AiAccessLostError, AiEmbedResponseInvalidError } from '../../src/modules/ai/ai-errors.js';
 import { AI_PRIORITY } from '../../src/modules/ai/ai-priority.js';
 import { AI_EMBED_GATE_KEY, ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import {
@@ -533,6 +533,15 @@ describe('the embedding call', () => {
     });
 
     expect(fake.inputs).toEqual([['a'.repeat(4000)]]);
+  });
+
+  it('fails, and does not say that nothing was found, when the vector has no direction', async () => {
+    const f = await fixture();
+    const id = await chunk(f, { channelId: f.publicChannelId });
+    expect(await found(f, DEFAULT_AUTHOR_ID)).toEqual([id]);
+    fake.answer = { allValues: 0 };
+
+    await expect(search(f, DEFAULT_AUTHOR_ID)).rejects.toBeInstanceOf(AiEmbedResponseInvalidError);
   });
 
   it('passes as a person when background work has spent its share of the day', async () => {
