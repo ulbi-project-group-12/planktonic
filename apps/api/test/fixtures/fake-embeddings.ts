@@ -31,6 +31,8 @@ export interface FakeEmbeddingsAnswer {
   tooLarge?: boolean;
   /** Makes every value of the last vector this one. */
   allValues?: number;
+  /** Answers every text that contains this with a vector of zeros. */
+  zeroFor?: string;
   /** Lists the items in the reverse order, each with its right `index`. */
   shuffled?: boolean;
   /** Gives every item the index 0. */
@@ -135,11 +137,14 @@ export class FakeEmbeddings {
 
   private bodyFor({ body: { model, input } }: FakeEmbeddingsRequest) {
     const { missing = 0, dimension, notANumber, tooLarge, shuffled, sameIndex } = this.answer;
-    const { promptTokens = input.join('').length, allValues } = this.answer;
+    const { promptTokens = input.join('').length, allValues, zeroFor } = this.answer;
     const data = input.slice(0, input.length - missing).map((text, index) => ({
       object: 'embedding',
       index: sameIndex ? 0 : index,
-      embedding: fakeEmbedding(text, dimension),
+      embedding:
+        zeroFor !== undefined && text.includes(zeroFor)
+          ? fakeEmbedding(text, dimension).fill(0)
+          : fakeEmbedding(text, dimension),
     }));
     if (notANumber) data.at(-1)?.embedding.splice(-1, 1, Number.NaN);
     if (tooLarge) data.at(-1)?.embedding.splice(-1, 1, 1e39);

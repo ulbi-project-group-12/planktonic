@@ -183,9 +183,10 @@ export class AiEmbedder {
 
     const vectors = readVectors(response, inputs.length);
     const usage = `${call} tokens=${String(tokens)} durationMs=${durationSince(startedAt)}`;
-    if (typeof vectors === 'string') {
-      this.logger.warn(`embed rejected problem=${vectors} ${usage}`);
-      throw new AiEmbedResponseInvalidError(vectors, model, tokens);
+    if (!Array.isArray(vectors)) {
+      const { problem, inputs: refused } = vectors;
+      this.logger.warn(`embed rejected problem=${problem} ${usage}`);
+      throw new AiEmbedResponseInvalidError(problem, model, tokens, refused);
     }
     this.logger.log(`embed ok ${usage}`);
     return { vectors, model, tokens };
@@ -223,28 +224,43 @@ function reportedTokens(
 }
 
 /** The vectors in the order of the inputs, or why the answer cannot be used. */
-function readVectors(response: unknown, count: number): number[][] | AiEmbedResponseProblem {
+function readVectors(
+  response: unknown,
+  count: number,
+): number[][] | { problem: AiEmbedResponseProblem; inputs?: number[] } {
   const items = field(response, 'data');
-  if (!Array.isArray(items) || items.length !== count) return 'count';
+  if (!Array.isArray(items) || items.length !== count) return { problem: 'count' };
   const byIndex = new Map<number, unknown>();
   for (const item of items as unknown[]) {
     const index = field(item, 'index');
     if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= count)
-      return 'index';
+      return { problem: 'index' };
     byIndex.set(index, field(item, 'embedding'));
   }
   // `count` items on fewer places: some input has two vectors and another one none.
-  if (byIndex.size !== count) return 'index';
+  if (byIndex.size !== count) return { problem: 'index' };
 
   const vectors: number[][] = [];
+  // These two depend on the text, so the caller learns which ones: the rest can go without them.
+  const refused: number[] = [];
+  let problem: AiEmbedResponseProblem | undefined;
   for (let index = 0; index < count; index += 1) {
     const vector = byIndex.get(index);
-    if (!Array.isArray(vector) || vector.length !== AI_CHUNK_DIM) return 'dimension';
-    if (!(vector as unknown[]).every(isFloat4)) return 'not_a_number';
-    if (!hasDirection(vector as number[])) return 'no_direction';
-    vectors.push(vector as number[]);
+    if (!Array.isArray(vector) || vector.length !== AI_CHUNK_DIM) return { problem: 'dimension' };
+    const bad = vectorProblem(vector);
+    if (bad === undefined) {
+      vectors.push(vector as number[]);
+    } else {
+      problem ??= bad;
+      refused.push(index);
+    }
   }
-  return vectors;
+  return problem === undefined ? vectors : { problem, inputs: refused };
+}
+
+function vectorProblem(vector: unknown[]): 'not_a_number' | 'no_direction' | undefined {
+  if (!vector.every(isFloat4)) return 'not_a_number';
+  return hasDirection(vector as number[]) ? undefined : 'no_direction';
 }
 
 /** The column holds float4: a number that is finite here may still be too large for it. */

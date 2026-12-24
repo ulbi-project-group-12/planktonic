@@ -17,7 +17,11 @@ import type { ProviderGate } from '../provider-gate.js';
 import { AiChunkRepository } from './ai-chunk.repository.js';
 import type { AiIndexResult } from './ai-index-job.js';
 import { AiIndexProcessor } from './ai-index.processor.js';
-import { AI_INDEX_SLICE_MS, ChannelIndexHandler } from './channel-index.handler.js';
+import {
+  AI_INDEX_MAX_REFUSED,
+  AI_INDEX_SLICE_MS,
+  ChannelIndexHandler,
+} from './channel-index.handler.js';
 
 const CHANNEL = '0198c1a2-0000-7000-8000-00000000000a';
 // Unique and long, so a leak cannot hide behind a common word.
@@ -210,7 +214,7 @@ describe('ai.index reindex-channel', () => {
 
     expect(await run()).toEqual({
       outcome: 'DONE',
-      counts: { windows: 2, embedded: 2, unchanged: 0, deleted: 0, stale: 0 },
+      counts: { windows: 2, embedded: 2, unchanged: 0, deleted: 0, stale: 0, refused: 0 },
     });
 
     expect(fake.requests).toHaveLength(1);
@@ -423,7 +427,6 @@ describe('ai.index reindex-channel', () => {
     ['a wrong size', () => (fake.answer = { dimension: 768 })],
     ['a refused key', () => (fake.failures = [{ status: 401 }])],
     ['a spent quota', () => (fake.failures = [{ status: 429, code: 'insufficient_quota' }])],
-    ['a number too large for the column', () => (fake.answer = { tooLarge: true })],
   ])('does not retry after %s', async (_name, arrange) => {
     post(25);
     arrange();
@@ -433,6 +436,94 @@ describe('ai.index reindex-channel', () => {
     expect(error).toBeInstanceOf(UnrecoverableError);
     expect(error?.message).not.toContain(SECRET);
     expect(chunks.size).toBe(0);
+  });
+
+  describe('a text the model has no usable vector for', () => {
+    const BAD = 'unusable-text';
+    const warnings = () => JSON.stringify(vi.mocked(Logger.prototype.warn).mock.calls);
+
+    it('is left out and logged by its place, and the rest is indexed', async () => {
+      post(45);
+      edit(25, `${SECRET} ${BAD}`);
+      fake.answer = { zeroFor: BAD };
+
+      expect(await run()).toMatchObject({ outcome: 'DONE', counts: { embedded: 2, refused: 2 } });
+
+      expect([...chunks.keys()]).toEqual(['1:0', '31:0']);
+      expect(warnings()).toContain('11:0,21:0 (no_direction)');
+      expect(warnings()).not.toContain(SECRET);
+      // Nothing of it stays with the job once its page is done.
+      expect(data).toEqual({ channelId: CHANNEL, cursor: '41' });
+
+      // The next command asks for these two only, once.
+      fake.reset();
+      fake.answer = { zeroFor: BAD };
+      data = { channelId: CHANNEL };
+      expect(await run()).toMatchObject({ outcome: 'DONE', counts: { unchanged: 2, refused: 2 } });
+      expect(fake.inputs.map((inputs) => inputs.length)).toEqual([2]);
+    });
+
+    it('is not kept for a number the column cannot hold either', async () => {
+      post(5);
+      fake.answer = { tooLarge: true };
+
+      expect(await run()).toMatchObject({ outcome: 'DONE', counts: { embedded: 0, refused: 1 } });
+      expect(chunks.size).toBe(0);
+      expect(warnings()).toContain('1:0 (not_a_number)');
+    });
+
+    it('takes the row of its older text with it', async () => {
+      post(25);
+      await run();
+      edit(5, BAD);
+      fake.answer = { zeroFor: BAD };
+      data = { channelId: CHANNEL };
+
+      expect(await run()).toMatchObject({ outcome: 'DONE', counts: { deleted: 1, refused: 1 } });
+      expect([...chunks.keys()]).toEqual(['11:0']);
+    });
+
+    it('is not sent again by a job that was delayed after it', async () => {
+      post(25);
+      edit(5, BAD);
+      fake.answer = { zeroFor: BAD };
+      gate.acquire
+        .mockResolvedValueOnce({ allowed: true, day: 1 })
+        .mockResolvedValueOnce({ allowed: false, reason: 'minute', retryInMs: 1000 });
+
+      expect(await failure({ batchSize: 1 })).toBeInstanceOf(DelayedError);
+      // Numbers only.
+      expect(data).toEqual({ channelId: CHANNEL, cursor: '1', refused: '1:0' });
+
+      fake.reset();
+      fake.answer = { zeroFor: BAD };
+      expect(await run({ batchSize: 1 })).toMatchObject({ outcome: 'DONE' });
+      expect(fake.inputs.flat()).toHaveLength(1);
+      expect([...chunks.keys()]).toEqual(['11:0']);
+    });
+
+    it('counts them page by page, so a long channel with a few on each is indexed', async () => {
+      post(1010);
+      // Each in two windows, and 14 on each of the two pages.
+      const bad = [1, 2].flatMap((page) =>
+        Array.from({ length: 7 }, (_, at) => page * 500 - 25 - at * 20),
+      );
+      for (const seq of bad) edit(seq, BAD);
+      fake.answer = { zeroFor: BAD };
+
+      expect(await run()).toMatchObject({ outcome: 'DONE', counts: { embedded: 72, refused: 28 } });
+    });
+
+    it('fails the job when there are too many: then the provider is broken', async () => {
+      post(490);
+      fake.answer = { zeroFor: SECRET };
+
+      const error = await failure();
+
+      expect(error).toBeInstanceOf(UnrecoverableError);
+      expect(error?.message).not.toContain(SECRET);
+      expect(fake.inputs.flat()).toHaveLength(AI_INDEX_MAX_REFUSED);
+    });
   });
 
   it('gives its slot back after a slice and goes on from there', async () => {

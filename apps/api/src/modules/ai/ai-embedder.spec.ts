@@ -182,6 +182,15 @@ describe('AiEmbedder.embed', () => {
     },
   );
 
+  it('names the inputs whose own vector is bad, and none when the whole answer is', async () => {
+    fake.answer = { zeroFor: 'number two' };
+    expect(await errorOf()).toMatchObject({ problem: 'no_direction', inputs: [1] });
+    fake.answer = { zeroFor: SECRET };
+    expect(await errorOf()).toMatchObject({ problem: 'no_direction', inputs: [0, 1, 2] });
+    fake.answer = { dimension: AI_CHUNK_DIM - 1 };
+    expect(await errorOf()).toMatchObject({ problem: 'dimension', inputs: [] });
+  });
+
   it('sends nothing when the gate is closed', async () => {
     gate.acquire.mockResolvedValue({ allowed: false, reason: 'day', retryInMs: 5000 });
 

@@ -7,6 +7,8 @@ export interface AiIndexCounts {
   deleted: number;
   /** Vectors dropped because their text changed meanwhile. */
   stale: number;
+  /** Chunks left out: the model answers their text with a vector nobody can use. */
+  refused: number;
 }
 
 /**

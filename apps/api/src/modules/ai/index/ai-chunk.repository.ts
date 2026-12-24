@@ -85,13 +85,17 @@ export class AiChunkRepository {
    * this holds it `FOR SHARE` no message can change: an old text never replaces a newer one, and a
    * deletion comes either before the read here or after the commit, when it can see the row
    * (UL-389 relies on this). Lock order: channel, then `ai_chunks`.
+   *
+   * `refused` are chunks that got no usable vector: a stored row of an older text of theirs goes too.
    */
   async write(
     channelId: string,
     model: string,
     windows: readonly bigint[],
     embedded: readonly EmbeddedChunk[],
+    refused: readonly ChannelChunk[] = [],
   ): Promise<ChunkWriteResult> {
+    const refusedKeys = new Set(refused.map(chunkKey));
     const vectors = new Map(embedded.map(({ chunk, vector }) => [chunk, vectorLiteral(vector)]));
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -111,9 +115,10 @@ export class AiChunkRepository {
             chunk.contentHash,
           ]),
         );
-        const gone = (await readStoredChunks(tx, channelId, windows)).filter(
-          (row) => !current.has(chunkKey(row)),
-        );
+        const gone = (await readStoredChunks(tx, channelId, windows)).filter((row) => {
+          const hash = current.get(chunkKey(row));
+          return hash === undefined || (refusedKeys.has(chunkKey(row)) && hash !== row.contentHash);
+        });
         if (gone.length > 0) {
           await tx.aiChunk.deleteMany({ where: { id: { in: gone.map(({ id }) => id) } } });
         }
