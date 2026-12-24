@@ -58,12 +58,13 @@ async function readAgain(
  *
  * | Event               | Cached              | Action                                          |
  * |---------------------|---------------------|-------------------------------------------------|
- * | any                 | nothing, no read    | ignored                                         |
+ * | any                 | nothing, no query   | ignored                                         |
  * | any                 | terminal            | ignored                                         |
  * | terminal            | anything else       | read: the event carries no answer               |
  * | `QUEUED`            | `RUNNING`           | read: a late event, or the api runs it again    |
  * | `QUEUED`, `RUNNING` | `QUEUED`, `RUNNING` | written; a read under way is replaced           |
  * | `QUEUED`, `RUNNING` | first read under way| that read is replaced: it may be older          |
+ * | `QUEUED`, `RUNNING` | first read failed   | ignored: the next poll reads                    |
  */
 export function applyAiStatus(
   queryClient: QueryClient,

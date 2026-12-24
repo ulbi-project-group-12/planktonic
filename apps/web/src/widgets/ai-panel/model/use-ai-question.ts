@@ -40,7 +40,7 @@ export const AI_POLL_INTERVAL_MS = 1500;
 export const AI_POLL_SLOW_INTERVAL_MS = 5000;
 /** Reads in a row with the same status after which the wait is long: about a minute. */
 const AI_POLL_SLOW_AFTER = 40;
-/** A finished question changes only in who may open its sources. */
+/** A finished question changes only with its author's access: the answer or its sources may be hidden. */
 const AI_FINISHED_STALE_MS = 30_000;
 const AI_POLL_MAX_INTERVAL_MS = 15_000;
 /** The longest wait of a `429` a poll follows: a timer over 2^31-1 ms would fire at once. */
