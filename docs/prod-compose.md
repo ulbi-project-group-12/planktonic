@@ -433,8 +433,14 @@ so the commands of "Metrics" start them, and `scripts/check-logs.sh` checks them
 
 Both Traefiks (the edge's and each stack's) run with
 `--accesslog.fields.queryparameters.defaultmode=drop` and
-`--accesslog.fields.headers.defaultmode=drop` (UL-842; `scripts/alloy-redaction.test.mjs` fails
-when a compose file turns the access log on without them).
+`--accesslog.fields.headers.defaultmode=drop` (UL-842).
+
+`scripts/alloy-redaction.test.mjs` reads every compose file of the repository and fails when a
+service that sets an access log flag (other than `--accesslog=false` alone) lacks one of the two,
+gives one of them another value or keeps a header by name; when such a flag is not on its own
+`- --…` line; and when Traefik is set up by a `TRAEFIK_ACCESSLOG…` variable in the file,
+`--configfile` or a mounted static config. It does not see what a server's `.env` or a file
+outside the repository adds.
 
 - **Kept:** method, path, status, duration, host, router, service, client address.
 - **Dropped:** the query string (it can carry an email address or search text) and every request
@@ -445,8 +451,11 @@ when a compose file turns the access log on without them).
   no log export there, and what Cloudflare itself keeps depends on the plan (check the dashboard).
 
 **Applying the flags on a server.** A deploy does not do this: `scripts/deploy.sh` leaves a
-running `traefik` as it is, and the edge is updated by hand. Recreating a Traefik interrupts its
-traffic for a moment, so do it off-hours, after the commit with the flags is checked out:
+running `traefik` as it is, and the edge is updated by hand. Recreate off-hours, after the commit
+with the flags is checked out. A stopping Traefik gives requests in progress 30 s, then cuts what
+is left, WebSockets and longer uploads included. A stack's Traefik does this to its stack; the
+edge does it to every stack behind it and to LiveKit signalling. Clients reconnect; a cut upload
+has to be sent again.
 
 ```bash
 cd /opt/app/prod && docker compose up -d --no-deps --wait traefik   # each stack; .env has COMPOSE_FILE
