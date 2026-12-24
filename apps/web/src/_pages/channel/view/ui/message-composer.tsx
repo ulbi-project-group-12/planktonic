@@ -3,6 +3,7 @@
 import { useFormatter, useTranslations } from 'next-intl';
 import {
   type RefObject,
+  useEffect,
   useId,
   useImperativeHandle,
   useLayoutEffect,
@@ -14,7 +15,7 @@ import {
 import { LoaderCircle, Lock, Paperclip, Send } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
 import { useChannelMembers } from '@/entities/channel';
-import { useAuthMe } from '@/shared/api';
+import { getSessionStamp, useAuthMe } from '@/shared/api';
 import { cn, uuidv7 } from '@/shared/lib';
 import { ComposerAttachments, useFileUploads } from '@/features/upload-files';
 import { useApiErrorText } from '@/shared/api';
@@ -49,7 +50,6 @@ import { ScheduleSendMenu } from './schedule-send-menu';
 
 // The counter appears at 80% of the limit (3200 of 4000).
 const COUNTER_THRESHOLD = Math.floor(MESSAGE_BODY_MAX_LENGTH * 0.8);
-const MIN_HEIGHT_PX = 60;
 const MAX_HEIGHT_PX = 160;
 // The `@` suggestions reuse a roster read this recent instead of fetching it for every `@`.
 const ROSTER_STALE_MS = 60_000;
@@ -195,7 +195,7 @@ export function MessageComposer({
     const textarea = textareaRef.current;
     if (!textarea) return;
     textarea.style.height = 'auto';
-    const nextHeight = Math.min(Math.max(textarea.scrollHeight, MIN_HEIGHT_PX), MAX_HEIGHT_PX);
+    const nextHeight = Math.min(textarea.scrollHeight, MAX_HEIGHT_PX);
     textarea.style.height = `${String(nextHeight)}px`;
     textarea.style.overflowY = textarea.scrollHeight > MAX_HEIGHT_PX ? 'auto' : 'hidden';
   };
@@ -203,6 +203,25 @@ export function MessageComposer({
   useLayoutEffect(() => {
     adjustHeight();
   }, [draft, draftKey]);
+
+  // The same text takes other lines in another width: the phone is turned, a panel opens (UL-855).
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea || typeof ResizeObserver === 'undefined') return undefined; // jsdom
+    let width = textarea.offsetWidth;
+    const observer = new ResizeObserver(() => {
+      // The height is set below: only a new width counts, or this would answer itself.
+      if (textarea.offsetWidth === width) return;
+      width = textarea.offsetWidth;
+      // At once, not in the next frame: the feed sees the turn and the new height as one change of
+      // its size. A second one a frame later came while it settled, and it lost its end.
+      adjustHeight();
+    });
+    observer.observe(textarea);
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
 
   useLayoutEffect(() => {
     const pending = pendingSelectionRef.current;
@@ -295,6 +314,7 @@ export function MessageComposer({
         : uuidv7();
     scheduleAttemptRef.current = { draftKey, body, clientMsgId };
     const sentDraft = draft;
+    const stamp = getSessionStamp();
     let stored;
     try {
       stored = await schedule.mutateAsync({
@@ -302,9 +322,12 @@ export function MessageComposer({
         data: { clientMsgId, body, sendAt: sendAt.toISOString() },
       });
     } catch (error) {
+      if (stamp !== getSessionStamp()) return false;
       toast({ palette: 'danger', title: tSchedule('failed'), description: errorText(error) });
       return false;
     }
+    // The draft and the screen are the next person's by now.
+    if (stamp !== getSessionStamp()) return false;
     scheduleAttemptRef.current = null;
     clearChannelDraftIf(draftKey, sentDraft);
     typing.sent();
@@ -403,8 +426,12 @@ export function MessageComposer({
         />
       ) : null}
       <div
+        // On a narrow screen the same parts are re-laid with `order` (UL-855): the field on top,
+        // one row of buttons under it; a low screen in landscape puts everything in one row. The
+        // layout never depends on focus, so no button moves under a finger (UL-836).
         className={cn(
           'relative overflow-hidden rounded-lg border bg-surface transition-colors',
+          'max-desktop-s:flex max-desktop-s:flex-wrap max-desktop-s:items-end max-desktop-s:gap-x-0.5 max-desktop-s:px-1.5 max-desktop-s:pb-1.5 phone-short:py-0.5',
           containerInvalid
             ? 'border-danger'
             : focused && !inputDisabled
@@ -417,9 +444,12 @@ export function MessageComposer({
           disabled={inputDisabled}
           activeFormat={activeFormat}
           onFormat={handleFormat}
+          // Large text: the toolbar shares the row with attach and scrolls, instead of taking
+          // a row of its own. The padding, taken back by the margin, keeps the focus rings.
+          className="max-desktop-s:order-3 max-desktop-s:-m-[3px] max-desktop-s:min-w-0 max-desktop-s:basis-[156px] max-desktop-s:gap-0.5 max-desktop-s:overflow-x-auto max-desktop-s:p-[3px]"
         />
-        <div className="border-t border-line" />
-        <div className="relative">
+        <div className="border-t border-line max-desktop-s:hidden" />
+        <div className="relative max-desktop-s:order-1 max-desktop-s:basis-full phone-short:order-3 phone-short:min-w-40 phone-short:flex-1 phone-short:basis-0">
           <textarea
             ref={(element) => {
               textareaRef.current = element;
@@ -452,19 +482,37 @@ export function MessageComposer({
               isArchived ? '' : (placeholder ?? t('placeholderInChannel', { channel: channelName }))
             }
             autoComplete="off"
-            className="w-full min-h-[60px] max-h-[160px] resize-none bg-transparent px-3 py-2.5 text-body-s leading-5 text-fg-primary outline-none placeholder:text-fg-muted disabled:cursor-not-allowed"
+            rows={1}
+            // Narrow: 16 px text, or iOS Safari zooms the page on focus; a long placeholder is
+            // cut, not wrapped, so it does not make the empty field higher. The lock text of an
+            // archived channel needs two lines in portrait, in smaller type.
+            className={cn(
+              'w-full max-h-[160px] resize-none bg-transparent px-3 py-2.5 text-body-s leading-5 text-fg-primary outline-none placeholder:text-fg-muted disabled:cursor-not-allowed max-desktop-s:block max-desktop-s:px-1 max-desktop-s:text-body max-desktop-s:leading-6 max-desktop-s:placeholder:truncate',
+              isArchived
+                ? 'min-h-[52px] desktop-s:min-h-[60px] phone-short:min-h-11'
+                : 'min-h-11 desktop-s:min-h-[60px]',
+              // Landscape: a long draft must not take the whole screen.
+              'phone-short:max-h-[68px] phone-short:overflow-y-auto!',
+            )}
           />
           {isArchived && draft === '' ? (
-            <div className="pointer-events-none absolute inset-0 flex items-center gap-2 px-3 py-2.5 text-fg-muted">
+            <div className="pointer-events-none absolute inset-0 flex items-center gap-2 px-3 py-2.5 text-fg-muted max-desktop-s:px-1 max-desktop-s:py-1 max-desktop-s:text-body-s phone-short:py-0">
               <Lock className="size-4 shrink-0" aria-hidden />
               <span>{t('archived')}</span>
             </div>
           ) : null}
         </div>
         {filesAllowed ? (
-          <ComposerAttachments uploads={uploads} onRemove={removeUpload} onRetry={retryUpload} />
+          <div className="max-desktop-s:order-1 max-desktop-s:min-w-0 max-desktop-s:basis-full">
+            <ComposerAttachments
+              uploads={uploads}
+              onRemove={removeUpload}
+              onRetry={retryUpload}
+              compact
+            />
+          </div>
         ) : null}
-        <div className="flex items-center justify-between gap-2 px-3 py-2">
+        <div className="flex items-center justify-between gap-2 px-3 py-2 max-desktop-s:contents">
           {filesAllowed ? (
             <>
               <Tooltip content={t('attachTooltip')}>
@@ -472,6 +520,7 @@ export function MessageComposer({
                   type="button"
                   size="icon"
                   variant="secondary"
+                  className="max-desktop-s:order-2"
                   disabled={inputDisabled}
                   aria-label={t('attach')}
                   onClick={() => {
@@ -499,7 +548,7 @@ export function MessageComposer({
           <span className="hidden text-caption text-fg-muted desktop-s:inline">
             {t('keyboardHint')}
           </span>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex items-center gap-2 max-desktop-s:order-4 max-desktop-s:gap-0.5">
             {showCounter ? (
               <span className={cn('text-caption text-fg-muted', overLimit && 'text-danger')}>
                 {String(length)}/{String(MESSAGE_BODY_MAX_LENGTH)}

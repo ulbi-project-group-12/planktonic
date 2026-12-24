@@ -91,6 +91,8 @@ export const FORBIDDEN_GET: readonly string[] = [
   // The notification center (UL-341): the user's own inbox, with rows from closed channels and DMs
   // that the closed-channel filter of the readable routes does not remove.
   'GET /api/notifications',
+  // The unread count of the same inbox (UL-342): the number itself leaks rows of closed channels.
+  'GET /api/notifications/unread-count',
   // Invites: reading one is the first step of accepting it.
   'GET /api/invites/*',
   'GET /api/workspaces/{slug}/invites',

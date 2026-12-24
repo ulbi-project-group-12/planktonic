@@ -23,6 +23,12 @@ dedupe_key)` makes a repeat a silent no-op: `createMany({ skipDuplicates: true }
 4. The row is the in-app notification. It always exists, whatever happens to external delivery
    (Linear and Zulip work the same way). External delivery (Telegram, later web push) is a
    separate `notify.deliver` step per channel that decides on its own and later (rules A5–A7).
+5. Once the rows are committed, the handler passes the ones it created to
+   `NotificationEventsService.publishNew()`, which sends `notification:new` with the same item
+   `GET /notifications` returns to the recipient's `user:{id}` room only. Never inside the
+   transaction, and nothing for a duplicate. The event is best effort (at most once): an open
+   client adds the item to its list and rereads the unread count, and a client that missed it reads
+   both again when it reconnects.
 
 **Immediate** means the row is written as soon as the source event is processed and external
 delivery is enqueued at once (it may still wait for Do not disturb or working hours, rule A6).

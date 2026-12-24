@@ -11,6 +11,7 @@ const card = (id: string, position: string, version = 1): BoardTask => ({
   priority: 'MEDIUM',
   assignee: null,
   dueAt: null,
+  blockedReason: null,
   version,
 });
 

@@ -23,6 +23,7 @@ import { MentionCreatedPayloadSchema } from '../../src/core/outbox/outbox-events
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
 import { MentionNotificationProcessor } from '../../src/modules/notifications/mention-notification.processor.js';
+import type { NotificationEventsService } from '../../src/modules/notifications/notification-events.service.js';
 import { NotificationLevelRepository } from '../../src/modules/notifications/notification-level.repository.js';
 import { NotificationService } from '../../src/modules/notifications/notification.service.js';
 import { NotificationsRepository } from '../../src/modules/notifications/notifications.repository.js';
@@ -58,9 +59,17 @@ function processors(afterChoice?: () => Promise<void>) {
   }
   const repository = new NotificationsRepository(prisma);
   const service = new NotificationService(repository, new NotificationLevelRepository(prisma));
+  // Events are covered in notifications.int-spec; here the announce is a no-op.
+  const events = { publishNew: () => Promise.resolve() } as unknown as NotificationEventsService;
   return {
-    mention: new MentionNotificationProcessor(service, repository),
-    digest: new ThreadDigestProcessor(queue, service, digests, stand.apps[0]!.get(AccessService)),
+    mention: new MentionNotificationProcessor(service, repository, events),
+    digest: new ThreadDigestProcessor(
+      queue,
+      service,
+      digests,
+      stand.apps[0]!.get(AccessService),
+      events,
+    ),
   };
 }
 

@@ -366,6 +366,15 @@ services:
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       AI_CHAT_MODEL: ${AI_CHAT_MODEL:-}
+      # The embedding model (UL-387), worker only as well. Empty means unset: nothing is indexed
+      # until the first four are there; the last three have defaults.
+      EMBED_BASE_URL: ${EMBED_BASE_URL:-}
+      EMBED_API_KEY: ${EMBED_API_KEY:-}
+      AI_EMBED_MODEL: ${AI_EMBED_MODEL:-}
+      EMBED_DIM: ${EMBED_DIM:-}
+      AI_EMBED_BATCH_SIZE: ${AI_EMBED_BATCH_SIZE:-}
+      AI_SHARED_EMBED_TPD: ${AI_SHARED_EMBED_TPD:-}
+      AI_SHARED_EMBED_RPM: ${AI_SHARED_EMBED_RPM:-}
     depends_on:
       postgres:
         condition: service_healthy

@@ -25,10 +25,21 @@
     "columnRole": "Role",
     "roleButton": "Role: {role}, {name}",
     "currentRole": ", current role",
-    "ownerSeparately": "Owner — transferred separately",
     "changed": "Someone has just changed this member’s role. The list has been refreshed.",
     "left": "This person is no longer a member of the workspace. The list has been refreshed.",
     "forbidden": "You don’t have the right to make this change, or the member’s role is already different. The list has been refreshed."
+  },
+  "transfer": {
+    "action": "Transfer the workspace…",
+    "title": "Transfer the workspace",
+    "body": "{name} will become the owner. You will stay in the workspace as an admin.",
+    "warning": "Only the new owner can give the workspace back.",
+    "confirm": "Transfer",
+    "pending": "Transferring…",
+    "failed": "The workspace was not transferred",
+    "unknown": "No answer from the server",
+    "unknownHint": "The workspace may already have a new owner. Check your connection and press the button again: if the workspace has already been transferred, nothing will change.",
+    "done": "{name} is now the owner. You are an admin."
   },
   "invite": {
     "button": "Invite",
