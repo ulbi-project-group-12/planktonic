@@ -39,12 +39,19 @@ function row(overrides: Partial<AiRequestRow> = {}): AiRequestRow {
 }
 
 function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(() => undefined)) {
-  /** What the worker knows of `ai.enabled`; a test changes it as a reload would. */
-  const ai = { loaded: true, enabled: true };
+  /**
+   * What the worker knows of `ai.enabled`; a test changes it as a reload would. `old`: the snapshot
+   * is past its limit; reading it again helps while the settings are `readable`.
+   */
+  const ai = { enabled: true, readable: true, old: false };
+  const isFresh = () => ai.readable && !ai.old;
+  const ensureFresh = vi.fn(() => {
+    if (ai.readable) ai.old = false;
+    return Promise.resolve(isFresh());
+  });
   const settings = {
-    get loaded() {
-      return ai.loaded;
-    },
+    isFresh,
+    ensureFresh,
     get: () => ai.enabled,
   };
   const repository = {
@@ -109,6 +116,7 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
     cancel,
     canStillRead,
     ai,
+    ensureFresh,
   };
 }
 
@@ -499,7 +507,7 @@ describe('AiGenerateProcessor and the switch ai.enabled (UL-868)', () => {
   it('waits while the settings are not read yet, then does what they say', async () => {
     const run = vi.fn<AiHandler['run']>().mockResolvedValue(output);
     const { processor, repository, gate, moveToDelayed, job, ai } = setup(row(), run);
-    ai.loaded = false;
+    ai.readable = false;
 
     // The last attempt: waiting spends none.
     await expect(processor.process(job(1), 't')).rejects.toBeInstanceOf(DelayedError);
@@ -510,15 +518,18 @@ describe('AiGenerateProcessor and the switch ai.enabled (UL-868)', () => {
     expect(repository.fail).not.toHaveBeenCalled();
     expect(run).not.toHaveBeenCalled();
 
-    ai.loaded = true;
+    ai.readable = true;
     await expect(processor.process(job(1), 't')).resolves.toBe('DONE');
   });
 
-  it('ends an interactive request that waited for the settings past its queue limit', async () => {
+  it.each([
+    ['has not started', null],
+    ['has started once', new Date(NOW - AI_QUEUE_MAX_WAIT_MS)],
+  ])('ends an interactive request that %s past its queue limit', async (_name, startedAt) => {
     const { processor, repository, moveToDelayed, job, ai } = setup(
-      row({ createdAt: new Date(NOW - AI_QUEUE_MAX_WAIT_MS - 1) }),
+      row({ createdAt: new Date(NOW - AI_QUEUE_MAX_WAIT_MS - 1), startedAt }),
     );
-    ai.loaded = false;
+    ai.readable = false;
 
     await expect(processor.process(job(), 't')).resolves.toBe('ERROR');
 
@@ -643,6 +654,109 @@ describe('AiGenerateProcessor and the switch ai.enabled (UL-868)', () => {
       tokensIn: 10,
       tokensOut: 5,
     });
+  });
+
+  it.each([
+    ['the first call', 1, 0],
+    ['the next model', 2, 1],
+  ])('puts a request back when the settings got too old before %s', async (_name, calls, sent) => {
+    const { send, run } = sending(calls);
+    const t = setup(row(), run);
+    // Reading them again would work. It must not be tried here: the text would wait for it.
+    if (sent === 0) {
+      t.repository.isRunning.mockImplementationOnce(() => {
+        t.ai.old = true;
+        return Promise.resolve(true);
+      });
+    } else {
+      send.mockImplementationOnce(() => {
+        t.ai.old = true;
+      });
+    }
+
+    // The last attempt: going back spends none.
+    await expect(t.processor.process(t.job(1), 't')).rejects.toBeInstanceOf(DelayedError);
+
+    expect(send).toHaveBeenCalledTimes(sent);
+    expect(t.ensureFresh).toHaveBeenCalledTimes(1);
+    expect(t.repository.putBack).toHaveBeenCalledExactlyOnceWith('request-1', null);
+    expect(t.moveToDelayed).toHaveBeenCalledExactlyOnceWith(NOW + 5_000, 't');
+    expect(t.repository.fail).not.toHaveBeenCalled();
+    expect(t.publish).toHaveBeenLastCalledWith(
+      'user:user-1',
+      'ai:status',
+      expect.objectContaining({ status: 'QUEUED', position: 3 }),
+    );
+    expect(await t.metrics.metrics()).not.toContain('ai_gate_delayed_total{');
+
+    await expect(t.processor.process(t.job(1), 't')).resolves.toBe('DONE');
+  });
+
+  it.each([
+    ['tokens were spent', false, 0, 'QUEUED'],
+    ['tokens were spent in the last attempt', false, 1, 'ERROR'],
+    ['a bad answer was paid for', true, 0, 'ERROR'],
+  ] as const)(
+    'keeps the tokens when the settings got too old after %s',
+    async (_name, final, attempt, status) => {
+      const { send, run } = sending(
+        2,
+        (cause) => new AiTokensSpentError('first', 10, 5, { cause, final }),
+      );
+      const { processor, repository, job, ai } = setup(row(), run);
+      send.mockImplementation(() => {
+        ai.old = true;
+      });
+      const tokens = { model: 'first', tokensIn: 10, tokensOut: 5 };
+
+      const outcome = await processor.process(job(attempt), 't').catch((error: unknown) => error);
+
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(repository.putBack).not.toHaveBeenCalled();
+      if (status === 'QUEUED') {
+        // BullMQ's next attempt, not a free wait.
+        expect(outcome).toBeInstanceOf(Error);
+        expect(outcome).not.toBeInstanceOf(DelayedError);
+        expect(repository.requeue).toHaveBeenCalledExactlyOnceWith('request-1', tokens);
+      } else {
+        expect(outcome).toBe('ERROR');
+        expect(repository.requeue).not.toHaveBeenCalled();
+        expect(repository.fail).toHaveBeenCalledExactlyOnceWith(
+          'request-1',
+          'RUNNING',
+          'ai.generation_failed',
+          tokens,
+        );
+      }
+    },
+  );
+
+  it('leaves a request cancelled meanwhile alone when the settings got too old', async () => {
+    const { run } = sending(1);
+    const t = setup(row(), run);
+    await t.processor.onApplicationBootstrap();
+    t.repository.isRunning.mockImplementation(() => {
+      t.ai.old = true;
+      t.cancel.send('request-1');
+      return Promise.resolve(true);
+    });
+
+    await expect(t.processor.process(t.job(), 't')).resolves.toBe('CANCELLED');
+    expect(t.repository.putBack).not.toHaveBeenCalled();
+    expect(t.moveToDelayed).not.toHaveBeenCalled();
+  });
+
+  it('checks access after the wait for the settings at the start', async () => {
+    const run = vi.fn<AiHandler['run']>();
+    const { processor, repository, job, ai, ensureFresh, canStillRead } = setup(row(), run);
+    ensureFresh.mockImplementation(() => {
+      canStillRead.mockResolvedValue(false);
+      return Promise.resolve(ai.enabled);
+    });
+
+    await expect(processor.process(job(), 't')).resolves.toBe('ERROR');
+    expect(repository.claim).not.toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
   });
 
   it('stores the answer of a call that was sent before the switch went off', async () => {

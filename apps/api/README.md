@@ -591,7 +591,11 @@ model. A new `POST /ai/requests` answers 503 `ai.disabled` and stores nothing; a
 `ai.disabled` when its job next runs (a delayed one wakes at least every 10 minutes to look:
 `AI_MAX_SLEEP_MS`; the end of its whole wait is `notBefore` in the job's data). `confirmAccess` reads the switch
 right before every call, the next model of the chain included, and the request then ends the same
-way, without a retry. A worker that has not read the settings yet puts the job off by 5 s. Not
+way, without a retry. A worker whose copy of the settings is older than 60 s (ADR-0007), or was never
+read, reads it again at the start of a job; when that fails, it sends nothing and puts the job off by
+5 s without spending an attempt. Right before a call it only looks at its copy, so the text never
+waits for the settings; a copy that got too old in the middle of a run puts the request back into the
+queue the same way, or costs the attempt once tokens were spent. Not
 stopped: a call already on its way (its answer is stored), and the sync of the model catalogue,
 which sends no user text.
 

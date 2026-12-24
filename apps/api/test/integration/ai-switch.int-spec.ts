@@ -3,12 +3,23 @@
 //
 // While it is off no text leaves the server: a new request is refused on every instance and leaves
 // no row or job, a queued one ends `ai.disabled` without a call, and a run between two models of
-// the chain does not ask the second. Nothing is retried.
+// the chain does not ask the second. Nothing is retried. Settings too old to trust send nothing
+// either, and the request waits.
 import { randomUUID } from 'node:crypto';
 import { getQueueToken } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { type Job, type Queue, Worker } from 'bullmq';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from 'vitest';
 import { z } from 'zod';
 import { AiRequest, HttpErrorResponse } from '@app/contracts';
 import { AccessService } from '../../src/core/access/access.service.js';
@@ -306,6 +317,44 @@ describe('a request that waits for the daily reset', () => {
       expect(model.asked).toEqual([]);
     },
     caseTimeout(4),
+  );
+});
+
+describe('settings that get too old while the first model answers', () => {
+  it(
+    'send nothing to the second: the request goes back to the queue, and runs later',
+    async () => {
+      await twoModels();
+      const id = await ask();
+      const settings = stand.apps[0]!.get(SettingsService);
+      const reads = vi.spyOn(settings, 'ensureFresh');
+      let fresh: MockInstance | undefined;
+      cleanups.push(() => {
+        fresh?.mockRestore();
+        reads.mockRestore();
+      });
+      model.script(ONE, () => {
+        fresh = vi.spyOn(settings, 'isFresh').mockReturnValue(false);
+        return fails(503);
+      });
+      startWorker(processor());
+
+      await expect.poll(async () => (await queue().getJob(id))?.getState(), WAIT).toBe('delayed');
+
+      expect(model.asked).toEqual([ONE]);
+      expect(reads).toHaveBeenCalledTimes(1);
+      expect(await stored(id)).toMatchObject({
+        status: 'QUEUED',
+        startedAt: null,
+        errorCode: null,
+      });
+      expect((await queue().getJob(id))?.attemptsMade).toBe(0);
+
+      fresh?.mockRestore();
+      await (await queue().getJob(id))?.promote();
+      await expect.poll(async () => (await stored(id)).status, WAIT).toBe('DONE');
+    },
+    caseTimeout(2),
   );
 });
 

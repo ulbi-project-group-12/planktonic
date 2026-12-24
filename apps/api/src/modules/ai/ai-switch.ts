@@ -1,13 +1,23 @@
 import type { SettingsService } from '../../core/settings/settings.service.js';
 
+type AiSwitchState = 'on' | 'off' | 'unknown';
+
 /**
- * The admin's switch `ai.enabled` as this process knows it now. `unknown`: no snapshot of the
- * settings has been read yet, so `get` would answer the registry default (on), whatever is stored.
+ * The admin's switch `ai.enabled`, before a text goes to a provider. It may wait some seconds for a
+ * fresh read of the settings.
+ * `unknown`: the settings were never read, or not within the limit of ADR-0007, so the switch may
+ * have changed since. Nothing may be sent then: only `on` is a permission.
  */
-export function aiSwitchState(
-  settings: Pick<SettingsService, 'loaded' | 'get'>,
-): 'on' | 'off' | 'unknown' {
-  if (!settings.loaded) return 'unknown';
+export async function aiSwitchState(
+  settings: Pick<SettingsService, 'ensureFresh' | 'isFresh' | 'get'>,
+): Promise<AiSwitchState> {
+  await settings.ensureFresh();
+  return aiSwitchNow(settings);
+}
+
+/** The same from memory, without a wait: for a check between the last read of a text and its call. */
+export function aiSwitchNow(settings: Pick<SettingsService, 'isFresh' | 'get'>): AiSwitchState {
+  if (!settings.isFresh()) return 'unknown';
   return settings.get('ai.enabled') ? 'on' : 'off';
 }
 
@@ -16,5 +26,13 @@ export class AiDisabledError extends Error {
   constructor() {
     super('The AI assistant is switched off');
     this.name = 'AiDisabledError';
+  }
+}
+
+/** Nobody knows whether the AI assistant is on: nothing was sent, and the job has to wait. */
+export class AiSwitchUnknownError extends Error {
+  constructor() {
+    super('The switch of the AI assistant could not be read');
+    this.name = 'AiSwitchUnknownError';
   }
 }

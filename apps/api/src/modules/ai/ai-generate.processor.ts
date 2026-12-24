@@ -10,7 +10,12 @@ import { userRoom } from '../../core/realtime/rooms.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
 import { AiAccessLostError, AiRunLostError } from './ai-errors.js';
-import { type AiFailure, classifyAiFailure, spentTokens } from './ai-failure.js';
+import {
+  type AiFailure,
+  AiTokensSpentError,
+  classifyAiFailure,
+  spentTokens,
+} from './ai-failure.js';
 import { AI_HANDLERS, type AiHandler } from './ai-handler.js';
 import {
   AI_GENERATION_TIMEOUT_MS,
@@ -26,7 +31,7 @@ import {
   type AiTokens,
 } from './ai-requests.repository.js';
 import { AiScopeAccess } from './ai-scope-access.js';
-import { AiDisabledError, aiSwitchState } from './ai-switch.js';
+import { AiDisabledError, aiSwitchNow, aiSwitchState, AiSwitchUnknownError } from './ai-switch.js';
 import {
   AI_CHAT_GATE_KEY,
   ProviderGate,
@@ -43,7 +48,7 @@ export const AI_DELTA_INTERVAL_MS = 150;
 /** Spreads the jobs that wake for the same window. */
 const DELAY_JITTER_MS = 250;
 
-/** How long a job waits for a worker that has not read the settings yet. */
+/** How long a job waits for a worker that cannot tell what the settings say now. */
 const SETTINGS_WAIT_MS = 5_000;
 
 /**
@@ -78,8 +83,11 @@ const TIMED_OUT = 'timed_out';
  *   does, and the last one stores ERROR: a QUEUED row without a job would wait for ever.
  * - While the admin's switch `ai.enabled` is off (UL-868) no text leaves the worker: a queued
  *   request ends `ai.disabled`, and a running one does right before its next call, whichever model
- *   that is, without a retry. A call already on its way is not aborted. A worker that has not read
- *   the settings yet does not guess: the job waits in the delayed set.
+ *   that is, without a retry. A call already on its way is not aborted.
+ * - A worker whose settings are not read yet, or are older than ADR-0007 allows, does not guess. It
+ *   reads them again at the start of a job, where the wait for them harms nothing. Right before a
+ *   call it only looks at what it has, as the text is already read: too old, and the request goes
+ *   back to QUEUED and its job waits in the delayed set. Neither spends an attempt.
  * - A cancel aborts the run through `ai:cancel`; finishing moves only a RUNNING row, so a run
  *   whose cancel message was lost stores nothing but its tokens.
  *
@@ -117,7 +125,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       return 'SKIPPED';
     }
     if (request?.status !== 'QUEUED') return 'SKIPPED';
-    const aiSwitch = aiSwitchState(this.settings);
+    const aiSwitch = await aiSwitchState(this.settings);
     if (aiSwitch === 'off') {
       await this.fail(request, 'QUEUED', 'ai.disabled');
       return 'ERROR';
@@ -135,8 +143,12 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       await this.fail(request, 'QUEUED', refusal ?? 'ai.generation_failed');
       return 'ERROR';
     }
-    // After the refusals, so that the queue limit also ends this wait of an interactive request.
     if (aiSwitch === 'unknown') {
+      // As for the gate below: a request that has started once may not keep waiting past the limit.
+      if (isPastQueueLimit(request)) {
+        await this.fail(request, 'QUEUED', 'ai.queue_timeout');
+        return 'ERROR';
+      }
       return this.sleep(job, token, request, Date.now() + SETTINGS_WAIT_MS);
     }
     // Asked before the claim, so a job that cannot run now never leaves QUEUED.
@@ -182,8 +194,18 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     if (request.priority === AI_PRIORITY.INTERACTIVE) {
       wakeAt = Math.min(wakeAt, request.createdAt.getTime() + AI_QUEUE_MAX_WAIT_MS + 1);
     }
-    // Told while this job still holds the lock: once it is delayed, another slot may run it, and
-    // its RUNNING must not be followed by this QUEUED.
+    await this.tellPlace(request);
+    return this.sleep(job, token, request, wakeAt, () => {
+      this.metrics.aiGateDelayed.inc({ key: AI_CHAT_GATE_KEY, reason });
+    });
+  }
+
+  /**
+   * Tells the author where a request that goes back to sleep stands. Called while its job still
+   * holds the lock: once it is delayed, another slot may run it, and its RUNNING must not be
+   * followed by this QUEUED.
+   */
+  private async tellPlace(request: AiRequestRow): Promise<void> {
     try {
       const place = await queuePlace(this.repository, this.gate, request);
       // Null: cancelled meanwhile, and the author has heard it.
@@ -194,9 +216,6 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       const why = error instanceof Error ? error.message : String(error);
       this.logger.warn(`AI request ${request.id}: its queue place was not sent (${why})`);
     }
-    return this.sleep(job, token, request, wakeAt, () => {
-      this.metrics.aiGateDelayed.inc({ key: AI_CHAT_GATE_KEY, reason });
-    });
   }
 
   /**
@@ -263,7 +282,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     const waitedMs = request.startedAt === null ? Date.now() - request.createdAt.getTime() : null;
     let refused = false;
     // Remembered here: the model chain may wrap the error, which then says nothing by its class.
-    let switchedOff = false as boolean;
+    let stopped = null as 'off' | 'unknown' | null;
     const controller = new AbortController();
     this.running.set(request.id, controller);
     const timer = setTimeout(() => {
@@ -288,11 +307,12 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
           if (!(await this.repository.isRunning(request.id, claimedAt))) {
             throw new AiRunLostError();
           }
-          // From memory, so after the queries: the switch may have been turned off during them.
-          if (aiSwitchState(this.settings) !== 'on') {
-            switchedOff = true;
-            throw new AiDisabledError();
-          }
+          // After the queries, as the switch may have gone off during them, and from memory only: the
+          // handler has read the text, which must not wait here for the settings.
+          const now = aiSwitchNow(this.settings);
+          if (now === 'on') return;
+          stopped = now;
+          throw now === 'off' ? new AiDisabledError() : new AiSwitchUnknownError();
         },
         emitDelta: (text) => {
           deltas.push(text);
@@ -325,7 +345,18 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
         this.logger.warn(`AI request ${request.id}: it ended during its run, nothing was sent`);
         return 'SKIPPED';
       }
-      const failure = switchedOff ? SWITCHED_OFF : classifyAiFailure(error);
+      const paid = error instanceof AiTokensSpentError;
+      if (stopped === 'unknown' && !paid && !controller.signal.aborted) {
+        refused = true;
+        if (!(await this.repository.putBack(request.id, request.startedAt))) return 'CANCELLED';
+        await this.tellPlace(request);
+        return await this.sleep(job, token, request, Date.now() + SETTINGS_WAIT_MS);
+      }
+      let failure = classifyAiFailure(error);
+      if (stopped === 'off') failure = SWITCHED_OFF;
+      // Something was paid for in this run: going back for free could pay for it without end. The
+      // attempt is spent, and a bad answer is not bought twice, as after any other failure.
+      else if (stopped === 'unknown') failure = { ...failure, retryable: paid && !error.final };
       return await this.failed(job, request, controller.signal, failure, spentTokens(error));
     } finally {
       clearTimeout(timer);
