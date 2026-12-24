@@ -40,7 +40,7 @@ export interface AiEmbedRequest {
 }
 
 export interface AiEmbedResult {
-  /** One vector of AI_CHUNK_DIM finite numbers per input, in the order of the inputs. */
+  /** One vector of AI_CHUNK_DIM numbers, finite in float4, per input, in the order of the inputs. */
   vectors: number[][];
   model: string;
   tokens: number;
@@ -240,10 +240,26 @@ function readVectors(response: unknown, count: number): number[][] | AiEmbedResp
   for (let index = 0; index < count; index += 1) {
     const vector = byIndex.get(index);
     if (!Array.isArray(vector) || vector.length !== AI_CHUNK_DIM) return 'dimension';
-    if (!vector.every((value) => Number.isFinite(value))) return 'not_a_number';
+    if (!(vector as unknown[]).every(isFloat4)) return 'not_a_number';
+    if (!hasDirection(vector as number[])) return 'no_direction';
     vectors.push(vector as number[]);
   }
   return vectors;
+}
+
+/** The column holds float4: a number that is finite here may still be too large for it. */
+function isFloat4(value: unknown): boolean {
+  return typeof value === 'number' && Number.isFinite(Math.fround(value));
+}
+
+/** pgvector sums the squares in float4 as well, where tiny ones become 0 and huge ones infinite. */
+function hasDirection(vector: readonly number[]): boolean {
+  let squares = 0;
+  for (const value of vector) {
+    const stored = Math.fround(value);
+    squares = Math.fround(squares + Math.fround(stored * stored));
+  }
+  return squares > 0 && Number.isFinite(squares);
 }
 
 function durationSince(startedAt: number): string {

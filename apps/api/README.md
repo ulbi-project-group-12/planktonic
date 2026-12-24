@@ -525,7 +525,9 @@ queue position and its job moves to the delayed set without spending an attempt.
 a new interactive `POST /ai/requests` answer 429 `ai.quota_exhausted`. Keys are `ai:gate:<key>:*`.
 The embedding key `embed:shared` (UL-387) has limits of its own, from `AI_SHARED_EMBED_RPM` and
 `AI_SHARED_EMBED_TPD`, and its day window counts tokens: a call reserves an estimate, which the
-provider's usage then corrects.
+provider's usage then corrects. So the fifth of the day kept for people is a reserve by estimate: a
+background call that costs more than its estimate can take some of it, and after that background
+calls are refused until the next UTC day.
 A handler must let `ProviderGateBusyError` through, and the whole job runs again after it, so a
 handler that makes several model calls must keep what it already has.
 

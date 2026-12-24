@@ -164,6 +164,11 @@ describe('AiEmbedder.embed', () => {
     ['index', { sameIndex: true }],
     ['dimension', { dimension: AI_CHUNK_DIM - 1 }],
     ['not_a_number', { notANumber: true }],
+    ['not_a_number', { tooLarge: true }],
+    ['no_direction', { allValues: 0 }],
+    // Not zero, but the squares are in float4.
+    ['no_direction', { allValues: 1e-30 }],
+    ['no_direction', { allValues: 1e30 }],
   ] as const)(
     'rejects an answer with a wrong %s, its tokens still counted',
     async (problem, bad) => {

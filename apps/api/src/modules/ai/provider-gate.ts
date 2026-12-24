@@ -9,7 +9,11 @@ export const AI_CHAT_GATE_KEY = 'chat:shared';
 /** The key of the embedding model (UL-387). Its day window counts tokens. */
 export const AI_EMBED_GATE_KEY = 'embed:shared';
 
-/** The part of the daily limit background jobs may use; the rest stays for people. */
+/**
+ * The part of the daily limit background jobs may use; the rest stays for people. A reserve by
+ * estimate: a call is checked with its estimated cost, and one that turns out dearer may go over
+ * the bound. Background calls then wait until the day ends.
+ */
 export const AI_BACKGROUND_DAY_SHARE = 0.8;
 
 /** A provider pause longer than this means its daily quota is spent. */
