@@ -208,7 +208,7 @@ jobs:
     needs: e2e-changes
     if: needs.e2e-changes.outputs.run == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 15
     services:
       postgres:
         image: pgvector/pgvector:0.8.6-pg18@sha256:2ba9ca5f2e7daa0f0e7723cba1ee9167bab54efd3640516a44ac1a928dd67e7a
@@ -299,7 +299,7 @@ jobs:
           docker logs seaweedfs
           exit 1
       - name: Run browser tests
-        run: pnpm e2e -- --repeat-each=10 decision-from-message
+        run: pnpm e2e
       - name: Upload Playwright failure artifacts
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
