@@ -44,6 +44,7 @@ interface Chunk {
   messageIds: string[];
   content: string;
   contentHash: string;
+  model: string;
   vector: string;
 }
 
@@ -60,25 +61,23 @@ const prisma = {
   $executeRaw: (_sql: unknown, { values }: Prisma.Sql) => {
     if (writeError) return Promise.reject(writeError);
     for (let at = 0; at < values.length; at += 12) {
-      const [, windowSeq, part, , , , messageIds, content, contentHash, , , vector] = values.slice(
-        at,
-        at + 12,
-      ) as [
-        string,
-        bigint,
-        number,
-        string,
-        string,
-        string,
-        string[],
-        string,
-        string,
-        string,
-        Date,
-        string,
-      ];
+      const [, windowSeq, part, , , , messageIds, content, contentHash, model, , vector] =
+        values.slice(at, at + 12) as [
+          string,
+          bigint,
+          number,
+          string,
+          string,
+          string,
+          string[],
+          string,
+          string,
+          string,
+          Date,
+          string,
+        ];
       const id = `${String(windowSeq)}:${String(part)}`;
-      chunks.set(id, { id, windowSeq, part, messageIds, content, contentHash, vector });
+      chunks.set(id, { id, windowSeq, part, messageIds, content, contentHash, model, vector });
     }
     return Promise.resolve(0);
   },
@@ -100,6 +99,8 @@ const prisma = {
       Promise.resolve(
         [...chunks.values()].filter(({ windowSeq }) => where.windowSeq.in.includes(windowSeq)),
       ),
+    findFirst: ({ where }: { where: { model: string } }) =>
+      Promise.resolve([...chunks.values()].find(({ model }) => model === where.model) ?? null),
     deleteMany: ({ where }: { where: { id: { in: string[] } } }) => {
       for (const id of where.id.in) chunks.delete(id);
       return Promise.resolve();
@@ -120,13 +121,13 @@ let aiEnabled: () => boolean;
 let settingsLoaded: boolean;
 let data: Record<string, string>;
 
-function run({ batchSize = 10, configured = true } = {}): Promise<AiIndexResult> {
+function run({ batchSize = 10, configured = true, model = 'bge-m3' } = {}): Promise<AiIndexResult> {
   const embedder = new AiEmbedder(
     configured
       ? {
           baseURL: fake.baseUrl,
           apiKey: 'unit-key',
-          model: 'bge-m3',
+          model,
           batchSize,
           limits: { rpm: 100, rpd: 1_000_000, backgroundShare: 0.8 },
         }
@@ -494,6 +495,7 @@ describe('ai.index reindex-channel', () => {
       });
 
       expect([...chunks.keys()]).toEqual(['1:0', '31:0']);
+      expect(vi.mocked(Logger.prototype.log).mock.calls.join()).toMatch(/PARTIAL .*refused=2/);
       expect(warnings()).toContain('11:0,21:0 (no_direction)');
       expect(warnings()).not.toContain(SECRET);
       // Once its page is done only the number stays with the job.
@@ -514,16 +516,52 @@ describe('ai.index reindex-channel', () => {
       post(5);
       fake.answer = { tooLarge: true };
 
-      expect(await run()).toMatchObject({
-        outcome: 'PARTIAL',
-        counts: { embedded: 0, refused: 1 },
-      });
+      expect(await failure()).toBeInstanceOf(UnrecoverableError);
       expect(chunks.size).toBe(0);
-      // Not a plain DONE: nothing of this channel can be found.
-      expect(vi.mocked(Logger.prototype.log).mock.calls.join()).toMatch(
-        /PARTIAL .*embedded=0 .*refused=1/,
-      );
       expect(warnings()).toContain('1:0 (not_a_number)');
+    });
+
+    it('fails the job, once, when nothing of the channel is in the index after it', async () => {
+      post(45);
+      fake.answer = { failFor: SECRET };
+
+      const error = await failure();
+
+      // Unrecoverable: another attempt would pay for the same answers.
+      expect(error).toBeInstanceOf(UnrecoverableError);
+      expect(error?.message).toBe(
+        `AI index: nothing of the channel ${CHANNEL} is in the index, chunks left out: 4`,
+      );
+      expect(fake.requests).toHaveLength(5);
+    });
+
+    it('fails the job after a delay too', async () => {
+      post(25);
+      fake.answer = { failFor: SECRET };
+      gate.acquire
+        .mockResolvedValueOnce({ allowed: true, day: 1 })
+        .mockResolvedValueOnce({ allowed: false, reason: 'minute', retryInMs: 1000 });
+      expect(await failure({ batchSize: 1 })).toBeInstanceOf(DelayedError);
+
+      expect(await failure({ batchSize: 1 })).toBeInstanceOf(UnrecoverableError);
+    });
+
+    it('keeps the rows of another model while their text is the current one', async () => {
+      post(45);
+      await run();
+      edit(5, 'edited');
+      remove(15);
+      fake.reset();
+      fake.answer = { failFor: '#general' };
+      data = { channelId: CHANNEL };
+
+      expect(await failure({ model: 'wrong' })).toBeInstanceOf(UnrecoverableError);
+
+      // The texts of 1:0 and 11:0 are not the channel's any more.
+      expect([...chunks.keys()]).toEqual(['21:0', '31:0']);
+
+      // With the right name again only those two are paid for.
+      expect(await rerun()).toHaveLength(2);
     });
 
     it('takes the row of its older text with it', async () => {

@@ -12,7 +12,12 @@ import {
   ProviderGateBusyError,
   type ProviderGateReason,
 } from '../provider-gate.js';
-import { AI_INDEX_JOBS, type AiIndexJobHandler, type AiIndexResult } from './ai-index-job.js';
+import {
+  AI_INDEX_JOBS,
+  type AiIndexJobHandler,
+  AiIndexNothingStoredError,
+  type AiIndexResult,
+} from './ai-index-job.js';
 
 /** Spreads the jobs that wake for the same window. */
 const DELAY_JITTER_MS = 250;
@@ -95,6 +100,7 @@ export class AiIndexProcessor extends QueueProcessor {
  */
 function isPermanent(error: unknown): error is Error {
   if (error instanceof AiEmbedResponseInvalidError) return true;
+  if (error instanceof AiIndexNothingStoredError) return true;
   if (!(error instanceof AiEmbedFailedError)) return false;
   const { kind, status } = error;
   if (status === undefined) return kind === 'APIUserAbortError';

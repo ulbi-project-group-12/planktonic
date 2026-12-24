@@ -542,7 +542,9 @@ through `AiEmbedder` and the gate key `embed:shared`, whose day window counts to
 `EMBED_*` variables, or with `ai.enabled` off, a job ends `DISABLED` and no text leaves the server.
 Until the worker has read the settings, a job waits. A text the provider refuses (400, 413, 422) or
 answers with an unusable vector is left out and logged as `<window seq>:<part>`, and the rest of the
-channel is indexed; the job then ends `PARTIAL`. 20 of them on one page of 50 windows fail the job.
+channel is indexed; the job then ends `PARTIAL`. 20 of them on one page of 50 windows, or a channel
+with nothing in the index after the run, fail the job without a retry: then the model name or the
+provider is wrong.
 Direct and group conversations are not indexed. Indexing starts from the server CLI
 ([docs/platform-admin.md](../../docs/platform-admin.md#index-a-channel-for-the-ai-search)). A new
 source is a handler in `AI_INDEX_JOBS`; its jobs carry ids only, and every one names a priority.

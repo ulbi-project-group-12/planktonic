@@ -5,11 +5,12 @@ import { AiEmbedder } from '../ai-embedder.js';
 import { AiEmbedFailedError, AiEmbedResponseInvalidError } from '../ai-errors.js';
 import { AI_PRIORITY } from '../ai-priority.js';
 import { AiChunkRepository, chunkKey, type IndexChannel } from './ai-chunk.repository.js';
-import type {
-  AiIndexCounts,
-  AiIndexJobHandler,
-  AiIndexResult,
-  AiIndexRun,
+import {
+  type AiIndexCounts,
+  type AiIndexJobHandler,
+  type AiIndexResult,
+  type AiIndexRun,
+  AiIndexNothingStoredError,
 } from './ai-index-job.js';
 import {
   AI_WINDOW_STEP,
@@ -55,7 +56,7 @@ const TEXT_REFUSED_STATUSES: readonly (number | undefined)[] = [400, 413, 422];
  *
  * A text the provider refuses, or answers with a vector that cannot be used, is left out and logged
  * by its place, so it does not keep the rest of the channel out. The job then ends `PARTIAL`, and
- * the next command tries the text again.
+ * the next command tries the text again. When nothing of the channel is in the index, it fails.
  *
  * Private channels are indexed like public ones, archived ones too; the search checks the reader.
  * Direct and group conversations are not (the lead's decision, 2026-12-22).
@@ -109,7 +110,12 @@ export class ChannelIndexHandler implements AiIndexJobHandler {
       if (!isIndexed(channel)) return end('SKIPPED');
       const windows = windowSeqs(channel.lastSeq, from, AI_INDEX_PAGE_WINDOWS);
       const last = windows.at(-1);
-      if (last === undefined) return end(counts.refused > 0 ? 'PARTIAL' : 'DONE');
+      if (last === undefined) {
+        if (counts.refused === 0) return end('DONE');
+        if (await this.chunks.hasChunks(channelId, model)) return end('PARTIAL');
+        // Not one text of a few: the model name or the provider is wrong.
+        throw new AiIndexNothingStoredError(channelId, counts.refused);
+      }
 
       const built = await this.build(channelId, channel.name, windows, model);
       const missing = await this.sync(channelId, model, windows, built, counts);

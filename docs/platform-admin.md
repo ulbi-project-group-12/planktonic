@@ -94,7 +94,8 @@ docker compose exec api node dist/cli.js ai reindex-channel <channel id> --reaso
 
 It writes an outbox row and an audit record (`ai_index.reindex_channel`, the channel in `target_id`)
 in one transaction. The worker does the work in the background and logs the counts; `PARTIAL refused=N`
-means that N pieces of text got no usable answer and are not in the index. It sends message
+means that N pieces of text got no usable answer and are not in the index. When nothing of the channel
+is, the job fails: check `AI_EMBED_MODEL` and the provider, then run the command again. It sends message
 text to the embedding provider of the `EMBED_*` variables; without them, or with `ai.enabled` off, the
 job ends without sending anything, and the command has to be run again later. Running it twice is
 safe: windows that did not change are not sent again. Direct and group conversations are refused

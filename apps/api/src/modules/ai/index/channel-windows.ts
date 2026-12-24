@@ -99,7 +99,7 @@ export function buildChannelChunks(
         part: index,
         messageIds,
         content,
-        contentHash: hashOf(model, messageIds, content),
+        contentHash: chunkHash(model, messageIds, content),
         sourceUpdatedAt: new Date(
           Math.max(...part.map(({ message }) => (message.editedAt ?? message.createdAt).getTime())),
         ),
@@ -109,7 +109,7 @@ export function buildChannelChunks(
 }
 
 /** The ids count too: two equal messages of one minute give the same text and different ids. */
-function hashOf(model: string, messageIds: readonly string[], content: string): string {
+export function chunkHash(model: string, messageIds: readonly string[], content: string): string {
   return createHash('sha256')
     .update([String(AI_CHUNK_TEXT_VERSION), model, messageIds.join(','), content].join('\n'))
     .digest('hex');

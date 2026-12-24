@@ -11,6 +11,16 @@ export interface AiIndexCounts {
   refused: number;
 }
 
+/** The provider gave nothing usable for a whole channel. Final: a retry would pay for it again. */
+export class AiIndexNothingStoredError extends Error {
+  constructor(channelId: string, refused: number) {
+    super(
+      `AI index: nothing of the channel ${channelId} is in the index, chunks left out: ${String(refused)}`,
+    );
+    this.name = 'AiIndexNothingStoredError';
+  }
+}
+
 /**
  * `PARTIAL`: every window was tried, and `refused` chunks are not in the index. `PAUSED`: there is
  * more to do, the job goes to the back of the queue. `DISABLED`: the admin's switch is off, or the

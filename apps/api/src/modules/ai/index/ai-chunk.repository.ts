@@ -4,6 +4,7 @@ import { type ChannelType, Prisma } from '../../../generated/prisma/client.js';
 import {
   buildChannelChunks,
   type ChannelChunk,
+  chunkHash,
   windowEnd,
   type WindowMessage,
 } from './channel-windows.js';
@@ -20,6 +21,7 @@ export interface StoredChunk {
   windowSeq: bigint;
   part: number;
   contentHash: string;
+  model: string;
 }
 
 export interface EmbeddedChunk {
@@ -71,6 +73,15 @@ export class AiChunkRepository {
     return readStoredChunks(this.prisma, channelId, windows);
   }
 
+  /** Whether the index has anything of the channel that this model made. */
+  async hasChunks(channelId: string, model: string): Promise<boolean> {
+    const row = await this.prisma.aiChunk.findFirst({
+      where: { sourceType: 'CHANNEL_WINDOW', sourceId: channelId, model },
+      select: { id: true },
+    });
+    return row !== null;
+  }
+
   /**
    * Writes what still holds. The embedding call happened outside any transaction, so the text may
    * have changed since: under a lock on the channel the windows are read and built again, a vector
@@ -82,7 +93,9 @@ export class AiChunkRepository {
    * deletion comes either before the read here or after the commit, when it can see the row
    * (UL-389 relies on this). Lock order: channel, then `ai_chunks`.
    *
-   * `refused` are chunks that got no usable vector: a stored row of an older text of theirs goes too.
+   * `refused` are chunks that got no usable vector. A stored row of an older text of theirs goes
+   * too: it may hold words that were edited or deleted since. One that differs only in its model
+   * stays: its text is right, and after a wrong model name it must not be paid for again.
    */
   async write(
     channelId: string,
@@ -108,19 +121,21 @@ export class AiChunkRepository {
         const current = new Map(
           buildChannelChunks(channel.name, windows, messages, model).map((chunk) => [
             chunkKey(chunk),
-            chunk.contentHash,
+            chunk,
           ]),
         );
         const gone = (await readStoredChunks(tx, channelId, windows)).filter((row) => {
-          const hash = current.get(chunkKey(row));
-          return hash === undefined || (refusedKeys.has(chunkKey(row)) && hash !== row.contentHash);
+          const chunk = current.get(chunkKey(row));
+          if (!chunk) return true;
+          if (!refusedKeys.has(chunkKey(row))) return false;
+          return chunkHash(row.model, chunk.messageIds, chunk.content) !== row.contentHash;
         });
         if (gone.length > 0) {
           await tx.aiChunk.deleteMany({ where: { id: { in: gone.map(({ id }) => id) } } });
         }
 
         const valid = embedded.filter(
-          ({ chunk }) => current.get(chunkKey(chunk)) === chunk.contentHash,
+          ({ chunk }) => current.get(chunkKey(chunk))?.contentHash === chunk.contentHash,
         );
         if (valid.length > 0) {
           const rows = valid.map(
@@ -205,7 +220,7 @@ function readStoredChunks(
 ): Promise<StoredChunk[]> {
   return db.aiChunk.findMany({
     where: { sourceType: 'CHANNEL_WINDOW', sourceId: channelId, windowSeq: { in: [...windows] } },
-    select: { id: true, windowSeq: true, part: true, contentHash: true },
+    select: { id: true, windowSeq: true, part: true, contentHash: true, model: true },
   });
 }
 
