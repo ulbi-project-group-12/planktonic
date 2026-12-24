@@ -41,6 +41,22 @@ export const TaskAssignedPayloadSchema = z.object({
 export type TaskAssignedPayload = z.infer<typeof TaskAssignedPayloadSchema>;
 
 /**
+ * `task.due_soon` (UL-309): the task is due within 24 hours; `assignee` is who had it at scan time.
+ * `dedupeKey` is `due:<taskId>:<UTC date of dueAt>` (docs/notifications.md). It does not name the
+ * assignee: a new one gets an event with the same key, unique per user in UL-345.
+ */
+export const TaskDueSoonPayloadSchema = z.object({
+  dedupeKey: z.string().min(1),
+  task: z.object({ id: z.uuid(), key: z.string().min(1), title: z.string() }),
+  project: z.object({ id: z.uuid(), key: z.string().min(1) }),
+  workspaceId: z.uuid(),
+  assignee: person,
+  dueAt: z.iso.datetime(),
+});
+
+export type TaskDueSoonPayload = z.infer<typeof TaskDueSoonPayloadSchema>;
+
+/**
  * `mention.created` (UL-341): the people a message newly mentions (on send, or on an edit that
  * names someone new), written with their `mentions` rows in the message's transaction. The
  * worker calls `NotificationService.notify()` once per recipient with `dedupeKey =
@@ -58,6 +74,19 @@ export const MentionCreatedPayloadSchema = z.object({
 });
 
 export type MentionCreatedPayload = z.infer<typeof MentionCreatedPayloadSchema>;
+
+/**
+ * `thread.reply.created` (UL-347): somebody replied in a thread, written in the reply's transaction.
+ * It only opens the digest window of that thread; whom to notify, and of how many replies, is read
+ * when the window closes. A standup answer (UL-373) writes none: a standup day would otherwise
+ * notify the whole team.
+ */
+export const ThreadReplyCreatedPayloadSchema = z.object({
+  rootMessageId: z.uuid(),
+  replyId: z.uuid(),
+});
+
+export type ThreadReplyCreatedPayload = z.infer<typeof ThreadReplyCreatedPayloadSchema>;
 
 /**
  * `two_factor.recovery_completed` (UL-486): everything the completion letter needs, written in
@@ -115,6 +144,12 @@ export const OUTBOX_EVENTS = {
     job: 'assigned',
     payload: TaskAssignedPayloadSchema,
   }),
+  /** A task is due within 24 hours (UL-309), written with its `task_due_reminders` row. */
+  'task.due_soon': route({
+    queue: QUEUES.taskDueSoon,
+    job: 'due-soon',
+    payload: TaskDueSoonPayloadSchema,
+  }),
   /**
    * A message mentioned people (UL-341): their notifications. Retried with backoff for a database
    * hiccup; the unique `(user_id, dedupe_key)` makes a retry write nothing twice.
@@ -124,6 +159,16 @@ export const OUTBOX_EVENTS = {
     job: 'mention',
     payload: MentionCreatedPayloadSchema,
     options: { attempts: 3, backoff: { type: 'exponential', delay: 5_000 } },
+  }),
+  /**
+   * A thread reply (UL-347): opens the digest window of its thread, or joins the open one. Retried
+   * over some 10 minutes; adding the delayed job twice is a no-op inside the window.
+   */
+  'thread.reply.created': route({
+    queue: QUEUES.notifyDigest,
+    job: 'reply',
+    payload: ThreadReplyCreatedPayloadSchema,
+    options: { attempts: 8, backoff: { type: 'exponential', delay: 5_000 } },
   }),
   /**
    * Delayed two-factor recovery finished (UL-486): the owner must hear that the account's second

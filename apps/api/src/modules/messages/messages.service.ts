@@ -274,9 +274,9 @@ export class MessagesService {
    *
    * `<!here>` counts every reader, online or not (the rule is in `HERE_MENTION`): a mention stays
    * unread until read, so it must not depend on presence at one instant. A body with neither
-   * reads nothing.
+   * reads nothing. Thread replies use it too (UL-841).
    */
-  private mentionsOf(channelId: string, authorId: string, body: string): MessageMentions {
+  mentionsOf(channelId: string, authorId: string, body: string): MessageMentions {
     const author = authorId.toLowerCase();
     const named = mentionedUserIds(body).filter((id) => id !== author);
     const here = mentionsHere(body);
@@ -362,6 +362,10 @@ export class MessagesService {
    * `limit` after it; with `beforeSeq`, the newest `limit` before it; without either, the newest
    * `limit`. One row past the page is read to set `hasMore` in the direction being walked without a
    * count query. A channel the reader cannot see is "not found" (ADR-0002 §0).
+   *
+   * `aroundMessageId` (UL-861) answers what `aroundSeq` answers for that message's seq. The id is
+   * looked up only after the channel check and only inside this channel, so an id from elsewhere, a
+   * thread reply and an unknown id give one and the same 404: no hint that the message exists.
    */
   async list(
     channelId: string,
@@ -370,7 +374,14 @@ export class MessagesService {
   ): Promise<GetMessagesResponse> {
     const user = { id: userId };
     await this.access.assertCanRead(user, channelId);
-    const { afterSeq, beforeSeq, aroundSeq, limit } = query;
+    const { afterSeq, beforeSeq, aroundSeq, aroundMessageId, limit } = query;
+    if (aroundMessageId !== undefined) {
+      const target = await this.repository.findInChannel(channelId, aroundMessageId);
+      // A channel message always has a `seq`; the column is nullable for thread replies only.
+      const seq = target?.seq ?? null;
+      if (seq === null) throw apiError(404, 'message.not_found');
+      return this.listAround(channelId, seq, limit, user);
+    }
     if (aroundSeq !== undefined) {
       return this.listAround(channelId, BigInt(aroundSeq), limit, user);
     }

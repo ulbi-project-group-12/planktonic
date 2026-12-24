@@ -15,7 +15,7 @@ import {
   ChannelUpdatedEvent,
   DIRECT_MESSAGES_CHANGED_EVENT,
   DirectMessagesChangedEvent,
-  type ListMyMentionsResponse,
+  type ListStandupRunsResponse,
   PROJECT_ADDED_EVENT,
   PROJECT_CHANGED_EVENT,
   PROJECT_REMOVED_EVENT,
@@ -48,7 +48,9 @@ const PROJECT_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects$/;
 const PROJECT_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/projects\/([^/]+)$/;
 const PROJECT_PROTECTED_SUBTREE = /^\/api\/workspaces\/([^/]+)\/projects\/([^/]+)\//;
 const MY_TASKS_KEY = /^\/api\/workspaces\/([^/]+)\/my-tasks$/;
-const MY_MENTIONS_KEY = /^\/api\/workspaces\/([^/]+)\/my-mentions$/;
+const CHANNEL_ROWS_KEY =
+  /^\/api\/workspaces\/([^/]+)\/(?:my-mentions|saved-messages|search\/messages)$/;
+const STANDUP_HISTORY_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/standup\/runs$/;
 const STANDUP_DAY_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/standup\/runs\/[^/]+$/;
 const THREAD_KEY = /^\/api\/channels\/([^/]+)\/messages\/[^/]+\/replies$/;
 const CHANNEL_DETAIL_KEY = /^\/api\/workspaces\/([^/]+)\/channels\/([^/]+)$/;
@@ -82,38 +84,88 @@ function isMyTasks(query: Query, workspaceSlug?: string): boolean {
 }
 
 /**
- * The mentions of "My work" (UL-311) hold message texts of every channel of a workspace under the
- * workspace's url. Without a workspace given, matches those of every workspace.
+ * The lists with message texts of every channel of a workspace under the workspace's url: the
+ * mentions of "My work" (UL-311), the saved messages and the search results (UL-854). Each is read
+ * page by page, and each row names its channel. Without a workspace given, matches those of every
+ * workspace.
  */
-function isMyMentions(query: Query, workspaceSlug?: string): boolean {
-  const match = MY_MENTIONS_KEY.exec(firstKey(query));
+function isListOfChannelRows(query: Query, workspaceSlug?: string): boolean {
+  const match = CHANNEL_ROWS_KEY.exec(firstKey(query));
   return match !== null && (workspaceSlug === undefined || match[1] === workspaceSlug);
 }
 
 /**
- * Takes the mentions in the lost channels out of every loaded page at once, whatever the refetch
- * that follows answers. The rows go before the cancel: a cancelled read goes back to the data last
- * set by hand, so neither it nor its late answer brings them back.
+ * Rewrites the loaded pages of the matching lists at once and reads those lists again, whatever the
+ * read answers. The rewrite goes before the cancel: a cancelled read goes back to the data last set
+ * by hand, so neither it nor its late answer brings the old pages back.
+ *
+ * `rewrite` returns the same page when it has nothing to change. A list where that is so for every
+ * page is left alone (the event does not name its workspace), unless it is being read: that answer
+ * may hold what was lost.
  */
-async function dropMentionsOfChannels(
+async function rewritePages<Page>(
   queryClient: QueryClient,
-  lostIds: readonly string[],
+  matches: (query: Query) => boolean,
+  rewrite: (page: Page) => Page,
 ): Promise<void> {
-  const lost = new Set(lostIds);
-  const predicate = (query: Query) => isMyMentions(query);
-  queryClient.setQueriesData<InfiniteData<ListMyMentionsResponse>>({ predicate }, (data) =>
-    data === undefined
-      ? undefined
-      : {
-          ...data,
-          pages: data.pages.map((page) => ({
-            ...page,
-            items: page.items.filter(({ channel }) => !lost.has(channel.id.toLowerCase())),
-          })),
-        },
+  // Chosen once: after the rewrite nothing tells these lists from the others.
+  const affected = new Set(
+    queryClient.getQueryCache().findAll({
+      predicate: (query) => {
+        if (!matches(query)) return false;
+        const data = query.state.data as InfiniteData<Page> | undefined;
+        return (
+          query.state.fetchStatus !== 'idle' ||
+          (data?.pages.some((page) => rewrite(page) !== page) ?? false)
+        );
+      },
+    }),
+  );
+  const predicate = (query: Query) => affected.has(query);
+  queryClient.setQueriesData<InfiniteData<Page>>(
+    { predicate },
+    (data) => data && { ...data, pages: data.pages.map(rewrite) },
   );
   await queryClient.cancelQueries({ predicate });
   await queryClient.invalidateQueries({ predicate });
+}
+
+/** Takes the rows of the lost channels out of the lists with messages of a whole workspace. */
+function dropRowsOfChannels(queryClient: QueryClient, lostIds: readonly string[]): Promise<void> {
+  const isLost = ({ channel }: { channel: { id: string } }) =>
+    lostIds.includes(channel.id.toLowerCase());
+  return rewritePages<{ items: { channel: { id: string } }[] }>(
+    queryClient,
+    (query) => isListOfChannelRows(query),
+    (page) =>
+      page.items.some(isLost)
+        ? { ...page, items: page.items.filter((item) => !isLost(item)) }
+        : page,
+  );
+}
+
+/** Hides the answers of the lost channels in the standup history; the days themselves stay. */
+function hideStandupHistoryOfChannels(
+  queryClient: QueryClient,
+  lostIds: readonly string[],
+): Promise<void> {
+  const isLost = ({ channelId }: { channelId: string | null }) =>
+    channelId !== null && lostIds.includes(channelId.toLowerCase());
+  return rewritePages<ListStandupRunsResponse>(
+    queryClient,
+    (query) => STANDUP_HISTORY_KEY.test(firstKey(query)),
+    (page) =>
+      page.runs.some(isLost)
+        ? {
+            ...page,
+            runs: page.runs.map((run) =>
+              isLost(run)
+                ? { ...run, channelId: null, threadRootId: null, answerCount: null }
+                : run,
+            ),
+          }
+        : page,
+  );
 }
 
 /**
@@ -180,14 +232,31 @@ async function refetchChannelQueries(
   await queryClient.invalidateQueries({ predicate });
 }
 
+type LostListener = (channelIds: readonly string[]) => void;
+const lostListeners = new WeakMap<QueryClient, Set<LostListener>>();
+
+/**
+ * Tells `listener` at once which channels (lower-case ids) the user has lost, before anything is
+ * asked again. For an open page that must show nothing more of them. Returns the way to stop.
+ */
+export function onChannelsLost(queryClient: QueryClient, listener: LostListener): () => void {
+  const listeners = lostListeners.get(queryClient) ?? new Set<LostListener>();
+  lostListeners.set(queryClient, listeners);
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 /**
  * `channel:removed` (ADR-0006): the user lost read access to these channels. Every channel list
  * refetches (the sidebar drops them), and so does an open channel, whose api answer is now 404:
- * the page shows its "not found or no access" state. The cached feeds and rosters of the lost
- * channels are dropped once that refetch is done, so nothing of them stays in memory. Their
- * mentions leave "My work" at once (UL-311), and so do the names and the count of their standup days
- * (UL-374); a closed thread of theirs goes too. The server already stopped sending their messages;
- * this only tidies the UI.
+ * the page shows its "not found or no access" state. The cached feeds, unread windows, pins,
+ * rosters, threads and saved marks of the lost channels are dropped once that refetch is done, so
+ * nothing of them stays in memory. Their messages leave "My work" (UL-311), "Saved" and the search
+ * results (UL-854) at once, and so do the names and the count of their standup days (UL-374); a
+ * closed thread of a standup day goes too. The server already stopped sending their messages; this
+ * only tidies the UI.
  */
 export function applyChannelRemoved(queryClient: QueryClient, payload: unknown): Promise<void> {
   const parsed = ChannelRemovedEvent.safeParse(payload);
@@ -196,20 +265,34 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
     return Promise.resolve();
   }
   const ids = parsed.data.channelIds.map((id) => id.toLowerCase());
+  for (const listener of lostListeners.get(queryClient) ?? []) listener(ids);
   const isLostChannel = (key: string) =>
     ids.some((id) => key.toLowerCase().endsWith(`/channels/${id}`));
-  const isLostChannelData = (key: string) =>
-    ids.some((id) => {
-      const lower = key.toLowerCase();
-      return lower === `/api/channels/${id}/messages` || lower.endsWith(`/channels/${id}/members`);
-    });
+  const isLostChannelData = (query: Query) => {
+    const [scope, channelId] = query.queryKey;
+    // The channel page's own keys, which this layer may not import:
+    // `threadQueryKey` is `['thread', channelId, rootId]`,
+    // `unreadWindowKey` is `['channel-unread-window', channelId, seq]`.
+    if (scope === 'thread' || scope === 'channel-unread-window') {
+      return typeof channelId === 'string' && ids.includes(channelId.toLowerCase());
+    }
+    const key = firstKey(query).toLowerCase();
+    return ids.some(
+      (id) =>
+        key === `/api/channels/${id}/messages` ||
+        key === `/api/channels/${id}/pins` ||
+        key === `/api/channels/${id}/saved-messages` ||
+        key.endsWith(`/channels/${id}/members`),
+    );
+  };
 
   const isClosedLostThread = (query: Query) => {
     const channelId = THREAD_KEY.exec(firstKey(query))?.[1]?.toLowerCase();
     return channelId !== undefined && ids.includes(channelId) && query.getObserversCount() === 0;
   };
 
-  const mentions = dropMentionsOfChannels(queryClient, ids);
+  const rows = dropRowsOfChannels(queryClient, ids);
+  const standupHistory = hideStandupHistoryOfChannels(queryClient, ids);
   const standupDays = dropStandupDaysOfChannels(queryClient, ids);
   const channels = queryClient
     .invalidateQueries({
@@ -223,10 +306,10 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
       },
     })
     .then(() => {
-      queryClient.removeQueries({ predicate: (query) => isLostChannelData(firstKey(query)) });
+      queryClient.removeQueries({ predicate: isLostChannelData });
     });
   // Once the open day has let go of its thread, that thread is a closed one.
-  return Promise.all([mentions, standupDays, channels]).then(() => {
+  return Promise.all([rows, standupHistory, standupDays, channels]).then(() => {
     queryClient.removeQueries({ predicate: isClosedLostThread });
   });
 }
@@ -326,14 +409,17 @@ function isEndedMembership(queryClient: QueryClient, event: ProjectRemovedEvent)
   return addedAt !== undefined && Date.parse(event.removedAt) < addedAt;
 }
 
-/** Data only the members of a project may read, of any project, and "My work" with its mentions. */
+/**
+ * Data only the members of a project may read, of any project, and the lists of a whole workspace
+ * with such data: "My work" with its mentions, the saved messages and the search results.
+ */
 function isProjectScopedProtected(query: Query): boolean {
   const key = firstKey(query);
   return (
     (PROJECT_PROTECTED_SUBTREE.test(key) && !key.endsWith('/channels')) ||
     isTaskMention(query) ||
     isMyTasks(query) ||
-    isMyMentions(query)
+    isListOfChannelRows(query)
   );
 }
 
@@ -376,10 +462,11 @@ async function recheckAccess(
  * refetches, so the sidebar shows the new project without a reload; the project detail refetches
  * too, so an open project overview updates its capabilities (e.g. the user may now be a MEMBER
  * with ADMIN rights). A request already in flight may have read before the addition committed,
- * so it is cancelled and sent again. So are the project's mounted queries without data or being read
- * now (UL-772): an open task card that a `project:removed` just emptied, or the server refused,
- * comes back, so does a task mention in a message (UL-827), and a refusal from before the addition
- * cannot empty a loaded one. Other workspaces, and what is loaded and idle or closed, are left untouched.
+ * so it is cancelled and sent again. So are the project's mounted queries without data, being read
+ * now or whose last read failed (UL-772): an open task card that a `project:removed` just emptied,
+ * or the server refused, comes back, so does a task mention in a message (UL-827), and a refusal
+ * from before the addition cannot empty a loaded one. Other workspaces, and what is loaded and idle
+ * or closed, are left untouched.
  */
 export function applyProjectAdded(queryClient: QueryClient, payload: unknown): Promise<void> {
   const parsed = ProjectAddedEvent.safeParse(payload);
@@ -398,7 +485,9 @@ export function applyProjectAdded(queryClient: QueryClient, payload: unknown): P
       predicate: (query) =>
         (firstKey(query).startsWith(`${detailKey[0]}/`) ||
           isTaskMention(query, workspaceSlug, projectKey)) &&
-        (query.state.data === undefined || query.state.fetchStatus !== 'idle'),
+        (query.state.data === undefined ||
+          query.state.fetchStatus !== 'idle' ||
+          query.state.isInvalidated),
     }),
   );
   const isUnsettled = (query: Query) => unsettled.has(query);
@@ -478,12 +567,12 @@ export function applyProjectChanged(queryClient: QueryClient, payload: unknown):
  * removal committed, so it is cancelled and sent again.
  *
  * Every protected project-scoped subtree (tasks, board, assignees, members, decisions, standups,
- * etc., the task mentions in messages and the workspace's "My work" tasks and mentions) is cleaned
- * before the lists invalidate: inactive queries are removed from the cache, while
- * active ones (an open task list, task detail, board or history) are reset — clearing the data their
- * mounted QueryObserver still holds — and refetched at once, so the screen gets the server's fresh
- * 403/404 (or still-allowed data) instead of keeping the old protected data. Other workspaces,
- * other projects and channel lists are left untouched.
+ * etc., the task mentions in messages and the workspace's "My work" tasks and mentions, saved
+ * messages and search results) is cleaned before the lists invalidate: inactive queries are removed
+ * from the cache, while active ones (an open task list, task detail, board or history) are reset —
+ * clearing the data their mounted QueryObserver still holds — and refetched at once, so the screen
+ * gets the server's fresh 403/404 (or still-allowed data) instead of keeping the old protected
+ * data. Other workspaces, other projects and channel lists are left untouched.
  *
  * A late event of a membership that ended before the current one began (UL-772) clears nothing up
  * front, so an open task card keeps its unsaved text; the server is still asked, and a refusal
@@ -507,7 +596,7 @@ export function applyProjectRemoved(queryClient: QueryClient, payload: unknown):
     isProtected(firstKey(query)) ||
     isTaskMention(query, workspaceSlug, projectKey) ||
     isMyTasks(query, workspaceSlug) ||
-    isMyMentions(query, workspaceSlug);
+    isListOfChannelRows(query, workspaceSlug);
   if (isEndedMembership(queryClient, parsed.data)) {
     const accessKeys = new Set<string>([listKey[0], detailKey[0], channelListKey[0]]);
     return recheckAccess(
@@ -582,9 +671,9 @@ function invalidateChannelAccessQueries(
   // `channel:updated` renamed or archived one (UL-465), `direct-messages:changed` swapped a peer.
   // `project:added`/`project:removed` may have been missed too, so project lists/details are
   // refreshed. The specific missed `project:removed` is unknown, so cached data of every protected
-  // project-scoped subtree (tasks, board, assignees, members, decisions, standups, etc.) and of
-  // "My work" is checked again (`recheckAccess`). Lists, details and channel data are only
-  // invalidated.
+  // project-scoped subtree (tasks, board, assignees, members, decisions, standups, etc.), of
+  // "My work", the saved messages and the search results is checked again (`recheckAccess`). Lists,
+  // details and channel data are only invalidated.
   const isStale = (query: Query) => {
     const key = firstKey(query);
     return (

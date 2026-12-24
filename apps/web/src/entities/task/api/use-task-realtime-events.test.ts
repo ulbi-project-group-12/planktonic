@@ -1,8 +1,15 @@
 import { QueryObserver } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { TASK_UPDATED_EVENT } from '@app/contracts';
+import {
+  BOARD_COLUMNS_CHANGED_EVENT,
+  type BoardResponse,
+  type BoardTask,
+  TASK_MOVED_EVENT,
+  TASK_UPDATED_EVENT,
+} from '@app/contracts';
 import {
   createQueryClient,
+  getBoardColumnListQueryKey,
   getBoardGetQueryKey,
   getTaskGetByKeyQueryKey,
   getTaskListEventsQueryKey,
@@ -10,7 +17,12 @@ import {
   getTaskListQueryKey,
   type AppSocket,
 } from '@/shared/api';
-import { applyTaskUpdated, subscribeToTaskRealtime } from './use-task-realtime-events';
+import {
+  applyBoardColumnsChanged,
+  applyTaskMoved,
+  applyTaskUpdated,
+  subscribeToTaskRealtime,
+} from './use-task-realtime-events';
 
 const socketMocks = vi.hoisted(() => {
   const listeners = new Map<string, Set<(payload?: unknown) => void>>();
@@ -273,14 +285,252 @@ describe('applyTaskUpdated during a catch-up', () => {
   });
 });
 
+describe('applyTaskMoved (UL-299)', () => {
+  const taskId = '019a8f00-0000-7000-8000-000000000001';
+  const todoId = '019a8f00-0000-7000-8000-00000000000a';
+  const doneId = '019a8f00-0000-7000-8000-00000000000b';
+  const boardKey = getBoardGetQueryKey('team', 'WEB');
+  const moved = {
+    workspaceSlug: 'team',
+    projectKey: 'WEB',
+    taskId,
+    taskKey: 'WEB-1',
+    columnId: doneId,
+    position: 'a0',
+    version: 4,
+  };
+
+  function boardWith(column: 'todo' | 'done', version: number): BoardResponse {
+    const task: BoardTask = {
+      id: taskId,
+      key: 'WEB-1',
+      number: 1,
+      title: 'Task 1',
+      position: 'a0',
+      priority: 'MEDIUM',
+      assignee: null,
+      dueAt: null,
+      blockedReason: null,
+      version,
+    };
+    return {
+      columns: [
+        {
+          id: todoId,
+          name: 'To do',
+          category: 'TODO',
+          position: 'a0',
+          tasks: column === 'todo' ? [task] : [],
+        },
+        {
+          id: doneId,
+          name: 'Done',
+          category: 'DONE',
+          position: 'a1',
+          tasks: column === 'done' ? [task] : [],
+        },
+      ],
+    };
+  }
+
+  /** The board as an open page holds it, already read; `queryFn` counts the reads after that. */
+  function openBoard(initialData: BoardResponse, answer: () => Promise<BoardResponse>) {
+    const queryClient = createQueryClient({ retry: false });
+    const queryFn = vi.fn(answer);
+    const observer = new QueryObserver<BoardResponse>(queryClient, {
+      queryKey: boardKey,
+      queryFn,
+      initialData,
+      staleTime: Infinity,
+    });
+    const stop = observer.subscribe(() => undefined);
+    return { queryClient, queryFn, observer, stop };
+  }
+
+  it('moves the card on the open board without a request', () => {
+    const { queryClient, queryFn, observer, stop } = openBoard(boardWith('todo', 3), () =>
+      Promise.resolve(boardWith('done', 4)),
+    );
+
+    applyTaskMoved(queryClient, moved);
+
+    expect(observer.getCurrentResult().data).toEqual(boardWith('done', 4));
+    expect(queryFn).not.toHaveBeenCalled();
+    expect(connectionMocks.runCatchUp).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it('drops the echo of a move the board already shows, and an older event', () => {
+    const shown = boardWith('done', 4);
+    const { queryClient, queryFn, observer, stop } = openBoard(shown, () => Promise.resolve(shown));
+
+    applyTaskMoved(queryClient, moved);
+    applyTaskMoved(queryClient, { ...moved, columnId: todoId, version: 3 });
+
+    expect(observer.getCurrentResult().data).toBe(shown);
+    expect(queryFn).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it.each([
+    ['a task', { taskId: '019a8f00-0000-7000-8000-000000000009' }],
+    ['a column', { columnId: '019a8f00-0000-7000-8000-000000000009' }],
+  ])('reads the board again for %s it does not hold', async (_name, change) => {
+    const fresh = boardWith('done', 9);
+    const { queryClient, queryFn, observer, stop } = openBoard(boardWith('todo', 3), () =>
+      Promise.resolve(fresh),
+    );
+
+    applyTaskMoved(queryClient, { ...moved, ...change });
+    await connectionMocks.runCatchUp.mock.results[0]!.value;
+
+    expect(queryFn).toHaveBeenCalledOnce();
+    expect(observer.getCurrentResult().data).toEqual(fresh);
+    stop();
+  });
+
+  it('reads the board once more for a series of events that skip versions', async () => {
+    const reads: ((board: BoardResponse) => void)[] = [];
+    const { queryClient, queryFn, observer, stop } = openBoard(
+      boardWith('todo', 3),
+      () => new Promise((resolve) => reads.push(resolve)),
+    );
+
+    applyTaskMoved(queryClient, { ...moved, version: 5 });
+    expect(observer.getCurrentResult().data?.columns[1]?.tasks[0]).toMatchObject({ version: 3 });
+    await vi.waitFor(() => {
+      expect(queryFn).toHaveBeenCalledOnce();
+    });
+    for (let version = 7; version < 47; version += 2) {
+      applyTaskMoved(queryClient, { ...moved, version });
+    }
+    reads[0]!(boardWith('done', 5));
+    await vi.waitFor(() => {
+      expect(queryFn).toHaveBeenCalledTimes(2);
+    });
+    reads[1]!(boardWith('done', 45));
+    await Promise.all(connectionMocks.runCatchUp.mock.results.map(({ value }) => value as unknown));
+
+    expect(observer.getCurrentResult().data).toEqual(boardWith('done', 45));
+    expect(queryFn).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('reads the board again when it is still loading: that read may predate the move', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const queryFn = vi
+      .fn<() => Promise<BoardResponse>>()
+      .mockReturnValueOnce(new Promise(() => undefined))
+      .mockResolvedValue(boardWith('done', 4));
+    const observer = new QueryObserver<BoardResponse>(queryClient, { queryKey: boardKey, queryFn });
+    const stop = observer.subscribe(() => undefined);
+    expect(queryFn).toHaveBeenCalledOnce();
+
+    applyTaskMoved(queryClient, moved);
+    await connectionMocks.runCatchUp.mock.results[0]!.value;
+
+    expect(observer.getCurrentResult().data).toEqual(boardWith('done', 4));
+    expect(queryFn).toHaveBeenCalledTimes(2);
+    stop();
+  });
+
+  it('keeps the move when the read under way is cancelled', async () => {
+    const { queryClient, observer, stop } = openBoard(
+      boardWith('todo', 3),
+      () => new Promise(() => undefined),
+    );
+    void observer.refetch();
+    expect(observer.getCurrentResult().fetchStatus).toBe('fetching');
+
+    applyTaskMoved(queryClient, moved);
+    // What `task:updated` of the same move does before it reads the board again.
+    await queryClient.cancelQueries({ queryKey: boardKey });
+
+    expect(observer.getCurrentResult().data).toEqual(boardWith('done', 4));
+    stop();
+  });
+
+  it('does not make a board fresh that has to be read again', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(boardKey, boardWith('todo', 3));
+    await queryClient.invalidateQueries({ queryKey: boardKey });
+
+    applyTaskMoved(queryClient, moved);
+
+    expect(queryClient.getQueryData(boardKey)).toEqual(boardWith('done', 4));
+    const query = queryClient.getQueryCache().find({ queryKey: boardKey });
+    expect(query?.isStaleByTime(30_000)).toBe(true);
+  });
+
+  it('asks the server instead of clearing the error of a board whose last read failed', async () => {
+    const { queryClient, queryFn, observer, stop } = openBoard(boardWith('todo', 3), () =>
+      Promise.reject(new Error('down')),
+    );
+    await observer.refetch();
+    expect(observer.getCurrentResult().status).toBe('error');
+
+    applyTaskMoved(queryClient, moved);
+    expect(observer.getCurrentResult().status).toBe('error');
+    await connectionMocks.runCatchUp.mock.results[0]!.value;
+
+    expect(queryFn).toHaveBeenCalledTimes(2);
+    expect(observer.getCurrentResult().status).toBe('error');
+    stop();
+  });
+
+  it('touches neither another board nor one nobody has opened, and ignores a bad payload', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const other = boardWith('todo', 3);
+    const queryClient = createQueryClient({ retry: false });
+    for (const key of [getBoardGetQueryKey('team', 'APP'), getBoardGetQueryKey('other', 'WEB')]) {
+      queryClient.setQueryData(key, other);
+    }
+
+    applyTaskMoved(queryClient, moved);
+    applyTaskMoved(queryClient, { ...moved, projectKey: 'APP', version: '4' });
+
+    expect(queryClient.getQueryData(getBoardGetQueryKey('team', 'APP'))).toBe(other);
+    expect(queryClient.getQueryData(getBoardGetQueryKey('other', 'WEB'))).toBe(other);
+    expect(queryClient.getQueryCache().find({ queryKey: boardKey })).toBeUndefined();
+    expect(connectionMocks.runCatchUp).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+});
+
+describe('applyBoardColumnsChanged (UL-299)', () => {
+  it('reads the board and the column list of that project again', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const own = [getBoardGetQueryKey('team', 'WEB'), getBoardColumnListQueryKey('team', 'WEB')];
+    const others = [getBoardGetQueryKey('team', 'APP'), getTaskListQueryKey('team', 'WEB')];
+    for (const key of [...own, ...others]) queryClient.setQueryData(key, { cached: true });
+
+    applyBoardColumnsChanged(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+    await connectionMocks.runCatchUp.mock.results[0]!.value;
+
+    for (const key of own) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+    for (const key of others) expect(queryClient.getQueryState(key)?.isInvalidated).toBe(false);
+  });
+
+  it('ignores an invalid payload', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    applyBoardColumnsChanged(createQueryClient({ retry: false }), { workspaceSlug: 'team' });
+    expect(connectionMocks.runCatchUp).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledOnce();
+    warn.mockRestore();
+  });
+});
+
 describe('subscribeToTaskRealtime', () => {
-  it('listens to task:updated until unsubscribed', async () => {
+  it('listens to the task and board events until unsubscribed', async () => {
     const queryClient = createQueryClient({ retry: false });
     const listKey = getTaskListQueryKey('team', 'WEB');
     queryClient.setQueryData(listKey, { cached: true });
 
     const unsubscribe = subscribeToTaskRealtime(queryClient, fakeSocket());
-    expect(socketMocks.count()).toBe(1);
+    expect([...socketMocks.listeners.keys()].sort()).toEqual(
+      [TASK_UPDATED_EVENT, TASK_MOVED_EVENT, BOARD_COLUMNS_CHANGED_EVENT].sort(),
+    );
 
     socketMocks.emit(TASK_UPDATED_EVENT, {
       workspaceSlug: 'team',

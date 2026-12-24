@@ -37,6 +37,7 @@ function setup(rows: NotificationRow[]) {
   const repository = {
     list: vi.fn().mockResolvedValue(rows),
     findMessages: vi.fn().mockResolvedValue([message(M1, READABLE), message(M2, CLOSED)]),
+    countUnread: vi.fn(),
   };
   const access = { listAllReadableChannelIds: vi.fn().mockResolvedValue([READABLE]) };
   const service = new NotificationCenterService(
@@ -77,9 +78,33 @@ describe('NotificationCenterService.list (UL-341)', () => {
     expect(page.items[1]?.message).toBeNull();
   });
 
+  it('leaves the activity out of a digest of a channel the caller cannot read (UL-347)', async () => {
+    const digest = (entityId: string) => ({
+      ...row(entityId, entityId),
+      type: 'thread_replies',
+      payload: { channelId: CLOSED, rootMessageId: entityId, count: 3, authorIds: [BOB] },
+    });
+    const { service } = setup([digest(M1), digest(M2)]);
+
+    const { items } = await service.list(BOB, { limit: 2 });
+
+    expect(items[0]?.payload).toMatchObject({ count: 3, authorIds: [BOB] });
+    expect(items[1]?.payload).toEqual({ channelId: CLOSED, rootMessageId: M2 });
+  });
+
   it('answers the last page without a cursor', async () => {
     const { service } = setup([row('0193b3a0-7c1e-7000-8000-000000000101', M1)]);
 
     await expect(service.list(BOB, { limit: 2 })).resolves.toMatchObject({ nextCursor: null });
+  });
+});
+
+describe('NotificationCenterService.unreadCount (UL-342)', () => {
+  it("returns the repository count of the caller's unread rows", async () => {
+    const { service, repository } = setup([]);
+    repository.countUnread.mockResolvedValue(7);
+
+    await expect(service.unreadCount(BOB)).resolves.toEqual({ unreadCount: 7 });
+    expect(repository.countUnread).toHaveBeenCalledWith(BOB);
   });
 });

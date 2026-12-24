@@ -1,11 +1,13 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import {
+  BOARD_COLUMNS_CHANGED_EVENT,
   type BoardResponse,
   BoardResponseSchema,
   type CreateTaskRequest,
   type MessageTask,
   type TaskStatus,
   TASK_CREATED_EVENT,
+  TASK_MOVED_EVENT,
   TASK_UPDATED_EVENT,
   type ListBoardColumnsResponse,
   ListBoardColumnsResponseSchema,
@@ -19,6 +21,7 @@ import {
   TaskResponseSchema,
   type MoveTaskRequest,
   type MoveTaskResponse,
+  ProjectKey,
   type TaskMentionsResponse,
   TaskMentionsResponseSchema,
   type TaskSourceMessage,
@@ -56,6 +59,7 @@ function toResponse(task: TaskRow): TaskResponse {
     createdAt: task.createdAt.toISOString(),
     priority: task.priority,
     dueAt: task.dueAt?.toISOString() ?? null,
+    blockedReason: task.blockedReason,
   };
 }
 
@@ -455,9 +459,9 @@ export class TasksService {
 
   /**
    * Moves a card to the slot between the two neighbours the client saw (UL-295). The rules sit
-   * in the repository transaction; here its outcome is mapped onto the route contract and, when
-   * the card changed columns, the plaques of the task in open feeds are told like the PATCH's
-   * status change does. A same-column reorder changes no plaque, so it publishes nothing.
+   * in the repository transaction; here its outcome is mapped onto the route contract and the open
+   * boards are told where the card stands now (UL-299). When the card changed columns, everything
+   * that shows its status is told too, like after the PATCH's status change.
    * It holds the task while it waits for the column, so it retries a deadlock like the PATCH.
    */
   async moveTask(
@@ -516,6 +520,17 @@ export class TasksService {
       );
     }
 
+    // After the commit (the repository transaction has returned), for every move: a refused one has
+    // thrown above.
+    await this.realtime.publishToTaskReaders({ projectId: project.id }, TASK_MOVED_EVENT, {
+      workspaceSlug: slug,
+      projectKey: ProjectKey.parse(result.task.project.key),
+      taskId: result.task.id,
+      taskKey: `${result.task.project.key}-${String(result.task.number)}`,
+      columnId: result.task.column.id,
+      position: result.task.position,
+      version: result.task.version,
+    });
     if (result.columnChanged) {
       await this.realtime.publishToTaskReaders({ projectId: project.id }, TASK_UPDATED_EVENT, {
         workspaceSlug: slug,
@@ -530,6 +545,21 @@ export class TasksService {
     }
     const task = TaskResponseSchema.parse(await this.toDetailedResponse(result.task, user));
     return { ...task, position: result.task.position };
+  }
+
+  /**
+   * Tells the open boards of a project that its columns changed, so they read the board again
+   * (UL-299). For the column edits of UL-306 to UL-308: call it after their commit.
+   */
+  async publishColumnsChanged(
+    slug: WorkspaceSlug,
+    project: { id: string; key: ProjectKey },
+  ): Promise<void> {
+    await this.realtime.publishToTaskReaders(
+      { projectId: project.id },
+      BOARD_COLUMNS_CHANGED_EVENT,
+      { workspaceSlug: slug, projectKey: project.key },
+    );
   }
 
   async createTask(

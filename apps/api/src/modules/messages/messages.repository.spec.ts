@@ -114,6 +114,61 @@ describe('MessagesRepository.create', () => {
     );
     expect(findUnique).toHaveBeenCalledTimes(1);
   });
+
+  describe('when a file is already attached (UL-881)', () => {
+    const FILE = '00000000-0000-7000-8000-0000000000f1';
+    const attachedFile = {
+      id: FILE,
+      channel_id: CHANNEL,
+      uploader_id: AUTHOR,
+      status: 'READY',
+      completed: true,
+      attached: true,
+    };
+
+    /** `stored` is what the key finds once the transaction has ended; before that, nothing. */
+    function sendWithTakenFile(stored: MessageRow | null) {
+      let ended = false;
+      const findUnique = vi.fn(() => Promise.resolve(ended ? stored : null));
+      const create = vi.fn();
+      const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
+        const result = await callback({
+          $queryRaw: mockQueryRaw([...publicChannelFacts, [attachedFile]]),
+          message: { create },
+        });
+        ended = true;
+        return result;
+      });
+      const result = setup(findUnique, $transaction).create(
+        CHANNEL,
+        AUTHOR,
+        KEY,
+        'hello',
+        canSend,
+        undefined,
+        undefined,
+        [FILE],
+      );
+      return { result, findUnique, create };
+    }
+
+    it('answers with the message the first copy of the send stored meanwhile', async () => {
+      const { result, findUnique, create } = sendWithTakenFile(row);
+
+      await expect(result).resolves.toEqual({ row, created: false });
+      expect(create).not.toHaveBeenCalled();
+      expect(findUnique).toHaveBeenLastCalledWith({
+        where: { authorId_clientMsgId: { authorId: AUTHOR, clientMsgId: KEY } },
+      });
+    });
+
+    it('refuses the file when the author has no message under the key', async () => {
+      const { result, create } = sendWithTakenFile(null);
+
+      await expect(result).resolves.toBe('attachment_invalid');
+      expect(create).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('MessagesRepository.update', () => {
@@ -152,6 +207,7 @@ describe('MessagesRepository.update', () => {
     function mentionTransaction(
       had: { userId: string; kind: 'USER' | 'HERE' }[],
       bodyBefore = 'before',
+      stored: Partial<MessageRow> & { kind?: string } = {},
     ) {
       const mention = {
         findMany: vi.fn().mockResolvedValue(had),
@@ -164,7 +220,7 @@ describe('MessagesRepository.update', () => {
           $queryRaw: mockQueryRaw([...publicChannelFacts, [{ body: bodyBefore }]]),
           message: {
             updateMany: vi.fn().mockResolvedValue({ count: 1 }),
-            findUnique: vi.fn().mockResolvedValue(updatedRow),
+            findUnique: vi.fn().mockResolvedValue({ ...updatedRow, ...stored }),
           },
           mention,
         }),
@@ -267,6 +323,55 @@ describe('MessagesRepository.update', () => {
         data: [{ userId: BOB, messageId: row.id, channelId: CHANNEL, seq: row.seq, kind: 'USER' }],
       });
       expect(mention.deleteMany).not.toHaveBeenCalled();
+    });
+
+    describe('of a thread reply (UL-841)', () => {
+      const ROOT = '00000000-0000-7000-8000-000000000030';
+      const reply = { seq: null, parentId: ROOT, threadSeq: 1 };
+
+      it('re-syncs the rows, which have no channel seq, and names the root in the event', async () => {
+        const { mention, repository } = mentionTransaction(
+          [{ userId: ANN, kind: 'USER' }],
+          'before',
+          reply,
+        );
+
+        await repository.update(
+          CHANNEL,
+          row.id,
+          AUTHOR,
+          'edited',
+          1,
+          allowed,
+          ROOT,
+          vi.fn().mockResolvedValue([{ userId: BOB, kind: 'USER' }]),
+        );
+
+        expect(mention.deleteMany).toHaveBeenCalledWith({
+          where: { messageId: row.id, userId: { in: [ANN] } },
+        });
+        expect(mention.createMany).toHaveBeenCalledWith({
+          data: [{ userId: BOB, messageId: row.id, channelId: CHANNEL, seq: null, kind: 'USER' }],
+        });
+        expect(outbox.add).toHaveBeenCalledWith(
+          expect.anything(),
+          'mention.created',
+          expect.objectContaining({ messageId: row.id, parentId: ROOT }),
+        );
+      });
+
+      it('mentions nobody from an edited standup answer', async () => {
+        const { mention, repository } = mentionTransaction([], 'before', {
+          ...reply,
+          kind: 'STANDUP',
+        });
+        const resolve = vi.fn().mockResolvedValue([{ userId: BOB, kind: 'USER' }]);
+
+        await repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, allowed, ROOT, resolve);
+
+        expect(mention.createMany).not.toHaveBeenCalled();
+        expect(outbox.add).not.toHaveBeenCalled();
+      });
     });
 
     it('removes every row when the edit mentions nobody', async () => {

@@ -6,11 +6,18 @@ export interface AiHandlerContext {
   request: AiRequestRow;
   /** Aborted on timeout or cancel: pass it to `AiProvider.chat`. */
   signal: AbortSignal;
+  /**
+   * Asks again whether the author may read the request's scope and whether the request is still
+   * this run's, and throws when not: pass it to `AiProvider.chat` as `beforeSend`, so that nothing
+   * reaches the model after access is lost or the request has ended. Let its error through.
+   */
+  confirmAccess: () => Promise<void>;
   /** The next piece of answer text, a preview for the author (`ai:delta`); never stored. */
   emitDelta(text: string): void;
 }
 
 export interface AiHandlerOutput {
+  /** Its citations are stored as `NO_ACCESS` pointers; `AiCitationAccess` fills them on a read. */
   result: AiResult;
   model: string;
   tokensIn: number;
@@ -29,7 +36,7 @@ export interface AiHandler {
 }
 
 /**
- * The handlers the worker knows, provided by `AiWorkerModule`. Empty until the scenarios land
- * (UL-397 and later): a request of a kind without a handler ends `ai.generation_failed`.
+ * The handlers the worker knows, provided by `AiWorkerModule`: a request of a kind without a
+ * handler ends `ai.generation_failed`.
  */
 export const AI_HANDLERS = Symbol('AI_HANDLERS');

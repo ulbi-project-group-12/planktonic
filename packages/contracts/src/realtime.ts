@@ -7,9 +7,11 @@ import { ReactionEmoji } from './reaction.js';
 import { PresenceStatus } from './presence.js';
 import { ReadSeq } from './read-state.js';
 import { PinResponse } from './pin.js';
+import { BoardPositionSchema, TaskKeySchema } from './task.js';
 import { ThreadReplyResponse } from './thread.js';
 import { ProjectKey } from './project.js';
 import { WorkspaceSlug } from './workspace.js';
+import { NotificationItem } from './notification.js';
 
 /**
  * The realtime contract: how a client opens the socket, what the server sends over it and which
@@ -129,6 +131,8 @@ export const READ_UPDATED_EVENT = 'read:updated';
 export const MENTION_NEW_EVENT = 'mention:new';
 export const TASK_CREATED_EVENT = 'task:created';
 export const TASK_UPDATED_EVENT = 'task:updated';
+export const TASK_MOVED_EVENT = 'task:moved';
+export const BOARD_COLUMNS_CHANGED_EVENT = 'board:columns:changed';
 /** Both directions: the client says it is typing, the server relays it to the other readers. */
 export const TYPING_EVENT = 'typing';
 
@@ -149,6 +153,9 @@ export const PROJECT_ADDED_EVENT = 'project:added';
 export const PROJECT_REMOVED_EVENT = 'project:removed';
 /** `project:changed`: this user's role in a project changed (UL-572). Sent to `user:{id}` after the commit. The client refetches the project card and its member list, so the admin controls follow the new role without a reload. At most once and only a UI hint: every action is checked by the server. */
 export const PROJECT_CHANGED_EVENT = 'project:changed';
+export const WORKSPACE_CHANGED_EVENT = 'workspace:changed';
+
+export const NOTIFICATION_NEW_EVENT = 'notification:new';
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -451,6 +458,7 @@ export type ReadUpdatedEvent = z.infer<typeof ReadUpdatedEvent>;
  * Only a hint, at most once: the `mentions` row is the truth (the mention counter, UL-236, counts
  * rows above the read pointer). The mentioned user also gets the message itself as `message:new`;
  * this event only says that it names them, so the client can bump the channel's mention badge.
+ * A mention in a thread reply (UL-841) sends no such event: a reply is outside the badge.
  */
 export const MentionNewEvent = z.object({
   channelId: z.uuid(),
@@ -461,6 +469,16 @@ export const MentionNewEvent = z.object({
 });
 
 export type MentionNewEvent = z.infer<typeof MentionNewEvent>;
+/**
+ * `notification:new`: a notification was committed for this user (UL-342). Sent to `user:{id}`
+ * after the commit with the same full item `GET /notifications` returns, so the client patches
+ * its cache without a refetch. At most once: a reconnect invalidates the notification queries.
+ */
+export const NotificationNewEvent = z.object({
+  notification: NotificationItem,
+});
+
+export type NotificationNewEvent = z.infer<typeof NotificationNewEvent>;
 
 /**
  * `task:created`: a task was created from a message (UL-285), so the message gets its plaque. Sent
@@ -501,6 +519,40 @@ export const TaskUpdatedEvent = z.object({
 });
 
 export type TaskUpdatedEvent = z.infer<typeof TaskUpdatedEvent>;
+
+/**
+ * `task:moved`: a card was moved on the project board, to another column or inside its own
+ * (UL-299). Sent after the commit to the same live sessions as `task:updated`: whoever may read the
+ * tasks of the project at that moment, the mover included. A move to another column sends
+ * `task:updated` too, for everything that shows the status. It carries only where the card stands
+ * now: the client puts the card of `taskId` into `columnId` by `position` (keys compare byte-wise)
+ * and reads the board again when it does not know the task or the column. `version` orders the
+ * events of one task: the client drops one that is not newer than the card it shows, its own move
+ * included. At most once: a board read again after a reconnect shows the current order.
+ */
+export const TaskMovedEvent = z.object({
+  workspaceSlug: WorkspaceSlug,
+  projectKey: ProjectKey,
+  taskId: z.uuidv7(),
+  taskKey: TaskKeySchema,
+  columnId: z.uuidv7(),
+  position: BoardPositionSchema,
+  version: z.number().int().positive(),
+});
+
+export type TaskMovedEvent = z.infer<typeof TaskMovedEvent>;
+
+/**
+ * `board:columns:changed`: the columns of a project board changed: one was added, renamed, moved or
+ * removed (UL-299). Sent after the commit to the live sessions of the project's task readers. It
+ * names only the board; the client reads it again. At most once.
+ */
+export const BoardColumnsChangedEvent = z.object({
+  workspaceSlug: WorkspaceSlug,
+  projectKey: ProjectKey,
+});
+
+export type BoardColumnsChangedEvent = z.infer<typeof BoardColumnsChangedEvent>;
 
 /**
  * `scheduled-messages:changed`: one of the user's scheduled messages changed without a request of
@@ -563,6 +615,23 @@ export const ProjectChangedEvent = z.object({
 });
 
 export type ProjectChangedEvent = z.infer<typeof ProjectChangedEvent>;
+
+/**
+ * `workspace:changed`: this user's own access to a workspace changed: their role (`role`) or the
+ * membership itself (`removed`). Sent to `user:{id}` of the people concerned only, after the
+ * commit. It names no role and nobody else: the client reads the workspace again, together with
+ * what depends on the workspace role. At most once and only a UI hint: every action is checked by
+ * the server. `at` is when the change was made, by the database clock.
+ *
+ * Sent today for a transfer of ownership (UL-877), once to the former owner and once to the new one.
+ */
+export const WorkspaceChangedEvent = z.object({
+  workspaceSlug: WorkspaceSlug,
+  kind: z.enum(['role', 'removed']),
+  at: z.iso.datetime(),
+});
+
+export type WorkspaceChangedEvent = z.infer<typeof WorkspaceChangedEvent>;
 
 /**
  * `account:impersonation` (UL-550, ADR-0007 §7.8): support signed in as this user, read-only, or
@@ -644,13 +713,17 @@ export interface ServerToClientEvents {
   [MENTION_NEW_EVENT]: (event: MentionNewEvent) => void;
   [TASK_CREATED_EVENT]: (event: TaskCreatedEvent) => void;
   [TASK_UPDATED_EVENT]: (event: TaskUpdatedEvent) => void;
+  [TASK_MOVED_EVENT]: (event: TaskMovedEvent) => void;
+  [BOARD_COLUMNS_CHANGED_EVENT]: (event: BoardColumnsChangedEvent) => void;
   [SCHEDULED_MESSAGES_CHANGED_EVENT]: (event: ScheduledMessagesChangedEvent) => void;
   [PROJECT_ADDED_EVENT]: (event: ProjectAddedEvent) => void;
   [PROJECT_REMOVED_EVENT]: (event: ProjectRemovedEvent) => void;
   [PROJECT_CHANGED_EVENT]: (event: ProjectChangedEvent) => void;
+  [WORKSPACE_CHANGED_EVENT]: (event: WorkspaceChangedEvent) => void;
   [ACCOUNT_IMPERSONATION_EVENT]: (event: AccountImpersonationEvent) => void;
   [AI_STATUS_EVENT]: (event: AiStatusEvent) => void;
   [AI_DELTA_EVENT]: (event: AiDeltaEvent) => void;
+  [NOTIFICATION_NEW_EVENT]: (event: NotificationNewEvent) => void;
 }
 
 /**
@@ -678,6 +751,8 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [MENTION_NEW_EVENT]: MentionNewEvent,
   [TASK_CREATED_EVENT]: TaskCreatedEvent,
   [TASK_UPDATED_EVENT]: TaskUpdatedEvent,
+  [TASK_MOVED_EVENT]: TaskMovedEvent,
+  [BOARD_COLUMNS_CHANGED_EVENT]: BoardColumnsChangedEvent,
   [REACTION_CHANGED_EVENT]: ReactionChangedEvent,
   [TYPING_EVENT]: TypingEvent,
   [ACCOUNT_IMPERSONATION_EVENT]: AccountImpersonationEvent,
@@ -686,8 +761,10 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [PROJECT_ADDED_EVENT]: ProjectAddedEvent,
   [PROJECT_REMOVED_EVENT]: ProjectRemovedEvent,
   [PROJECT_CHANGED_EVENT]: ProjectChangedEvent,
+  [WORKSPACE_CHANGED_EVENT]: WorkspaceChangedEvent,
   [AI_STATUS_EVENT]: AiStatusEvent,
   [AI_DELTA_EVENT]: AiDeltaEvent,
+  [NOTIFICATION_NEW_EVENT]: NotificationNewEvent,
 } as const satisfies {
   [E in keyof ServerToClientEvents]: z.ZodType<Parameters<ServerToClientEvents[E]>[0]>;
 };

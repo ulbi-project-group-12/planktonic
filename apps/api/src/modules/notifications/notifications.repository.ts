@@ -36,6 +36,22 @@ export interface NotificationMessageRow {
   channel: { type: ChannelType; name: string | null; workspace: { slug: string } };
 }
 
+/**
+ * What a `NotificationRow` is read with, in `list` and `findByDedupeKey` alike: one select, so
+ * the two cannot drift apart.
+ */
+const NOTIFICATION_ROW_SELECT = {
+  id: true,
+  type: true,
+  entityType: true,
+  entityId: true,
+  payload: true,
+  groupKey: true,
+  createdAt: true,
+  readAt: true,
+  actor: { select: { id: true, name: true } },
+} as const;
+
 /** The only place that talks to the database for the notification center (UL-341). */
 @Injectable()
 export class NotificationsRepository {
@@ -46,8 +62,11 @@ export class NotificationsRepository {
    * DO NOTHING` on `UNIQUE(user_id, dedupe_key)`, one statement, so two workers racing on the same
    * event still leave one row. True when this call wrote it.
    */
-  async insertUnlessDuplicate(row: NotificationInsert): Promise<boolean> {
-    const { count } = await this.prisma.notification.createMany({
+  async insertUnlessDuplicate(
+    row: NotificationInsert,
+    client: Prisma.TransactionClient = this.prisma,
+  ): Promise<boolean> {
+    const { count } = await client.notification.createMany({
       data: [row],
       skipDuplicates: true,
     });
@@ -63,17 +82,19 @@ export class NotificationsRepository {
       where: { userId, ...(beforeId !== undefined && { id: { lt: beforeId } }) },
       orderBy: { id: 'desc' },
       take,
-      select: {
-        id: true,
-        type: true,
-        entityType: true,
-        entityId: true,
-        payload: true,
-        groupKey: true,
-        createdAt: true,
-        readAt: true,
-        actor: { select: { id: true, name: true } },
-      },
+      select: NOTIFICATION_ROW_SELECT,
+    });
+  }
+
+  /**
+   * The one row of this user with this dedupe key, or null: how the worker reads back what it
+   * committed, since `createMany` cannot return the row the database gave a UUIDv7 id (UL-342).
+   * The key is unique per user, so `findUnique` can never hesitate between two rows.
+   */
+  findByDedupeKey(userId: string, dedupeKey: string): Promise<NotificationRow | null> {
+    return this.prisma.notification.findUnique({
+      where: { userId_dedupeKey: { userId, dedupeKey } },
+      select: NOTIFICATION_ROW_SELECT,
     });
   }
 
@@ -102,5 +123,11 @@ export class NotificationsRepository {
       select: { userId: true },
     });
     return new Set(rows.map(({ userId }) => userId));
+  }
+
+  countUnread(userId: string): Promise<number> {
+    return this.prisma.notification.count({
+      where: { userId, readAt: null },
+    });
   }
 }

@@ -4,7 +4,8 @@
 // Someone who cannot read the channel gets neither, the send still succeeds, and the author never
 // notifies themselves. UL-235: `<!here>` mentions every other reader of the channel; an edit
 // re-syncs the rows and tells only the newly mentioned; a delete removes the rows in its own
-// transaction. Run with `pnpm test:integration`.
+// transaction. UL-841: a thread reply mentions people by the same rules, but its rows have no `seq`,
+// send no `mention:new` and leave the channel's counters alone. Run with `pnpm test:integration`.
 //
 // "No event" is proven with a control event, not a timer (as in message-new.int-spec.ts): the
 // instance that would have emitted the unwanted event then emits a wanted one to the same user
@@ -19,12 +20,21 @@ import {
   MentionNewEvent,
   MessageResponse,
   mentionToken,
+  ThreadReplyResponse,
 } from '@app/contracts';
 import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
 import { userRoom } from '../../src/core/realtime/rooms.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
+import { RealtimeGateway } from '../../src/modules/realtime/realtime.gateway.js';
 import { recordEvents, type EventRecorder } from './support/events.js';
-import { deleteMessage, patchMessage, postMessage } from './support/http.js';
+import {
+  deleteMessage,
+  deleteReply,
+  patchMessage,
+  patchReply,
+  postMessage,
+  postReply,
+} from './support/http.js';
 import { useStand } from './support/stand.js';
 
 const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
@@ -331,15 +341,19 @@ describe('mentions: @here, edit and delete (UL-235)', () => {
   });
 
   it('mentions only channel members for <!here> in a PRIVATE channel, no deactivated one', async () => {
-    const { channelId, workspaceId, projectId, member, second } = await team('PRIVATE');
+    const { channelId, workspaceId, projectId, member, second, outsider } = await team('PRIVATE');
     const gone = await user('gone');
     await stand.prisma.workspaceMember.create({
       data: { workspaceId, userId: gone, role: 'MEMBER' },
     });
     await stand.prisma.projectMember.create({ data: { projectId, userId: gone, role: 'MEMBER' } });
     await stand.prisma.channelMember.create({ data: { channelId, userId: gone, role: 'MEMBER' } });
-    const goneListener = await listen(apps[1]!, 'gone on 2', gone);
     await stand.prisma.user.update({ where: { id: gone }, data: { deactivatedAt: new Date() } });
+    // The server drops the sockets of a deactivated user, at the check after the handshake or at a
+    // later one (RealtimeGateway.confirm, RealtimeService.disconnectEndedSessions), so theirs may be
+    // closed before the control event. Somebody else's socket in their room hears the same events.
+    const goneRoom = await listen(apps[1]!, "in gone's room on 2", outsider);
+    apps[1]!.get(RealtimeGateway).server.local.in(userRoom(outsider)).socketsJoin(userRoom(gone));
     const notInChannel = await listen(apps[1]!, 'second on 2', second);
 
     const message = await post(channelId, `${HERE_MENTION} private`);
@@ -348,6 +362,122 @@ describe('mentions: @here, edit and delete (UL-235)', () => {
       { userId: member, channelId, seq: BigInt(message.seq), kind: 'HERE' },
     ]);
     await expectOnly(second, notInChannel.events, []);
-    await expectOnly(gone, goneListener.events, []);
+    await expectOnly(gone, goneRoom.events, []);
+  });
+});
+
+describe('mentions in thread replies (UL-841)', () => {
+  async function reply(channelId: string, rootId: string, body: string, key?: string) {
+    const response = await postReply(apps[0]!, channelId, rootId, body, key);
+    expect(response.status).toBe(201);
+    return ThreadReplyResponse.parse(await response.json());
+  }
+
+  /** The `mention.created` events of one message, as the worker would get them. */
+  async function eventsOf(messageId: string) {
+    const rows = await stand.prisma.outbox.findMany({
+      where: { type: 'mention.created' },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    return rows
+      .map(({ payload }) => payload as { messageId: string; recipients: { userId: string }[] })
+      .filter((payload) => payload.messageId === messageId);
+  }
+
+  it('writes the row and the event with the reply and sends no mention:new', async () => {
+    const { channelId, workspaceId, member } = await team();
+    const listener = await listen(apps[1]!, 'member on 2', member);
+    const root = await post(channelId, 'root');
+
+    const sent = await reply(channelId, root.id, `${mentionToken(member)} look`);
+
+    expect(await mentionsOf(sent.id)).toEqual([
+      { userId: member, channelId, seq: null, kind: 'USER' },
+    ]);
+    expect(await eventsOf(sent.id)).toEqual([
+      {
+        messageId: sent.id,
+        channelId,
+        workspaceId,
+        parentId: root.id,
+        authorId: DEFAULT_AUTHOR_ID,
+        recipients: [{ userId: member, kind: 'USER' }],
+      },
+    ]);
+    await expectOnly(member, listener.events, []);
+  });
+
+  it('mentions only readers of a PRIVATE channel, by name and by <!here>', async () => {
+    const { channelId, member, second, outsider } = await team('PRIVATE');
+    const root = await post(channelId, 'root');
+
+    const named = await reply(
+      channelId,
+      root.id,
+      [member, second, outsider].map((id) => mentionToken(id)).join(' '),
+    );
+    const here = await reply(channelId, root.id, HERE_MENTION);
+
+    expect((await mentionsOf(named.id)).map(({ userId }) => userId)).toEqual([member]);
+    expect((await mentionsOf(here.id)).map(({ userId }) => userId)).toEqual([member]);
+  });
+
+  it('mentions nobody who was removed from the channel before the reply', async () => {
+    const { channelId, member } = await team('PRIVATE');
+    const root = await post(channelId, `${mentionToken(member)} root`);
+    await stand.prisma.channelMember.deleteMany({ where: { channelId, userId: member } });
+
+    const sent = await reply(channelId, root.id, `${mentionToken(member)} still here?`);
+
+    expect(await mentionsOf(sent.id)).toEqual([]);
+    expect(await eventsOf(sent.id)).toEqual([]);
+  });
+
+  it('writes one row and one event for a reply sent twice, one after the other and at once', async () => {
+    const { channelId, member } = await team();
+    const root = await post(channelId, 'root');
+    const key = randomUUIDv7();
+    const body = mentionToken(member);
+
+    const sent = await reply(channelId, root.id, body, key);
+    expect((await reply(channelId, root.id, body, key)).id).toBe(sent.id);
+    const raceKey = randomUUIDv7();
+    const [one, two] = await Promise.all([
+      reply(channelId, root.id, body, raceKey),
+      reply(channelId, root.id, body, raceKey),
+    ]);
+
+    expect(two.id).toBe(one.id);
+    for (const { id } of [sent, one]) {
+      expect(await mentionsOf(id)).toHaveLength(1);
+      expect(await eventsOf(id)).toHaveLength(1);
+    }
+  });
+
+  it('re-syncs the rows on an edit, tells only the new, and drops them with a delete', async () => {
+    const { channelId, member, second } = await team();
+    const root = await post(channelId, 'root');
+    const sent = await reply(channelId, root.id, `${mentionToken(member)} look`);
+
+    const edited = await patchReply(
+      apps[0]!,
+      channelId,
+      root.id,
+      sent.id,
+      `${mentionToken(second)} look`,
+      sent.version,
+    );
+    expect(edited.status).toBe(200);
+
+    expect(await mentionsOf(sent.id)).toEqual([
+      { userId: second, channelId, seq: null, kind: 'USER' },
+    ]);
+    expect((await eventsOf(sent.id)).map(({ recipients }) => recipients)).toEqual([
+      [{ userId: member, kind: 'USER' }],
+      [{ userId: second, kind: 'USER' }],
+    ]);
+
+    expect((await deleteReply(apps[0]!, channelId, root.id, sent.id)).status).toBe(200);
+    expect(await mentionsOf(sent.id)).toEqual([]);
   });
 });

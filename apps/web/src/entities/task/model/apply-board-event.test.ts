@@ -1,0 +1,158 @@
+import type { BoardResponse, BoardTask } from '@app/contracts';
+import { describe, expect, it } from 'vitest';
+import { applyBoardEvent, type BoardEvent, keepNewerMoves, needsRead } from './apply-board-event';
+
+const card = (id: string, position: string, version = 1): BoardTask => ({
+  id,
+  key: 'WEB-1',
+  number: 1,
+  title: id,
+  position,
+  priority: 'MEDIUM',
+  assignee: null,
+  dueAt: null,
+  blockedReason: null,
+  version,
+});
+
+function board(todo: BoardTask[], done: BoardTask[] = []): BoardResponse {
+  return {
+    columns: [
+      { id: 'todo', name: 'To do', category: 'TODO', position: 'a0', tasks: todo },
+      { id: 'done', name: 'Done', category: 'DONE', position: 'a1', tasks: done },
+    ],
+  };
+}
+
+const event = (change: Partial<BoardEvent> = {}): BoardEvent => ({
+  taskId: 'one',
+  columnId: 'done',
+  position: 'a1',
+  version: 4,
+  ...change,
+});
+
+const start = board([card('one', 'a0', 3), card('two', 'a1')], [card('x', 'a0'), card('y', 'a2')]);
+
+/** The card ids of both columns, in order. */
+const order = (state: BoardResponse | undefined) =>
+  state?.columns.map(({ tasks }) => tasks.map(({ id }) => id));
+
+describe('applyBoardEvent', () => {
+  it('moves the card between its new neighbours, with the new position and version', () => {
+    const next = applyBoardEvent(start, event());
+
+    expect(order(next)).toEqual([['two'], ['x', 'one', 'y']]);
+    expect(next?.columns[1]?.tasks[1]).toEqual(card('one', 'a1', 4));
+    // Pure: the board it was given is as it was.
+    expect(order(start)).toEqual([
+      ['one', 'two'],
+      ['x', 'y'],
+    ]);
+  });
+
+  it.each([
+    ['the start', 'Zz', ['one', 'x', 'y']],
+    ['the end', 'a3', ['x', 'y', 'one']],
+    // Byte order, not the order of a dictionary: «Z» comes before «a».
+    ['between keys of another case', 'a0V', ['x', 'one', 'y']],
+  ])('puts the card at %s of a column', (_name, position, expected) => {
+    expect(order(applyBoardEvent(start, event({ position })))?.[1]).toEqual(expected);
+  });
+
+  it('puts the card into an empty column', () => {
+    expect(order(applyBoardEvent(board([card('one', 'a0')]), event()))).toEqual([[], ['one']]);
+  });
+
+  it('moves a card inside its own column and leaves the other column alone', () => {
+    const next = applyBoardEvent(start, event({ columnId: 'todo', position: 'a2' }));
+
+    expect(order(next)?.[0]).toEqual(['two', 'one']);
+    expect(next?.columns[1]).toBe(start.columns[1]);
+  });
+
+  it.each([3, 2])('returns the same board for version %i when the card has 3', (version) => {
+    expect(applyBoardEvent(start, event({ version }))).toBe(start);
+    // Dropped before anything else is looked at: a late event may name a column that is gone.
+    expect(applyBoardEvent(start, event({ version, columnId: 'gone' }))).toBe(start);
+  });
+
+  it('ends in the newest state when two events arrive in reverse order', () => {
+    const newest = applyBoardEvent(start, event({ version: 5, columnId: 'done' }));
+    if (!newest) throw new Error('a board expected');
+
+    expect(applyBoardEvent(newest, event({ version: 4, columnId: 'todo' }))).toBe(newest);
+  });
+
+  it('keeps the version of the picture when the event skips one, and asks for a read', () => {
+    const next = applyBoardEvent(start, event({ version: 5 }));
+    if (!next) throw new Error('a board expected');
+
+    expect(order(next)).toEqual([['two'], ['x', 'one', 'y']]);
+    expect(next.columns[1]?.tasks[1]).toMatchObject({ version: 3, position: 'a1' });
+    expect(needsRead(next, 'one')).toBe(true);
+    // The move after it does not close the gap.
+    const later = applyBoardEvent(next, event({ version: 6, position: 'a3' }));
+    expect(later?.columns[1]?.tasks[2]).toMatchObject({ id: 'one', version: 3 });
+  });
+
+  it('needs no read after a series of moves that skips nothing', () => {
+    let next = start;
+    for (const version of [4, 5, 6]) {
+      next = applyBoardEvent(next, event({ version })) ?? next;
+    }
+    expect(next.columns[1]?.tasks[1]?.version).toBe(6);
+    expect(needsRead(next, 'one')).toBe(false);
+  });
+
+  it('asks for a read when the board has no such task or column', () => {
+    expect(applyBoardEvent(start, event({ taskId: 'new' }))).toBeUndefined();
+    expect(applyBoardEvent(start, event({ columnId: 'new' }))).toBeUndefined();
+  });
+});
+
+describe('keepNewerMoves', () => {
+  it('keeps the newer place of a card and takes its other fields from the read', () => {
+    const shown = board([card('two', 'a1')], [card('one', 'a5', 4)]);
+    const read = board([{ ...card('one', 'a0', 3), title: 'Renamed' }, card('two', 'a1')]);
+
+    const kept = keepNewerMoves(shown, read);
+
+    expect(order(kept)).toEqual([['two'], ['one']]);
+    expect(kept.columns[1]?.tasks[0]).toEqual({ ...card('one', 'a5', 4), title: 'Renamed' });
+  });
+
+  it('follows moves the read has missed, however many', () => {
+    const shown = board([], [card('one', 'a5', 6)]);
+    const kept = keepNewerMoves(shown, board([card('one', 'a0', 3)]));
+
+    expect(kept.columns[1]?.tasks[0]).toEqual(card('one', 'a5', 6));
+  });
+
+  it('closes a gap only when the read holds the change that was missed', () => {
+    const shown = applyBoardEvent(start, event({ version: 5 }));
+    const after = (version: number) =>
+      keepNewerMoves(shown, board([card('one', 'a0', version)], [])).columns[1]?.tasks[0];
+
+    expect(after(4)).toEqual(card('one', 'a1', 5));
+    expect(after(3)).toMatchObject({ position: 'a1', version: 3 });
+    const read = board([card('one', 'a0', 5)]);
+    expect(keepNewerMoves(shown, read)).toBe(read);
+  });
+
+  it('takes the read as it is when it is as new, newer or the first', () => {
+    const shown = board([], [card('one', 'a5', 4)]);
+    for (const version of [4, 5]) {
+      const read = board([card('one', 'a0', version)]);
+      expect(keepNewerMoves(shown, read)).toBe(read);
+    }
+    expect(keepNewerMoves(undefined, start)).toBe(start);
+  });
+
+  it('does not bring back a card or a column the read does not have', () => {
+    const shown = board([], [card('gone', 'a1', 9), card('one', 'a5', 4)]);
+    const read: BoardResponse = { columns: board([card('one', 'a0', 3)]).columns.slice(0, 1) };
+
+    expect(keepNewerMoves(shown, read)).toBe(read);
+  });
+});

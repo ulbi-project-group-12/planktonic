@@ -1,10 +1,15 @@
-import { randomUUID } from 'node:crypto';
-import { type APIRequestContext, type Page, request as playwrightRequest } from '@playwright/test';
-import { newClientMsgId } from '../support/client-msg-id.js';
+import type { Page } from '@playwright/test';
 import { t } from '../support/messages.js';
-import { resetMessageSendQuota } from '../support/rate-limits.js';
-import { seedUsers, seedWorkspace } from '../support/seed-users.js';
+import { seedWorkspace } from '../support/seed-users.js';
 import { expect, test } from '../support/test.js';
+import {
+  bodyOf,
+  createChannel,
+  disposeUnreadChannels,
+  markAllRead,
+  settledGap,
+  type UnreadChannel,
+} from '../support/unread-channel.js';
 
 /**
  * UL-788: no message is lost by skipping it. The read mark follows only what the reader went
@@ -18,68 +23,12 @@ import { expect, test } from '../support/test.js';
  * crossing api replicas is the subject of the `*.multi.spec.ts` tests.
  */
 
-/** The project apps/api/prisma/seed.ts creates; both seed users are its members. */
-const PROJECT_KEY = 'DEV';
 /** The seed's `general` channel: somewhere else to be, with the sidebar in view. */
 const GENERAL_PATH = `/workspaces/${seedWorkspace.slug}/channels/00000000-0000-7000-8000-000000000001`;
 /** Longer than a message has to stay on screen (MARK_READ_DELAY_MS). */
 const READING_MS = 2_000;
 
-const contexts: APIRequestContext[] = [];
-
-test.afterEach(async () => {
-  await Promise.all(contexts.splice(0).map((context) => context.dispose()));
-});
-
-interface UnreadChannel {
-  id: string;
-  name: string;
-  path: string;
-  /** The owner sends messages up to number `last`; the numbers are the messages' seqs. */
-  fillTo: (last: number) => Promise<void>;
-}
-
-function bodyOf(seq: number): string {
-  return `Unread message ${String(seq)}`;
-}
-
-async function createChannel(baseURL: string): Promise<UnreadChannel> {
-  const owner = await playwrightRequest.newContext({ baseURL });
-  contexts.push(owner);
-  const login = await owner.post('/api/auth/login', {
-    data: { email: seedUsers.owner.email, password: seedUsers.owner.password },
-  });
-  expect(login.status()).toBe(200);
-  const { accessToken } = (await login.json()) as { accessToken: string };
-  const headers = { Authorization: `Bearer ${accessToken}` };
-
-  const name = `unread-${randomUUID().slice(0, 8)}`;
-  const created = await owner.post(
-    `/api/workspaces/${seedWorkspace.slug}/projects/${PROJECT_KEY}/channels`,
-    { headers, data: { type: 'PUBLIC', name, description: '' } },
-  );
-  expect(created.status(), await created.text()).toBe(201);
-  const { id } = (await created.json()) as { id: string };
-
-  let sent = 0;
-  return {
-    id,
-    name,
-    path: `/workspaces/${seedWorkspace.slug}/channels/${id}`,
-    fillTo: async (last) => {
-      for (let inBatch = 0; sent < last; inBatch += 1) {
-        // Far over the per-user send limit (UL-417: 5 per 5 s).
-        if (inBatch % 5 === 0) await resetMessageSendQuota();
-        sent += 1;
-        const response = await owner.post(`/api/channels/${id}/messages`, {
-          headers,
-          data: { clientMsgId: newClientMsgId(), body: bodyOf(sent) },
-        });
-        expect(response.status(), await response.text()).toBe(201);
-      }
-    },
-  };
-}
+test.afterEach(disposeUnreadChannels);
 
 /** The read marks the page sends for a channel: the furthest one, and whether all were answered. */
 function watchMarks(page: Page, channelId: string) {
@@ -201,10 +150,7 @@ test('marking all read in one tab clears the bar and the badge in the other tabs
   await expect(message(sameChannel, 31)).toBeInViewport();
   await expect(unreadBadge(elsewhere, channel, 31)).toBeVisible();
 
-  await unreadBar(page)
-    .getByRole('button', { name: t('chat.feed.unreadAbove.markAll') })
-    .click();
-  await expect(unreadBar(page)).toBeHidden();
+  await markAllRead(page, t);
   await expect(unreadBar(sameChannel)).toBeHidden();
   await expect(sidebarEntry(elsewhere, channel)).toBeVisible();
   await expect(sidebarEntry(elsewhere, channel).getByText(/unread message/)).toHaveCount(0);
@@ -255,26 +201,6 @@ test('messages that arrive while the tab is away and never reach the screen stay
   expect(marks.readThrough()).toBe(1);
 });
 
-/** How far the feed is from its end once it has stood still for longer than it corrects itself. */
-function settledGap(page: Page): Promise<number> {
-  return feed(page).evaluate(
-    (list: { scrollHeight: number; scrollTop: number; clientHeight: number }) =>
-      new Promise<number>((done) => {
-        let top = list.scrollTop;
-        let since = performance.now();
-        const look = () => {
-          if (list.scrollTop !== top) {
-            top = list.scrollTop;
-            since = performance.now();
-          }
-          if (performance.now() - since < 500) setTimeout(look, 16);
-          else done(list.scrollHeight - list.scrollTop - list.clientHeight);
-        };
-        look();
-      }),
-  );
-}
-
 test('a reader at the end of a channel longer than one page sees each message that arrives', async ({
   page,
   baseURL,
@@ -287,19 +213,16 @@ test('a reader at the end of a channel longer than one page sees each message th
   await page.goto(channel.path);
   await expect(message(page, 1)).toBeInViewport();
   await page.getByRole('button', { name: t('chat.feed.backToLatest') }).click();
-  await unreadBar(page)
-    .getByRole('button', { name: t('chat.feed.unreadAbove.markAll') })
-    .click();
-  await expect(unreadBar(page)).toBeHidden();
+  await markAllRead(page, t);
   // With nothing unread the channel opens at its end.
   await page.reload();
   await expect(message(page, total)).toBeInViewport({ ratio: 1 });
-  expect(await settledGap(page)).toBeLessThanOrEqual(1);
+  expect(await settledGap(feed(page))).toBeLessThanOrEqual(1);
 
   for (const seq of [total + 1, total + 2, total + 3]) {
     await channel.fillTo(seq);
     await expect(message(page, seq)).toBeInViewport({ ratio: 1 });
-    expect(await settledGap(page)).toBeLessThanOrEqual(1);
+    expect(await settledGap(feed(page))).toBeLessThanOrEqual(1);
     await expect(page.getByRole('button', { name: /^\d+ new messages?$/ })).toBeHidden();
   }
 });

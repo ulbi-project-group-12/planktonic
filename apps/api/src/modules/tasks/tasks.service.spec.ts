@@ -1,5 +1,10 @@
 import type { MoveTaskRequest, UpdateTaskRequest, WorkspaceSlug } from '@app/contracts';
-import { TASK_UPDATED_EVENT } from '@app/contracts';
+import {
+  BOARD_COLUMNS_CHANGED_EVENT,
+  ProjectKey,
+  TASK_MOVED_EVENT,
+  TASK_UPDATED_EVENT,
+} from '@app/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import type { AccessService } from '../../core/access/access.service.js';
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
@@ -26,6 +31,7 @@ const task: TaskRow = {
   sourceMessage: null,
   priority: 'MEDIUM',
   dueAt: null,
+  blockedReason: null,
   project: { key: 'WEB' },
   author: { id: userId, name: 'Author' },
   column: { id: columnId, name: 'Done', category: 'DONE' },
@@ -49,7 +55,7 @@ function setup() {
   const service = new TasksService(
     {
       findWorkspaceBySlug: () => Promise.resolve({ id: 'workspace' }),
-      findProjectByKey: () => Promise.resolve({ id: 'project', key: 'WEB' }),
+      findProjectByKey: () => Promise.resolve({ id: 'project', key: ProjectKey.parse('WEB') }),
       updateTask,
       moveTask,
     } as unknown as TasksRepository,
@@ -63,6 +69,8 @@ function setup() {
     moveTask,
     can,
     publish,
+    columnsChanged: () =>
+      service.publishColumnsChanged(slug, { id: 'project', key: ProjectKey.parse('WEB') }),
     update: (input = edit) => service.updateTask(slug, 'WEB', 'WEB-1', input, userId),
     move: () => service.moveTask(slug, 'WEB', 'WEB-1', move, userId),
   };
@@ -84,10 +92,14 @@ describe('TasksService and a deadlock (UL-807)', () => {
 
       expect(context[`${action}Task`]).toHaveBeenCalledTimes(2);
       expect(context.can).toHaveBeenCalledTimes(4); // project.read + project.task.write, twice
-      expect(context.publish).toHaveBeenCalledExactlyOnceWith(
-        { projectId: 'project' },
-        TASK_UPDATED_EVENT,
-        expect.objectContaining({ version: 2 }),
+      const events =
+        action === 'move' ? [TASK_MOVED_EVENT, TASK_UPDATED_EVENT] : [TASK_UPDATED_EVENT];
+      expect(context.publish.mock.calls).toEqual(
+        events.map((event) => [
+          { projectId: 'project' },
+          event,
+          expect.objectContaining({ version: 2 }) as unknown,
+        ]),
       );
     },
   );
@@ -160,5 +172,53 @@ describe('TasksService and task:updated of an edit (UL-817)', () => {
     await context.update({ version: 2, assigneeId: null, priority: 'MEDIUM', dueAt: null });
 
     expect(context.publish).not.toHaveBeenCalled();
+  });
+});
+
+describe('TasksService and the live board (UL-299)', () => {
+  it('publishes where the card stands, without its content, for a move inside its column', async () => {
+    const context = setup();
+    context.moveTask.mockResolvedValueOnce({ status: 'moved', task, columnChanged: false });
+
+    await context.move();
+
+    expect(context.publish).toHaveBeenCalledExactlyOnceWith(
+      { projectId: 'project' },
+      TASK_MOVED_EVENT,
+      {
+        workspaceSlug: slug,
+        projectKey: 'WEB',
+        taskId: task.id,
+        taskKey: 'WEB-1',
+        columnId,
+        position: 'a0',
+        version: 2,
+      },
+    );
+  });
+
+  it.each([
+    [409, { status: 'conflict', task }],
+    [400, { status: 'move_neighbors_not_adjacent' }],
+    [404, { status: 'task_not_found' }],
+  ] as const)('publishes nothing for a move refused with %i', async (status, outcome) => {
+    const context = setup();
+    context.moveTask.mockResolvedValueOnce(outcome);
+
+    await expect(context.move()).rejects.toMatchObject({ status });
+
+    expect(context.publish).not.toHaveBeenCalled();
+  });
+
+  it('tells the task readers of the project that its columns changed', async () => {
+    const context = setup();
+
+    await context.columnsChanged();
+
+    expect(context.publish).toHaveBeenCalledExactlyOnceWith(
+      { projectId: 'project' },
+      BOARD_COLUMNS_CHANGED_EVENT,
+      { workspaceSlug: slug, projectKey: 'WEB' },
+    );
   });
 });

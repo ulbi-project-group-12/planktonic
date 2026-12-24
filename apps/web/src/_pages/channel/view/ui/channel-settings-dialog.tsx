@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm, type UseFormSetError } from 'react-hook-form';
@@ -12,11 +12,14 @@ import {
 } from '@/entities/channel';
 import { getApiIssues, hasApiStatus, isApiError, useApiErrorText } from '@/shared/api';
 import { Alert, Button, Field, Input, Modal, Textarea, Typography } from '@/shared/ui';
+import { type DialogOpener, useExternalOpen } from './use-external-open';
 
 interface ChannelSettingsDialogProps {
   workspaceSlug: string;
   channelId: string;
   initialValues: ChannelFormValues;
+  openRef?: RefObject<DialogOpener | null>;
+  triggerClassName?: string;
 }
 
 /**
@@ -27,6 +30,8 @@ export function ChannelSettingsDialog({
   workspaceSlug,
   channelId,
   initialValues,
+  openRef,
+  triggerClassName,
 }: ChannelSettingsDialogProps) {
   const t = useTranslations('channel.settings');
   const tCommon = useTranslations('common');
@@ -57,6 +62,11 @@ export function ChannelSettingsDialog({
     setErrorShownOnField(false);
     update.reset();
   };
+
+  const show = () => {
+    setIsOpen(true);
+  };
+  useExternalOpen(openRef, isOpen, show);
 
   // Reset the form to the latest server values whenever the dialog is opened.
   const wasOpenRef = useRef(false);
@@ -119,13 +129,7 @@ export function ChannelSettingsDialog({
 
   return (
     <>
-      <Button
-        type="button"
-        variant="secondary"
-        onClick={() => {
-          setIsOpen(true);
-        }}
-      >
+      <Button type="button" variant="secondary" className={triggerClassName} onClick={show}>
         {t('open')}
       </Button>
       <Modal

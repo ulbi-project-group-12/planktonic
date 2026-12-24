@@ -518,7 +518,20 @@ describe('replacing a decision (UL-379)', () => {
     expect(DecisionResponseSchema.parse(JSON.parse(text)).sourceMessage).toBeNull();
     const old = await read(workspace.slug, decision.id, outsider.id);
     expect(old.sourceMessage?.channelReadable).toBe(false);
-    expect(JSON.stringify(old)).not.toContain('whispered');
+    // The answer to the replacement, the replaced decision and the whole chain in the list: no
+    // text and no id of the discussion (UL-873).
+    const log = await request(
+      'GET',
+      `/workspaces/${workspace.slug}/projects/WEB/decisions`,
+      outsider.id,
+    );
+    expect(log.status).toBe(200);
+    for (const answer of [text, JSON.stringify(old), await log.text()]) {
+      expect(answer).toContain(decision.id);
+      expect(answer).not.toContain('whispered');
+      expect(answer).not.toContain(secret.id);
+      expect(answer).not.toContain(message.id);
+    }
   });
 
   it('deletes a project together with its chain', async () => {

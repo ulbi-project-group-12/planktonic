@@ -30,6 +30,19 @@ export const TaskDescriptionSchema = z
     params: { code: 'validation.null_character' },
   });
 
+export const TASK_BLOCKED_REASON_MAX_LENGTH = 500;
+
+/** Why a task is blocked (UL-304): trimmed, non-empty, limited length, no NUL. Plain text. */
+export const TaskBlockedReasonSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(TASK_BLOCKED_REASON_MAX_LENGTH)
+  .refine((reason) => !reason.includes(NUL), {
+    error: 'Blocked reason must not contain a null character',
+    params: { code: 'validation.null_character' },
+  });
+
 /** Task urgency (UL-279), from least to most urgent. New tasks start at `MEDIUM`. */
 export const TaskPrioritySchema = z.enum(['LOW', 'MEDIUM', 'HIGH', 'URGENT']);
 
@@ -72,6 +85,7 @@ export const UPDATE_TASK_FIELDS = [
   'priority',
   'dueAt',
   'assigneeId',
+  'blockedReason',
 ] as const;
 
 /**
@@ -99,6 +113,8 @@ export const UpdateTaskRequestSchema = z
     priority: TaskPrioritySchema.optional(),
     /** `null` removes the deadline. */
     dueAt: TaskDueAtSchema.nullable().optional(),
+    /** UL-304: why the task is blocked; `null` unblocks it. */
+    blockedReason: TaskBlockedReasonSchema.nullable().optional(),
   })
   .refine((body) => UPDATE_TASK_FIELDS.some((field) => body[field] !== undefined), {
     error: 'At least one field must be provided',
@@ -214,6 +230,8 @@ export const TaskResponseSchema = z.object({
   priority: TaskPrioritySchema,
   /** The deadline in UTC, or `null` when the task has none (UL-279). */
   dueAt: z.iso.datetime().nullable(),
+  /** UL-304: why the task is blocked, `null` when it is not. */
+  blockedReason: z.string().nullable(),
   /**
    * Resolved per requesting user, so only the single-task route fills it (`Task_getByKey`);
    * the list leaves it out rather than pay one channel access check per row.
@@ -240,8 +258,8 @@ export type TaskResponse = z.infer<typeof TaskResponseSchema>;
 
 /**
  * A board position (UL-293): a fractional-indexing key. Keys compare byte-wise (`COLLATE "C"`,
- * ADR-0003); the board answer is already in that order, so a client never sorts by it. It is
- * exposed for the moving slices that come later (UL-295).
+ * ADR-0003); the board answer is already in that order. A client needs it only to place the card
+ * of a `task:moved` event (UL-299).
  */
 export const BoardPositionSchema = z.string().min(1);
 
@@ -255,6 +273,8 @@ export const BoardTaskSchema = z.object({
   priority: TaskPrioritySchema,
   assignee: TaskPersonSchema.nullable(),
   dueAt: z.iso.datetime().nullable(),
+  /** UL-304: why the task is blocked, `null` when it is not: the card carries the mark. */
+  blockedReason: z.string().nullable(),
   /** The task's optimistic lock: a move from the board sends it back (UL-296). */
   version: z.number().int().positive(),
 });

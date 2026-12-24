@@ -1,8 +1,9 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
 import type { ListNotificationsResponse, NotificationItem } from '@app/contracts';
+import { applyNotificationNew } from '@/entities/notification';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { NotificationCenter } from './notification-center';
@@ -57,6 +58,65 @@ async function openCenter() {
 }
 
 describe('NotificationCenter (UL-341)', () => {
+  it('names the bell in a tooltip (UL-755)', async () => {
+    serve({ items: [], nextCursor: null });
+    const user = userEvent.setup();
+    renderWithApi(<NotificationCenter />);
+
+    await user.tab();
+
+    expect(screen.getByRole('button', { name: 'Notifications' })).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Notifications');
+  });
+
+  it('leaves no tooltip up when the closing center hands focus back (UL-755)', async () => {
+    serve({ items: [], nextCursor: null });
+    const user = await openCenter();
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Notifications' })).toHaveFocus();
+    });
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
+  it('shows the tooltip on Tab after a right click outside closed the center (UL-755)', async () => {
+    serve({ items: [], nextCursor: null });
+    // The open menu takes pointer events away from the page: the click outside still happens.
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    renderWithApi(<NotificationCenter />);
+    const bell = screen.getByRole('button', { name: 'Notifications' });
+
+    await user.click(bell);
+    await user.pointer({ keys: '[MouseRight]', target: document.body });
+    await waitFor(() => {
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    });
+    expect(bell).not.toHaveFocus();
+    await user.tab();
+
+    expect(bell).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Notifications');
+  });
+
+  it('says in the tooltip what the bell is called when something is unread (UL-755)', async () => {
+    server.use(
+      http.get('*/api/notifications/unread-count', () => HttpResponse.json({ unreadCount: 3 })),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<NotificationCenter />);
+    const bell = await screen.findByRole('button', { name: /3 unread/ });
+
+    await user.tab();
+
+    expect(bell).toHaveFocus();
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
+      bell.getAttribute('aria-label') ?? '',
+    );
+  });
+
   it('lists a mention with its text, time and a link to the message', async () => {
     serve({ items: [mention('00000000-0000-7000-8000-00000000000a')], nextCursor: null });
     await openCenter();
@@ -64,6 +124,55 @@ describe('NotificationCenter (UL-341)', () => {
     const row = await screen.findByRole('menuitem', { name: /Ann mentioned you in #general/ });
     expect(row).toHaveAttribute('href', `/workspaces/team/channels/${CHANNEL}?message=${MESSAGE}`);
     expect(screen.getByText('5 minutes ago')).toBeInTheDocument();
+  });
+
+  const REPLY = '00000000-0000-7000-8000-0000000000f1';
+  const digest = (id: string, overrides: Partial<NotificationItem> = {}) =>
+    mention(id, {
+      type: 'thread_replies',
+      actor: null,
+      payload: {
+        channelId: CHANNEL,
+        rootMessageId: MESSAGE,
+        count: 3,
+        firstReplyId: REPLY,
+        lastReplyId: REPLY,
+        lastThreadSeq: 3,
+        authorIds: [ANN],
+      },
+      ...overrides,
+    });
+
+  it('lists a thread digest with its count and a link to the first new reply (UL-347)', async () => {
+    serve({ items: [digest('00000000-0000-7000-8000-00000000000f')], nextCursor: null });
+    await openCenter();
+
+    const row = await screen.findByRole('menuitem', {
+      name: /3 new replies in a thread in #general/,
+    });
+    expect(row).toHaveAttribute(
+      'href',
+      `/workspaces/team/channels/${CHANNEL}?message=${REPLY}&thread=${MESSAGE}`,
+    );
+  });
+
+  it('gives a digest of a hidden channel, or an unreadable one, no link', async () => {
+    serve({
+      items: [
+        digest('00000000-0000-7000-8000-00000000000f', {
+          message: null,
+          payload: { channelId: CHANNEL, rootMessageId: MESSAGE },
+        }),
+        digest('00000000-0000-7000-8000-00000000001f', { payload: { count: 'many' } }),
+      ],
+      nextCursor: null,
+    });
+    await openCenter();
+
+    expect(
+      await screen.findByRole('menuitem', { name: /^New replies in a thread in a channel you/ }),
+    ).not.toHaveAttribute('href');
+    expect(screen.getByRole('menuitem', { name: /New notification/ })).not.toHaveAttribute('href');
   });
 
   const reminder = (id: string, payload: Record<string, unknown>) =>
@@ -215,5 +324,74 @@ describe('NotificationCenter (UL-341)', () => {
     expect(rows[1]).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(rows[1]).toBeInTheDocument();
+  });
+});
+
+describe('unread badge (UL-342)', () => {
+  function serveCount(unreadCount: number) {
+    server.use(
+      http.get('*/api/notifications/unread-count', () => HttpResponse.json({ unreadCount })),
+    );
+  }
+
+  it('shows no badge while nothing is unread', async () => {
+    serveCount(1);
+    const { queryClient } = renderWithApi(<NotificationCenter />);
+    expect(await screen.findByText('1')).toBeInTheDocument();
+
+    // From 1 to 0, so the answer itself is on screen: before it the bell looks the same.
+    serveCount(0);
+    await queryClient.invalidateQueries();
+
+    await screen.findByRole('button', { name: 'Notifications' });
+    expect(screen.queryByText('0')).not.toBeInTheDocument();
+  });
+
+  it('counts the unread on the bell and names them in the trigger label', async () => {
+    serveCount(3);
+    renderWithApi(<NotificationCenter />);
+
+    expect(
+      await screen.findByRole('button', { name: 'Notifications, 3 unread notifications' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('3')).toBeInTheDocument();
+  });
+
+  it('caps the badge at 99+', async () => {
+    serveCount(150);
+    renderWithApi(<NotificationCenter />);
+
+    expect(await screen.findByText('99+')).toBeInTheDocument();
+  });
+
+  it('reads the count again when a notification arrives live', async () => {
+    serveCount(1);
+    const { queryClient } = renderWithApi(<NotificationCenter />);
+    expect(await screen.findByText('1')).toBeInTheDocument();
+
+    serveCount(2);
+    applyNotificationNew(queryClient, {
+      notification: mention('00000000-0000-7000-8000-000000000020'),
+    });
+
+    expect(await screen.findByText('2')).toBeInTheDocument();
+  });
+
+  it('announces a higher count politely, but not the first one or a lower one', async () => {
+    serveCount(1);
+    const { queryClient } = renderWithApi(<NotificationCenter />);
+    expect(await screen.findByText('1')).toBeInTheDocument();
+    const status = screen.getByRole('status');
+    expect(status).toBeEmptyDOMElement();
+
+    serveCount(3);
+    await queryClient.invalidateQueries();
+    expect(await screen.findByText('3')).toBeInTheDocument();
+    expect(status).toHaveTextContent('Notifications, 3 unread notifications');
+
+    serveCount(2);
+    await queryClient.invalidateQueries();
+    expect(await screen.findByText('2')).toBeInTheDocument();
+    expect(status).toBeEmptyDOMElement();
   });
 });

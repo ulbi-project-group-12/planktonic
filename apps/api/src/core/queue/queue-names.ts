@@ -18,8 +18,14 @@ export const QUEUES = {
   filesSweep: 'files.sweep',
   /** A task got a new assignee (UL-292): the notification of UL-345 starts here. */
   taskAssigned: 'task.assigned',
+  /** Hourly scan for deadlines within the next 24 hours (UL-309): writes `task.due_soon` events. */
+  tasksDeadline: 'tasks.deadline',
+  /** A task's deadline is near (UL-309): the notification of UL-345 starts here. */
+  taskDueSoon: 'task.due_soon',
   /** Mention notifications (UL-341): a `mention.created` outbox event → `notify()` per person. */
   notifyMention: 'notify.mention',
+  /** Thread digests (UL-347): a reply opens a 10-minute window, its delayed job notifies. */
+  notifyDigest: 'notify.digest',
   /** Scheduled messages (UL-201): one delayed job per version of a message, plus the sweep. */
   scheduledMessages: 'messages.scheduled',
   /** GitHub webhook deliveries (UL-318): the route enqueues, the worker processes (UL-319). */
@@ -32,6 +38,8 @@ export const QUEUES = {
   aiGenerate: 'ai.generate',
   /** Every 6 h: the free models of the provider's catalog → `ai_models` (UL-547). */
   aiCatalogSync: 'ai.catalog_sync',
+  /** Every minute: AI requests whose `ai.generate` job is lost (UL-847). */
+  aiRequestSweep: 'ai.request_sweep',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

@@ -4,6 +4,7 @@ import type {
   ListNotificationsResponse,
   NotificationItem,
   NotificationMessage,
+  NotificationUnreadCountResponse,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import {
@@ -16,6 +17,16 @@ function asObject(value: unknown): Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
+}
+
+/**
+ * The payload of a row whose message the caller cannot read. A digest keeps only what it is about:
+ * how many people wrote, who and in which replies is activity of the closed channel.
+ */
+function hiddenPayload(row: NotificationRow): Record<string, unknown> {
+  const payload = asObject(row.payload);
+  if (row.type !== 'thread_replies') return payload;
+  return { channelId: payload.channelId, rootMessageId: payload.rootMessageId };
 }
 
 function toMessage(row: NotificationMessageRow): NotificationMessage {
@@ -48,27 +59,40 @@ export class NotificationCenterService {
   async list(userId: string, query: ListNotificationsQuery): Promise<ListNotificationsResponse> {
     const rows = await this.repository.list(userId, query.limit + 1, query.cursor?.toLowerCase());
     const page = rows.slice(0, query.limit);
-    const messages = await this.readableMessages(userId, page);
-    const items = page.map((row): NotificationItem => this.toItem(row, messages));
+    const items = await this.itemsForRows(userId, page);
     const last = items.at(-1);
     return { items, nextCursor: rows.length > query.limit && last ? last.id : null };
+  }
+
+  /**
+   * The items of rows `userId` owns, by exactly the rules of the center's list: the access check
+   * included (UL-342). The realtime event of a new notification is built here, so a client cannot
+   * learn from a socket what `GET /notifications` would never show it.
+   */
+  async itemsForRows(
+    userId: string,
+    rows: readonly NotificationRow[],
+  ): Promise<NotificationItem[]> {
+    const messages = await this.readableMessages(userId, rows);
+    return rows.map((row): NotificationItem => this.toItem(row, messages));
   }
 
   private toItem(
     row: NotificationRow,
     messages: Map<string, NotificationMessage>,
   ): NotificationItem {
+    const message = row.entityType === 'MESSAGE' ? (messages.get(row.entityId) ?? null) : null;
     return {
       id: row.id,
       type: row.type,
       entityType: row.entityType,
       entityId: row.entityId,
-      payload: asObject(row.payload),
+      payload: message === null ? hiddenPayload(row) : asObject(row.payload),
       groupKey: row.groupKey,
       createdAt: row.createdAt.toISOString(),
       readAt: row.readAt?.toISOString() ?? null,
       actor: row.actor,
-      message: row.entityType === 'MESSAGE' ? (messages.get(row.entityId) ?? null) : null,
+      message,
     };
   }
 
@@ -89,5 +113,9 @@ export class NotificationCenterService {
     return new Map(
       found.filter((row) => channels.has(row.channelId)).map((row) => [row.id, toMessage(row)]),
     );
+  }
+
+  async unreadCount(userId: string): Promise<NotificationUnreadCountResponse> {
+    return { unreadCount: await this.repository.countUnread(userId) };
   }
 }

@@ -99,11 +99,19 @@ the owner, once, without repeating the message.
 
 `tests/unsent-messages.spec.ts` covers the same two tabs when a message could not be sent (UL-808):
 the owner opens the channel in the second one, does not see the member's unsent message, and the
-member still has it, with Retry, after the first tab loads again.
+member still has it, with Retry, after the first tab loads again. When the member's session ends in
+both tabs (UL-837), signing in in one of them brings back the unsent messages of both, once each.
 
 `tests/sign-out-other-tab.spec.ts` covers a sign-out in one of two tabs (UL-839): the other tab goes
 to the login screen by itself, an answer to the member's request that arrives only then leaves no
 toast, name or language behind, and the owner who signs in there sees nothing of the member.
+
+`tests/late-reply-answer.spec.ts` covers a sign-out while a thread reply waits for its answer
+(UL-897): the stored copy of the reply goes with its author, and the owner, who then signs in in the
+same tab and opens the same thread, does not get the answer that comes only then.
+
+`tests/long-sidebar.spec.ts` covers a sidebar longer than the screen with unread channels in it, at 1024
+and 1280 px: it scrolls inside itself and does not stretch the page (found with UL-851).
 
 `tests/standup-participation.spec.ts` covers two people on one standup day (UL-374): the owner has
 the day open, a colleague answers in a browser of their own, and the owner's counter and lists change
@@ -167,6 +175,14 @@ Before calling it stable, run it ten times in a row:
 ```bash
 pnpm e2e:multi -- --repeat-each=10 demo-1
 ```
+
+`tests/board-live.multi.spec.ts` (UL-299): the owner drags a card on the project board, and it moves
+on the board the member has open on the other replica.
+
+`tests/thread-follow.multi.spec.ts` (UL-851): the owner replies in a thread the member has open on
+the other replica. At the end of the thread the member sees each reply; scrolled up, their place
+stays and "1 new reply" leads to it; a growing composer does not cover the last reply. In a
+thread longer than a page the button leaves "Load more replies" free, at 1280 and 375 px.
 
 In CI the `e2e-multi` job runs `pnpm e2e:multi` under the same `e2e-changes` gate as `e2e` and
 uploads `playwright-e2e-multi-artifacts` (report, traces) and prints the stand's container logs

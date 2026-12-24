@@ -125,6 +125,9 @@ services:
       # Empty: not rendered. Read per request; only yes or no reaches the browser.
       GOOGLE_OAUTH_WEB_CLIENT_ID: ${GOOGLE_OAUTH_WEB_CLIENT_ID:-}
       APPLE_SIGNIN_SERVICES_ID: ${APPLE_SIGNIN_SERVICES_ID:-}
+      # The AI panel (UL-401): shown only for the exact value `true`. Empty until the worker can
+      # answer (UL-397). Read per request.
+      AI_PANEL_ENABLED: ${AI_PANEL_ENABLED:-}
       # Universal Links / App Links (UL-494): the .well-known association files on every host this
       # service answers (APP_HOST; LANDING_HOST too with compose.prod.server.yml). Empty: that file
       # answers 404. Read per request.
@@ -363,6 +366,15 @@ services:
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       AI_CHAT_MODEL: ${AI_CHAT_MODEL:-}
+      # The embedding model (UL-387), worker only as well. Empty means unset: nothing is indexed
+      # until the first four are there; the last three have defaults.
+      EMBED_BASE_URL: ${EMBED_BASE_URL:-}
+      EMBED_API_KEY: ${EMBED_API_KEY:-}
+      AI_EMBED_MODEL: ${AI_EMBED_MODEL:-}
+      EMBED_DIM: ${EMBED_DIM:-}
+      AI_EMBED_BATCH_SIZE: ${AI_EMBED_BATCH_SIZE:-}
+      AI_SHARED_EMBED_TPD: ${AI_SHARED_EMBED_TPD:-}
+      AI_SHARED_EMBED_RPM: ${AI_SHARED_EMBED_RPM:-}
     depends_on:
       postgres:
         condition: service_healthy

@@ -10,16 +10,72 @@ const renderRu = (ui: ReactElement, options: RenderWithApiOptions = {}) =>
   renderWithApi(ui, { locale: 'ru', ...options });
 
 let pathname = '/workspaces';
+let params: { workspaceSlug?: string } = {};
 const push = vi.fn();
 
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => pathname,
   useRouter: () => ({ push }),
-  useParams: () => ({}),
+  useParams: () => params,
 }));
 
 describe('AppShell', () => {
+  const aiSlot = () => document.querySelector('[data-slot="ai-panel-slot"]');
+
+  it('keeps the place of the AI button until its code is there', async () => {
+    pathname = '/workspaces';
+    params = { workspaceSlug: 'my-team' };
+    renderRu(
+      <AppShell aiPanel>
+        <main>content</main>
+      </AppShell>,
+    );
+    expect(aiSlot() ?? screen.getByRole('button', { name: 'ИИ-помощник' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'ИИ-помощник' })).toBeInTheDocument();
+    expect(aiSlot()).not.toBeInTheDocument();
+    params = {};
+  });
+
+  it.each([
+    ['outside a workspace', {}, true],
+    ['where the deployment does not offer it', { workspaceSlug: 'my-team' }, undefined],
+  ])('has no AI button %s', (_name, current, aiPanel) => {
+    pathname = '/workspaces';
+    params = current;
+    renderRu(
+      <AppShell aiPanel={aiPanel}>
+        <main>content</main>
+      </AppShell>,
+    );
+    // Neither the button nor its place: the panel is not even asked for.
+    expect(screen.queryByRole('button', { name: 'ИИ-помощник' })).not.toBeInTheDocument();
+    expect(aiSlot()).not.toBeInTheDocument();
+    params = {};
+  });
+
+  it('closes the AI panel when the workspace changes', async () => {
+    pathname = '/workspaces/my-team';
+    params = { workspaceSlug: 'my-team' };
+    const shell = (
+      <AppShell aiPanel>
+        <main>content</main>
+      </AppShell>
+    );
+    const { rerender } = renderRu(shell);
+    await userEvent.click(await screen.findByRole('button', { name: 'ИИ-помощник' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+    params = { workspaceSlug: 'other-team' };
+    rerender(
+      <AppShell aiPanel>
+        <main>content</main>
+      </AppShell>,
+    );
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    params = {};
+  });
+
   it('renders the full shell with header, sidebar and main content', () => {
     pathname = '/workspaces/my-team';
     renderRu(
@@ -54,7 +110,9 @@ describe('AppShell', () => {
       </AppShell>,
     );
 
-    const status = screen.getByRole('status');
+    // The connection banner's; the bell in the header has a status of its own (UL-342).
+    const header = screen.getByRole('banner');
+    const status = screen.getAllByRole('status').find((element) => !header.contains(element))!;
     const content = screen.getByRole('main').parentElement;
     const column = status.parentElement;
     expect(content?.parentElement).toBe(column);

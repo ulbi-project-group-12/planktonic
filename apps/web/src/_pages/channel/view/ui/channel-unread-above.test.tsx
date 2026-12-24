@@ -68,6 +68,14 @@ vi.mock('react-virtuoso', async (importOriginal) => {
   this.scrollTop += top;
 };
 
+// Nor scrollTo, the scroll a list opens with.
+(Element.prototype as { scrollTo?: (options: ScrollToOptions) => void }).scrollTo ??= function (
+  this: Element,
+  { top = 0 },
+) {
+  this.scrollTop = top;
+};
+
 const SLUG = 'unread-above';
 const KEY = 'WEB';
 const FOREIGN_ID = '019a8f00-0000-7000-8000-000000000099';
@@ -848,6 +856,10 @@ describe('ChannelMessages unread-above bar', () => {
     it.each(['a pin', 'a link'])('still follows after %s led to the last message', async (way) => {
       const view = await openAtEnd();
       try {
+        // Past its opening: a link pressed during that mounts the list anew (UL-859).
+        await act(async () => {
+          for (let frame = 0; frame < 20; frame += 1) await new Promise(requestAnimationFrame);
+        });
         if (way === 'a pin') view.jumpToPin(20);
         else view.openLinkTo(20);
         // The feed was at its end already: nothing scrolls, so no event says where it stands.
@@ -923,6 +935,16 @@ describe('ChannelMessages unread-above bar', () => {
         screen.queryByRole('button', { name: 'Back to latest messages' }),
       ).not.toBeInTheDocument();
     });
+    // The list opens there, not at its end: rows measured taller do not take the feed to the end.
+    const feed = screen.getByRole('log', { name: 'Channel messages' });
+    const height = vi.spyOn(feed, 'scrollHeight', 'get').mockReturnValue(1000);
+    const viewport = vi.spyOn(feed, 'clientHeight', 'get').mockReturnValue(300);
+    feed.scrollTo({ top: 300 });
+    height.mockReturnValue(1500);
+    fireEvent.scroll(feed);
+    expect(feed.scrollTop).toBe(300);
+    height.mockRestore();
+    viewport.mockRestore();
     act(() => {
       const arrived = message(21, channel.id);
       applyMessageNewEvent(queryClient, channel.id, { message: arrived }, 'someone-else');

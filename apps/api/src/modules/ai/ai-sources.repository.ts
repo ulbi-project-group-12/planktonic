@@ -1,0 +1,86 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../../core/prisma/prisma.service.js';
+
+const threadMessageSelect = {
+  id: true,
+  body: true,
+  forwardedBody: true,
+  author: { select: { id: true, name: true } },
+} as const;
+
+export interface ThreadMessage {
+  id: string;
+  body: string;
+  /** The text of a forwarded message, as everyone who reads the thread sees it. */
+  forwardedBody: string | null;
+  author: { id: string; name: string };
+}
+
+export interface ProjectMember {
+  id: string;
+  name: string;
+}
+
+/**
+ * What the assistant's handlers read (UL-409). Reads only: the assistant changes nothing in the
+ * product, it hands the user a draft. The ids come from the stored request, whose scope the
+ * pipeline has just checked, never from a model's answer.
+ */
+@Injectable()
+export class AiSourcesRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * The live root of a thread and its newest `take` live replies, newest first; null without a
+   * live root.
+   */
+  async findThread(
+    channelId: string,
+    rootId: string,
+    take: number,
+  ): Promise<{ root: ThreadMessage; newestReplies: ThreadMessage[] } | null> {
+    const root = await this.prisma.message.findFirst({
+      where: { id: rootId, channelId, parentId: null, deletedAt: null },
+      select: threadMessageSelect,
+    });
+    if (root === null) return null;
+    const newestReplies = await this.prisma.message.findMany({
+      where: { parentId: rootId, channelId, deletedAt: null },
+      orderBy: { threadSeq: 'desc' },
+      take,
+      select: threadMessageSelect,
+    });
+    return { root, newestReplies };
+  }
+
+  /**
+   * The people a task of the project may go to right now, by name: active users who hold both the
+   * project and the workspace membership (the rule the task API checks an assignee by).
+   */
+  listProjectMembers(workspaceId: string, projectId: string): Promise<ProjectMember[]> {
+    return this.prisma.user.findMany({
+      where: {
+        deactivatedAt: null,
+        projectMemberships: { some: { projectId } },
+        workspaceMemberships: { some: { workspaceId } },
+      },
+      select: { id: true, name: true },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    });
+  }
+
+  /** Cited messages with what a link to them needs, tombstones included. */
+  findCitedMessages(ids: string[]) {
+    return this.prisma.message.findMany({
+      where: { id: { in: ids } },
+      select: {
+        id: true,
+        channelId: true,
+        parentId: true,
+        deletedAt: true,
+        bodyText: true,
+        channel: { select: { workspace: { select: { slug: true } } } },
+      },
+    });
+  }
+}

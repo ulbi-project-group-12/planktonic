@@ -67,7 +67,8 @@ export interface CreateMessageRowResult {
 interface MentionedMessage {
   id: string;
   channelId: string;
-  seq: bigint;
+  /** Null for a thread reply (UL-841): its mentions never count in the channel's badge. */
+  seq: bigint | null;
   authorId: string;
   parentId: string | null;
 }
@@ -236,7 +237,9 @@ export class MessagesRepository {
    *
    * A lookup before the transaction is only a fast path: a late retry then takes no channel lock and
    * spends no transaction, so a retry storm does not queue behind real sends. It is not the guard;
-   * two concurrent requests both miss it, and the index decides between them.
+   * two concurrent requests both miss it, and the index decides between them. With files the retry
+   * stops earlier, at files the first request has already attached, so a refused file is answered
+   * only after one more lookup by the key (UL-881).
    *
    * The access facts are read again inside the transaction under row locks before `canSend` is
    * evaluated, so removing the author from the workspace, project, or channel cannot slip between
@@ -274,7 +277,7 @@ export class MessagesRepository {
         if (!(await this.attachable(tx, attachmentIds, channelId, authorId))) {
           return { status: 'attachment_invalid' };
         }
-        // The channel row is locked `FOR UPDATE` in `readSendFacts` and `canSend` has seen it
+        // The channel row is locked in `readSendFacts` and `canSend` has seen it
         // active, so it still exists and is not archived: the archive rule lives in `canSend`
         // alone, and an empty result here would be a broken invariant, not a 404.
         const rows = await tx.$queryRaw<{ last_seq: bigint }[]>`
@@ -320,7 +323,13 @@ export class MessagesRepository {
       });
       if (outcome.status === 'missing') return null;
       if (outcome.status === 'forbidden') return 'forbidden';
-      if (outcome.status === 'attachment_invalid') return 'attachment_invalid';
+      if (outcome.status === 'attachment_invalid') {
+        // The files may be taken by the first copy of this very send (UL-881), which committed while
+        // this one waited for the channel row. A copy still open cannot be missed here: it holds
+        // that row, so this transaction would not have read the files yet.
+        const stored = await this.findByKey(authorId, clientMsgId);
+        return stored === null ? 'attachment_invalid' : { row: stored, created: false };
+      }
       return { row: outcome.row, created: true, mentions: outcome.mentions };
     } catch (error) {
       if (!isUniqueViolation(error)) {
@@ -396,6 +405,11 @@ export class MessagesRepository {
    * first because the sequence UPDATE would lock it anyway; taking that lock before the membership
    * locks means concurrent sends serialize at one point instead of interleaving their lock order.
    * Public for the thread reply transaction (UL-242), which takes the same locks in the same order.
+   *
+   * The channel lock is `FOR NO KEY UPDATE`, never `FOR UPDATE` (UL-895): sends, archiving and
+   * membership changes still exclude each other, but the foreign key check of a row that names the
+   * channel (`FOR KEY SHARE`) passes. Such an insert may already hold a row this transaction is
+   * about to write, a first read mark or a pinned message, and waiting for each other is a deadlock.
    */
   async readSendFacts(
     tx: Prisma.TransactionClient,
@@ -406,7 +420,7 @@ export class MessagesRepository {
       SELECT id, type, workspace_id, project_id, archived_at
       FROM channels
       WHERE id = ${channelId}::uuid
-      FOR UPDATE`;
+      FOR NO KEY UPDATE`;
     const channel = channels[0];
     if (channel === undefined) return null;
 
@@ -517,7 +531,7 @@ export class MessagesRepository {
    * belongs to a different channel is treated as `not_found`, so the endpoint never reveals a
    * foreign message by its UUID.
    *
-   * `mentions` (UL-235, channel messages only): the edit re-syncs the message's `mentions` rows to
+   * `mentions` (UL-235; replies too, UL-841, but never a standup answer): the edit re-syncs the message's `mentions` rows to
    * the new text in the same transaction (rows nobody is mentioned by any more go, new ones come,
    * a changed kind is updated) and returns the newly mentioned as `newMentions`. If the text
    * before the edit already said `<!here>`, the edit adds no `HERE` rows (as Zulip does with its
@@ -578,7 +592,9 @@ export class MessagesRepository {
         if (row === null) {
           throw new Error(`Message ${messageId} vanished after a successful conditional update`);
         }
-        if (mentions === undefined || row.seq === null) return row;
+        // A standup answer is a reply that mentions nobody (UL-373), however it is edited.
+        const isStandupAnswer = row.kind === 'STANDUP' && row.parentId !== null;
+        if (mentions === undefined || isStandupAnswer) return row;
         const { id, channelId: channel, seq, authorId: author, parentId: parent } = row;
         const newMentions = await this.syncMentions(
           tx,
@@ -675,8 +691,9 @@ export class MessagesRepository {
    * One `mentions` row per target (UL-234), in the message's transaction, and one `mention.created`
    * outbox event for all of them (UL-341): the worker turns it into a notification per person, so
    * a mention that commits is never left without one, and a rolled-back send leaves neither.
+   * Public for the thread reply transaction (UL-841).
    */
-  private async insertMentions(
+  async insertMentions(
     tx: Prisma.TransactionClient,
     message: MentionedMessage,
     workspaceId: string,

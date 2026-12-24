@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ERROR_MESSAGES } from './errors.js';
 import {
+  BOARD_COLUMNS_CHANGED_EVENT,
+  BoardColumnsChangedEvent,
   CHANNEL_CHANGED_EVENT,
   CHANNEL_UPDATED_EVENT,
   ChannelChangedEvent,
@@ -29,6 +31,8 @@ import {
   SOCKET_PATH,
   SocketConnectErrorData,
   SocketHandshakeAuth,
+  TASK_MOVED_EVENT,
+  TaskMovedEvent,
   THREAD_REPLY_DELETED_EVENT,
   THREAD_REPLY_NEW_EVENT,
   THREAD_REPLY_UPDATED_EVENT,
@@ -39,6 +43,10 @@ import {
   TYPING_SEND_INTERVAL_MS,
   TypingEvent,
   TypingRequest,
+  WORKSPACE_CHANGED_EVENT,
+  WorkspaceChangedEvent,
+  NOTIFICATION_NEW_EVENT,
+  NotificationNewEvent,
 } from './realtime.js';
 
 const message = {
@@ -393,6 +401,61 @@ describe('ProjectChangedEvent', () => {
   });
 });
 
+describe('WorkspaceChangedEvent (UL-877)', () => {
+  const event = { workspaceSlug: 'team', kind: 'role', at: '2026-12-23T10:00:00.000Z' };
+
+  it('is named workspace:changed and says what changed and when', () => {
+    expect(WORKSPACE_CHANGED_EVENT).toBe('workspace:changed');
+    expect(WorkspaceChangedEvent.parse(event)).toEqual(event);
+    expect(WorkspaceChangedEvent.parse({ ...event, kind: 'removed' }).kind).toBe('removed');
+  });
+
+  it.each([{ workspaceSlug: 'Not A Slug' }, { kind: 'name' }, { at: 'yesterday' }])(
+    'rejects %o',
+    (field) => {
+      expect(WorkspaceChangedEvent.safeParse({ ...event, ...field }).success).toBe(false);
+    },
+  );
+});
+
+describe('TaskMovedEvent (UL-299)', () => {
+  const event = {
+    workspaceSlug: 'team',
+    projectKey: 'WEB',
+    taskId: '019a8f00-0000-7000-8000-000000000001',
+    taskKey: 'WEB-1',
+    columnId: '019a8f00-0000-7000-8000-000000000002',
+    position: 'a0V',
+    version: 4,
+  };
+
+  it('is named task:moved and says where the card stands, without its content', () => {
+    expect(TASK_MOVED_EVENT).toBe('task:moved');
+    expect(TaskMovedEvent.parse({ ...event, title: 'Secret' })).toEqual(event);
+  });
+
+  it.each([
+    { version: 0 },
+    { version: undefined },
+    { position: '' },
+    { columnId: 'done' },
+    { taskId: 'WEB-1' },
+    { taskKey: 'web-1' },
+    { projectKey: 'web' },
+  ])('refuses %j', (change) => {
+    expect(TaskMovedEvent.safeParse({ ...event, ...change }).success).toBe(false);
+  });
+});
+
+describe('BoardColumnsChangedEvent (UL-299)', () => {
+  it('is named board:columns:changed and names the workspace and the project', () => {
+    expect(BOARD_COLUMNS_CHANGED_EVENT).toBe('board:columns:changed');
+    const event = { workspaceSlug: 'team', projectKey: 'WEB' };
+    expect(BoardColumnsChangedEvent.parse(event)).toEqual(event);
+    expect(BoardColumnsChangedEvent.safeParse({ workspaceSlug: 'team' }).success).toBe(false);
+  });
+});
+
 describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
   it('has a schema for every server → client event and nothing else', () => {
     expect(Object.keys(SERVER_TO_CLIENT_EVENT_SCHEMAS).sort()).toEqual(
@@ -414,6 +477,8 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         'mention:new',
         'task:created',
         'task:updated',
+        'task:moved',
+        'board:columns:changed',
         'account:impersonation',
         TYPING_EVENT,
         'presence:changed',
@@ -422,8 +487,10 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         PROJECT_ADDED_EVENT,
         PROJECT_CHANGED_EVENT,
         PROJECT_REMOVED_EVENT,
+        WORKSPACE_CHANGED_EVENT,
         'ai:status',
         'ai:delta',
+        'notification:new',
       ].sort(),
     );
   });
@@ -464,6 +531,40 @@ describe('ReadUpdatedEvent', () => {
     ).toBe(false);
     expect(
       ReadUpdatedEvent.safeParse({ channelId, lastReadSeq: '50', mentionCount: -1 }).success,
+    ).toBe(false);
+  });
+});
+
+const notification = {
+  id: '00000000-0000-7000-8000-000000000010',
+  type: 'mention',
+  entityType: 'MESSAGE',
+  entityId: '00000000-0000-7000-8000-000000000020',
+  payload: {},
+  groupKey: null,
+  createdAt: '2026-12-21T10:00:00.000Z',
+  readAt: null,
+  actor: null,
+  message: null,
+};
+
+describe('NotificationNewEvent', () => {
+  it('is named notification:new', () => {
+    expect(NOTIFICATION_NEW_EVENT).toBe('notification:new');
+  });
+
+  it('carries the full notification', () => {
+    const event = { notification };
+
+    expect(NotificationNewEvent.parse(event)).toEqual(event);
+  });
+
+  it('rejects a missing or invalid notification', () => {
+    expect(NotificationNewEvent.safeParse({}).success).toBe(false);
+    expect(
+      NotificationNewEvent.safeParse({
+        notification: { ...notification, id: 'not-a-uuid' },
+      }).success,
     ).toBe(false);
   });
 });

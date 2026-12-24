@@ -11,4 +11,5 @@ export {
   subscribeToPresence,
   usePresenceEvents,
 } from './model/presence-events';
+export { refreshWorkspaceRole, useWorkspaceChangedEvents } from './model/role-events';
 export type { WorkspaceSummary } from './model/types';
