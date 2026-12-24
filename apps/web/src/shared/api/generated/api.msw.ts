@@ -851,6 +851,12 @@ import type {
   WorkspaceRemoveMember403,
   WorkspaceRemoveMember404,
   WorkspaceRemoveMember409,
+  WorkspaceTransferOwnership200,
+  WorkspaceTransferOwnership400,
+  WorkspaceTransferOwnership401,
+  WorkspaceTransferOwnership403,
+  WorkspaceTransferOwnership404,
+  WorkspaceTransferOwnership409,
 } from './models';
 
 export const getConfigMobileResponseMock = (
@@ -17503,8 +17509,8 @@ export const getDecisionCreateResponseMock = (
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   sourceMessage: faker.helpers.arrayElement([
     {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),
     },
@@ -17537,8 +17543,8 @@ export const getDecisionCreateResponseMock201 = (
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   sourceMessage: faker.helpers.arrayElement([
     {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),
     },
@@ -17653,8 +17659,8 @@ export const getDecisionListResponseMock = (): DecisionList200Item[] =>
     createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
     sourceMessage: faker.helpers.arrayElement([
       {
-        messageId: faker.string.uuid(),
-        channelId: faker.string.uuid(),
+        messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
         deleted: faker.datatype.boolean(),
         channelReadable: faker.datatype.boolean(),
       },
@@ -17690,8 +17696,8 @@ export const getDecisionListResponseMock200 = (): DecisionList200Item[] =>
     createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
     sourceMessage: faker.helpers.arrayElement([
       {
-        messageId: faker.string.uuid(),
-        channelId: faker.string.uuid(),
+        messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
         deleted: faker.datatype.boolean(),
         channelReadable: faker.datatype.boolean(),
       },
@@ -17801,8 +17807,8 @@ export const getDecisionGetByIdResponseMock = (
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   sourceMessage: faker.helpers.arrayElement([
     {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),
     },
@@ -17835,8 +17841,8 @@ export const getDecisionGetByIdResponseMock200 = (
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   sourceMessage: faker.helpers.arrayElement([
     {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),
     },
@@ -17947,8 +17953,8 @@ export const getDecisionSupersedeResponseMock = (
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   sourceMessage: faker.helpers.arrayElement([
     {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),
     },
@@ -17981,8 +17987,8 @@ export const getDecisionSupersedeResponseMock201 = (
   createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
   sourceMessage: faker.helpers.arrayElement([
     {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       deleted: faker.datatype.boolean(),
       channelReadable: faker.datatype.boolean(),
     },
@@ -20874,6 +20880,123 @@ export const getInviteCreateResponseMock403 = (
 export const getInviteCreateResponseMock404 = (
   overrideResponse: Partial<Extract<InviteCreate404, object>> = {},
 ): InviteCreate404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceTransferOwnershipResponseMock = (
+  overrideResponse: Partial<Extract<WorkspaceTransferOwnership200, object>> = {},
+): WorkspaceTransferOwnership200 => ({
+  userId: faker.string.uuid(),
+  name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  role: faker.helpers.arrayElement(['MEMBER', 'ADMIN', 'OWNER'] as const),
+  ...overrideResponse,
+});
+
+export const getWorkspaceTransferOwnershipResponseMock200 = (
+  overrideResponse: Partial<Extract<WorkspaceTransferOwnership200, object>> = {},
+): WorkspaceTransferOwnership200 => ({
+  userId: faker.string.uuid(),
+  name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  role: faker.helpers.arrayElement(['MEMBER', 'ADMIN', 'OWNER'] as const),
+  ...overrideResponse,
+});
+
+export const getWorkspaceTransferOwnershipResponseMock400 = (
+  overrideResponse: Partial<Extract<WorkspaceTransferOwnership400, object>> = {},
+): WorkspaceTransferOwnership400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getWorkspaceTransferOwnershipResponseMock401 = (
+  overrideResponse: Partial<Extract<WorkspaceTransferOwnership401, object>> = {},
+): WorkspaceTransferOwnership401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceTransferOwnershipResponseMock403 = (
+  overrideResponse: Partial<Extract<WorkspaceTransferOwnership403, object>> = {},
+): WorkspaceTransferOwnership403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceTransferOwnershipResponseMock404 = (
+  overrideResponse: Partial<Extract<WorkspaceTransferOwnership404, object>> = {},
+): WorkspaceTransferOwnership404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceTransferOwnershipResponseMock409 = (
+  overrideResponse: Partial<Extract<WorkspaceTransferOwnership409, object>> = {},
+): WorkspaceTransferOwnership409 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -45686,6 +45809,174 @@ export const getInviteCreateMockHandler404 = (
   );
 };
 
+export const getWorkspaceTransferOwnershipMockHandler = (
+  overrideResponse?:
+    | WorkspaceTransferOwnership200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0],
+      ) => Promise<WorkspaceTransferOwnership200> | WorkspaceTransferOwnership200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; userId: string }>(
+    '*/api/workspaces/:slug/members/:userId/ownership',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceTransferOwnershipResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceTransferOwnershipMockHandler200 = (
+  overrideResponse?:
+    | WorkspaceTransferOwnership200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0],
+      ) => Promise<WorkspaceTransferOwnership200> | WorkspaceTransferOwnership200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; userId: string }>(
+    '*/api/workspaces/:slug/members/:userId/ownership',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceTransferOwnershipResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceTransferOwnershipMockHandler400 = (
+  overrideResponse?:
+    | WorkspaceTransferOwnership400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0],
+      ) => Promise<WorkspaceTransferOwnership400> | WorkspaceTransferOwnership400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; userId: string }>(
+    '*/api/workspaces/:slug/members/:userId/ownership',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceTransferOwnershipResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceTransferOwnershipMockHandler401 = (
+  overrideResponse?:
+    | WorkspaceTransferOwnership401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0],
+      ) => Promise<WorkspaceTransferOwnership401> | WorkspaceTransferOwnership401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; userId: string }>(
+    '*/api/workspaces/:slug/members/:userId/ownership',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceTransferOwnershipResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceTransferOwnershipMockHandler403 = (
+  overrideResponse?:
+    | WorkspaceTransferOwnership403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0],
+      ) => Promise<WorkspaceTransferOwnership403> | WorkspaceTransferOwnership403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; userId: string }>(
+    '*/api/workspaces/:slug/members/:userId/ownership',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceTransferOwnershipResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceTransferOwnershipMockHandler404 = (
+  overrideResponse?:
+    | WorkspaceTransferOwnership404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0],
+      ) => Promise<WorkspaceTransferOwnership404> | WorkspaceTransferOwnership404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; userId: string }>(
+    '*/api/workspaces/:slug/members/:userId/ownership',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceTransferOwnershipResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceTransferOwnershipMockHandler409 = (
+  overrideResponse?:
+    | WorkspaceTransferOwnership409
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0],
+      ) => Promise<WorkspaceTransferOwnership409> | WorkspaceTransferOwnership409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; userId: string }>(
+    '*/api/workspaces/:slug/members/:userId/ownership',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; userId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceTransferOwnershipResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
 export const getInvitePreviewMockHandler = (
   overrideResponse?:
     | InvitePreview200
@@ -46314,6 +46605,7 @@ export const getApiMock = () => [
   getProjectLeaveMockHandler(),
   getInviteListMockHandler(),
   getInviteCreateMockHandler(),
+  getWorkspaceTransferOwnershipMockHandler(),
   getInvitePreviewMockHandler(),
   getInviteAcceptMockHandler(),
   getInviteRevokeMockHandler(),

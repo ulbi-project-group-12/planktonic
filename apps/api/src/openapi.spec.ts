@@ -203,6 +203,7 @@ describe('pnpm openapi:export', () => {
       'post /api/workspaces/{slug}/direct-messages Channel_openDirectMessage',
       'post /api/workspaces/{slug}/group-conversations Channel_createGroupConversation',
       'post /api/workspaces/{slug}/invites Invite_create',
+      'post /api/workspaces/{slug}/members/{userId}/ownership Workspace_transferOwnership',
       'post /api/workspaces/{slug}/projects Project_create',
       'post /api/workspaces/{slug}/projects/{key}/channels Channel_create',
       'post /api/workspaces/{slug}/projects/{key}/decisions Decision_create',

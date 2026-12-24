@@ -10,6 +10,7 @@ const SLUG = 'alpha-team';
 const meta = {
   title: 'pages/WorkspaceMembersSection',
   component: WorkspaceMembersSection,
+  parameters: { nextjs: { appDirectory: true } },
   args: { workspaceSlug: SLUG },
 } satisfies Meta<typeof WorkspaceMembersSection>;
 
@@ -76,12 +77,27 @@ const interactiveHandlers = () => {
       target.role = role;
       return HttpResponse.json(target);
     }),
+    http.get(`*/api/workspaces/${SLUG}`, () =>
+      HttpResponse.json({
+        id: '019a8f00-0000-7000-8000-000000000010',
+        name: 'Alpha Team',
+        slug: SLUG,
+        role: members.find((item) => item.name === 'Александр Касиков')?.role,
+        canCreateProject: true,
+      }),
+    ),
+    http.post(`*/api/workspaces/${SLUG}/members/:userId/ownership`, ({ params }) => {
+      for (const item of members) if (item.role === 'OWNER') item.role = 'ADMIN';
+      const target = members.find((item) => item.userId === params.userId);
+      if (target) target.role = 'OWNER';
+      return HttpResponse.json(target);
+    }),
   ];
 };
 
 export const OwnerView: Story = {
-  name: 'Owner — changes roles',
-  loaders: withApiMocks(viewerRoleHandler('OWNER'), ...interactiveHandlers()),
+  name: 'Owner — changes roles, transfers the workspace',
+  loaders: withApiMocks(...interactiveHandlers()),
 };
 
 export const AdminView: Story = {

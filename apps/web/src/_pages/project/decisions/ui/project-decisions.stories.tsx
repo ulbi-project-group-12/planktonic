@@ -79,6 +79,16 @@ export const ChainOfThree: Story = { loaders: withDecisions(chainOfThree()) };
 
 export const ChainOfThreeRussian: Story = { ...ChainOfThree, globals: { locale: 'ru' } };
 
+/** The discussion is in a channel the reader is not in: a text instead of the link. */
+export const HiddenSource: Story = {
+  loaders: withDecisions([
+    {
+      ...decision(1, 'Use PostgreSQL', 'Transactions and JSON; the team knows it.'),
+      sourceMessage: { messageId: null, channelId: null, deleted: false, channelReadable: false },
+    },
+  ]),
+};
+
 function longTexts() {
   const older = decision(1, 'PostgreSQL'.repeat(12), 'why '.repeat(400));
   const newer = decision(2, 'A rather long decision title, '.repeat(4).trim(), 'why '.repeat(400));

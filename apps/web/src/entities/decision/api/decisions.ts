@@ -14,9 +14,12 @@ export const decisionKeys = {
   detail: getDecisionGetByIdQueryKey,
 };
 
-/** The project's decision log, newest first (UL-377). */
+/**
+ * The project's decision log, newest first (UL-377). Read again on every visit: the reader may have
+ * lost a source's channel while the page was closed, and nothing tells a closed list (UL-873).
+ */
 export function useDecisions(slug: string, key: string) {
-  return useDecisionList(slug, key);
+  return useDecisionList(slug, key, { query: { refetchOnMount: 'always' } });
 }
 
 /**

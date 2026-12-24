@@ -315,26 +315,100 @@ describe('decisions (UL-377)', () => {
     });
   });
 
-  it('marks the source unreadable for a project member outside a private channel', async () => {
-    const { workspace, web } = await fixture();
-    const secret = await addChannel(workspace.id, web.id, 'PRIVATE', 'secret', [DEFAULT_AUTHOR_ID]);
-    const message = await addMessage(secret.id, 'decided in private');
-    const decision = DecisionResponseSchema.parse(
-      await (
-        await saveDecision(workspace.slug, {
-          title: 'Decided',
-          body: 'why',
-          sourceMessageId: message.id,
-        })
-      ).json(),
-    );
-    const member = await createUser('Member');
-    await addMember(workspace.id, web.id, member.id);
+  describe('a source in a private channel (UL-873)', () => {
+    const hidden = { messageId: null, channelId: null, deleted: false, channelReadable: false };
 
-    const seen = DecisionResponseSchema.parse(
-      await (await getDecision(workspace.slug, decision.id, member.id)).json(),
-    );
-    expect(seen.sourceMessage?.channelReadable).toBe(false);
+    async function privateFixture() {
+      const { workspace, web, channel } = await fixture();
+      const secret = await addChannel(workspace.id, web.id, 'PRIVATE', 'secret', [
+        DEFAULT_AUTHOR_ID,
+      ]);
+      const message = await addMessage(secret.id, 'decided in private');
+      const created = await saveDecision(workspace.slug, {
+        title: 'Decided',
+        body: 'why',
+        sourceMessageId: message.id,
+      });
+      expect(created.status).toBe(201);
+      const decision = DecisionResponseSchema.parse(await created.json());
+      const open = {
+        messageId: message.id,
+        channelId: secret.id,
+        deleted: false,
+        channelReadable: true,
+      };
+      // The author can read the channel: the answer to the save has the link.
+      expect(decision.sourceMessage).toEqual(open);
+      const member = await createUser('Member');
+      await addMember(workspace.id, web.id, member.id);
+
+      /** What a person gets from both routes; they must agree. */
+      const sourceFor = async (userId: string) => {
+        const list = await (await listDecisions(workspace.slug, userId)).text();
+        const one = await (await getDecision(workspace.slug, decision.id, userId)).text();
+        const fromList = ListDecisionsResponseSchema.parse(JSON.parse(list)).find(
+          ({ id }) => id === decision.id,
+        );
+        const fromOne = DecisionResponseSchema.parse(JSON.parse(one));
+        expect(fromList).toEqual(fromOne);
+        return { source: fromOne.sourceMessage, raw: list + one };
+      };
+      return { workspace, channel, secret, message, decision, open, member, sourceFor };
+    }
+
+    it('gives a project member outside the channel no id of it, deleted message or not', async () => {
+      const { secret, message, member, open, sourceFor } = await privateFixture();
+
+      const seen = await sourceFor(member.id);
+      expect(seen.source).toEqual(hidden);
+      expect(seen.raw).not.toContain(secret.id);
+      expect(seen.raw).not.toContain(message.id);
+      expect((await sourceFor(DEFAULT_AUTHOR_ID)).source).toEqual(open);
+
+      await stand.prisma.message.update({
+        where: { id: message.id },
+        data: { deletedAt: new Date(), body: '', bodyText: '' },
+      });
+      const later = await sourceFor(member.id);
+      expect(later.source).toEqual(hidden);
+      expect(later.raw).not.toContain(message.id);
+      expect((await sourceFor(DEFAULT_AUTHOR_ID)).source).toEqual({ ...open, deleted: true });
+    });
+
+    it('decides at every read: a member who leaves the channel loses the ids', async () => {
+      const { secret, message, member, open, sourceFor } = await privateFixture();
+      await stand.prisma.channelMember.create({
+        data: { channelId: secret.id, userId: member.id, role: 'MEMBER' },
+      });
+      expect((await sourceFor(member.id)).source).toEqual(open);
+
+      await stand.prisma.channelMember.deleteMany({
+        where: { channelId: secret.id, userId: member.id },
+      });
+      const seen = await sourceFor(member.id);
+      expect(seen.source).toEqual(hidden);
+      expect(seen.raw).not.toContain(secret.id);
+      expect(seen.raw).not.toContain(message.id);
+    });
+
+    it('hides the ids when the channel itself becomes private', async () => {
+      const { workspace, channel, member } = await privateFixture();
+      const message = await addMessage(channel.id, 'decided in public');
+      const created = await saveDecision(workspace.slug, {
+        title: 'Public',
+        body: 'why',
+        sourceMessageId: message.id,
+      });
+      const { id } = DecisionResponseSchema.parse(await created.json());
+      const read = async () => (await getDecision(workspace.slug, id, member.id)).text();
+      expect(await read()).toContain(message.id);
+
+      await stand.prisma.channel.update({ where: { id: channel.id }, data: { type: 'PRIVATE' } });
+      const raw = await read();
+      expect(DecisionResponseSchema.parse(JSON.parse(raw)).sourceMessage).toEqual(hidden);
+      expect(raw).not.toContain(message.id);
+      expect(raw).not.toContain(channel.id);
+    });
   });
 
   it('answers 404 for a decision of another project or an unknown id', async () => {
