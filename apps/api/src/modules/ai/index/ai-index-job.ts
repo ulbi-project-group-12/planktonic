@@ -36,8 +36,11 @@ export interface AiIndexRun {
   data: unknown;
   /** Replaces the job's data, so a later run continues there. Ids and numbers only. */
   save: (data: Record<string, string>) => Promise<void>;
-  /** Ask before every model call: the switch may turn while a long job runs. */
-  enabled: () => boolean;
+  /**
+   * Right before every model call: throws `AiDisabledError` when the admin has switched AI off, and
+   * `AiSwitchUnknownError` when that cannot be told. The handler lets the second one through.
+   */
+  confirmSend: () => Promise<void>;
 }
 
 /**

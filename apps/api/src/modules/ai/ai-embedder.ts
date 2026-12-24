@@ -36,6 +36,8 @@ export interface AiEmbedRequest {
   inputs: readonly string[];
   /** The priority of the job that asks: background work leaves a part of the limits to people. */
   priority: AiPriority;
+  /** Runs once a slot is taken, right before the request goes out; a throw stops it unsent. */
+  beforeSend?: () => Promise<void>;
   signal?: AbortSignal;
 }
 
@@ -126,7 +128,7 @@ export class AiEmbedder {
     return this.config?.batchSize ?? 1;
   }
 
-  async embed({ inputs, priority, signal }: AiEmbedRequest): Promise<AiEmbedResult> {
+  async embed({ inputs, priority, beforeSend, signal }: AiEmbedRequest): Promise<AiEmbedResult> {
     if (this.client === null || this.config === null) throw new AiEmbedNotConfiguredError();
     const { model, batchSize, limits } = this.config;
     // A larger call could cost more than a whole day allows and wait for ever.
@@ -143,6 +145,13 @@ export class AiEmbedder {
     const estimate = estimateEmbedTokens(inputs);
     const slot = await this.gate.acquire(AI_EMBED_GATE_KEY, priority, { limits, cost: estimate });
     if (!slot.allowed) throw new ProviderGateBusyError(slot);
+    try {
+      await beforeSend?.();
+    } catch (error) {
+      // Nothing was sent, so the tokens go back to the day.
+      await this.gate.settle(AI_EMBED_GATE_KEY, priority, -estimate, slot.day);
+      throw error;
+    }
 
     const call = `model=${model} inputs=${String(inputs.length)}`;
     // One limit for the whole call, a body that never comes included.

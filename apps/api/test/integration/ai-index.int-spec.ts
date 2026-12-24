@@ -269,6 +269,47 @@ describe('a vector whose text changed meanwhile', () => {
   );
 });
 
+describe('the clean-up after a refusal', () => {
+  it(
+    'leaves a row that another job replaced after it was read',
+    async () => {
+      const { channelId, ids } = await channelWith(2);
+      await index(channelId);
+      expect((await patchMessage(app(), channelId, ids[0]!, 'newer', 1)).ok).toBe(true);
+      const { name } = await stand.prisma.channel.findUniqueOrThrow({ where: { id: channelId } });
+      const messages = await repository().readMessages(channelId, [1n]);
+      const [chunk] = buildChannelChunks(name!, [1n], messages, MODEL);
+      const [stored] = await chunks();
+
+      const cleanUp = await stand.prisma.$transaction(
+        async (tx) => {
+          // The other job: it has replaced the row and has not committed yet.
+          await tx.$queryRaw`SELECT id FROM channels WHERE id = ${channelId}::uuid FOR SHARE`;
+          await tx.aiChunk.update({
+            where: { id: stored!.id },
+            data: { content: chunk!.content, contentHash: chunk!.contentHash },
+          });
+          const [{ pid }] = await tx.$queryRaw<[{ pid: number }]>`SELECT pg_backend_pid() AS pid`;
+          // Reads the old row, then its delete waits for the row.
+          const pending = repository().write(channelId, MODEL, [1n], [], [chunk!]);
+          pending.catch(() => undefined);
+          await waitFor(async () => {
+            const waiting = await stand.prisma.$queryRaw<{ pid: number }[]>`
+              SELECT pid FROM pg_stat_activity WHERE ${pid}::int = ANY(pg_blocking_pids(pid))`;
+            expect(waiting).toHaveLength(1);
+          });
+          return { pending };
+        },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
+      );
+
+      expect(await cleanUp.pending).toEqual({ written: 0, stale: 0, deleted: 0 });
+      expect(await chunks()).toMatchObject([{ id: stored!.id, contentHash: chunk!.contentHash }]);
+    },
+    caseTimeout(1),
+  );
+});
+
 describe('through the queue', () => {
   it(
     'waits for the gate without spending an attempt and then sends only the rest',

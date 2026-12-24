@@ -24,6 +24,12 @@ export const SETTINGS_ENVIRONMENT = Symbol('SETTINGS_ENVIRONMENT');
 
 const FIRST_LOAD_RETRY_MS = 1_000;
 
+/** The longest a stored change may stay unseen by a caller of `ensureFresh` (ADR-0007 §5). */
+export const SETTINGS_MAX_STALENESS_MS = 60_000;
+
+/** The longest `ensureFresh` waits for the database. */
+const FRESH_READ_TIMEOUT_MS = 5_000;
+
 type ChangeListener = (keys: ReadonlySet<SettingKey>) => void;
 
 /**
@@ -43,6 +49,8 @@ export class SettingsService implements OnModuleInit, OnApplicationShutdown {
   private timer?: NodeJS.Timeout;
   private retry?: NodeJS.Timeout;
   private loadedOnce = false;
+  /** When the read behind the snapshot began (`performance.now()`). */
+  private readAt = Number.NEGATIVE_INFINITY;
   private reloading?: Promise<void>;
   private reloadAgain = false;
   private readonly listeners = new Set<ChangeListener>();
@@ -110,6 +118,26 @@ export class SettingsService implements OnModuleInit, OnApplicationShutdown {
     return this.loadedOnce;
   }
 
+  /**
+   * For a caller whose permission is a setting and who must not act on an old answer: `get` serves
+   * the last snapshot for as long as the reloads fail. When the snapshot is older than
+   * SETTINGS_MAX_STALENESS_MS, or was never read, it is read again here; false when that fails.
+   */
+  async ensureFresh(): Promise<boolean> {
+    if (this.isFresh()) return true;
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, FRESH_READ_TIMEOUT_MS);
+    });
+    await Promise.race([this.reload(), timeout]);
+    clearTimeout(timer);
+    return this.isFresh();
+  }
+
+  private isFresh(): boolean {
+    return performance.now() - this.readAt <= SETTINGS_MAX_STALENESS_MS;
+  }
+
   /** The current value of a key, from the snapshot. */
   get<K extends SettingKey>(key: K): SettingValue<K> {
     const resolved = this.resolved.get(key) ?? this.resolveOne(key);
@@ -140,8 +168,11 @@ export class SettingsService implements OnModuleInit, OnApplicationShutdown {
       try {
         this.reloadAgain = false;
         do {
+          // From the start of the read: a change committed during it may be missing in the answer.
+          const startedAt = performance.now();
           this.rebuild(await this.repository.listOverrides());
           this.loadedOnce = true;
+          this.readAt = startedAt;
         } while (this.takeReloadAgain());
       } catch (error) {
         // Keep serving the last snapshot: a database blip must not reset settings to defaults.

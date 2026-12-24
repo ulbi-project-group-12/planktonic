@@ -330,4 +330,24 @@ describe('the smallest day limit', () => {
       );
     }
   });
+
+  it('asks `beforeSend` once a slot is taken; a throw sends nothing and gives the tokens back', async () => {
+    const stop = new Error('stop');
+    const beforeSend = vi.fn(() => {
+      expect(gate.acquire).toHaveBeenCalledOnce();
+      return Promise.reject(stop);
+    });
+
+    await expect(
+      embedder().embed({ inputs: INPUTS, priority: AI_PRIORITY.BULK, beforeSend }),
+    ).rejects.toBe(stop);
+
+    expect(fake.requests).toHaveLength(0);
+    expect(gate.settle).toHaveBeenCalledExactlyOnceWith(
+      AI_EMBED_GATE_KEY,
+      AI_PRIORITY.BULK,
+      -ESTIMATE,
+      DAY,
+    );
+  });
 });

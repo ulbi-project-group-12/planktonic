@@ -7,6 +7,7 @@ import { QueueProcessor } from '../../../core/queue/queue-processor.js';
 import { SettingsService } from '../../../core/settings/settings.service.js';
 import { AiEmbedder } from '../ai-embedder.js';
 import { AiEmbedFailedError, AiEmbedResponseInvalidError } from '../ai-errors.js';
+import { AiDisabledError, aiSwitchState, AiSwitchUnknownError } from '../ai-switch.js';
 import {
   AI_EMBED_GATE_KEY,
   ProviderGateBusyError,
@@ -22,7 +23,7 @@ import {
 /** Spreads the jobs that wake for the same window. */
 const DELAY_JITTER_MS = 250;
 
-/** How long a job waits when the worker has not read the system settings yet. */
+/** How long a job waits when the worker cannot tell whether AI is switched on. */
 const SETTINGS_WAIT_MS = 5_000;
 
 /**
@@ -31,6 +32,9 @@ const SETTINGS_WAIT_MS = 5_000;
  *
  * - Without the EMBED_* variables, or with `ai.enabled` off, a job ends `DISABLED` and nothing
  *   leaves the server.
+ * - The switch is asked again right before every call. When the settings were not read within the
+ *   last minute (ADR-0007), nothing more is sent: the job waits in the delayed set, spends no
+ *   attempt and goes on where it was.
  * - While the provider gate is closed the job moves to the delayed set and spends no attempt.
  * - An answer that cannot be stored, or a request the provider refuses for good, is not retried:
  *   the next one would be billed for the same result.
@@ -53,10 +57,10 @@ export class AiIndexProcessor extends QueueProcessor {
 
   async process(job: Job<Record<string, string>>, token?: string): Promise<AiIndexResult> {
     if (!this.embedder.configured) return { outcome: 'DISABLED' };
-    // Until the settings are read, `ai.enabled` is its default, on: the admin may have said off.
-    if (!this.settings.loaded) return this.delay(job, token, SETTINGS_WAIT_MS);
-    const enabled = () => this.settings.get('ai.enabled');
-    if (!enabled()) return { outcome: 'DISABLED' };
+    // Here as well, so that a job that waits for the settings takes no slot of the provider.
+    const aiSwitch = await aiSwitchState(this.settings);
+    if (aiSwitch === 'unknown') return this.waitForSettings(job, token);
+    if (aiSwitch === 'off') return { outcome: 'DISABLED' };
     const handler = this.handlers.get(job.name);
     if (!handler) throw new UnrecoverableError(`AI index: no handler for the job ${job.name}`);
 
@@ -65,17 +69,29 @@ export class AiIndexProcessor extends QueueProcessor {
       result = await handler.run({
         data: job.data,
         save: (data) => job.updateData(data),
-        enabled,
+        confirmSend: async () => {
+          const now = await aiSwitchState(this.settings);
+          if (now === 'off') throw new AiDisabledError();
+          if (now === 'unknown') throw new AiSwitchUnknownError();
+        },
       });
     } catch (error) {
       if (error instanceof ProviderGateBusyError) {
         const jitter = Math.floor(Math.random() * DELAY_JITTER_MS);
         return await this.delay(job, token, error.retryInMs + jitter, error.reason);
       }
+      if (error instanceof AiSwitchUnknownError) return await this.waitForSettings(job, token);
       if (isPermanent(error)) throw new UnrecoverableError(error.message);
       throw error;
     }
     return result.outcome === 'PAUSED' ? this.delay(job, token, 0) : result;
+  }
+
+  private waitForSettings(job: Job, token: string | undefined): Promise<never> {
+    this.logger.warn(
+      `Job ${job.id ?? 'unknown'}: the system settings could not be read within the last minute, so nothing more is sent; next try in ${String(SETTINGS_WAIT_MS / 1000)} s`,
+    );
+    return this.delay(job, token, SETTINGS_WAIT_MS);
   }
 
   /** Puts the job back without spending an attempt; BullMQ learns it from the DelayedError. */

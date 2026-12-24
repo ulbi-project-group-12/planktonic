@@ -24,6 +24,7 @@ export function settingsStub(values: SettingValues = {}, env: Env = DEFAULT_ENV)
       : resolveSetting(key, env, {}, undefined);
   const stub = {
     loaded: true,
+    ensureFresh: () => Promise.resolve(true),
     get: <K extends SettingKey>(key: K) => describe(key).value as SettingValue<K>,
     describe,
     onChange: () => () => undefined,

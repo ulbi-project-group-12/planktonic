@@ -130,9 +130,14 @@ export class AiChunkRepository {
           if (!refusedKeys.has(chunkKey(row))) return false;
           return chunkHash(row.model, chunk.messageIds, chunk.content) !== row.contentHash;
         });
-        if (gone.length > 0) {
-          await tx.aiChunk.deleteMany({ where: { id: { in: gone.map(({ id }) => id) } } });
-        }
+        // By the hash that was read, too: another job shares the channel lock and may have put a new
+        // vector into the same row since. PostgreSQL checks it again after waiting for that job.
+        const { count: deleted } =
+          gone.length === 0
+            ? { count: 0 }
+            : await tx.aiChunk.deleteMany({
+                where: { OR: gone.map(({ id, contentHash }) => ({ id, contentHash })) },
+              });
 
         const valid = embedded.filter(
           ({ chunk }) => current.get(chunkKey(chunk))?.contentHash === chunk.contentHash,
@@ -166,7 +171,7 @@ export class AiChunkRepository {
         return {
           written: valid.length,
           stale: embedded.length - valid.length,
-          deleted: gone.length,
+          deleted,
         };
       });
     } catch (error) {

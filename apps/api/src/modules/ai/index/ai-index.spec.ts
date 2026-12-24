@@ -101,9 +101,13 @@ const prisma = {
       ),
     findFirst: ({ where }: { where: { model: string } }) =>
       Promise.resolve([...chunks.values()].find(({ model }) => model === where.model) ?? null),
-    deleteMany: ({ where }: { where: { id: { in: string[] } } }) => {
-      for (const id of where.id.in) chunks.delete(id);
-      return Promise.resolve();
+    deleteMany: ({ where }: { where: { OR: { id: string; contentHash: string }[] } }) => {
+      beforeDelete?.();
+      const hit = where.OR.filter(
+        ({ id, contentHash }) => chunks.get(id)?.contentHash === contentHash,
+      );
+      for (const { id } of hit) chunks.delete(id);
+      return Promise.resolve({ count: hit.length });
     },
   },
 };
@@ -118,7 +122,8 @@ const gate = {
 const updateData = vi.fn<(data: unknown) => Promise<void>>();
 const moveToDelayed = vi.fn<(timestamp: number, token?: string) => Promise<void>>();
 let aiEnabled: () => boolean;
-let settingsLoaded: boolean;
+let settingsFresh: () => boolean;
+let beforeDelete: (() => void) | undefined;
 let data: Record<string, string>;
 
 function run({ batchSize = 10, configured = true, model = 'bge-m3' } = {}): Promise<AiIndexResult> {
@@ -134,7 +139,8 @@ function run({ batchSize = 10, configured = true, model = 'bge-m3' } = {}): Prom
       : null,
     gate as unknown as ProviderGate,
   );
-  const settings = Object.assign(settingsStub(), { loaded: settingsLoaded });
+  const settings = settingsStub();
+  vi.spyOn(settings, 'ensureFresh').mockImplementation(() => Promise.resolve(settingsFresh()));
   vi.spyOn(settings, 'get').mockImplementation(() => aiEnabled());
   const repository = new AiChunkRepository(prisma as unknown as PrismaService);
   const processor = new AiIndexProcessor(
@@ -181,7 +187,8 @@ beforeEach(() => {
   chunks = new Map();
   writeError = undefined;
   aiEnabled = () => true;
-  settingsLoaded = true;
+  settingsFresh = () => true;
+  beforeDelete = undefined;
   data = { channelId: CHANNEL };
   gate.acquire.mockReset().mockResolvedValue({ allowed: true, day: 1 });
   gate.throttled.mockReset().mockImplementation((_key, ms) => Promise.resolve(ms ?? 1000));
@@ -332,15 +339,49 @@ describe('ai.index reindex-channel', () => {
 
   it('waits, and sends nothing, until the system settings are read', async () => {
     post(5);
-    settingsLoaded = false;
+    settingsFresh = () => false;
     const now = Date.now();
 
     expect(await failure()).toBeInstanceOf(DelayedError);
 
     expect(moveToDelayed.mock.calls[0]?.[0]).toBeGreaterThan(now);
+    // Not even a slot of the provider is taken.
+    expect(gate.acquire).not.toHaveBeenCalled();
     expect(fake.requests).toHaveLength(0);
-    settingsLoaded = true;
+    settingsFresh = () => true;
     expect(await run()).toMatchObject({ outcome: 'DONE', counts: { embedded: 1 } });
+  });
+
+  it('waits before the next call when the settings cannot be read any more', async () => {
+    post(35);
+    fake.whileOpen = () => {
+      settingsFresh = () => false;
+    };
+
+    expect(await failure({ batchSize: 1 })).toBeInstanceOf(DelayedError);
+
+    expect(fake.requests).toHaveLength(1);
+    expect(moveToDelayed).toHaveBeenCalledOnce();
+    const logged = vi.mocked(Logger.prototype.warn).mock.calls.join();
+    expect(logged).toContain('nothing more is sent');
+    expect(logged).not.toContain(SECRET);
+
+    // The job goes on where it was once they can be read, and does what they say.
+    fake.reset();
+    settingsFresh = () => true;
+    expect(await run({ batchSize: 1 })).toMatchObject({ outcome: 'DONE', counts: { embedded: 2 } });
+    expect(fake.requests).toHaveLength(2);
+  });
+
+  it('asks the switch after the wait for a slot, as the last thing before a call', async () => {
+    post(5);
+    gate.acquire.mockImplementation(() => {
+      aiEnabled = () => false;
+      return Promise.resolve({ allowed: true, day: 1 });
+    });
+
+    expect(await run()).toMatchObject({ outcome: 'DISABLED' });
+    expect(fake.requests).toHaveLength(0);
   });
 
   it('does not send a message deleted between two batches of a page', async () => {
@@ -585,7 +626,12 @@ describe('ai.index reindex-channel', () => {
 
       expect(await failure({ batchSize: 1 })).toBeInstanceOf(DelayedError);
       // Numbers only.
-      expect(data).toEqual({ channelId: CHANNEL, cursor: '1', refused: '1:0', leftOut: '1' });
+      expect(data).toEqual({
+        channelId: CHANNEL,
+        cursor: '1',
+        refused: expect.stringMatching(/^1:0:[0-9a-f]{64}$/) as unknown,
+        leftOut: '1',
+      });
 
       fake.reset();
       fake.answer = { zeroFor: BAD };
@@ -596,6 +642,70 @@ describe('ai.index reindex-channel', () => {
       });
       expect(fake.inputs.flat()).toHaveLength(1);
       expect([...chunks.keys()]).toEqual(['11:0']);
+    });
+
+    it('is tried again by a delayed job when it was edited meanwhile', async () => {
+      post(25);
+      edit(5, BAD);
+      fake.answer = { zeroFor: BAD };
+      gate.acquire
+        .mockResolvedValueOnce({ allowed: true, day: 1 })
+        .mockResolvedValueOnce({ allowed: false, reason: 'minute', retryInMs: 1000 });
+      expect(await failure({ batchSize: 1 })).toBeInstanceOf(DelayedError);
+      edit(5, 'fine now');
+
+      // The refusal was of the old text: nothing is left out any more.
+      expect(await run({ batchSize: 1 })).toMatchObject({
+        outcome: 'DONE',
+        counts: { embedded: 2, refused: 0 },
+      });
+      expect(chunks.get('1:0')?.content).toContain('fine now');
+    });
+
+    it('is not counted any more when its messages were deleted before the job went on', async () => {
+      post(25);
+      edit(5, BAD);
+      fake.answer = { zeroFor: BAD };
+      gate.acquire
+        .mockResolvedValueOnce({ allowed: true, day: 1 })
+        .mockResolvedValueOnce({ allowed: false, reason: 'minute', retryInMs: 1000 });
+      expect(await failure({ batchSize: 1 })).toBeInstanceOf(DelayedError);
+      for (let seq = 1; seq <= 20; seq += 1) remove(seq);
+
+      expect(await run({ batchSize: 1 })).toMatchObject({
+        outcome: 'DONE',
+        counts: { refused: 0 },
+      });
+      expect([...chunks.keys()]).toEqual(['11:0']);
+    });
+
+    it('is tried again in the same run when it was edited during the refused call', async () => {
+      post(5);
+      edit(5, BAD);
+      fake.answer = { zeroFor: BAD };
+      fake.whileOpen = () => {
+        fake.whileOpen = undefined;
+        edit(5, 'fine now');
+      };
+
+      expect(await run()).toMatchObject({ outcome: 'DONE', counts: { embedded: 1, refused: 0 } });
+      expect(chunks.get('1:0')?.content).toContain('fine now');
+    });
+
+    it('does not delete a row that another job replaced after it was read', async () => {
+      post(15);
+      await run();
+      const old = chunks.get('1:0')!;
+      edit(5, BAD);
+      fake.reset();
+      fake.answer = { zeroFor: BAD };
+      data = { channelId: CHANNEL };
+      beforeDelete = () => {
+        chunks.set('1:0', { ...old, contentHash: 'newer' });
+      };
+
+      expect(await run()).toMatchObject({ counts: { deleted: 0, refused: 1 } });
+      expect(chunks.get('1:0')?.contentHash).toBe('newer');
     });
 
     it('keeps the row another job stored for a newer text meanwhile', async () => {
@@ -612,7 +722,7 @@ describe('ai.index reindex-channel', () => {
       };
       data = { channelId: CHANNEL };
 
-      expect(await run()).toMatchObject({ outcome: 'PARTIAL', counts: { deleted: 0, refused: 1 } });
+      expect(await run()).toMatchObject({ outcome: 'DONE', counts: { deleted: 0, refused: 0 } });
 
       expect(chunks.get('1:0')?.content).toContain('newer');
     });
