@@ -20,7 +20,7 @@ import { expect, test } from '../support/test.js';
 const DECISIONS_PATH = `/workspaces/${seedWorkspace.slug}/projects/${PROJECT_KEY}/decisions`;
 /**
  * Enough to push the source off the screen, few enough to keep it in the newest page of the feed
- * (50): `?message=` scrolls only to a loaded message.
+ * (50): an older source takes another path (message-link.spec.ts).
  */
 const LATER_MESSAGES = 40;
 
