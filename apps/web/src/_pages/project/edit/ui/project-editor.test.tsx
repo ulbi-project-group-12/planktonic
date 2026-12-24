@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { expect, it, vi } from 'vitest';
 import { projectKeys, useProjects } from '@/entities/project';
+import { subscribeToChannelAccess } from '@/entities/channel';
+import { createQueryClient } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { ProjectEditor } from './project-editor';
@@ -227,4 +229,37 @@ it.each([
       expect(name).not.toBeInTheDocument();
     });
   }
+});
+
+it('stays closed after a refusal through a 5xx until a read succeeds (UL-845)', async () => {
+  let status = 200;
+  server.use(
+    http.get(`${url}/${key}`, () =>
+      status === 200
+        ? HttpResponse.json({ ...original, canEditProject: true })
+        : HttpResponse.json({ statusCode: status, message: 'no' }, { status }),
+    ),
+  );
+  const queryClient = createQueryClient({ retry: false });
+  const stop = subscribeToChannelAccess(queryClient, { on: vi.fn(), off: vi.fn() } as never);
+  renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />, {
+    locale: 'ru',
+    queryClient,
+  });
+  await screen.findByRole('textbox', { name: 'Название' });
+  const readAs = async (next: number) => {
+    status = next;
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: projectKeys.detail(slug, key) });
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+  };
+
+  await readAs(404);
+  expect(screen.queryByRole('textbox', { name: 'Название' })).not.toBeInTheDocument();
+  await readAs(500);
+  expect(screen.queryByRole('textbox', { name: 'Название' })).not.toBeInTheDocument();
+  await readAs(200);
+  expect(screen.getByRole('textbox', { name: 'Название' })).toHaveValue(original.name);
+  stop();
 });

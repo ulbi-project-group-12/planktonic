@@ -4962,3 +4962,151 @@ describe('ChannelView when a later read of the channel fails (UL-845)', () => {
     expect(form).toBeInTheDocument();
   });
 });
+
+describe('ChannelView after a refusal (UL-845)', () => {
+  beforeEach(() => {
+    resetComposerDrafts();
+  });
+
+  const channelUrl = `*/api/workspaces/${SLUG}/channels/${CHANNEL_ID}`;
+  const detailKey = [`/api/workspaces/${SLUG}/channels/${CHANNEL_ID}`];
+  const membersKey = [`${detailKey[0]!}/members`];
+
+  /** The app's access listeners on a socket the test drives. */
+  function listen(queryClient: ReturnType<typeof createQueryClient>) {
+    const listeners = new Map<string, (payload: unknown) => void>();
+    const socket = {
+      connected: true,
+      on: (event: string, listener: (payload: unknown) => void) => {
+        listeners.set(event, listener);
+      },
+      off: () => undefined,
+    } as unknown as Pick<AppSocket, 'on' | 'off' | 'connected'>;
+    const stop = subscribeToChannelAccess(queryClient, socket);
+    return { listeners, stop };
+  }
+
+  /** Waits for the screen too: it follows an answer by a timer tick. */
+  async function settle(change: () => unknown) {
+    await act(async () => {
+      await change();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+  }
+
+  function open({ holdFirst = false } = {}) {
+    const read = { status: 200, held: holdFirst, release: () => undefined as unknown };
+    server.use(
+      http.get(channelUrl, async () => {
+        const { status } = read;
+        if (read.held) {
+          read.held = false;
+          await new Promise<void>((resolve) => {
+            read.release = resolve;
+          });
+        }
+        return status === 200
+          ? HttpResponse.json({
+              id: CHANNEL_ID,
+              name: 'secretname',
+              description: '',
+              type: 'PRIVATE',
+              projectKey: KEY,
+              archivedAt: null,
+              canManageChannel: true,
+            })
+          : HttpResponse.json({ statusCode: status, message: 'no' }, { status });
+      }),
+    );
+    const queryClient = createQueryClient({ retry: false });
+    const access = listen(queryClient);
+    renderWithApi(view(), { queryClient });
+    const readAs = async (status: number) => {
+      read.status = status;
+      await settle(() => queryClient.invalidateQueries({ queryKey: detailKey }));
+    };
+    const removed = () => {
+      access.listeners.get(CHANNEL_REMOVED_EVENT)?.({ channelIds: [CHANNEL_ID] });
+    };
+    return { queryClient, read, readAs, removed, stop: access.stop };
+  }
+
+  const heading = () => screen.queryByRole('heading', { level: 1, name: /secretname/ });
+  const composer = () => screen.queryByRole('combobox', { name: 'Message' });
+
+  it.each(['no event', 'channel:removed before', 'channel:removed after'])(
+    'stays closed through a 5xx until a read succeeds (%s)',
+    async (event) => {
+      const page = open();
+      await userEvent.type(await screen.findByRole('combobox', { name: 'Message' }), 'unsent');
+
+      if (event === 'channel:removed before') {
+        page.read.status = 404;
+        await settle(page.removed);
+      } else {
+        await page.readAs(404);
+      }
+      if (event === 'channel:removed after') await settle(page.removed);
+      expect(heading()).not.toBeInTheDocument();
+      expect(composer()).not.toBeInTheDocument();
+
+      await page.readAs(500);
+      expect(heading()).not.toBeInTheDocument();
+      expect(composer()).not.toBeInTheDocument();
+      expect(screen.queryByDisplayValue('unsent')).not.toBeInTheDocument();
+
+      await page.readAs(200);
+      expect(heading()).toBeInTheDocument();
+      // The unsent message is the author's own: it comes back with the access.
+      expect(composer()).toHaveValue('unsent');
+      page.stop();
+    },
+  );
+
+  it('ignores a slow first read that ends after the refusal', async () => {
+    const page = open({ holdFirst: true });
+    await waitFor(() => {
+      expect(page.read.held).toBe(false);
+    });
+    page.read.status = 404;
+    await settle(page.removed);
+    await settle(page.read.release);
+    expect(heading()).not.toBeInTheDocument();
+
+    await page.readAs(500);
+    expect(heading()).not.toBeInTheDocument();
+    expect(composer()).not.toBeInTheDocument();
+    page.stop();
+  });
+
+  it('does not show a refused roster again after a 5xx', async () => {
+    let status = 200;
+    server.use(
+      http.get(`${channelUrl}/members`, () =>
+        status === 200
+          ? HttpResponse.json({
+              canInvite: false,
+              inviteCandidates: [],
+              members: [{ userId: PEER_ID, name: 'secretmember', role: 'MEMBER' }],
+            })
+          : HttpResponse.json({ statusCode: status, message: 'no' }, { status }),
+      ),
+    );
+    const page = open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Members' }));
+    const dialog = await screen.findByRole('dialog');
+    await within(dialog).findByText('secretmember');
+    const readRoster = async (next: number) => {
+      status = next;
+      await settle(() => page.queryClient.invalidateQueries({ queryKey: membersKey }));
+    };
+
+    await readRoster(404);
+    expect(within(dialog).queryByText('secretmember')).not.toBeInTheDocument();
+    await readRoster(500);
+    expect(within(dialog).queryByText('secretmember')).not.toBeInTheDocument();
+    await readRoster(200);
+    expect(within(dialog).getByText('secretmember')).toBeInTheDocument();
+    page.stop();
+  });
+});

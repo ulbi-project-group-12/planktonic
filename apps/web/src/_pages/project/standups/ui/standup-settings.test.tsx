@@ -2,6 +2,8 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { expect, it, vi } from 'vitest';
+import { subscribeToChannelAccess } from '@/entities/channel';
+import { createQueryClient } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { StandupSettings } from './standup-settings';
@@ -371,4 +373,37 @@ it.each([
       expect(question).not.toBeInTheDocument();
     });
   }
+});
+
+it('stays closed after a refusal through a 5xx until a read succeeds (UL-845)', async () => {
+  let status = 200;
+  server.use(
+    http.get(url, () =>
+      status === 200
+        ? HttpResponse.json({ config: savedConfig, channels, canManage: true })
+        : HttpResponse.json({ statusCode: status, message: 'no' }, { status }),
+    ),
+  );
+  const queryClient = createQueryClient({ retry: false });
+  const stop = subscribeToChannelAccess(queryClient, { on: vi.fn(), off: vi.fn() } as never);
+  renderWithApi(<StandupSettings workspaceSlug={slug} projectKey={key} />, {
+    locale: 'ru',
+    queryClient,
+  });
+  await screen.findByRole('heading', { name: 'Стендап' });
+  const readAs = async (next: number) => {
+    status = next;
+    await act(async () => {
+      await queryClient.invalidateQueries();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+  };
+
+  await readAs(404);
+  expect(screen.queryByRole('group', { name: 'Вопросы' })).not.toBeInTheDocument();
+  await readAs(500);
+  expect(screen.queryByRole('group', { name: 'Вопросы' })).not.toBeInTheDocument();
+  await readAs(200);
+  expect(screen.getByRole('group', { name: 'Вопросы' })).toBeInTheDocument();
+  stop();
 });

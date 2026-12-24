@@ -294,17 +294,21 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
   const rows = dropRowsOfChannels(queryClient, ids);
   const standupHistory = hideStandupHistoryOfChannels(queryClient, ids);
   const standupDays = dropStandupDaysOfChannels(queryClient, ids);
+  // Invalidation joins a first load still in flight, which may have read before the removal.
   const channels = queryClient
-    .invalidateQueries({
-      predicate: (query) => {
-        const key = firstKey(query);
-        return (
-          CONVERSATION_LIST_KEY.test(key) ||
-          PROJECT_CHANNEL_LIST_KEY.test(key) ||
-          isLostChannel(key)
-        );
-      },
-    })
+    .cancelQueries({ predicate: (query) => isLostChannel(firstKey(query)) })
+    .then(() =>
+      queryClient.invalidateQueries({
+        predicate: (query) => {
+          const key = firstKey(query);
+          return (
+            CONVERSATION_LIST_KEY.test(key) ||
+            PROJECT_CHANNEL_LIST_KEY.test(key) ||
+            isLostChannel(key)
+          );
+        },
+      }),
+    )
     .then(() => {
       queryClient.removeQueries({ predicate: isLostChannelData });
     });
@@ -423,17 +427,30 @@ function isProjectScopedProtected(query: Query): boolean {
   );
 }
 
+/** Whether a refusal of the query takes its cached data: protected data and the objects pages close on. */
+function losesRefusedData(query: Query): boolean {
+  const key = firstKey(query);
+  return (
+    isProjectScopedProtected(query) ||
+    CHANNEL_DETAIL_KEY.test(key) ||
+    CHANNEL_MEMBERS_KEY.test(key) ||
+    PROJECT_DETAIL_KEY.test(key)
+  );
+}
+
 /**
- * Drops the data of a protected query as soon as the server refuses it (403, 404), whichever read
- * was refused: `task:updated` or an edit may replace the read of a recheck, and a slow read of
- * another query must not keep refused data on screen (UL-772). Any other failure keeps the data.
+ * Drops the data of a query as soon as the server refuses it (403, 404), whichever read was
+ * refused: `task:updated` or an edit may replace the read of a recheck, and a slow read of
+ * another query must not keep refused data on screen (UL-772). Channel and project pages keep
+ * their data through other failures, so without this a later 5xx would show the refused object
+ * again (UL-845): nothing of it comes back until a read succeeds.
  */
 function dropRefusedData(queryClient: QueryClient): () => void {
   return queryClient.getQueryCache().subscribe((event) => {
     if (event.type !== 'updated' || event.action.type !== 'error') return;
     const query = event.query as Query;
     const { data, error } = query.state;
-    if (data === undefined || !isProjectScopedProtected(query)) return;
+    if (data === undefined || !losesRefusedData(query)) return;
     if (hasApiStatus(error, 403) || hasApiStatus(error, 404)) query.setState({ data: undefined });
   });
 }
@@ -717,7 +734,7 @@ function invalidateChannelAccessQueries(
  * `project:removed` always join it: they also cancel task reads that `task:updated` is counted for
  * elsewhere (UL-772). On a live connection that is quiet: joining never starts `syncing`.
  *
- * While subscribed, a protected query the server refuses loses its data (`dropRefusedData`).
+ * While subscribed, a query the server refuses loses its data (`dropRefusedData`).
  *
  * Subscribing on a live connection (a remount) runs the catch-up at once but quietly
  * (`runCatchUp`): it is not a reconnect, so it does not show the syncing banner.

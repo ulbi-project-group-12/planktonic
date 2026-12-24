@@ -326,3 +326,34 @@ describe('AdminSettingsPage when a later read fails (UL-845)', () => {
     }
   });
 });
+
+describe('AdminSettingsPage after a refusal (UL-845)', () => {
+  it('stays closed through a 5xx until a read succeeds', async () => {
+    let status = 200;
+    asAdmin();
+    const { queryClient } = renderPage();
+    await findSetting('push.include_message_text');
+    const readAs = async (next: number) => {
+      status = next;
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: getAdminSettingsQueryKey() });
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+    };
+    server.use(
+      http.get('*/api/admin/settings', () =>
+        status === 200
+          ? undefined
+          : HttpResponse.json({ statusCode: status, message: 'no' }, { status }),
+      ),
+    );
+    const toggle = () => screen.queryByRole('switch', { name: 'push.include_message_text' });
+
+    await readAs(403);
+    expect(toggle()).not.toBeInTheDocument();
+    await readAs(500);
+    expect(toggle()).not.toBeInTheDocument();
+    await readAs(200);
+    expect(toggle()).toBeInTheDocument();
+  });
+});

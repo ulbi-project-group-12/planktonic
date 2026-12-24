@@ -721,7 +721,7 @@ describe('applyProjectRemoved after a newer project:added (UL-772)', () => {
 
   it('leaves refused data that is not protected to its own page', async () => {
     const open = await openTask(() => Promise.resolve({ title: 'New' }));
-    const detailKey = getProjectGetByKeyQueryKey('team', 'WEB');
+    const detailKey = getProjectListQueryKey('team');
     open.queryClient.setQueryData(detailKey, { cached: true });
     const detail = new QueryObserver(open.queryClient, {
       queryKey: detailKey,

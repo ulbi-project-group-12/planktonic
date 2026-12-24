@@ -1,10 +1,12 @@
 'use client';
 
+import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import {
   type AdminSettings200SettingsItem as SystemSetting,
   useAdminSettings,
+  getAdminSettingsQueryKey,
   hasApiStatus,
 } from '@/shared/api';
 import { Alert, Skeleton, Typography } from '@/shared/ui';
@@ -39,6 +41,16 @@ export function AdminSettingsPage() {
   const t = useTranslations('admin.settings');
   const tCommon = useTranslations('common');
   const settings = useAdminSettings();
+  const queryClient = useQueryClient();
+  // A refusal takes the cached values: a later 5xx must not show them again (UL-845).
+  const refused = hasApiStatus(settings.error, 403) || hasApiStatus(settings.error, 404);
+  useEffect(() => {
+    if (!refused) return;
+    queryClient
+      .getQueryCache()
+      .find({ queryKey: getAdminSettingsQueryKey() })
+      ?.setState({ data: undefined });
+  }, [refused, queryClient]);
   const categoryKey = (category: string) => `categories.${category}` as Parameters<typeof t>[0];
   const groups = useMemo(
     () => (settings.data ? groupByCategory(settings.data.settings) : []),
@@ -62,10 +74,7 @@ export function AdminSettingsPage() {
           <Skeleton className="h-28 w-full" />
           <Skeleton className="h-28 w-full" />
         </div>
-      ) : settings.error &&
-        (!settings.data ||
-          hasApiStatus(settings.error, 403) ||
-          hasApiStatus(settings.error, 404)) ? (
+      ) : settings.error && (!settings.data || refused) ? (
         // A failed read in the background keeps the editors and their unsaved values.
         <Alert
           palette="danger"
