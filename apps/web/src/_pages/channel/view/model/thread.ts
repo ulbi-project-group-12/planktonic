@@ -521,7 +521,8 @@ export function useSendReply() {
       }
       confirmPendingChannelSend(threadDraftKey(rootId), reply.clientMsgId);
     },
-    onError: (error, { rootId, clientMsgId }) => {
+    onError: (error, { rootId, clientMsgId }, stamp) => {
+      if (stamp !== getSessionStamp()) return;
       failPendingChannelSend(threadDraftKey(rootId), clientMsgId, classifySendError(error));
     },
   });

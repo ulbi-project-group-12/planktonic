@@ -9,6 +9,7 @@ import { server } from '@/shared/api-mocks-node';
 import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
 import {
   addPendingChannelSend,
+  getPendingChannelSend,
   hasPendingChannelSend,
   resetComposerDrafts,
 } from './composer-drafts';
@@ -160,6 +161,23 @@ describe('an answer to an own reply', () => {
       expectTheirs();
     },
   );
+});
+
+it('a late refusal of a reply does not fail what the next person sends', async () => {
+  const { queryClient, result } = setup(thread([reply(1)]));
+  const held = holdAnswer(() => new HttpResponse(null, { status: 422 }));
+  server.use(http.post(REPLIES, held.handler));
+  const asked = result.current.send
+    .mutateAsync({ ...target, clientMsgId: sent.clientMsgId, body: 'sent' })
+    .catch(() => 'refused');
+  await held.asked;
+  const expectTheirs = await changePerson(queryClient);
+
+  held.answer();
+  expect(await act(() => asked)).toBe('refused');
+
+  expectTheirs();
+  expect(getPendingChannelSend(draftKey, sent.clientMsgId)?.status).toBe('pending');
 });
 
 describe('the load after an own reply that lies past the loaded pages', () => {

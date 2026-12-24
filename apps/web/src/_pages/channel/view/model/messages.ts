@@ -40,6 +40,7 @@ import {
   getApiErrorCode,
   getChannelGetByIdQueryKey,
   getMessagesListQueryKey,
+  getSessionStamp,
   getSocket,
   type MessagesList200,
   messagesCreate,
@@ -437,6 +438,7 @@ async function catchUpHistoryCount(
   const { seenThrough, historyCursor } = store.getState();
   if (seenThrough === undefined) return;
 
+  const stamp = getSessionStamp();
   const queryKey = messagesQueryKey(channelId);
   // A later recovery (the interval, a focus) resumes where the last one stopped.
   let afterSeq =
@@ -449,6 +451,7 @@ async function catchUpHistoryCount(
     );
     if (
       signal?.aborted ||
+      stamp !== getSessionStamp() ||
       store.getState().seenThrough !== seenThrough ||
       !isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))
     ) {
@@ -551,6 +554,7 @@ export async function catchUpChannelMessages(
   }
   const confirmed = data.pages.toReversed().flatMap((page) => page.messages);
   // A message it brings can be edited or deleted before the last page is there.
+  const stamp = getSessionStamp();
   const followed = followMessageChanges(queryClient, channelId, { limit: READ_CHANGES_LIMIT });
   const result = await catchUp(confirmed, (query) => messagesList(channelId, query))
     .then(({ kind, messages }) => ({
@@ -558,6 +562,8 @@ export async function catchUpChannelMessages(
       messages: withNewerCopies([...messages], [], followed.changes()),
     }))
     .finally(followed.stop);
+  // It was read as somebody else: the feed is the next person's by now.
+  if (stamp !== getSessionStamp()) return;
   // The reader may have scrolled into history while the request ran.
   if (isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) {
     await catchUpHistoryCount(queryClient, channelId);
@@ -1091,8 +1097,10 @@ export function useSendMessage() {
         ) {
           returnToLatestMessages(queryClient, variables.channelId);
         }
+        return getSessionStamp();
       },
-      onSuccess: (message, variables) => {
+      onSuccess: (message, variables, stamp) => {
+        if (stamp !== getSessionStamp()) return;
         const queryKey = messagesQueryKey(variables.channelId);
         const data = queryClient.getQueryData<ChannelMessagesData>(queryKey);
         // A POST ACK is always the current user's own message, so authorId is a reliable fallback
@@ -1113,7 +1121,10 @@ export function useSendMessage() {
           confirmPendingChannelSend(variables.channelId, message.clientMsgId);
         }
       },
-      onError: (error, variables) => {
+      onError: (error, variables, stamp) => {
+        // The session that ended took the row off the page. Its author gets the stored copy back as
+        // a failed send (`restorePendingSends`).
+        if (stamp !== getSessionStamp()) return;
         const failure = classifySendError(error);
         failPendingChannelSend(variables.channelId, variables.data.clientMsgId, failure);
         // A 403 says the channel changed under the page — it was archived or the write right
@@ -1221,21 +1232,26 @@ function applyMessageChange(
  * read still in flight started before the mutation and would bring stale data back, so it is
  * cancelled; the first read is not, since nothing would ask for the feed again (`followRead` puts
  * its copy right). Its rollback keeps live messages added meanwhile: query-core moves the revert point
- * along with every `setQueryData` made during the fetch.
+ * along with every `setQueryData` made during the fetch. Does nothing and returns false once the
+ * session the change was sent in (`stamp`) has ended.
  */
 async function replaceMessageInCache(
   queryClient: QueryClient,
   channelId: string,
   message: MessageResponse,
-): Promise<void> {
+  stamp: string,
+): Promise<boolean> {
+  if (stamp !== getSessionStamp()) return false;
   const queryKey = messagesQueryKey(channelId);
   if (queryClient.getQueryData(queryKey) !== undefined) {
     await queryClient.cancelQueries({ queryKey });
+    if (stamp !== getSessionStamp()) return false;
   }
   queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) =>
     current ? applyMessageChange(current, message) : current,
   );
   patchUnreadWindows(queryClient, channelId, message, isStaleCopy);
+  return true;
 }
 
 /**
@@ -1332,7 +1348,11 @@ export async function appendTaskToMessage(
   const rowPresent =
     loaded?.pages.some((page) => page.messages.some((message) => message.id === messageId)) ??
     false;
-  if (rowPresent) await queryClient.cancelQueries({ queryKey });
+  if (rowPresent) {
+    const stamp = getSessionStamp();
+    await queryClient.cancelQueries({ queryKey });
+    if (stamp !== getSessionStamp()) return;
+  }
   queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) => {
     if (!current) return current;
     const pages = current.pages.map((page) => {
@@ -1505,11 +1525,14 @@ export function useEditMessage(callbacks: EditMessageCallbacks = {}) {
   const queryClient = useQueryClient();
   return useMessagesUpdate({
     mutation: {
-      onSuccess: async (message, variables) => {
-        await replaceMessageInCache(queryClient, variables.channelId, message);
-        callbacks.onSaved?.(message, variables);
+      onMutate: () => getSessionStamp(),
+      onSuccess: async (message, variables, stamp) => {
+        if (await replaceMessageInCache(queryClient, variables.channelId, message, stamp)) {
+          callbacks.onSaved?.(message, variables);
+        }
       },
-      onError: (error, variables) => {
+      onError: (error, variables, stamp) => {
+        if (stamp !== getSessionStamp()) return;
         const code = getApiErrorCode(error)?.code;
         if (code === 'message.version_conflict' || code === 'message.not_found') {
           void queryClient.invalidateQueries({ queryKey: messagesQueryKey(variables.channelId) });
@@ -1534,11 +1557,14 @@ export function useDeleteMessage(callbacks: DeleteMessageCallbacks = {}) {
   const queryClient = useQueryClient();
   return useMessagesDelete({
     mutation: {
-      onSuccess: async (message, variables) => {
-        await replaceMessageInCache(queryClient, variables.channelId, message);
-        callbacks.onDeleted?.(message, variables);
+      onMutate: () => getSessionStamp(),
+      onSuccess: async (message, variables, stamp) => {
+        if (await replaceMessageInCache(queryClient, variables.channelId, message, stamp)) {
+          callbacks.onDeleted?.(message, variables);
+        }
       },
-      onError: (error, variables) => {
+      onError: (error, variables, stamp) => {
+        if (stamp !== getSessionStamp()) return;
         // The message is no longer visible to the caller (an own delete is idempotent, so this is
         // not a repeat): the feed is refreshed so the row shows what the server has.
         if (getApiErrorCode(error)?.code === 'message.not_found') {
