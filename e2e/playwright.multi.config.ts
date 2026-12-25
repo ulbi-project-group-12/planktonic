@@ -27,14 +27,6 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium-multi',
-      testIgnore: /demo-2/,
-      use: { ...devices['Desktop Chrome'] },
-    },
-    // TEMPORARY (UL-335): ten runs of the new spec in CI; removed by the next commit.
-    {
-      name: 'demo-2-repeat',
-      testMatch: /demo-2\.multi\.spec\.ts/,
-      repeatEach: 10,
       use: { ...devices['Desktop Chrome'] },
     },
   ],
