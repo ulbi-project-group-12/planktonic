@@ -524,8 +524,8 @@ locks: narrower removals followed by wider ones while a row is still pending sha
 `VoiceRevocationProcessor` on queue `voice.access` (concurrency 3) calls LiveKit `removeParticipant`
 (3 s RPC timeout) and sets `completedAt` only after every required RPC succeeds or answers 404
 `not_found` — the `completed_at` write itself runs inside the locked bare transaction under the
-same state `FOR UPDATE` lock, so `record` never races a half-written completion. A v2 revocation
-always removes `v2:<userId>:<generation>` and removes legacy bare identity only when
+same state `FOR UPDATE` lock, so `record` never races a half-written completion. A revocation
+of either protocol first removes `v2:<userId>:<generation>` with no lock held and removes legacy bare identity only when
 `AccessService.canReadChannelFacts` is `false` on facts read while it holds the state `FOR UPDATE`
 (its only lock, so message sends never wait for LiveKit); after a successful bare RPC it holds the lock until the DB clock passes `cutoff + 0.1` s (`pg_sleep`)
 before writing `completed_at` and releasing locks, so old tokens (`nbf < cutoff`) are revoked while

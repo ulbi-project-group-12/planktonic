@@ -171,8 +171,9 @@ reads the facts until the RPC has returned and the clock has passed the cutoff. 
 that could make its decision wrong needs the same state row, as its last lock: signing a token (T,
 `FOR SHARE`), re-adding (A, `rotate`) and removing (R, `record`, `FOR UPDATE`). `READ COMMITTED` gives
 W's `SELECT` a snapshot taken after the lock was granted, so it sees everything those transactions
-committed. "Bare step" is the same in both protocols; protocol 2 first removes `v2:<user>:N` with its
-own cutoff, outside any transaction.
+committed. Both protocols run the same two steps: first remove `v2:<user>:N` with its own cutoff, outside any
+transaction, then the "bare step" under the lock. For a protocol 1 row the first call normally finds
+nobody (`not_found`); it also shows that LiveKit answers before any lock is taken.
 
 | Order                                                               | Protocol 1 (`legacy`, bare identity)                                                                                                                                        | Protocol 2 (`generation`)                                                                                                                              |
 | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -235,7 +236,9 @@ or the RPC fails, no `completedAt` is written and BullMQ or the recovery retries
 - The processor skips a missing or already `completedAt` row. All `completed_at` writes happen
   inside `withLockedBareRevocation` (under `voice_access_states` `FOR UPDATE`) with
   `COALESCE(completed_at, clock_timestamp())` — never outside state lock and never before required
-  RPCs. Generation identity RPC (`v2:...:N`) runs before that transaction, outside locks. Any error
+  RPCs. The generation identity RPC (`v2:...:N`) runs before that transaction, outside locks, for rows
+  of both protocols. A LiveKit that hangs fails there, with no lock held. `N` is always usable:
+  `generation` is `NOT NULL` with `CHECK (generation >= 1)` and is copied from the locked state. Any error
   throws back to BullMQ without setting `completedAt`.
 - Processor concurrency is `3` (`VOICE_ACCESS_CONCURRENCY`). Each bare step holds one database
   connection for the RPC and the cutoff wait (up to ~4 s) and the worker's pool has 10, shared with
@@ -278,8 +281,9 @@ Env var `VOICE_ACCESS_PROTOCOL` ∈ `legacy` | `generation`, default `legacy`, v
   the bare lowercase `userId`.
 - **Stage 1 — `legacy` (code/identity mode):** migration applied before new containers. New UL-767
   APIs sign bare identities but serialize token issuance under §4 locks and write
-  `protocol_version = 1` revocations. A **v1 operation** (`completeBareUnderLock(row)`) makes
-  its skip-or-remove decision **exclusively on data read under the state `FOR UPDATE` lock**:
+  `protocol_version = 1` revocations. A **v1 operation** removes
+  `v2:<user>:N` outside the lock (§5), then in `completeBareUnderLock(row)` makes its bare
+  skip-or-remove decision **exclusively on data read under the state `FOR UPDATE` lock**:
   - skip bare RPC (and write `completed_at` in the same lock-holding transaction) when
     `AccessService.canReadChannelFacts` is `true` on the facts read under that lock;
   - otherwise execute bare `removeParticipant` + `waitForBareCutoff` under the same lock and write
@@ -348,8 +352,10 @@ Env var `VOICE_ACCESS_PROTOCOL` ∈ `legacy` | `generation`, default `legacy`, v
     **still has no access** (pre-v2 bare sessions of an un-re-added user are disconnected and their
     bare tokens revoked). Token TTL alone does not prove a pre-v2 bare call ended, which is why the
     bare removal is kept for that case. Identity of generation `N+1` is never removed.
-  - A leftover v1 operation (`protocol_version = 1`) executed by a worker follows the exact v1
-    locked-only rules above regardless of the worker's current `VOICE_ACCESS_PROTOCOL` value.
+  - A leftover v1 operation (`protocol_version = 1`) executed by a worker follows the v1
+    rules above regardless of the worker's current `VOICE_ACCESS_PROTOCOL` value.
+    This is one more reason to drain v1 rows before stage 2 (§8 step 5): if an old API re-added the
+    user without rotating, a late v1 row would also end their new `v2:<user>:N` call. They can rejoin.
 - **Transition limitation (accepted explicitly):** bare identity cannot tell an old pre-v2 session
   apart from a new permitted bare session after re-add. Consequently, when a v2 bare removal finds
   that the user **has regained read access**, it intentionally **leaves any pre-v2 bare session of
@@ -477,8 +483,11 @@ they hang up. When you switch voice off, stop or restart LiveKit too.
 - What does wait is a re-add or a second removal of the **same person** in the same channel during
   that time, up to ~4 s for each such state. Those transactions already hold the channel row (PRIVATE
   accept, remove and leave) or membership rows, so sends in that one channel can wait behind them for
-  the same time. While LiveKit hangs, a second removal that covers many channels can meet several
-  held states, reach Prisma's 5 s transaction limit and fail; it rolls back whole and can be repeated.
+  the same time. A LiveKit that already hangs does not cause this: the first call fails with no lock
+  held. What remains is a hang that starts between the two calls of one job. Then up to 3 states (the
+  worker's concurrency) stay locked for up to 3 s, once; the next attempts fail at the first call. A
+  second removal that meets them can still reach Prisma's 5 s transaction limit; it rolls back whole
+  and can be repeated.
 - Worker count and queue count increase by one queue (`voice.access`) plus one recurring scheduler.
 - Monitoring should watch count and max age of `voice_access_revocations WHERE completed_at IS NULL`,
   and worker warnings on failed removal attempts.

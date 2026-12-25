@@ -938,7 +938,7 @@ NULL` drains to 0 / baseline before stage 2.
 5. **Stage 2: set `VOICE_ACCESS_PROTOCOL=generation` on ALL api replicas and ALL workers and
    recreate them (UL-767 images only).** New tokens use identity
    `v2:<lowerUserId>:<generation>` (stable within one membership, rotated on re-grant), new
-   revocations use `protocol_version = 2`. A v2 revocation always removes the recorded generation
+   revocations use `protocol_version = 2`. A revocation of either protocol always removes the recorded generation
    identity `v2:<lowerUserId>:N`. It removes legacy bare `<lowerUserId>` **only under the locked
    access gate**: worker locks only `voice_access_states` `FOR UPDATE` (never the channel or
    membership rows, so nobody else in the channel waits for LiveKit), reads the access facts, computes fresh DB cutoff `floor(clock)+1` inside

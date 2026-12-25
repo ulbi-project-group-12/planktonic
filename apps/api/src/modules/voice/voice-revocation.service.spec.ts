@@ -339,14 +339,18 @@ describe('VoiceRevocationService.execute (UL-767)', () => {
     expect(repository.markCompleted).not.toHaveBeenCalled();
   });
 
-  it('v1 skips and completes without RPC when LOCKED canReadChannelFacts is true', async () => {
+  it('v1 leaves the bare identity alone and completes when LOCKED canReadChannelFacts is true', async () => {
     const { service, repository, rooms, access } = setup();
     repository.findById.mockResolvedValue(row({ protocolVersion: 1, generation: 2n }));
     access.canReadChannelFacts.mockReturnValue(true);
 
     await service.execute(REV_ID_1);
 
-    expect(rooms.removeParticipant).not.toHaveBeenCalled();
+    expect(rooms.removeParticipant).toHaveBeenCalledExactlyOnceWith(
+      CHANNEL_A,
+      `v2:${USER_ID}:2`,
+      CUTOFF,
+    );
     expect(repository.waitForBareCutoff).not.toHaveBeenCalled();
     expect(access.assertCanRead).not.toHaveBeenCalled();
     expect(repository.markCompleted).toHaveBeenCalledWith(REV_ID_1);
@@ -359,28 +363,47 @@ describe('VoiceRevocationService.execute (UL-767)', () => {
 
     await service.execute(REV_ID_1);
 
-    expect(rooms.removeParticipant).toHaveBeenCalledExactlyOnceWith(CHANNEL_A, USER_ID, CUTOFF);
+    expect(rooms.removeParticipant.mock.calls).toEqual([
+      [CHANNEL_A, `v2:${USER_ID}:2`, CUTOFF],
+      [CHANNEL_A, USER_ID, CUTOFF],
+    ]);
     expect(repository.waitForBareCutoff).toHaveBeenCalledExactlyOnceWith(TX, CUTOFF);
     expect(access.assertCanRead).not.toHaveBeenCalled();
     expect(repository.markCompleted).toHaveBeenCalledWith(REV_ID_1);
   });
 
-  it('v1 retries without RPC or completed_at when the locked facts read fails (DB error)', async () => {
+  it('v1 retries without the bare RPC or completed_at when the locked facts read fails (DB error)', async () => {
     const { service, repository, rooms, access } = setup();
     repository.findById.mockResolvedValue(row({ protocolVersion: 1, generation: 2n }));
     repository.withLockedBareRevocation.mockRejectedValue(new Error('postgres unreachable'));
 
     await expect(service.execute(REV_ID_1)).rejects.toThrow('postgres unreachable');
-    expect(rooms.removeParticipant).not.toHaveBeenCalled();
+    expect(rooms.removeParticipant).not.toHaveBeenCalledWith(CHANNEL_A, USER_ID, CUTOFF);
     expect(repository.waitForBareCutoff).not.toHaveBeenCalled();
     expect(repository.markCompleted).not.toHaveBeenCalled();
     expect(access.assertCanRead).not.toHaveBeenCalled();
   });
 
+  it.each([1, 2])(
+    'protocol %i: a LiveKit that does not answer fails before the voice state is locked',
+    async (protocolVersion) => {
+      const { service, repository, rooms } = setup();
+      repository.findById.mockResolvedValue(row({ protocolVersion }));
+      rooms.removeParticipant.mockRejectedValue(new Error('timeout'));
+
+      await expect(service.execute(REV_ID_1)).rejects.toThrow('timeout');
+      expect(rooms.removeParticipant).toHaveBeenCalledOnce();
+      expect(repository.withLockedBareRevocation).not.toHaveBeenCalled();
+      expect(repository.markCompleted).not.toHaveBeenCalled();
+    },
+  );
+
   it('v1 also never marks completed when the bare removal RPC fails', async () => {
     const { service, repository, rooms } = setup();
     repository.findById.mockResolvedValue(row({ protocolVersion: 1, generation: 1n }));
-    rooms.removeParticipant.mockRejectedValue(new Error('rpc failed'));
+    rooms.removeParticipant
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValue(new Error('rpc failed'));
 
     await expect(service.execute(REV_ID_1)).rejects.toThrow('rpc failed');
     expect(repository.waitForBareCutoff).not.toHaveBeenCalled();

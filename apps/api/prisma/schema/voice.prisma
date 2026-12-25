@@ -35,7 +35,7 @@ model VoiceRevocation {
   userId          String    @map("user_id") @db.Uuid
   /// Generation this operation ends; never removes an identity of a newer generation.
   generation      BigInt
-  /// Protocol at record time: 1 = legacy bare identity; 2 = generation + legacy bare identity.
+  /// Token identity in use at record time: 1 = legacy bare; 2 = generation. Execution is the same.
   protocolVersion Int       @map("protocol_version")
   /// BullMQ job id: the `voice.access_revoke_requested` outbox id, written in the same transaction.
   jobId           String    @unique @map("job_id") @db.Uuid

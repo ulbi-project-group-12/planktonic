@@ -890,11 +890,12 @@ describe('voice access revocation (UL-767)', () => {
       ).toBeNull();
       expect(await legacyH.relay.relay()).toBeGreaterThanOrEqual(1);
 
-      // v2 worker executing a v1 operation when access is still denied removes only bare identity.
+      // v2 worker executing a v1 operation when access is still denied ends the bare identity (and
+      // the generation one, which nobody holds in protocol 1).
       const workerV2 = harness('generation', fake);
       const channelsService = app.get(ChannelsService, { strict: false });
       await workerV2.service.execute(v1.id);
-      expect(fake.calls.map((c) => c.identity)).toEqual([member.id]);
+      expect(fake.calls.map((c) => c.identity)).toEqual([`v2:${member.id}:1`, member.id]);
       expect(fake.calls[0]?.room).toBe(`int-test:ch_${priv.id}`);
 
       // Second v1 operation after real PRIVATE invite re-add (rotates state to generation 2).
@@ -923,7 +924,8 @@ describe('voice access revocation (UL-767)', () => {
       // Re-added again (rotates state to 3): v1Gen2 must not remove the current bare call.
       await reaccept();
       await workerV2.service.execute(v1Gen2.id);
-      expect(fake.calls).toHaveLength(0);
+      expect(fake.calls.map((c) => c.identity)).toEqual([`v2:${member.id}:2`]);
+      fake.calls.length = 0;
       expect((await workerV2.repository.findById(v1Gen2.id))?.completedAt).not.toBeNull();
 
       // Third v1 operation: remove at gen 3, then old API re-add (raw insert, no rotate) restores
@@ -949,7 +951,9 @@ describe('voice access revocation (UL-767)', () => {
         data: { channelId: priv.id, userId: member.id, role: ChannelRole.MEMBER },
       });
       await workerV2.service.execute(v1Third.id);
-      expect(fake.calls).toHaveLength(0);
+      expect(fake.calls.map((c) => c.identity)).toEqual([
+        `v2:${member.id}:${currentGen.toString()}`,
+      ]);
       expect((await workerV2.repository.findById(v1Third.id))?.completedAt).not.toBeNull();
 
       // Completed `v1Third` did NOT rotate and access was re-granted by raw insert above: a NEW
@@ -1629,7 +1633,7 @@ describe('voice access revocation (UL-767)', () => {
       expect(await on.processor.recover()).toMatchObject({ examined: 1, retried: 1 });
       startBullWorker((j) => on.processor.process(j));
       await waitCompleted(on.repository, rev.id);
-      expect(fake.calls.map((c) => c.identity)).toEqual([member.id]);
+      expect(fake.calls.map((c) => c.identity)).toEqual([`v2:${member.id}:1`, member.id]);
     },
   );
 

@@ -117,14 +117,10 @@ export class VoiceRevocationService {
     // Missing row (optional chain yields undefined ≠ null) or already completed row: skip.
     if (row?.completedAt !== null) return 'skipped';
 
-    if (row.protocolVersion === 1) {
-      // v1 has ONLY the bare identity to remove (no generation identity to revoke outside lock).
-      await this.completeBareUnderLock(row);
-      return 'completed';
-    }
-
-    // v2: always removes ONLY the ended generation's identity `v2:<user>:N` — it is never
-    // re-issued to a newer generation `N+1`.
+    // Both protocols first end the recorded generation's identity `v2:<user>:N`, with no lock held;
+    // it is never issued again for `N+1`. For a protocol 1 row nobody normally has it (LiveKit
+    // answers not_found), but the call shows that LiveKit answers: one that hangs fails here, not in
+    // the bare step, where a re-add or another removal of this user would wait for the state lock.
     const cutoff = await this.repository.freshRevokeCutoff();
     await this.rooms.removeParticipant(
       row.channelId,
