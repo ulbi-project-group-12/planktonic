@@ -22,6 +22,7 @@ import { MetricsService } from '../../core/metrics/metrics.service.js';
 import { UserRateLimits } from '../../core/rate-limit/user-rate-limits.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { PushProducer } from '../push/push.producer.js';
 import { ReactionsRepository } from '../reactions/reactions.repository.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
@@ -134,6 +135,11 @@ export class MessagesService {
    * someone who cannot see the channel is not an error: they are skipped, so the send neither
    * fails nor tells the author whether that person can see the channel. `<!here>` mentions every
    * other reader of the channel (UL-235, `mentionsOf`).
+   *
+   * `inTransaction` (UL-590) runs in the insert's transaction, after the insert, for a caller whose
+   * own row must change together with the message. If it throws, the message and its `seq` roll back
+   * and the caller gets that error. It does not run for a retry, and it never replaces the access
+   * checks.
    */
   async create(
     channelId: string,
@@ -142,6 +148,7 @@ export class MessagesService {
     body: string,
     forward?: ForwardSnapshot,
     attachmentIds: readonly string[] = [],
+    inTransaction?: (tx: Prisma.TransactionClient) => Promise<void>,
   ): Promise<CreateMessageResult> {
     const endTimer = this.metrics.messageSendLatency.startTimer();
     const channel = await this.access.assertCanRead({ id: authorId }, channelId);
@@ -159,13 +166,19 @@ export class MessagesService {
     if (!(await this.access.can({ id: authorId }, 'channel.message.send', { channel }))) {
       throw apiError(403, 'message.send_forbidden');
     }
+    const mentions = this.mentionsOf(channelId, authorId, body);
     const result = await this.repository.create(
       channelId,
       authorId,
       clientMsgId,
       body,
       (facts) => this.access.canSendMessageFacts(facts),
-      this.mentionsOf(channelId, authorId, body),
+      inTransaction === undefined
+        ? mentions
+        : async (tx) => {
+            await inTransaction(tx);
+            return mentions(tx);
+          },
       forward,
       attachmentIds,
     );

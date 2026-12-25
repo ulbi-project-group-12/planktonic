@@ -57,6 +57,10 @@ channel is a client bug and returns `409`. Run the `POST` above twice to see it.
 `MessagesService.create` also returns `created` (`true` for the insert, `false` for a retry),
 so the `message:new` broadcast (UL-127) goes out once.
 
+A scheduled message (UL-201) goes through the same `create` with its own `clientMsgId`, so two runs
+of its job make one message. The insert's transaction also marks it sent, only while it is still the
+version its sender claimed: a sender that froze and lost its claim publishes nothing (UL-590).
+
 `PATCH /api/channels/:channelId/messages/:messageId` edits one of the caller's own messages
 (UL-195). The body carries the `version` the client read; the update is atomic on
 `(id, channelId, authorId, version)`, so a concurrent edit returns `409 message.version_conflict`
