@@ -110,6 +110,18 @@ export const ThreadRepliesNotificationPayload = z.object({
 
 export type ThreadRepliesNotificationPayload = z.infer<typeof ThreadRepliesNotificationPayload>;
 
+/**
+ * `payload` of a `task_due_soon` (docs/notifications.md, "task_*"). The other task types store an
+ * empty one: `entityId` names the task, and its key and title come with the item's `task`, only to
+ * whoever may read the task now.
+ */
+export const TaskDueSoonNotificationPayload = z.object({
+  /** The deadline the task had when the notification was made, ISO 8601. */
+  dueAt: z.iso.datetime(),
+});
+
+export type TaskDueSoonNotificationPayload = z.infer<typeof TaskDueSoonNotificationPayload>;
+
 /** How many notifications one page holds at most, and by default. */
 export const NOTIFICATIONS_PAGE_LIMIT = 30;
 
@@ -160,6 +172,21 @@ export const NotificationMessage = z.object({
 
 export type NotificationMessage = z.infer<typeof NotificationMessage>;
 
+/**
+ * The task a `TASK` notification points at, as it is when the list is read (UL-345). `null` when
+ * the task is gone or the caller may not read it now (`project.task.read`): the row stays, but
+ * says nothing about the task. No blocking reason and no description.
+ */
+export const NotificationTask = z.object({
+  id: z.uuid(),
+  key: z.string(),
+  title: z.string(),
+  projectKey: z.string(),
+  workspaceSlug: z.string(),
+});
+
+export type NotificationTask = z.infer<typeof NotificationTask>;
+
 export const NotificationItem = z.object({
   id: z.uuid(),
   /** One of `NOTIFICATION_TYPES`, or a newer one this client does not know yet. */
@@ -175,6 +202,11 @@ export const NotificationItem = z.object({
   readAt: z.iso.datetime().nullable(),
   actor: NotificationActor.nullable(),
   message: NotificationMessage.nullable(),
+  /**
+   * Always `null` for a row that is not about a task. A server older than the client sends no field
+   * at all (a rolled back release): the same as `null`.
+   */
+  task: NotificationTask.nullable().default(null),
 });
 
 export type NotificationItem = z.infer<typeof NotificationItem>;

@@ -7,6 +7,7 @@ import {
   type NotificationMessage,
   type NotificationReadAllResponse,
   type NotificationReadResponse,
+  type NotificationTask,
   type NotificationUnreadCountResponse,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
@@ -16,6 +17,7 @@ import { userRoom } from '../../core/realtime/rooms.js';
 import {
   type NotificationMessageRow,
   type NotificationRow,
+  type NotificationTaskRow,
   NotificationsRepository,
 } from './notifications.repository.js';
 
@@ -49,11 +51,28 @@ function toMessage(row: NotificationMessageRow): NotificationMessage {
   };
 }
 
+function toTask({ id, number, title, project }: NotificationTaskRow): NotificationTask {
+  return {
+    id,
+    key: `${project.key}-${String(number)}`,
+    title,
+    projectKey: project.key,
+    workspaceSlug: project.workspace.slug,
+  };
+}
+
+/** The distinct ids the rows of one entity type point at. */
+function entityIds(rows: readonly NotificationRow[], entityType: string): string[] {
+  return [
+    ...new Set(rows.filter((row) => row.entityType === entityType).map((row) => row.entityId)),
+  ];
+}
+
 /**
  * The reading side of the notification center (UL-341): the caller's own notifications only,
  * newest first. Access is checked when the list is read (ADR-0002 §4): a `MESSAGE` row from a
  * channel the caller can no longer read keeps its place, but its `message` is `null`, so it names
- * neither the channel nor the message.
+ * neither the channel nor the message. A `TASK` row works the same with `task` (UL-345).
  */
 @Injectable()
 export class NotificationCenterService {
@@ -80,26 +99,34 @@ export class NotificationCenterService {
     userId: string,
     rows: readonly NotificationRow[],
   ): Promise<NotificationItem[]> {
-    const messages = await this.readableMessages(userId, rows);
-    return rows.map((row): NotificationItem => this.toItem(row, messages));
+    const [messages, tasks] = await Promise.all([
+      this.readableMessages(userId, rows),
+      this.readableTasks(userId, rows),
+    ]);
+    return rows.map((row): NotificationItem => this.toItem(row, messages, tasks));
   }
 
   private toItem(
     row: NotificationRow,
     messages: Map<string, NotificationMessage>,
+    tasks: Map<string, NotificationTask>,
   ): NotificationItem {
     const message = row.entityType === 'MESSAGE' ? (messages.get(row.entityId) ?? null) : null;
+    const task = row.entityType === 'TASK' ? (tasks.get(row.entityId) ?? null) : null;
+    // Who gave or blocked a task, and its deadline, are the project's activity too.
+    const hiddenTask = row.entityType === 'TASK' && task === null;
     return {
       id: row.id,
       type: row.type,
       entityType: row.entityType,
       entityId: row.entityId,
-      payload: message === null ? hiddenPayload(row) : asObject(row.payload),
+      payload: hiddenTask ? {} : message === null ? hiddenPayload(row) : asObject(row.payload),
       groupKey: row.groupKey,
       createdAt: row.createdAt.toISOString(),
       readAt: row.readAt?.toISOString() ?? null,
-      actor: row.actor,
+      actor: hiddenTask ? null : row.actor,
       message,
+      task,
     };
   }
 
@@ -108,9 +135,7 @@ export class NotificationCenterService {
     userId: string,
     rows: readonly NotificationRow[],
   ): Promise<Map<string, NotificationMessage>> {
-    const ids = [
-      ...new Set(rows.filter((row) => row.entityType === 'MESSAGE').map((row) => row.entityId)),
-    ];
+    const ids = entityIds(rows, 'MESSAGE');
     if (ids.length === 0) return new Map();
     const [found, readable] = await Promise.all([
       this.repository.findMessages(ids),
@@ -119,6 +144,29 @@ export class NotificationCenterService {
     const channels = new Set(readable);
     return new Map(
       found.filter((row) => channels.has(row.channelId)).map((row) => [row.id, toMessage(row)]),
+    );
+  }
+
+  /** The page's tasks the caller may read now, by id: one query, one check per project. */
+  private async readableTasks(
+    userId: string,
+    rows: readonly NotificationRow[],
+  ): Promise<Map<string, NotificationTask>> {
+    const ids = entityIds(rows, 'TASK');
+    if (ids.length === 0) return new Map();
+    const found = await this.repository.findTasks(ids);
+    const workspaces = new Map(found.map((row) => [row.projectId, row.project.workspaceId]));
+    const readable = new Set<string>();
+    await Promise.all(
+      [...workspaces].map(async ([projectId, workspaceId]) => {
+        const scope = { workspaceId, projectId };
+        if (await this.access.can({ id: userId }, 'project.task.read', scope)) {
+          readable.add(projectId);
+        }
+      }),
+    );
+    return new Map(
+      found.filter((row) => readable.has(row.projectId)).map((row) => [row.id, toTask(row)]),
     );
   }
 

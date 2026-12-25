@@ -89,6 +89,20 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
   it shows the latest edit and nothing for a deleted message (rule A5).
 - `entityType = MESSAGE`, `entityId = messageId`.
 
+### All three `task_*` types
+
+- An event can wait in its queue while the task changes, so the handler reads the task and the person
+  again right before `notify()`. It writes nothing when the task is gone, when the recipient is no
+  longer its assignee, or when they may not read it now (`project.task.read`; a deactivated account
+  never may). A skip is final: it is logged with ids and keys, and not retried.
+- A database error is not a skip: the job fails and runs again, three attempts with a growing pause
+  like `mention.created`, and the dedupe key keeps it to one row.
+- The stored payload is empty, but for the deadline of `task_due_soon`: `entityId` names the task, and
+  a row outlives the person's access. The center resolves the key, the title and the link when the list
+  is read (`NotificationItem.task`), so a renamed task shows its current title. For a task that is
+  gone or that the reader may not read now, `task` and the actor are `null` and the payload is empty.
+  The row keeps its place in the list and in the unread count, as for a hidden message.
+
 ### `task_assigned`
 
 - `<eventId>` is the id of the `outbox` row that carried the assignment. It is stable across relay
@@ -98,16 +112,17 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
   gives one. The answer to the UL-345 question is "two, and that is intended".
 - Assigning a task to yourself notifies nobody (rule A1). The previous assignee is not notified
   in phase 11.
-- `entityType = TASK`. `payload`: `taskId`, `projectId`, the task key and title, the previous
-  assignee, the actor.
+- `entityType = TASK`, `entityId = taskId`. `payload`: empty.
 
 ### `task_blocked`
 
 - Blocked, unblocked and blocked again (with the same or another reason) is two notifications:
   each block is its own outbox event. Unblocking writes no event (UL-305) and no notification.
 - The assignee who blocked their own task gets nothing (rule A1).
-- `entityType = TASK`. `payload`: `taskId`, `projectId`, the key and title, the reason, the
-  actor.
+- Skipped when the task is not blocked any more by the time the event is handled.
+- `entityType = TASK`, `entityId = taskId`. `payload`: empty. The reason is in neither the event nor the
+  notification, on purpose: a copy would outlive the person's access to the project. It is read on
+  the task's card.
 
 ### `task_due_soon`
 
@@ -119,7 +134,11 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
   deadline. Moved within the same UTC day: no second notice.
 - Reassigned after the notice: the new assignee gets their own (the key is per user by the unique
   index). The actor rule does not apply: the actor is the scheduler.
-- `entityType = TASK`. `payload`: `taskId`, `projectId`, the key and title, `dueAt`.
+- Skipped when, by the time the event is handled, the task is in a `DONE`-category column, has
+  no deadline or one on another UTC date, or the deadline has passed: an overdue task is not "due
+  soon". A deadline moved within the same UTC day is told as it is now: the scan announces a day once.
+- `entityType = TASK`, `entityId = taskId`. `payload`: `dueAt` (the deadline the task had when the
+  notification was made).
 
 ### `review_requested`
 

@@ -69,6 +69,7 @@ function mention(id: string, overrides: Partial<NotificationItem> = {}): Notific
       deleted: false,
       channel: { type: 'PUBLIC', name: 'general', workspaceSlug: 'team' },
     },
+    task: null,
     ...overrides,
   };
 }
@@ -125,6 +126,19 @@ describe('applyNotificationNew', () => {
     applyNotificationNew(queryClient, { notification: fresh });
 
     expect(listedIds(queryClient)).toEqual([fresh.id, older.id]);
+  });
+
+  it('lists the event of a worker that does not know `task` yet (UL-345)', () => {
+    const queryClient = createQueryClient({ retry: false });
+    seededList(queryClient, []);
+    const { task, ...old } = mention('019a8f00-0000-7000-8000-0000000000a2');
+    expect(task).toBeNull();
+
+    expect(applyNotificationNew(queryClient, { notification: old })).toEqual({
+      ...old,
+      task: null,
+    });
+    expect(listedIds(queryClient)).toEqual([old.id]);
   });
 
   it('does not duplicate an item a page already holds', () => {

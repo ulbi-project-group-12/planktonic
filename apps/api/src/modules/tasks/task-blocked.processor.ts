@@ -3,24 +3,34 @@ import type { Job } from 'bullmq';
 import type { TaskBlockedPayload } from '../../core/outbox/outbox-events.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueProcessor } from '../../core/queue/queue-processor.js';
-
-export interface TaskBlockedResult {
-  dedupeKey: string;
-}
+import {
+  outboxEventId,
+  type TaskNotificationResult,
+  TaskNotifierService,
+} from './task-notifier.service.js';
 
 /**
- * The `task.blocked` queue (UL-305): for now only logs the block, never the title. The in-app and
- * Telegram notification arrives with UL-345 and must stay idempotent: the outbox delivers at least
- * once, so a job can run twice; `job.id` (the outbox id) is the key to deduplicate on. A provider
- * of `WorkerModule` only.
+ * The `task.blocked` queue (UL-305): tells the assignee (UL-345) while the task is still blocked.
+ * Each block is its own event and its own row. The reason is in neither: it is read on the card.
+ * A provider of `WorkerModule` only.
  */
 @Processor(QUEUES.taskBlocked)
 export class TaskBlockedProcessor extends QueueProcessor {
-  process(job: Job<TaskBlockedPayload, TaskBlockedResult>): Promise<TaskBlockedResult> {
-    const { task, assignee, blockedBy, dedupeKey } = job.data;
-    this.logger.log(
-      `Task ${task.key} of ${assignee.id} blocked by ${blockedBy.id} (job ${String(job.id)}, ${dedupeKey})`,
-    );
-    return Promise.resolve({ dedupeKey });
+  constructor(private readonly notifier: TaskNotifierService) {
+    super();
+  }
+
+  async process(
+    job: Job<TaskBlockedPayload, TaskNotificationResult>,
+  ): Promise<TaskNotificationResult> {
+    const { task, assignee, blockedBy } = job.data;
+    return this.notifier.notify({
+      type: 'task_blocked',
+      task,
+      assigneeId: assignee.id,
+      actorId: blockedBy.id,
+      dedupeKey: `block:${task.id}:${outboxEventId(job)}`,
+      outdated: ({ blocked }) => (blocked ? null : 'not_blocked'),
+    });
   }
 }

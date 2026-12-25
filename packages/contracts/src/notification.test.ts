@@ -8,8 +8,10 @@ import {
   NotificationReadAllResponse,
   NotificationReadParams,
   NotificationReadResponse,
+  NotificationTask,
   NotificationUnreadCountResponse,
   StandupReminderNotificationPayload,
+  TaskDueSoonNotificationPayload,
   ThreadRepliesNotificationPayload,
 } from './notification.js';
 
@@ -39,6 +41,7 @@ describe('notifications (UL-341)', () => {
       readAt: null,
       actor: null,
       message: null,
+      task: null,
     };
     expect(NotificationItem.parse(item)).toEqual(item);
   });
@@ -91,6 +94,25 @@ describe('notifications (UL-341)', () => {
         false,
       );
     }
+  });
+
+  it('keeps only the deadline of a task_due_soon payload (UL-345)', () => {
+    const dueAt = '2026-12-23T12:00:00.000Z';
+    const titled = { dueAt, taskId: ID, title: 'Secret plan', key: 'WEB-1' };
+    expect(TaskDueSoonNotificationPayload.parse(titled)).toEqual({ dueAt });
+    expect(TaskDueSoonNotificationPayload.safeParse({}).success).toBe(false);
+  });
+
+  it('names a task by its key, title and place only (UL-345)', () => {
+    const task = {
+      id: ID,
+      key: 'WEB-1',
+      title: 'Ship it',
+      projectKey: 'WEB',
+      workspaceSlug: 'team',
+    };
+    expect(NotificationTask.parse({ ...task, blockedReason: 'API' })).toEqual(task);
+    expect(NotificationTask.safeParse({ ...task, key: undefined }).success).toBe(false);
   });
 
   it('keeps keys ASCII, short and without spaces', () => {

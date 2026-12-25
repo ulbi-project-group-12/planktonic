@@ -1055,10 +1055,12 @@ export {
   NotificationReadAllResponse,
   NotificationReadParams,
   NotificationReadResponse,
+  NotificationTask,
   NotificationType,
   NotificationUnreadCountResponse,
   StandupReminderNotificationPayload,
   type StandupReminderNotificationPayloadInput,
+  TaskDueSoonNotificationPayload,
   THREAD_REPLIES_AUTHORS_LIMIT,
   ThreadRepliesNotificationPayload,
 } from './notification.js';

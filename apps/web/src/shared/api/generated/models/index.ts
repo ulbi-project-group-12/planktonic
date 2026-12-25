@@ -1129,6 +1129,7 @@ export * from './notificationList200ItemsItemMessage';
 export * from './notificationList200ItemsItemMessageChannel';
 export * from './notificationList200ItemsItemMessageChannelType';
 export * from './notificationList200ItemsItemPayload';
+export * from './notificationList200ItemsItemTask';
 export * from './notificationList400';
 export * from './notificationList400Code';
 export * from './notificationList400IssuesItem';
