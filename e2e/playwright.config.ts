@@ -26,6 +26,9 @@ export default defineConfig({
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',
+    // The stand turns Google on with a made-up client id (below), so every visit to the sign-in
+    // page asks for Google's script: the name does not resolve, and nothing leaves the stand.
+    launchOptions: { args: ['--host-resolver-rules=MAP accounts.google.com ^NOTFOUND'] },
   },
   projects: [
     {
@@ -62,9 +65,10 @@ export default defineConfig({
       url: `http://127.0.0.1:${apiPort}/api/health/ready`,
       timeout: 180_000,
       reuseExistingServer,
-      // Explicitly off for this stand so login-press.spec.ts gets both providers left out.
+      // login-press.spec.ts needs one provider on and one off. The Google id is fake and public by
+      // nature (no secret); Apple stays off.
       env: {
-        GOOGLE_OAUTH_WEB_CLIENT_ID: '',
+        GOOGLE_OAUTH_WEB_CLIENT_ID: 'e2e-fake-client.apps.googleusercontent.com',
         APPLE_SIGNIN_SERVICES_ID: '',
         APPLE_SIGNIN_ANDROID_REDIRECT_URI: '',
       },
