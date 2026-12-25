@@ -380,7 +380,7 @@ Env var `VOICE_ACCESS_PROTOCOL` ∈ `legacy` | `generation`, default `legacy`, v
   skip). Only generation identities separate sessions precisely; v2 `v2:<user>:N` revocation is
   exact and unaffected by this trade-off.
 
-### 8. Mandatory rollout and rollback runbook
+### 8. Rollout and rollback rules
 
 **Fundamental rule:** `FOR UPDATE`/`FOR SHARE` locks and the `pg_sleep` cutoff hold serialize **only
 lock-aware (UL-767) writers**. Pre-UL-767 API code mutates memberships and signs bare JWTs without
@@ -404,8 +404,8 @@ worker; then switch to `generation`.
 - The new worker starts only after the last old API replica, with its in-process `removeFromRooms` retries,
   has terminated. Until then revocations wait in Postgres.
 - An old API can leave a removed user in a call without any record. A LiveKit pause after the last old replica
-  is gone ends such calls; it is not needed when nobody is in a call once the
-  tokens signed by old replicas have expired.
+  is gone ends such calls; it may be skipped only if two checks, 11 minutes
+  apart, show nobody in a call.
 - `generation` is switched on only when no revocation is open. A row from the transition can carry the
   generation of a user whom an old API let in again without rotating, and would end their new v2 call (§7).
 - A first rollout that fails after a new replica has served can leave open rows with no worker to run them.

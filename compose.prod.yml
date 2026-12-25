@@ -252,7 +252,8 @@ services:
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
       LIVEKIT_ROOM_PREFIX: ${LIVEKIT_ROOM_PREFIX:-}
       # Voice access protocol (UL-767, ADR-0010): `legacy` (default) is stage 1; switch to
-      # `generation` only after all api replicas run the new release. Worker inherits it too.
+      # `generation` only after all api replicas and the worker run the new release and no
+      # revocation is open (docs/prod-compose.md). Worker inherits it too.
       VOICE_ACCESS_PROTOCOL: ${VOICE_ACCESS_PROTOCOL:-legacy}
       # Object storage (UL-260): the api calls the gateway on `data`; the browser uploads and
       # downloads through S3_PUBLIC_ENDPOINT, which every presigned link is signed for. It is
