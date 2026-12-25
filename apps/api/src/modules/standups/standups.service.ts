@@ -13,7 +13,7 @@ import {
   type UpdateStandupConfigRequest,
   type ValidationErrorResponse,
 } from '@app/contracts';
-import { AccessService } from '../../core/access/access.service.js';
+import { AccessService, type ChannelAccess } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { StandupAnswersRepository, toStandupAnswer } from './standup-answers.repository.js';
 import { StandupSchedulerService } from './standup-scheduler.service.js';
@@ -23,9 +23,9 @@ import {
   type StandupRunRow,
 } from './standups.repository.js';
 
-function toConfig(row: StandupConfigRow) {
+function toConfig(row: StandupConfigRow, channelId: string | null) {
   return {
-    channelId: row.channelId,
+    channelId,
     questions: StandupQuestionSchema.array().parse(row.questions),
     localTime: row.localTime,
     days: row.days,
@@ -65,11 +65,7 @@ export class StandupsService {
       this.repository.findConfig(scope.projectId),
       this.access.can(user, 'project.standup.manage', scope),
     ]);
-    return StandupSettingsResponseSchema.parse({
-      config: config && toConfig(config),
-      channels: await this.channels(scope.projectId, config?.channelId ?? null),
-      canManage,
-    });
+    return this.toSettings(user, scope.projectId, config, canManage);
   }
 
   async updateSettings(
@@ -105,11 +101,7 @@ export class StandupsService {
       }
       case 'saved':
         await this.syncScheduler(result.config);
-        return StandupSettingsResponseSchema.parse({
-          config: toConfig(result.config),
-          channels: await this.channels(scope.projectId, result.config.channelId),
-          canManage: true,
-        });
+        return this.toSettings(user, scope.projectId, result.config, true);
     }
   }
 
@@ -225,12 +217,47 @@ export class StandupsService {
     }
   }
 
-  private async channels(projectId: string, configuredId: string | null) {
+  /**
+   * The settings as this caller may see them, for the read and for the answer of a save. The
+   * configured channel is public when it is saved, but may be closed later: to a caller who may not
+   * know it, it is `channelId: null` and absent from `channels` (UL-856).
+   */
+  private async toSettings(
+    user: { id: string },
+    projectId: string,
+    config: StandupConfigRow | null,
+    canManage: boolean,
+  ): Promise<StandupSettingsResponse> {
+    const configuredId = config?.channelId ?? null;
     const rows = await this.repository.listChannels(projectId, configuredId);
-    return rows.map((channel) => ({
-      id: channel.id,
-      name: channel.name ?? '',
-      archivedAt: channel.archivedAt?.toISOString() ?? null,
-    }));
+    const configured = rows.find(({ id }) => id === configuredId);
+    const known =
+      configured !== undefined && (await this.mayKnowChannel(user, projectId, configured));
+    return StandupSettingsResponseSchema.parse({
+      config: config && toConfig(config, known ? configured.id : null),
+      channels: rows
+        .filter((channel) => channel !== configured || known)
+        .map(({ id, name, archivedAt }) => ({
+          id,
+          name: name ?? '',
+          archivedAt: archivedAt?.toISOString() ?? null,
+        })),
+      canManage,
+    });
+  }
+
+  /**
+   * Whoever reads the settings gets the names of the project's PUBLIC channels, a workspace admin
+   * outside the project too (ADR-0002 §3), so the configured one is no secret then, archived or
+   * not. Any other channel takes `channel.read`, which also keeps it from an impersonation session
+   * (ADR-0007 §7.4).
+   */
+  private async mayKnowChannel(
+    user: { id: string },
+    projectId: string,
+    channel: ChannelAccess,
+  ): Promise<boolean> {
+    if (channel.type === 'PUBLIC' && channel.projectId === projectId) return true;
+    return this.access.can(user, 'channel.read', { channel });
   }
 }

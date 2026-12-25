@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { QUEUES } from '../queue/queue-names.js';
-import { isOutboxEventType, OUTBOX_EVENTS, outboxQueues } from './outbox-events.js';
+import {
+  isOutboxEventType,
+  OUTBOX_EVENTS,
+  outboxQueues,
+  TaskBlockedPayloadSchema,
+} from './outbox-events.js';
 
 describe('OUTBOX_EVENTS', () => {
   it('routes every event to a known queue', () => {
@@ -22,10 +27,37 @@ describe('OUTBOX_EVENTS', () => {
     }
   });
 
+  it('retries every task notification with a pause (UL-345)', () => {
+    for (const type of ['task.assigned', 'task.blocked', 'task.due_soon'] as const) {
+      expect(OUTBOX_EVENTS[type].options).toEqual({
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 5_000 },
+      });
+    }
+  });
+
   it('knows its own types and nothing else', () => {
     expect(isOutboxEventType('debug.ping')).toBe(true);
     expect(isOutboxEventType('task.assigned')).toBe(true);
     expect(isOutboxEventType('toString')).toBe(false);
     expect(isOutboxEventType('file.unknown')).toBe(false);
+  });
+
+  it('refuses a `task.blocked` payload without an assignee (UL-305)', () => {
+    const id = '0198e99f-5b4d-7b3f-b58f-0e675c876ec1';
+    const payload = {
+      dedupeKey: `task.blocked:${id}:2`,
+      task: { id, key: 'WEB-1', title: 'Task', version: 2 },
+      project: { id, key: 'WEB' },
+      workspaceId: id,
+      assignee: { id, name: 'Bob' },
+      blockedBy: { id, name: 'Ann' },
+      blockedAt: '2026-12-24T12:00:00.000Z',
+    };
+
+    expect(TaskBlockedPayloadSchema.safeParse(payload).success).toBe(true);
+    for (const assignee of [undefined, null]) {
+      expect(TaskBlockedPayloadSchema.safeParse({ ...payload, assignee }).success).toBe(false);
+    }
   });
 });

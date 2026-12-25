@@ -82,6 +82,8 @@ test('saves the standup settings and keeps an answer in the history', async ({
   request,
   browser,
 }, testInfo) => {
+  // Two sign-ins and, when the spec runs first, `next dev` compiling its pages.
+  test.slow();
   const colleague = await registerFreshUser(request, 'std');
   await confirmEmail(request, colleague.email);
   const colleagueContext = await browser.newContext({

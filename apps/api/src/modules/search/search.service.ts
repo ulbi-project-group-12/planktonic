@@ -9,8 +9,14 @@ import {
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
+import { namedPlainText } from '../messages/mention-names.repository.js';
 import { headlineFragments } from './headline-fragments.js';
-import { type MessageHitRow, type MessageSearch, SearchRepository } from './search.repository.js';
+import {
+  HIGHLIGHT_START,
+  type MessageHitRow,
+  type MessageSearch,
+  SearchRepository,
+} from './search.repository.js';
 
 function toHit(row: MessageHitRow): SearchMessageHit {
   return {
@@ -31,6 +37,16 @@ function toHit(row: MessageHitRow): SearchMessageHit {
         ? [{ text: row.body_text, match: false }]
         : headlineFragments(row.headline),
   };
+}
+
+/**
+ * The headline over the named text, unless it lost every match the stored text had: a name can
+ * break a phrase, and in a long message the passage would then be the start of the text.
+ */
+function keptHighlight(stored: string | null, named: string | undefined): string | null {
+  if (named === undefined) return stored;
+  const lost = !named.includes(HIGHLIGHT_START) && stored?.includes(HIGHLIGHT_START) === true;
+  return lost ? stored : named;
 }
 
 /**
@@ -110,13 +126,49 @@ export class SearchService {
 
     const page = rows.slice(0, query.limit);
     const last = page.at(-1);
+    const named = await this.withMentionNames(workspace.id, page, query.q);
     return SearchMessagesResponseSchema.parse({
-      items: page.map(toHit),
+      items: named.map(toHit),
       nextCursor:
         rows.length > query.limit && last !== undefined
           ? encodeSearchCursor(mode, last.rank, last.id)
           : null,
       approximate: mode === 'trigram',
     });
+  }
+
+  /**
+   * The rows as the reader sees them: a mention shows the person's current name (UL-846). Only the
+   * hits whose text changes are highlighted again, all in one query; the order stays.
+   */
+  private async withMentionNames(
+    workspaceId: string,
+    rows: MessageHitRow[],
+    q: string,
+  ): Promise<MessageHitRow[]> {
+    const names = await this.repository.findMentionNames(
+      workspaceId,
+      rows.map((row) => row.body),
+    );
+    if (names.size === 0) return rows;
+    const named = rows.map((row) => ({
+      row,
+      text: namedPlainText(row.body, row.body_text, names),
+    }));
+    const highlighted = named.filter(
+      ({ row, text }) => row.headline !== null && text !== row.body_text,
+    );
+    const headlines =
+      highlighted.length === 0
+        ? new Map<string, string>()
+        : await this.repository.headlines(
+            highlighted.map(({ row, text }) => ({ id: row.id, text })),
+            q,
+          );
+    return named.map(({ row, text }) => ({
+      ...row,
+      body_text: text,
+      headline: keptHighlight(row.headline, headlines.get(row.id)),
+    }));
   }
 }

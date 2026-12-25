@@ -11,6 +11,7 @@ import { AiGenerateProcessor } from './modules/ai/ai-generate.processor.js';
 import { AI_HANDLERS, type AiHandler } from './modules/ai/ai-handler.js';
 import { AiEmbedder } from './modules/ai/ai-embedder.js';
 import { AiProvider } from './modules/ai/ai-provider.js';
+import { AiIndexProcessor } from './modules/ai/index/ai-index.processor.js';
 import { AiCatalogSyncProcessor } from './modules/ai/catalog/ai-catalog-sync.processor.js';
 import { AiRequestSweepProcessor } from './modules/ai/sweep/ai-request-sweep.processor.js';
 import { ExpiredLinksSweepProcessor } from './modules/auth/expired-links/expired-links-sweep.processor.js';
@@ -26,6 +27,7 @@ import { QueueDebugProcessor } from './modules/queue-debug/queue-debug.processor
 import { ScheduledMessagesProcessor } from './modules/scheduled-messages/scheduled-messages.processor.js';
 import { StandupRemindProcessor } from './modules/standups/standup-remind.processor.js';
 import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.js';
+import { TaskBlockedProcessor } from './modules/tasks/task-blocked.processor.js';
 import { TaskDeadlineProcessor } from './modules/tasks/task-deadline.processor.js';
 import { TaskDueSoonProcessor } from './modules/tasks/task-due-soon.processor.js';
 import { WorkerModule } from './worker.module.js';
@@ -60,6 +62,7 @@ describe('processor registration', () => {
     expect(await processorsOf(WorkerModule)).toEqual([
       QueueDebugProcessor,
       TaskAssignedProcessor,
+      TaskBlockedProcessor,
       TaskDeadlineProcessor,
       TaskDueSoonProcessor,
       OutboxRelayProcessor,
@@ -75,6 +78,7 @@ describe('processor registration', () => {
       MentionNotificationProcessor,
       ThreadDigestProcessor,
       AiGenerateProcessor,
+      AiIndexProcessor,
       AiRequestSweepProcessor,
     ]);
   });

@@ -57,6 +57,10 @@ channel is a client bug and returns `409`. Run the `POST` above twice to see it.
 `MessagesService.create` also returns `created` (`true` for the insert, `false` for a retry),
 so the `message:new` broadcast (UL-127) goes out once.
 
+A scheduled message (UL-201) goes through the same `create` with its own `clientMsgId`, so two runs
+of its job make one message. The insert's transaction also marks it sent, only while it is still the
+version its sender claimed: a sender that froze and lost its claim publishes nothing (UL-590).
+
 `PATCH /api/channels/:channelId/messages/:messageId` edits one of the caller's own messages
 (UL-195). The body carries the `version` the client read; the update is atomic on
 `(id, channelId, authorId, version)`, so a concurrent edit returns `409 message.version_conflict`
@@ -531,6 +535,100 @@ calls are refused until the next UTC day.
 A handler must let `ProviderGateBusyError` through, and the whole job runs again after it, so a
 handler that makes several model calls must keep what it already has.
 
+**The AI search index (UL-387).** An `ai.index` job cuts the messages of a public or private channel
+into windows of up to 20, 10 apart by `seq`, and embeds their text. A window gives one row of
+`ai_chunks`, or several when its text is over 4000 characters: `(window_seq, part)` names a row, and a
+reader of the index must expect every part. A row whose `content_hash` is stored is not sent again, so
+a retry or a second run only does what is missing.
+
+**A change of the model or its endpoint.** `ai_chunks.model` holds `AI_EMBED_MODEL` and a short hash of
+`EMBED_BASE_URL` (`storedModelName`), as another endpoint may give other vectors under the same name.
+The content hash covers it, and a search must filter by it (`AiEmbedder.model`, also in the result of
+`embed`). So after a change of either variable a run sends the whole channel again, and a job that was
+under way starts from the beginning. That is paid for also when the new address leads to the same
+model. A provider that changes the vectors behind the same address and name cannot be noticed here:
+raise `AI_CHUNK_TEXT_VERSION` then, and the next run for a channel sends all of it again.
+
+Stop the workers with the old settings before the run. One that still works can write its vector over
+a new one, also after the new job ended `DONE`, and nothing in the database tells which of the two is
+the newer. The search leaves such a row out. If they did overlap, run the command once more after the
+old worker has stopped: only those windows are sent again.
+
+- **What leaves the server.** Before each call, after the wait for a slot, the job asks the switch
+  `ai.enabled` (`aiSwitchState`) and then reads the messages of the batch again. What goes out is what
+  this last read saw: a text it finds edited or deleted is not sent, and the batch is built again. A
+  change that is committed after the read can no longer stop that one call. Between the read and the
+  call the job waits for nothing: it asks the switch once more from memory (`aiSwitchNow`).
+- **Forwarded text.** Direct and group conversations never go to the provider, and neither does their
+  text that somebody forwarded to a channel: only the forwarder's note is indexed. The type of the
+  channel the text first came from decides, whoever still reads it, in every job that builds a window.
+  Text from a public or private channel of the workspace is indexed with the note. A copy is a message
+  of its own, so an edited or deleted original changes nothing. A source channel that is gone counts as
+  closed, but rows that are already stored do not follow by themselves: the text leaves the index when
+  the copy or a message in the same windows is edited or deleted, or with the next run for the
+  channel. The product has no way to delete a channel or to turn it into a conversation today; what
+  adds one must take care of these rows.
+- **The switch.** A worker that has seen AI switched off makes no further call: the job ends
+  `DISABLED`, and what earlier calls sent stays sent. It learns of the change through Redis, normally
+  within 2 s; if that notice is lost, it can go on sending for up to 60 s, as long as its copy of the
+  settings counts (ADR-0007). When the copy is older and cannot be read again, nothing more is sent,
+  and the job waits in the delayed set without spending an attempt. Without the `EMBED_*` variables
+  nothing is ever sent.
+- **What is stored.** The model runs outside any transaction. Before a write the windows are read
+  again under a lock on the channel, a vector whose text has changed is dropped, and the new text is
+  sent. A place whose text changes at each of 3 tries is left out (`unsettled`).
+- **Limits.** Calls go through `AiEmbedder` and the gate key `embed:shared`, whose day window counts
+  tokens (`AI_SHARED_EMBED_TPD`); a job that finds the gate closed moves to the delayed set.
+- **Refusals.** A text the provider refuses (400, 413, 422) or answers with an unusable vector is left
+  out (`refused`) and logged as `<window seq>:<part>`, and the rest of the channel is indexed. Every
+  run of the command sends such texts again, and those calls count against the day's tokens too.
+
+How the job ends:
+
+- `DONE`: every message up to `upToSeq` (in the log line and the result) was checked and is in the
+  index, made by the current model. `upToSeq` is no upper bound of what was sent or stored: a message
+  that comes while the last window is being read may be in it already. `DONE` does not promise that the
+  windows of a message that was edited or deleted behind the job's place are built again yet: the old
+  text is out of the index at once, and a job of their own builds them (UL-389, below). A long message
+  is cut: with its note and forwarded text it gets 2000 UTF-16 units, the `…` at the cut included
+  (`AI_CHUNK_MESSAGE_CHARS`), and the rest is not in the index. A channel without any text ends so too,
+  with an empty index.
+- `PARTIAL`: some chunks were left out, or a worker that still ran with another model wrote rows
+  meanwhile. Run the command again; after a change of the model, once the old worker has stopped.
+- failed, without a retry: some chunks were refused and the index has none of this channel made by the
+  current model (rows of another model do not count), or 20 were refused on one page of 50 windows.
+  Look at the worker's log first: `no usable vector for the chunks …` names the chunks and the reason,
+  a status or what was wrong with the answer. The same reason for every chunk points to the model name
+  or the provider, but 20 texts of one page can also be at fault themselves.
+- `SKIPPED`: the channel was deleted, or is not one that is indexed.
+
+Direct and group conversations are not indexed. A whole channel is indexed from the server CLI
+([docs/platform-admin.md](../../docs/platform-admin.md#index-a-channel-for-the-ai-search)). A new
+source is a handler in `AI_INDEX_JOBS`; its jobs carry ids only, and every one names a priority.
+
+**A deleted or edited message leaves the index at once (UL-389).** The transaction that deletes a
+message, or changes its text, also deletes the `ai_chunks` rows that name it. From its commit on no row
+holds the old text, whatever the worker, the switch or the provider do. An edit that leaves the plain
+text as it was keeps its rows. Both also write `ai.index.windows`, whose job builds the one or two
+windows around the message again at the priority `BACKGROUND`, with the same rules as above. It
+answers for these windows only: a text that was left out ends it `PARTIAL`, never as a failure because
+the rest of the channel is not indexed.
+
+The price: until that job has run, the other messages of those windows (up to 19 in each) are not
+found by the vector search, except through a neighbouring window. That takes seconds, or up to a day
+when the provider's quota is spent. When AI is off as the job runs, or the job fails for good, they
+stay out until another change nearby or `ai reindex-channel`. The job also runs in a channel nobody
+indexed yet and embeds only those windows. Names of people and channels in `content` can be old, so a
+search must show the text of the live messages, never `content`.
+
+All of this needs every api and every worker to run a version with UL-389, so set the `EMBED_*`
+variables only then. An older api accepts an edit or a deletion and leaves the old text in
+`ai_chunks`, without an event; an older worker can take a `reindex-windows` job from the shared queue
+and drop it. A later start of the newer version repairs neither. After a rollback, or a deploy that
+mixed the versions while something was indexed, run `ai reindex-channel` for every indexed channel
+once only the newer version runs
+([docs/platform-admin.md](../../docs/platform-admin.md#index-a-channel-for-the-ai-search)).
+
 **AI requests whose job is lost (UL-847).** Every minute `ai.request_sweep` looks at the open
 `ai_requests` older than 2 minutes. The state of the `ai.generate` job in Redis decides, not the
 age: a waiting, active or delayed job is alive, so a request held back by the provider's limits is
@@ -946,8 +1044,9 @@ same shell still uses the dev database.
 
 `generate` and the contracts build are needed because the specs import the git-ignored Prisma
 client and `@app/contracts` (from its `dist`), and `test:integration` does not go through Turbo.
-The host, ports and password are the `.env.example` defaults. In CI the `integration` job runs the
-same commands against Postgres and Redis service containers and a SeaweedFS container.
+The host, ports and password are the `.env.example` defaults. In CI the `integration-shard` jobs run the
+same commands, each on a third of the files (`--shard`), against their own Postgres and Redis
+service containers and SeaweedFS container; `integration` is the check that all of them passed.
 
 #### The stand (`test/integration/support/`)
 

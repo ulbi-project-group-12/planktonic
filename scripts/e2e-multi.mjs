@@ -93,7 +93,7 @@ if (args[0] === 'down') {
   process.exit(0);
 }
 
-// The worker is left out: these tests enqueue nothing they wait for. The api depends on
+// The worker runs too: notification tests wait for the jobs mentions enqueue. The api depends on
 // Postgres, Redis and Mailpit, so `--wait` returns once they and both replicas are healthy.
 run('docker', [
   ...compose,
@@ -104,6 +104,7 @@ run('docker', [
   '--wait-timeout',
   value('E2E_MULTI_WAIT_SECONDS', '300'),
   'api',
+  'worker',
   'web',
   'traefik',
 ]);

@@ -61,6 +61,14 @@ describe('SearchResults', () => {
     );
   });
 
+  it('shows a mentioned name with markup characters literally (UL-846)', async () => {
+    const text = '@<b>*Ann*</b> deploy';
+    server.use(http.get(URL_PATTERN, () => HttpResponse.json(page({ items: [hit(1, text)] }))));
+    const { container } = renderWithApi(<SearchResults workspaceSlug={SLUG} q="deploy" />);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(container.querySelector('b')).toBeNull();
+  });
+
   it('highlights the matched words in <mark>, keeping markup in the text as text (UL-365)', async () => {
     const fragments = [
       { text: '<script>alert(1)</script> ', match: false },

@@ -121,6 +121,14 @@ because the worker opens it only at the scheduled time.
 `tests/standup-settings-answer.spec.ts` covers the standup settings form (UL-738): the owner saves a
 configuration that survives a reload, and a colleague's answer is read from the day in the history.
 
+`tests/platform-admin.spec.ts` covers the platform admin's door (UL-741): an ordinary user gets the
+not-found page at `/admin`; an admin sees only the code form until a fresh TOTP code opens Admin
+Mode; a setting they change shows up in the audit journal. No seed user is a platform admin: the
+role is granted only from the server's command line to a separate account with a confirmed email,
+2FA and no workspace, so the test creates such an account and runs `apps/api/dist/cli.js
+platform-admin grant` (`support/platform-admin.ts`). It changes `announcement.text` and empties it
+again.
+
 `tests/auth.setup.ts` signs in as the seeded member once and saves `playwright/.auth/user.json`.
 The `chromium` project reuses that state for normal tests. Ordinary authenticated tests import
 `test` from `../support/test.js`: after each test the fixture writes the current cookie jar back to
@@ -142,7 +150,7 @@ pnpm e2e:multi -- --headed                                # Playwright arguments
 pnpm e2e:multi down                                       # stop it, delete its volumes and images
 ```
 
-`scripts/e2e-multi.mjs` runs `docker compose --profile realtime up --build --wait api web traefik`
+`scripts/e2e-multi.mjs` runs `docker compose --profile realtime up --build --wait api worker web traefik`
 under the compose project `app-e2e-multi`, so the stand has its own containers, volumes and
 database and never touches your `app` stack or the `pnpm e2e` database. It publishes Traefik on
 `127.0.0.1:58491` (Postgres `55291`, Redis `56291`, Mailpit `51291`/`58591`); override with
@@ -189,7 +197,7 @@ thread longer than a page the button leaves "Load more replies" free, at 1280 an
 
 In CI the `e2e-multi` job runs `pnpm e2e:multi` under the same `e2e-changes` gate as `e2e` and
 uploads `playwright-e2e-multi-artifacts` (report, traces) and prints the stand's container logs
-when it fails. Like `e2e`, it is not a required check.
+when it fails. Like `e2e`, it is a required check.
 
 Tests that build on it (UL-198 and later) call `openOnDistinctInstances(browser, 2, { baseURL,
 locale })`, sign each page in, act in one browser and expect the result in the other: an event
@@ -237,15 +245,18 @@ opened with:
 pnpm --filter @app/e2e exec playwright show-trace test-results/<test-dir>/trace.zip
 ```
 
-In CI the `e2e` job uploads the report and test results as the `playwright-e2e-artifacts`
-artifact when the job fails. Download that artifact first; do not debug only by retrying the job.
-The CI job is intentionally not a required merge check yet. It becomes required only after the
-lead has seen it run stably for about a week.
+In CI each `e2e-shard` job uploads its report and test results when it fails, as
+`playwright-e2e-artifacts-1` or `-2`. Download that artifact first; do not debug only by retrying
+the job.
+`e2e-changes`, `e2e` and `e2e-multi` are required merge checks: a red browser test blocks the
+merge. Playwright has no retries, so fix a flaky test instead of running the job again until it
+passes.
 
 To keep CI cheap the `e2e` job runs on a pull request only when the `e2e-changes` job finds a
 change it covers (`scripts/e2e-changed.mjs`, tested in `pnpm test:root`): `apps/`, `packages/`,
 `e2e/`, `scripts/e2e.mjs` and its helper `scripts/e2e-run.mjs`, the multi-instance stand
-(`scripts/e2e-multi.mjs`, `compose.yaml`, `.dockerignore`), the CI workflow and setup action, or what installs the workspace
+(`scripts/e2e-multi.mjs`, `compose.yaml`, `.dockerignore`), the browser install
+(`scripts/e2e-playwright-install.sh`), the CI workflow and setup action, or what installs the workspace
 (`package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `turbo.json`, `.nvmrc`). Markdown never
 counts, and a file renamed out of a covered path counts by its old path. A docs-only pull request
 shows `e2e` as skipped. Every push to `main` runs it. The Chromium download is cached per Playwright version; a cache hit still installs the system libraries it needs.

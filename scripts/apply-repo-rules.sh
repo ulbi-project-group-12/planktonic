@@ -22,7 +22,8 @@
 # count toward required reviews, RESEARCH Pitfall 10). Nobody can push directly to main.
 # Two rulesets are the exception, because what they guard never goes through a PR, so
 # their OrganizationAdmin bypass is `always`:
-#   - tags.json: v* tags cannot be moved or deleted (the lead can delete a test tag);
+#   - tags.json: only an org admin can create, move or delete a v* tag, and only a
+#     run from such a tag can read the production environment's secrets;
 #   - release-create.json: only an org admin can create a release/* branch, so release.yml
 #     builds images only from branches the lead cut. The release ruleset still governs
 #     every push to the branch after that.
