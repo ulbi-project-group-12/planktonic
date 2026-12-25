@@ -101,6 +101,7 @@ export function AppleSignIn({
   const apiErrorText = useApiErrorText();
   const finishSignIn = useFinishSignIn(next);
   const scopeTwoFactorStep = useTwoFactorStep();
+  const blockRef = useRef<HTMLDivElement>(null);
   const busyRef = useRef(false);
   const [attempt, setAttempt] = useState(0);
   const [ready, setReady] = useState<Ready>();
@@ -124,7 +125,13 @@ export function AppleSignIn({
       try {
         nonce = await getAppleNonce();
       } catch (caught) {
-        if (!effect.signal.aborted) setPrepError(errorText(caught, 'auth.external_unavailable'));
+        if (effect.signal.aborted) return;
+        // The server offers Apple (UL-749), so its failure here is temporary, not "unavailable".
+        setPrepError(
+          isApiError(caught) && caught.status >= 500
+            ? t('apple.scriptFailed')
+            : errorText(caught, 'auth.external_unavailable'),
+        );
         return;
       }
       if (!nonce.webClientId || !nonce.webRedirectUri || !sameOrigin(nonce.webRedirectUri)) {
@@ -218,6 +225,8 @@ export function AppleSignIn({
     }
   };
   const retryPreparation = () => {
+    // Retry unmounts under the focus: keep the keyboard's place in this block.
+    blockRef.current?.focus({ preventScroll: true });
     setPrepError(undefined);
     setReady(undefined);
     setAttempt((value) => value + 1);
@@ -237,7 +246,7 @@ export function AppleSignIn({
     );
   }
   return (
-    <div className="flex w-full flex-col gap-3">
+    <div ref={blockRef} tabIndex={-1} className="flex w-full flex-col gap-3 outline-none">
       {error ? <Alert palette="danger" title={t('apple.failed')} description={error} /> : null}
       {prepError ? (
         <div role="alert" className={PREP_BOX_CLASS}>

@@ -21,7 +21,8 @@ const PREP_BOX_CLASS =
  * the whole card body; without one it replaces this block.
  *
  * Every attempt spends its nonce, so a failed one fetches a fresh nonce and re-initializes the
- * button; an unused nonce is swapped before the api forgets it. Only a server-offered provider
+ * button; an unused nonce is swapped before the api forgets it. The old button and a popup opened
+ * from it work until then: a nonce is retired only by being spent. Only a server-offered provider
  * mounts (UL-749); nonce or script failures keep the button slot and offer Retry.
  */
 export function GoogleSignIn({
@@ -42,7 +43,8 @@ export function GoogleSignIn({
   const scopeTwoFactorStep = useTwoFactorStep();
   const containerRef = useRef<HTMLDivElement>(null);
   const busyRef = useRef(false);
-  const activeNonceRef = useRef<string | undefined>(undefined);
+  const blockRef = useRef<HTMLDivElement>(null);
+  const spentNoncesRef = useRef(new Set<string>());
   const [attempt, setAttempt] = useState(0);
   const [preparing, setPreparing] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -74,8 +76,9 @@ export function GoogleSignIn({
         await finishSignIn();
       } catch (caught) {
         setError(errorText(caught, 'auth.external_token_invalid'));
-        // The nonce is spent: retire the old GIS button and its callback while the new one loads.
-        activeNonceRef.current = undefined;
+        // The nonce is spent: a click on the old button could only be refused.
+        containerRef.current?.replaceChildren();
+        setPrepError(undefined);
         setPreparing(true);
         setAttempt((value) => value + 1);
       } finally {
@@ -97,15 +100,18 @@ export function GoogleSignIn({
     if (localTicket) return;
     const effect = new AbortController();
     let expiry: ReturnType<typeof setTimeout> | undefined;
-    activeNonceRef.current = undefined;
-    // Drop the old button DOM up front; the min-h-10 slot stays in place and stays empty until ready.
-    containerRef.current?.replaceChildren();
     void (async () => {
       let config;
       try {
         config = await getGoogleNonce();
       } catch (caught) {
-        if (!effect.signal.aborted) setPrepError(errorText(caught, 'auth.external_unavailable'));
+        if (effect.signal.aborted) return;
+        // The server offers Google (UL-749), so its failure here is temporary, not "unavailable".
+        setPrepError(
+          isApiError(caught) && caught.status >= 500
+            ? t('google.scriptFailed')
+            : errorText(caught, 'auth.external_unavailable'),
+        );
         return;
       }
       const clientId = config.webClientId;
@@ -129,8 +135,9 @@ export function GoogleSignIn({
         nonce,
         use_fedcm_for_button: true,
         callback: (response) => {
-          // An old button's callback never fires a spent nonce once a new preparation started.
-          if (!response.credential || activeNonceRef.current !== nonce) return;
+          // A popup may finish after the swap below: its nonce is good until it is spent.
+          if (!response.credential || spentNoncesRef.current.has(nonce)) return;
+          spentNoncesRef.current.add(nonce);
           spendGoogleNonce(nonce);
           void submitRef.current(response.credential);
         },
@@ -145,14 +152,12 @@ export function GoogleSignIn({
         width: Math.min(400, element.offsetWidth || DEFAULT_BUTTON_WIDTH),
         locale,
       });
-      activeNonceRef.current = nonce;
       setPrepError(undefined);
       setPreparing(false);
       // Swap the nonce before the api forgets it, so a click after a long pause still works.
+      // The old button stays until the new one replaces it.
       expiry = setTimeout(
         () => {
-          activeNonceRef.current = undefined;
-          setPreparing(true);
           setAttempt((value) => value + 1);
         },
         Math.max(0, config.fetchedAt + GOOGLE_NONCE_MAX_AGE_MS - Date.now()),
@@ -165,7 +170,8 @@ export function GoogleSignIn({
   }, [attempt, errorText, locale, mode, localTicket, t, tCommon]);
 
   const retryPreparation = () => {
-    activeNonceRef.current = undefined;
+    // Retry unmounts under the focus: keep the keyboard's place in this block.
+    blockRef.current?.focus({ preventScroll: true });
     containerRef.current?.replaceChildren();
     setPrepError(undefined);
     setPreparing(true);
@@ -186,7 +192,12 @@ export function GoogleSignIn({
     );
   }
   return (
-    <div className="flex w-full flex-col gap-3" aria-busy={busy || (preparing && !prepError)}>
+    <div
+      ref={blockRef}
+      tabIndex={-1}
+      className="flex w-full flex-col gap-3 outline-none"
+      aria-busy={busy || (preparing && !prepError)}
+    >
       {error ? <Alert palette="danger" title={t('google.failed')} description={error} /> : null}
       {prepError ? (
         <div role="alert" className={PREP_BOX_CLASS}>

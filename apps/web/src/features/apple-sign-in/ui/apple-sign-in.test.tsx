@@ -6,9 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sessionStore, setAccessTokenProvider } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
-import { type TwoFactorStep, TwoFactorStepProvider } from '@/shared/lib';
+import { SIGN_IN_NONCE_MAX_AGE_MS, type TwoFactorStep, TwoFactorStepProvider } from '@/shared/lib';
 import type { AppleSignInConfig, AppleSignInSuccess } from '../model/apple-js';
-import { resetAppleNonceCache } from '../model/apple-nonce';
+import { getAppleNonce, resetAppleNonceCache } from '../model/apple-nonce';
 import { AppleSignIn, forgetAppleSharedName } from './apple-sign-in';
 
 /** Stands in for the page's code form: a feature does not import another feature (FSD). */
@@ -313,6 +313,54 @@ describe('AppleSignIn', () => {
       expect(push).toHaveBeenCalledWith('/ok');
     });
     expect(apiCalls).toBe(2);
+  });
+
+  it('sends a sign-in whose popup was opened before the nonce swap and finished after it', async () => {
+    const popup = Promise.withResolvers<AppleSignInSuccess>();
+    apple.signIn.mockReturnValueOnce(popup.promise);
+    await getAppleNonce(() => Date.now() - SIGN_IN_NONCE_MAX_AGE_MS + 500);
+    renderWithApi(<AppleSignIn next="/ok" mode="signin" />, { locale: 'en' });
+    await clickApple();
+    expect(apple.signIn).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(nonces).toBe(2);
+    });
+
+    popup.resolve(SUCCESS);
+
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith('/ok');
+    });
+    expect(sent).toHaveLength(1);
+  });
+
+  it('says a 503 nonce could not load and keeps the keyboard focus on Retry', async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.post(
+        '*/api/auth/apple/nonce',
+        () =>
+          HttpResponse.json(
+            { statusCode: 503, code: 'auth.external_unavailable', message: 'x', error: 'x' },
+            { status: 503 },
+          ),
+        { once: true },
+      ),
+    );
+    renderWithApi(<AppleSignIn mode="signin" />, { locale: 'en' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load Sign in with Apple');
+
+    screen.getByRole('button', { name: 'Retry' }).focus();
+    await user.keyboard('{Enter}');
+
+    const button = screen.getByRole('button', { name: /Sign in with Apple/ });
+    expect(document.activeElement).toContainElement(button);
+    expect(document.body).not.toHaveFocus();
+    await waitFor(() => {
+      expect(button).toBeEnabled();
+    });
+    await user.tab();
+    expect(button).toHaveFocus();
   });
 
   it('re-inserts Apple JS on script Retry and signs in without reload', async () => {
