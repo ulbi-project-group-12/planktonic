@@ -28,8 +28,8 @@ export interface TaskNotificationEvent {
   /** Who did it; `null` for the scheduler. */
   actorId: string | null;
   dedupeKey: string;
-  /** The type's own payload fields, next to `taskId` and `projectId`. */
-  payload?: Prisma.InputJsonObject;
+  /** The type's own payload fields, next to `taskId` and `projectId`, from the task as it is now. */
+  payload?: (task: NotifiedTask) => Prisma.InputJsonObject;
   /** The type's own reason to stay silent, from the task as it is now. */
   outdated?: (task: NotifiedTask) => TaskSkipReason | null;
 }
@@ -79,7 +79,7 @@ export class TaskNotifierService {
       type,
       entityType: 'TASK',
       entityId: event.task.id,
-      payload: { taskId: event.task.id, projectId, ...event.payload },
+      payload: { taskId: event.task.id, projectId, ...event.payload?.(checked.task) },
       dedupeKey,
     });
     if (outcome === 'created') await this.events.publishNew([{ userId: assigneeId, dedupeKey }]);

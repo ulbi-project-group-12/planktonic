@@ -10,17 +10,23 @@ import {
 } from './task-notifier.service.js';
 import type { NotifiedTask } from './task-notifier.repository.js';
 
-/** The event tells of a deadline that is still ahead, of a task that is still open. */
+const utcDate = (at: Date) => at.toISOString().slice(0, 10);
+
+/**
+ * The event tells of a deadline that is still ahead, of a task that is still open. A deadline moved
+ * within its UTC day counts as the same one, as in the event's key: the scan announces a day once,
+ * so a skip here would lose the notice.
+ */
 function outdated({ done, dueAt }: NotifiedTask, announced: string): TaskSkipReason | null {
   if (done) return 'task_done';
-  if (dueAt?.getTime() !== Date.parse(announced)) return 'deadline_changed';
+  if (dueAt === null || utcDate(dueAt) !== utcDate(new Date(announced))) return 'deadline_changed';
   return dueAt.getTime() <= Date.now() ? 'overdue' : null;
 }
 
 /**
  * The `task.due_soon` queue (UL-309): tells the assignee of a near deadline (UL-345). The event's
- * own key names the task and the UTC date of the deadline, so one person hears of it once. A
- * provider of `WorkerModule` only.
+ * own key names the task and the UTC date of the deadline, so one person hears of it once. The row
+ * keeps the deadline the task has now. A provider of `WorkerModule` only.
  */
 @Processor(QUEUES.taskDueSoon)
 export class TaskDueSoonProcessor extends QueueProcessor {
@@ -38,7 +44,7 @@ export class TaskDueSoonProcessor extends QueueProcessor {
       assigneeId: assignee.id,
       actorId: null,
       dedupeKey,
-      payload: { dueAt },
+      payload: (current) => ({ dueAt: (current.dueAt ?? new Date(dueAt)).toISOString() }),
       outdated: (current) => outdated(current, dueAt),
     });
   }

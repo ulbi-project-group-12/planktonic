@@ -30,7 +30,7 @@ export class TaskAssignedProcessor extends QueueProcessor {
       assigneeId: assignee.id,
       actorId: assignedBy.id,
       dedupeKey: `assign:${task.id}:${assignee.id}:${outboxEventId(job)}`,
-      payload: { previousAssigneeId: previousAssignee?.id ?? null },
+      payload: () => ({ previousAssigneeId: previousAssignee?.id ?? null }),
     });
   }
 }

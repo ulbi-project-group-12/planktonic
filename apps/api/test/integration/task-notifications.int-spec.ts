@@ -287,14 +287,14 @@ describe('a task event becomes a notification (UL-345)', () => {
     expect(await rows()).toEqual([]);
   });
 
-  it('skips a deadline that moved, passed, or whose task is done', async () => {
+  it('skips a deadline that moved to another day, passed, or whose task is done', async () => {
     const { task, column, job } = await announced('task.due_soon');
     const { run } = worker();
     const { dueAt } = job.data as { dueAt: string };
     const set = (data: { dueAt?: Date; columnId?: string }) =>
       stand.prisma.task.update({ where: { id: task.id }, data });
 
-    await set({ dueAt: new Date(Date.parse(dueAt) + HOUR_MS) });
+    await set({ dueAt: new Date(Date.parse(dueAt) + 24 * HOUR_MS) });
     await expect(run('task.due_soon', job)).resolves.toMatchObject({ reason: 'deadline_changed' });
 
     const passed = new Date(Date.now() - HOUR_MS);
@@ -308,6 +308,17 @@ describe('a task event becomes a notification (UL-345)', () => {
     await set({ dueAt: new Date(dueAt), columnId: column('DONE') });
     await expect(run('task.due_soon', job)).resolves.toMatchObject({ reason: 'task_done' });
     expect(await rows()).toEqual([]);
+  });
+
+  it('tells of the current deadline when it moved within the same UTC day', async () => {
+    const { bob, task, job } = await announced('task.due_soon');
+    const { dueAt } = job.data as { dueAt: string };
+    // The last moment of that day: still ahead, whatever the time the test runs at.
+    const moved = new Date(`${dueAt.slice(0, 10)}T23:59:59.999Z`);
+    await stand.prisma.task.update({ where: { id: task.id }, data: { dueAt: moved } });
+
+    await expect(worker().run('task.due_soon', job)).resolves.toMatchObject({ outcome: 'created' });
+    expect((await list(bob))[0]?.payload).toMatchObject({ dueAt: moved.toISOString() });
   });
 
   it('gives a new assignee of the same deadline a row of their own', async () => {

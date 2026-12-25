@@ -248,11 +248,29 @@ describe('task_blocked', () => {
 describe('task_due_soon', () => {
   it.each([
     ['task_done', { done: true }],
-    ['deadline_changed', { dueAt: new Date('2026-12-23T18:00:00.000Z') }],
+    ['deadline_changed', { dueAt: new Date('2026-12-24T00:00:00.000Z') }],
     ['deadline_changed', { dueAt: null }],
   ] as const)('skips with %s: %o', async (reason, overrides) => {
     const { run, rows } = setup(overrides);
     await expect(run('task_due_soon')).resolves.toMatchObject({ outcome: 'skipped', reason });
+    expect(rows).toEqual([]);
+  });
+
+  it('tells of the current deadline when it moved within the same UTC day', async () => {
+    // The scan announces a day once, so skipping this event would lose the notice.
+    const moved = new Date('2026-12-23T23:59:59.999Z');
+    const { run, rows } = setup({ dueAt: moved });
+
+    await expect(run('task_due_soon')).resolves.toEqual({
+      outcome: 'created',
+      dedupeKey: keys.task_due_soon,
+    });
+    expect(rows[0]?.payload).toMatchObject({ dueAt: moved.toISOString() });
+  });
+
+  it('skips a deadline that moved within the day and has passed', async () => {
+    const { run, rows } = setup({ dueAt: new Date(NOW.getTime() - 1) });
+    await expect(run('task_due_soon')).resolves.toMatchObject({ reason: 'overdue' });
     expect(rows).toEqual([]);
   });
 

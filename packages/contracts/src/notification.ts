@@ -131,7 +131,7 @@ export type TaskBlockedNotificationPayload = z.infer<typeof TaskBlockedNotificat
 
 /** `payload` of a `task_due_soon`. */
 export const TaskDueSoonNotificationPayload = TaskNotificationPayload.extend({
-  /** The deadline the notification was about, ISO 8601. */
+  /** The deadline the task had when the notification was made, ISO 8601. */
   dueAt: z.iso.datetime(),
 });
 

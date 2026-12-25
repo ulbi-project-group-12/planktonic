@@ -134,8 +134,10 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
 - Reassigned after the notice: the new assignee gets their own (the key is per user by the unique
   index). The actor rule does not apply: the actor is the scheduler.
 - Skipped when, by the time the event is handled, the task is in a `DONE`-category column, has
-  another deadline or none, or the deadline has passed: an overdue task is not "due soon".
-- `entityType = TASK`. `payload`: `taskId`, `projectId`, `dueAt` (the deadline it was about).
+  no deadline or one on another UTC date, or the deadline has passed: an overdue task is not "due
+  soon". A deadline moved within the same UTC day is told as it is now: the scan announces a day once.
+- `entityType = TASK`. `payload`: `taskId`, `projectId`, `dueAt` (the deadline the task had when the
+  notification was made).
 
 ### `review_requested`
 
