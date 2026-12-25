@@ -38,7 +38,8 @@ If a default port is taken, set `E2E_WEB_PORT` / `E2E_API_PORT`; the run fails f
 testing whatever already listens there. `E2E_REUSE_SERVERS=true` reuses api and web servers you
 started yourself on those ports (faster iterations while writing a test). Start that api with a
 `GOOGLE_OAUTH_WEB_CLIENT_ID` (any value) and without Apple: `tests/login-press.spec.ts` needs one
-sign-in provider on and one off.
+sign-in provider on and one off. Start the web server with `API_PORT` set to that api's port (`3101`
+by default), or it calls the api on `3001`.
 
 Repeat runs must pass: the harness never drops or truncates the database, and tests generate
 unique data. Override the `E2E_*` connection variables only for a deliberate custom stand, never

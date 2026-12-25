@@ -7,11 +7,7 @@ import { sessionStore, setAccessTokenProvider } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import type { GoogleAccountsId, GsiCredentialResponse } from '../model/google-identity';
-import {
-  GOOGLE_NONCE_MAX_AGE_MS,
-  getGoogleNonce,
-  resetGoogleNonceCache,
-} from '../model/google-nonce';
+import { GOOGLE_NONCE_MAX_AGE_MS, resetGoogleNonceCache } from '../model/google-nonce';
 import { type TwoFactorStep, TwoFactorStepProvider } from '@/shared/lib';
 import { GoogleSignIn } from './google-sign-in';
 
@@ -90,6 +86,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   delete window.google;
   document.querySelectorAll('script[src*="gsi"]').forEach((script) => {
     script.remove();
@@ -106,9 +103,12 @@ async function signInWith(credential: string) {
   });
 }
 
-/** Shows the button with a nonce that the component swaps a moment later. */
-async function renderShortlyBeforeTheSwap() {
-  await getGoogleNonce(() => Date.now() - GOOGLE_NONCE_MAX_AGE_MS + 300);
+const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+/** Shows the button with the first nonce on a test clock; `advance` then reaches the swap. */
+async function renderWithFirstNonce() {
+  // Only what the swap reads is faked, and the clock still runs, so `waitFor` and MSW work.
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
   renderWithApi(<GoogleSignIn next="/ok" mode="signin" />, { locale: 'en' });
   await screen.findByRole('button', { name: 'Google' });
   expect(nonces).toBe(1);
@@ -401,11 +401,12 @@ describe('GoogleSignIn', () => {
 
   it('sends a sign-in whose popup was opened before the nonce swap and finished after it', async () => {
     const sent = recordSignIns();
-    const oldCallback = await renderShortlyBeforeTheSwap();
+    const oldCallback = await renderWithFirstNonce();
+    await advance(GOOGLE_NONCE_MAX_AGE_MS);
     await waitFor(() => {
       expect(gis.renderButton).toHaveBeenCalledTimes(2);
     });
-    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    await advance(1_000);
 
     act(() => {
       oldCallback({ credential: 'late.token' });
@@ -420,9 +421,10 @@ describe('GoogleSignIn', () => {
   it('keeps the old button and its callback while the swap is in flight', async () => {
     const swap = Promise.withResolvers<Response>();
     const sent = recordSignIns(1);
-    const oldCallback = await renderShortlyBeforeTheSwap();
+    const oldCallback = await renderWithFirstNonce();
     const asked = vi.fn(() => swap.promise);
     server.use(http.post('*/api/auth/google/nonce', asked));
+    await advance(GOOGLE_NONCE_MAX_AGE_MS);
     await waitFor(() => {
       expect(asked).toHaveBeenCalledTimes(1);
     });
@@ -454,8 +456,9 @@ describe('GoogleSignIn', () => {
 
   it('lets a running sign-in finish when the swap fails', async () => {
     const sent = recordSignIns();
-    const oldCallback = await renderShortlyBeforeTheSwap();
+    const oldCallback = await renderWithFirstNonce();
     server.use(http.post('*/api/auth/google/nonce', () => new HttpResponse('', { status: 503 })));
+    await advance(GOOGLE_NONCE_MAX_AGE_MS);
     await screen.findByRole('button', { name: 'Retry' });
 
     act(() => {

@@ -8,7 +8,7 @@ import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { SIGN_IN_NONCE_MAX_AGE_MS, type TwoFactorStep, TwoFactorStepProvider } from '@/shared/lib';
 import type { AppleSignInConfig, AppleSignInSuccess } from '../model/apple-js';
-import { getAppleNonce, resetAppleNonceCache } from '../model/apple-nonce';
+import { resetAppleNonceCache } from '../model/apple-nonce';
 import { AppleSignIn, forgetAppleSharedName } from './apple-sign-in';
 
 /** Stands in for the page's code form: a feature does not import another feature (FSD). */
@@ -93,6 +93,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   delete window.AppleID;
   document.querySelectorAll('script[src*="appleid"]').forEach((script) => {
     script.remove();
@@ -318,10 +319,14 @@ describe('AppleSignIn', () => {
   it('sends a sign-in whose popup was opened before the nonce swap and finished after it', async () => {
     const popup = Promise.withResolvers<AppleSignInSuccess>();
     apple.signIn.mockReturnValueOnce(popup.promise);
-    await getAppleNonce(() => Date.now() - SIGN_IN_NONCE_MAX_AGE_MS + 500);
+    // Only what the swap reads is faked, and the clock still runs, so `waitFor` and MSW work.
+    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
     renderWithApi(<AppleSignIn next="/ok" mode="signin" />, { locale: 'en' });
     await clickApple();
     expect(apple.signIn).toHaveBeenCalledTimes(1);
+    expect(apple.init).toHaveBeenCalledWith(expect.objectContaining({ nonce: nonceFor(1) }));
+    expect(nonces).toBe(1);
+    await act(() => vi.advanceTimersByTimeAsync(SIGN_IN_NONCE_MAX_AGE_MS));
     await waitFor(() => {
       expect(nonces).toBe(2);
     });
