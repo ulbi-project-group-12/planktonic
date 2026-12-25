@@ -118,6 +118,14 @@ the day open, a colleague answers in a browser of their own, and the owner's cou
 without a reload. The day is opened by `apps/api/prisma/open-standup-day.ts` through `runApiScript`,
 because the worker opens it only at the scheduled time.
 
+`tests/platform-admin.spec.ts` covers the platform admin's door (UL-741): an ordinary user gets the
+not-found page at `/admin`; an admin sees only the code form until a fresh TOTP code opens Admin
+Mode; a setting they change shows up in the audit journal. No seed user is a platform admin: the
+role is granted only from the server's command line to a separate account with a confirmed email,
+2FA and no workspace, so the test creates such an account and runs `apps/api/dist/cli.js
+platform-admin grant` (`support/platform-admin.ts`). It changes `announcement.text` and empties it
+again.
+
 `tests/auth.setup.ts` signs in as the seeded member once and saves `playwright/.auth/user.json`.
 The `chromium` project reuses that state for normal tests. Ordinary authenticated tests import
 `test` from `../support/test.js`: after each test the fixture writes the current cookie jar back to
