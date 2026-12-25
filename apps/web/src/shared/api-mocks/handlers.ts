@@ -3015,7 +3015,7 @@ export function createApiHandlers(options: CreateApiHandlersOptions = {}) {
     ...createAuthSessionHandlers(),
     ...createEmailVerificationHandlers(),
     ...createEmailLinkHandlers(),
-    ...createUserHandlers(user),
+    ...createUserHandlers(user, channels),
     // The default caller is no platform admin: /api/admin/* answers 404 like the api (UL-546).
     ...createAdminHandlers(options.admin ?? {}),
   ];
@@ -3139,12 +3139,12 @@ function createEmailLinkHandlers() {
  * handler answers faker data and the header would never show the saved name). The body is
  * checked against the same contract schema the real API applies.
  */
-function createUserHandlers(user: typeof currentUser) {
+function createUserHandlers(user: typeof currentUser, channels: ReadonlyMap<string, MockChannel>) {
   // "Do not disturb" (UL-351): off until a story or test switches it on.
   let dndUntil: Date | null = null;
   let workHours: WorkHours | null = null;
-  // Channel notification levels (UL-348): "all" until a story or test chooses another. The mock
-  // does not know a channel's project, so a channel without a level is at the default.
+  // Channel notification levels (UL-348): "all" until a story or test chooses another. A
+  // channel without a level of its own follows its project, like in the api.
   const notificationLevels = new Map<string, NotificationLevel>();
   // Levels of projects (UL-349), by `slug/key`.
   const projectLevels = new Map<string, NotificationLevel>();
@@ -3158,8 +3158,17 @@ function createUserHandlers(user: typeof currentUser) {
     http.get('*/api/users/me/dnd', dndStatus),
     // The bell badge (UL-342): nothing unread until a story or test answers otherwise.
     http.get('*/api/notifications/unread-count', () => HttpResponse.json({ unreadCount: 0 })),
-    http.get<{ channelId: string }>('*/api/channels/:channelId/notification-level', ({ params }) =>
-      HttpResponse.json(levelResponse(notificationLevels.get(params.channelId), 'CHANNEL')),
+    http.get<{ channelId: string }>(
+      '*/api/channels/:channelId/notification-level',
+      ({ params }) => {
+        const own = notificationLevels.get(params.channelId);
+        if (own) return HttpResponse.json(levelResponse(own, 'CHANNEL'));
+        const channel = channels.get(params.channelId);
+        const inherited = channel?.projectKey
+          ? projectLevels.get(`${channel.workspaceSlug}/${channel.projectKey}`)
+          : undefined;
+        return HttpResponse.json(levelResponse(inherited, 'PROJECT'));
+      },
     ),
     http.put<{ channelId: string }>(
       '*/api/channels/:channelId/notification-level',
