@@ -875,8 +875,7 @@ without persistence, on loopback, with its own password.
 (v1.14.0+). When someone loses access to a channel, the server refuses their join tokens signed
 before the revocation cutoff, so they cannot rejoin with a token issued earlier. The list is kept
 in `livekit-redis` for 11m10s, longer than a join token lives (10 minutes). A restart of
-`livekit-redis` forgets it; that reopens the window only for tokens issued less than 10 minutes
-before a removal.
+`livekit-redis` forgets it, so a LiveKit pause (below) must follow.
 
 **Durable revocations and `VOICE_ACCESS_PROTOCOL` (UL-767, ADR-0010).** Since UL-767, removing or
 losing membership (channel remove/leave, project remove/leave, workspace removal) writes a
@@ -940,9 +939,16 @@ consumer for `voice.access` (so they never read that Redis queue).
   while LiveKit is down, and the user would join after the start and stay. Do _voice off_ there before the stop
   and _voice on_ after the start.
 
-- _Hold deploys_ of a stack: production, publish no release; staging, which deploys on every green push to `main`,
+- _Hold deploys_ of a stack: production, publish no release and no pre-release (both deploy production); staging,
+  which deploys on every green push to `main`,
   `gh workflow disable staging.yml` (afterwards `gh workflow enable staging.yml`). Check that no deploy is
   running or waiting already.
+- _A deploy that was killed_ (reboot, lost SSH, the job's time limit) cleans nothing up: old and new api may both
+  serve, and `.env` may name either tag. First see which image each container runs: `docker compose ps -a api worker`.
+  If the images are mixed or not those of the tag you were deploying, run `scripts/deploy.sh <that tag>` again, tag
+  and commit named explicitly, until it exits with 0; if a UL-767 tag cannot get there, do the code rollback. A
+  killed _voice on_ starts again from its step 2; after any other killed deploy that only changed `.env`, run the same
+  deploy again until it exits with 0 (the images do not show that mix). The failure branches below are only for a script that ended by itself.
 - _Voice off_. Hold deploys. Comment out all four `LIVEKIT_*` in `.env` (some but not all fail at start) and run
   `scripts/deploy.sh <running tag> --no-pull` with that tag's commit checked out, until it exits with 0. While it
   replaces replicas, one with voice can sign a token and one without drops the removal, so a LiveKit pause must
@@ -1068,9 +1074,9 @@ _voice off_ and then a LiveKit pause. To switch it on, now or for the first time
 
 Losing **app Redis** (`REDIS_URL`, BullMQ jobs and Job Schedulers) is fully recoverable from Postgres
 by the recovery sweep (and unprocessed outbox rows by the relay). Losing **LiveKit Redis**
-(`livekit-redis`) is separate: its token revocation list is not persisted, so revocation recovery
-cannot restore it — already-disconnected users' old tokens could rejoin only within the 10-minute
-token TTL window until they expire.
+(`livekit-redis`) is separate: its token revocation list is not persisted, and completed revocations do not run
+again. A removed user whose token is still valid could rejoin and stay, because LiveKit renews it. So after
+`livekit-redis` was restarted (a server reboot too) or lost, always make a LiveKit pause.
 
 **How clients reach it.** Three paths, each with its own rule:
 

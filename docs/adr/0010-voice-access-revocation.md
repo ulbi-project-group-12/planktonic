@@ -443,9 +443,8 @@ worker; then switch to `generation`.
 - Losing the **app Redis** (BullMQ jobs and scheduler entries) is recovered from Postgres by §6:
   revocation rows remain uncompleted and get fresh jobs with the same `jobId`.
 - Losing **LiveKit's Redis** (room state and token revocation list, non-persistent, TTL 11m10s) is
-  **not** recovered by this mechanism. Already-connected participants are re-removed only while a
-  revocation is still pending; token-rejoin protection against tokens signed before the cutoff is
-  bounded by the 10-minute token TTL, exactly as before UL-767.
+  **not** recovered by this mechanism: completed revocations do not run again. A removed user whose token is
+  still valid could rejoin and stay, because LiveKit renews it. A LiveKit pause (§8) must follow.
 
 ### 10. Voice switched off (empty `LIVEKIT_*`)
 
