@@ -1,6 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { renderWithApi } from '@/shared/lib/testing';
+import { server } from '@/shared/api-mocks-node';
+import { providerFirstHtmlTests, renderWithApi } from '@/shared/lib/testing';
 import { RegisterPage } from './register-page';
 
 vi.mock('next/navigation', () => ({
@@ -69,4 +70,7 @@ describe('the GitHub terms line', () => {
     expect(line).toHaveTextContent('By continuing with GitHub, you accept the terms of use');
     expect(within(line!).queryByRole('dialog')).not.toBeInTheDocument();
   });
+});
+describe('provider availability before first HTML (UL-749)', () => {
+  providerFirstHtmlTests(server, (p) => <RegisterPage providers={p} />);
 });

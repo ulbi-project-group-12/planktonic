@@ -18,6 +18,15 @@ export const AdminWorkspaceSort = z.enum(['newest', 'name', 'members', 'storage'
 export type AdminWorkspaceSort = z.infer<typeof AdminWorkspaceSort>;
 
 /**
+ * A bound of the creation period, at most to the millisecond: that is what `created_at` holds, and
+ * finer digits would be dropped on the way to the database.
+ */
+const createdBound = z.iso
+  .datetime({ offset: true })
+  .refine((value) => !/\.\d{4}/.test(value), 'At most three digits of a second')
+  .meta({ description: 'ISO 8601 with an offset; at most three digits of a second.' });
+
+/**
  * Query of `GET /api/admin/workspaces`. Every field arrives as a string; unknown keys are dropped.
  *
  * - `q`: part of the name or the slug, any case; `%` and `_` are ordinary characters.
@@ -33,13 +42,13 @@ export type AdminWorkspaceSort = z.infer<typeof AdminWorkspaceSort>;
 export const AdminWorkspacesQuerySchema = z
   .object({
     q: AdminSearchTextSchema.optional(),
-    createdFrom: z.iso.datetime({ offset: true }).optional(),
-    createdTo: z.iso.datetime({ offset: true }).optional(),
+    createdFrom: createdBound.optional(),
+    createdTo: createdBound.optional(),
     sort: AdminWorkspaceSort.default('newest'),
     cursor: z
       .string()
       .max(ADMIN_WORKSPACES_CURSOR_MAX_LENGTH)
-      .regex(/^w\.[A-Za-z0-9_-]+$/, 'cursor must be a nextCursor returned by a previous page')
+      .regex(/^[A-Za-z0-9_-]+$/, 'cursor must be a nextCursor returned by a previous page')
       .optional(),
     limit: integerText(ADMIN_WORKSPACES_PAGE_LIMIT)
       .pipe(z.number().min(1).max(ADMIN_WORKSPACES_PAGE_LIMIT))

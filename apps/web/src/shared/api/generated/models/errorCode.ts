@@ -203,6 +203,7 @@ export const ErrorCode = {
   messageclient_msg_id_reused: 'message.client_msg_id_reused',
   messagesend_forbidden: 'message.send_forbidden',
   messagenot_found: 'message.not_found',
+  notificationnot_found: 'notification.not_found',
   messageedit_forbidden: 'message.edit_forbidden',
   messagedelete_forbidden: 'message.delete_forbidden',
   messageversion_conflict: 'message.version_conflict',

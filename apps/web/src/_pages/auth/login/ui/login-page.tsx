@@ -13,7 +13,7 @@ import { LoginForm } from './login-form';
 
 export function LoginPage({
   next,
-  providers = {},
+  providers = { google: false, apple: false },
 }: { next?: string; providers?: SignInProviders } = {}) {
   const t = useTranslations('auth');
   return (
@@ -52,8 +52,8 @@ export function LoginPage({
           >
             {t('login.emailLink')}
           </NextLink>
-          {providers.google === false ? null : <GoogleSignIn next={next} mode="signin" />}
-          {providers.apple === false ? null : <AppleSignIn next={next} mode="signin" />}
+          {providers.google ? <GoogleSignIn next={next} mode="signin" /> : null}
+          {providers.apple ? <AppleSignIn next={next} mode="signin" /> : null}
           {/* A plain anchor, never the router: the api's start route answers with a redirect
             chain to GitHub and back, and only a full navigation can follow it. */}
           <a

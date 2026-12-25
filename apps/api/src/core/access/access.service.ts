@@ -192,7 +192,11 @@ export class AccessService {
     user: { id: string },
     workspaceId: string,
   ): Promise<'all' | 'member' | null> {
-    const role = await this.getWorkspaceRole(user, workspaceId);
+    return this.projectReadScopeOf(await this.getWorkspaceRole(user, workspaceId));
+  }
+
+  /** `projectReadScope` for a role already read under transaction row locks. */
+  projectReadScopeOf(role: WsRole | null): 'all' | 'member' | null {
     if (role === OWNER || role === ADMIN) return 'all';
     return role === MEMBER ? 'member' : null;
   }
@@ -401,6 +405,15 @@ export class AccessService {
       return channelType === 'PUBLIC' || channelRole !== null;
     }
     return false;
+  }
+
+  /**
+   * The `project.read` row of the matrix for roles already read under row locks: a workspace OWNER
+   * or ADMIN sees every project, a MEMBER only their own.
+   */
+  canReadProjectFacts(workspaceRole: WsRole | null, projectRole: ProjectRole | null): boolean {
+    if (workspaceRole === null) return false;
+    return workspaceRole === OWNER || workspaceRole === ADMIN || projectRole !== null;
   }
 
   /** Task visibility in this slice is project membership plus active workspace membership. */
@@ -612,6 +625,22 @@ export class AccessService {
       ActorContext.isImpersonating(),
     );
     return rows.map(({ id }) => id);
+  }
+
+  /**
+   * Ids of the workspace's projects whose content (tasks, decisions) `user` may read: the rule of
+   * `canReadTaskFacts` and `canReadDecisionFacts` as a list, not a new one. A workspace admin
+   * outside a project manages it without reading its content, so it is not listed. It says nothing
+   * about the project's channels: those are `listReadableChannelIds`.
+   */
+  async listContentReadableProjectIds(
+    user: { id: string },
+    workspaceId: string,
+    projectId?: string,
+  ): Promise<string[]> {
+    if ((await this.getWorkspaceRole(user, workspaceId)) === null) return [];
+    const rows = await this.repository.listMemberProjectIds(user.id, workspaceId, projectId);
+    return rows.map((row) => row.projectId);
   }
 
   /**

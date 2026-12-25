@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { CreateChannelRequest, DirectMessagePeer, UpdateChannelRequest } from '@app/contracts';
+import { withDeadlockRetry } from '../../core/prisma/deadlock.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import {
   ChannelRole,
@@ -383,6 +384,17 @@ export class ChannelsRepository {
   }
 
   /**
+   * A transaction that locks its channel row `FOR UPDATE` and then membership rows, run again when
+   * PostgreSQL picks it as a deadlock victim. A project or workspace removal holds the membership
+   * first, and its insert of a missing `voice_access_states` row takes `FOR KEY SHARE` on the
+   * channel through the foreign key (UL-767), so the two can wait for each other. `run` reads every
+   * fact it decides on inside the transaction, so a repeat sees the committed removal.
+   */
+  private changeUnderChannelLock<T>(run: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return withDeadlockRetry(() => this.prisma.$transaction(run));
+  }
+
+  /**
    * Update a manageable channel inside a transaction: re-read the channel and the memberships
    * under row locks, re-apply the management rule, refuse to touch an archived channel, and
    * atomically set `archivedAt` from the database clock. Returns:
@@ -406,7 +418,7 @@ export class ChannelsRepository {
     }) => boolean,
   ): Promise<ChannelRow | undefined | null | 'forbidden'> {
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.changeUnderChannelLock(async (tx) => {
         const [channel] = await tx.$queryRaw<
           {
             id: string;
@@ -599,7 +611,7 @@ export class ChannelsRepository {
     recipientId: string,
     ttlMs: number,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    return this.changeUnderChannelLock(async (tx) => {
       const channel = await this.lockPrivateChannel(tx, slug, channelId);
       if (!channel) return 'channel_not_found';
 
@@ -629,8 +641,14 @@ export class ChannelsRepository {
     });
   }
 
-  async acceptInvite(slug: string, channelId: string, inviteId: string, userId: string) {
-    return this.prisma.$transaction(async (tx) => {
+  async acceptInvite(
+    slug: string,
+    channelId: string,
+    inviteId: string,
+    userId: string,
+    afterGranted?: (tx: Prisma.TransactionClient, channelIds: readonly string[]) => Promise<void>,
+  ) {
+    return this.changeUnderChannelLock(async (tx) => {
       const channel = await this.lockPrivateChannel(tx, slug, channelId);
       if (!channel || channel.archivedAt) return 'not_found';
 
@@ -644,17 +662,18 @@ export class ChannelsRepository {
       if (activeMembers.length === 0) return 'not_found';
       if (invite.expiresAt.getTime() <= Date.now()) return 'expired';
 
-      await tx.channelMember.createMany({
+      const granted = await tx.channelMember.createMany({
         data: { channelId, userId, role: ChannelRole.MEMBER },
         skipDuplicates: true,
       });
       await tx.channelInvite.delete({ where: { id: invite.id } });
+      if (granted.count > 0) await afterGranted?.(tx, [channel.id]);
       return tx.channel.findUniqueOrThrow({ where: { id: channelId }, select: channelSelect });
     });
   }
 
   async revokeInvite(slug: string, channelId: string, inviteId: string, userId: string) {
-    return this.prisma.$transaction(async (tx) => {
+    return this.changeUnderChannelLock(async (tx) => {
       // Accept and revoke take the same channel lock before checking the invitation.
       const channel = await this.lockPrivateChannel(tx, slug, channelId);
       if (!channel) return 'channel_not_found';
@@ -777,8 +796,14 @@ export class ChannelsRepository {
     });
   }
 
-  async removeMember(slug: string, channelId: string, actorId: string, targetId: string) {
-    return this.prisma.$transaction(async (tx) => {
+  async removeMember(
+    slug: string,
+    channelId: string,
+    actorId: string,
+    targetId: string,
+    afterRemoved?: (tx: Prisma.TransactionClient, channelIds: readonly string[]) => Promise<void>,
+  ) {
+    return this.changeUnderChannelLock(async (tx) => {
       const channel = await this.lockPrivateChannel(tx, slug, channelId);
       if (!channel) return 'channel_not_found';
 
@@ -789,7 +814,11 @@ export class ChannelsRepository {
       const removed = await tx.channelMember.deleteMany({
         where: { channelId, userId: targetId },
       });
-      return removed.count === 0 ? 'member_not_found' : 'removed';
+      if (removed.count === 0) return 'member_not_found';
+      // Durable voice revocation + outbox in this transaction, after the membership is gone
+      // and with the channel lock still held (UL-767); voice states lock last.
+      await afterRemoved?.(tx, [channel.id]);
+      return 'removed';
     });
   }
 
@@ -807,9 +836,15 @@ export class ChannelsRepository {
     const forUpdate = lock ? Prisma.sql`FOR UPDATE OF c` : Prisma.empty;
     const types = privateOnly ? Prisma.sql`('PRIVATE')` : Prisma.sql`('PUBLIC', 'PRIVATE')`;
     const [channel] = await tx.$queryRaw<
-      { workspaceId: string; projectId: string; type: ChannelType; archivedAt: Date | null }[]
+      {
+        id: string;
+        workspaceId: string;
+        projectId: string;
+        type: ChannelType;
+        archivedAt: Date | null;
+      }[]
     >`
-      SELECT c.workspace_id AS "workspaceId", c.project_id AS "projectId",
+      SELECT c.id, c.workspace_id AS "workspaceId", c.project_id AS "projectId",
              c.type, c.archived_at AS "archivedAt"
       FROM channels c JOIN workspaces w ON w.id = c.workspace_id
       WHERE c.id = ${channelId}::uuid AND w.slug = ${slug}
@@ -826,7 +861,7 @@ export class ChannelsRepository {
     targetId: string,
     role: ChannelRole,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    return this.changeUnderChannelLock(async (tx) => {
       // Serialize role changes with each other and with channel membership changes.
       const channel = await this.findProjectChannel(tx, slug, channelId);
       if (!channel) return 'channel_not_found';
@@ -895,8 +930,8 @@ export class ChannelsRepository {
    * leave serializes with the other membership changes of the same conversation.
    */
   private async lockGroupChannel(tx: Prisma.TransactionClient, slug: string, channelId: string) {
-    const [channel] = await tx.$queryRaw<{ workspaceId: string }[]>`
-      SELECT c.workspace_id AS "workspaceId"
+    const [channel] = await tx.$queryRaw<{ channelId: string; workspaceId: string }[]>`
+      SELECT c.id AS "channelId", c.workspace_id AS "workspaceId"
       FROM channels c JOIN workspaces w ON w.id = c.workspace_id
       WHERE c.id = ${channelId}::uuid AND w.slug = ${slug} AND c.type = 'GROUP'
       FOR UPDATE OF c
@@ -911,14 +946,20 @@ export class ChannelsRepository {
    * to leave just leaves: the group and its history stay, readable by nobody. A leaver comes back
    * only through a new GROUP.
    */
-  async leaveChannel(slug: string, channelId: string, userId: string) {
-    return this.prisma.$transaction(async (tx) => {
+  async leaveChannel(
+    slug: string,
+    channelId: string,
+    userId: string,
+    afterRemoved?: (tx: Prisma.TransactionClient, channelIds: readonly string[]) => Promise<void>,
+  ) {
+    return this.changeUnderChannelLock(async (tx) => {
       const group = await this.lockGroupChannel(tx, slug, channelId);
       if (group) {
         const active = await this.lockActiveWorkspaceMembers(tx, group.workspaceId, [userId]);
         if (active.length === 0) return 'channel_not_found';
         const left = await tx.channelMember.deleteMany({ where: { channelId, userId } });
         if (left.count === 0) return 'channel_not_found';
+        await afterRemoved?.(tx, [group.channelId]);
         return { result: 'removed' as const, type: ChannelType.GROUP, successorId: undefined };
       }
 
@@ -937,6 +978,7 @@ export class ChannelsRepository {
             })
           : undefined;
 
+      await afterRemoved?.(tx, [channel.id]);
       return { result: 'removed' as const, type: ChannelType.PRIVATE, successorId };
     });
   }

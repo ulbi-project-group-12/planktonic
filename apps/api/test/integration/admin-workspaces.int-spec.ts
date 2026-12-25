@@ -430,6 +430,25 @@ describe('GET /admin/workspaces', () => {
     }
   });
 
+  it('reads on after the cursor row is deleted, and hides the name in the cursor', async () => {
+    const support = await admin();
+    const gone = await workspace('alpha-secret-name');
+    await workspace('bravo');
+    await workspace('charlie');
+    const first = await list(support.header, '?sort=name&limit=1');
+    const cursor = first.nextCursor!;
+    expect(Buffer.from(cursor, 'base64url').toString('latin1')).not.toContain('alpha-secret-name');
+
+    await stand.prisma.message.deleteMany({ where: { channelId: gone.channelId } });
+    await stand.prisma.channel.delete({ where: { id: gone.channelId } });
+    await stand.prisma.workspaceMember.deleteMany({ where: { workspaceId: gone.id } });
+    await stand.prisma.workspace.delete({ where: { id: gone.id } });
+    const second = await list(support.header, `?sort=name&limit=5&cursor=${cursor}`);
+
+    expect(names(second)).toEqual(['bravo', 'charlie']);
+    expect(second.nextCursor).toBeNull();
+  });
+
   it('refuses a broken cursor and one of another sort, journaling nothing', async () => {
     const support = await admin();
     await workspace('One');
@@ -438,7 +457,7 @@ describe('GET /admin/workspaces', () => {
 
     for (const query of [
       `?cursor=${UNKNOWN_ID}`,
-      '?cursor=w.bm90LWpzb24',
+      '?cursor=bm90LWpzb24',
       `?sort=members&cursor=${nextCursor!}`,
     ]) {
       const response = await call('GET', `/admin/workspaces${query}`, support.header);

@@ -198,6 +198,9 @@ services:
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
       LIVEKIT_ROOM_PREFIX: ${LIVEKIT_ROOM_PREFIX:-}
+      # Voice access protocol (UL-767, ADR-0010): empty = legacy (stage 1); worker inherits the
+      # same anchor so api and worker agree on identity and revocation rules.
+      VOICE_ACCESS_PROTOCOL: ${VOICE_ACCESS_PROTOCOL:-legacy}
     depends_on:
       postgres:
         condition: service_healthy
@@ -274,6 +277,8 @@ services:
       context: .
       dockerfile: apps/web/Dockerfile
     environment:
+      # The Next server asks the api for web sign-in availability (UL-749).
+      API_INTERNAL_URL: http://api:3001
       # A local stack: the built image serves the prototype routes too (UL-471).
       ENABLE_PROTOTYPES: ${ENABLE_PROTOTYPES:-true}
       # The AI panel (UL-401): off unless exactly `true`.

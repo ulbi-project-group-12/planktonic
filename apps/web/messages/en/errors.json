@@ -217,6 +217,9 @@
       "forward_forbidden": "A message from a private channel or a conversation cannot be forwarded to a public channel.",
       "react_forbidden": "You cannot react to messages in this channel."
     },
+    "notification": {
+      "not_found": "Notification not found."
+    },
     "scheduled_message": {
       "not_found": "Scheduled message not found: it may have been sent or deleted already.",
       "send_at_invalid": "Pick a time in the future, at most a year ahead.",

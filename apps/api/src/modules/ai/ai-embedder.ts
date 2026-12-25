@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Logger } from '@nestjs/common';
 import OpenAI, { APIError } from 'openai';
 import { AI_CHUNK_DIM, type EmbedEnv } from '../../core/config/worker-env.js';
@@ -36,12 +37,15 @@ export interface AiEmbedRequest {
   inputs: readonly string[];
   /** The priority of the job that asks: background work leaves a part of the limits to people. */
   priority: AiPriority;
+  /** Runs once a slot is taken, right before the request goes out; a throw stops it unsent. */
+  beforeSend?: () => Promise<void>;
   signal?: AbortSignal;
 }
 
 export interface AiEmbedResult {
   /** One vector of AI_CHUNK_DIM numbers, finite in float4, per input, in the order of the inputs. */
   vectors: number[][];
+  /** As `AiEmbedder.model`: a search compares only rows of this one. */
   model: string;
   tokens: number;
 }
@@ -76,6 +80,17 @@ export function aiEmbedderConfigFromEnv(env: EmbedEnv): AiEmbedderConfig | null 
   };
 }
 
+/**
+ * What rows of `ai_chunks` name as their model: the provider's name for it and a short hash of the
+ * endpoint. Another endpoint may give vectors of another space under the same name, and those must
+ * neither count as indexed nor be compared. The key of the endpoint is no part of it.
+ */
+export function storedModelName({ model, baseURL }: { model: string; baseURL: string }): string {
+  const { origin, pathname } = new URL(baseURL);
+  const endpoint = createHash('sha256').update(`${origin}${pathname.replace(/\/+$/, '')}`);
+  return `${model}@${endpoint.digest('hex').slice(0, 12)}`;
+}
+
 /** No tokenizer here: two characters per token is a rough guess, corrected by the real usage. */
 export function estimateEmbedTokens(inputs: readonly string[]): number {
   const chars = inputs.reduce((total, input) => total + input.length, 0);
@@ -92,11 +107,14 @@ export function estimateEmbedTokens(inputs: readonly string[]): number {
 export class AiEmbedder {
   private readonly logger = new Logger(AiEmbedder.name);
   private readonly client: OpenAI | null;
+  /** What every vector is stored and searched under, see `storedModelName`; null without a provider. */
+  readonly model: string | null;
 
   constructor(
     private readonly config: AiEmbedderConfig | null,
     private readonly gate: ProviderGate,
   ) {
+    this.model = config === null ? null : storedModelName(config);
     this.client =
       config === null
         ? null
@@ -116,18 +134,14 @@ export class AiEmbedder {
     return this.client !== null;
   }
 
-  /** The model every vector comes from; null without a provider. */
-  get model(): string | null {
-    return this.config?.model ?? null;
-  }
-
   /** The most inputs of one call. */
   get batchSize(): number {
     return this.config?.batchSize ?? 1;
   }
 
-  async embed({ inputs, priority, signal }: AiEmbedRequest): Promise<AiEmbedResult> {
-    if (this.client === null || this.config === null) throw new AiEmbedNotConfiguredError();
+  async embed({ inputs, priority, beforeSend, signal }: AiEmbedRequest): Promise<AiEmbedResult> {
+    if (this.client === null || this.config === null || this.model === null)
+      throw new AiEmbedNotConfiguredError();
     const { model, batchSize, limits } = this.config;
     // A larger call could cost more than a whole day allows and wait for ever.
     if (
@@ -143,6 +157,13 @@ export class AiEmbedder {
     const estimate = estimateEmbedTokens(inputs);
     const slot = await this.gate.acquire(AI_EMBED_GATE_KEY, priority, { limits, cost: estimate });
     if (!slot.allowed) throw new ProviderGateBusyError(slot);
+    try {
+      await beforeSend?.();
+    } catch (error) {
+      // Nothing was sent, so the tokens go back to the day.
+      await this.gate.settle(AI_EMBED_GATE_KEY, priority, -estimate, slot.day);
+      throw error;
+    }
 
     const call = `model=${model} inputs=${String(inputs.length)}`;
     // One limit for the whole call, a body that never comes included.
@@ -183,12 +204,13 @@ export class AiEmbedder {
 
     const vectors = readVectors(response, inputs.length);
     const usage = `${call} tokens=${String(tokens)} durationMs=${durationSince(startedAt)}`;
-    if (typeof vectors === 'string') {
-      this.logger.warn(`embed rejected problem=${vectors} ${usage}`);
-      throw new AiEmbedResponseInvalidError(vectors, model, tokens);
+    if (!Array.isArray(vectors)) {
+      const { problem, inputs: refused, usable } = vectors;
+      this.logger.warn(`embed rejected problem=${problem} ${usage}`);
+      throw new AiEmbedResponseInvalidError(problem, model, tokens, refused, usable);
     }
     this.logger.log(`embed ok ${usage}`);
-    return { vectors, model, tokens };
+    return { vectors, model: this.model, tokens };
   }
 }
 
@@ -223,28 +245,45 @@ function reportedTokens(
 }
 
 /** The vectors in the order of the inputs, or why the answer cannot be used. */
-function readVectors(response: unknown, count: number): number[][] | AiEmbedResponseProblem {
+function readVectors(
+  response: unknown,
+  count: number,
+):
+  | number[][]
+  | { problem: AiEmbedResponseProblem; inputs?: number[]; usable?: Map<number, number[]> } {
   const items = field(response, 'data');
-  if (!Array.isArray(items) || items.length !== count) return 'count';
+  if (!Array.isArray(items) || items.length !== count) return { problem: 'count' };
   const byIndex = new Map<number, unknown>();
   for (const item of items as unknown[]) {
     const index = field(item, 'index');
     if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index >= count)
-      return 'index';
+      return { problem: 'index' };
     byIndex.set(index, field(item, 'embedding'));
   }
   // `count` items on fewer places: some input has two vectors and another one none.
-  if (byIndex.size !== count) return 'index';
+  if (byIndex.size !== count) return { problem: 'index' };
 
-  const vectors: number[][] = [];
+  const usable = new Map<number, number[]>();
+  // These two depend on the text, so the caller learns which ones: the rest can go without them.
+  const refused: number[] = [];
+  let problem: AiEmbedResponseProblem | undefined;
   for (let index = 0; index < count; index += 1) {
     const vector = byIndex.get(index);
-    if (!Array.isArray(vector) || vector.length !== AI_CHUNK_DIM) return 'dimension';
-    if (!(vector as unknown[]).every(isFloat4)) return 'not_a_number';
-    if (!hasDirection(vector as number[])) return 'no_direction';
-    vectors.push(vector as number[]);
+    if (!Array.isArray(vector) || vector.length !== AI_CHUNK_DIM) return { problem: 'dimension' };
+    const bad = vectorProblem(vector);
+    if (bad === undefined) {
+      usable.set(index, vector as number[]);
+    } else {
+      problem ??= bad;
+      refused.push(index);
+    }
   }
-  return vectors;
+  return problem === undefined ? [...usable.values()] : { problem, inputs: refused, usable };
+}
+
+function vectorProblem(vector: unknown[]): 'not_a_number' | 'no_direction' | undefined {
+  if (!vector.every(isFloat4)) return 'not_a_number';
+  return hasDirection(vector as number[]) ? undefined : 'no_direction';
 }
 
 /** The column holds float4: a number that is finite here may still be too large for it. */

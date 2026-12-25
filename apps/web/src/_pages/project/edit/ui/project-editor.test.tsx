@@ -1,8 +1,10 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { expect, it, vi } from 'vitest';
 import { projectKeys, useProjects } from '@/entities/project';
+import { subscribeToChannelAccess } from '@/entities/channel';
+import { createQueryClient } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { ProjectEditor } from './project-editor';
@@ -190,4 +192,74 @@ it('says in English that the edit right is missing', async () => {
   renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />);
   expect(await screen.findByText('You can’t edit this project')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Back to project' })).toBeInTheDocument();
+});
+
+it.each([
+  [503, true],
+  [403, false],
+  [404, false],
+])('keeps the typed text after a later %i only if access is not lost', async (status, kept) => {
+  let fail = false;
+  server.use(
+    http.get(`${url}/${key}`, () =>
+      fail
+        ? HttpResponse.json({ statusCode: status, message: 'no' }, { status })
+        : HttpResponse.json({ ...original, canEditProject: true }),
+    ),
+  );
+  const user = userEvent.setup();
+  const { queryClient } = renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />, {
+    locale: 'ru',
+  });
+  const name = await screen.findByRole('textbox', { name: 'Название' });
+  await user.type(name, ' черновик');
+
+  fail = true;
+  await act(async () => {
+    await queryClient.invalidateQueries({ queryKey: projectKeys.detail(slug, key) });
+    // The screen follows the answer by a timer tick.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+
+  if (kept) {
+    expect(name).toBeInTheDocument();
+    expect(name).toHaveValue(`${original.name} черновик`);
+  } else {
+    await waitFor(() => {
+      expect(name).not.toBeInTheDocument();
+    });
+  }
+});
+
+it('stays closed after a refusal through a 5xx until a read succeeds (UL-845)', async () => {
+  let status = 200;
+  server.use(
+    http.get(`${url}/${key}`, () =>
+      status === 200
+        ? HttpResponse.json({ ...original, canEditProject: true })
+        : HttpResponse.json({ statusCode: status, message: 'no' }, { status }),
+    ),
+  );
+  const queryClient = createQueryClient({ retry: false });
+  const stop = subscribeToChannelAccess(queryClient, { on: vi.fn(), off: vi.fn() } as never);
+  renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />, {
+    locale: 'ru',
+    queryClient,
+  });
+  await screen.findByRole('textbox', { name: 'Название' });
+  const readAs = async (next: number) => {
+    status = next;
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: projectKeys.detail(slug, key) });
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+  };
+
+  await readAs(404);
+  expect(screen.queryByRole('textbox', { name: 'Название' })).not.toBeInTheDocument();
+  await readAs(500);
+  expect(screen.queryByRole('textbox', { name: 'Название' })).not.toBeInTheDocument();
+  await readAs(200);
+  expect(screen.getByRole('textbox', { name: 'Название' })).toHaveValue(original.name);
+  stop();
 });

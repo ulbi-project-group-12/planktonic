@@ -1,5 +1,7 @@
+import type { ConfigService } from '@nestjs/config';
 import { describe, expect, it, vi } from 'vitest';
 import type { AuditService } from '../../core/audit/audit.service.js';
+import type { Env } from '../../core/config/env.js';
 import { decodeCursor, encodeCursor } from './admin-workspaces.cursor.js';
 import type { AdminWorkspacesRepository } from './admin-workspaces.repository.js';
 import { AdminWorkspacesService } from './admin-workspaces.service.js';
@@ -13,6 +15,7 @@ const caller = {
 };
 const actor = { kind: 'user', userId: caller.userId, sessionId: caller.sessionId };
 const TX = { name: 'transaction' };
+const SECRET = 'unit-test-secret-of-at-least-32-characters';
 
 const rows = IDS.map((id) => ({
   id,
@@ -36,6 +39,7 @@ function setup({ found = rows, card = true } = {}) {
   const service = new AdminWorkspacesService(
     repository as unknown as AdminWorkspacesRepository,
     { record } as unknown as AuditService,
+    { getOrThrow: () => SECRET } as unknown as ConfigService<Env>,
   );
   return { service, record, list: repository.list };
 }
@@ -48,7 +52,7 @@ describe('AdminWorkspacesService', () => {
 
     expect(page.items.map((item) => item.id)).toEqual([IDS[0]]);
     expect(page.items[0]!.fileBytes).toBe('9007199254740993');
-    expect(decodeCursor(page.nextCursor!, 'name')).toEqual({
+    expect(decodeCursor(page.nextCursor!, 'name', SECRET)).toEqual({
       sort: 'name',
       value: 'acme',
       id: IDS[0],
@@ -82,7 +86,7 @@ describe('AdminWorkspacesService', () => {
   it('reads on from the values in the cursor and journals its id alone', async () => {
     const { service, record, list } = setup({ found: [] });
     const from = { sort: 'name' as const, value: 'secret name', id: IDS[1]! };
-    const query = { sort: 'name' as const, cursor: encodeCursor(from), limit: 50 };
+    const query = { sort: 'name' as const, cursor: encodeCursor(from, SECRET), limit: 50 };
 
     await service.list(query, caller);
 
@@ -93,7 +97,7 @@ describe('AdminWorkspacesService', () => {
 
   it('refuses a cursor of another sort, without a read or a record', async () => {
     const { service, record, list } = setup();
-    const cursor = encodeCursor({ sort: 'newest', id: IDS[0]! });
+    const cursor = encodeCursor({ sort: 'newest', id: IDS[0]! }, SECRET);
 
     await expect(service.list({ sort: 'name', cursor, limit: 50 }, caller)).rejects.toMatchObject({
       status: 400,

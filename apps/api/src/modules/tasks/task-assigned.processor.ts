@@ -3,24 +3,33 @@ import type { Job } from 'bullmq';
 import type { TaskAssignedPayload } from '../../core/outbox/outbox-events.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueProcessor } from '../../core/queue/queue-processor.js';
-
-export interface TaskAssignedResult {
-  dedupeKey: string;
-}
+import {
+  outboxEventId,
+  type TaskNotificationResult,
+  TaskNotifierService,
+} from './task-notifier.service.js';
 
 /**
- * The `task.assigned` queue (UL-292): for now only logs the assignment. The real recipient — the
- * in-app and Telegram notification — arrives with UL-345 and must stay idempotent: the outbox
- * delivers at least once, so a job can run twice; `job.id` (the outbox id) and `dedupeKey` are the
- * keys to deduplicate on. A provider of `WorkerModule` only.
+ * The `task.assigned` queue (UL-292): tells the new assignee (UL-345), unless they assigned
+ * themselves (rule A1) or the task has moved on. One row per event, so a task handed back to the
+ * same person is news again. A provider of `WorkerModule` only.
  */
 @Processor(QUEUES.taskAssigned)
 export class TaskAssignedProcessor extends QueueProcessor {
-  process(job: Job<TaskAssignedPayload, TaskAssignedResult>): Promise<TaskAssignedResult> {
-    const { task, assignee, assignedBy, dedupeKey } = job.data;
-    this.logger.log(
-      `Task ${task.key} assigned to ${assignee.id} by ${assignedBy.id} (job ${String(job.id)}, ${dedupeKey})`,
-    );
-    return Promise.resolve({ dedupeKey });
+  constructor(private readonly notifier: TaskNotifierService) {
+    super();
+  }
+
+  async process(
+    job: Job<TaskAssignedPayload, TaskNotificationResult>,
+  ): Promise<TaskNotificationResult> {
+    const { task, assignee, assignedBy } = job.data;
+    return this.notifier.notify({
+      type: 'task_assigned',
+      task,
+      assigneeId: assignee.id,
+      actorId: assignedBy.id,
+      dedupeKey: `assign:${task.id}:${assignee.id}:${outboxEventId(job)}`,
+    });
   }
 }

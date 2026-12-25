@@ -16,7 +16,7 @@ import { RegisterForm } from './register-form';
  */
 export function RegisterPage({
   next,
-  providers = {},
+  providers = { google: false, apple: false },
 }: { next?: string; providers?: SignInProviders } = {}) {
   const t = useTranslations('auth');
   return (
@@ -44,8 +44,8 @@ export function RegisterPage({
             <span className="text-body-xs leading-6 text-fg-muted">{t('register.or')}</span>
             <div className="h-px flex-1 bg-line" />
           </div>
-          {providers.google === false ? null : <GoogleSignIn next={next} mode="signup" />}
-          {providers.apple === false ? null : <AppleSignIn next={next} mode="signup" />}
+          {providers.google ? <GoogleSignIn next={next} mode="signup" /> : null}
+          {providers.apple ? <AppleSignIn next={next} mode="signup" /> : null}
           {/* A plain anchor, never the router: the api's start route answers with a redirect
             chain to GitHub and back, and only a full navigation can follow it. */}
           <a

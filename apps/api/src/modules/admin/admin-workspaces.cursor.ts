@@ -1,3 +1,4 @@
+import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 import type { AdminWorkspacesQuery } from '@app/contracts';
 import { z } from 'zod';
 
@@ -24,16 +25,47 @@ const PositionSchema = z.discriminatedUnion('sort', [
 
 export type CursorPosition = z.infer<typeof PositionSchema>;
 
-/** `w.` marks the cursor for the log filter: it can hold a workspace's name. */
-export function encodeCursor(position: CursorPosition): string {
-  return `w.${Buffer.from(JSON.stringify(position)).toString('base64url')}`;
+/*
+ * The cursor travels in a query string, which proxies and older api replicas log as it is, and it
+ * can hold a workspace's name. So it is sealed with AES-256-GCM under a key derived from
+ * JWT_ACCESS_SECRET: it reads as noise everywhere but here. Rotating the secret only makes an open
+ * list start over.
+ */
+const IV_BYTES = 12;
+const TAG_BYTES = 16;
+/** The plain text is padded to a multiple of this, so its length says little about a name. */
+const BLOCK_BYTES = 128;
+
+function key(secret: string): Buffer {
+  return Buffer.from(hkdfSync('sha256', secret, '', 'admin-workspaces-cursor-v1', 32));
+}
+
+export function encodeCursor(position: CursorPosition, secret: string): string {
+  const json = Buffer.from(JSON.stringify(position));
+  // JSON.parse ignores the trailing spaces.
+  const plain = Buffer.alloc(Math.ceil(json.length / BLOCK_BYTES) * BLOCK_BYTES, ' ');
+  json.copy(plain);
+  const iv = randomBytes(IV_BYTES);
+  const cipher = createCipheriv('aes-256-gcm', key(secret), iv);
+  const sealed = Buffer.concat([cipher.update(plain), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), sealed]).toString('base64url');
+}
+
+function open(cursor: string, secret: string): unknown {
+  const bytes = Buffer.from(cursor, 'base64url');
+  const decipher = createDecipheriv('aes-256-gcm', key(secret), bytes.subarray(0, IV_BYTES), {
+    authTagLength: TAG_BYTES,
+  });
+  decipher.setAuthTag(bytes.subarray(IV_BYTES, IV_BYTES + TAG_BYTES));
+  const sealed = bytes.subarray(IV_BYTES + TAG_BYTES);
+  return JSON.parse(Buffer.concat([decipher.update(sealed), decipher.final()]).toString('utf8'));
 }
 
 /** The position in a cursor of this `sort`, or null for any other string. */
-export function decodeCursor(cursor: string, sort: Sort): CursorPosition | null {
+export function decodeCursor(cursor: string, sort: Sort, secret: string): CursorPosition | null {
   let parsed: unknown;
   try {
-    parsed = JSON.parse(Buffer.from(cursor.slice(2), 'base64url').toString('utf8'));
+    parsed = open(cursor, secret);
   } catch {
     return null;
   }

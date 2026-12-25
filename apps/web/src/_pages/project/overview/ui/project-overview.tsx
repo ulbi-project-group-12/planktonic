@@ -8,6 +8,7 @@ import { hasApiStatus, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
 import { buttonClassName } from '@/shared/ui/button';
+import { ProjectNotificationLevel } from './project-notification-level';
 
 interface ProjectOverviewProps {
   workspaceSlug: string;
@@ -38,7 +39,13 @@ export function ProjectOverview({ workspaceSlug, projectKey }: ProjectOverviewPr
     );
   }
 
-  if (project.isError) {
+  // A failed read in the background keeps the page and its open menu; a refusal closes it.
+  if (
+    project.isError &&
+    (project.data === undefined ||
+      hasApiStatus(project.error, 403) ||
+      hasApiStatus(project.error, 404))
+  ) {
     const notFound = hasApiStatus(project.error, 404);
     return (
       <main className={columnClass}>
@@ -116,6 +123,12 @@ export function ProjectOverview({ workspaceSlug, projectKey }: ProjectOverviewPr
           </Link>
         )}
       </div>
+      <ProjectNotificationLevel
+        key={`${workspaceSlug}/${projectKey}`}
+        workspaceSlug={workspaceSlug}
+        projectKey={projectKey}
+        projectName={project.data.name}
+      />
     </main>
   );
 }

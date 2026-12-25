@@ -11,6 +11,7 @@ import {
 import type { MessageSendFacts } from '../../core/access/access.service.js';
 import { OutboxService } from '../../core/outbox/outbox.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
+import { removeMessageFromIndex } from '../ai/index/ai-chunk.repository.js';
 import { markOwnMessageRead } from '../read-state/read-state.repository.js';
 import { messagePlainText } from './message-plain-text.js';
 
@@ -560,14 +561,9 @@ export class MessagesRepository {
       }
       // The text before the edit (UL-235), read under the row lock the UPDATE below would take
       // anyway, so no concurrent edit can change it in between.
-      const hadHere =
-        mentions !== undefined &&
-        mentionsHere(
-          (
-            await tx.$queryRaw<{ body: string }[]>`
-              SELECT body FROM messages WHERE id = ${messageId}::uuid FOR UPDATE`
-          )[0]?.body ?? '',
-        );
+      const [before] = await tx.$queryRaw<{ body: string; body_text: string }[]>`
+        SELECT body, body_text FROM messages WHERE id = ${messageId}::uuid FOR NO KEY UPDATE`;
+      const hadHere = mentions !== undefined && mentionsHere(before?.body ?? '');
       const { count } = await tx.message.updateMany({
         where: {
           id: messageId,
@@ -592,6 +588,10 @@ export class MessagesRepository {
         if (row === null) {
           throw new Error(`Message ${messageId} vanished after a successful conditional update`);
         }
+        // What was edited out leaves the AI search index now, as with a deletion (UL-389): the job
+        // may be a day late, or end without a new vector. The same text keeps its rows.
+        if (before?.body_text !== bodyText) await removeMessageFromIndex(tx, messageId);
+        await this.queueReindex(tx, facts, row);
         // A standup answer is a reply that mentions nobody (UL-373), however it is edited.
         const isStandupAnswer = row.kind === 'STANDUP' && row.parentId !== null;
         if (mentions === undefined || isStandupAnswer) return row;
@@ -670,10 +670,14 @@ export class MessagesRepository {
         await tx.mention.deleteMany({ where: { messageId } });
         // And the standup answer behind it (UL-373): it holds the same text (ADR-0003).
         await tx.standupAnswer.deleteMany({ where: { messageId } });
+        // And its text in the AI search index (UL-389): not through the queue, a late worker would
+        // still find it. The job below only builds the rest of its windows again.
+        await removeMessageFromIndex(tx, messageId);
         const row = await tx.message.findUnique({ where: { id: messageId } });
         if (row === null) {
           throw new Error(`Message ${messageId} vanished after a successful soft delete`);
         }
+        await this.queueReindex(tx, facts, row);
         return row;
       }
       const current = await tx.message.findUnique({ where: { id: messageId } });
@@ -685,6 +689,19 @@ export class MessagesRepository {
       if (!moderator && current.authorId !== caller) return 'forbidden';
       return current;
     });
+  }
+
+  /**
+   * Has the worker build the AI search windows of a changed message again (UL-389). Only what the
+   * index holds: channel messages, not replies, and no direct or group conversation.
+   */
+  private async queueReindex(
+    tx: Prisma.TransactionClient,
+    { channel }: MessageSendFacts,
+    { seq }: Pick<MessageRow, 'seq'>,
+  ): Promise<void> {
+    if (seq === null || (channel.type !== 'PUBLIC' && channel.type !== 'PRIVATE')) return;
+    await this.outbox.add(tx, 'ai.index.windows', { channelId: channel.id, seq: String(seq) });
   }
 
   /**
