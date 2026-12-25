@@ -407,10 +407,14 @@ worker; then switch to `generation`.
   after the last old replica is gone is mandatory before `generation`. No check of rooms replaces it: LiveKit
   keeps renewing tokens while it runs.
 - **LiveKit pause:** stopped for at least 12 minutes, then started. A stack that runs a
-  pre-UL-767 API has voice off meanwhile, or it could sign a token and lose the removal. LiveKit v1.14.0 gives connected clients a
+  pre-UL-767 API has voice off meanwhile, or it could sign a token and lose the removal. One that runs only
+  UL-767 needs nothing. LiveKit v1.14.0 gives connected clients a
   new 10-minute token every 5 minutes (`refreshToken` in `roommanager.go`), only while it runs, and accepts a
   token for 1 more minute after it expires (`tokenLeeway` in its `protocol` module). Our own tokens live
   10 minutes too. A restart is not enough: the client comes back with its renewed token.
+- **Voice off → on never has replicas of both kinds serving.** One with voice could sign a token while one without
+  drops the removal. All API replicas are removed first, so the API is down for about a minute. On → off may
+  roll, because a LiveKit pause follows after its end.
 - `generation` is switched on only when no revocation is open. A row from the transition can carry the
   generation of a user whom an old API let in again without rotating, and would end their new v2 call (§7).
 - A first rollout that fails after a new replica has served can leave removals that no worker runs. If only old
@@ -428,7 +432,7 @@ worker; then switch to `generation`.
     replica is replaced, because a rolling deploy starts the new containers first.
   - LiveKit is always stopped before the old API serves, until 12 minutes after the last UL-767 replica is gone.
     The old code knows only bare identities, so it cannot end a v2 call, and nobody executes open rows. After
-    the pause no earlier call or token is left, so nothing has to be drained first and the site stays up.
+    the pause no earlier call or token is left, so nothing has to be drained first.
   - The old API works with its best-effort in-process `removeFromRooms` (accepted degraded mode).
   - Rows left open are executed after the next UL-767 rollout, which follows the rollout rules again.
 - **Never drop the new tables or outbox rows on rollback** — durable pending state in Postgres is
@@ -459,7 +463,8 @@ them back) and they finish by the usual rules.
 
 Not covered: someone who was in a call when voice was switched off and is removed while it is off.
 A LiveKit server that keeps running keeps the call and renews its token until they hang up. When you switch
-voice off, make a LiveKit pause (§8) once every API replica runs without `LIVEKIT_*`.
+voice off, make a LiveKit pause (§8) once every API replica runs without `LIVEKIT_*`. When you switch it on,
+remove all API replicas first (§8).
 
 ## Consequences
 
