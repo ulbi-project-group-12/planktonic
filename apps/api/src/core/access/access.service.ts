@@ -192,7 +192,11 @@ export class AccessService {
     user: { id: string },
     workspaceId: string,
   ): Promise<'all' | 'member' | null> {
-    const role = await this.getWorkspaceRole(user, workspaceId);
+    return this.projectReadScopeOf(await this.getWorkspaceRole(user, workspaceId));
+  }
+
+  /** `projectReadScope` for a role already read under transaction row locks. */
+  projectReadScopeOf(role: WsRole | null): 'all' | 'member' | null {
     if (role === OWNER || role === ADMIN) return 'all';
     return role === MEMBER ? 'member' : null;
   }

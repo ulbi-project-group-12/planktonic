@@ -404,23 +404,34 @@ export function applyChannelUpdated(queryClient: QueryClient, payload: unknown):
 
 /**
  * When the user's last known membership in a project began, by `project:added` (UL-772). Kept per
- * query client, outside the query cache: a cancelled refetch would revert it there.
+ * query client, outside the query cache: a cancelled refetch would revert it there. `isLast` is
+ * false once a newer `project:added` may have been missed.
  */
-const lastAddedAt = new WeakMap<QueryClient, Map<string, number>>();
+const lastAddedAt = new WeakMap<QueryClient, Map<string, { at: number; isLast: boolean }>>();
 
 function rememberProjectAdded(queryClient: QueryClient, event: ProjectAddedEvent): void {
   if (event.addedAt === undefined) return;
-  const known = lastAddedAt.get(queryClient) ?? new Map<string, number>();
+  const known = lastAddedAt.get(queryClient) ?? new Map<string, { at: number; isLast: boolean }>();
   lastAddedAt.set(queryClient, known);
   const key = `${event.workspaceSlug}/${event.projectKey}`;
-  known.set(key, Math.max(known.get(key) ?? 0, Date.parse(event.addedAt)));
+  const at = Date.parse(event.addedAt);
+  // An older one that arrives late says nothing of what may have been missed since.
+  if (at >= (known.get(key)?.at ?? 0)) known.set(key, { at, isLast: true });
 }
 
-/** Whether a newer membership is known to have begun after the one this event ended. */
-function isEndedMembership(queryClient: QueryClient, event: ProjectRemovedEvent): boolean {
-  if (event.removedAt === undefined) return false;
-  const addedAt = lastAddedAt.get(queryClient)?.get(`${event.workspaceSlug}/${event.projectKey}`);
-  return addedAt !== undefined && Date.parse(event.removedAt) < addedAt;
+/**
+ * Which membership the event ended: one before the last known (`past`), the last one (`current`), or
+ * `unknown`. Only two times of the database clock are compared; the time of a read is not, it is
+ * by the clock of this device.
+ */
+function endedMembership(
+  queryClient: QueryClient,
+  event: ProjectRemovedEvent,
+): 'past' | 'current' | 'unknown' {
+  const added = lastAddedAt.get(queryClient)?.get(`${event.workspaceSlug}/${event.projectKey}`);
+  if (event.removedAt === undefined || added === undefined) return 'unknown';
+  if (Date.parse(event.removedAt) < added.at) return 'past';
+  return added.isLast ? 'current' : 'unknown';
 }
 
 /**
@@ -440,6 +451,59 @@ function isProjectScopedProtected(query: Query): boolean {
 /** Channel reads not answered with a success since `channel:removed` named their channel. */
 const removedReads = new WeakSet<Query>();
 
+/** How long an open page of a project may wait for the answer after its `project:removed`. */
+const ACCESS_ANSWER_LIMIT_MS = 5_000;
+
+/**
+ * The reads of open project pages a `project:removed` of unknown order is asking about: until a
+ * success, a `project:added` later than `removedAt`, or the time limit, which clears them.
+ */
+const askedReads = new WeakMap<Query, { removedAt: number }>();
+
+/**
+ * Starts the check of these reads. One already being checked keeps its time limit, and the latest
+ * removal counts for it. A removal without a time is later than any addition.
+ */
+function askAboutReads(
+  queryClient: QueryClient,
+  queries: ReadonlySet<Query>,
+  event: ProjectRemovedEvent,
+): void {
+  const removedAt = event.removedAt === undefined ? Infinity : Date.parse(event.removedAt);
+  const asked = { removedAt };
+  const started: Query[] = [];
+  for (const query of queries) {
+    const running = askedReads.get(query);
+    if (running) {
+      running.removedAt = Math.max(running.removedAt, removedAt);
+    } else {
+      askedReads.set(query, asked);
+      started.push(query);
+    }
+  }
+  if (started.length === 0) return;
+  setTimeout(() => {
+    const late = new Set(started.filter((query) => askedReads.get(query) === asked));
+    for (const query of late) askedReads.delete(query);
+    void queryClient.resetQueries({
+      predicate: (query) => late.has(query) && query.state.data !== undefined,
+    });
+  }, ACCESS_ANSWER_LIMIT_MS);
+}
+
+/** Ends the check of the project's reads when the removal it asks about is of a past membership. */
+function settleAskedReads(queryClient: QueryClient, event: ProjectAddedEvent): void {
+  if (event.addedAt === undefined) return;
+  const addedAt = Date.parse(event.addedAt);
+  const prefix = `${getProjectGetByKeyQueryKey(event.workspaceSlug, event.projectKey)[0]}/`;
+  for (const query of queryClient.getQueryCache().getAll()) {
+    const asked = askedReads.get(query);
+    if (asked && asked.removedAt < addedAt && firstKey(query).startsWith(prefix)) {
+      askedReads.delete(query);
+    }
+  }
+}
+
 /** Whether a refusal of the query takes its cached data: protected data and the objects pages close on. */
 function losesRefusedData(query: Query): boolean {
   const key = firstKey(query);
@@ -456,15 +520,20 @@ function losesRefusedData(query: Query): boolean {
  * refused: `task:updated` or an edit may replace the read of a recheck, and a slow read of
  * another query must not keep refused data on screen (UL-772). Any other failure keeps the data.
  * Channel and project pages keep their data through other failures, so nothing of a refused one
- * may come back until a read succeeds (UL-845, `keepRefusedDataOut`). After `channel:removed` any
- * failed read of the channel counts as a refusal: the server has already told of the loss.
+ * may come back until a read succeeds (UL-845, `keepRefusedDataOut`). After `channel:removed`, and
+ * after a `project:removed` that asks first, any failed read counts as a refusal: the server has
+ * already told of the loss.
  */
 const accessRefusals: RefusalRule = {
   covers: losesRefusedData,
   refuses: (error, query) =>
-    hasApiStatus(error, 403) || hasApiStatus(error, 404) || removedReads.has(query),
+    hasApiStatus(error, 403) ||
+    hasApiStatus(error, 404) ||
+    removedReads.has(query) ||
+    askedReads.has(query),
   succeeded: (query) => {
     removedReads.delete(query);
+    askedReads.delete(query);
   },
 };
 
@@ -506,6 +575,7 @@ export function applyProjectAdded(queryClient: QueryClient, payload: unknown): P
   }
   const { workspaceSlug, projectKey } = parsed.data;
   rememberProjectAdded(queryClient, parsed.data);
+  settleAskedReads(queryClient, parsed.data);
   const listKey = getProjectListQueryKey(workspaceSlug);
   const detailKey = getProjectGetByKeyQueryKey(workspaceSlug, projectKey);
   // Chosen once, before the cancel, which may put a query back into another state.
@@ -599,14 +669,19 @@ export function applyProjectChanged(queryClient: QueryClient, payload: unknown):
  * Every protected project-scoped subtree (tasks, board, assignees, members, decisions, standups,
  * etc., the task mentions in messages and the workspace's "My work" tasks and mentions, saved
  * messages and search results) is cleaned before the lists invalidate: inactive queries are removed
- * from the cache, while active ones (an open task list, task detail, board or history) are reset —
- * clearing the data their mounted QueryObserver still holds — and refetched at once, so the screen
- * gets the server's fresh 403/404 (or still-allowed data) instead of keeping the old protected
- * data. Other workspaces, other projects and channel lists are left untouched.
+ * from the cache, while active ones are reset — clearing the data their mounted QueryObserver still
+ * holds — and refetched at once. Other workspaces, other projects and channel lists are left
+ * untouched.
  *
  * A late event of a membership that ended before the current one began (UL-772) clears nothing up
  * front, so an open task card keeps its unsaved text; the server is still asked, and a refusal
- * drops the data. Whenever the order is not known, the event clears everything at once.
+ * drops the data.
+ *
+ * When the order is not known, the event may be such a late one too: the person was added back and
+ * this tab opened after that (UL-300). So the open pages of the project itself, which may hold typed
+ * text, ask first. Only a success keeps them: a refusal, any other failure, or no answer within
+ * `ACCESS_ANSWER_LIMIT_MS` clears them; a later `project:added` proves the removal past and ends the
+ * check. Everything else is cleared at once.
  */
 export function applyProjectRemoved(queryClient: QueryClient, payload: unknown): Promise<void> {
   const parsed = ProjectRemovedEvent.safeParse(payload);
@@ -627,7 +702,8 @@ export function applyProjectRemoved(queryClient: QueryClient, payload: unknown):
     isTaskMention(query, workspaceSlug, projectKey) ||
     isMyTasks(query, workspaceSlug) ||
     isListOfChannelRows(query, workspaceSlug);
-  if (isEndedMembership(queryClient, parsed.data)) {
+  const ended = endedMembership(queryClient, parsed.data);
+  if (ended === 'past') {
     const accessKeys = new Set<string>([listKey[0], detailKey[0], channelListKey[0]]);
     return recheckAccess(
       queryClient,
@@ -635,8 +711,16 @@ export function applyProjectRemoved(queryClient: QueryClient, payload: unknown):
       isProtectedQuery,
     );
   }
+  const asked = new Set(
+    ended === 'unknown'
+      ? queryClient
+          .getQueryCache()
+          .findAll({ type: 'active', predicate: (query) => isProtected(firstKey(query)) })
+      : [],
+  );
+  askAboutReads(queryClient, asked, parsed.data);
   const isActiveProtected = (query: Query) =>
-    isProtectedQuery(query) && query.getObserversCount() > 0;
+    isProtectedQuery(query) && query.getObserversCount() > 0 && !asked.has(query);
   const isInactiveProtected = (query: Query) =>
     isProtectedQuery(query) && query.getObserversCount() === 0;
   return Promise.all([
@@ -647,7 +731,10 @@ export function applyProjectRemoved(queryClient: QueryClient, payload: unknown):
   ])
     .then(() => {
       queryClient.removeQueries({ predicate: isInactiveProtected });
-      return queryClient.resetQueries({ predicate: isActiveProtected });
+      return Promise.all([
+        queryClient.resetQueries({ predicate: isActiveProtected }),
+        queryClient.invalidateQueries({ predicate: (query) => asked.has(query) }),
+      ]);
     })
     .then(() =>
       Promise.all([
@@ -791,6 +878,8 @@ export function subscribeToChannelAccess(
   const onDisconnect = () => {
     missedEvents = true;
     firstConnect = false;
+    // A `project:added` may be missed from now on.
+    for (const added of lastAddedAt.get(queryClient)?.values() ?? []) added.isLast = false;
   };
   const catchUpTask = () =>
     counted(() => {
@@ -816,6 +905,8 @@ export function subscribeToChannelAccess(
   return () => {
     unregisterCatchUp();
     stopDropping();
+    // The next subscription may belong to another account.
+    lastAddedAt.delete(queryClient);
     socket.off(CHANNEL_REMOVED_EVENT, onRemoved);
     socket.off(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);
     socket.off(CHANNEL_CHANGED_EVENT, onChannelChanged);

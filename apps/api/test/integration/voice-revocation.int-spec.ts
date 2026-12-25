@@ -346,6 +346,7 @@ describe('voice access revocation (UL-767)', () => {
           WsRole.MEMBER,
           DEFAULT_AUTHOR_ID,
           () => true,
+          () => 'member',
           async (tx, ids) => {
             await h.service.record(tx, { channelIds: ids, userId: member.id });
             throw new Error('forced workspace rollback');

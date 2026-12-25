@@ -113,7 +113,10 @@ export class WorkspaceRepository {
    * project and PRIVATE channel memberships, the channel invitations, their unused invite links and
    * the assignee of their tasks in every project (UL-771). Lock order, the same as
    * `removeProjectMember`: PRIVATE channels, workspace_members, project_members, channel_members,
-   * tasks (by id).
+   * tasks (by id), and last, in `afterRemoved`, voice_access_states (by channel id, ADR-0010 §4).
+   *
+   * `lostProjectKeys` are the projects whose reading ended with it (UL-300): every one of the
+   * workspace when `readScope` of the role under the lock is `all`, else those they were a member of.
    */
   removeMember(
     workspaceId: string,
@@ -121,9 +124,15 @@ export class WorkspaceRepository {
     currentRole: WsRole,
     actorId: string,
     canRemove: (actorRole: WsRole | null) => boolean,
+    readScope: (targetRole: WsRole) => 'all' | 'member' | null,
     afterRemoved?: (tx: Prisma.TransactionClient, channelIds: readonly string[]) => Promise<void>,
   ): Promise<
-    | { handedOver: { channelId: string; userId: string }[]; affectedTasks: UnassignedTask[] }
+    | {
+        handedOver: { channelId: string; userId: string }[];
+        affectedTasks: UnassignedTask[];
+        lostProjectKeys: string[];
+        removedAt: Date;
+      }
     | 'forbidden'
     | 'conflict'
   > {
@@ -170,7 +179,18 @@ export class WorkspaceRepository {
       // creator waited on nothing then) is caught now. Re-locking the early ones is a no-op.
       const adminChannels = await lockAdminChannels();
 
+      // Adding somebody to a project share-locks their workspace membership, so with it locked here
+      // no membership can appear between this read and the deletion.
+      const lostProjects = await tx.project.findMany({
+        where: {
+          workspaceId,
+          ...(readScope(currentRole) === 'all' ? {} : { members: { some: { userId } } }),
+        },
+        select: { key: true },
+        orderBy: { key: 'asc' },
+      });
       await tx.projectMember.deleteMany({ where: { userId, project: { workspaceId } } });
+      const removedAt = await databaseNow(tx);
       await tx.channelMember.deleteMany({
         where: { userId, channel: { workspaceId, type: 'PRIVATE' } },
       });
@@ -213,7 +233,12 @@ export class WorkspaceRepository {
         tx,
         voiceChannels.map(({ id }) => id),
       );
-      return { handedOver, affectedTasks };
+      return {
+        handedOver,
+        affectedTasks,
+        lostProjectKeys: lostProjects.map(({ key }) => key),
+        removedAt,
+      };
     });
   }
 

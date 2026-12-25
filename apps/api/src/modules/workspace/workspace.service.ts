@@ -191,6 +191,7 @@ export class WorkspaceService {
         targetRole,
         actorId,
         (actorRole) => this.access.canRemoveWorkspaceMember(actorRole, targetRole),
+        (role) => this.access.projectReadScopeOf(role),
         (tx, channelIds) => this.voiceRevocations.record(tx, { channelIds, userId }),
       );
       return { workspace: ws, readableBefore: before, outcome: removed };
@@ -206,6 +207,11 @@ export class WorkspaceService {
     // are executed durably by the worker (UL-767); no post-commit voice list is needed.
     this.announceHandedOverChannels(workspace.slug, outcome.handedOver);
     void this.announceTaskUpdates(workspace.slug, outcome.affectedTasks);
+    // UL-300: one event per project, as if they had left each: an open board, task or decision list
+    // lets go of its data at once.
+    for (const key of outcome.lostProjectKeys) {
+      this.announceProjectRemoved(workspace.slug, key, userId, outcome.removedAt);
+    }
     await this.announceConversationsChanged(workspace.id, workspace.slug, userId);
   }
 
@@ -699,7 +705,8 @@ export class WorkspaceService {
   }
 
   /**
-   * UL-571: tells the user's open tabs that their membership in the project ended. The project may
+   * UL-571: tells the user's open tabs that their membership in the project ended, or with it the
+   * whole workspace (UL-300; then also a project they read only by their workspace role). The project may
    * still be visible to a workspace owner or admin without a project membership, so the client
    * refetches both the list and the detail and lets the fresh access decide what stays on screen.
    */

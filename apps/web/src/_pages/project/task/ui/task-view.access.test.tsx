@@ -193,6 +193,32 @@ describe('TaskView and the end of a project membership (UL-772)', () => {
     expect(screen.queryByText(TITLE)).not.toBeInTheDocument();
   });
 
+  it('keeps text typed after a return this tab never heard of, on a late event of the past (UL-300)', async () => {
+    const { reads, emit } = await openCard();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit title' }));
+    const draft = screen.getByRole('textbox', { name: 'Task title' });
+    await userEvent.type(draft, ' draft');
+
+    reads.hold = true;
+    reads.task = { ...task, description: 'Written after the return' };
+    emit(PROJECT_REMOVED_EVENT, { ...project, removedAt: '2026-12-21T10:00:00.000Z' });
+    await waitFor(() => {
+      expect(reads.answers).toHaveLength(1);
+    });
+    reads.answers[0]!();
+    // The answer itself is on the screen.
+    expect(await screen.findByText('Written after the return')).toBeInTheDocument();
+    expect(draft).toBeInTheDocument();
+    expect(draft).toHaveValue(`${TITLE} draft`);
+
+    // A really lost access: the same event, and the card goes with the answer.
+    reads.hold = false;
+    reads.refuse = true;
+    emit(PROJECT_REMOVED_EVENT, { ...project, removedAt: '2026-12-21T10:00:01.000Z' });
+    expect(await screen.findByRole('heading', { name: 'Task not found' })).toBeInTheDocument();
+    expect(draft).not.toBeInTheDocument();
+  });
+
   it.each([
     ['after the refusal is shown', false],
     ['while the refused read is in flight', true],
