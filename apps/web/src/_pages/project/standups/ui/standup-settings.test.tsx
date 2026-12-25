@@ -1,7 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { expect, it, vi } from 'vitest';
+import { subscribeToChannelAccess } from '@/entities/channel';
+import { createQueryClient } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { StandupSettings } from './standup-settings';
@@ -333,4 +335,75 @@ it('locks the fields while a save is in flight, so nothing typed meanwhile is lo
   await waitFor(() => {
     expect(screen.getByDisplayValue('Что сделал?')).toBeEnabled();
   });
+});
+
+it.each([
+  [503, true],
+  [403, false],
+  [404, false],
+])('keeps the typed question after a later %i only if access is not lost', async (status, kept) => {
+  let fail = false;
+  server.use(
+    http.get(url, () =>
+      fail
+        ? HttpResponse.json({ statusCode: status, message: 'no' }, { status })
+        : HttpResponse.json({ config: savedConfig, channels, canManage: true }),
+    ),
+  );
+  const user = userEvent.setup();
+  const { queryClient } = renderWithApi(<StandupSettings workspaceSlug={slug} projectKey={key} />, {
+    locale: 'ru',
+  });
+  await screen.findByRole('heading', { name: 'Стендап' });
+  const question = questionInputs()[0]!;
+  await user.type(question, ' черновик');
+
+  fail = true;
+  await act(async () => {
+    await queryClient.invalidateQueries();
+    // The screen follows the answer by a timer tick.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+
+  if (kept) {
+    expect(question).toBeInTheDocument();
+    expect(question).toHaveValue('Что сделал? черновик');
+  } else {
+    await waitFor(() => {
+      expect(question).not.toBeInTheDocument();
+    });
+  }
+});
+
+it('stays closed after a refusal through a 5xx until a read succeeds (UL-845)', async () => {
+  let status = 200;
+  server.use(
+    http.get(url, () =>
+      status === 200
+        ? HttpResponse.json({ config: savedConfig, channels, canManage: true })
+        : HttpResponse.json({ statusCode: status, message: 'no' }, { status }),
+    ),
+  );
+  const queryClient = createQueryClient({ retry: false });
+  const stop = subscribeToChannelAccess(queryClient, { on: vi.fn(), off: vi.fn() } as never);
+  renderWithApi(<StandupSettings workspaceSlug={slug} projectKey={key} />, {
+    locale: 'ru',
+    queryClient,
+  });
+  await screen.findByRole('heading', { name: 'Стендап' });
+  const readAs = async (next: number) => {
+    status = next;
+    await act(async () => {
+      await queryClient.invalidateQueries();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+  };
+
+  await readAs(404);
+  expect(screen.queryByRole('group', { name: 'Вопросы' })).not.toBeInTheDocument();
+  await readAs(500);
+  expect(screen.queryByRole('group', { name: 'Вопросы' })).not.toBeInTheDocument();
+  await readAs(200);
+  expect(screen.getByRole('group', { name: 'Вопросы' })).toBeInTheDocument();
+  stop();
 });

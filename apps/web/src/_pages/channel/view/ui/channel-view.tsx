@@ -103,8 +103,11 @@ export function ChannelView({
     );
   }
 
-  if (channel.isError) {
-    const denied = hasApiStatus(channel.error, 404);
+  // A failed read in the background keeps the page: replacing it would drop the chosen files.
+  // A refusal closes it at once.
+  const denied = channel.isError && hasApiStatus(channel.error, 404);
+  const forbidden = channel.isError && hasApiStatus(channel.error, 403);
+  if (channel.isError && (channel.data === undefined || denied || forbidden)) {
     return (
       <main className={columnClass}>
         <Typography as="h1" size="h3">

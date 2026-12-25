@@ -238,6 +238,7 @@ export const ERROR_MESSAGES = {
   'message.client_msg_id_reused': 'clientMsgId was already used in another channel',
   'message.send_forbidden': 'Message sending forbidden',
   'message.not_found': 'Message not found',
+  'notification.not_found': 'Notification not found',
   'message.edit_forbidden': 'Message editing forbidden',
   'message.delete_forbidden': 'Message deletion forbidden',
   'message.version_conflict': 'The message has been edited by someone else',

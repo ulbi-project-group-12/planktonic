@@ -139,7 +139,7 @@ pnpm e2e:multi -- --headed                                # Playwright arguments
 pnpm e2e:multi down                                       # stop it, delete its volumes and images
 ```
 
-`scripts/e2e-multi.mjs` runs `docker compose --profile realtime up --build --wait api web traefik`
+`scripts/e2e-multi.mjs` runs `docker compose --profile realtime up --build --wait api worker web traefik`
 under the compose project `app-e2e-multi`, so the stand has its own containers, volumes and
 database and never touches your `app` stack or the `pnpm e2e` database. It publishes Traefik on
 `127.0.0.1:58491` (Postgres `55291`, Redis `56291`, Mailpit `51291`/`58591`); override with
@@ -186,7 +186,7 @@ thread longer than a page the button leaves "Load more replies" free, at 1280 an
 
 In CI the `e2e-multi` job runs `pnpm e2e:multi` under the same `e2e-changes` gate as `e2e` and
 uploads `playwright-e2e-multi-artifacts` (report, traces) and prints the stand's container logs
-when it fails. Like `e2e`, it is not a required check.
+when it fails. Like `e2e`, it is a required check.
 
 Tests that build on it (UL-198 and later) call `openOnDistinctInstances(browser, 2, { baseURL,
 locale })`, sign each page in, act in one browser and expect the result in the other: an event
@@ -236,13 +236,15 @@ pnpm --filter @app/e2e exec playwright show-trace test-results/<test-dir>/trace.
 
 In CI the `e2e` job uploads the report and test results as the `playwright-e2e-artifacts`
 artifact when the job fails. Download that artifact first; do not debug only by retrying the job.
-The CI job is intentionally not a required merge check yet. It becomes required only after the
-lead has seen it run stably for about a week.
+`e2e-changes`, `e2e` and `e2e-multi` are required merge checks: a red browser test blocks the
+merge. Playwright has no retries, so fix a flaky test instead of running the job again until it
+passes.
 
 To keep CI cheap the `e2e` job runs on a pull request only when the `e2e-changes` job finds a
 change it covers (`scripts/e2e-changed.mjs`, tested in `pnpm test:root`): `apps/`, `packages/`,
 `e2e/`, `scripts/e2e.mjs` and its helper `scripts/e2e-run.mjs`, the multi-instance stand
-(`scripts/e2e-multi.mjs`, `compose.yaml`, `.dockerignore`), the CI workflow and setup action, or what installs the workspace
+(`scripts/e2e-multi.mjs`, `compose.yaml`, `.dockerignore`), the browser install
+(`scripts/e2e-playwright-install.sh`), the CI workflow and setup action, or what installs the workspace
 (`package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml`, `turbo.json`, `.nvmrc`). Markdown never
 counts, and a file renamed out of a covered path counts by its old path. A docs-only pull request
 shows `e2e` as skipped. Every push to `main` runs it. The Chromium download is cached per Playwright version; a cache hit still installs the system libraries it needs.

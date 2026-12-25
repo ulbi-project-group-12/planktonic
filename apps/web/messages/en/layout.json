@@ -35,6 +35,10 @@
     "retry": "Try again",
     "empty": "No notifications yet. Mentions and replies in your threads show up here.",
     "loadMore": "Show older",
+    "readAll": "Read all",
+    "unread": "Unread",
+    "markRead": "Mark read",
+    "readFailed": "Could not mark notifications as read.",
     "fallback": "New notification",
     "mention": {
       "someone": "Someone",

@@ -129,6 +129,8 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/search/messages Search_messages',
       'patch /api/channels/{channelId}/messages/{messageId} Messages_update',
       'patch /api/channels/{channelId}/messages/{messageId}/replies/{replyId} Threads_update',
+      'patch /api/notifications/read-all Notification_markAllRead',
+      'patch /api/notifications/{id}/read Notification_markRead',
       'patch /api/scheduled-messages/{scheduledMessageId} ScheduledMessages_update',
       'patch /api/users/me Users_updateMe',
       'patch /api/workspaces/{slug}/channels/{channelId} Channel_update',

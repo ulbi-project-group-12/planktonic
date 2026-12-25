@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { NOTIFICATION_READ_EVENT } from '@app/contracts';
 import type { AccessService } from '../../core/access/access.service.js';
+import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { NotificationCenterService } from './notification-center.service.js';
 import type { NotificationRow, NotificationsRepository } from './notifications.repository.js';
 
@@ -38,13 +40,17 @@ function setup(rows: NotificationRow[]) {
     list: vi.fn().mockResolvedValue(rows),
     findMessages: vi.fn().mockResolvedValue([message(M1, READABLE), message(M2, CLOSED)]),
     countUnread: vi.fn(),
+    markRead: vi.fn(),
+    markAllRead: vi.fn(),
   };
   const access = { listAllReadableChannelIds: vi.fn().mockResolvedValue([READABLE]) };
+  const realtime = { publish: vi.fn() };
   const service = new NotificationCenterService(
     repository as unknown as NotificationsRepository,
     access as unknown as AccessService,
+    realtime as unknown as RealtimePublisher,
   );
-  return { service, repository };
+  return { service, repository, realtime };
 }
 
 describe('NotificationCenterService.list (UL-341)', () => {
@@ -106,5 +112,63 @@ describe('NotificationCenterService.unreadCount (UL-342)', () => {
 
     await expect(service.unreadCount(BOB)).resolves.toEqual({ unreadCount: 7 });
     expect(repository.countUnread).toHaveBeenCalledWith(BOB);
+  });
+});
+
+describe('NotificationCenterService read marks (UL-343)', () => {
+  const id = '0193b3a0-7c1e-7000-8000-000000000201';
+
+  it('answers the stored mark and publishes it only when this request changed the row', async () => {
+    const { service, repository, realtime } = setup([]);
+    const readAt = new Date('2026-12-21T10:00:00.000Z');
+    repository.markRead.mockResolvedValue({ readAt, changed: true });
+
+    await expect(service.markRead(BOB, id)).resolves.toEqual({ id, readAt: readAt.toISOString() });
+    expect(repository.markRead).toHaveBeenCalledWith(BOB, id, expect.any(Date));
+    expect(realtime.publish).toHaveBeenCalledWith('user:' + BOB, NOTIFICATION_READ_EVENT, {
+      id,
+      readAt: readAt.toISOString(),
+    });
+  });
+
+  it('keeps a repeated read silent', async () => {
+    const { service, repository, realtime } = setup([]);
+    const readAt = new Date('2026-12-21T10:00:00.000Z');
+    repository.markRead.mockResolvedValue({ readAt, changed: false });
+
+    await expect(service.markRead(BOB, id)).resolves.toEqual({ id, readAt: readAt.toISOString() });
+    expect(realtime.publish).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for a notification the caller does not own', async () => {
+    const { service, repository, realtime } = setup([]);
+    repository.markRead.mockResolvedValue(null);
+
+    await expect(service.markRead(BOB, id)).rejects.toMatchObject({
+      response: { statusCode: 404, code: 'notification.not_found' },
+    });
+    expect(realtime.publish).not.toHaveBeenCalled();
+  });
+
+  it('publishes the read-all cutoff only when rows changed', async () => {
+    const { service, repository, realtime } = setup([]);
+    repository.markAllRead.mockResolvedValue(2);
+
+    const response = await service.markAllRead(BOB);
+
+    expect(response.readCount).toBe(2);
+    expect(repository.markAllRead).toHaveBeenCalledWith(BOB, new Date(response.upTo));
+    expect(realtime.publish).toHaveBeenCalledWith('user:' + BOB, NOTIFICATION_READ_EVENT, {
+      all: true,
+      upTo: response.upTo,
+    });
+  });
+
+  it('does not publish an empty read-all', async () => {
+    const { service, repository, realtime } = setup([]);
+    repository.markAllRead.mockResolvedValue(0);
+
+    await expect(service.markAllRead(BOB)).resolves.toMatchObject({ readCount: 0 });
+    expect(realtime.publish).not.toHaveBeenCalled();
   });
 });
