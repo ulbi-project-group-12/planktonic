@@ -113,6 +113,10 @@ toast, name or language behind, and the owner who signs in there sees nothing of
 (UL-897): the stored copy of the reply goes with its author, and the owner, who then signs in in the
 same tab and opens the same thread, does not get the answer that comes only then.
 
+`tests/session-refresh-outage.spec.ts` covers two tabs of one account whose access tokens ran out
+while the refresh answers 503 (UL-940): pages and typed text stay, a message goes out once, when the
+person presses Retry, and both tabs go on with the same session, also after they reload at once.
+
 `tests/long-sidebar.spec.ts` covers a sidebar longer than the screen with unread channels in it, at 1024
 and 1280 px: it scrolls inside itself and does not stretch the page (found with UL-851).
 
