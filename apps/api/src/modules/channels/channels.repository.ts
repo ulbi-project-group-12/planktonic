@@ -384,16 +384,6 @@ export class ChannelsRepository {
   }
 
   /**
-   * Update a manageable channel inside a transaction: re-read the channel and the memberships
-   * under row locks, re-apply the management rule, refuse to touch an archived channel, and
-   * atomically set `archivedAt` from the database clock. Returns:
-   * - `undefined` when the channel does not exist or belongs to another workspace (404);
-   * - `'forbidden'` when the re-read roles no longer allow management, including an archived
-   *   channel (403);
-   * - `null` when the new name collides with another channel in the workspace (409);
-   * - the updated row on success.
-   */
-  /**
    * A transaction that locks its channel row `FOR UPDATE` and then membership rows, run again when
    * PostgreSQL picks it as a deadlock victim. A project or workspace removal holds the membership
    * first, and its insert of a missing `voice_access_states` row takes `FOR KEY SHARE` on the
@@ -404,6 +394,16 @@ export class ChannelsRepository {
     return withDeadlockRetry(() => this.prisma.$transaction(run));
   }
 
+  /**
+   * Update a manageable channel inside a transaction: re-read the channel and the memberships
+   * under row locks, re-apply the management rule, refuse to touch an archived channel, and
+   * atomically set `archivedAt` from the database clock. Returns:
+   * - `undefined` when the channel does not exist or belongs to another workspace (404);
+   * - `'forbidden'` when the re-read roles no longer allow management, including an archived
+   *   channel (403);
+   * - `null` when the new name collides with another channel in the workspace (409);
+   * - the updated row on success.
+   */
   async updateChannel(
     channelId: string,
     workspaceId: string,

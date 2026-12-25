@@ -436,14 +436,19 @@ deploy` before any new UL-767 containers start (creates `voice_access_states` an
   minutes. This step must not be skipped.** A restart is not enough: LiveKit renews the token of
   every connected client (valid for 10 minutes, v1.14.0), and the client comes back with it under the
   same identity. The stop ends the calls of every environment that shares this LiveKit server.
+
+  In both sequences the worker is removed, not stopped: `scripts/deploy.sh` counts stopped containers
+  too (`ps -a`) and would start the stopped worker again beside the old API.
   1. _Drain-first (preferred):_
      1. set `VOICE_ACCESS_PROTOCOL=legacy` on every UL-767 API replica and worker, and wait until no
         replica with `generation` is left: from here on nobody gets a v2 token;
      2. if `generation` was ever on, stop LiveKit, wait at least 11 minutes, start it again;
      3. wait until all `voice_access_revocations.completed_at` are set and the `voice.access` queue is
         drained;
-     4. **stop the UL-767 workers**, and only then roll API/worker code back to pre-UL-767.
-  2. _Immediate urgent stop:_ **stop all new UL-767 workers first** and, if `generation` was ever on,
+     4. **remove the UL-767 worker** with `docker compose rm -sf worker`, and only then roll API/worker
+        code back to pre-UL-767.
+  2. _Immediate urgent stop:_ **remove the UL-767 worker first** with
+     `docker compose rm -sf worker` and, if `generation` was ever on,
      LiveKit too. Then roll API replicas back to pre-UL-767 code and run only pre-UL-767 workers.
      Start LiveKit no sooner than 11 minutes after the last UL-767 API replica has stopped; voice is
      off until then. While pre-UL-767 writers run, voice outbox rows and `voice_access_revocations`
@@ -452,6 +457,7 @@ deploy` before any new UL-767 containers start (creates `voice_access_states` an
      To roll forward again, repeat the 5-step rollout from step 3/4: **terminate all pre-UL-767 API
      pods completely before starting the new UL-767 workers**, which then recover and execute every
      pending row still in Postgres.
+
 - **Never drop the new tables or outbox rows on rollback** — durable pending state in Postgres is
   what makes pause-and-resume of voice workers lossless.
 
