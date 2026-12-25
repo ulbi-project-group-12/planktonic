@@ -12,11 +12,14 @@ import { createQueryClient } from './query-client';
 import { endRefreshPause, REFRESH_PAUSE_KEY } from './refresh-pause';
 import {
   clearSignedOutFlag,
+  COOKIE_USER_KEY,
   ensureSessionHandlers,
+  refreshAccessToken,
   restoreSession,
   SIGNED_OUT_FLAG_KEY,
   sessionStore,
   signIn,
+  signOut,
 } from './session';
 
 /** A token shaped like the api's; `n` tells two tokens of one user apart. */
@@ -77,6 +80,7 @@ afterEach(() => {
   setRefreshHandler(undefined);
   clearSignedOutFlag();
   endRefreshPause();
+  localStorage.removeItem(COOKIE_USER_KEY);
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -298,9 +302,7 @@ it('a write that joins a refresh waiting for the lock is not held by the pause',
   await write();
   await pass(2_000);
   await write();
-  const free = Promise.withResolvers<undefined>();
-  const request = (_: string, operation: () => Promise<unknown>) => free.promise.then(operation);
-  vi.stubGlobal('navigator', { locks: { request }, onLine: true });
+  const release = holdLock();
   // A pause of the background, over for the person.
   const until = Date.now() + 30_000;
   localStorage.setItem(REFRESH_PAUSE_KEY, JSON.stringify({ until, writeFrom: 0, failures: 5 }));
@@ -309,7 +311,7 @@ it('a write that joins a refresh waiting for the lock is not held by the pause',
   const wrote = write();
   await pass(0);
   refresh = granted();
-  free.resolve(undefined);
+  release();
   await expect(wrote).resolves.toEqual({ ok: true });
   await expect(read).resolves.toEqual({ ok: true });
 });
@@ -338,7 +340,7 @@ it('ends the session when the refresh is refused after an outage (ended, revoked
   expect(read.getCurrentResult().isError).toBe(true);
 });
 
-it('reads only the page of a list that failed, not the whole list', async () => {
+it('reads only the next page of a list when that is what failed', async () => {
   const pages: number[] = [];
   const observer = new InfiniteQueryObserver(createQueryClient(), {
     queryKey: ['list'],
@@ -411,6 +413,110 @@ it('leaves the page when the refresh after the outage belongs to another account
   expect(replace).toHaveBeenCalledOnce();
   expect(sessionStore.getState().accessToken).toBeUndefined();
   expect(sent.filter(({ token }) => token !== OLD)).toEqual([]);
+});
+
+/** Holds the session lock, as another tab would, until `release()`. */
+function holdLock() {
+  const free = Promise.withResolvers<undefined>();
+  const request = (_: string, operation: () => Promise<unknown>) => free.promise.then(operation);
+  vi.stubGlobal('navigator', { locks: { request }, onLine: true });
+  return () => {
+    free.resolve(undefined);
+  };
+}
+
+it.each([
+  [
+    'a sign-out here',
+    () => {
+      void signOut();
+    },
+  ],
+  [
+    'a sign-out in another tab',
+    () => {
+      localStorage.setItem(SIGNED_OUT_FLAG_KEY, 'left');
+    },
+  ],
+  [
+    'a sign-out and a sign-in in another tab',
+    () => {
+      sessionStore.setState({ accessToken: undefined });
+    },
+  ],
+])('sends no refresh that waited for the lock through %s', async (_, leave) => {
+  refresh = status(503);
+  await write();
+  const release = holdLock();
+  await pass(2_000);
+  leave();
+  release();
+  await pass(600_000);
+  expect(refreshes).toBe(1);
+});
+
+it.each([
+  ['the timer', () => pass(2_000)],
+  ['a read', () => outcomeOf(apiFetch('/api/tasks'))],
+])('%s does not renew the cookie of whoever signed in in another tab', async (_, ask) => {
+  const replace = vi.fn();
+  vi.stubGlobal('location', { replace, pathname: '/workspaces/team', protocol: 'http:' });
+  refresh = status(503);
+  await write();
+  vi.resetModules();
+  const other = await import('./session');
+  await other.signIn({ email: 'bob@example.com', password: 'example-passphrase' });
+  expect(sessionStore.getState().accessToken).toBe(OLD);
+
+  refresh = granted(BOB);
+  await ask();
+  await pass(600_000);
+
+  expect(refreshes).toBe(1);
+  expect(replace).toHaveBeenCalledOnce();
+  expect(sessionStore.getState().accessToken).toBeUndefined();
+  expect(other.sessionStore.getState().accessToken).toBe(BOB);
+  other.sessionStore.setState({ accessToken: undefined });
+});
+
+it('goes on after the same person signed in again in another tab', async () => {
+  refresh = status(503);
+  await write();
+  vi.resetModules();
+  const other = await import('./session');
+  localStorage.setItem(COOKIE_USER_KEY, 'bob');
+  refresh = granted();
+  // The other tab renews the cookie of the same user, and says so.
+  other.sessionStore.setState({ accessToken: OLD, restoreStatus: 'done' });
+  await other.refreshAccessToken('page');
+  await pass(600_000);
+  expect(refreshes).toBe(3);
+  expect(sessionStore.getState().accessToken).toBe(NEW);
+  other.sessionStore.setState({ accessToken: undefined });
+});
+
+it('trusts no name left behind when the storage could not be written', async () => {
+  localStorage.setItem(COOKIE_USER_KEY, 'bob');
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('Full', 'QuotaExceededError');
+  });
+  refresh = granted(OLD);
+  sessionStore.setState({ accessToken: undefined, restoreStatus: 'idle' });
+  await restoreSession();
+  refresh = granted();
+  await expect(outcomeOf(apiFetch('/api/tasks'))).resolves.toEqual({ ok: true });
+});
+
+it('a page load that fails does not shorten the wait a 429 asked of the writes', async () => {
+  refresh = status(429, { 'Retry-After': '30' });
+  await write();
+  await pass(5_000);
+  refresh = status(503);
+  await refreshAccessToken('page');
+  expect(refreshes).toBe(2);
+  await pass(24_000);
+  await write();
+  expect(refreshes).toBe(2);
 });
 
 it('restores the session of a page that was loaded during the outage', async () => {

@@ -10,7 +10,8 @@ import type { RefreshReason } from './http-client';
  * costs one refresh per pause, however many requests and tabs wait for it.
  *
  * What the person sends (UL-940) does not sit the pause out: it may ask 2 s after the last failure,
- * or when a 429 lets it, 30 s at most. Its failure does not make the pause longer.
+ * after a 429 `max(2 s, min(Retry-After, 30 s))`. Its failure does not make the pause longer, and no
+ * later failure makes that wait shorter.
  */
 const FIRST_PAUSE_MS = 2_000;
 const LONGEST_PAUSE_MS = 30_000;
@@ -70,7 +71,12 @@ export function pauseRefresh(retryAfterMs = 0, limited = false): void {
   const next = {
     until: now + Math.max(left, pause * (1 + SPREAD * Math.random())),
     writeFrom:
-      now + Math.max(WRITE_PAUSE_MS, limited ? Math.min(retryAfterMs, LONGEST_WRITE_PAUSE_MS) : 0),
+      now +
+      Math.max(
+        WRITE_PAUSE_MS,
+        limited ? Math.min(retryAfterMs, LONGEST_WRITE_PAUSE_MS) : 0,
+        refreshPauseLeft('write'),
+      ),
     failures,
   };
   try {

@@ -10,10 +10,12 @@ import {
   SIGNED_OUT_FLAG_KEY,
   signIn,
 } from '../../api';
+import { COOKIE_USER_KEY } from '../../api/session';
 
 /** Test-only: this tab is signed in, as one of its pages is. Undone when the test ends. */
 export function startTestSession(): void {
   clearSignedOutFlag();
+  localStorage.removeItem(COOKIE_USER_KEY);
   sessionStore.setState({ accessToken: 'first-token', restoreStatus: 'done', signedOut: false });
   ensureSessionHandlers();
   onTestFinished(() => {

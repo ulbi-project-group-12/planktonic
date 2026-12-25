@@ -4,6 +4,7 @@ import { resetConnectionStore } from './connection';
 import { apiFetch, setAccessTokenProvider, setRefreshHandler } from './http-client';
 import {
   clearSignedOutFlag,
+  COOKIE_USER_KEY,
   ensureSessionHandlers,
   refreshAccessToken,
   restoreSession,
@@ -48,6 +49,7 @@ afterEach(() => {
   setAccessTokenProvider(undefined);
   setRefreshHandler(undefined);
   clearSignedOutFlag();
+  localStorage.removeItem(COOKIE_USER_KEY);
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   replace.mockReset();

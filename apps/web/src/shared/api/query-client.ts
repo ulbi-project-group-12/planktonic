@@ -24,7 +24,8 @@ export function shouldRetryQuery(failureCount: number, error: unknown): boolean 
 /**
  * A read that failed because the session could not be refreshed runs again, once, when this session
  * gets its new token (UL-940). Until then it asks nothing, so an outage costs no requests per
- * query. It repeats what failed: the same page of a list, not the whole list.
+ * query. A next page of a list that failed is asked alone; a list that failed while it was read
+ * again starts from its first page.
  */
 function readAfterRefresh(query: Query): void {
   const stamp = getSessionStamp();

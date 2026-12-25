@@ -168,6 +168,33 @@ export function clearSignedOutFlag(): void {
   }
 }
 
+/**
+ * The user the shared refresh cookie belongs to, for the other tabs: written under the session lock
+ * whenever a sign-in or a refresh in this browser gets a token.
+ */
+export const COOKIE_USER_KEY = `__${PRODUCT_SLUG}_session_user`;
+
+function noteCookieUser(accessToken: string): void {
+  try {
+    // First, so that a failed write leaves no name of somebody else behind.
+    localStorage.removeItem(COOKIE_USER_KEY);
+    localStorage.setItem(COOKIE_USER_KEY, tokenUserId(accessToken) ?? '');
+  } catch {
+    // Ignore storage failures: the answer of the refresh still tells whose session it is.
+  }
+}
+
+/** Whether somebody else has signed in in another tab since this tab got `accessToken`. */
+function isCookieOfAnotherUser(accessToken: string | undefined): boolean {
+  const own = accessToken === undefined ? undefined : tokenUserId(accessToken);
+  try {
+    const user = localStorage.getItem(COOKIE_USER_KEY);
+    return Boolean(own && user && user !== own);
+  } catch {
+    return false;
+  }
+}
+
 function withSessionLock<T>(operation: () => Promise<T>): Promise<T> {
   if (typeof navigator !== 'undefined' && 'locks' in navigator) {
     return navigator.locks.request(SESSION_LOCK_NAME, operation);
@@ -267,7 +294,7 @@ function onOnline(): void {
 /**
  * One refresh at a time in the browser: the tab shares one promise, the tabs share the session
  * lock. After a temporary failure nobody asks until the pause is over (`refresh-pause`), and the
- * answer is `unavailable` at once. What the person sends waits 2 s at most (longer only when a 429
+ * answer is `unavailable` at once. What the person sends waits 2 s at most (up to 30 s when a 429
  * asks for it), a page load and its retry button do not wait.
  *
  * Only a 401 says that there is no session to continue: the refresh credentials are missing,
@@ -283,6 +310,7 @@ export async function refreshAccessToken(
   // use it to stay signed in.
   if (hasSignedOutFlag()) return 'rejected';
 
+  const stamp = getSessionStamp();
   const generation = getSessionGeneration();
   if (refreshPromise && refreshPromiseGeneration === generation) {
     // The shared refresh may still wait for the lock: it goes by the more urgent reason.
@@ -294,6 +322,14 @@ export async function refreshAccessToken(
   refreshReason = reason;
   refreshPromise = withSessionLock(async () => {
     try {
+      // The session may have ended while this waited for the lock: nothing is sent for it then.
+      if (stamp !== getSessionStamp()) return 'unavailable';
+      if (hasSignedOutFlag()) return 'rejected';
+      // What nobody pressed must not replace the refresh token of whoever signed in in another tab.
+      if (refreshReason === 'background' && isCookieOfAnotherUser(previousToken)) {
+        leaveReplacedSession();
+        return 'unavailable';
+      }
       // Read under the lock: the tab that held it may have just failed.
       if (refreshPauseLeft(refreshReason) > 0) {
         refreshAfterPause();
@@ -302,6 +338,7 @@ export async function refreshAccessToken(
       const { accessToken } = RefreshResponseSchema.parse(
         await apiFetch('/api/auth/refresh', { method: 'POST', timeoutMs: REFRESH_TIMEOUT_MS }),
       );
+      noteCookieUser(accessToken);
       endRefreshPause();
       clearTimeout(refreshTimer);
       refreshTimer = undefined;
@@ -601,6 +638,7 @@ async function startSession(request: () => Promise<unknown>): Promise<SessionSta
     try {
       const body = await request();
       const { accessToken } = LoginResponseSchema.parse(body);
+      noteCookieUser(accessToken);
       if (getSessionGeneration() !== generation) return;
       if (hasNewerSignedOutFlag(signedOutFlag)) {
         sessionStore.setState({ accessToken: undefined, signedOut: true, restoreStatus: 'done' });
