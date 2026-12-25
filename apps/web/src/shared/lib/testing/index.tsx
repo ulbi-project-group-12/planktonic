@@ -86,4 +86,5 @@ export {
   holdCancelQueries,
   leaveFromAnotherTab,
   startTestSession,
+  testRefreshOutage,
 } from './late-answer';
