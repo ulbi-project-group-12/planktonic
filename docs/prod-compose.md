@@ -956,17 +956,24 @@ NULL` drains to 0 / baseline before stage 2.
 
 - **Supported config-only rollback (recommended):** change ONLY `VOICE_ACCESS_PROTOCOL`
   (`generation` → `legacy`) on **new UL-767 api replicas and new UL-767 workers** (UL-767 images).
-  Workers execute each row by its recorded `protocol_version` and keep the locked bare gate on
-  either mode, so pending v2 rows drain safely on the new worker (`v2:<user>:N` removal never touches
-  generation `N+1`; bare checked under locks). No worker pause is needed for this flip.
+  Both modes execute every row the same way (`v2:<user>:N`, then bare under the lock), so a removal
+  after the flip still ends a call that was started with a v2 token. No worker pause is needed.
 - **Code rollback to pre-UL-767 API version (only if unavoidable, never overlapping a new voice
   worker with old API writers):**
-  - _Drain-first (preferred):_ set `VOICE_ACCESS_PROTOCOL=legacy` on UL-767 api, keep the new worker
-    until all pending `voice_access_revocations` rows have `completed_at` set and `voice.access` is
-    drained; then **stop the new UL-767 workers first**, and only then roll api/worker code back to
-    pre-UL-767.
+  - **If `generation` was ever on, LiveKit must be stopped for at least 11 minutes. Do not skip this.**
+    The old api cannot end a call with a v2 identity and leaves no record of it, so none may be left.
+    A restart is not enough: LiveKit renews the 10-minute token of every connected client, and the
+    client comes back with it. The stop ends the calls of every environment on this LiveKit server.
+  - _Drain-first (preferred):_
+    1. set `VOICE_ACCESS_PROTOCOL=legacy` on every UL-767 api replica and worker and recreate them;
+    2. if `generation` was ever on: `docker compose -f compose.livekit.yml stop livekit`, wait at least
+       11 minutes, `docker compose -f compose.livekit.yml start livekit` (in `/opt/app/livekit`);
+    3. wait until every `voice_access_revocations` row has `completed_at` and `voice.access` is empty;
+    4. **stop the UL-767 workers**, and only then roll api/worker code back to pre-UL-767.
   - _Immediate urgent code rollback:_ **stop all new UL-767 workers first** (zero voice consumers on
-    `voice.access`), then roll api replicas back to pre-UL-767 code and run only pre-UL-767 workers.
+    `voice.access`) and, if `generation` was ever on, LiveKit too. Then roll api replicas back to
+    pre-UL-767 code and run only pre-UL-767 workers. Start LiveKit no sooner than 11 minutes after the
+    last UL-767 api replica has stopped; voice is off until then.
     During that window voice outbox rows and revocations stay pending in Postgres (old workers
     ignore them) and pre-UL-767 api resumes its old best-effort in-process `removeFromRooms` — an
     accepted degraded mode. To roll forward again, execute steps 2–4 above: **all pre-UL-767 api

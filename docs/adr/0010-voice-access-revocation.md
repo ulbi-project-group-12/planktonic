@@ -196,7 +196,7 @@ nobody (`not_found`); it also shows that LiveKit answers before any lock is take
   nothing while others wait for it is not part of a cycle. (`withDeadlockRetry` around it stays as a
   guard; a retry is safe.)
 
-**One lock order everywhere:** channel → memberships → (`invites`) → `voice_access_states`, several
+**One order of explicit locks everywhere:** channel → memberships → (`invites`) → `voice_access_states`, several
 states in ascending channel id order, and no row lock after them. In the three `rotate` paths:
 
 - channel `acceptInvite` (PRIVATE): channel `FOR UPDATE` → memberships → `channel_members` insert →
@@ -208,6 +208,18 @@ states in ascending channel id order, and no row lock after them. In the three `
 
 The bare-removal transaction has a timeout of `15_000` ms, the RPC one of `3_000` ms. If it times out
 or the RPC fails, no `completedAt` is written and BullMQ or the recovery retries.
+If the RPC fails, the lock is still held until the cutoff has passed, because LiveKit may have applied
+it; the error is thrown after that. This adds at most ~1.1 s after a quick error and nothing after a
+timeout, so the lock is never held longer than after a success.
+
+**The one lock taken out of order** is hidden in a foreign key: inserting a missing state row takes
+`FOR KEY SHARE` on its channel. It does not touch sends (`FOR NO KEY UPDATE`), but a project or
+workspace removal, which holds the membership by then, can form a cycle with a transaction that holds
+the channel `FOR UPDATE` and waits for that membership (`acceptInvite`, `createInvite` and the other
+channel changes). Both sides run again when Postgres picks them as the victim (`withDeadlockRetry`):
+the removal completes, the channel change sees the removed member and answers its usual refusal.
+Locking all channels before the memberships instead would block every channel change of the workspace
+for the length of a removal, and two removals could still meet in opposite order.
 
 ### 5. Execution, cutoff and outbox
 
@@ -412,23 +424,33 @@ deploy` before any new UL-767 containers start (creates `voice_access_states` an
 
 - **Supported config-only rollback (recommended, no lock-gate loss):** change ONLY
   `VOICE_ACCESS_PROTOCOL` from `generation` to `legacy` on **new UL-767 API replicas and new UL-767
-  workers** (recreate API and worker containers from UL-767 image). Workers execute each row by its
-  recorded `protocol_version` and apply the locked v1/v2 bare gates either way, so this flip never
-  disables the lock guard and never overlaps lock-unaware writers. Already-recorded v2 rows drain
-  under the new worker (`v2:<user>:N` removal plus locked bare decision).
+  workers** (recreate API and worker containers from UL-767 image). Both modes execute every row the
+  same way: the generation identity `v2:<user>:N`, then the locked bare step. So a removal after the
+  flip, recorded as protocol 1, still ends a call that was started with a v2 token: nobody rotated
+  since, so the row carries the generation of that call. The same holds while replicas of both modes
+  run side by side. Rows recorded before the flip drain as usual.
 - **If a code rollback to pre-UL-767 API code is unavoidable:** never run the new UL-767 voice
-  worker concurrently with pre-UL-767 API writers. Two safe sequences:
-  1. _Drain-first (preferred):_ on UL-767 API set `VOICE_ACCESS_PROTOCOL=legacy`, keep the new
-     worker until all `voice_access_revocations.completed_at` are set and the `voice.access` queue
-     is drained; then **stop the new UL-767 workers first**, and only then roll API/worker code
-     back to pre-UL-767.
-  2. _Immediate urgent stop:_ **stop all new UL-767 workers first** (so no new voice consumer is
-     running), then roll API replicas back to pre-UL-767 code and run only pre-UL-767 workers. While
-     pre-UL-767 writers run, voice outbox rows and `voice_access_revocations` stay pending in
-     Postgres (old workers ignore them); pre-UL-767 API resumes its old best-effort in-process
-     `removeFromRooms` — an explicitly accepted degraded mode during the rollback window. To roll
-     forward again, repeat the 5-step rollout from step 3/4: **terminate all pre-UL-767 API pods
-     completely before starting the new UL-767 workers**, which then recover and execute every
+  worker concurrently with pre-UL-767 API writers. And if `generation` was ever on, **no v2 call may
+  be left when the old API starts**: the old code only knows bare identities, so it cannot end such a
+  call when it removes the member, and it writes no row for later. **Stop LiveKit for at least 11
+  minutes. This step must not be skipped.** A restart is not enough: LiveKit renews the token of
+  every connected client (valid for 10 minutes, v1.14.0), and the client comes back with it under the
+  same identity. The stop ends the calls of every environment that shares this LiveKit server.
+  1. _Drain-first (preferred):_
+     1. set `VOICE_ACCESS_PROTOCOL=legacy` on every UL-767 API replica and worker, and wait until no
+        replica with `generation` is left: from here on nobody gets a v2 token;
+     2. if `generation` was ever on, stop LiveKit, wait at least 11 minutes, start it again;
+     3. wait until all `voice_access_revocations.completed_at` are set and the `voice.access` queue is
+        drained;
+     4. **stop the UL-767 workers**, and only then roll API/worker code back to pre-UL-767.
+  2. _Immediate urgent stop:_ **stop all new UL-767 workers first** and, if `generation` was ever on,
+     LiveKit too. Then roll API replicas back to pre-UL-767 code and run only pre-UL-767 workers.
+     Start LiveKit no sooner than 11 minutes after the last UL-767 API replica has stopped; voice is
+     off until then. While pre-UL-767 writers run, voice outbox rows and `voice_access_revocations`
+     stay pending in Postgres (old workers ignore them); pre-UL-767 API resumes its old best-effort
+     in-process `removeFromRooms` — an explicitly accepted degraded mode during the rollback window.
+     To roll forward again, repeat the 5-step rollout from step 3/4: **terminate all pre-UL-767 API
+     pods completely before starting the new UL-767 workers**, which then recover and execute every
      pending row still in Postgres.
 - **Never drop the new tables or outbox rows on rollback** — durable pending state in Postgres is
   what makes pause-and-resume of voice workers lossless.

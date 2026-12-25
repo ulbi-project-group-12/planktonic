@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { CreateChannelRequest, DirectMessagePeer, UpdateChannelRequest } from '@app/contracts';
+import { withDeadlockRetry } from '../../core/prisma/deadlock.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import {
   ChannelRole,
@@ -392,6 +393,17 @@ export class ChannelsRepository {
    * - `null` when the new name collides with another channel in the workspace (409);
    * - the updated row on success.
    */
+  /**
+   * A transaction that locks its channel row `FOR UPDATE` and then membership rows, run again when
+   * PostgreSQL picks it as a deadlock victim. A project or workspace removal holds the membership
+   * first, and its insert of a missing `voice_access_states` row takes `FOR KEY SHARE` on the
+   * channel through the foreign key (UL-767), so the two can wait for each other. `run` reads every
+   * fact it decides on inside the transaction, so a repeat sees the committed removal.
+   */
+  private changeUnderChannelLock<T>(run: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return withDeadlockRetry(() => this.prisma.$transaction(run));
+  }
+
   async updateChannel(
     channelId: string,
     workspaceId: string,
@@ -406,7 +418,7 @@ export class ChannelsRepository {
     }) => boolean,
   ): Promise<ChannelRow | undefined | null | 'forbidden'> {
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.changeUnderChannelLock(async (tx) => {
         const [channel] = await tx.$queryRaw<
           {
             id: string;
@@ -599,7 +611,7 @@ export class ChannelsRepository {
     recipientId: string,
     ttlMs: number,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    return this.changeUnderChannelLock(async (tx) => {
       const channel = await this.lockPrivateChannel(tx, slug, channelId);
       if (!channel) return 'channel_not_found';
 
@@ -636,7 +648,7 @@ export class ChannelsRepository {
     userId: string,
     afterGranted?: (tx: Prisma.TransactionClient, channelIds: readonly string[]) => Promise<void>,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    return this.changeUnderChannelLock(async (tx) => {
       const channel = await this.lockPrivateChannel(tx, slug, channelId);
       if (!channel || channel.archivedAt) return 'not_found';
 
@@ -661,7 +673,7 @@ export class ChannelsRepository {
   }
 
   async revokeInvite(slug: string, channelId: string, inviteId: string, userId: string) {
-    return this.prisma.$transaction(async (tx) => {
+    return this.changeUnderChannelLock(async (tx) => {
       // Accept and revoke take the same channel lock before checking the invitation.
       const channel = await this.lockPrivateChannel(tx, slug, channelId);
       if (!channel) return 'channel_not_found';
@@ -791,7 +803,7 @@ export class ChannelsRepository {
     targetId: string,
     afterRemoved?: (tx: Prisma.TransactionClient, channelIds: readonly string[]) => Promise<void>,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    return this.changeUnderChannelLock(async (tx) => {
       const channel = await this.lockPrivateChannel(tx, slug, channelId);
       if (!channel) return 'channel_not_found';
 
@@ -849,7 +861,7 @@ export class ChannelsRepository {
     targetId: string,
     role: ChannelRole,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    return this.changeUnderChannelLock(async (tx) => {
       // Serialize role changes with each other and with channel membership changes.
       const channel = await this.findProjectChannel(tx, slug, channelId);
       if (!channel) return 'channel_not_found';
@@ -940,7 +952,7 @@ export class ChannelsRepository {
     userId: string,
     afterRemoved?: (tx: Prisma.TransactionClient, channelIds: readonly string[]) => Promise<void>,
   ) {
-    return this.prisma.$transaction(async (tx) => {
+    return this.changeUnderChannelLock(async (tx) => {
       const group = await this.lockGroupChannel(tx, slug, channelId);
       if (group) {
         const active = await this.lockActiveWorkspaceMembers(tx, group.workspaceId, [userId]);

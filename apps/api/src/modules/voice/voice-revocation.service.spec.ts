@@ -398,6 +398,18 @@ describe('VoiceRevocationService.execute (UL-767)', () => {
     },
   );
 
+  it('reports the LiveKit error, not a failure of the cutoff wait after it', async () => {
+    const { service, repository, rooms } = setup();
+    repository.findById.mockResolvedValue(row());
+    rooms.removeParticipant
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValue(new Error('rpc failed'));
+    repository.waitForBareCutoff.mockRejectedValue(new Error('connection lost'));
+
+    await expect(service.execute(REV_ID_1)).rejects.toThrow('rpc failed');
+    expect(repository.markCompleted).not.toHaveBeenCalled();
+  });
+
   it('v1 also never marks completed when the bare removal RPC fails', async () => {
     const { service, repository, rooms } = setup();
     repository.findById.mockResolvedValue(row({ protocolVersion: 1, generation: 1n }));
@@ -406,7 +418,8 @@ describe('VoiceRevocationService.execute (UL-767)', () => {
       .mockRejectedValue(new Error('rpc failed'));
 
     await expect(service.execute(REV_ID_1)).rejects.toThrow('rpc failed');
-    expect(repository.waitForBareCutoff).not.toHaveBeenCalled();
+    // LiveKit may have applied the cutoff all the same: the lock is held until it has passed.
+    expect(repository.waitForBareCutoff).toHaveBeenCalledExactlyOnceWith(TX, CUTOFF);
     expect(repository.markCompleted).not.toHaveBeenCalled();
   });
 });

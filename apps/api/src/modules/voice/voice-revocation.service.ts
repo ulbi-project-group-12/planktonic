@@ -135,7 +135,8 @@ export class VoiceRevocationService {
    * The bare identity step, the same for both protocols, and `completed_at` in one transaction that
    * holds the voice state `FOR UPDATE`. The decision is made only on facts read under that lock:
    * - the user may read the channel now: skip, a bare session may be their new permitted call;
-   * - otherwise remove the bare identity and hold the lock until `cutoff + margin`.
+   * - otherwise remove the bare identity and hold the lock until `cutoff + margin`, also when the
+   *   call fails.
    *
    * The generation plays no part. After a re-add and a second removal the user has no access, so
    * ending the bare session is right, and the second removal may have no row of its own: it is not
@@ -149,11 +150,19 @@ export class VoiceRevocationService {
         row.id,
         async (tx, facts, cutoff) => {
           if (this.access.canReadChannelFacts(facts)) return;
-          await this.rooms.removeParticipant(
-            row.channelId,
-            legacyVoiceIdentity(row.userId),
-            cutoff,
-          );
+          try {
+            await this.rooms.removeParticipant(
+              row.channelId,
+              legacyVoiceIdentity(row.userId),
+              cutoff,
+            );
+          } catch (error) {
+            // LiveKit may have applied the cutoff before the call failed, so a token signed before
+            // it could be refused: hold the lock until it has passed, as after a success. A call
+            // that ran into its 3 s limit is past it already and waits for nothing.
+            await this.repository.waitForBareCutoff(tx, cutoff).catch(() => undefined);
+            throw error;
+          }
           await this.repository.waitForBareCutoff(tx, cutoff);
         },
       ),

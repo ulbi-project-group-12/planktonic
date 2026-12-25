@@ -321,7 +321,7 @@ export class VoiceRevocationRepository {
   }
 
   /**
-   * Must run AFTER a successful bare `removeParticipant` RPC inside `withLockedBareRevocation`,
+   * Must run AFTER a bare `removeParticipant` RPC, successful or failed, inside `withLockedBareRevocation`,
    * while the caller still holds the state `FOR UPDATE`.
    *
    * Cutoff is `S + 1` (end of second `S`), covering every old token with `nbf <= S`. A token signed

@@ -48,7 +48,7 @@ import {
 } from '../../src/generated/prisma/client.js';
 import { WorkerModule } from '../../src/worker.module.js';
 import { useStand } from './support/stand.js';
-import { caseTimeout, waitFor } from './support/wait.js';
+import { caseTimeout, LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
 
@@ -1245,6 +1245,20 @@ describe('voice access revocation (UL-767)', () => {
     },
   );
 
+  /**
+   * Two removals of one user at once. The wide one always succeeds; the channel one too, or it comes
+   * second and finds the member gone (404).
+   */
+  async function narrowAndWide(narrow: Promise<unknown>, wide: Promise<unknown>) {
+    const [narrowResult, wideResult] = await Promise.allSettled([narrow, wide]);
+    if (wideResult.status === 'rejected') throw wideResult.reason;
+    if (narrowResult.status === 'fulfilled') return;
+    const reason: unknown = narrowResult.reason;
+    if (!(reason instanceof HttpException)) throw reason;
+    expect(reason.getStatus()).toBe(404);
+    expect(reason.getResponse()).toMatchObject({ code: 'channel.member_not_found' });
+  }
+
   it(
     'parallel DIFFERENT removal paths all commit without P2002 and revocations execute',
     { timeout: caseTimeout(3) },
@@ -1256,18 +1270,18 @@ describe('voice access revocation (UL-767)', () => {
 
       // Pair 1: channel remove vs project remove (distinct row sets + shared channel/state locks).
       const a = await fixture();
-      await Promise.all([
+      await narrowAndWide(
         channels.removeMember(a.slug, a.priv.id, DEFAULT_AUTHOR_ID, a.member.id),
         ws.removeProjectMember(a.slug, 'WEB', DEFAULT_AUTHOR_ID, a.member.id),
-      ]);
+      );
       await assertOneToOneWithOutbox(a.member.id, 2);
 
       // Pair 2: channel remove vs workspace remove.
       const b = await fixture();
-      await Promise.all([
+      await narrowAndWide(
         channels.removeMember(b.slug, b.priv.id, DEFAULT_AUTHOR_ID, b.member.id),
         ws.removeMember(b.slug, DEFAULT_AUTHOR_ID, b.member.id),
-      ]);
+      );
       const channelsB = await stand.prisma.channel.count({
         where: { workspaceId: b.workspace.id },
       });
@@ -1275,10 +1289,10 @@ describe('voice access revocation (UL-767)', () => {
 
       // Pair 3: project self-leave vs channel remove by admin.
       const c = await fixture();
-      await Promise.all([
-        ws.leaveProject(c.slug, 'WEB', c.member.id),
+      await narrowAndWide(
         channels.removeMember(c.slug, c.priv.id, DEFAULT_AUTHOR_ID, c.member.id),
-      ]);
+        ws.leaveProject(c.slug, 'WEB', c.member.id),
+      );
       await assertOneToOneWithOutbox(c.member.id, 2);
 
       // Relay and real BullMQ worker execute every deduplicated revocation to completion.
@@ -1306,17 +1320,21 @@ describe('voice access revocation (UL-767)', () => {
       const firstInserted = deferred();
       const releaseFirst = deferred();
 
-      const tx1 = stand.prisma.$transaction(async (tx) => {
-        await h.service.record(tx, { channelIds: [pub.id, priv.id], userId: member.id });
-        firstInserted.resolve();
-        await releaseFirst.promise;
-      });
+      const tx1 = stand.prisma.$transaction(
+        async (tx) => {
+          await h.service.record(tx, { channelIds: [pub.id, priv.id], userId: member.id });
+          firstInserted.resolve();
+          await releaseFirst.promise;
+        },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
+      );
 
       await firstInserted.promise;
       let secondSettled = false;
       const tx2 = stand.prisma
-        .$transaction(async (tx) =>
-          h.service.record(tx, { channelIds: [priv.id, pub.id], userId: member.id }),
+        .$transaction(
+          async (tx) => h.service.record(tx, { channelIds: [priv.id, pub.id], userId: member.id }),
+          { timeout: LOCK_HOLD_TIMEOUT_MS },
         )
         .finally(() => {
           secondSettled = true;
@@ -1634,6 +1652,109 @@ describe('voice access revocation (UL-767)', () => {
       startBullWorker((j) => on.processor.process(j));
       await waitCompleted(on.repository, rev.id);
       expect(fake.calls.map((c) => c.identity)).toEqual([`v2:${member.id}:1`, member.id]);
+    },
+  );
+
+  it(
+    'config rollback generation → legacy: a removal still ends the running v2 call',
+    { timeout: caseTimeout(1) },
+    async () => {
+      const { slug, priv, member, ownerId } = await fixture();
+      // The call started while the api signed generation identities.
+      const token = await stand.apps[0]!.get(VoiceService, { strict: false }).issueToken(
+        slug,
+        priv.id,
+        member,
+      );
+      const claims = await tokenVerifier().verify(token.token);
+      expect(claims.sub).toBe(`v2:${member.id}:1`);
+      const { live, fake } = liveTrackingFake();
+      live.add(claims.sub!);
+
+      // Api and worker are back on `legacy`; nobody rotated since, so the row has the generation of
+      // the call.
+      const h = harness('legacy', fake);
+      await stand.apps[0]!.get(ChannelsRepository, { strict: false }).removeMember(
+        slug,
+        priv.id,
+        ownerId,
+        member.id,
+        (tx, ids) => h.service.record(tx, { channelIds: ids, userId: member.id }),
+      );
+      const rev = await stand.prisma.voiceRevocation.findFirstOrThrow({
+        where: { channelId: priv.id, userId: member.id },
+      });
+      expect(rev).toMatchObject({ protocolVersion: 1, generation: 1n });
+      await expect(h.service.execute(rev.id)).resolves.toBe('completed');
+
+      expect(live.size).toBe(0);
+      const ended = fake.calls.find((c) => c.identity === claims.sub);
+      expect(ended?.revokeTokenTs).toBeGreaterThan(BigInt(claims.nbf!));
+    },
+  );
+
+  it(
+    'workspace removal against an invite acceptance of the same user: no deadlock error reaches either',
+    { timeout: caseTimeout(3) },
+    async () => {
+      const { slug, priv, project, peer, ownerId } = await fixture();
+      const app = stand.apps[0]!;
+      await stand.prisma.projectMember.create({
+        data: { projectId: project.id, userId: peer.id, role: ProjectRole.MEMBER },
+      });
+      const invite = await stand.prisma.channelInvite.create({
+        data: {
+          channelId: priv.id,
+          recipientId: peer.id,
+          createdById: ownerId,
+          expiresAt: new Date(Date.now() + 60_000),
+        },
+      });
+
+      // The removal stops with the membership locked, before it inserts the missing voice states.
+      const states = app.get(VoiceRevocationRepository, { strict: false });
+      const lockStates = states.lockStatesForRecord.bind(states);
+      const beforeStates = deferred();
+      const releaseRemoval = deferred();
+      vi.spyOn(states, 'lockStatesForRecord').mockImplementationOnce(async (...args) => {
+        beforeStates.resolve();
+        await releaseRemoval.promise;
+        return lockStates(...args);
+      });
+
+      const removal = app
+        .get(WorkspaceService, { strict: false })
+        .removeMember(slug, ownerId, peer.id);
+      const tasks: Promise<unknown>[] = [removal];
+      try {
+        await beforeStates.promise;
+        // The acceptance locks the channel row and waits for the membership.
+        const acceptance = app
+          .get(ChannelsService, { strict: false })
+          .acceptInvite(slug, priv.id, invite.id, peer.id)
+          .then(
+            () => undefined,
+            (reason: unknown) => reason,
+          );
+        tasks.push(acceptance);
+        await waitFor(async () => {
+          if ((await lockWaiters()) === 0) throw new Error('The acceptance is not waiting yet');
+        });
+        // Now the insert needs the channel row: a cycle. Postgres ends one side, which runs again.
+        releaseRemoval.resolve();
+        await expect(removal).resolves.toBeUndefined();
+        const error = await acceptance;
+        expect(error).toBeInstanceOf(HttpException);
+        expect((error as HttpException).getStatus()).toBe(404);
+        expect(
+          await stand.prisma.channelMember.count({
+            where: { channelId: priv.id, userId: peer.id },
+          }),
+        ).toBe(0);
+      } finally {
+        releaseRemoval.resolve();
+        await Promise.allSettled(tasks);
+      }
     },
   );
 
