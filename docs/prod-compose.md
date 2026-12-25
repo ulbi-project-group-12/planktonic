@@ -307,17 +307,24 @@ Staging and production share the server's disk, and every deploy leaves its web 
 `scripts/deploy.sh` (UL-1031):
 
 - **Before a pull** it needs 5 GB free (`MIN_FREE_GB`) on Docker's disk and on the disk of
-  `/var/lib/containerd`. With less it first
-  removes old images; if that is not enough, it stops before anything changes.
+  `/var/lib/containerd`. With less it first removes old images; if that is not enough, it stops
+  before anything changes. If a disk cannot be measured and no measured one is short, it logs a `WARNING` and deploys without that check:
+  a broken `df` must not block an urgent release, and the disk alert watches independently.
 - **After a successful deploy** it runs `scripts/clean-images.sh`, which removes at most 20 old
   images (10 of web, 10 of api) within about two minutes. A failure is logged and does not fail
   the deploy.
 
 Removed: tags `sha-*` of `${IMAGE_PREFIX}-web` and `-api`, oldest first. Kept: the 10 newest of
 each (by creation time), every release tag `v*` and any other tag, images of any container
-(running or stopped), the deployed and the previous tag, `APP_VERSION` of every stack in
-`/opt/app`. Volumes, other images and the build cache are never touched. A removed image can be
-pulled again from the registry (a manual rollback to an old tag needs `docker login`).
+(running or stopped), the deployed tag, and for every stack in `/opt/app` its `APP_VERSION` and
+the tags in `.env.keep-tags`: `PREVIOUS` (before the last successful deploy) and `FAILED` (the
+last failed migration, for `migrate resolve`). `scripts/deploy.sh` writes that file; do not edit
+it. Volumes, other images and the build cache are never touched. A removed image can be pulled
+again from the registry (a manual rollback to an older tag needs `docker login`).
+
+A cleanup of one stack can run during a deploy of another. It reads those files again before
+every removal, but a tag written between the read and the removal can still go: Compose then
+pulls it again, and that deploy fails only if the registry cannot be reached.
 
 **By hand**, when the disk is filling up (alert "Root disk above 85% full") or a deploy stopped
 for lack of space:
@@ -329,13 +336,13 @@ cd /opt/app/staging && scripts/clean-images.sh      # repeat until "removed 0"
 df -h /
 ```
 
+If that is not enough, look at what else grew (`sudo du -xh --max-depth=2 /var | sort -h | tail`).
+Do not run `docker system prune` or remove volumes: the data of both stacks is in them.
+
 **The alert** is evaluated by production's Grafana, which reads the rule files of its own
 checkout. It works only after a release has brought them to production and Grafana has been
 restarted by hand (`cd /opt/app/prod && docker compose restart grafana`): a deploy replaces only
 api, worker and web.
-
-If that is not enough, look at what else grew (`sudo du -xh --max-depth=2 /var | sort -h | tail`).
-Do not run `docker system prune` or remove volumes: the data of both stacks is in them.
 
 ## Metrics
 

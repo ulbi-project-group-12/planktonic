@@ -79,7 +79,7 @@ docker network inspect edge >/dev/null 2>&1 ||
 log "${project}: tag ${tag}, commit $(git rev-parse --short HEAD 2>/dev/null || echo '?')"
 
 # 1. Tag and images
-previous=$(env_value APP_VERSION)
+previous=$(env_value APP_VERSION | tr -d "\"'\r")
 set_version() {
   if grep -q '^APP_VERSION=' .env; then
     sed -i "s/^APP_VERSION=.*/APP_VERSION=$1/" .env
@@ -88,6 +88,12 @@ set_version() {
   fi
 }
 restore() { [[ -n "$previous" ]] && set_version "$previous" && log "APP_VERSION back to ${previous}"; }
+# Tags every stack's cleanup keeps, beside .env (git-ignored by `.env*`, kept by the checkout).
+remember() { # $1 = PREVIOUS or FAILED, $2 = tag
+  local rest
+  rest=$(grep -v "^$1=" .env.keep-tags 2>/dev/null || true)
+  printf '%s\n' ${rest:+"$rest"} "$1=$2" >.env.keep-tags || log "could not record $1=$2 in .env.keep-tags"
+}
 # Never fails the deploy. stdin is closed: it carries the registry token.
 clean_images() { scripts/clean-images.sh "$@" </dev/null || log "image cleanup incomplete (see above); not an error of the deploy"; }
 
@@ -98,27 +104,32 @@ MIN_FREE_GB=${MIN_FREE_GB:-5}
 # With the containerd image store the images are in containerd's directory, which may be on
 # another disk than Docker's: check both, the smaller counts.
 CONTAINERD_ROOT=${CONTAINERD_ROOT:-/var/lib/containerd}
+# Prints the smallest free space measured; fails when a directory could not be measured.
 free_gb() {
-  local root dirs
-  root=$(docker info -f '{{.DockerRootDir}}' 2>/dev/null) || return 0
+  local root dirs out status=0
+  root=$(docker info -f '{{.DockerRootDir}}' 2>/dev/null) && [[ -n "$root" ]] || return 1
   dirs=("$root")
   [[ ! -d "$CONTAINERD_ROOT" ]] || dirs+=("$CONTAINERD_ROOT")
-  df -Pk "${dirs[@]}" 2>/dev/null |
-    awk 'NR > 1 { gb = int($4 / 1048576); if (min == "" || gb < min) min = gb } END { if (min != "") print min }'
+  out=$(df -Pk "${dirs[@]}" 2>/dev/null) || status=1
+  awk 'NR > 1 { gb = int($4 / 1048576); if (min == "" || gb < min) min = gb } END { if (min != "") print min }' <<<"$out"
+  return "$status"
 }
 if $pull; then
-  free=$(free_gb || true)
+  measured=true
+  free=$(free_gb) || measured=false
   if [[ -n "$free" ]] && ((free < MIN_FREE_GB)); then
     log "${free} GB free on Docker's disk, ${MIN_FREE_GB} needed; removing old images first"
     clean_images "$tag" "$previous"
-    free=$(free_gb || true)
+    measured=true
+    free=$(free_gb) || measured=false
   fi
-  if [[ -z "$free" ]]; then
-    log "cannot read the free space on Docker's disk; continuing"
-  elif ((free < MIN_FREE_GB)); then
+  if [[ -n "$free" ]] && ((free < MIN_FREE_GB)); then
     echo "deploy: only ${free} GB free on Docker's disk, ${MIN_FREE_GB} needed; nothing was changed." >&2
     echo "deploy: free space by hand (docs/prod-compose.md, \"Disk space and old images\"), then deploy again" >&2
     exit 1
+  elif ! $measured || [[ -z "$free" ]]; then
+    # A broken measurement must not block an urgent deploy; the disk alert watches independently.
+    log "WARNING: could not read the free space of every image disk; deploying without that check"
   fi
 fi
 trap 'status=$?; ((status == 0)) || restore' EXIT
@@ -146,6 +157,7 @@ dc up -d --no-deps s3-init >/dev/null
 log "migrating"
 if ! dc run --rm --no-deps migrate; then
   echo "deploy: migration failed; the running replicas were not touched" >&2
+  remember FAILED "$tag" # `migrate resolve` runs from this image
   exit 1
 fi
 
@@ -219,6 +231,8 @@ roll web 1
 # the way back is a deploy of the previous tag.
 previous_tag=$previous
 previous=
+# For the rollback; a redeploy of the same tag keeps the older record.
+[[ -z "$previous_tag" || "$previous_tag" == "$tag" ]] || remember PREVIOUS "$previous_tag"
 failed_check() {
   echo "deploy: $1" >&2
   echo "deploy: ${tag} is running but failed the check; to roll back, deploy ${previous_tag:-the previous tag}" >&2

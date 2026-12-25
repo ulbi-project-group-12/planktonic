@@ -20,7 +20,8 @@ const tagOf = (n) => `sha-${String(n).padStart(2, '0')}`;
 
 // State in FAKE_STATE (JSON): images [{ref, id, created}], containers [{id, image, ref}],
 // free (GB), freeContainerd (GB), freePerImage (GB), failRm [refs], failInspect, failPs,
-// failImages [repository], calls [argv].
+// failImages [repository], failMigrate, failDf (path suffix), rmDelay (ms), onRm {path, text},
+// calls [argv].
 const FAKE_DOCKER = `#!/usr/bin/env node
 const fs = require('fs');
 const file = process.env.FAKE_STATE;
@@ -48,11 +49,14 @@ if (a[0] === 'inspect') {
 if (a[0] === 'image' && a[1] === 'rm') {
   const ref = a[2];
   if (a.length !== 3 || s.failRm.includes(ref)) done('', 1);
+  if (s.rmDelay) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, s.rmDelay);
+  if (s.onRm) fs.writeFileSync(s.onRm.path, s.onRm.text);
   s.images = s.images.filter((i) => i.ref !== ref);
   s.free += s.freePerImage;
   done();
 }
 if (a[0] === 'compose') {
+  if (s.failMigrate && a.includes('run')) done('', 1);
   if (a.includes('ps')) {
     const svc = a[a.length - 1];
     done(s.containers.filter((c) => c.svc === svc).map((c) => c.id).join('\\n'));
@@ -91,12 +95,17 @@ function setup({ images = [], env = {}, ...state } = {}) {
     df: `#!/usr/bin/env node
 const s = JSON.parse(require('fs').readFileSync(process.env.FAKE_STATE, 'utf8'));
 console.log('Filesystem 1024-blocks Used Available Capacity Mounted');
+let status = 0;
 for (const path of process.argv.slice(3)) {
+  if (s.failDf && path.endsWith(s.failDf)) { status = 1; continue; }
   const free = path.endsWith('containerd') ? (s.freeContainerd ?? s.free) : s.free;
   console.log('disk 1 1 ' + free * 1048576 + ' 1% ' + path);
 }
+process.exit(status);
 `,
     curl: '#!/bin/sh\necho 200\n',
+    // Not on a Mac without coreutils; records the limit each call got.
+    timeout: '#!/bin/sh\necho "$1" >>"$FAKE_STATE.timeouts"\nshift\nexec "$@"\n',
     // deploy.sh uses GNU `sed -i`; BSD sed (macOS) needs an empty suffix.
     ...(process.platform === 'darwin' && {
       sed: '#!/bin/sh\nif [ "$1" = -i ]; then shift; exec /usr/bin/sed -i "" "$@"; fi\nexec /usr/bin/sed "$@"\n',
@@ -142,6 +151,7 @@ for (const path of process.argv.slice(3)) {
       status: result.status,
       output: result.stdout + result.stderr,
       calls: after.calls,
+      limits: () => readFileSync(`${stateFile}.timeouts`, 'utf8').trim().split('\n').map(Number),
       tags: (repo) =>
         after.images
           .filter((i) => i.ref.startsWith(`${PREFIX}-${repo}:`))
@@ -237,6 +247,49 @@ describe('clean-images.sh', () => {
     assert.deepEqual(r.removed, [`${PREFIX}-api:sha-01`]);
   });
 
+  it('removes nothing when a neighbouring .env cannot be read', () => {
+    for (const name of ['.env', '.env.keep-tags']) {
+      const s = setup({ images: builds('web', 12) });
+      writeFileSync(join(s.root, 'prod', name), 'APP_VERSION=sha-01\n', { mode: 0o000 });
+      const r = s.run('clean-images.sh');
+      assert.equal(r.status, 1);
+      assert.match(r.output, /cannot read .*prod/);
+      assert.deepEqual(r.removed, []);
+    }
+  });
+
+  it('reads the tags again before every removal', () => {
+    const s = setup({ images: builds('web', 13) });
+    const state = JSON.parse(readFileSync(join(s.root, 'state.json'), 'utf8'));
+    state.onRm = { path: join(s.root, 'prod', '.env'), text: 'APP_VERSION=sha-02\n' };
+    writeFileSync(join(s.root, 'state.json'), JSON.stringify(state));
+    assert.deepEqual(
+      s.run('clean-images.sh').removed,
+      ['sha-01', 'sha-03'].map((t) => `${PREFIX}-web:${t}`),
+    );
+  });
+
+  it('limits every docker call by the time left', () => {
+    const r = setup({ images: builds('web', 11) }).run('clean-images.sh', [], {
+      CLEAN_IMAGES_SECONDS: '20',
+    });
+    assert.equal(r.limits().length, 5);
+    assert.ok(
+      r.limits().every((s) => s > 0 && s <= 20),
+      String(r.limits()),
+    );
+  });
+
+  it('starts no docker call for the next repository when the time is up', () => {
+    const images = [...builds('web', 12), ...builds('api', 12)];
+    const r = setup({ images, rmDelay: 6500 }).run('clean-images.sh', [], {
+      CLEAN_IMAGES_SECONDS: '6',
+    });
+    assert.equal(r.status, 0, r.output);
+    assert.equal(r.removed.length, 1);
+    assert.doesNotMatch(r.output, /cannot list/);
+  });
+
   it('logs a failing rm, goes on and exits 1', () => {
     const r = setup({ images: builds('web', 13), failRm: [`${PREFIX}-web:sha-01`] }).run(
       'clean-images.sh',
@@ -299,6 +352,55 @@ describe('deploy.sh', () => {
     const low = s.run('deploy.sh', ['sha-13'], { CONTAINERD_ROOT: containerd });
     assert.equal(low.status, 1);
     assert.match(low.output, /only 3 GB free/);
+  });
+
+  it('records the previous tag, which a later cleanup keeps', () => {
+    const s = setup({ images: builds('web', 14), env });
+    assert.equal(s.run('deploy.sh', ['sha-14']).status, 0);
+    assert.equal(s.run('deploy.sh', ['sha-14']).status, 0); // a redeploy keeps the record
+    writeFileSync(join(s.app, '.env'), `IMAGE_PREFIX=${PREFIX}\nAPP_VERSION=sha-14\n`);
+    const r = s.run('clean-images.sh');
+    assert.ok(r.tags('web').includes('sha-01'), r.output);
+  });
+
+  it('records the tag of a failed migration, which a later cleanup keeps', () => {
+    const s = setup({
+      images: builds('web', 14),
+      env: { APP_VERSION: 'sha-14' },
+      failMigrate: true,
+    });
+    assert.equal(s.run('deploy.sh', ['sha-02']).status, 1);
+    const r = s.run('clean-images.sh');
+    assert.deepEqual(
+      r.removed,
+      ['sha-01', 'sha-03', 'sha-04'].map((t) => `${PREFIX}-web:${t}`),
+    );
+  });
+
+  it('keeps a quoted previous tag even when it cannot be recorded', () => {
+    const s = setup({ images: builds('web', 14), env: { ...env, APP_VERSION: '"sha-01"' } });
+    writeFileSync(join(s.app, '.env.keep-tags'), '', { mode: 0o444 });
+    const r = s.run('deploy.sh', ['sha-14']);
+    assert.equal(r.status, 0, r.output);
+    assert.match(r.output, /could not record PREVIOUS=sha-01/);
+    assert.ok(r.tags('web').includes('sha-01'), r.output);
+  });
+
+  it('deploys with a warning when a disk cannot be measured, but not when a measured one is low', () => {
+    const containerd = () => {
+      const dir = join(mkdtempSync(join(tmpdir(), 'clean-images-')), 'containerd');
+      mkdirSync(dir);
+      return { CONTAINERD_ROOT: dir };
+    };
+    const r = setup({ env, failDf: 'containerd' }).run('deploy.sh', ['sha-12'], containerd());
+    assert.equal(r.status, 0, r.output);
+    assert.match(r.output, /WARNING: could not read the free space/);
+    const low = setup({ env, failDf: 'containerd', free: 2 }).run(
+      'deploy.sh',
+      ['sha-12'],
+      containerd(),
+    );
+    assert.equal(low.status, 1, low.output);
   });
 
   it('cleans up first on a full disk, then deploys', () => {
