@@ -19,6 +19,7 @@ describe('AccessService', () => {
     findChannel: vi.fn<AccessRepository['findChannel']>(),
     findChannelRole: vi.fn<AccessRepository['findChannelRole']>(),
     listReadableChannelIds: vi.fn<AccessRepository['listReadableChannelIds']>(),
+    listMemberProjectIds: vi.fn<AccessRepository['listMemberProjectIds']>(),
     findPlatformAccount: vi.fn<AccessRepository['findPlatformAccount']>(),
   };
   const service = new AccessService(repository as unknown as AccessRepository);
@@ -30,6 +31,7 @@ describe('AccessService', () => {
     repository.findChannel.mockReset().mockResolvedValue(null);
     repository.findChannelRole.mockReset().mockResolvedValue(null);
     repository.listReadableChannelIds.mockReset().mockResolvedValue([]);
+    repository.listMemberProjectIds.mockReset().mockResolvedValue([]);
     repository.findPlatformAccount.mockReset().mockResolvedValue(null);
   });
 
@@ -216,6 +218,27 @@ describe('AccessService', () => {
       'ADMIN invites MEMBER',
     ]);
     expect(repository.findWorkspaceRole).not.toHaveBeenCalled();
+  });
+
+  it('decides a role change and an invite revocation from the given roles alone', () => {
+    const changes = [OWNER, ADMIN, MEMBER, null].flatMap((actorRole) =>
+      [OWNER, ADMIN, MEMBER].flatMap((from) =>
+        [OWNER, ADMIN, MEMBER]
+          .filter((to) => service.canChangeWorkspaceMemberRole(actorRole, from, to))
+          .map((to) => `${String(actorRole)}: ${from} to ${to}`),
+      ),
+    );
+    expect(changes).toEqual(['OWNER: ADMIN to MEMBER', 'OWNER: MEMBER to ADMIN']);
+    const revocations = [OWNER, ADMIN, MEMBER, null].flatMap((role) =>
+      [OWNER, ADMIN, MEMBER, undefined]
+        .filter((targetRole) => service.canRevokeInvite(role, targetRole))
+        .map((targetRole) => `${String(role)} revokes ${String(targetRole)}`),
+    );
+    expect(revocations).toEqual([
+      'OWNER revokes ADMIN',
+      'OWNER revokes MEMBER',
+      'ADMIN revokes MEMBER',
+    ]);
   });
 
   it('decides a removal from the given roles alone, for the check under the row lock', () => {
@@ -409,6 +432,15 @@ describe('AccessService', () => {
       await expect(service.can(user, 'project.decision.read', scope)).resolves.toBe(false);
     },
   );
+
+  it('decides project access from facts alone, for the check under the row lock', () => {
+    expect(service.canReadProjectFacts(MEMBER, 'MEMBER')).toBe(true);
+    expect(service.canReadProjectFacts(MEMBER, null)).toBe(false);
+    expect(service.canReadProjectFacts(ADMIN, null)).toBe(true);
+    expect(service.canReadProjectFacts(OWNER, null)).toBe(true);
+    expect(service.canReadProjectFacts(null, 'ADMIN')).toBe(false);
+    expect(repository.findWorkspaceRole).not.toHaveBeenCalled();
+  });
 
   it('decides task access from facts alone, for the check under the row lock', () => {
     expect(service.canReadTaskFacts(MEMBER, 'MEMBER')).toBe(true);
@@ -835,6 +867,23 @@ describe('AccessService', () => {
       'project',
       false,
     );
+  });
+
+  it('lists projects with readable content only inside a workspace the user belongs to', async () => {
+    repository.listMemberProjectIds.mockResolvedValue([{ projectId: 'a' }, { projectId: 'b' }]);
+    await expect(service.listContentReadableProjectIds(user, workspaceId)).resolves.toEqual([]);
+    expect(repository.listMemberProjectIds).not.toHaveBeenCalled();
+
+    repository.findWorkspaceRole.mockResolvedValue(MEMBER);
+    await expect(
+      service.listContentReadableProjectIds(user, workspaceId, 'project'),
+    ).resolves.toEqual(['a', 'b']);
+    expect(repository.listMemberProjectIds).toHaveBeenCalledWith(user.id, workspaceId, 'project');
+  });
+
+  it('gives a workspace admin no project content without a project membership', async () => {
+    repository.findWorkspaceRole.mockResolvedValue(ADMIN);
+    await expect(service.listContentReadableProjectIds(user, workspaceId)).resolves.toEqual([]);
   });
 
   describe('an impersonation session (UL-550, ADR-0007 §7.4, §7.7)', () => {

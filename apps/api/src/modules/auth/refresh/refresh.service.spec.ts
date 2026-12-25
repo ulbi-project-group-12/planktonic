@@ -15,9 +15,14 @@ const accessSecret = 'test-only-access-token-signing-secret';
 const refreshSecret = 'test-only-refresh-token-signing-secret';
 const userId = '019a8f00-0000-7000-8000-000000000001';
 const sessionId = '019a8f00-0000-7000-8000-000000000002';
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 async function setup(
-  options: { accessSecret?: string | null; refreshSecret?: string | null } = {},
+  options: {
+    accessSecret?: string | null;
+    refreshSecret?: string | null;
+    refreshTtlDays?: number;
+  } = {},
 ) {
   const jwt = new JwtService();
   const findActiveByIdWithUser = vi.fn<SessionRepository['findActiveByIdWithUser']>();
@@ -41,7 +46,14 @@ async function setup(
   };
   const moduleRef = await Test.createTestingModule({
     providers: [
-      { provide: SettingsService, useValue: settingsStub() },
+      {
+        provide: SettingsService,
+        useValue: settingsStub(
+          options.refreshTtlDays === undefined
+            ? {}
+            : { 'session.refresh_ttl_days': options.refreshTtlDays },
+        ),
+      },
       RefreshService,
       { provide: JwtService, useValue: jwt },
       { provide: ConfigService, useValue: { get: config.get } },
@@ -299,6 +311,7 @@ describe('RefreshService.refresh', () => {
       expect.any(String),
       expect.any(String),
       expect.any(Date),
+      expect.any(Date),
     );
   });
 
@@ -438,6 +451,7 @@ describe('RefreshService native clients (UL-492)', () => {
       expect.any(String),
       expect.any(Date),
       expect.any(Date),
+      expect.any(Date),
     );
     expect(h.revoke).not.toHaveBeenCalled();
   });
@@ -521,4 +535,47 @@ describe('RefreshService native clients (UL-492)', () => {
       vi.useRealTimers();
     }
   });
+
+  // UL-874: the session lives `session.refresh_ttl_days` since its last use, not since sign-in.
+  it.each([
+    { path: 'the rotation', days: 7, daysLeft: 1 / 24 },
+    { path: 'the retry window', days: 7, daysLeft: 1 / 24 },
+    // A lowered setting applies from the next refresh: the row never outlives its own token.
+    { path: 'the rotation', days: 2, daysLeft: 80 },
+    { path: 'the retry window', days: 2, daysLeft: 80 },
+  ])(
+    'ends the session with its new token through $path: $days days, $daysLeft were left',
+    async ({ path, days, daysLeft }) => {
+      const h = await setup({ refreshTtlDays: days });
+      const inGrace = path === 'the retry window';
+      const token = makeRefreshToken(h.jwt);
+      h.findActiveByIdWithUser.mockResolvedValue({
+        ...sessionRow(
+          inGrace
+            ? {
+                refreshTokenHash: 'current-hash',
+                previousRefreshTokenHash: sha(token),
+                refreshRotatedAt: new Date(Date.now() - 5_000),
+              }
+            : { refreshTokenHash: sha(token) },
+        ),
+        expiresAt: new Date(Date.now() + daysLeft * DAY_MS),
+      });
+      h.findActiveById.mockResolvedValue(user);
+      h.rotateRefreshToken.mockResolvedValue(!inGrace);
+      h.rotateWithinGrace.mockResolvedValue(inGrace);
+
+      const before = Date.now();
+      const result = await h.service.refresh(token, true);
+      const after = Date.now();
+
+      const end = inGrace
+        ? h.rotateWithinGrace.mock.calls[0]![5]
+        : h.rotateRefreshToken.mock.calls[0]![4];
+      expect(end.getTime()).toBeGreaterThanOrEqual(before + days * DAY_MS);
+      expect(end.getTime()).toBeLessThanOrEqual(after + days * DAY_MS);
+      const { exp } = h.jwt.decode<{ exp: number }>(result.refreshToken);
+      expect(exp).toBe(Math.floor(end.getTime() / 1000));
+    },
+  );
 });

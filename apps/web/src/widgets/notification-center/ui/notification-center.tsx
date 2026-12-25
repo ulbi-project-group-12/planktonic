@@ -1,12 +1,27 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
-import { Bell } from 'lucide-react';
+import { useId, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Bell, Check, CheckCheck } from 'lucide-react';
 import { useTranslations } from 'next-intl';
-import { NotificationRow, notificationView, useNotifications } from '@/entities/notification';
-import { cn } from '@/shared/lib';
 import {
+  applyNotificationRead,
+  NotificationRow,
+  notificationView,
+  useNotifications,
+} from '@/entities/notification';
+import {
+  getSessionStamp,
+  useApiErrorText,
+  useNotificationGetUnreadCount,
+  useNotificationMarkAllRead,
+  useNotificationMarkRead,
+} from '@/shared/api';
+import { cn } from '@/shared/lib';
+import { toast } from '@/shared/ui/toast';
+import {
+  Badge,
   Button,
   Dropdown,
   DropdownContent,
@@ -16,29 +31,84 @@ import {
   DropdownTrigger,
   Skeleton,
   Spinner,
+  Tooltip,
   Typography,
+  useQuietFocusReturn,
 } from '@/shared/ui';
 
 /**
  * The bell in the header and the notification center behind it (UL-341): the caller's
  * notifications, newest first, with loading, empty and error states. The list loads when the
- * center first opens; the live badge and reading come with UL-342 and UL-343.
+ * center first opens and follows `notification:new` live (UL-342); the badge on the bell counts
+ * the unread ones, and `notification:read` extinguishes rows and the badge in every tab (UL-343).
  */
 export function NotificationCenter({ className }: { className?: string }) {
   const t = useTranslations('layout.notifications');
   const [open, setOpen] = useState(false);
+  // The tooltip is gone while the center is open, and the focus it hands back shows none.
+  const [tipOpen, setTipOpen] = useState(false);
+  const focusReturn = useQuietFocusReturn();
   const [opened, setOpened] = useState(false);
   const notifications = useNotifications({ enabled: opened });
+  const unreadCount = useNotificationGetUnreadCount();
+  const apiErrorText = useApiErrorText();
+  const queryClient = useQueryClient();
+  const rowId = useId();
+  const readFailed = (error: unknown) => {
+    toast({ palette: 'danger', title: t('readFailed'), description: apiErrorText(error) });
+  };
+  // No optimistic cache write: the answer goes through the same handler as `notification:read`, so
+  // this tab is right even when its event is lost, and a read applied twice changes nothing (UL-343).
+  const readMutation = {
+    onMutate: () => ({ session: getSessionStamp() }),
+    onError: (error: unknown, _variables: unknown, context: { session: string } | undefined) => {
+      if (context?.session === getSessionStamp()) readFailed(error);
+    },
+  };
+  const markRead = useNotificationMarkRead({
+    mutation: {
+      ...readMutation,
+      onSuccess: ({ id, readAt }, _variables, context) => {
+        if (context.session !== getSessionStamp()) return;
+        applyNotificationRead(queryClient, { id, readAt });
+      },
+    },
+  });
+  const markAllRead = useNotificationMarkAllRead({
+    mutation: {
+      ...readMutation,
+      onSuccess: ({ upTo }, _variables, context) => {
+        if (context.session !== getSessionStamp()) return;
+        applyNotificationRead(queryClient, { all: true, upTo });
+      },
+    },
+  });
+  const loadedCount = unreadCount.data?.unreadCount;
+  const count = loadedCount ?? 0;
+  // Screen readers hear a count that rose while the page was open: not the first one, not a lower.
+  const [knownCount, setKnownCount] = useState(loadedCount);
+  const [rose, setRose] = useState(false);
+  if (loadedCount !== knownCount) {
+    setKnownCount(loadedCount);
+    setRose(knownCount !== undefined && count > knownCount);
+  }
 
   const onOpenChange = (next: boolean) => {
     setOpen(next);
     if (!next) return;
-    // No live updates yet (UL-342): opening the center again is how a user checks for new ones.
+    setTipOpen(false);
+    // The list follows notification:new live, but a reopen still reads it again: events are at
+    // most once, and a fresh read is the cheapest way to settle whatever the stream missed.
     if (opened) void notifications.refetch();
     else setOpened(true);
   };
 
+  const label = count > 0 ? t('triggerUnread', { count }) : t('trigger');
   const items = notifications.data?.pages.flatMap((page) => page.items) ?? [];
+  const readOne = (item: (typeof items)[number]) => {
+    if (item.readAt === null) markRead.mutate({ id: item.id });
+  };
+  const hasUnread = count > 0 || items.some((item) => item.readAt === null);
 
   const body = () => {
     if (notifications.isPending) {
@@ -82,25 +152,48 @@ export function NotificationCenter({ className }: { className?: string }) {
           {items.map((item) => {
             const href = notificationView(item.type).href(item);
             return (
-              <li key={item.id}>
+              <li key={item.id} className="flex items-start gap-1">
                 {href === undefined ? (
                   // Still a menu item: arrows reach it and Radix scrolls it into view, so a
-                  // keyboard user can read every row. Selecting it does nothing.
+                  // keyboard user can read every row. Selecting it does nothing; UL-344 decides
+                  // what opening a row does, while this ticket's check button reads it.
                   <DropdownItem
-                    className="h-auto cursor-default items-start py-2"
+                    id={`${rowId}-${item.id}`}
+                    className="h-auto min-w-0 flex-1 cursor-default items-start py-2"
                     onSelect={(event) => {
                       event.preventDefault();
                     }}
                   >
                     <NotificationRow item={item} />
+                    {item.readAt === null ? <span className="sr-only">{t('unread')}</span> : null}
                   </DropdownItem>
                 ) : (
-                  <DropdownItem asChild className="h-auto items-start py-2">
+                  <DropdownItem
+                    asChild
+                    id={`${rowId}-${item.id}`}
+                    className="h-auto min-w-0 flex-1 items-start py-2"
+                  >
                     <Link href={href}>
                       <NotificationRow item={item} />
+                      {item.readAt === null ? <span className="sr-only">{t('unread')}</span> : null}
                     </Link>
                   </DropdownItem>
                 )}
+                {item.readAt === null ? (
+                  <DropdownItem
+                    // Named by its own label and its row: "Mark read" alone repeats on every row.
+                    id={`${rowId}-${item.id}-read`}
+                    aria-label={t('markRead')}
+                    aria-labelledby={`${rowId}-${item.id}-read ${rowId}-${item.id}`}
+                    className="mt-1 size-7 shrink-0 justify-center px-0"
+                    onSelect={(event) => {
+                      event.preventDefault();
+                      readOne(item);
+                    }}
+                  >
+                    <Check className="size-4" aria-hidden />
+                  </DropdownItem>
+                ) : null}
               </li>
             );
           })}
@@ -128,13 +221,49 @@ export function NotificationCenter({ className }: { className?: string }) {
 
   return (
     <Dropdown open={open} onOpenChange={onOpenChange}>
-      <DropdownTrigger>
-        <Button variant="secondary" size="icon" className={cn(className)} aria-label={t('trigger')}>
-          <Bell className="size-5" />
-        </Button>
-      </DropdownTrigger>
-      <DropdownContent align="end" className="max-h-[min(32rem,80svh)] w-80 overflow-y-auto">
+      <span role="status" className="sr-only">
+        {rose ? t('triggerUnread', { count }) : null}
+      </span>
+      <Tooltip content={label} side="bottom" open={tipOpen} onOpenChange={setTipOpen}>
+        <span className="inline-flex" onFocus={focusReturn.onFocus}>
+          <DropdownTrigger>
+            <Button
+              variant="secondary"
+              size="icon"
+              className={cn('relative', className)}
+              aria-label={label}
+            >
+              <Bell className="size-5" />
+              {count > 0 ? (
+                <span aria-hidden className="absolute -top-2 -right-1 flex">
+                  <Badge count={count} className="h-4 min-w-4 px-1" />
+                </span>
+              ) : null}
+            </Button>
+          </DropdownTrigger>
+        </span>
+      </Tooltip>
+      <DropdownContent
+        align="end"
+        className="max-h-[min(32rem,80svh)] w-80 overflow-y-auto"
+        onCloseAutoFocus={focusReturn.expectReturn}
+      >
         <DropdownLabel>{t('title')}</DropdownLabel>
+        <DropdownItem
+          disabled={!hasUnread || markAllRead.isPending}
+          onSelect={(event) => {
+            // The dots and the badge fade in place; the center does not close and reopen for it.
+            event.preventDefault();
+            if (hasUnread) markAllRead.mutate();
+          }}
+        >
+          {markAllRead.isPending ? (
+            <Spinner size="s" />
+          ) : (
+            <CheckCheck className="size-4" aria-hidden />
+          )}
+          {t('readAll')}
+        </DropdownItem>
         <DropdownSeparator />
         {body()}
       </DropdownContent>

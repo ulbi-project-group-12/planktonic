@@ -138,14 +138,26 @@ describe('WorkspaceRepository.removeMember', () => {
         channelMember: { deleteMany: vi.fn() },
         channelInvite: { deleteMany: vi.fn() },
         invite: { updateMany: vi.fn() },
+        channel: {
+          findMany: vi.fn().mockResolvedValue([{ id: 'channel-a' }, { id: 'channel-b' }]),
+        },
       };
       const repository = new WorkspaceRepository({
         $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx),
       } as unknown as PrismaService);
       const readScope = vi.fn(() => scope);
+      const afterRemoved = vi.fn().mockResolvedValue(undefined);
 
       await expect(
-        repository.removeMember(workspace.id, targetId, role, actorId, () => true, readScope),
+        repository.removeMember(
+          workspace.id,
+          targetId,
+          role,
+          actorId,
+          () => true,
+          readScope,
+          afterRemoved,
+        ),
       ).resolves.toEqual({
         handedOver: [],
         affectedTasks: [],
@@ -162,6 +174,12 @@ describe('WorkspaceRepository.removeMember', () => {
       // Read while the memberships are still there.
       expect(findProjects.mock.invocationCallOrder[0]).toBeLessThan(
         deleteProjectMembers.mock.invocationCallOrder[0]!,
+      );
+      // Voice revocations lock last: after the tasks, the last raw statement here (ADR-0010 §4).
+      expect(afterRemoved).toHaveBeenCalledExactlyOnceWith(tx, ['channel-a', 'channel-b']);
+      expect(queryRaw.mock.calls.at(-1)![0].join('?')).toContain('FROM tasks');
+      expect(afterRemoved.mock.invocationCallOrder[0]).toBeGreaterThan(
+        queryRaw.mock.invocationCallOrder.at(-1)!,
       );
     },
   );

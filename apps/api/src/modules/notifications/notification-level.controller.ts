@@ -1,5 +1,5 @@
-import { Body, Controller, Get, Param, Put } from '@nestjs/common';
-import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, HttpCode, Param, Put } from '@nestjs/common';
+import { ApiBearerAuth, ApiNoContentResponse, ApiOperation } from '@nestjs/swagger';
 import {
   ChannelMessagesParams,
   HttpErrorResponse,
@@ -29,7 +29,11 @@ export class NotificationLevelController {
     summary: 'Read the notification level of a channel for the current user',
     operationId: 'NotificationLevel_get',
   })
-  @ApiZodResponse(200, '`ALL` when the user never changed it', NotificationLevelResponseSchema)
+  @ApiZodResponse(
+    200,
+    'The level that applies: the channel’s own, else its project’s, else `ALL`; `source` says which',
+    NotificationLevelResponseSchema,
+  )
   @ApiZodResponse(400, 'The channel id failed its contract', ValidationErrorResponse)
   @ApiZodResponse(401, 'Authentication required', unauthorized)
   @ApiZodResponse(404, 'No such channel', HttpErrorResponse)
@@ -58,5 +62,24 @@ export class NotificationLevelController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<NotificationLevelResponse> {
     return this.levels.set(user.id, channelId, body);
+  }
+
+  /** Idempotent: a channel without its own level also answers `204`. */
+  @Delete()
+  @HttpCode(204)
+  @ApiOperation({
+    summary: 'Remove the channel’s own notification level for the current user',
+    description: 'The level of its project applies again, or the default.',
+    operationId: 'NotificationLevel_reset',
+  })
+  @ApiNoContentResponse({ description: 'The channel has no level of its own (any more)' })
+  @ApiZodResponse(400, 'The channel id failed its contract', ValidationErrorResponse)
+  @ApiZodResponse(401, 'Authentication required', unauthorized)
+  @ApiZodResponse(404, 'No such channel', HttpErrorResponse)
+  async reset(
+    @Param({ schema: ChannelMessagesParams }) { channelId }: ChannelMessagesParams,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<void> {
+    await this.levels.reset(user.id, channelId);
   }
 }

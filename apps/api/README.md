@@ -57,6 +57,10 @@ channel is a client bug and returns `409`. Run the `POST` above twice to see it.
 `MessagesService.create` also returns `created` (`true` for the insert, `false` for a retry),
 so the `message:new` broadcast (UL-127) goes out once.
 
+A scheduled message (UL-201) goes through the same `create` with its own `clientMsgId`, so two runs
+of its job make one message. The insert's transaction also marks it sent, only while it is still the
+version its sender claimed: a sender that froze and lost its claim publishes nothing (UL-590).
+
 `PATCH /api/channels/:channelId/messages/:messageId` edits one of the caller's own messages
 (UL-195). The body carries the `version` the client read; the update is atomic on
 `(id, channelId, authorId, version)`, so a concurrent edit returns `409 message.version_conflict`
@@ -126,7 +130,7 @@ A database health ping goes controller → service → an indicator in `src/core
 - **Write** (new messages today; edits, reactions, threads and uploads later): reading plus an
   active channel. A write path checks it twice: `can(user, 'channel.message.send', { channel })`
   before its transaction (403 `message.send_forbidden`), then `canSendMessageFacts` on the facts it
-  re-reads inside the transaction under row locks (channel `FOR UPDATE` first, memberships
+  re-reads inside the transaction under row locks (channel `FOR NO KEY UPDATE` first, memberships
   `FOR SHARE`), so a removal or an archive cannot slip between the check and the write. There is
   no separate `assertCanWrite`: a write path takes this pair and passes its own error code.
 - **Manage** (rename, describe, archive, invite, remove members): `can(user, 'channel.manage')`,
@@ -165,6 +169,7 @@ variable and the rule, never the value, and the process exits 1.
 | `JWT_REFRESH_SECRET`                                                          | at least 32 characters, not the access secret                                                                                                                                                                                       | required                                                  |
 | `TWO_FACTOR_ENCRYPTION_KEYS`                                                  | comma-separated `v<N>:<base64>` 32-byte keys, first current                                                                                                                                                                         | required in production; unset elsewhere: 2FA answers 503  |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `LIVEKIT_ROOM_PREFIX` | Voice rooms (UL-441): LiveKit server (`ws://`/`wss://`), the key pair that signs join tokens (secret ≥ 32 chars) and the environment prefix of room names (`staging` → `staging:ch_<id>`; lowercase letters, digits, `-`, up to 32) | all four or none; unset: `POST …/voice/token` answers 503 |
+| `VOICE_ACCESS_PROTOCOL`                                                       | Voice access identity and revocation protocol (UL-767, ADR-0010): `legacy` (v1, bare user id identity) or `generation` (v2, `v2:<userId>:<generation>` identity and dual generation + bare removal). Shared by api and worker       | `legacy`                                                  |
 | `GITHUB_APP_ID`                                                               | numeric App ID ([GitHub App](#github-app-for-development))                                                                                                                                                                          | all three or none; none: GitHub answers 503               |
 | `GITHUB_APP_PRIVATE_KEY`                                                      | the App's PEM RSA key, multi-line or one line with `\n`                                                                                                                                                                             | all three or none                                         |
 | `GITHUB_APP_WEBHOOK_SECRET`                                                   | at least 32 characters: `openssl rand -hex 32`                                                                                                                                                                                      | all three or none                                         |
@@ -173,6 +178,8 @@ variable and the rule, never the value, and the process exits 1.
 | `QUEUE_DEBUG`                                                                 | `true` or `false`: `POST /api/debug/queue/ping` (worker check)                                                                                                                                                                      | `false`                                                   |
 | `WORKER_SHUTDOWN_TIMEOUT_MS`                                                  | worker: ms to wait for active jobs after SIGTERM (1000–600000)                                                                                                                                                                      | `25000`                                                   |
 | `OPENAI_BASE_URL`, `OPENAI_API_KEY`, `AI_CHAT_MODEL`                          | worker only (`worker-env.ts`, UL-382): any OpenAI-compatible endpoint, its key and the default chat model; all three or none. The api's schema drops them                                                                           | off (AI disabled)                                         |
+| `EMBED_BASE_URL`, `EMBED_API_KEY`, `AI_EMBED_MODEL`, `EMBED_DIM`              | worker only (UL-387): an OpenAI-compatible embedding endpoint, its key, the model (`bge-m3`) and its vector size, which must be 1024; all four or none                                                                              | off (nothing is indexed)                                  |
+| `AI_EMBED_BATCH_SIZE`, `AI_SHARED_EMBED_TPD`, `AI_SHARED_EMBED_RPM`           | worker only (UL-387): texts per request (1–100), tokens per UTC day (at least 100000 and 2500 per text of a batch) and requests per minute                                                                                          | `10`, `9000000`, `300`                                    |
 | `MOBILE_MIN_VERSION_IOS`                                                      | `major.minor.patch`: lowest iOS app version served, else 426                                                                                                                                                                        | `0.0.0` (no minimum)                                      |
 | `MOBILE_MIN_VERSION_ANDROID`                                                  | `major.minor.patch`: lowest Android app version served                                                                                                                                                                              | `0.0.0` (no minimum)                                      |
 | `MOBILE_STORE_URL_IOS`                                                        | `https://` App Store page sent with the 426                                                                                                                                                                                         | none                                                      |
@@ -506,6 +513,42 @@ rate limit kept in Redis) calls `job.moveToDelayed(timestamp, token)` and throws
 `DelayedError`. Repeated jobs use `upsertJobScheduler`: BullMQ 6 removed the `repeat` option.
 Processors are never sandboxed (forked): a forked processor has no Nest DI.
 
+**Voice access revocation (UL-767, ADR-0010).** Membership removals write
+`voice_access_revocations` rows and `voice.access_revoke_requested` outbox rows in the same
+transaction as the membership delete (the api never calls LiveKit from membership paths and never
+keeps in-process removal retries). Pending rows are deduplicated per `(channel_id, user_id, generation)`
+by the partial unique index `WHERE completed_at IS NULL` under `voice_access_states` `FOR UPDATE`
+locks: narrower removals followed by wider ones while a row is still pending share it and never hit
+`P2002`, whereas a completed row never blocks a fresh revocation after a re-grant without rotate
+(old API on stage 1). `Outbox.processedAt` means only "enqueued by the relay"; the worker-only
+`VoiceRevocationProcessor` on queue `voice.access` (concurrency 3) calls LiveKit `removeParticipant`
+(3 s RPC timeout) and sets `completedAt` only after every required RPC succeeds or answers 404
+`not_found` — the `completed_at` write itself runs inside the locked bare transaction under the
+same state `FOR UPDATE` lock, so `record` never races a half-written completion. A revocation
+of either protocol first removes `v2:<userId>:<generation>` with no lock held and removes legacy bare identity only when
+`AccessService.canReadChannelFacts` is `false` on facts read while it holds the state `FOR UPDATE`
+(its only lock, so message sends never wait for LiveKit); after a successful bare RPC it holds the lock until the DB clock passes `cutoff + 0.1` s (`pg_sleep`)
+before writing `completed_at` and releasing locks, so old tokens (`nbf < cutoff`) are revoked while
+every token signed after lock release (`nbf >= cutoff`) is not — a re-added user's permitted bare
+call (including after rollback to `legacy`) is never disconnected or left with a revoked token.
+v1 skip-or-remove is likewise decided **only** on `canReadChannelFacts` under that lock, never on an external `assertCanRead`
+that could go stale before lock acquisition. While voice is off (empty `LIVEKIT_*`) nothing is
+recorded or executed, open rows wait, and generations still rotate. Because locks serialize only lock-aware writers,
+rollout and code rollback must **never run a UL-767 voice worker while pre-UL-767 api replicas are
+live**: migrate → all UL-767 api in `legacy` while old workers leave voice outbox rows pending in
+Postgres → terminate all pre-UL-767 api pods → start new UL-767 workers in `legacy` → LiveKit pause (always) → 0 open revocations → switch `generation` on all api and workers. Rollback on UL-767 code flips only `VOICE_ACCESS_PROTOCOL`
+to `legacy` on api and worker; a removal after that still ends a running v2 call. A pre-UL-767 code
+rollback removes new workers and stops LiveKit **before** old api runs, and starts LiveKit no sooner than
+12 minutes after the last UL-767 api is gone: the old code cannot end v2 calls or run open revocations.
+Full runbook: `docs/prod-compose.md` ("Voice (LiveKit)"); its rules: ADR-0010 §8. Normal jobs have 5
+attempts with exponential backoff (2 s base); a Job Scheduler (`voice-access-revocation-recovery`,
+every 30 s, re-registered every 5 min) recovers `failed`, completed-but-unacknowledged and `unknown`
+jobs older than 60 s from Postgres without a terminal repair cap, so app Redis loss (BullMQ jobs and
+scheduler entries) is healed from Postgres. Losing LiveKit's own separate, non-persistent Redis (its
+token revocation list) is not healed from Postgres: old-token refusal after such a loss is bounded
+by the 10-minute token TTL. See `docs/prod-compose.md` ("Voice (LiveKit)") for the `legacy` →
+`generation` rollout and rollback order.
+
 **Realtime events from a job (UL-259).** The worker has no sockets, but a processor injects
 `RealtimePublisher` as an api service does: `publish(userRoom(id), event, payload)` or
 `publishToChannel(channelId, event, payload)`. In the worker it publishes the event to the Redis
@@ -521,8 +564,107 @@ Redis against `ai.shared_limits` (per minute and per UTC day; background jobs ge
 both). Over a limit, or after the provider's 429, an `ai.generate` request stays `QUEUED` with a
 queue position and its job moves to the delayed set without spending an attempt. A spent day makes
 a new interactive `POST /ai/requests` answer 429 `ai.quota_exhausted`. Keys are `ai:gate:<key>:*`.
+The embedding key `embed:shared` (UL-387) has limits of its own, from `AI_SHARED_EMBED_RPM` and
+`AI_SHARED_EMBED_TPD`, and its day window counts tokens: a call reserves an estimate, which the
+provider's usage then corrects. So the fifth of the day kept for people is a reserve by estimate: a
+background call that costs more than its estimate can take some of it, and after that background
+calls are refused until the next UTC day.
 A handler must let `ProviderGateBusyError` through, and the whole job runs again after it, so a
 handler that makes several model calls must keep what it already has.
+
+**The AI search index (UL-387).** An `ai.index` job cuts the messages of a public or private channel
+into windows of up to 20, 10 apart by `seq`, and embeds their text. A window gives one row of
+`ai_chunks`, or several when its text is over 4000 characters: `(window_seq, part)` names a row, and a
+reader of the index must expect every part. A row whose `content_hash` is stored is not sent again, so
+a retry or a second run only does what is missing.
+
+**A change of the model or its endpoint.** `ai_chunks.model` holds `AI_EMBED_MODEL` and a short hash of
+`EMBED_BASE_URL` (`storedModelName`), as another endpoint may give other vectors under the same name.
+The content hash covers it, and a search must filter by it (`AiEmbedder.model`, also in the result of
+`embed`). So after a change of either variable a run sends the whole channel again, and a job that was
+under way starts from the beginning. That is paid for also when the new address leads to the same
+model. A provider that changes the vectors behind the same address and name cannot be noticed here:
+raise `AI_CHUNK_TEXT_VERSION` then, and the next run for a channel sends all of it again.
+
+Stop the workers with the old settings before the run. One that still works can write its vector over
+a new one, also after the new job ended `DONE`, and nothing in the database tells which of the two is
+the newer. The search leaves such a row out. If they did overlap, run the command once more after the
+old worker has stopped: only those windows are sent again.
+
+- **What leaves the server.** Before each call, after the wait for a slot, the job asks the switch
+  `ai.enabled` (`aiSwitchState`) and then reads the messages of the batch again. What goes out is what
+  this last read saw: a text it finds edited or deleted is not sent, and the batch is built again. A
+  change that is committed after the read can no longer stop that one call. Between the read and the
+  call the job waits for nothing: it asks the switch once more from memory (`aiSwitchNow`).
+- **Forwarded text.** Direct and group conversations never go to the provider, and neither does their
+  text that somebody forwarded to a channel: only the forwarder's note is indexed. The type of the
+  channel the text first came from decides, whoever still reads it, in every job that builds a window.
+  Text from a public or private channel of the workspace is indexed with the note. A copy is a message
+  of its own, so an edited or deleted original changes nothing. A source channel that is gone counts as
+  closed, but rows that are already stored do not follow by themselves: the text leaves the index when
+  the copy or a message in the same windows is edited or deleted, or with the next run for the
+  channel. The product has no way to delete a channel or to turn it into a conversation today; what
+  adds one must take care of these rows.
+- **The switch.** A worker that has seen AI switched off makes no further call: the job ends
+  `DISABLED`, and what earlier calls sent stays sent. It learns of the change through Redis, normally
+  within 2 s; if that notice is lost, it can go on sending for up to 60 s, as long as its copy of the
+  settings counts (ADR-0007). When the copy is older and cannot be read again, nothing more is sent,
+  and the job waits in the delayed set without spending an attempt. Without the `EMBED_*` variables
+  nothing is ever sent.
+- **What is stored.** The model runs outside any transaction. Before a write the windows are read
+  again under a lock on the channel, a vector whose text has changed is dropped, and the new text is
+  sent. A place whose text changes at each of 3 tries is left out (`unsettled`).
+- **Limits.** Calls go through `AiEmbedder` and the gate key `embed:shared`, whose day window counts
+  tokens (`AI_SHARED_EMBED_TPD`); a job that finds the gate closed moves to the delayed set.
+- **Refusals.** A text the provider refuses (400, 413, 422) or answers with an unusable vector is left
+  out (`refused`) and logged as `<window seq>:<part>`, and the rest of the channel is indexed. Every
+  run of the command sends such texts again, and those calls count against the day's tokens too.
+
+How the job ends:
+
+- `DONE`: every message up to `upToSeq` (in the log line and the result) was checked and is in the
+  index, made by the current model. `upToSeq` is no upper bound of what was sent or stored: a message
+  that comes while the last window is being read may be in it already. `DONE` does not promise that the
+  windows of a message that was edited or deleted behind the job's place are built again yet: the old
+  text is out of the index at once, and a job of their own builds them (UL-389, below). A long message
+  is cut: with its note and forwarded text it gets 2000 UTF-16 units, the `…` at the cut included
+  (`AI_CHUNK_MESSAGE_CHARS`), and the rest is not in the index. A channel without any text ends so too,
+  with an empty index.
+- `PARTIAL`: some chunks were left out, or a worker that still ran with another model wrote rows
+  meanwhile. Run the command again; after a change of the model, once the old worker has stopped.
+- failed, without a retry: some chunks were refused and the index has none of this channel made by the
+  current model (rows of another model do not count), or 20 were refused on one page of 50 windows.
+  Look at the worker's log first: `no usable vector for the chunks …` names the chunks and the reason,
+  a status or what was wrong with the answer. The same reason for every chunk points to the model name
+  or the provider, but 20 texts of one page can also be at fault themselves.
+- `SKIPPED`: the channel was deleted, or is not one that is indexed.
+
+Direct and group conversations are not indexed. A whole channel is indexed from the server CLI
+([docs/platform-admin.md](../../docs/platform-admin.md#index-a-channel-for-the-ai-search)). A new
+source is a handler in `AI_INDEX_JOBS`; its jobs carry ids only, and every one names a priority.
+
+**A deleted or edited message leaves the index at once (UL-389).** The transaction that deletes a
+message, or changes its text, also deletes the `ai_chunks` rows that name it. From its commit on no row
+holds the old text, whatever the worker, the switch or the provider do. An edit that leaves the plain
+text as it was keeps its rows. Both also write `ai.index.windows`, whose job builds the one or two
+windows around the message again at the priority `BACKGROUND`, with the same rules as above. It
+answers for these windows only: a text that was left out ends it `PARTIAL`, never as a failure because
+the rest of the channel is not indexed.
+
+The price: until that job has run, the other messages of those windows (up to 19 in each) are not
+found by the vector search, except through a neighbouring window. That takes seconds, or up to a day
+when the provider's quota is spent. When AI is off as the job runs, or the job fails for good, they
+stay out until another change nearby or `ai reindex-channel`. The job also runs in a channel nobody
+indexed yet and embeds only those windows. Names of people and channels in `content` can be old, so a
+search must show the text of the live messages, never `content`.
+
+All of this needs every api and every worker to run a version with UL-389, so set the `EMBED_*`
+variables only then. An older api accepts an edit or a deletion and leaves the old text in
+`ai_chunks`, without an event; an older worker can take a `reindex-windows` job from the shared queue
+and drop it. A later start of the newer version repairs neither. After a rollback, or a deploy that
+mixed the versions while something was indexed, run `ai reindex-channel` for every indexed channel
+once only the newer version runs
+([docs/platform-admin.md](../../docs/platform-admin.md#index-a-channel-for-the-ai-search)).
 
 **AI requests whose job is lost (UL-847).** Every minute `ai.request_sweep` looks at the open
 `ai_requests` older than 2 minutes. The state of the `ai.generate` job in Redis decides, not the
@@ -532,6 +674,15 @@ fails again after two repairs (`repairs` in the job's data) ends `ai.generation_
 `RUNNING` row past the longest run (`AI_GENERATION_TIMEOUT_MS` plus 2 minutes) without a live job
 ends `ai.generation_failed` and never runs again. A Redis error stops the rest of the tick; what the
 tick has already changed stays, and the next tick goes on.
+
+**Searching `ai_chunks` for a user (UL-393).** `modules/ai/retrieval` holds the only query that reads
+the index for a person. The access rule is in its `WHERE`: a chunk of a channel needs that channel in
+`listReadableChannelIds`, and a project (`listContentReadableProjectIds`) opens only a chunk without a
+channel. The lists are read after the question is embedded and never kept. A hit is a pointer (ids and
+a distance), never text: read the live rows, as a message may be edited or deleted after the query.
+`search` asks its required `confirmSend` once the embedder has a slot, right before the question goes
+out: a handler passes its `confirmAccess`. A handler that builds a prompt from hits calls
+`AiRetrievalService.confirmReadable` right before it sends the prompt.
 
 **The AI assistant's handlers (UL-409).** Handlers live in `modules/ai/handlers`, at most one per
 `AiKind`, and are registered in `AI_HANDLERS`. So far only `TASKS` has one: a request of any other
@@ -939,8 +1090,9 @@ same shell still uses the dev database.
 
 `generate` and the contracts build are needed because the specs import the git-ignored Prisma
 client and `@app/contracts` (from its `dist`), and `test:integration` does not go through Turbo.
-The host, ports and password are the `.env.example` defaults. In CI the `integration` job runs the
-same commands against Postgres and Redis service containers and a SeaweedFS container.
+The host, ports and password are the `.env.example` defaults. In CI the `integration-shard` jobs run the
+same commands, each on a third of the files (`--shard`), against their own Postgres and Redis
+service containers and SeaweedFS container; `integration` is the check that all of them passed.
 
 #### The stand (`test/integration/support/`)
 

@@ -45,6 +45,8 @@ model Channel {
   mentions          Mention[]
   standupConfigs    StandupConfig[]
   files             File[]
+  aiChunks          AiChunk[]
+  voiceAccessStates VoiceAccessState[]
 
   @@index([workspaceId])
   @@index([projectId])

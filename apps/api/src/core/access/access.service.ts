@@ -353,10 +353,7 @@ export class AccessService {
       case 'workspace.member.remove':
         return this.canRemoveWorkspaceMember(role, targetRole);
       case 'workspace.member.role.change':
-        return (
-          (targetRole === ADMIN && newRole === MEMBER) ||
-          (targetRole === MEMBER && newRole === ADMIN)
-        );
+        return this.canChangeWorkspaceMemberRole(role, targetRole, newRole);
       case 'workspace.ownership.transfer': {
         if (!targetUserId || targetUserId === user.id) return false;
         const target = await this.getWorkspaceRole({ id: targetUserId }, workspaceId);
@@ -410,6 +407,15 @@ export class AccessService {
     return false;
   }
 
+  /**
+   * The `project.read` row of the matrix for roles already read under row locks: a workspace OWNER
+   * or ADMIN sees every project, a MEMBER only their own.
+   */
+  canReadProjectFacts(workspaceRole: WsRole | null, projectRole: ProjectRole | null): boolean {
+    if (workspaceRole === null) return false;
+    return workspaceRole === OWNER || workspaceRole === ADMIN || projectRole !== null;
+  }
+
   /** Task visibility in this slice is project membership plus active workspace membership. */
   canReadTaskFacts(workspaceRole: WsRole | null, projectRole: ProjectRole | null): boolean {
     return workspaceRole !== null && projectRole !== null;
@@ -437,6 +443,28 @@ export class AccessService {
   /** The `project.create` row of the matrix for a role already read under a row lock. */
   canCreateProject(role: WsRole | null): boolean {
     return role !== null && workspaceRoles['project.create'].some((allowed) => allowed === role);
+  }
+
+  /** The `workspace.member.role.change` row of the matrix for a role read under a row lock. */
+  canChangeWorkspaceMemberRole(
+    actorRole: WsRole | null,
+    targetRole: WsRole | undefined,
+    newRole: WsRole | undefined,
+  ): boolean {
+    return (
+      actorRole !== null &&
+      workspaceRoles['workspace.member.role.change'].some((role) => role === actorRole) &&
+      ((targetRole === ADMIN && newRole === MEMBER) || (targetRole === MEMBER && newRole === ADMIN))
+    );
+  }
+
+  /** The `workspace.invite.revoke` row of the matrix for a role already read under a row lock. */
+  canRevokeInvite(role: WsRole | null, targetRole: WsRole | undefined): boolean {
+    return (
+      role !== null &&
+      workspaceRoles['workspace.invite.revoke'].some((allowed) => allowed === role) &&
+      invitationRoleAllowed(role, targetRole)
+    );
   }
 
   /** The `workspace.invite.create` row of the matrix for a role already read under a row lock. */
@@ -597,6 +625,22 @@ export class AccessService {
       ActorContext.isImpersonating(),
     );
     return rows.map(({ id }) => id);
+  }
+
+  /**
+   * Ids of the workspace's projects whose content (tasks, decisions) `user` may read: the rule of
+   * `canReadTaskFacts` and `canReadDecisionFacts` as a list, not a new one. A workspace admin
+   * outside a project manages it without reading its content, so it is not listed. It says nothing
+   * about the project's channels: those are `listReadableChannelIds`.
+   */
+  async listContentReadableProjectIds(
+    user: { id: string },
+    workspaceId: string,
+    projectId?: string,
+  ): Promise<string[]> {
+    if ((await this.getWorkspaceRole(user, workspaceId)) === null) return [];
+    const rows = await this.repository.listMemberProjectIds(user.id, workspaceId, projectId);
+    return rows.map((row) => row.projectId);
   }
 
   /**

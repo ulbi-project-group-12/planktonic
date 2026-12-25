@@ -161,7 +161,8 @@
       "member_not_found": "This person is no longer a member of the workspace.",
       "member_remove_forbidden": "You cannot remove this member.",
       "role_change_forbidden": "You cannot change this member’s role.",
-      "member_changed": "The member has just been changed by someone else. Refresh and try again."
+      "member_changed": "The member has just been changed by someone else. Refresh and try again.",
+      "transfer_forbidden": "Only the owner can transfer the workspace, and you are not the owner now."
     },
     "project": {
       "not_found": "Project not found.",
@@ -215,6 +216,9 @@
       "attachment_invalid": "One of the files cannot be attached: it was not uploaded by you, is not ready yet or is already attached. Remove it and attach it again.",
       "forward_forbidden": "A message from a private channel or a conversation cannot be forwarded to a public channel.",
       "react_forbidden": "You cannot react to messages in this channel."
+    },
+    "notification": {
+      "not_found": "Notification not found."
     },
     "scheduled_message": {
       "not_found": "Scheduled message not found: it may have been sent or deleted already.",

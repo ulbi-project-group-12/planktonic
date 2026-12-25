@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { HttpResponse, delay, http } from 'msw';
 import type { RequestHandler } from 'msw';
+import { screen, userEvent } from 'storybook/test';
 import { startApiMocks } from '@/shared/api-mocks';
 import { ProjectOverview } from './project-overview';
 
@@ -99,3 +100,23 @@ export const ServerError: Story = {
 
 /** The project page in Russian, whatever the toolbar says. */
 export const DefaultRussian: Story = { globals: { locale: 'ru' }, loaders: Default.loaders };
+
+const levelFails = http.get('*/api/workspaces/alpha-team/projects/WEB/notification-level', () =>
+  HttpResponse.json({ statusCode: 500, message: 'boom' }, { status: 500 }),
+);
+
+export const NotificationLevelFailed: Story = {
+  loaders: withApiMocks(workspaceDetailsHandler, projectHandler(webProject), levelFails),
+};
+
+export const NotificationLevelOpen: Story = {
+  loaders: Default.loaders,
+  play: async () => {
+    const user = userEvent.setup();
+    await user.click(
+      await screen.findByRole('button', {
+        name: /(Notifications from the project’s channels|Уведомления каналов проекта):/,
+      }),
+    );
+  },
+};

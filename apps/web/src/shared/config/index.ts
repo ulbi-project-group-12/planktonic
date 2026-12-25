@@ -7,7 +7,7 @@ export {
 } from './verification-continuation';
 export { isPrototypesEnabled } from './prototypes';
 export { isAiPanelEnabled } from './ai-panel';
-export { readSignInProviders, type SignInProviders } from './sign-in-providers';
+export { getSignInProviders, type SignInProviders } from './sign-in-providers';
 export {
   captureInviteToken,
   clearPendingInvite,

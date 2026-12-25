@@ -241,6 +241,25 @@ describe('ScheduledMessagesService changes', () => {
     expect(await codeOf(service.sendNow(row.id, AUTHOR))).toEqual([403, 'message.send_forbidden']);
   });
 
+  it.each([
+    ['sending', 409, 'scheduled_message.sending'],
+    ['not_found', 404, 'scheduled_message.not_found'],
+  ] as const)(
+    'answers "send now" that lost its claim (%s) with %i',
+    async (reason, status, code) => {
+      const refusal = vi.fn().mockResolvedValue(reason);
+      const { service, sender } = setup({
+        claimForSendNow: vi.fn().mockResolvedValue({ row, previous: row }),
+        refusal,
+      });
+      sender.send.mockResolvedValue({ outcome: 'stale' });
+
+      expect(await codeOf(service.sendNow(row.id, AUTHOR))).toEqual([status, code]);
+      expect(refusal).toHaveBeenCalledWith(row.id, AUTHOR);
+      expect(sender.giveUp).not.toHaveBeenCalled();
+    },
+  );
+
   it('leaves it as it was, job included, when "send now" is over the send limit', async () => {
     const claimed = { ...row, status: 'SENDING' as const, version: 2 };
     const unclaimSendNow = vi.fn().mockResolvedValue(true);

@@ -46,34 +46,43 @@ function open() {
     sentAt: [] as number[],
     senders: new Set<string | undefined>(),
     aborted: 0,
+    /** What went out while the page was going away. */
+    farewells: [] as string[],
     /** An attempt of the current session has the answer that the mark is refused for good. */
     onRefused: undefined as ((channelId: string, seq: number) => void) | undefined,
   };
-  const marks = createLeftMarks(queryClient, async (channelId, seq, signal) => {
-    signal.addEventListener('abort', () => {
-      server.aborted += 1;
-    });
-    server.requests.push(`${channelId.slice(-2)}:${seq}`);
-    const sender = sessionStore.getState().accessToken;
-    server.senders.add(sender);
-    server.sentAt.push(Date.now());
-    await new Promise((resolve) => setTimeout(resolve, server.latency));
-    const error = server.fail?.(channelId);
-    const isCurrent = sessionStore.getState().accessToken === sender && !signal.aborted;
-    if (isCurrent && error instanceof ApiError && error.status === 403) {
-      server.onRefused?.(channelId, Number(seq));
-    }
-    if (error) throw error;
-    // Stored for whoever sent it: it says nothing of the next user's pointer (`markRead`).
-    if (sessionStore.getState().accessToken !== sender) return;
-    server.read.set(channelId, Math.max(server.read.get(channelId) ?? 0, Number(seq)));
-    applyChannelRead(queryClient, {
-      channelId,
-      lastReadSeq: String(server.read.get(channelId)),
-      unreadCount: 50 - (server.read.get(channelId) ?? 0),
-      mentionCount: 0,
-    });
-  });
+  const marks = createLeftMarks(
+    queryClient,
+    async (channelId, seq, signal) => {
+      signal.addEventListener('abort', () => {
+        server.aborted += 1;
+      });
+      server.requests.push(`${channelId.slice(-2)}:${seq}`);
+      const sender = sessionStore.getState().accessToken;
+      server.senders.add(sender);
+      server.sentAt.push(Date.now());
+      await new Promise((resolve) => setTimeout(resolve, server.latency));
+      const error = server.fail?.(channelId);
+      const isCurrent = sessionStore.getState().accessToken === sender && !signal.aborted;
+      if (isCurrent && error instanceof ApiError && error.status === 403) {
+        server.onRefused?.(channelId, Number(seq));
+      }
+      if (error) throw error;
+      // Stored for whoever sent it: it says nothing of the next user's pointer (`markRead`).
+      if (sessionStore.getState().accessToken !== sender) return;
+      server.read.set(channelId, Math.max(server.read.get(channelId) ?? 0, Number(seq)));
+      applyChannelRead(queryClient, {
+        channelId,
+        lastReadSeq: String(server.read.get(channelId)),
+        unreadCount: 50 - (server.read.get(channelId) ?? 0),
+        mentionCount: 0,
+      });
+    },
+    (channelId, seq) => {
+      server.farewells.push(`${channelId.slice(-2)}:${seq}`);
+      return Promise.reject(offline);
+    },
+  );
   /** Another user signs in, who has read nothing here yet. */
   const switchUser = (name: string) => {
     session.generation += 1;
@@ -85,6 +94,7 @@ function open() {
 }
 
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
+const closePage = () => window.dispatchEvent(new PageTransitionEvent('pagehide'));
 const connect = () => {
   for (const listener of getSocket().listeners('connect')) listener();
 };
@@ -240,6 +250,41 @@ describe('marks left unsent by a closed channel (UL-808)', () => {
     applyChannelRead(tab.queryClient, { channelId: A, lastReadSeq: '30', unreadCount: 20 });
     await pass(60_000);
     expect(tab.server.requests).toEqual([]);
+  });
+
+  it('goes out when the page is closed, also from the middle of an attempt (UL-837)', async () => {
+    tab.server.latency = 5_000;
+    tab.marks.keep(A, '20', offline);
+    tab.marks.keep(B, '21', offline);
+    tab.marks.keep(A, '25', offline);
+    await pass(2_050);
+    expect(tab.server.requests).toEqual(['c1:25']);
+    closePage();
+    expect(tab.server.farewells.sort()).toEqual(['c1:25', 'c2:21']);
+    // The page came back from the browser's cache: nobody has confirmed the marks yet.
+    await pass(60_000);
+    expect([tab.server.read.get(A), tab.server.read.get(B)]).toEqual([25, 21]);
+    tab.server.farewells.length = 0;
+    closePage();
+    expect(tab.server.farewells).toEqual([]);
+  });
+
+  it('is not sent with the closing page when the server has it already (UL-837)', () => {
+    tab.marks.keep(A, '20', offline);
+    applyChannelRead(tab.queryClient, { channelId: A, lastReadSeq: '30', unreadCount: 20 });
+    closePage();
+    expect(tab.server.farewells).toEqual([]);
+  });
+
+  it.each([
+    ['a sign-out', undefined, 0],
+    ['a switch to another account', 'other user', 1],
+  ])('is not sent with the closing page after %s (UL-837)', (_name, token, step) => {
+    tab.marks.keep(A, '20', offline);
+    session.generation += step;
+    sessionStore.setState({ accessToken: token });
+    closePage();
+    expect(tab.server.farewells).toEqual([]);
   });
 
   it('costs one request per pause, however many channels were left and how often', async () => {

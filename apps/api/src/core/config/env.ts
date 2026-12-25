@@ -603,6 +603,13 @@ export const envSchema = z.object({
       })
       .optional(),
   ),
+  // Voice access identity protocol (UL-767, ADR-0010): `legacy` (v1) signs the bare user id and
+  // revokes with v1 rules; `generation` (v2) signs `v2:<userId>:<generation>` and revokes generation
+  // plus legacy bare identities. Shared by api and worker; default is stage 1 (`legacy`).
+  VOICE_ACCESS_PROTOCOL: z.preprocess(
+    emptyAsUnset,
+    z.enum(['legacy', 'generation']).default('legacy'),
+  ),
   // Object storage (UL-260, apps/api/README.md "Files"). Required, all of them: files, previews and
   // downloads cannot work without the store, so a missing variable stops the api at startup
   // instead of failing the first upload. Two addresses: S3_ENDPOINT is what the api and the

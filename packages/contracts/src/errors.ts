@@ -173,6 +173,7 @@ export const ERROR_MESSAGES = {
   'workspace.member_remove_forbidden': 'Member removal forbidden',
   'workspace.role_change_forbidden': 'Role change forbidden',
   'workspace.member_changed': 'Workspace member changed concurrently',
+  'workspace.transfer_forbidden': 'Only the owner can transfer the workspace to another member',
 
   'project.not_found': 'Project not found',
   'project.key_invalid': 'Expected a project key like WEB',
@@ -237,6 +238,7 @@ export const ERROR_MESSAGES = {
   'message.client_msg_id_reused': 'clientMsgId was already used in another channel',
   'message.send_forbidden': 'Message sending forbidden',
   'message.not_found': 'Message not found',
+  'notification.not_found': 'Notification not found',
   'message.edit_forbidden': 'Message editing forbidden',
   'message.delete_forbidden': 'Message deletion forbidden',
   'message.version_conflict': 'The message has been edited by someone else',

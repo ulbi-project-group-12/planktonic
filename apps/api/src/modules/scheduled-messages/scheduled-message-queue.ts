@@ -25,8 +25,9 @@ export type ScheduledJobResult =
 /**
  * The job id of one version of a scheduled message: the first guard against a duplicate (BullMQ
  * ignores an `add` whose id it still holds). Not the only one: a job id is gone after `remove`,
- * the retention trim or a lost Redis, so the claim on `version` in Postgres and the message's
- * `clientMsgId` are what make a second run harmless (ADR-0003). No ':' in a BullMQ custom id.
+ * the retention trim or a lost Redis, so the claim on `version` in Postgres, checked again by the
+ * insert (UL-590), and the message's `clientMsgId` are what make a second run harmless (ADR-0003).
+ * No ':' in a BullMQ custom id.
  */
 export function sendJobId(scheduledMessageId: string, version: number): string {
   return `send-${scheduledMessageId}-v${String(version)}`;

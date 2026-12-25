@@ -3,10 +3,17 @@ import { createClient, type RedisClientType } from 'redis';
 import type { SettingsService } from '../../core/settings/settings.service.js';
 import { AI_PRIORITY, type AiPriority } from './ai-priority.js';
 
-/** The key of the shared free chat model. Embeddings and own keys add theirs (UL-387, UL-537). */
+/** The key of the shared free chat model. Own keys add theirs (UL-537). */
 export const AI_CHAT_GATE_KEY = 'chat:shared';
 
-/** The part of the daily limit background jobs may use; the rest stays for people. */
+/** The key of the embedding model (UL-387). Its day window counts tokens. */
+export const AI_EMBED_GATE_KEY = 'embed:shared';
+
+/**
+ * The part of the daily limit background jobs may use; the rest stays for people. A reserve by
+ * estimate: a call is checked with its estimated cost, and one that turns out dearer may go over
+ * the bound. Background calls then wait until the day ends.
+ */
 export const AI_BACKGROUND_DAY_SHARE = 0.8;
 
 /** A provider pause longer than this means its daily quota is spent. */
@@ -21,7 +28,13 @@ const REDIS_TIMEOUT_MS = 2_000;
 
 export type ProviderGateReason = 'minute' | 'day' | 'cooldown';
 
-export type ProviderGateDecision = { allowed: true } | ({ allowed: false } & ProviderGateRefusal);
+export type ProviderGateDecision =
+  | {
+      allowed: true;
+      /** The UTC day a `cost` was reserved in; {@link ProviderGate.settle} takes it back. */
+      day?: number;
+    }
+  | ({ allowed: false } & ProviderGateRefusal);
 
 export interface ProviderGateRefusal {
   reason: ProviderGateReason;
@@ -53,8 +66,17 @@ export class ProviderGateUnavailableError extends Error {
 
 export interface AiSharedLimits {
   rpm: number;
+  /** Per UTC day: requests, or tokens for a key whose calls name a `cost`. */
   rpd: number;
   backgroundShare: number;
+}
+
+/** For a key with limits of its own; without them a call counts as one against the setting. */
+export interface ProviderGateOptions {
+  /** Used instead of the setting `ai.shared_limits`. */
+  limits?: AiSharedLimits;
+  /** What the call adds to the day window (an estimate in tokens); the minute counts requests. */
+  cost?: number;
 }
 
 export interface GateLimits {
@@ -101,13 +123,14 @@ export function backoffMs(step: number, random: () => number = Math.random): num
  * is not verified, and its 429 is handled by the cooldown anyway.
  *
  * KEYS[1] cooldown. ARGV: prefix, consume, background, rpm, rpd, background rpm, background rpd,
- * minute window ms. The window keys are built from Redis' clock (no Redis Cluster here).
+ * minute window ms, day cost. The window keys are built from Redis' clock (no Redis Cluster here).
  */
 const GATE_SCRIPT = `
   local prefix = ARGV[1]
   local consume = ARGV[2] == '1'
   local background = ARGV[3] == '1'
   local window = tonumber(ARGV[8])
+  local cost = tonumber(ARGV[9])
   local time = redis.call('TIME')
   local now = time[1] * 1000 + math.floor(time[2] / 1000)
   local day = math.floor(now / ${String(DAY_MS)})
@@ -118,8 +141,8 @@ const GATE_SCRIPT = `
   local function count(key) return tonumber(redis.call('GET', key) or '0') end
 
   local cooldown = redis.call('PTTL', KEYS[1])
-  if redis.call('EXISTS', prefix .. ':out:' .. day) == 1 or count(dayKey) >= tonumber(ARGV[5])
-    or (background and count(dayKey .. ':bg') >= tonumber(ARGV[7])) then
+  if redis.call('EXISTS', prefix .. ':out:' .. day) == 1 or count(dayKey) + cost > tonumber(ARGV[5])
+    or (background and count(dayKey .. ':bg') + cost > tonumber(ARGV[7])) then
     -- A long provider pause may outlast the day.
     local free = math.max(reset, now + cooldown)
     return { 'day', free - now, free }
@@ -130,17 +153,37 @@ const GATE_SCRIPT = `
     return { 'minute', (slot + 1) * window - now, 0 }
   end
   if consume then
-    local function add(key, ttl)
-      if redis.call('INCR', key) == 1 then redis.call('PEXPIRE', key, ttl) end
+    local function add(key, amount, ttl)
+      if redis.call('INCRBY', key, amount) == amount then redis.call('PEXPIRE', key, ttl) end
     end
-    add(minuteKey, window * 2)
-    add(dayKey, ${String(DAY_MS * 2)})
+    add(minuteKey, 1, window * 2)
+    add(dayKey, cost, ${String(DAY_MS * 2)})
     if background then
-      add(minuteKey .. ':bg', window * 2)
-      add(dayKey .. ':bg', ${String(DAY_MS * 2)})
+      add(minuteKey .. ':bg', 1, window * 2)
+      add(dayKey .. ':bg', cost, ${String(DAY_MS * 2)})
     end
   end
-  return { 'ok', 0, 0 }
+  return { 'ok', 0, day }
+`;
+
+// ARGV: prefix, background, delta, day ('' for today). A counter never goes below 0.
+const SETTLE_SCRIPT = `
+  local delta = tonumber(ARGV[3])
+  local day = ARGV[4]
+  if day == '' then day = math.floor(redis.call('TIME')[1] * 1000 / ${String(DAY_MS)}) end
+  local function adjust(key)
+    local stored = redis.call('GET', key)
+    local value = math.max(0, tonumber(stored or '0') + delta)
+    if stored then
+      redis.call('SET', key, value, 'KEEPTTL')
+    else
+      redis.call('SET', key, value, 'PX', ${String(DAY_MS * 2)})
+    end
+  end
+  local dayKey = ARGV[1] .. ':d:' .. day
+  adjust(dayKey)
+  if ARGV[2] == '1' then adjust(dayKey .. ':bg') end
+  return 0
 `;
 
 // KEYS[1] cooldown; ARGV: prefix, pause ms. A shorter pause never cuts a longer one.
@@ -166,8 +209,9 @@ const CLEAR_SCRIPT = `return redis.call('DEL', KEYS[1])`;
 
 /**
  * The provider's limits (UL-539), shared by every process through Redis: requests per minute and
- * per day, the background share of both, and a pause after a 429. `AiProvider` takes a slot for
- * every call; the processor only looks (`peek`) before it starts a job.
+ * per day (tokens per day for embeddings, UL-387), the background share of both, and a pause after
+ * a 429. `AiProvider` and `AiEmbedder` take a slot for every call; the processor only looks
+ * (`peek`) before it starts a job.
  *
  * There are no concurrency slots to give back: a slot is a count in a window that expires, so a
  * worker that dies holding one leaks nothing.
@@ -187,13 +231,46 @@ export class ProviderGate implements OnApplicationShutdown {
   }
 
   /** Takes a slot for one call, or says why and for how long it may not be sent. */
-  acquire(key: string, priority: AiPriority): Promise<ProviderGateDecision> {
-    return this.check(key, priority, true);
+  acquire(
+    key: string,
+    priority: AiPriority,
+    options: ProviderGateOptions = {},
+  ): Promise<ProviderGateDecision> {
+    return this.check(key, priority, true, options);
   }
 
   /** The same answer without taking anything. */
-  peek(key: string, priority: AiPriority): Promise<ProviderGateDecision> {
-    return this.check(key, priority, false);
+  peek(
+    key: string,
+    priority: AiPriority,
+    options: ProviderGateOptions = {},
+  ): Promise<ProviderGateDecision> {
+    return this.check(key, priority, false, options);
+  }
+
+  /**
+   * Corrects a day reservation once the real cost is known: `delta` is actual minus reserved, `day`
+   * comes from the decision, as the call may have crossed midnight. A failed call is not settled:
+   * the provider may have counted it. Never throws: the answer is already here and is worth more
+   * than an exact count.
+   */
+  async settle(key: string, priority: AiPriority, delta: number, day?: number): Promise<void> {
+    if (delta === 0) return;
+    try {
+      await this.run((client) =>
+        client.eval(SETTLE_SCRIPT, {
+          keys: [],
+          arguments: [
+            prefix(key),
+            priority >= AI_PRIORITY.BACKGROUND ? '1' : '0',
+            String(delta),
+            day === undefined ? '' : String(day),
+          ],
+        }),
+      );
+    } catch {
+      this.logger.warn(`AI provider usage of ${key} was not corrected`);
+    }
   }
 
   /** A rough wait for the request at `position` in the queue; undefined when unknown. */
@@ -263,9 +340,13 @@ export class ProviderGate implements OnApplicationShutdown {
     key: string,
     priority: AiPriority,
     consume: boolean,
+    { limits: ownLimits, cost }: ProviderGateOptions,
   ): Promise<ProviderGateDecision> {
+    // Lua compares NaN as "within the limit".
+    if (cost !== undefined && (!Number.isSafeInteger(cost) || cost < 1))
+      throw new RangeError('AI provider gate: the cost must be a positive integer');
     // Read per call: an admin's change applies without a restart.
-    const limits = gateLimits(this.settings.get('ai.shared_limits'), priority);
+    const limits = gateLimits(ownLimits ?? this.settings.get('ai.shared_limits'), priority);
     const reply = await this.run((client) =>
       client.eval(GATE_SCRIPT, {
         keys: [`${prefix(key)}:cooldown`],
@@ -278,11 +359,14 @@ export class ProviderGate implements OnApplicationShutdown {
           String(limits.backgroundRpm),
           String(limits.backgroundRpd),
           String(this.windowMs),
+          String(cost ?? 1),
         ],
       }),
     );
+    // The last number is the reset time of a refusal and the day of an allowed call.
     const [verdict, retryInMs, resetAt] = reply as [ProviderGateReason | 'ok', number, number];
-    if (verdict === 'ok') return { allowed: true };
+    if (verdict === 'ok')
+      return cost === undefined ? { allowed: true } : { allowed: true, day: resetAt };
     return {
       allowed: false,
       reason: verdict,

@@ -110,6 +110,18 @@ export const ThreadRepliesNotificationPayload = z.object({
 
 export type ThreadRepliesNotificationPayload = z.infer<typeof ThreadRepliesNotificationPayload>;
 
+/**
+ * `payload` of a `task_due_soon` (docs/notifications.md, "task_*"). The other task types store an
+ * empty one: `entityId` names the task, and its key and title come with the item's `task`, only to
+ * whoever may read the task now.
+ */
+export const TaskDueSoonNotificationPayload = z.object({
+  /** The deadline the task had when the notification was made, ISO 8601. */
+  dueAt: z.iso.datetime(),
+});
+
+export type TaskDueSoonNotificationPayload = z.infer<typeof TaskDueSoonNotificationPayload>;
+
 /** How many notifications one page holds at most, and by default. */
 export const NOTIFICATIONS_PAGE_LIMIT = 30;
 
@@ -160,6 +172,21 @@ export const NotificationMessage = z.object({
 
 export type NotificationMessage = z.infer<typeof NotificationMessage>;
 
+/**
+ * The task a `TASK` notification points at, as it is when the list is read (UL-345). `null` when
+ * the task is gone or the caller may not read it now (`project.task.read`): the row stays, but
+ * says nothing about the task. No blocking reason and no description.
+ */
+export const NotificationTask = z.object({
+  id: z.uuid(),
+  key: z.string(),
+  title: z.string(),
+  projectKey: z.string(),
+  workspaceSlug: z.string(),
+});
+
+export type NotificationTask = z.infer<typeof NotificationTask>;
+
 export const NotificationItem = z.object({
   id: z.uuid(),
   /** One of `NOTIFICATION_TYPES`, or a newer one this client does not know yet. */
@@ -175,6 +202,11 @@ export const NotificationItem = z.object({
   readAt: z.iso.datetime().nullable(),
   actor: NotificationActor.nullable(),
   message: NotificationMessage.nullable(),
+  /**
+   * Always `null` for a row that is not about a task. A server older than the client sends no field
+   * at all (a rolled back release): the same as `null`.
+   */
+  task: NotificationTask.nullable().default(null),
 });
 
 export type NotificationItem = z.infer<typeof NotificationItem>;
@@ -186,3 +218,38 @@ export const ListNotificationsResponse = z.object({
 });
 
 export type ListNotificationsResponse = z.infer<typeof ListNotificationsResponse>;
+
+/** `GET /notifications/unread-count`: the caller's rows with no `readAt` yet. */
+export const NotificationUnreadCountResponse = z.object({
+  unreadCount: z.number().int().min(0),
+});
+
+export type NotificationUnreadCountResponse = z.infer<typeof NotificationUnreadCountResponse>;
+
+/** Path params of `PATCH /notifications/:id/read`. */
+export const NotificationReadParams = z.object({ id: z.uuid() });
+
+export type NotificationReadParams = z.infer<typeof NotificationReadParams>;
+
+/**
+ * `PATCH /notifications/:id/read`: the stored read mark. A repeated request answers the same
+ * shape with the first `readAt` and changes nothing.
+ */
+export const NotificationReadResponse = z.object({
+  id: z.uuid(),
+  readAt: z.iso.datetime(),
+});
+
+export type NotificationReadResponse = z.infer<typeof NotificationReadResponse>;
+
+/**
+ * `PATCH /notifications/read-all`: every unread row created at or before `upTo` was marked read
+ * at that same instant. `readCount` says how many rows this request marked; a retry that found
+ * them read already answers `0` and causes no realtime event.
+ */
+export const NotificationReadAllResponse = z.object({
+  upTo: z.iso.datetime(),
+  readCount: z.number().int().min(0),
+});
+
+export type NotificationReadAllResponse = z.infer<typeof NotificationReadAllResponse>;

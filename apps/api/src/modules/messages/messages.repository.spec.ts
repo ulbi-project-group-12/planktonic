@@ -114,6 +114,61 @@ describe('MessagesRepository.create', () => {
     );
     expect(findUnique).toHaveBeenCalledTimes(1);
   });
+
+  describe('when a file is already attached (UL-881)', () => {
+    const FILE = '00000000-0000-7000-8000-0000000000f1';
+    const attachedFile = {
+      id: FILE,
+      channel_id: CHANNEL,
+      uploader_id: AUTHOR,
+      status: 'READY',
+      completed: true,
+      attached: true,
+    };
+
+    /** `stored` is what the key finds once the transaction has ended; before that, nothing. */
+    function sendWithTakenFile(stored: MessageRow | null) {
+      let ended = false;
+      const findUnique = vi.fn(() => Promise.resolve(ended ? stored : null));
+      const create = vi.fn();
+      const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
+        const result = await callback({
+          $queryRaw: mockQueryRaw([...publicChannelFacts, [attachedFile]]),
+          message: { create },
+        });
+        ended = true;
+        return result;
+      });
+      const result = setup(findUnique, $transaction).create(
+        CHANNEL,
+        AUTHOR,
+        KEY,
+        'hello',
+        canSend,
+        undefined,
+        undefined,
+        [FILE],
+      );
+      return { result, findUnique, create };
+    }
+
+    it('answers with the message the first copy of the send stored meanwhile', async () => {
+      const { result, findUnique, create } = sendWithTakenFile(row);
+
+      await expect(result).resolves.toEqual({ row, created: false });
+      expect(create).not.toHaveBeenCalled();
+      expect(findUnique).toHaveBeenLastCalledWith({
+        where: { authorId_clientMsgId: { authorId: AUTHOR, clientMsgId: KEY } },
+      });
+    });
+
+    it('refuses the file when the author has no message under the key', async () => {
+      const { result, create } = sendWithTakenFile(null);
+
+      await expect(result).resolves.toBe('attachment_invalid');
+      expect(create).not.toHaveBeenCalled();
+    });
+  });
 });
 
 describe('MessagesRepository.update', () => {
@@ -134,6 +189,7 @@ describe('MessagesRepository.update', () => {
       const findUnique = vi.fn().mockResolvedValue(currentRow);
       const tx = {
         $queryRaw: mockQueryRaw(publicChannelFacts),
+        $executeRaw: vi.fn().mockResolvedValue(0),
         message: { updateMany, findUnique },
       };
       return callback(tx);
@@ -162,7 +218,11 @@ describe('MessagesRepository.update', () => {
       };
       const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
         callback({
-          $queryRaw: mockQueryRaw([...publicChannelFacts, [{ body: bodyBefore }]]),
+          $queryRaw: mockQueryRaw([
+            ...publicChannelFacts,
+            [{ body: bodyBefore, body_text: bodyBefore }],
+          ]),
+          $executeRaw: vi.fn().mockResolvedValue(0),
           message: {
             updateMany: vi.fn().mockResolvedValue({ count: 1 }),
             findUnique: vi.fn().mockResolvedValue({ ...updatedRow, ...stored }),
@@ -234,7 +294,9 @@ describe('MessagesRepository.update', () => {
       );
 
       expect(result).toEqual({ ...updatedRow, newMentions: [] });
-      expect(outbox.add).not.toHaveBeenCalled();
+      expect(outbox.add.mock.calls.map(([, type]) => type as unknown)).toEqual([
+        'ai.index.windows',
+      ]);
       expect(mention.deleteMany).not.toHaveBeenCalled();
       expect(mention.updateMany).not.toHaveBeenCalled();
       expect(mention.createMany).not.toHaveBeenCalled();
@@ -351,6 +413,7 @@ describe('MessagesRepository.update', () => {
     let capturedTx:
       | {
           $queryRaw: ReturnType<typeof vi.fn>;
+          $executeRaw: ReturnType<typeof vi.fn>;
           message: { updateMany: ReturnType<typeof vi.fn>; findUnique: ReturnType<typeof vi.fn> };
         }
       | undefined;
@@ -359,6 +422,7 @@ describe('MessagesRepository.update', () => {
       const findUnique = vi.fn().mockResolvedValue(updatedRow);
       capturedTx = {
         $queryRaw: vi.fn().mockImplementation(mockQueryRaw(publicChannelFacts)),
+        $executeRaw: vi.fn().mockResolvedValue(0),
         message: { updateMany, findUnique },
       };
       return callback(capturedTx);
@@ -513,6 +577,7 @@ describe('MessagesRepository.delete', () => {
         pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         standupAnswer: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        $executeRaw: vi.fn().mockResolvedValue(0),
       };
       return callback(tx);
     });
@@ -532,6 +597,7 @@ describe('MessagesRepository.delete', () => {
           pin: { deleteMany: ReturnType<typeof vi.fn> };
           mention: { deleteMany: ReturnType<typeof vi.fn> };
           standupAnswer: { deleteMany: ReturnType<typeof vi.fn> };
+          $executeRaw: ReturnType<typeof vi.fn>;
         }
       | undefined;
     const $transaction = vi.fn(async (callback: (tx: unknown) => Promise<unknown>) => {
@@ -543,6 +609,7 @@ describe('MessagesRepository.delete', () => {
         pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
         standupAnswer: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        $executeRaw: vi.fn().mockResolvedValue(0),
       };
       return callback(capturedTx);
     });
@@ -649,6 +716,7 @@ describe('MessagesRepository.delete', () => {
           pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
           mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
           standupAnswer: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+          $executeRaw: vi.fn().mockResolvedValue(0),
         }),
       );
       return { updateMany, repository: setup(vi.fn(), $transaction) };
@@ -694,6 +762,7 @@ describe('MessagesRepository.delete', () => {
           pin: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
           mention: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
           standupAnswer: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+          $executeRaw: vi.fn().mockResolvedValue(0),
         }),
       );
       const repository = setup(vi.fn(), $transaction);
@@ -712,5 +781,118 @@ describe('MessagesRepository.delete', () => {
 
       await expect(repository.delete(CHANNEL, row.id, ADMIN, moderator)).resolves.toBe('not_found');
     });
+  });
+});
+
+describe('the AI search index (UL-389)', () => {
+  const access = {
+    canRead: () => true,
+    canSend: () => true,
+    canDelete: () => true,
+    canModerate: () => false,
+  };
+
+  /** `before`: the text an edit replaces. */
+  function transaction(
+    type: string,
+    stored: Partial<MessageRow> = {},
+    count = 1,
+    before = 'hello',
+  ) {
+    const [channels, ...rest] = publicChannelFacts;
+    // DM: the caller's and the peer's workspace rows, the caller's membership, the peer.
+    const direct = [
+      rest[0],
+      [
+        { user_id: AUTHOR, role: 'MEMBER' },
+        { user_id: PROJECT, role: 'MEMBER' },
+      ],
+      [{ role: 'MEMBER' }],
+      [{ user_id: PROJECT }],
+    ];
+    const deleteMany = vi.fn().mockResolvedValue({ count: 0 });
+    const $executeRaw = vi.fn().mockResolvedValue(0);
+    const tx = {
+      $queryRaw: mockQueryRaw([
+        [{ ...channels?.[0], type, project_id: type === 'PUBLIC' ? PROJECT : null }],
+        ...(type === 'PUBLIC' ? rest : direct),
+        [{ body: before, body_text: before }],
+      ]),
+      $executeRaw,
+      message: {
+        updateMany: vi.fn().mockResolvedValue({ count }),
+        findUnique: vi.fn().mockResolvedValue({ ...row, ...stored }),
+      },
+      pin: { deleteMany },
+      mention: { deleteMany },
+      standupAnswer: { deleteMany },
+    };
+    const repository = setup(
+      vi.fn(),
+      vi.fn((callback: (tx: unknown) => Promise<unknown>) => callback(tx)),
+    );
+    return { tx, $executeRaw, repository };
+  }
+
+  beforeEach(() => {
+    outbox.add.mockClear();
+  });
+
+  it('removes the rows and queues the windows with the delete', async () => {
+    const { tx, $executeRaw, repository } = transaction('PUBLIC', { seq: 9007199254740993n });
+
+    await repository.delete(CHANNEL, row.id, AUTHOR, access);
+
+    expect($executeRaw).toHaveBeenCalledOnce();
+    expect($executeRaw.mock.calls[0]?.[1]).toBe(row.id);
+    expect(outbox.add.mock.calls).toEqual([
+      [tx, 'ai.index.windows', { channelId: CHANNEL, seq: '9007199254740993' }],
+    ]);
+  });
+
+  it.each([
+    ['removes the rows of an edited text', 'hello', 1],
+    ['keeps the rows of a text that stays the same', 'edited', 0],
+  ])('%s and queues the windows', async (_name, before, removals) => {
+    const { tx, $executeRaw, repository } = transaction('PUBLIC', {}, 1, before);
+
+    await repository.update(CHANNEL, row.id, AUTHOR, 'edited', 1, access);
+
+    expect($executeRaw).toHaveBeenCalledTimes(removals);
+    expect(outbox.add.mock.calls).toEqual([
+      [tx, 'ai.index.windows', { channelId: CHANNEL, seq: '1' }],
+    ]);
+  });
+
+  it.each<[string, string, Partial<MessageRow>]>([
+    ['a reply', 'PUBLIC', { seq: null, parentId: KEY }],
+    ['a direct message', 'DM', {}],
+    ['a group message', 'GROUP', {}],
+  ])('removes the rows of %s and queues nothing', async (_name, type, stored) => {
+    const { $executeRaw, repository } = transaction(type, stored);
+
+    await repository.delete(CHANNEL, row.id, AUTHOR, access, stored.parentId ?? null);
+    expect($executeRaw).toHaveBeenCalledOnce();
+
+    const edit = transaction(type, stored).repository;
+    await edit.update(CHANNEL, row.id, AUTHOR, 'edited', 1, access, stored.parentId ?? null);
+    expect(outbox.add).not.toHaveBeenCalled();
+  });
+
+  it('does nothing when the delete or the edit changed no row', async () => {
+    const { $executeRaw, repository } = transaction('PUBLIC', { deletedAt: new Date() }, 0);
+
+    await repository.delete(CHANNEL, row.id, AUTHOR, access);
+    await transaction('PUBLIC', { version: 2 }, 0).repository.update(
+      CHANNEL,
+      row.id,
+      AUTHOR,
+      'edited',
+      1,
+      access,
+    );
+
+    expect($executeRaw).not.toHaveBeenCalled();
+    expect(outbox.add).not.toHaveBeenCalled();
   });
 });

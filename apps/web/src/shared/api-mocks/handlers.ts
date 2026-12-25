@@ -17,6 +17,7 @@ import {
   UpdateScheduledMessageBody,
   MarkChannelReadParams,
   MarkChannelReadRequestSchema,
+  aroundSplit,
   GetMessagesQuery,
   CreateWorkspaceRequestSchema,
   CreateProjectRequestSchema,
@@ -260,6 +261,12 @@ function saveMap<V>(key: string, map: Map<string, V>): boolean {
   }
 }
 
+/** The signed-in user's role in the stored roster: OWNER until they transfer the workspace. */
+function mockViewerRole(slug: string): WorkspaceMember['role'] {
+  const roster = loadMap<WorkspaceMember[]>(MEMBERS_KEY).get(slug);
+  return roster?.find(({ userId }) => userId === currentUser.id)?.role ?? 'OWNER';
+}
+
 function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
   const invites = loadMap<MockInvite>(INVITES_KEY);
 
@@ -270,7 +277,7 @@ function createWorkspaceHandlers(workspaces: Map<string, MockWorkspace>) {
       if (workspace)
         return HttpResponse.json({
           ...workspace,
-          role: isMember(request) ? 'MEMBER' : 'OWNER',
+          role: isMember(request) ? 'MEMBER' : mockViewerRole(params.slug),
           canCreateProject: !isMember(request),
         });
       return HttpResponse.json(
@@ -1358,6 +1365,45 @@ function createMemberHandlers(workspaces: Map<string, MockWorkspace>) {
         return HttpResponse.json(member);
       },
     ),
+    // UL-877: like the api, only the owner transfers the workspace, and a repeat by the former
+    // owner answers the same. The mock never asks to confirm the identity.
+    http.post<{ slug: string; userId: string }>(
+      '*/api/workspaces/:slug/members/:userId/ownership',
+      ({ params, request }) => {
+        if (!workspaces.get(params.slug)) return workspaceNotFound();
+        const list = membersOf(params.slug);
+        const viewer = list.find((item) => item.userId === currentUser.id);
+        const target = list.find((item) => item.userId === params.userId.toLowerCase());
+        if (!target) {
+          return HttpResponse.json(
+            {
+              statusCode: 404,
+              code: 'workspace.member_not_found',
+              message: 'Workspace member not found',
+              error: 'Not Found',
+            },
+            { status: 404 },
+          );
+        }
+        const repeated = viewer?.role === 'ADMIN' && target.role === 'OWNER';
+        const allowed = viewer?.role === 'OWNER' && target !== viewer;
+        if (!viewer || isMember(request) || !(allowed || repeated)) {
+          return HttpResponse.json(
+            {
+              statusCode: 403,
+              code: 'workspace.transfer_forbidden',
+              message: 'Only the owner can transfer the workspace to another member',
+              error: 'Forbidden',
+            },
+            { status: 403 },
+          );
+        }
+        viewer.role = 'ADMIN';
+        target.role = 'OWNER';
+        saveMap(MEMBERS_KEY, members);
+        return HttpResponse.json(target);
+      },
+    ),
   ];
 }
 
@@ -2329,6 +2375,46 @@ function createMessageHandlers(
       const beforeSeq = query.data.beforeSeq ?? null;
 
       const sorted = [...(messagesByChannel.get(channelId) ?? [])].sort((a, b) => a.seq - b.seq);
+      const respond = (page: MockMessage[], more: { hasMore: boolean; hasMoreAfter?: boolean }) =>
+        HttpResponse.json({
+          messages: page.map((message) => {
+            const reactions = message.deletedAt === null ? reactionChips(message.id) : [];
+            return reactions.length > 0
+              ? { ...toMessageResponse(message), reactions }
+              : toMessageResponse(message);
+          }),
+          ...more,
+        });
+
+      const { aroundSeq, aroundMessageId } = query.data;
+      if (aroundSeq !== undefined || aroundMessageId !== undefined) {
+        const seq =
+          aroundMessageId === undefined
+            ? Number(aroundSeq)
+            : sorted.find((message) => message.id === aroundMessageId.toLowerCase())?.seq;
+        if (seq === undefined) {
+          return HttpResponse.json(
+            {
+              statusCode: 404,
+              code: 'message.not_found',
+              message: 'Message not found',
+              error: 'Not Found',
+            },
+            { status: 404 },
+          );
+        }
+        const { before, after } = aroundSplit(limit);
+        const older = sorted.filter((message) => message.seq < seq);
+        const newer = sorted.filter((message) => message.seq >= seq);
+        return respond(
+          [...older.slice(Math.max(0, older.length - before)), ...newer.slice(0, after)],
+          {
+            hasMore: older.length > before,
+            hasMoreAfter: newer.length > after,
+          },
+        );
+      }
+
       let rows = sorted;
       if (afterSeq !== null) rows = rows.filter((message) => message.seq > Number(afterSeq));
       if (beforeSeq !== null) rows = rows.filter((message) => message.seq < Number(beforeSeq));
@@ -2336,15 +2422,7 @@ function createMessageHandlers(
         afterSeq === null && rows.length > limit
           ? rows.slice(rows.length - limit)
           : rows.slice(0, limit);
-      return HttpResponse.json({
-        messages: page.map((message) => {
-          const reactions = message.deletedAt === null ? reactionChips(message.id) : [];
-          return reactions.length > 0
-            ? { ...toMessageResponse(message), reactions }
-            : toMessageResponse(message);
-        }),
-        hasMore: rows.length > limit,
-      });
+      return respond(page, { hasMore: rows.length > limit });
     }),
 
     http.post<{ channelId: string }>(
@@ -2937,7 +3015,7 @@ export function createApiHandlers(options: CreateApiHandlersOptions = {}) {
     ...createAuthSessionHandlers(),
     ...createEmailVerificationHandlers(),
     ...createEmailLinkHandlers(),
-    ...createUserHandlers(user),
+    ...createUserHandlers(user, channels),
     // The default caller is no platform admin: /api/admin/* answers 404 like the api (UL-546).
     ...createAdminHandlers(options.admin ?? {}),
   ];
@@ -3061,20 +3139,36 @@ function createEmailLinkHandlers() {
  * handler answers faker data and the header would never show the saved name). The body is
  * checked against the same contract schema the real API applies.
  */
-function createUserHandlers(user: typeof currentUser) {
+function createUserHandlers(user: typeof currentUser, channels: ReadonlyMap<string, MockChannel>) {
   // "Do not disturb" (UL-351): off until a story or test switches it on.
   let dndUntil: Date | null = null;
   let workHours: WorkHours | null = null;
-  // Channel notification levels (UL-348): "all" until a story or test chooses another.
+  // Channel notification levels (UL-348): "all" until a story or test chooses another. A
+  // channel without a level of its own follows its project, like in the api.
   const notificationLevels = new Map<string, NotificationLevel>();
+  // Levels of projects (UL-349), by `slug/key`.
+  const projectLevels = new Map<string, NotificationLevel>();
+  const levelResponse = (level: NotificationLevel | undefined, source: 'CHANNEL' | 'PROJECT') =>
+    level ? { level, source } : { level: 'ALL', source: 'DEFAULT' };
   const dndStatus = () =>
     HttpResponse.json({
       until: dndUntil && dndUntil.getTime() > Date.now() ? dndUntil.toISOString() : null,
     });
   return [
     http.get('*/api/users/me/dnd', dndStatus),
-    http.get<{ channelId: string }>('*/api/channels/:channelId/notification-level', ({ params }) =>
-      HttpResponse.json({ level: notificationLevels.get(params.channelId) ?? 'ALL' }),
+    // The bell badge (UL-342): nothing unread until a story or test answers otherwise.
+    http.get('*/api/notifications/unread-count', () => HttpResponse.json({ unreadCount: 0 })),
+    http.get<{ channelId: string }>(
+      '*/api/channels/:channelId/notification-level',
+      ({ params }) => {
+        const own = notificationLevels.get(params.channelId);
+        if (own) return HttpResponse.json(levelResponse(own, 'CHANNEL'));
+        const channel = channels.get(params.channelId);
+        const inherited = channel?.projectKey
+          ? projectLevels.get(`${channel.workspaceSlug}/${channel.projectKey}`)
+          : undefined;
+        return HttpResponse.json(levelResponse(inherited, 'PROJECT'));
+      },
     ),
     http.put<{ channelId: string }>(
       '*/api/channels/:channelId/notification-level',
@@ -3084,7 +3178,39 @@ function createUserHandlers(user: typeof currentUser) {
         });
         if (!parsed.success) return validationFailed(parsed.error.issues);
         notificationLevels.set(params.channelId, parsed.data.level);
-        return HttpResponse.json(parsed.data);
+        return HttpResponse.json(levelResponse(parsed.data.level, 'CHANNEL'));
+      },
+    ),
+    http.delete<{ channelId: string }>(
+      '*/api/channels/:channelId/notification-level',
+      ({ params }) => {
+        notificationLevels.delete(params.channelId);
+        return new HttpResponse(null, { status: 204 });
+      },
+    ),
+    http.get<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key/notification-level',
+      ({ params }) =>
+        HttpResponse.json(
+          levelResponse(projectLevels.get(`${params.slug}/${params.key}`), 'PROJECT'),
+        ),
+    ),
+    http.put<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key/notification-level',
+      async ({ params, request }) => {
+        const parsed = SetNotificationLevelRequestSchema.safeParse(await request.json(), {
+          reportInput: true,
+        });
+        if (!parsed.success) return validationFailed(parsed.error.issues);
+        projectLevels.set(`${params.slug}/${params.key}`, parsed.data.level);
+        return HttpResponse.json(levelResponse(parsed.data.level, 'PROJECT'));
+      },
+    ),
+    http.delete<{ slug: string; key: string }>(
+      '*/api/workspaces/:slug/projects/:key/notification-level',
+      ({ params }) => {
+        projectLevels.delete(`${params.slug}/${params.key}`);
+        return new HttpResponse(null, { status: 204 });
       },
     ),
     http.put('*/api/users/me/dnd', async ({ request }) => {

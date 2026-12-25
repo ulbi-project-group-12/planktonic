@@ -504,6 +504,10 @@ export {
   MessageDeletedEvent,
   MessageNewEvent,
   MessageUpdatedEvent,
+  NOTIFICATION_NEW_EVENT,
+  NOTIFICATION_READ_EVENT,
+  NotificationNewEvent,
+  NotificationReadEvent,
   PROJECT_ADDED_EVENT,
   ProjectAddedEvent,
   PROJECT_CHANGED_EVENT,
@@ -537,6 +541,8 @@ export {
   TYPING_SEND_INTERVAL_MS,
   TypingEvent,
   TypingRequest,
+  WORKSPACE_CHANGED_EVENT,
+  WorkspaceChangedEvent,
 } from './realtime.js';
 export {
   PRESENCE_OFFLINE_GRACE_MS,
@@ -844,6 +850,10 @@ export {
   AppleSignInRequestSchema,
 } from './auth/apple.js';
 export {
+  WebSignInProvidersResponseSchema,
+  type WebSignInProvidersResponse,
+} from './auth/web-providers.js';
+export {
   GITHUB_OAUTH_ERROR_CODES,
   GITHUB_OAUTH_TICKET_PATTERN,
   type GithubAccountNotLinkedResponse,
@@ -1046,9 +1056,15 @@ export {
   NotificationItem,
   NotificationKey,
   NotificationMessage,
+  NotificationReadAllResponse,
+  NotificationReadParams,
+  NotificationReadResponse,
+  NotificationTask,
   NotificationType,
+  NotificationUnreadCountResponse,
   StandupReminderNotificationPayload,
   type StandupReminderNotificationPayloadInput,
+  TaskDueSoonNotificationPayload,
   THREAD_REPLIES_AUTHORS_LIMIT,
   ThreadRepliesNotificationPayload,
 } from './notification.js';

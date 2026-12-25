@@ -4,36 +4,73 @@
 // moment — leaves one row (the unique index, not a check in code); the actor of an action gets no
 // notification about it; a mention in a sent message writes a `mention.created` outbox row in the
 // send's transaction, and its handler makes the mentioned user's notification, which
-// `GET /notifications` then lists for them and for nobody else.
+// `GET /notifications` then lists for them and for nobody else. UL-342 adds the live side:
+// a created row is announced as `notification:new` to the recipient's room only, once, after
+// the commit, with exactly the item the REST list would return.
 import { randomUUID } from 'node:crypto';
 import type { Job } from 'bullmq';
-import { describe, expect, it } from 'vitest';
-import { ListNotificationsResponse, MessageResponse, mentionToken } from '@app/contracts';
+import { ConfigService } from '@nestjs/config';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  ListNotificationsResponse,
+  MessageResponse,
+  NOTIFICATION_NEW_EVENT,
+  NotificationNewEvent,
+  NotificationUnreadCountResponse,
+  mentionToken,
+} from '@app/contracts';
+import { AccessService } from '../../src/core/access/access.service.js';
+import { validateEnv, type Env } from '../../src/core/config/env.js';
 import {
   type MentionCreatedPayload,
   MentionCreatedPayloadSchema,
 } from '../../src/core/outbox/outbox-events.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
+import {
+  defaultRelayClientFactory,
+  RedisRelayPublisher,
+} from '../../src/core/realtime/redis-relay.publisher.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import {
   MentionNotificationProcessor,
   type MentionNotificationResult,
 } from '../../src/modules/notifications/mention-notification.processor.js';
+import { NotificationCenterService } from '../../src/modules/notifications/notification-center.service.js';
+import { NotificationEventsService } from '../../src/modules/notifications/notification-events.service.js';
 import { NotificationLevelRepository } from '../../src/modules/notifications/notification-level.repository.js';
 import { NotificationService } from '../../src/modules/notifications/notification.service.js';
 import { NotificationsRepository } from '../../src/modules/notifications/notifications.repository.js';
+import { EVENT_TIMEOUT_MS, recordEvents } from './support/events.js';
 import { authorization, deleteMessage, postMessage } from './support/http.js';
 import { useStand } from './support/stand.js';
+import { WAIT } from './support/wait.js';
 
-const stand = useStand({ instances: ['test-api-1'], realtime: false });
+const stand = useStand({ instances: ['test-api-1'] });
+
+const config = new ConfigService<Env, true>(validateEnv(process.env));
+let publisher: RedisRelayPublisher;
+
+beforeEach(async () => {
+  publisher = new RedisRelayPublisher(config, 'test-worker-1', defaultRelayClientFactory);
+  // It connects in the background and drops what is published before that.
+  await expect.poll(() => publisher.ready, WAIT).toBe(true);
+});
+
+afterEach(async () => {
+  await publisher.onApplicationShutdown();
+});
 
 function writer() {
-  const repository = new NotificationsRepository(stand.prisma as unknown as PrismaService);
-  const service = new NotificationService(
+  const prisma = stand.prisma as unknown as PrismaService;
+  const repository = new NotificationsRepository(prisma);
+  const service = new NotificationService(repository, new NotificationLevelRepository(prisma));
+  const center = new NotificationCenterService(
     repository,
-    new NotificationLevelRepository(stand.prisma as unknown as PrismaService),
+    stand.apps[0]!.get(AccessService),
+    publisher,
   );
-  return { service, processor: new MentionNotificationProcessor(service, repository) };
+  const events = new NotificationEventsService(center, repository, publisher);
+  return { service, processor: new MentionNotificationProcessor(service, repository, events) };
 }
 
 async function user(name: string): Promise<string> {
@@ -104,6 +141,15 @@ async function list(userId: string, query = '') {
   });
   expect(response.status).toBe(200);
   return ListNotificationsResponse.parse(await response.json());
+}
+
+async function unreadCount(userId: string) {
+  const app = stand.apps[0]!;
+  const response = await fetch(`${await app.getUrl()}/api/notifications/unread-count`, {
+    headers: { authorization: await authorization(app, userId) },
+  });
+  expect(response.status).toBe(200);
+  return NotificationUnreadCountResponse.parse(await response.json());
 }
 
 /** The `mention.created` events the sends wrote, oldest first, as their jobs would carry them. */
@@ -236,5 +282,136 @@ describe('notification center (UL-341)', () => {
     await stand.prisma.projectMember.deleteMany({ where: { userId: member } });
     const after = await list(member, `?limit=2&cursor=${first.nextCursor!}`);
     expect(after.items[0]?.message).toBeNull();
+  });
+});
+
+describe('unread count (UL-342)', () => {
+  it('counts a created notification once, a duplicate does not add to it', async () => {
+    const { workspaceId, member } = await team();
+    const { service } = writer();
+
+    expect((await unreadCount(member)).unreadCount).toBe(0);
+
+    const first = await service.notify(notifyInput(member, workspaceId, DEFAULT_AUTHOR_ID));
+    expect(first).toBe('created');
+
+    expect((await unreadCount(member)).unreadCount).toBe(1);
+
+    const second = await service.notify(notifyInput(member, workspaceId, DEFAULT_AUTHOR_ID));
+    expect(second).toBe('duplicate');
+
+    expect((await unreadCount(member)).unreadCount).toBe(1);
+  });
+
+  it("counts only the caller's own notifications", async () => {
+    const { workspaceId, member, other } = await team();
+    const { service } = writer();
+
+    await service.notify(notifyInput(member, workspaceId, DEFAULT_AUTHOR_ID));
+
+    expect((await unreadCount(member)).unreadCount).toBe(1);
+    expect((await unreadCount(other)).unreadCount).toBe(0);
+  });
+
+  it('does not count notifications with a readAt', async () => {
+    const { workspaceId, member } = await team();
+    const { service } = writer();
+
+    await service.notify(notifyInput(member, workspaceId, DEFAULT_AUTHOR_ID));
+    expect((await unreadCount(member)).unreadCount).toBe(1);
+
+    await stand.prisma.notification.updateMany({
+      where: { userId: member },
+      data: { readAt: new Date() },
+    });
+
+    expect((await unreadCount(member)).unreadCount).toBe(0);
+  });
+
+  it('answers 401 without a token', async () => {
+    const app = stand.apps[0]!;
+
+    const response = await fetch(`${await app.getUrl()}/api/notifications/unread-count`);
+    expect(response.status).toBe(401);
+  });
+});
+
+describe('notification:new events (UL-342)', () => {
+  it('delivers the full item to the recipient and to nobody else', async () => {
+    const { channelId, member, other } = await team();
+    const app = stand.apps[0]!;
+    const memberSocket = await stand.connect(app, 'member', { as: member });
+    const otherSocket = await stand.connect(app, 'other', { as: other });
+    const mine = recordEvents(memberSocket, NOTIFICATION_NEW_EVENT, NotificationNewEvent.parse);
+    const others = recordEvents(otherSocket, NOTIFICATION_NEW_EVENT, NotificationNewEvent.parse);
+
+    const sent = await postMessage(app, channelId, `${mentionToken(member)} please review`);
+    expect(sent.status).toBe(201);
+    const message = MessageResponse.parse(await sent.json());
+    const [job] = await mentionJobs();
+    await writer().processor.process(job!);
+
+    await mine.waitForCount(1);
+    // The socket shows exactly what GET /notifications returns: one item-building logic (UL-342).
+    const [item] = (await list(member)).items;
+    expect(mine.events[0]?.notification).toEqual(item);
+    expect(mine.events[0]?.notification.message).toMatchObject({ id: message.id, channelId });
+
+    // The event goes to the recipient's room only: another user of the same channel gets nothing.
+    await expect(others.waitForCount(1, EVENT_TIMEOUT_MS)).rejects.toThrow();
+    expect(others.events).toHaveLength(0);
+  }, 20_000);
+
+  it('announces nothing twice when the job is redelivered', async () => {
+    const { channelId, member } = await team();
+    const app = stand.apps[0]!;
+    const memberSocket = await stand.connect(app, 'member', { as: member });
+    const mine = recordEvents(memberSocket, NOTIFICATION_NEW_EVENT, NotificationNewEvent.parse);
+
+    await postMessage(app, channelId, `${mentionToken(member)} hi`);
+    const [job] = await mentionJobs();
+    const { processor } = writer();
+    await processor.process(job!);
+    await mine.waitForCount(1);
+
+    // At least once delivery: the repeat writes nothing (duplicate), so it announces nothing.
+    await processor.process(job!);
+    await expect(mine.waitForCount(2, EVENT_TIMEOUT_MS)).rejects.toThrow();
+    expect(mine.events).toHaveLength(1);
+  }, 20_000);
+
+  it('announces exactly once when two workers race on the same job', async () => {
+    const { channelId, member } = await team();
+    const app = stand.apps[0]!;
+    const memberSocket = await stand.connect(app, 'member', { as: member });
+    const mine = recordEvents(memberSocket, NOTIFICATION_NEW_EVENT, NotificationNewEvent.parse);
+
+    await postMessage(app, channelId, `${mentionToken(member)} race`);
+    const [job] = await mentionJobs();
+    // Two workers pick the redelivered job at the same moment: the unique index chooses one
+    // creator, and only the creator announces.
+    await Promise.all([writer().processor.process(job!), writer().processor.process(job!)]);
+
+    await mine.waitForCount(1);
+    await expect(mine.waitForCount(2, EVENT_TIMEOUT_MS)).rejects.toThrow();
+    expect(mine.events).toHaveLength(1);
+    expect(await stand.prisma.notification.count({ where: { userId: member } })).toBe(1);
+  }, 20_000);
+
+  it('hides the message of a channel the recipient can no longer read', async () => {
+    const { channelId, member } = await team();
+    const app = stand.apps[0]!;
+    const memberSocket = await stand.connect(app, 'member', { as: member });
+    const mine = recordEvents(memberSocket, NOTIFICATION_NEW_EVENT, NotificationNewEvent.parse);
+
+    await postMessage(app, channelId, `${mentionToken(member)} before you left`);
+    const [job] = await mentionJobs();
+    // Out of the project before the job runs: the row is still theirs, the channel is not.
+    await stand.prisma.projectMember.deleteMany({ where: { userId: member } });
+    await writer().processor.process(job!);
+
+    await mine.waitForCount(1);
+    expect(mine.events[0]?.notification.message).toBeNull();
+    expect((await list(member)).items[0]?.message).toBeNull();
   });
 });

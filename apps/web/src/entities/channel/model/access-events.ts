@@ -35,6 +35,8 @@ import {
   getSocket,
   getStandupGetSettingsQueryKey,
   hasApiStatus,
+  keepRefusedDataOut,
+  type RefusalRule,
   registerCatchUp,
   runCatchUp,
   sessionStore,
@@ -232,6 +234,22 @@ async function refetchChannelQueries(
   await queryClient.invalidateQueries({ predicate });
 }
 
+type LostListener = (channelIds: readonly string[]) => void;
+const lostListeners = new WeakMap<QueryClient, Set<LostListener>>();
+
+/**
+ * Tells `listener` at once which channels (lower-case ids) the user has lost, before anything is
+ * asked again. For an open page that must show nothing more of them. Returns the way to stop.
+ */
+export function onChannelsLost(queryClient: QueryClient, listener: LostListener): () => void {
+  const listeners = lostListeners.get(queryClient) ?? new Set<LostListener>();
+  lostListeners.set(queryClient, listeners);
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 /**
  * `channel:removed` (ADR-0006): the user lost read access to these channels. Every channel list
  * refetches (the sidebar drops them), and so does an open channel, whose api answer is now 404:
@@ -249,6 +267,7 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
     return Promise.resolve();
   }
   const ids = parsed.data.channelIds.map((id) => id.toLowerCase());
+  for (const listener of lostListeners.get(queryClient) ?? []) listener(ids);
   const isLostChannel = (key: string) =>
     ids.some((id) => key.toLowerCase().endsWith(`/channels/${id}`));
   const isLostChannelData = (query: Query) => {
@@ -277,16 +296,28 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
   const rows = dropRowsOfChannels(queryClient, ids);
   const standupHistory = hideStandupHistoryOfChannels(queryClient, ids);
   const standupDays = dropStandupDaysOfChannels(queryClient, ids);
+  // The event names ids only, and a public channel stays readable after its member is removed, so
+  // the next read decides: a success keeps the page, any failure drops it (`accessRefusals`).
+  const lostDetails = queryClient
+    .getQueryCache()
+    .findAll({ predicate: (query) => isLostChannel(firstKey(query)) });
+  for (const query of lostDetails) removedReads.add(query);
+  // Invalidation joins a first load still in flight, which may have read before the removal.
   const channels = queryClient
-    .invalidateQueries({
-      predicate: (query) => {
-        const key = firstKey(query);
-        return (
-          CONVERSATION_LIST_KEY.test(key) ||
-          PROJECT_CHANNEL_LIST_KEY.test(key) ||
-          isLostChannel(key)
-        );
-      },
+    .cancelQueries({ predicate: (query) => isLostChannel(firstKey(query)) })
+    .then(() => {
+      // Nobody is looking at a closed channel: nothing of it waits for the next visit.
+      for (const query of lostDetails) if (query.getObserversCount() === 0) query.reset();
+      return queryClient.invalidateQueries({
+        predicate: (query) => {
+          const key = firstKey(query);
+          return (
+            CONVERSATION_LIST_KEY.test(key) ||
+            PROJECT_CHANNEL_LIST_KEY.test(key) ||
+            isLostChannel(key)
+          );
+        },
+      });
     })
     .then(() => {
       queryClient.removeQueries({ predicate: isLostChannelData });
@@ -406,25 +437,41 @@ function isProjectScopedProtected(query: Query): boolean {
   );
 }
 
-/**
- * Drops the data of a protected query as soon as the server refuses it (403, 404), whichever read
- * was refused: `task:updated` or an edit may replace the read of a recheck, and a slow read of
- * another query must not keep refused data on screen (UL-772). Any other failure keeps the data.
- */
-function dropRefusedData(queryClient: QueryClient): () => void {
-  return queryClient.getQueryCache().subscribe((event) => {
-    if (event.type !== 'updated' || event.action.type !== 'error') return;
-    const query = event.query as Query;
-    const { data, error } = query.state;
-    if (data === undefined || !isProjectScopedProtected(query)) return;
-    if (hasApiStatus(error, 403) || hasApiStatus(error, 404)) query.setState({ data: undefined });
-  });
+/** Channel reads not answered with a success since `channel:removed` named their channel. */
+const removedReads = new WeakSet<Query>();
+
+/** Whether a refusal of the query takes its cached data: protected data and the objects pages close on. */
+function losesRefusedData(query: Query): boolean {
+  const key = firstKey(query);
+  return (
+    isProjectScopedProtected(query) ||
+    CHANNEL_DETAIL_KEY.test(key) ||
+    CHANNEL_MEMBERS_KEY.test(key) ||
+    PROJECT_DETAIL_KEY.test(key)
+  );
 }
+
+/**
+ * The data of a query goes as soon as the server refuses it (403, 404), whichever read was
+ * refused: `task:updated` or an edit may replace the read of a recheck, and a slow read of
+ * another query must not keep refused data on screen (UL-772). Any other failure keeps the data.
+ * Channel and project pages keep their data through other failures, so nothing of a refused one
+ * may come back until a read succeeds (UL-845, `keepRefusedDataOut`). After `channel:removed` any
+ * failed read of the channel counts as a refusal: the server has already told of the loss.
+ */
+const accessRefusals: RefusalRule = {
+  covers: losesRefusedData,
+  refuses: (error, query) =>
+    hasApiStatus(error, 403) || hasApiStatus(error, 404) || removedReads.has(query),
+  succeeded: (query) => {
+    removedReads.delete(query);
+  },
+};
 
 /**
  * Asks the server again about cached data the user may have lost. Closed protected queries are
  * removed; mounted ones refetch and lose their data only when the server now refuses it
- * (`dropRefusedData`). They are not reset up front: an emptied query unmounts the open card
+ * (`accessRefusals`). They are not reset up front: an emptied query unmounts the open card
  * together with the text the user is typing there. Everything else that is stale is only
  * invalidated.
  */
@@ -633,14 +680,16 @@ export function invalidateChannelDetail(
 }
 
 /**
- * Refetches the channel lists after a connect. After a disconnect project channel lists and every
- * channel detail join them, because their change events may have been missed. The promise settles
+ * Refetches the conversation lists after a connect. When events may have been missed (a
+ * disconnect, or a subscription older than the first connect), project channel lists, project
+ * lists and details, channel details and protected project-scoped queries join them. The promise settles
  * when TanStack Query has finished the refetches the invalidation started, so the connection's
  * `syncing` state covers the whole catch-up.
  */
 function invalidateChannelAccessQueries(
   queryClient: QueryClient,
   refetchProjects: boolean,
+  skipRefused: boolean,
 ): Promise<void> {
   const isListKey = (key: string) =>
     CONVERSATION_LIST_KEY.test(key) ||
@@ -657,13 +706,26 @@ function invalidateChannelAccessQueries(
   // project-scoped subtree (tasks, board, assignees, members, decisions, standups, etc.), of
   // "My work", the saved messages and the search results is checked again (`recheckAccess`). Lists,
   // details and channel data are only invalidated.
+  // At the first connect a query already refused is left alone, as `role-events` does: another
+  // read would flash the loading state over "not found". Chosen before the cancel.
+  const refused = new Set(
+    skipRefused
+      ? queryClient.getQueryCache().findAll({
+          predicate: ({ state }) =>
+            state.data === undefined &&
+            state.fetchStatus === 'idle' &&
+            (hasApiStatus(state.error, 403) || hasApiStatus(state.error, 404)),
+        })
+      : [],
+  );
   const isStale = (query: Query) => {
     const key = firstKey(query);
     return (
-      isListKey(key) ||
-      CHANNEL_DETAIL_KEY.test(key) ||
-      PROJECT_DETAIL_KEY.test(key) ||
-      isProjectScopedProtected(query)
+      !refused.has(query) &&
+      (isListKey(key) ||
+        CHANNEL_DETAIL_KEY.test(key) ||
+        PROJECT_DETAIL_KEY.test(key) ||
+        isProjectScopedProtected(query))
     );
   };
   return recheckAccess(queryClient, isStale, isProjectScopedProtected);
@@ -671,10 +733,12 @@ function invalidateChannelAccessQueries(
 
 /**
  * Listens to `channel:removed`, `direct-messages:changed`, `channel:changed` and
- * `channel:updated`. An event sent while the socket was down is lost (at most once), so the first
- * `connect` after a `disconnect` catches up the channel lists and every channel detail whose data
- * may predate a missed event. The connection transport runs that catch-up and owns the `syncing`
- * state; an open channel the user lost refetches on its own when its feed reconnects.
+ * `channel:updated`. An event sent while the socket was not connected is lost (at most once): after
+ * a `disconnect`, and before the first `connect` when the subscription is made earlier (UL-845).
+ * The `connect` that follows reads again what may predate a lost event: channel and project lists
+ * and details, and every protected project-scoped query (tasks, board, "My work" and the rest).
+ * The connection transport runs that catch-up and owns the `syncing` state; an open channel the
+ * user lost refetches on its own when its feed reconnects.
  *
  * An event that arrives while a catch-up runs cancels the catch-up's in-flight refetch of the
  * same query (it may have read before the change) and starts its own. The catch-up's promise then
@@ -683,7 +747,7 @@ function invalidateChannelAccessQueries(
  * `project:removed` always join it: they also cancel task reads that `task:updated` is counted for
  * elsewhere (UL-772). On a live connection that is quiet: joining never starts `syncing`.
  *
- * While subscribed, a protected query the server refuses loses its data (`dropRefusedData`).
+ * While subscribed, a query the server refuses loses its data (`accessRefusals`).
  *
  * Subscribing on a live connection (a remount) runs the catch-up at once but quietly
  * (`runCatchUp`): it is not a reconnect, so it does not show the syncing banner.
@@ -692,7 +756,10 @@ export function subscribeToChannelAccess(
   queryClient: QueryClient,
   socket: Pick<AppSocket, 'on' | 'off'> & Partial<Pick<AppSocket, 'connected'>>,
 ): () => void {
-  let missedEvents = false;
+  // Before the first `connect` nothing was heard: what is cached by then is read again.
+  let missedEvents = socket.connected !== true;
+  // Whether the next catch-up is that of the first connect, with no disconnect before it.
+  let firstConnect = missedEvents;
   // Catch-ups of this subscription (and the event refetches that joined them) not yet settled.
   let catchingUp = 0;
   const counted = async (task: () => Promise<void>) => {
@@ -723,15 +790,18 @@ export function subscribeToChannelAccess(
   const onProjectRemoved = handleCounted(applyProjectRemoved);
   const onDisconnect = () => {
     missedEvents = true;
+    firstConnect = false;
   };
   const catchUpTask = () =>
     counted(() => {
       const refetchProjects = missedEvents;
+      const skipRefused = firstConnect;
       missedEvents = false;
-      return invalidateChannelAccessQueries(queryClient, refetchProjects);
+      firstConnect = false;
+      return invalidateChannelAccessQueries(queryClient, refetchProjects, skipRefused);
     });
   const unregisterCatchUp = registerCatchUp(catchUpTask);
-  const stopDropping = dropRefusedData(queryClient);
+  const stopDropping = keepRefusedDataOut(queryClient, accessRefusals);
 
   socket.on(CHANNEL_REMOVED_EVENT, onRemoved);
   socket.on(DIRECT_MESSAGES_CHANGED_EVENT, onDirectMessagesChanged);

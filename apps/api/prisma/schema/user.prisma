@@ -69,6 +69,7 @@ model User {
   savedMessages             SavedMessage[]
   taskEvents                TaskEvent[]
   taskMessageLinks          TaskMessageLink[]
+  taskDueReminders          TaskDueReminder[]
   decisions                 Decision[]
   workspaceMemberships      WorkspaceMember[]
   createdInvites            Invite[]
@@ -99,6 +100,7 @@ model User {
   updatedStandupConfigs     StandupConfig[]            @relation("StandupConfigUpdatedBy")
   standupAnswers            StandupAnswer[]
   pushSubscriptions         PushSubscription[]
+  voiceAccessStates         VoiceAccessState[]
 
   @@map("users")
 }

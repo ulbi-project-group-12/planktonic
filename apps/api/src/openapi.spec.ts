@@ -48,6 +48,7 @@ describe('pnpm openapi:export', () => {
       'delete /api/channels/{channelId}/messages/{messageId}/reactions/{emoji} Reactions_remove',
       'delete /api/channels/{channelId}/messages/{messageId}/replies/{replyId} Threads_delete',
       'delete /api/channels/{channelId}/messages/{messageId}/saved SavedMessage_remove',
+      'delete /api/channels/{channelId}/notification-level NotificationLevel_reset',
       'delete /api/channels/{channelId}/pins/{messageId} Pins_unpin',
       'delete /api/me/push-devices/{id} PushDevices_remove',
       'delete /api/scheduled-messages/{scheduledMessageId} ScheduledMessages_delete',
@@ -57,6 +58,7 @@ describe('pnpm openapi:export', () => {
       'delete /api/workspaces/{slug}/channels/{channelId}/members/{userId} Channel_removeMember',
       'delete /api/workspaces/{slug}/members/{userId} Workspace_removeMember',
       'delete /api/workspaces/{slug}/projects/{key}/members/{userId} Project_removeMember',
+      'delete /api/workspaces/{slug}/projects/{key}/notification-level ProjectNotificationLevel_reset',
       'delete /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/checklist/{itemId} TaskChecklist_delete',
       'delete /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/files/{fileId} TaskFiles_detach',
       'delete /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId} TaskLinkedMessages_unlink',
@@ -76,6 +78,7 @@ describe('pnpm openapi:export', () => {
       'get /api/auth/reauth Auth_reauthStatus',
       'get /api/auth/sessions Auth_listSessions',
       'get /api/auth/two-factor Auth_twoFactorStatus',
+      'get /api/auth/web-providers Auth_webProviders',
       'get /api/channels/{channelId}/messages Messages_list',
       'get /api/channels/{channelId}/messages/{messageId}/replies Threads_list',
       'get /api/channels/{channelId}/notification-level NotificationLevel_get',
@@ -86,6 +89,7 @@ describe('pnpm openapi:export', () => {
       'get /api/health Health_live',
       'get /api/health/ready Health_ready',
       'get /api/notifications Notification_list',
+      'get /api/notifications/unread-count Notification_getUnreadCount',
       'get /api/push/config Push_config',
       'get /api/scheduled-messages ScheduledMessages_list',
       'get /api/users/me/dnd Dnd_get',
@@ -113,6 +117,7 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/projects/{key}/decisions/{decisionId} Decision_getById',
       'get /api/workspaces/{slug}/projects/{key}/member-candidates Project_listMemberCandidates',
       'get /api/workspaces/{slug}/projects/{key}/members Project_listMembers',
+      'get /api/workspaces/{slug}/projects/{key}/notification-level ProjectNotificationLevel_get',
       'get /api/workspaces/{slug}/projects/{key}/standup Standup_getSettings',
       'get /api/workspaces/{slug}/projects/{key}/standup/runs Standup_listRuns',
       'get /api/workspaces/{slug}/projects/{key}/standup/runs/{localDate} Standup_getRun',
@@ -125,6 +130,8 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/search/messages Search_messages',
       'patch /api/channels/{channelId}/messages/{messageId} Messages_update',
       'patch /api/channels/{channelId}/messages/{messageId}/replies/{replyId} Threads_update',
+      'patch /api/notifications/read-all Notification_markAllRead',
+      'patch /api/notifications/{id}/read Notification_markRead',
       'patch /api/scheduled-messages/{scheduledMessageId} ScheduledMessages_update',
       'patch /api/users/me Users_updateMe',
       'patch /api/workspaces/{slug}/channels/{channelId} Channel_update',
@@ -203,6 +210,7 @@ describe('pnpm openapi:export', () => {
       'post /api/workspaces/{slug}/direct-messages Channel_openDirectMessage',
       'post /api/workspaces/{slug}/group-conversations Channel_createGroupConversation',
       'post /api/workspaces/{slug}/invites Invite_create',
+      'post /api/workspaces/{slug}/members/{userId}/ownership Workspace_transferOwnership',
       'post /api/workspaces/{slug}/projects Project_create',
       'post /api/workspaces/{slug}/projects/{key}/channels Channel_create',
       'post /api/workspaces/{slug}/projects/{key}/decisions Decision_create',
@@ -221,6 +229,7 @@ describe('pnpm openapi:export', () => {
       'put /api/push/subscriptions Push_subscribe',
       'put /api/users/me/dnd Dnd_set',
       'put /api/users/me/work-hours WorkHours_set',
+      'put /api/workspaces/{slug}/projects/{key}/notification-level ProjectNotificationLevel_set',
       'put /api/workspaces/{slug}/projects/{key}/standup Standup_updateSettings',
       'put /api/workspaces/{slug}/projects/{key}/standup/runs/{localDate}/answer Standup_submitAnswer',
       'put /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId} TaskLinkedMessages_link',
@@ -330,6 +339,7 @@ describe('pnpm openapi:export', () => {
         { name: 'afterSeq', in: 'query', required: false, schema: { type: 'string' } },
         { name: 'beforeSeq', in: 'query', required: false, schema: { type: 'string' } },
         { name: 'aroundSeq', in: 'query', required: false, schema: { type: 'string' } },
+        { name: 'aroundMessageId', in: 'query', required: false, schema: { format: 'uuid' } },
         { name: 'limit', in: 'query', required: false, schema: { type: 'string' } },
       ],
       responses: {
@@ -348,8 +358,12 @@ describe('pnpm openapi:export', () => {
     const errorSchema = (operation: unknown, status: number) =>
       (operation as { responses: Record<number, { content: Record<string, { schema: unknown }> }> })
         .responses[status]?.content['application/json']?.schema;
+    // A failed contract, or a file that cannot be attached (`message.attachment_invalid`, UL-881).
     expect(errorSchema(messages?.post, 400)).toMatchObject({
-      required: ['statusCode', 'code', 'message', 'issues'],
+      anyOf: [
+        { required: ['statusCode', 'code', 'message', 'issues'] },
+        { required: ['statusCode', 'code', 'message', 'error'] },
+      ],
     });
     expect(errorSchema(messages?.post, 403)).toMatchObject({
       required: ['statusCode', 'code', 'message', 'error'],

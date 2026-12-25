@@ -163,6 +163,39 @@ describe('MessagesService', () => {
     );
   });
 
+  it("runs the caller's check in the insert transaction before the mentions, its error unchanged (UL-590)", async () => {
+    const calls: string[] = [];
+    const tx = {} as never;
+    // As the repository does: the callback runs after the insert, and a throw rolls it back.
+    const create = vi.fn(async (...args: Parameters<MessagesRepository['create']>) => {
+      const mentions = await args[5]!(tx);
+      return { row, created: true as const, mentions };
+    });
+    const filterChannelReaders = vi.fn(() => {
+      calls.push('mentions');
+      return Promise.resolve([]);
+    });
+    const service = await setup({ create }, { filterChannelReaders });
+    const check = vi.fn(() => {
+      calls.push('check');
+      return Promise.resolve();
+    });
+
+    await service.create(CHANNEL, AUTHOR, KEY, `<@${OTHER}>`, undefined, [], check);
+    expect(calls).toEqual(['check', 'mentions']);
+    expect(check).toHaveBeenCalledWith(tx);
+
+    publish.mockClear();
+    messageCreated.mockClear();
+    const refusal = new Error('superseded');
+    check.mockRejectedValue(refusal);
+    await expect(service.create(CHANNEL, AUTHOR, KEY, 'hello', undefined, [], check)).rejects.toBe(
+      refusal,
+    );
+    expect(publish).not.toHaveBeenCalled();
+    expect(messageCreated).not.toHaveBeenCalled();
+  });
+
   it('queues a push for a fresh message only, never for a retry (UL-497)', async () => {
     const fresh = await setup({ create: vi.fn().mockResolvedValue({ row, created: true }) });
     await fresh.create(CHANNEL, AUTHOR, KEY, 'hello');
@@ -528,6 +561,52 @@ describe('MessagesService', () => {
       ).rejects.toBeInstanceOf(NotFoundException);
       expect(findBefore).not.toHaveBeenCalled();
       expect(findAfter).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('aroundMessageId (UL-861)', () => {
+    const TARGET = '019a8f00-0000-7000-8000-0000000000aa';
+
+    it('reads the window around the seq of that message', async () => {
+      const findInChannel = vi.fn().mockResolvedValue({ ...row, id: TARGET, seq: 20n });
+      const findBefore = vi.fn().mockResolvedValue([]);
+      const findAfter = vi.fn().mockResolvedValue([{ ...row, id: TARGET, seq: 20n }]);
+      const service = await setup({ findInChannel, findBefore, findAfter });
+
+      const result = await service.list(CHANNEL, AUTHOR, { aroundMessageId: TARGET, limit: 4 });
+
+      expect(findInChannel).toHaveBeenCalledWith(CHANNEL, TARGET);
+      expect(findBefore).toHaveBeenCalledWith(CHANNEL, 20n, 3);
+      expect(findAfter).toHaveBeenCalledWith(CHANNEL, 19n, 3);
+      expect(result.messages.map((m) => m.id)).toEqual([TARGET]);
+      expect(result).toMatchObject({ hasMore: false, hasMoreAfter: false });
+    });
+
+    it('a message that is not in the channel is 404 and reads no window', async () => {
+      const findBefore = vi.fn();
+      const findAfter = vi.fn();
+      const service = await setup({
+        findInChannel: vi.fn().mockResolvedValue(null),
+        findBefore,
+        findAfter,
+      });
+
+      await expect(
+        service.list(CHANNEL, AUTHOR, { aroundMessageId: TARGET, limit: 4 }),
+      ).rejects.toMatchObject({ status: 404, response: { code: 'message.not_found' } });
+      expect(findBefore).not.toHaveBeenCalled();
+      expect(findAfter).not.toHaveBeenCalled();
+    });
+
+    it('a channel the reader cannot see never looks the message up', async () => {
+      const findInChannel = vi.fn();
+      const service = await setup({ findInChannel });
+      assertCanRead.mockRejectedValueOnce(new NotFoundException());
+
+      await expect(
+        service.list(CHANNEL, AUTHOR, { aroundMessageId: TARGET, limit: 4 }),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(findInChannel).not.toHaveBeenCalled();
     });
   });
 

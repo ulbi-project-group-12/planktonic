@@ -50,6 +50,12 @@ it('passes a relative URL, caller headers, signal and the provided bearer token 
     fetcher.mockRestore();
   }
 });
+it('uses serverOrigin for relative /api/ URLs on server', async () => {
+  const f = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ ok: 1 }));
+  await apiFetch('/api/health', { serverOrigin: 'http://api:3001' });
+  expect(f.mock.calls[0]?.[0]).toBe('http://api:3001/api/health');
+  expect(f.mock.calls[0]?.[1]).not.toHaveProperty('serverOrigin');
+});
 
 it('names the interface language in Accept-Language and keeps a caller-supplied one', async () => {
   const fetcher = vi

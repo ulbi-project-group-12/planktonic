@@ -76,8 +76,11 @@ function LiveEvents() {
   return null;
 }
 
-/** Opens the card on a live connection. `answers` holds the task reads while `hold` is set. */
-async function openCard() {
+/**
+ * Opens the card, on a live connection unless `live` is false (then the socket has not connected
+ * yet). `answers` holds the task reads while `hold` is set.
+ */
+async function openCard({ live = true } = {}) {
   const transport = {
     ...emitter(),
     io: emitter(),
@@ -88,6 +91,7 @@ async function openCard() {
   };
   vi.mocked(io).mockImplementation((() => transport) as unknown as typeof io);
   const reads = {
+    task,
     hold: false,
     refuse: false,
     refuseHistory: false,
@@ -109,7 +113,7 @@ async function openCard() {
             { statusCode: 404, code: 'project.not_found', message: 'error' },
             { status: 404 },
           )
-        : HttpResponse.json(task);
+        : HttpResponse.json(reads.task);
     }),
     http.get(`${PROJECT_URL}/columns`, () => HttpResponse.json([task.column])),
     http.get(`${PROJECT_URL}/assignees`, async () => {
@@ -142,11 +146,13 @@ async function openCard() {
     transport.connected = true;
     emit('connect');
   };
-  connect();
+  if (live) connect();
   await screen.findByRole('heading', { name: TITLE });
-  await waitFor(() => {
-    expect(getConnectionState()).toBe('connected');
-  });
+  if (live) {
+    await waitFor(() => {
+      expect(getConnectionState()).toBe('connected');
+    });
+  }
   return { reads, emit, connect };
 }
 
@@ -351,5 +357,34 @@ describe('TaskView and the end of a project membership (UL-772)', () => {
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
     expect(new Set(states)).toEqual(new Set(['connected']));
+  });
+});
+
+describe('TaskView and the first connect of the socket (UL-845)', () => {
+  it('keeps a value still being saved on the card through the read of the first connect', async () => {
+    const { reads, connect } = await openCard({ live: false });
+    let answer: () => void = () => undefined;
+    server.use(
+      http.patch(`${PROJECT_URL}/tasks/WEB-12`, async () => {
+        await new Promise<void>((resolve) => {
+          answer = resolve;
+        });
+        return HttpResponse.json({ ...task, title: `${TITLE} mine`, version: 2 });
+      }),
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Edit title' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Task title' }), ' mine{Enter}');
+    expect(await screen.findByRole('heading', { name: `${TITLE} mine` })).toBeInTheDocument();
+
+    // Somebody else changed the description before the socket was there.
+    reads.task = { ...task, description: 'Written by somebody else' };
+    connect();
+
+    expect(await screen.findByText('Written by somebody else')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: `${TITLE} mine` })).toBeInTheDocument();
+    await act(async () => {
+      answer();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
   });
 });

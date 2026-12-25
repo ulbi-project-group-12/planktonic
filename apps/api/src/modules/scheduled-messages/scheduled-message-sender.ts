@@ -12,13 +12,16 @@ import { MessagesService, toResponse } from '../messages/messages.service.js';
 import {
   type ScheduledMessageRow,
   ScheduledMessagesRepository,
+  SendSupersededError,
 } from './scheduled-messages.repository.js';
 
 const MAX_LATENESS_MS = SCHEDULED_MESSAGE_MAX_LATENESS_HOURS * 60 * 60 * 1000;
 
 export type SendOutcome =
   | { outcome: 'sent'; message: MessageResponse }
-  | { outcome: 'failed'; status: 403 | 404 | 409 | 410; code: string };
+  | { outcome: 'failed'; status: 403 | 404 | 409 | 410; code: string }
+  /** Another sender or an edit took the message over: this send published and changed nothing. */
+  | { outcome: 'stale' };
 
 /**
  * Sends one claimed (SENDING) scheduled message through the regular send path (UL-201), for the
@@ -33,6 +36,10 @@ export type SendOutcome =
  * Duplicates: the send uses the scheduled message's `clientMsgId`, so a second run, whichever
  * layer let it through, gets the stored message back from `(authorId, clientMsgId)` and the
  * channel still has one message (UL-126).
+ *
+ * Late senders (UL-590): the row is marked sent in the transaction that inserts the message, and only
+ * while it is still the claimed version. A sender that froze past the sweep's release therefore
+ * publishes nothing, whatever the author did meanwhile, and marks nothing: the outcome is `stale`.
  */
 @Injectable()
 export class ScheduledMessageSender {
@@ -54,9 +61,7 @@ export class ScheduledMessageSender {
     // (UL-242) is not this one, and the send below then refuses it as a reused key.
     const earlier = await this.messagesRepository.findByKey(row.authorId, row.clientMsgId);
     if (earlier !== null && earlier.channelId === row.channelId && earlier.parentId === null) {
-      await this.repository.markSent(row.id, earlier.id);
-      this.notify(row);
-      return { outcome: 'sent', message: toResponse(earlier) };
+      return this.sentAlready(row, toResponse(earlier));
     }
 
     const now = options.now ?? new Date();
@@ -65,16 +70,21 @@ export class ScheduledMessageSender {
     }
 
     try {
-      const { message } = await this.messages.create(
+      const { message, created } = await this.messages.create(
         row.channelId,
         row.authorId,
         row.clientMsgId,
         row.body,
+        undefined,
+        [],
+        (tx) => this.repository.markSentIn(tx, row),
       );
-      await this.repository.markSent(row.id, message.id);
+      // A concurrent run stored it first: nothing was inserted here, so nothing was marked either.
+      if (!created) return await this.sentAlready(row, message);
       this.notify(row);
       return { outcome: 'sent', message };
     } catch (error) {
+      if (error instanceof SendSupersededError) return this.stale(row);
       const refusal = refusalOf(error);
       if (refusal === null) throw error;
       return this.fail(row, refusal.status, refusal.code);
@@ -85,20 +95,23 @@ export class ScheduledMessageSender {
    * Marks it failed after the last attempt of a transient error, so the author is not left waiting.
    * Unless the message was in fact sent and only marking it failed (`markSent` threw): then it is
    * marked sent. If even that lookup fails, it stays SENDING and the sweep takes it back later.
+   * A message another sender owns by now is left alone, and nobody is told. If this version was sent
+   * (its commit went through, then something threw), the author is told though no row changes here:
+   * nobody has heard of it yet (UL-590).
    */
   async giveUp(row: {
     id: string;
+    version: number;
     authorId: string;
     channelId: string;
     clientMsgId: string;
   }): Promise<void> {
     const sent = await this.messagesRepository.findByKey(row.authorId, row.clientMsgId);
-    if (sent !== null && sent.channelId === row.channelId && sent.parentId === null) {
-      await this.repository.markSent(row.id, sent.id);
-    } else {
-      await this.repository.markFailed(row.id, 'server.internal');
-    }
-    this.notify(row);
+    const marked =
+      sent !== null && sent.channelId === row.channelId && sent.parentId === null
+        ? await this.repository.markSent(row.id, row.version, sent.id)
+        : await this.repository.markFailed(row.id, row.version, 'server.internal');
+    if (marked || (await this.repository.findSent(row.id, row.version)) !== null) this.notify(row);
   }
 
   /** Tells the author's sockets to refetch their scheduled list (`user:{id}`, after the commit). */
@@ -108,15 +121,40 @@ export class ScheduledMessageSender {
     });
   }
 
+  /**
+   * The channel already has the message of this `clientMsgId`. That alone does not make it this
+   * send: it is, if the claimed version is marked sent now or was by another run of the same claim.
+   * Otherwise a later version sent it, and this sender lost its claim (UL-590).
+   */
+  private async sentAlready(
+    row: ScheduledMessageRow,
+    message: MessageResponse,
+  ): Promise<SendOutcome> {
+    if (!(await this.repository.markSent(row.id, row.version, message.id))) {
+      const sent = await this.repository.findSent(row.id, row.version);
+      if (sent?.messageId !== message.id) return this.stale(row);
+    }
+    this.notify(row);
+    return { outcome: 'sent', message };
+  }
+
   private async fail(
     row: ScheduledMessageRow,
     status: 403 | 404 | 409 | 410,
     code: string,
   ): Promise<SendOutcome> {
+    if (!(await this.repository.markFailed(row.id, row.version, code))) return this.stale(row);
     this.logger.log(`Scheduled message ${row.id} not sent: ${code}`);
-    await this.repository.markFailed(row.id, code);
     this.notify(row);
     return { outcome: 'failed', status, code };
+  }
+
+  /** Final for this sender: the message is not its own any more, so nobody is told anything. */
+  private stale(row: ScheduledMessageRow): SendOutcome {
+    this.logger.log(
+      `Scheduled message ${row.id} not sent: version ${String(row.version)} was superseded`,
+    );
+    return { outcome: 'stale' };
   }
 }
 
