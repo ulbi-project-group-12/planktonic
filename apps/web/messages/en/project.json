@@ -72,6 +72,7 @@
     "channelArchivedHint": "The standup channel is archived: the standup will not start until another channel is chosen.",
     "channelHidden": "Hidden from you",
     "channelHiddenHint": "The standup channel is hidden from you. Choose another channel to change the settings.",
+    "channelGoneHint": "The channel you chose is no longer available. Choose another channel.",
     "days": "Days of the week",
     "weekdays": {
       "1": "Mon",

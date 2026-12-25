@@ -184,6 +184,7 @@ function StandupForm({
     watch,
     setError,
     resetField,
+    setValue,
     formState: { errors, dirtyFields },
   } = useForm<StandupFormValues>({
     resolver: zodResolver(standupFormSchema),
@@ -195,6 +196,13 @@ function StandupForm({
   useEffect(() => {
     if (!channelChosen) resetField('channelId', { defaultValue: configuredChannelId });
   }, [channelChosen, configuredChannelId, resetField]);
+  // The same for a channel chosen here and not saved yet: once it is off the list (archived,
+  // closed), the choice is emptied, not swapped for the saved channel without a word.
+  const [chosenId, setChosenId] = useState<string | null>(null);
+  const choiceGone = chosenId !== null && !settings.channels.some(({ id }) => id === chosenId);
+  useEffect(() => {
+    if (choiceGone) setValue('channelId', '', { shouldDirty: true });
+  }, [choiceGone, setValue]);
   const questions = useFieldArray({ control, name: 'questions' });
   const localTime = watch('localTime');
   const timeZone = watch('tz');
@@ -219,6 +227,7 @@ function StandupForm({
   };
 
   const channelHint = () => {
+    if (choiceGone && channelOptions.length > 0) return t('channelGoneHint');
     if (configuredChannelArchived) return t('channelArchivedHint');
     if (channelOptions.length === 0) return t('noChannels');
     return channelHidden && !readOnly ? t('channelHiddenHint') : t('channelHint');
@@ -288,6 +297,7 @@ function StandupForm({
               value={field.value ? [field.value] : []}
               onValueChange={(values) => {
                 field.onChange(values[0] ?? '');
+                setChosenId(values[0] ?? null);
                 onChange();
               }}
             />

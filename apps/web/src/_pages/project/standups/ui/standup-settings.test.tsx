@@ -519,3 +519,51 @@ it('keeps the channel the admin has just chosen when a later read hides the save
   expect(await screen.findByText(/Канал стендапа скрыт от вас/)).toBeInTheDocument();
   expect(channelField()).toHaveTextContent('# random');
 });
+
+it.each([
+  ['a saved standup', savedConfig],
+  ['a new standup', null],
+])('empties an unsaved choice that left the list, %s', async (_name, config) => {
+  let gone = false;
+  const put = vi.fn();
+  server.use(
+    http.get(url, () =>
+      HttpResponse.json({
+        config,
+        channels: gone ? [channels[0]] : channels,
+        canManage: true,
+      }),
+    ),
+    http.put(url, () => {
+      put();
+      return HttpResponse.json({ config: savedConfig, channels, canManage: true });
+    }),
+  );
+  const user = userEvent.setup();
+  const { queryClient, container } = renderWithApi(
+    <StandupSettings workspaceSlug={slug} projectKey={key} />,
+    { locale: 'ru' },
+  );
+  await screen.findByRole('heading', { name: 'Стендап' });
+  await user.type(questionInputs()[0]!, ' черновик');
+  await user.click(channelField());
+  await user.click(screen.getByRole('option', { name: '# random' }));
+
+  gone = true;
+  await act(() => queryClient.invalidateQueries());
+
+  expect(await screen.findByText(/Выбранный канал больше недоступен/)).toBeInTheDocument();
+  expect(channelField()).toHaveTextContent('Выберите канал');
+  expect(container.innerHTML).not.toContain(random);
+  expect(questionInputs()[0]).toHaveValue('Что сделал? черновик');
+
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+  await waitFor(() => {
+    expect(channelField()).toBeInvalid();
+  });
+  expect(put).not.toHaveBeenCalled();
+
+  await user.click(channelField());
+  await user.click(screen.getByRole('option', { name: '# daily' }));
+  expect(screen.queryByText(/Выбранный канал больше недоступен/)).not.toBeInTheDocument();
+});
