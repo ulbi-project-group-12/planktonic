@@ -32,4 +32,4 @@ UL-
   resolve each of its comments before asking a teammate to review. Its review never replaces the
   required human approval.
 - CI must be green: lint, typecheck, test, build, name-guard, steiger, storybook, integration,
-  e2e-changes, e2e, e2e-multi (the last two are skipped when nothing they cover changed).
+  e2e-changes, e2e, e2e-multi (`integration` and the last two are skipped when nothing they cover changed).

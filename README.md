@@ -589,9 +589,11 @@ checklist:
   Storybook build), `integration`, `e2e-changes`, `e2e` and `e2e-multi`.
 - CodeRabbit reviews every non-draft PR in Russian as the AI first pass. Answer or resolve its
   comments before asking a teammate; it never approves, so the human approval stays required.
-- `integration` runs the api integration suite (`pnpm --filter @app/api test:integration`) on
-  Postgres and Redis service containers, after `pnpm db:migrate`.
-  Locally: `pnpm services:up`, then the commands in
+- `integration` covers the api integration suite (`pnpm --filter @app/api test:integration`), run
+  on Postgres and Redis service containers, after `pnpm db:migrate`, in three parallel jobs,
+  `integration-shard (1)` to `(3)`; `integration` itself only checks that all passed. On a pull
+  request that changes nothing the suite covers (`scripts/integration-changed.mjs`) they are
+  skipped, which counts as passed. Locally: `pnpm services:up`, then the commands in
   [apps/api/README.md](apps/api/README.md#integration-tests-real-services).
 - `e2e` and `e2e-multi` run the browser tests ([e2e/README.md](e2e/README.md)). `e2e-changes`
   decides whether a pull request changes anything they cover; if not, both are skipped, which

@@ -103,3 +103,29 @@ test('refuses a missing browser job when e2e-changes ran', () => {
 test('refuses another required check that did not pass', () => {
   assert.deepEqual(reasons(['lint', 'skipped'], gate, e2e, multi), ['lint did not pass']);
 });
+
+test('refuses a part of integration that failed or did not finish, also next to a passed run', () => {
+  for (const result of ['failure', 'cancelled', 'timed_out', 'queued', 'in_progress']) {
+    // The merge queue run of the commit passed; the push run has no `integration` yet.
+    assert.deepEqual(
+      reasons(
+        gate,
+        e2e,
+        multi,
+        ['integration', 'success'],
+        ['integration-shard (1)', 'success'],
+        ['integration-shard (2)', result],
+      ),
+      [`integration-shard: success, ${result}`],
+    );
+  }
+});
+
+test('judges the parts of integration that passed or were skipped', () => {
+  const parts = [1, 2, 3].map((part) => [`integration-shard (${part})`, 'success']);
+  assert.deepEqual(reasons(gate, e2e, multi, ...parts, ['integration', 'success']), []);
+  assert.deepEqual(reasons(gate, e2e, multi, ['integration-shard', 'skipped']), []);
+  assert.deepEqual(reasons(gate, e2e, multi, ...parts, ['integration', 'skipped']), [
+    'integration-shard ran, but integration did not',
+  ]);
+});

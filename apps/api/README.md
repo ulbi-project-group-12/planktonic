@@ -1040,8 +1040,9 @@ same shell still uses the dev database.
 
 `generate` and the contracts build are needed because the specs import the git-ignored Prisma
 client and `@app/contracts` (from its `dist`), and `test:integration` does not go through Turbo.
-The host, ports and password are the `.env.example` defaults. In CI the `integration` job runs the
-same commands against Postgres and Redis service containers and a SeaweedFS container.
+The host, ports and password are the `.env.example` defaults. In CI the `integration-shard` jobs run the
+same commands, each on a third of the files (`--shard`), against their own Postgres and Redis
+service containers and SeaweedFS container; `integration` is the check that all of them passed.
 
 #### The stand (`test/integration/support/`)
 
