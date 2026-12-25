@@ -1743,9 +1743,16 @@ describe('voice access revocation (UL-767)', () => {
         // Now the insert needs the channel row: a cycle. Postgres ends one side, which runs again.
         releaseRemoval.resolve();
         await expect(removal).resolves.toBeUndefined();
+        // Which side Postgres ends is its choice. If it is the removal, the acceptance commits first
+        // and the repeated removal takes the new membership away; otherwise the acceptance is refused.
         const error = await acceptance;
-        expect(error).toBeInstanceOf(HttpException);
-        expect((error as HttpException).getStatus()).toBe(404);
+        if (error !== undefined) {
+          expect(error).toBeInstanceOf(HttpException);
+          expect((error as HttpException).getStatus()).toBe(404);
+          expect((error as HttpException).getResponse()).toMatchObject({
+            code: 'invite.not_found',
+          });
+        }
         expect(
           await stand.prisma.channelMember.count({
             where: { channelId: priv.id, userId: peer.id },
@@ -1776,6 +1783,31 @@ describe('voice access revocation (UL-767)', () => {
             ],
           },
         },
+      });
+      await stand.apps[0]!.get(WorkspaceService, { strict: false }).removeMember(
+        slug,
+        DEFAULT_AUTHOR_ID,
+        member.id,
+      );
+      const revs = await stand.prisma.voiceRevocation.findMany({ where: { userId: member.id } });
+      expect(revs.map((r) => r.channelId).sort()).toEqual(
+        [pub.id, priv.id, group.id, dm.id].sort(),
+      );
+      await assertOneToOneWithOutbox(member.id, 4);
+    },
+  );
+
+  it(
+    'workspace removal covers a GROUP the user left through an old api, which recorded nothing',
+    { timeout: caseTimeout(1) },
+    async () => {
+      const { slug, pub, priv, group, dm, member } = await fixture();
+      // The backfill or a token created the state; the old api only deleted the membership.
+      await stand.prisma.voiceAccessState.create({
+        data: { channelId: group.id, userId: member.id },
+      });
+      await stand.prisma.channelMember.delete({
+        where: { channelId_userId: { channelId: group.id, userId: member.id } },
       });
       await stand.apps[0]!.get(WorkspaceService, { strict: false }).removeMember(
         slug,

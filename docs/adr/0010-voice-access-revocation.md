@@ -76,7 +76,10 @@ Membership changes and revocations commit or roll back together:
 - `WorkspaceRepository.removeProjectMember` (admin remove and `leaveProject` self-leave) records for
   every channel of the project read inside the transaction after memberships are locked.
 - `WorkspaceRepository.removeMember` records for every `PUBLIC` and `PRIVATE` channel of the workspace
-  and for the removed user's own `DM`/`GROUP` channels (not other people's), read inside the
+  and for the removed user's own `DM`/`GROUP` channels (not other people's): those with their
+  `channel_members` row or their `voice_access_states` row. The state covers a GROUP they left through
+  a pre-UL-767 API, which records nothing. Not covered: a GROUP created after the migration that they
+  joined, called in and left only through old APIs, so that it has neither row. The list is read inside the
   transaction after `workspace_members` is deleted under `FOR UPDATE`. Post-commit channel listing,
   `VoiceRoomsService.removeFromRooms` and its fallback lists are removed. `channel:removed` UI hints
   and task/handover announcements are unchanged and still happen after commit.
@@ -210,7 +213,9 @@ The bare-removal transaction has a timeout of `15_000` ms, the RPC one of `3_000
 or the RPC fails, no `completedAt` is written and BullMQ or the recovery retries.
 If the RPC fails, the lock is still held until the cutoff has passed, because LiveKit may have applied
 it; the error is thrown after that. This adds at most ~1.1 s after a quick error and nothing after a
-timeout, so the lock is never held longer than after a success.
+timeout, so the lock is never held longer than after a success. It is not guaranteed if the
+transaction itself fails (connection lost, timeout): the lock is gone at once, and a re-added user's
+new bare token may be refused until the cutoff, for about a second. A repeated join passes.
 
 **The one lock taken out of order** is hidden in a foreign key: inserting a missing state row takes
 `FOR KEY SHARE` on its channel. It does not touch sends (`FOR NO KEY UPDATE`), but a project or
@@ -437,24 +442,33 @@ deploy` before any new UL-767 containers start (creates `voice_access_states` an
   every connected client (valid for 10 minutes, v1.14.0), and the client comes back with it under the
   same identity. The stop ends the calls of every environment that shares this LiveKit server.
 
-  In both sequences the worker is removed, not stopped: `scripts/deploy.sh` counts stopped containers
-  too (`ps -a`) and would start the stopped worker again beside the old API.
-  1. _Drain-first (preferred):_
-     1. set `VOICE_ACCESS_PROTOCOL=legacy` on every UL-767 API replica and worker, and wait until no
-        replica with `generation` is left: from here on nobody gets a v2 token;
+  In both sequences containers are removed, not stopped: `scripts/deploy.sh` counts stopped containers
+  too (`ps -a`) and would start them again beside the old API. The commands are in
+  `docs/prod-compose.md` ("Rollback").
+  1. _Drain-first (preferred; the site is down from step 3 to the end of step 6):_
+     1. set `VOICE_ACCESS_PROTOCOL=legacy` on every UL-767 API replica and worker, recreate them and
+        check that no replica with `generation` is left: from here on nobody gets a v2 token;
      2. if `generation` was ever on, stop LiveKit, wait at least 11 minutes, start it again;
-     3. wait until all `voice_access_revocations.completed_at` are set and the `voice.access` queue is
-        drained;
-     4. **remove the UL-767 worker** with `docker compose rm -sf worker`, and only then roll API/worker
-        code back to pre-UL-767.
-  2. _Immediate urgent stop:_ **remove the UL-767 worker first** with
-     `docker compose rm -sf worker` and, if `generation` was ever on,
-     LiveKit too. Then roll API replicas back to pre-UL-767 code and run only pre-UL-767 workers.
-     Start LiveKit no sooner than 11 minutes after the last UL-767 API replica has stopped; voice is
-     off until then. While pre-UL-767 writers run, voice outbox rows and `voice_access_revocations`
-     stay pending in Postgres (old workers ignore them); pre-UL-767 API resumes its old best-effort
-     in-process `removeFromRooms` — an explicitly accepted degraded mode during the rollback window.
-     To roll forward again, repeat the 5-step rollout from step 3/4: **terminate all pre-UL-767 API
+     3. **remove every UL-767 API replica.** This is the barrier: while one serves, a removal can commit
+        a new row after the check of step 4, and the old code would never run it;
+     4. wait until no `voice_access_revocations` row has `completed_at IS NULL`. The queue is no
+        criterion: `voice.access` keeps the `recover` scheduler job and finished jobs, and a `revoke`
+        job whose row is completed does nothing. With voice switched off (§10) open rows never finish,
+        so skip this step;
+     5. **remove the UL-767 worker**;
+     6. deploy the pre-UL-767 tag.
+
+     The worker cannot instead run until the last UL-767 API replica is replaced: a rolling deploy
+     starts the old replicas first, and the two must never overlap.
+
+  2. _Immediate urgent rollback (no downtime of the site):_ **remove the UL-767 worker first** and, if
+     `generation` was ever on, stop LiveKit. Then deploy the pre-UL-767 tag. Start LiveKit no sooner
+     than 11 minutes after the last UL-767 API replica has stopped; voice is off until then.
+     Voice outbox rows and `voice_access_revocations` that are open or added meanwhile stay pending in
+     Postgres (old workers ignore them), so a removed user's running call goes on unless LiveKit was
+     stopped; pre-UL-767 API resumes its old best-effort in-process `removeFromRooms` — an explicitly
+     accepted degraded mode during the rollback window.
+     To roll forward again, repeat the 5-step rollout from step 2, with `VOICE_ACCESS_PROTOCOL=legacy`: **terminate all pre-UL-767 API
      pods completely before starting the new UL-767 workers**, which then recover and execute every
      pending row still in Postgres.
 

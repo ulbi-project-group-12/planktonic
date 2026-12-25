@@ -193,8 +193,9 @@ export class WorkspaceRepository {
       const affectedTasks = await unassignMemberTasks(tx, { workspaceId }, userId, actorIdLower);
       // Every channel the member may have read loses readability: all PUBLIC and PRIVATE ones (their
       // project and channel memberships are already deleted above, so they are not narrowed), and
-      // their own DM/GROUP, whose `channel_members` rows survive. Other people's DM/GROUP are left
-      // out: the member never had access. Voice revocations are written in this transaction
+      // their own DM/GROUP, whose `channel_members` rows survive. A voice state also makes a DM/GROUP
+      // their own: a GROUP they left through a pre-UL-767 api has no membership row and no revocation,
+      // so its call may still run. Other people's DM/GROUP have neither row. Voice revocations are written in this transaction
       // (UL-767); voice states lock last, in ascending channel id order.
       const voiceChannels = await tx.channel.findMany({
         where: {
@@ -202,6 +203,7 @@ export class WorkspaceRepository {
           OR: [
             { type: { in: [ChannelType.PUBLIC, ChannelType.PRIVATE] } },
             { members: { some: { userId } } },
+            { voiceAccessStates: { some: { userId } } },
           ],
         },
         select: { id: true },
