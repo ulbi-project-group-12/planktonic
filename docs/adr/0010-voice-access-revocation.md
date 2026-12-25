@@ -403,13 +403,18 @@ worker; then switch to `generation`.
 
 - The new worker starts only after the last old API replica, with its in-process `removeFromRooms` retries,
   has terminated. Until then revocations wait in Postgres.
-- An old API can leave a removed user in a call without any record. A LiveKit pause after the last old replica
-  is gone ends such calls; it may be skipped only if two checks, 11 minutes
-  apart, show nobody in a call.
+- An old API can leave a removed user in a call, or with a valid token, without any record. So a LiveKit pause
+  after the last old replica is gone is mandatory before `generation`. No check of rooms replaces it: LiveKit
+  keeps renewing tokens while it runs.
+- **LiveKit pause:** stopped for at least 12 minutes, then started. LiveKit v1.14.0 gives connected clients a
+  new 10-minute token every 5 minutes (`refreshToken` in `roommanager.go`), only while it runs, and accepts a
+  token for 1 more minute after it expires (`tokenLeeway` in its `protocol` module). Our own tokens live
+  10 minutes too. A restart is not enough: the client comes back with its renewed token.
 - `generation` is switched on only when no revocation is open. A row from the transition can carry the
   generation of a user whom an old API let in again without rotating, and would end their new v2 call (§7).
-- A first rollout that fails after a new replica has served can leave open rows with no worker to run them.
-  They run after the next UL-767 deploy; a LiveKit pause ends the calls at once.
+- A first rollout that fails after a new replica has served can leave removals that no worker runs. If only old
+  replicas are left, a LiveKit pause ends those calls. If UL-767 APIs serve, a UL-767 worker must be deployed or
+  the code rolled back, whatever the number of open rows is.
 
 **Rollback:**
 
@@ -418,17 +423,12 @@ worker; then switch to `generation`.
   recorded as protocol 1, still ends a call that was started with a v2 token: nobody rotated since, so the row
   carries the generation of that call. The same holds while replicas of both modes run side by side.
 - **To pre-UL-767 code, only if unavoidable:**
-  - If `generation` was ever on, no v2 call may be left when the old API serves: the old code only knows bare
-    identities and writes no row for later. LiveKit must be stopped for at least 11 minutes. A restart is not
-    enough: LiveKit renews the token of every connected client (valid for 10 minutes, v1.14.0), and the client
-    comes back with it under the same identity.
   - The UL-767 worker is removed before the first old API replica starts. It cannot run until the last UL-767
     replica is replaced, because a rolling deploy starts the new containers first.
-  - To lose no revocation, all UL-767 API replicas are removed before the last check for open rows; otherwise a
-    removal can commit a row after the check. This costs downtime of the site. The wait is limited: if LiveKit
-    hangs, the rows stay open.
-  - The urgent variant keeps the site up and accepts that open rows wait: a removed user's running call goes
-    on unless LiveKit was stopped, and the old API works with its best-effort in-process `removeFromRooms`.
+  - LiveKit is always stopped before the old API serves, until 12 minutes after the last UL-767 replica is gone.
+    The old code knows only bare identities, so it cannot end a v2 call, and nobody executes open rows. After
+    the pause no earlier call or token is left, so nothing has to be drained first and the site stays up.
+  - The old API works with its best-effort in-process `removeFromRooms` (accepted degraded mode).
   - Rows left open are executed after the next UL-767 rollout, which follows the rollout rules again.
 - **Never drop the new tables or outbox rows on rollback** — durable pending state in Postgres is
   what makes pause-and-resume of voice workers lossless.
@@ -457,8 +457,8 @@ When voice is on again, the recovery sweep of the worker retries the jobs of the
 them back) and they finish by the usual rules.
 
 Not covered: someone who was in a call when voice was switched off and is removed while it is off.
-Their token expires within 10 minutes, but a LiveKit server that keeps running keeps the call until
-they hang up. When you switch voice off, stop or restart LiveKit too.
+A LiveKit server that keeps running keeps the call and renews its token until they hang up. When you switch
+voice off, make a LiveKit pause (§8) once every API replica runs without `LIVEKIT_*`.
 
 ## Consequences
 
