@@ -557,6 +557,12 @@ describe('NotificationNewEvent', () => {
     expect(NOTIFICATION_NEW_EVENT).toBe('notification:new');
   });
 
+  it('takes an event of a worker that does not know `task` yet as one about no task (UL-345)', () => {
+    const { task, ...old } = notification;
+    expect(task).toBeNull();
+    expect(NotificationNewEvent.parse({ notification: old })).toEqual({ notification });
+  });
+
   it('carries the full notification', () => {
     const event = { notification };
 

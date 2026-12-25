@@ -225,8 +225,8 @@ describe('NotificationCenter (UL-341)', () => {
   });
 
   const TASK = '00000000-0000-7000-8000-0000000000e1';
-  // A local time, as the row shows it: the test passes in any zone.
-  const DUE_AT = new Date(2026, 11, 24, 14, 5).toISOString();
+  // The test provider's zone is UTC.
+  const DUE_AT = '2026-12-24T14:05:00.000Z';
   const taskItem = (type: string, overrides: Partial<NotificationItem> = {}) =>
     mention('00000000-0000-7000-8000-0000000000e0', {
       type,
@@ -284,6 +284,26 @@ describe('NotificationCenter (UL-341)', () => {
       expect(row).not.toHaveAttribute('href');
     },
   );
+
+  it('lists the rows of an api that does not know `task` yet (UL-345)', async () => {
+    // An api rolled back under an open tab: its answer is not checked against the schema.
+    const old = [
+      ...['task_assigned', 'task_blocked', 'task_due_soon'].map((type) => taskItem(type)),
+      mention('00000000-0000-7000-8000-0000000000e4'),
+    ].map((item, index) => ({
+      // JSON leaves an undefined field out.
+      ...item,
+      task: undefined,
+      id: `00000000-0000-7000-8000-0000000000f${String(index)}`,
+    }));
+    serve({ items: old as unknown as NotificationItem[], nextCursor: null });
+    await openCenter();
+
+    const rows = await screen.findAllByRole('menuitem', { name: /^A task you can no longer see/ });
+    expect(rows).toHaveLength(3);
+    for (const row of rows) expect(row).not.toHaveAttribute('href');
+    expect(screen.getByRole('menuitem', { name: /^Ann mentioned you/ })).toHaveAttribute('href');
+  });
 
   it('keeps the link of a deadline row whose payload it cannot read (UL-345)', async () => {
     serve({ items: [taskItem('task_due_soon', { payload: { dueAt: 'soon' } })], nextCursor: null });

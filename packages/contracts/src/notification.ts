@@ -217,8 +217,11 @@ export const NotificationItem = z.object({
   readAt: z.iso.datetime().nullable(),
   actor: NotificationActor.nullable(),
   message: NotificationMessage.nullable(),
-  /** Always `null` for a row that is not about a task. */
-  task: NotificationTask.nullable(),
+  /**
+   * Always `null` for a row that is not about a task. A server older than the client sends no field
+   * at all (a rolled back release): the same as `null`.
+   */
+  task: NotificationTask.nullable().default(null),
 });
 
 export type NotificationItem = z.infer<typeof NotificationItem>;
