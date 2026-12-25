@@ -54,7 +54,18 @@ containers=$(dkr ps -a -q --no-trunc) ||
 # shellcheck disable=SC2086 # one argument per container id
 used=$(dkr inspect -f '{{.Image}} {{.Config.Image}}' $containers) ||
   { log "cannot tell which images are in use; removing nothing" >&2; exit 1; }
-used=$(tr ' ' '\n' <<<"$used")
+used=${used// /$'\n'}
+
+# Whether one of the `-e` patterns is a line of $1. Only grep's status 1 means it is not: any other
+# failure keeps the image and stops. A pipe, not a here-string: a full disk cannot create one.
+has_line() {
+  local lines=$1 result
+  shift
+  printf '%s\n' "$lines" | grep -xF "$@" >/dev/null
+  result=${PIPESTATUS[1]}
+  ((result < 2)) || { log "cannot compare image names (grep ${result}); removing nothing more" >&2; exit 1; }
+  return "$result"
+}
 
 status=0
 for repo in "${prefix}-web" "${prefix}-api"; do
@@ -69,10 +80,10 @@ for repo in "${prefix}-web" "${prefix}-api"; do
     [[ -n "$ref" ]] || continue
     ((removed + failed < per_repo)) || break
     ((SECONDS < seconds)) || { log "time is up; the rest is left for the next run"; break; }
-    ! grep -qxF -e "$id" -e "$ref" <<<"$used" || continue
+    ! has_line "$used" -e "$id" -e "$ref" || continue
     # Read just before the removal: a deploy next door may have written its tag meanwhile.
     keep_tags=$(stack_tags) || exit 1
-    ! grep -qxF -e "${ref##*:}" <<<"${given}"$'\n'"${keep_tags}" || continue
+    ! has_line "${given}"$'\n'"${keep_tags}" -e "${ref##*:}" || continue
     if error=$(dkr image rm "$ref" 2>&1 >/dev/null </dev/null); then
       removed=$((removed + 1))
     else

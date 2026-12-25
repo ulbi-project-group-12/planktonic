@@ -90,9 +90,13 @@ set_version() {
 restore() { [[ -n "$previous" ]] && set_version "$previous" && log "APP_VERSION back to ${previous}"; }
 # Tags every stack's cleanup keeps, beside .env (git-ignored by `.env*`, kept by the checkout).
 remember() { # $1 = PREVIOUS or FAILED, $2 = tag
-  local rest
+  local rest tmp=.env.keep-tags.tmp
   rest=$(grep -v "^$1=" .env.keep-tags 2>/dev/null || true)
-  printf '%s\n' ${rest:+"$rest"} "$1=$2" >.env.keep-tags || log "could not record $1=$2 in .env.keep-tags"
+  # Written beside and renamed, so a full disk never empties the file.
+  if ! { printf '%s\n' ${rest:+"$rest"} "$1=$2" >"$tmp" && mv "$tmp" .env.keep-tags; }; then
+    rm -f "$tmp" || true
+    log "could not record $1=$2 in .env.keep-tags"
+  fi
 }
 # Never fails the deploy. stdin is closed: it carries the registry token.
 clean_images() { scripts/clean-images.sh "$@" </dev/null || log "image cleanup incomplete (see above); not an error of the deploy"; }

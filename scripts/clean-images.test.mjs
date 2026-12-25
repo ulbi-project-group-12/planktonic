@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -104,6 +105,11 @@ for (const path of process.argv.slice(3)) {
 process.exit(status);
 `,
     curl: '#!/bin/sh\necho 200\n',
+    grep: `#!/bin/sh
+case "$FAIL_GREP:$*" in used:*"-e sha256:"* | tags:*"-e sha-"*) exit 2 ;; esac
+exec /usr/bin/grep "$@"
+`,
+    mv: '#!/bin/sh\n[ -z "$FAIL_MV" ] || exit 1\nexec /bin/mv "$@"\n',
     // Not on a Mac without coreutils; records the limit each call got.
     timeout: '#!/bin/sh\necho "$1" >>"$FAKE_STATE.timeouts"\nshift\nexec "$@"\n',
     // deploy.sh uses GNU `sed -i`; BSD sed (macOS) needs an empty suffix.
@@ -290,6 +296,15 @@ describe('clean-images.sh', () => {
     assert.doesNotMatch(r.output, /cannot list/);
   });
 
+  it('keeps the image and stops when grep fails', () => {
+    for (const FAIL_GREP of ['used', 'tags']) {
+      const r = setup({ images: builds('web', 12) }).run('clean-images.sh', [], { FAIL_GREP });
+      assert.equal(r.status, 1, r.output);
+      assert.match(r.output, /cannot compare image names \(grep 2\)/);
+      assert.deepEqual(r.removed, []);
+    }
+  });
+
   it('logs a failing rm, goes on and exits 1', () => {
     const r = setup({ images: builds('web', 13), failRm: [`${PREFIX}-web:sha-01`] }).run(
       'clean-images.sh',
@@ -377,12 +392,33 @@ describe('deploy.sh', () => {
     );
   });
 
-  it('keeps a quoted previous tag even when it cannot be recorded', () => {
+  it('records PREVIOUS and FAILED without dropping each other', () => {
+    const s = setup({ images: builds('web', 14), env });
+    const keep = () =>
+      readFileSync(join(s.app, '.env.keep-tags'), 'utf8').trim().split('\n').sort();
+    const deploy = (tag, failMigrate) => {
+      const file = join(s.root, 'state.json');
+      writeFileSync(
+        file,
+        JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), failMigrate }),
+      );
+      return s.run('deploy.sh', [tag]);
+    };
+    deploy('sha-12', false);
+    deploy('sha-02', true);
+    assert.deepEqual(keep(), ['FAILED=sha-02', 'PREVIOUS=sha-01']);
+    deploy('sha-13', false);
+    assert.deepEqual(keep(), ['FAILED=sha-02', 'PREVIOUS=sha-12']);
+  });
+
+  it('leaves the record whole when it cannot be written, and keeps a quoted previous tag', () => {
     const s = setup({ images: builds('web', 14), env: { ...env, APP_VERSION: '"sha-01"' } });
-    writeFileSync(join(s.app, '.env.keep-tags'), '', { mode: 0o444 });
-    const r = s.run('deploy.sh', ['sha-14']);
+    writeFileSync(join(s.app, '.env.keep-tags'), 'FAILED=sha-03\n');
+    const r = s.run('deploy.sh', ['sha-14'], { FAIL_MV: '1' });
     assert.equal(r.status, 0, r.output);
     assert.match(r.output, /could not record PREVIOUS=sha-01/);
+    assert.equal(readFileSync(join(s.app, '.env.keep-tags'), 'utf8'), 'FAILED=sha-03\n');
+    assert.ok(!existsSync(join(s.app, '.env.keep-tags.tmp')));
     assert.ok(r.tags('web').includes('sha-01'), r.output);
   });
 
