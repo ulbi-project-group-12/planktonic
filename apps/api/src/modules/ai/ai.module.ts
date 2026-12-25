@@ -25,6 +25,8 @@ import { AiIndexProcessor } from './index/ai-index.processor.js';
 import { ChannelIndexHandler } from './index/channel-index.handler.js';
 import { ChannelWindowsHandler } from './index/channel-windows.handler.js';
 import { ProviderGate } from './provider-gate.js';
+import { AiRetrievalRepository } from './retrieval/ai-retrieval.repository.js';
+import { AiRetrievalService } from './retrieval/ai-retrieval.service.js';
 
 /** The api reads the gate (quota, queue estimate), the worker also takes its slots. */
 const providerGate = {
@@ -115,6 +117,9 @@ export class AiModule {}
       useFactory: (...handlers: AiIndexJobHandler[]) => handlers,
     },
     AiIndexProcessor,
+    // The search over ai_chunks (UL-393), for the handlers of this module only.
+    AiRetrievalRepository,
+    AiRetrievalService,
   ],
   exports: [AiProvider, AiEmbedder],
 })

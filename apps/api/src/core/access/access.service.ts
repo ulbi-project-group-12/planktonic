@@ -624,6 +624,22 @@ export class AccessService {
   }
 
   /**
+   * Ids of the workspace's projects whose content (tasks, decisions) `user` may read: the rule of
+   * `canReadTaskFacts` and `canReadDecisionFacts` as a list, not a new one. A workspace admin
+   * outside a project manages it without reading its content, so it is not listed. It says nothing
+   * about the project's channels: those are `listReadableChannelIds`.
+   */
+  async listContentReadableProjectIds(
+    user: { id: string },
+    workspaceId: string,
+    projectId?: string,
+  ): Promise<string[]> {
+    if ((await this.getWorkspaceRole(user, workspaceId)) === null) return [];
+    const rows = await this.repository.listMemberProjectIds(user.id, workspaceId, projectId);
+    return rows.map((row) => row.projectId);
+  }
+
+  /**
    * Ids of every channel `user` may read, in all their workspaces (ADR-0002 §4). Empty for a
    * deactivated account. Used to tell which channels a removal took away (`channel:removed`).
    */
