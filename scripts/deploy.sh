@@ -7,6 +7,9 @@
 # (.github/workflows/deploy.yml). It can also be run by hand. A GHCR token may be passed on
 # stdin; it is used for one `docker login` in a throw-away config and never stored.
 #
+# Before a pull it checks the free space on Docker's disk, and after a successful deploy it
+# removes old images (scripts/clean-images.sh, UL-1031).
+#
 # Steps, each a gate for the next:
 #   1. write the tag into .env (APP_VERSION) and pull the web and api images;
 #   2. make sure Postgres, Redis, S3 and the stack's Traefik run (no-op when they do);
@@ -85,6 +88,33 @@ set_version() {
   fi
 }
 restore() { [[ -n "$previous" ]] && set_version "$previous" && log "APP_VERSION back to ${previous}"; }
+# Never fails the deploy. stdin is closed: it carries the registry token.
+clean_images() { scripts/clean-images.sh "$@" </dev/null || log "image cleanup incomplete (see above); not an error of the deploy"; }
+
+# Free space, checked before anything changes: a pull that fills the disk breaks every stack on it.
+# 5 GB is about twice a full pull (web and api, downloaded and unpacked). When short, clean up
+# first, so that a full disk does not block the deploy that would clean it.
+MIN_FREE_GB=${MIN_FREE_GB:-5}
+free_gb() {
+  local root
+  root=$(docker info -f '{{.DockerRootDir}}' 2>/dev/null) || return 0
+  df -Pk "$root" 2>/dev/null | awk 'NR == 2 { print int($4 / 1048576) }'
+}
+if $pull; then
+  free=$(free_gb || true)
+  if [[ -n "$free" ]] && ((free < MIN_FREE_GB)); then
+    log "${free} GB free on Docker's disk, ${MIN_FREE_GB} needed; removing old images first"
+    clean_images "$tag" "$previous"
+    free=$(free_gb || true)
+  fi
+  if [[ -z "$free" ]]; then
+    log "cannot read the free space on Docker's disk; continuing"
+  elif ((free < MIN_FREE_GB)); then
+    echo "deploy: only ${free} GB free on Docker's disk, ${MIN_FREE_GB} needed; nothing was changed." >&2
+    echo "deploy: free space by hand (docs/prod-compose.md, \"Disk space and old images\"), then deploy again" >&2
+    exit 1
+  fi
+fi
 trap 'status=$?; ((status == 0)) || restore' EXIT
 set_version "$tag"
 
@@ -215,3 +245,6 @@ for id in "${api_containers[@]}"; do
 done
 
 log "${project}: ${tag} is live on ${host}"
+
+# 6. Remove old images; the previous tag stays for a rollback
+clean_images "$tag" "$previous_tag"

@@ -1,0 +1,275 @@
+// Tests of scripts/clean-images.sh and of the disk check and cleanup calls of scripts/deploy.sh
+// (UL-1031), with a fake `docker`, `df` and `curl` on PATH. No Docker is used.
+//   node --test --test-reporter=tap scripts/clean-images.test.mjs
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, it } from 'node:test';
+
+const PREFIX = 'registry.test/team/app';
+const tagOf = (n) => `sha-${String(n).padStart(2, '0')}`;
+
+// State in FAKE_STATE (JSON): images [{ref, id, created}], containers [{id, image, ref}],
+// free (GB), freePerImage (GB), failRm [refs], failInspect, calls [argv].
+const FAKE_DOCKER = `#!/usr/bin/env node
+const fs = require('fs');
+const file = process.env.FAKE_STATE;
+const s = JSON.parse(fs.readFileSync(file, 'utf8'));
+const a = process.argv.slice(2);
+s.calls.push(a.join(' '));
+const done = (out = '', code = 0) => {
+  fs.writeFileSync(file, JSON.stringify(s));
+  if (out) console.log(out);
+  process.exit(code);
+};
+if (a[0] === 'info') done('/var/lib/docker');
+if (a[0] === 'images') {
+  const repo = a[a.length - 1];
+  done(s.images.filter((i) => i.ref.startsWith(repo + ':')).map((i) => i.created + '|' + i.id + '|' + i.ref).join('\\n'));
+}
+if (a[0] === 'ps') done(s.containers.map((c) => c.id).join('\\n'));
+if (a[0] === 'inspect') {
+  if (a[2].includes('.State')) done('healthy');
+  if (s.failInspect) done('', 1);
+  done(s.containers.map((c) => c.image + ' ' + c.ref).join('\\n'));
+}
+if (a[0] === 'image' && a[1] === 'rm') {
+  const ref = a[2];
+  if (a.length !== 3 || s.failRm.includes(ref)) done('', 1);
+  s.images = s.images.filter((i) => i.ref !== ref);
+  s.free += s.freePerImage;
+  done();
+}
+if (a[0] === 'compose') {
+  if (a.includes('ps')) {
+    const svc = a[a.length - 1];
+    done(s.containers.filter((c) => c.svc === svc).map((c) => c.id).join('\\n'));
+  }
+  const scale = a.find((x) => /^(api|web|worker)=/.test(x));
+  if (scale) {
+    const [svc, n] = scale.split('=');
+    while (s.containers.filter((c) => c.svc === svc).length < Number(n))
+      s.containers.push({ id: svc + s.calls.length + '-' + s.containers.length, svc, image: 'x', ref: 'x' });
+  }
+}
+if (a[0] === 'rm') s.containers = s.containers.filter((c) => !a.includes(c.id));
+done();
+`;
+
+/** A checkout in a temporary directory, with stacks next to it. */
+function setup({ images = [], env = {}, ...state } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'clean-images-'));
+  const app = join(root, 'staging');
+  const bin = join(root, 'bin');
+  for (const dir of [join(app, 'scripts'), bin, join(root, 'prod')])
+    mkdirSync(dir, { recursive: true });
+  for (const name of ['deploy.sh', 'clean-images.sh']) {
+    copyFileSync(join('scripts', name), join(app, 'scripts', name));
+    chmodSync(join(app, 'scripts', name), 0o755);
+  }
+  const vars = { IMAGE_PREFIX: PREFIX, COMPOSE_PROJECT_NAME: 'test', APP_HOST: 'app.test', ...env };
+  writeFileSync(
+    join(app, '.env'),
+    Object.entries(vars)
+      .map(([k, v]) => `${k}=${v}\n`)
+      .join(''),
+  );
+  const tools = {
+    docker: FAKE_DOCKER,
+    df: `#!/usr/bin/env node
+const s = JSON.parse(require('fs').readFileSync(process.env.FAKE_STATE, 'utf8'));
+console.log('Filesystem 1024-blocks Used Available Capacity Mounted');
+console.log('disk 1 1 ' + s.free * 1048576 + ' 1% /');
+`,
+    curl: '#!/bin/sh\necho 200\n',
+    // deploy.sh uses GNU `sed -i`; BSD sed (macOS) needs an empty suffix.
+    ...(process.platform === 'darwin' && {
+      sed: '#!/bin/sh\nif [ "$1" = -i ]; then shift; exec /usr/bin/sed -i "" "$@"; fi\nexec /usr/bin/sed "$@"\n',
+    }),
+  };
+  for (const [name, body] of Object.entries(tools)) {
+    writeFileSync(join(bin, name), body, { mode: 0o755 });
+  }
+  // bash 3.2 (macOS) has no mapfile.
+  writeFileSync(
+    join(root, 'bashrc'),
+    'type mapfile >/dev/null 2>&1 || mapfile() { local l n=0; eval "$2=()"; while IFS= read -r l; do eval "$2[n++]=\\$l"; done; }\n',
+  );
+  const stateFile = join(root, 'state.json');
+  writeFileSync(
+    stateFile,
+    JSON.stringify({
+      images,
+      containers: [],
+      free: 100,
+      freePerImage: 0,
+      failRm: [],
+      calls: [],
+      ...state,
+    }),
+  );
+  const run = (script, args = [], extraEnv = {}) => {
+    const result = spawnSync('bash', [join(app, 'scripts', script), ...args], {
+      encoding: 'utf8',
+      input: '',
+      env: {
+        PATH: `${bin}:${process.env.PATH}`,
+        FAKE_STATE: stateFile,
+        BASH_ENV: join(root, 'bashrc'),
+        DEPLOY_LOCKED: '1',
+        ...extraEnv,
+      },
+    });
+    const after = JSON.parse(readFileSync(stateFile, 'utf8'));
+    return {
+      status: result.status,
+      output: result.stdout + result.stderr,
+      calls: after.calls,
+      tags: (repo) =>
+        after.images
+          .filter((i) => i.ref.startsWith(`${PREFIX}-${repo}:`))
+          .map((i) => i.ref.split(':')[1]),
+      removed: after.calls.filter((c) => c.startsWith('image rm ')).map((c) => c.split(' ')[2]),
+    };
+  };
+  return { root, app, run, envFile: () => readFileSync(join(app, '.env'), 'utf8') };
+}
+
+const image = (repo, tag, n) => ({
+  ref: `${PREFIX}-${repo}:${tag}`,
+  id: `sha256:${repo}-${tag}`,
+  created: `2026-01-${String(n).padStart(2, '0')} 12:00:00 +0000 UTC`,
+});
+/** sha-01 (oldest) … sha-<count>, listed in a mixed order. */
+const builds = (repo, count) =>
+  Array.from({ length: count }, (_, i) => image(repo, tagOf(i + 1), i + 1)).sort((a, b) =>
+    a.id.split('').reverse().join('').localeCompare(b.id.split('').reverse().join('')),
+  );
+const tags = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => tagOf(from + i));
+
+describe('clean-images.sh', () => {
+  it('keeps the 10 newest by creation time and removes the rest, oldest first', () => {
+    const { run } = setup({ images: [...builds('web', 13), ...builds('api', 12)] });
+    const r = run('clean-images.sh');
+    assert.equal(r.status, 0, r.output);
+    assert.deepEqual(r.removed, [
+      ...tags(1, 3).map((t) => `${PREFIX}-web:${t}`),
+      ...tags(1, 2).map((t) => `${PREFIX}-api:${t}`),
+    ]);
+  });
+
+  it('keeps release tags, other tags and other repositories', () => {
+    const others = [
+      image('web', 'v0.1.0', 1),
+      image('web', 'latest', 1),
+      { ref: 'other/image:sha-old', id: 'sha256:other', created: '2020-01-01' },
+    ];
+    const r = setup({ images: [...others, ...builds('web', 11)] }).run('clean-images.sh');
+    assert.deepEqual(r.removed, [`${PREFIX}-web:sha-01`]);
+  });
+
+  it('keeps images of containers, by id or by name', () => {
+    const { run } = setup({
+      images: builds('web', 14),
+      containers: [
+        { id: 'c1', image: 'sha256:web-sha-01', ref: 'whatever' },
+        { id: 'c2', image: 'sha256:moved', ref: `${PREFIX}-web:sha-02` },
+      ],
+    });
+    assert.deepEqual(
+      run('clean-images.sh').removed,
+      tags(3, 4).map((t) => `${PREFIX}-web:${t}`),
+    );
+  });
+
+  it('keeps the given tags and APP_VERSION of this and the neighbouring stacks', () => {
+    const s = setup({ images: builds('web', 15), env: { APP_VERSION: 'sha-02' } });
+    writeFileSync(join(s.root, 'prod', '.env'), 'APP_VERSION="sha-03"\n');
+    const r = s.run('clean-images.sh', ['sha-01', 'sha-04']);
+    assert.deepEqual(r.removed, [`${PREFIX}-web:sha-05`]);
+  });
+
+  it('removes nothing when it cannot tell what is in use', () => {
+    const r = setup({
+      images: builds('web', 12),
+      containers: [{ id: 'c1', image: 'x', ref: 'x' }],
+      failInspect: true,
+    }).run('clean-images.sh');
+    assert.equal(r.status, 1);
+    assert.deepEqual(r.removed, []);
+  });
+
+  it('logs a failing rm, goes on and exits 1', () => {
+    const r = setup({ images: builds('web', 13), failRm: [`${PREFIX}-web:sha-01`] }).run(
+      'clean-images.sh',
+    );
+    assert.equal(r.status, 1);
+    assert.match(r.output, /could not remove .*sha-01/);
+    assert.deepEqual(r.tags('web').sort(), ['sha-01', ...tags(4, 13)]);
+  });
+
+  it('removes at most CLEAN_IMAGES_MAX images, half per repository, within the time limit', () => {
+    const images = [...builds('web', 25), ...builds('api', 25)];
+    const r = setup({ images }).run('clean-images.sh');
+    assert.equal(r.removed.length, 20);
+    assert.equal(r.tags('api').length, 15);
+    const late = setup({ images }).run('clean-images.sh', [], { CLEAN_IMAGES_SECONDS: '0' });
+    assert.deepEqual(late.removed, []);
+  });
+});
+
+describe('deploy.sh', () => {
+  const env = { APP_VERSION: 'sha-01', API_REPLICAS: '1' };
+
+  it('cleans up after a deploy, keeping the new and the previous tag', () => {
+    const s = setup({ images: builds('web', 14), env });
+    const r = s.run('deploy.sh', ['sha-02']);
+    assert.equal(r.status, 0, r.output);
+    assert.deepEqual(
+      r.removed,
+      tags(3, 4).map((t) => `${PREFIX}-web:${t}`),
+    );
+    assert.ok(
+      r.calls.findIndex((c) => c.startsWith('image rm')) >
+        r.calls.findLastIndex((c) => c.includes('web=')),
+    );
+  });
+
+  it('succeeds when the cleanup fails', () => {
+    const s = setup({ images: builds('web', 12), env, failRm: [`${PREFIX}-web:sha-02`] });
+    const r = s.run('deploy.sh', ['sha-12']);
+    assert.equal(r.status, 0, r.output);
+    assert.match(r.output, /image cleanup incomplete/);
+  });
+
+  it('stops before anything changes when the disk stays full', () => {
+    const s = setup({ env, free: 4 });
+    const r = s.run('deploy.sh', ['sha-12']);
+    assert.equal(r.status, 1);
+    assert.match(r.output, /only 4 GB free.*nothing was changed/);
+    assert.match(r.output, /Disk space and old images/);
+    assert.match(s.envFile(), /^APP_VERSION=sha-01$/m);
+    assert.ok(!r.calls.some((c) => c.startsWith('compose')), r.calls.join('\n'));
+  });
+
+  it('cleans up first on a full disk, then deploys', () => {
+    const s = setup({ images: builds('web', 14), env, free: 3, freePerImage: 1 });
+    const r = s.run('deploy.sh', ['sha-02']);
+    assert.equal(r.status, 0, r.output);
+    assert.match(r.output, /removing old images first/);
+    assert.ok(
+      r.calls.findIndex((c) => c.startsWith('image rm')) <
+        r.calls.findIndex((c) => c.includes(' pull ')),
+    );
+    assert.ok(r.tags('web').includes('sha-01') && r.tags('web').includes('sha-02'));
+  });
+});
