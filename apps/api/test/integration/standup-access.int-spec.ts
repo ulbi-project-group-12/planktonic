@@ -36,13 +36,15 @@ const CALLERS = [
   'project member',
   'workspace admin outside the project',
   'project member, standup channel private without them',
+  'project admin, standup channel private without them',
+  'workspace admin outside the project, standup channel private',
 ] as const;
 type Caller = (typeof CALLERS)[number];
 
 interface Expected {
   status: number;
   code?: ErrorCode;
-  /** A 200 that says nothing about the standup channel: its ids and counts are `null`. */
+  /** A 200 that says nothing about the standup channel: its id and what hangs on it are `null`. */
   channelHidden?: true;
 }
 
@@ -71,9 +73,9 @@ const TABLE = {
     'project admin': OK,
     'project member': OK,
     'workspace admin outside the project': OK,
-    // The 200 is right, but the body still carries the private channel's id and name: a known
-    // defect, UL-856. Not asserted here, so the suite neither locks it in nor fails on it.
-    'project member, standup channel private without them': OK,
+    'project member, standup channel private without them': NO_CHANNEL,
+    'project admin, standup channel private without them': NO_CHANNEL,
+    'workspace admin outside the project, standup channel private': NO_CHANNEL,
   },
   'PUT /api/workspaces/{slug}/projects/{key}/standup': {
     ...refusedEverywhere,
@@ -81,6 +83,9 @@ const TABLE = {
     'project member': NOT_MANAGER,
     'workspace admin outside the project': OK,
     'project member, standup channel private without them': NOT_MANAGER,
+    // They manage the standup without knowing its channel: saving takes choosing a public one.
+    'project admin, standup channel private without them': OK,
+    'workspace admin outside the project, standup channel private': OK,
   },
   'GET /api/workspaces/{slug}/projects/{key}/standup/runs': {
     ...refusedEverywhere,
@@ -88,6 +93,8 @@ const TABLE = {
     'project member': OK,
     'workspace admin outside the project': NO_CHANNEL,
     'project member, standup channel private without them': NO_CHANNEL,
+    'project admin, standup channel private without them': NO_CHANNEL,
+    'workspace admin outside the project, standup channel private': NO_CHANNEL,
   },
   'GET /api/workspaces/{slug}/projects/{key}/standup/runs/{localDate}': {
     ...refusedEverywhere,
@@ -95,6 +102,8 @@ const TABLE = {
     'project member': OK,
     'workspace admin outside the project': NO_CHANNEL,
     'project member, standup channel private without them': NO_CHANNEL,
+    'project admin, standup channel private without them': NO_CHANNEL,
+    'workspace admin outside the project, standup channel private': NO_CHANNEL,
   },
   'PUT /api/workspaces/{slug}/projects/{key}/standup/runs/{localDate}/answer': {
     ...refusedEverywhere,
@@ -102,6 +111,8 @@ const TABLE = {
     'project member': OK,
     'workspace admin outside the project': NOT_MEMBER,
     'project member, standup channel private without them': UNAVAILABLE,
+    'project admin, standup channel private without them': UNAVAILABLE,
+    'workspace admin outside the project, standup channel private': NOT_MEMBER,
   },
 } satisfies Record<string, Record<Caller, Expected>>;
 
@@ -184,6 +195,17 @@ async function fixture() {
     },
   });
 
+  // Another public channel: what a manager can choose instead of a standup channel they do not know.
+  const general = await stand.prisma.channel.create({
+    data: {
+      workspaceId: workspace.id,
+      projectId: project.id,
+      type: 'PUBLIC',
+      name: `general-${unique}`,
+      createdById: admin.id,
+    },
+  });
+
   const questions = [`secret-question-done-${unique}`, `secret-question-blocked-${unique}`];
   const settings = {
     channelId: channel.id,
@@ -225,11 +247,12 @@ async function fixture() {
     stranger,
     projectId: project.id,
     channelId: channel.id,
+    generalId: general.id,
     rootId: run.threadRootId!,
     questionId,
     settings,
     answered: { messageId, version },
-    /** What a run without its channel must not carry anywhere in the body. */
+    /** What an answer to somebody who may not know the channel must not carry anywhere. */
     channelTraces: [answer, channel.name!, channel.id, run.threadRootId!],
     /** What a refusal must not say: nothing that names the project, its standup or its people. */
     secrets: [project.name, channel.name!, ...questions, answer, ...people.map((p) => p.name)],
@@ -291,14 +314,33 @@ async function arrange(f: Fixture, caller: Caller) {
       // `leaver`, still in the project here: they wrote the answer, so `myAnswer: null` says something.
       return as(f.leaver.id);
     }
+    case 'project admin, standup channel private without them': {
+      await stand.prisma.channel.update({ where: { id: f.channelId }, data: { type: 'PRIVATE' } });
+      return as(f.admin.id);
+    }
+    case 'workspace admin outside the project, standup channel private': {
+      await stand.prisma.channel.update({ where: { id: f.channelId }, data: { type: 'PRIVATE' } });
+      return as(f.workspaceAdmin.id);
+    }
   }
 }
+
+/** The managers who do not know the standup channel: they save with another one. */
+const MANAGERS_WITHOUT_CHANNEL: readonly Caller[] = [
+  'project admin, standup channel private without them',
+  'workspace admin outside the project, standup channel private',
+];
 
 /** A valid request body for the writes, one that would change something if it got through. */
 function requestBody(f: Fixture, endpoint: Endpoint, caller: Caller): unknown {
   switch (endpoint) {
     case 'PUT /api/workspaces/{slug}/projects/{key}/standup':
-      return { ...f.settings, localTime: '10:30', enabled: false };
+      return {
+        ...f.settings,
+        ...(MANAGERS_WITHOUT_CHANNEL.includes(caller) ? { channelId: f.generalId } : {}),
+        localTime: '10:30',
+        enabled: false,
+      };
     case 'PUT /api/workspaces/{slug}/projects/{key}/standup/runs/{localDate}/answer':
       return {
         answers: [{ questionId: f.questionId, text: 'overwritten' }],
@@ -323,9 +365,16 @@ async function stored() {
   };
 }
 
-/** The fields about the standup channel in a successful read of the runs: hidden or filled. */
+/** The fields about the standup channel in a successful read: hidden or filled. */
 function expectChannelFields(endpoint: Endpoint, body: unknown, hidden: boolean) {
   const none = { channelId: null, threadRootId: null, answerCount: null };
+  if (endpoint === 'GET /api/workspaces/{slug}/projects/{key}/standup') {
+    const { config, channels } = StandupSettingsResponseSchema.parse(body);
+    // Only the channel is hidden: the rest of the settings is for everybody who reads the project.
+    expect(config?.questions).toHaveLength(2);
+    if (hidden) expect(config?.channelId).toBeNull();
+    else expect(channels.map(({ id }) => id)).toContain(config?.channelId);
+  }
   if (endpoint === 'GET /api/workspaces/{slug}/projects/{key}/standup/runs') {
     const { runs } = ListStandupRunsResponseSchema.parse(body);
     expect(runs).toHaveLength(1);
@@ -386,15 +435,14 @@ describe('access to the standup of a project (UL-376)', () => {
         if (expected.channelHidden) {
           for (const trace of f.channelTraces) expect(text).not.toContain(trace);
         }
-        if (endpoint === 'GET /api/workspaces/{slug}/projects/{key}/standup') {
-          expect(
-            StandupSettingsResponseSchema.parse(JSON.parse(text)).config?.questions,
-          ).toHaveLength(2);
-        }
         if (endpoint === 'PUT /api/workspaces/{slug}/projects/{key}/standup') {
           expect(JSON.parse(text)).toMatchObject({
             config: { localTime: '10:30', enabled: false },
           });
+          if (MANAGERS_WITHOUT_CHANNEL.includes(caller)) {
+            expect(JSON.parse(text)).toMatchObject({ config: { channelId: f.generalId } });
+            for (const trace of f.channelTraces) expect(text).not.toContain(trace);
+          }
         }
         if (endpoint.endsWith('/answer')) {
           expect(StandupAnswerSchema.parse(JSON.parse(text)).answers).toMatchObject([
@@ -444,6 +492,25 @@ describe('access to the standup of a project (UL-376)', () => {
     }
   });
 
+  // A manager who tries ids learns nothing from the refusal (UL-856).
+  it('refuses the private channel and one that does not exist alike', async () => {
+    const f = await fixture();
+    const { bearer, slug } = await arrange(
+      f,
+      'workspace admin outside the project, standup channel private',
+    );
+    const path = `/api/workspaces/${slug}/projects/WEB/standup`;
+    const refusal = async (channelId: string) => {
+      const response = await send(bearer, 'PUT', path, { ...f.settings, channelId });
+      return { status: response.status, body: await response.text() };
+    };
+
+    const hidden = await refusal(f.channelId);
+
+    expect(hidden.status).toBe(400);
+    expect(await refusal(randomUUID())).toEqual(hidden);
+  });
+
   // A support session (ADR-0007) as a member who is in the private channel: the member reads it,
   // the session must not. The member is `leaver`, who wrote the answer.
   it('keeps the private standup channel from a support session, and lets it write nothing', async () => {
@@ -457,6 +524,7 @@ describe('access to the standup of a project (UL-376)', () => {
     const base = `/api/workspaces/${f.slug}/projects/WEB/standup`;
 
     for (const [endpoint, path] of [
+      ['GET /api/workspaces/{slug}/projects/{key}/standup', base],
       ['GET /api/workspaces/{slug}/projects/{key}/standup/runs', `${base}/runs`],
       ['GET /api/workspaces/{slug}/projects/{key}/standup/runs/{localDate}', `${base}/runs/${DAY}`],
     ] as const) {
@@ -475,10 +543,6 @@ describe('access to the standup of a project (UL-376)', () => {
       expectChannelFields(endpoint, JSON.parse(text), true);
       for (const trace of f.channelTraces) expect(text).not.toContain(trace);
     }
-
-    // Known today, not desired: the settings answer 200 and still carry the private channel's id
-    // and name, which ADR-0007 §7.4 forbids in such a session (UL-856). The body is not asserted.
-    expect((await send(support, 'GET', base)).status).toBe(200);
 
     const before = await stored();
     for (const endpoint of [

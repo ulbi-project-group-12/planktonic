@@ -4,7 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import {
   Controller,
   type FieldError,
@@ -143,8 +143,9 @@ function StandupForm({
   // sent, and an edit made meanwhile would be dropped without a word.
   const locked = readOnly || update.isPending;
 
-  // The api lists the project's active public channels (the only ones every member can read)
-  // and the configured one even once archived, so the field can still name it.
+  // The api lists the project's active public channels (the only ones every member can read) and
+  // the configured one, even once archived, so the field can still name it. A configured channel
+  // the caller may not know is not listed and its id is null (UL-856).
   const channelOptions = useMemo(
     () =>
       settings.channels.map((channel) => ({
@@ -159,6 +160,9 @@ function StandupForm({
   const configuredChannelArchived = settings.channels.some(
     (channel) => channel.id === settings.config?.channelId && channel.archivedAt !== null,
   );
+
+  const configuredChannelId = settings.config?.channelId ?? '';
+  const channelHidden = settings.config !== null && settings.config.channelId === null;
 
   // Read once per mount: the form is remounted on every saved state.
   const [defaultValues] = useState(() =>
@@ -179,11 +183,24 @@ function StandupForm({
     handleSubmit,
     watch,
     setError,
+    resetField,
     formState: { errors },
   } = useForm<StandupFormValues>({
     resolver: zodResolver(standupFormSchema),
     defaultValues,
   });
+  // The admin's own choice, not saved yet: `null` before one is made, `''` once it has left the
+  // list (archived, closed). A lost choice stays empty until the next one, whatever is read then:
+  // the saved channel, or the lost one coming back, is not put in without a word.
+  const [choice, setChoice] = useState<string | null>(null);
+  if (choice && !settings.channels.some(({ id }) => id === choice)) setChoice('');
+  const choiceGone = choice === '';
+  // A later read may hide the saved channel, or show it, with nothing saved in between: the form is
+  // not remounted then, and the field must not keep a channel the caller may no longer know.
+  const channelId = choice ?? configuredChannelId;
+  useEffect(() => {
+    resetField('channelId', { defaultValue: channelId });
+  }, [channelId, resetField]);
   const questions = useFieldArray({ control, name: 'questions' });
   const localTime = watch('localTime');
   const timeZone = watch('tz');
@@ -205,6 +222,13 @@ function StandupForm({
   const onChange = () => {
     onSaved(null);
     if (update.isError) update.reset();
+  };
+
+  const channelHint = () => {
+    if (choiceGone && channelOptions.length > 0) return t('channelGoneHint');
+    if (configuredChannelArchived) return t('channelArchivedHint');
+    if (channelOptions.length === 0) return t('noChannels');
+    return channelHidden && !readOnly ? t('channelHiddenHint') : t('channelHint');
   };
 
   // A refusal the form shows next to its fields needs no banner on top.
@@ -262,25 +286,16 @@ function StandupForm({
         name="channelId"
         control={control}
         render={({ field }) => (
-          <Field
-            label={t('channel')}
-            hint={
-              configuredChannelArchived
-                ? t('channelArchivedHint')
-                : channelOptions.length === 0
-                  ? t('noChannels')
-                  : t('channelHint')
-            }
-            error={fieldError(errors.channelId)}
-          >
+          <Field label={t('channel')} hint={channelHint()} error={fieldError(errors.channelId)}>
             <Select
               options={channelOptions}
               aria-label={t('channel')}
-              placeholder={t('channelPlaceholder')}
+              placeholder={channelHidden && readOnly ? t('channelHidden') : t('channelPlaceholder')}
               disabled={locked}
               value={field.value ? [field.value] : []}
               onValueChange={(values) => {
                 field.onChange(values[0] ?? '');
+                setChoice(values[0] ?? null);
                 onChange();
               }}
             />
