@@ -850,6 +850,10 @@ export {
   AppleSignInRequestSchema,
 } from './auth/apple.js';
 export {
+  WebSignInProvidersResponseSchema,
+  type WebSignInProvidersResponse,
+} from './auth/web-providers.js';
+export {
   GITHUB_OAUTH_ERROR_CODES,
   GITHUB_OAUTH_TICKET_PATTERN,
   type GithubAccountNotLinkedResponse,
