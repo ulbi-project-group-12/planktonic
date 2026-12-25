@@ -40,6 +40,7 @@ import { StandupScheduleRepository } from './modules/standups/standup-schedule.r
 import { StandupSchedulerReconciler } from './modules/standups/standup-scheduler.reconciler.js';
 import { StandupSchedulerService } from './modules/standups/standup-scheduler.service.js';
 import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.js';
+import { TaskBlockedProcessor } from './modules/tasks/task-blocked.processor.js';
 import { TaskDeadlineProcessor } from './modules/tasks/task-deadline.processor.js';
 import { TaskDeadlineRepository } from './modules/tasks/task-deadline.repository.js';
 import { TaskDueSoonProcessor } from './modules/tasks/task-due-soon.processor.js';
@@ -89,6 +90,7 @@ import { TaskDueSoonProcessor } from './modules/tasks/task-due-soon.processor.js
     WorkerMaintenance,
     QueueDebugProcessor,
     TaskAssignedProcessor,
+    TaskBlockedProcessor,
     // The hourly scan for near deadlines and the event it writes (UL-309).
     TaskDeadlineRepository,
     TaskDeadlineProcessor,

@@ -41,6 +41,29 @@ export const TaskAssignedPayloadSchema = z.object({
 export type TaskAssignedPayload = z.infer<typeof TaskAssignedPayloadSchema>;
 
 /**
+ * `task.blocked` (UL-305): a task that was not blocked became blocked, and its assignee is not the
+ * one who blocked it; what the `task_blocked` notification (UL-345) needs. No blocking reason: an
+ * outbox row and a Redis job would keep it after the person lost the project. `dedupeKey`
+ * (`task.blocked:<taskId>:<version>`) names one block: blocking again is a new version.
+ */
+export const TaskBlockedPayloadSchema = z.object({
+  dedupeKey: z.string().min(1),
+  task: z.object({
+    id: z.uuid(),
+    key: z.string().min(1),
+    title: z.string(),
+    version: z.number().int().positive(),
+  }),
+  project: z.object({ id: z.uuid(), key: z.string().min(1) }),
+  workspaceId: z.uuid(),
+  assignee: person,
+  blockedBy: person,
+  blockedAt: z.iso.datetime(),
+});
+
+export type TaskBlockedPayload = z.infer<typeof TaskBlockedPayloadSchema>;
+
+/**
  * `task.due_soon` (UL-309): the task is due within 24 hours; `assignee` is who had it at scan time.
  * `dedupeKey` is `due:<taskId>:<UTC date of dueAt>` (docs/notifications.md). It does not name the
  * assignee: a new one gets an event with the same key, unique per user in UL-345.
@@ -143,6 +166,12 @@ export const OUTBOX_EVENTS = {
     queue: QUEUES.taskAssigned,
     job: 'assigned',
     payload: TaskAssignedPayloadSchema,
+  }),
+  /** A task became blocked (UL-305), written in the transaction of the change. */
+  'task.blocked': route({
+    queue: QUEUES.taskBlocked,
+    job: 'blocked',
+    payload: TaskBlockedPayloadSchema,
   }),
   /** A task is due within 24 hours (UL-309), written with its `task_due_reminders` row. */
   'task.due_soon': route({

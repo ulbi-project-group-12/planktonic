@@ -679,17 +679,24 @@ export class TasksRepository {
         where: { id: task.id },
         include: taskInclude,
       });
-      // UL-292: a new assignee is notified (UL-345) through an outbox event written in this very
-      // transaction — it commits with the change or not at all. A repeated PATCH and the same
-      // person again are no-ops above, so they never reach here; clearing the assignee notifies
-      // nobody and writes no event.
-      if (assignee?.next) {
+      // The assignee is notified (UL-345) through outbox events written in this very transaction —
+      // they commit with the change or not at all. A repeated PATCH and an equal value are no-ops
+      // above, so they never reach here.
+      // UL-292: a new assignee; clearing the assignee notifies nobody and writes no event.
+      const newAssignee = assignee?.next ?? null;
+      // UL-305: only "not blocked → blocked" (a new reason on a blocked task and unblocking write
+      // nothing), for whoever is assigned after this PATCH, unless they blocked it themselves.
+      const becameBlocked = changes.some(
+        ({ field, before }) => field.key === 'blockedReason' && before === null,
+      );
+      const blockedAssignee =
+        becameBlocked && updated.assignee?.id !== userId.toLowerCase() ? updated.assignee : null;
+      if (newAssignee !== null || blockedAssignee !== null) {
         const actor = await tx.user.findUniqueOrThrow({
           where: { id: userId },
           select: { id: true, name: true },
         });
-        await this.outbox.add(tx, 'task.assigned', {
-          dedupeKey: `task.assigned:${updated.id}:${String(updated.version)}`,
+        const subject = {
           task: {
             id: updated.id,
             key: `${updated.project.key}-${String(updated.number)}`,
@@ -698,11 +705,27 @@ export class TasksRepository {
           },
           project: { id: projectId, key: updated.project.key },
           workspaceId,
-          assignee: assignee.next,
-          previousAssignee: task.assignee,
-          assignedBy: actor,
-          assignedAt: new Date().toISOString(),
-        });
+        };
+        const at = new Date().toISOString();
+        if (newAssignee !== null) {
+          await this.outbox.add(tx, 'task.assigned', {
+            ...subject,
+            dedupeKey: `task.assigned:${updated.id}:${String(updated.version)}`,
+            assignee: newAssignee,
+            previousAssignee: task.assignee,
+            assignedBy: actor,
+            assignedAt: at,
+          });
+        }
+        if (blockedAssignee !== null) {
+          await this.outbox.add(tx, 'task.blocked', {
+            ...subject,
+            dedupeKey: `task.blocked:${updated.id}:${String(updated.version)}`,
+            assignee: blockedAssignee,
+            blockedBy: actor,
+            blockedAt: at,
+          });
+        }
       }
       const announced =
         statusChange !== null ||
