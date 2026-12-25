@@ -1,5 +1,5 @@
 import { InfiniteQueryObserver, Query, QueryObserver } from '@tanstack/react-query';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CHANNEL_CHANGED_EVENT,
   CHANNEL_REMOVED_EVENT,
@@ -605,7 +605,14 @@ describe('applyProjectRemoved after a newer project:added (UL-772)', () => {
   /** An open task with loaded data; `seen` collects what the screen gets from then on. */
   async function openTask(next: () => Promise<{ title: string }>) {
     const queryClient = createQueryClient({ retry: false });
-    const unsubscribe = subscribeToChannelAccess(queryClient, { on: vi.fn(), off: vi.fn() });
+    const listeners = new Map<string, (payload?: unknown) => void>();
+    const unsubscribe = subscribeToChannelAccess(queryClient, {
+      on: (event: string, listener: (payload?: unknown) => void) => {
+        listeners.set(event, listener);
+      },
+      off: vi.fn(),
+    } as unknown as Parameters<typeof subscribeToChannelAccess>[1]);
+    const disconnect = () => listeners.get('disconnect')?.();
     const queryFn = vi
       .fn<() => Promise<{ title: string }>>()
       .mockResolvedValueOnce({ title: 'Old' })
@@ -626,7 +633,7 @@ describe('applyProjectRemoved after a newer project:added (UL-772)', () => {
       expect(observer.getCurrentResult().data).toEqual({ title: 'Old' });
     });
     seen.length = 0;
-    return { queryClient, queryFn, observer, seen, stop };
+    return { queryClient, queryFn, observer, seen, stop, stopObserver, unsubscribe, disconnect };
   }
 
   it('asks the server without emptying the open task on a late event', async () => {
@@ -773,6 +780,9 @@ describe('applyProjectRemoved after a newer project:added (UL-772)', () => {
 
   describe('when the order is not known (UL-300)', () => {
     const refuse = (status: number) => () => Promise.reject(new ApiError(status, undefined));
+    const at = (second: number) => new Date(Date.UTC(2026, 11, 21, 10, 0, second)).toISOString();
+    const removedAt = (second: number) => ({ ...project, removedAt: at(second) });
+    const addedAt = (second: number) => ({ ...project, addedAt: at(second) });
 
     it.each([
       ['no addition is known', undefined, LATE],
@@ -866,35 +876,236 @@ describe('applyProjectRemoved after a newer project:added (UL-772)', () => {
     });
 
     it('asks first after a disconnect, when a newer addition may have been missed', async () => {
-      const queryClient = createQueryClient({ retry: false });
-      const listeners = new Map<string, (payload?: unknown) => void>();
-      const stop = subscribeToChannelAccess(queryClient, {
-        on: (event: string, listener: (payload?: unknown) => void) => {
-          listeners.set(event, listener);
-        },
-        off: vi.fn(),
-      } as unknown as Parameters<typeof subscribeToChannelAccess>[1]);
-      const observer = new QueryObserver(queryClient, {
-        queryKey: getTaskGetByKeyQueryKey('team', 'WEB', 'WEB-1'),
-        queryFn: () => Promise.resolve({ title: 'Old' }),
-      });
-      const seen: unknown[] = [];
-      const stopObserver = observer.subscribe(({ data }) => seen.push(data));
-      await applyProjectAdded(queryClient, ADDED);
+      const open = await openTask(() => Promise.resolve({ title: 'New' }));
+      await applyProjectAdded(open.queryClient, ADDED);
+
+      open.disconnect();
+      await applyProjectRemoved(open.queryClient, removedAt(2));
+
+      expect(open.seen).not.toContain(undefined);
+      open.stop();
+    });
+
+    it('still knows a removal of the past after a disconnect', async () => {
+      const open = await openTask(refuse(500));
+      await applyProjectAdded(open.queryClient, ADDED);
+
+      open.disconnect();
+      await applyProjectRemoved(open.queryClient, LATE);
+
+      expect(open.observer.getCurrentResult().data).toEqual({ title: 'Old' });
+      open.stop();
+    });
+
+    it('trusts an addition heard after the disconnect', async () => {
+      const open = await openTask(() => new Promise(() => undefined));
+      open.disconnect();
+      await applyProjectAdded(open.queryClient, ADDED);
+
+      void applyProjectRemoved(open.queryClient, removedAt(2));
+
       await vi.waitFor(() => {
-        expect(observer.getCurrentResult().data).toEqual({ title: 'Old' });
+        expect(open.observer.getCurrentResult().data).toBeUndefined();
       });
-      seen.length = 0;
+      open.stop();
+    });
 
-      listeners.get('disconnect')!();
-      await applyProjectRemoved(queryClient, {
-        ...project,
-        removedAt: '2026-12-21T10:00:02.000Z',
+    it('forgets the additions of the account that signed out', async () => {
+      const open = await openTask(() => Promise.resolve({ title: 'New' }));
+      await applyProjectAdded(open.queryClient, ADDED);
+      open.unsubscribe();
+      const again = subscribeToChannelAccess(open.queryClient, { on: vi.fn(), off: vi.fn() });
+
+      await applyProjectRemoved(open.queryClient, removedAt(2));
+
+      expect(open.seen).not.toContain(undefined);
+      again();
+      open.stop();
+    });
+
+    /** The check runs since second 0 and has no answer yet; `after` tells what is shown then. */
+    describe('while the server is being asked', () => {
+      const silence = () => new Promise<never>(() => undefined);
+
+      async function check(first: unknown = removedAt(0)) {
+        const open = await openTask(silence);
+        vi.useFakeTimers();
+        void applyProjectRemoved(open.queryClient, first);
+        await vi.advanceTimersByTimeAsync(0);
+        const shown = () => open.observer.getCurrentResult().data;
+        const after = async (ms: number) => {
+          await vi.advanceTimersByTimeAsync(ms);
+          return shown();
+        };
+        const answer = async (next: () => Promise<{ title: string }>) => {
+          open.queryFn.mockImplementation(next);
+          await open.queryClient.refetchQueries();
+          return shown();
+        };
+        return { ...open, after, answer };
+      }
+
+      afterEach(() => {
+        vi.useRealTimers();
       });
 
-      expect(seen).not.toContain(undefined);
-      stopObserver();
-      stop();
+      it.each([
+        ['earlier', -1],
+        ['the same', 0],
+        ['later', 1],
+      ])('keeps the first time limit when a removal of %s time follows', async (_case, second) => {
+        const { queryClient, after, stop } = await check();
+
+        expect(await after(4_000)).toEqual({ title: 'Old' });
+        void applyProjectRemoved(queryClient, removedAt(second));
+
+        expect(await after(999)).toEqual({ title: 'Old' });
+        expect(await after(1)).toBeUndefined();
+        stop();
+      });
+
+      it('ends when a later addition proves the removal past: silence and a 500 keep the text', async () => {
+        const { queryClient, seen, after, answer, stop } = await check();
+
+        void applyProjectAdded(queryClient, addedAt(1));
+
+        expect(await after(20_000)).toEqual({ title: 'Old' });
+        expect(await answer(refuse(500))).toEqual({ title: 'Old' });
+        expect(seen).not.toContain(undefined);
+        stop();
+      });
+
+      it.each([403, 404])('clears on a %i also after a later addition', async (status) => {
+        const { queryClient, answer, stop } = await check();
+
+        void applyProjectAdded(queryClient, addedAt(1));
+
+        expect(await answer(refuse(status))).toBeUndefined();
+        stop();
+      });
+
+      it.each([
+        ['an addition before the removal', removedAt(0), addedAt(-1)],
+        ['an addition at the time of the removal', removedAt(0), addedAt(0)],
+        ['an addition without a time', removedAt(0), project],
+        ['a later addition to another project', removedAt(0), { ...addedAt(1), projectKey: 'APP' }],
+        ['a later addition, but the removal has no time', project, addedAt(1)],
+      ])('goes on after %s', async (_case, removed, added) => {
+        const silent = await check(removed);
+        void applyProjectAdded(silent.queryClient, added);
+        expect(await silent.after(4_999)).toEqual({ title: 'Old' });
+        expect(await silent.after(1)).toBeUndefined();
+        silent.stop();
+        vi.useRealTimers();
+
+        const failing = await check(removed);
+        void applyProjectAdded(failing.queryClient, added);
+        expect(await failing.answer(refuse(500))).toBeUndefined();
+        failing.stop();
+      });
+
+      it.each([
+        ['the first', removedAt(0), removedAt(2)],
+        ['the second', removedAt(2), removedAt(0)],
+      ])('goes on when the addition is later than one removal only: %s', async (_c, one, two) => {
+        const { queryClient, after, stop } = await check(one);
+        void applyProjectRemoved(queryClient, two);
+
+        void applyProjectAdded(queryClient, addedAt(1));
+
+        expect(await after(5_000)).toBeUndefined();
+        stop();
+      });
+
+      it('clears at once when the membership that began meanwhile ends too', async () => {
+        const { queryClient, after, stop } = await check();
+        void applyProjectAdded(queryClient, addedAt(1));
+        expect(await after(0)).toEqual({ title: 'Old' });
+
+        void applyProjectRemoved(queryClient, removedAt(2));
+
+        expect(await after(0)).toBeUndefined();
+        stop();
+      });
+
+      it('goes on through a disconnect and the read of the reconnect', async () => {
+        const { queryClient, after, disconnect, stop } = await check();
+
+        disconnect();
+        void queryClient.invalidateQueries();
+
+        expect(await after(4_999)).toEqual({ title: 'Old' });
+        expect(await after(1)).toBeUndefined();
+        stop();
+      });
+
+      it('goes on when another read replaces its own, and ends with the success of that one', async () => {
+        const { seen, after, answer, stop } = await check();
+
+        expect(await answer(() => Promise.resolve({ title: 'New' }))).toEqual({ title: 'New' });
+
+        expect(await after(10_000)).toEqual({ title: 'New' });
+        // The check is over, so this failure is an ordinary one.
+        expect(await answer(refuse(500))).toEqual({ title: 'New' });
+        expect(seen).not.toContain(undefined);
+        stop();
+      });
+
+      it('starts anew for a removal after the time limit', async () => {
+        const { queryClient, after, stop } = await check();
+        expect(await after(5_000)).toBeUndefined();
+        // As an edit of the page itself: no answer of the server ended the first check.
+        queryClient.setQueryData(getTaskGetByKeyQueryKey('team', 'WEB', 'WEB-1'), { title: 'New' });
+
+        void applyProjectRemoved(queryClient, removedAt(3));
+
+        expect(await after(4_999)).toEqual({ title: 'New' });
+        expect(await after(1)).toBeUndefined();
+        stop();
+      });
+
+      it('clears a page closed meanwhile, for its next visit too', async () => {
+        const { queryClient, after, stopObserver, stop } = await check();
+        const key = getTaskGetByKeyQueryKey('team', 'WEB', 'WEB-1');
+
+        stopObserver();
+        await after(5_000);
+
+        expect(queryClient.getQueryData(key)).toBeUndefined();
+        stop();
+      });
+
+      it('holds for a page closed and opened again within the time limit', async () => {
+        const { queryClient, after, stopObserver, stop } = await check();
+        stopObserver();
+        await after(1_000);
+        const again = new QueryObserver(queryClient, {
+          queryKey: getTaskGetByKeyQueryKey('team', 'WEB', 'WEB-1'),
+          queryFn: silence,
+        });
+        const leave = again.subscribe(() => undefined);
+
+        await after(3_999);
+        expect(again.getCurrentResult().data).toEqual({ title: 'Old' });
+        await after(1);
+
+        expect(again.getCurrentResult().data).toBeUndefined();
+        leave();
+        stop();
+      });
+
+      it('leaves the pages of the next account alone after a sign-out', async () => {
+        const { queryClient, after, stopObserver, unsubscribe } = await check();
+        stopObserver();
+        unsubscribe();
+        queryClient.clear();
+        const key = getTaskGetByKeyQueryKey('team', 'WEB', 'WEB-1');
+        queryClient.setQueryData(key, { title: 'Next' });
+
+        await after(10_000);
+
+        expect(queryClient.getQueryData(key)).toEqual({ title: 'Next' });
+      });
     });
   });
 

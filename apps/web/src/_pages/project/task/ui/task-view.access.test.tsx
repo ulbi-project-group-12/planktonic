@@ -200,12 +200,14 @@ describe('TaskView and the end of a project membership (UL-772)', () => {
     await userEvent.type(draft, ' draft');
 
     reads.hold = true;
+    reads.task = { ...task, description: 'Written after the return' };
     emit(PROJECT_REMOVED_EVENT, { ...project, removedAt: '2026-12-21T10:00:00.000Z' });
     await waitFor(() => {
       expect(reads.answers).toHaveLength(1);
     });
     reads.answers[0]!();
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    // The answer itself is on the screen.
+    expect(await screen.findByText('Written after the return')).toBeInTheDocument();
     expect(draft).toBeInTheDocument();
     expect(draft).toHaveValue(`${TITLE} draft`);
 

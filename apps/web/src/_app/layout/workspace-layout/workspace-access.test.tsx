@@ -435,6 +435,41 @@ describe('WorkspaceAccess and the loss of a project (UL-300)', () => {
     expect(api.reads).toBe(3);
   });
 
+  it('does not trust a refusal from before the return that arrives after the reconnect', async () => {
+    const { api, connect, reconnect, removeProject, addProject } = await openPage();
+    await connect();
+    api.status = 404;
+    await removeProject(lost);
+    expect(await screen.findByRole('heading', { name: '404' })).toBeVisible();
+    // A read of the closed page is answered by the server before the invitation is accepted.
+    api.hold = true;
+    await addProject({ workspaceSlug: slug, projectKey: 'WEB' });
+    await waitFor(() => {
+      expect(api.answers).toHaveLength(1);
+    });
+    api.status = 200;
+    api.hold = false;
+
+    await reconnect();
+    api.answers[0]!();
+
+    expect(await screen.findByLabelText('Note')).toBeVisible();
+  });
+
+  it('leaves a first load alone on the first connect', async () => {
+    const { api, connect } = renderPage();
+    api.hold = true;
+    await waitFor(() => {
+      expect(api.answers).toHaveLength(1);
+    });
+
+    await connect();
+    api.answers[0]!();
+
+    expect(await screen.findByLabelText('Note')).toBeVisible();
+    expect(api.reads).toBe(1);
+  });
+
   it('does not read on the first connect, nor an open page on a reconnect', async () => {
     const { api, queryClient, connect, reconnect } = renderPage();
     api.status = 404;

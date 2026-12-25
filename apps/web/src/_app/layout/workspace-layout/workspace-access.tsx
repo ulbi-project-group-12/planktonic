@@ -77,8 +77,8 @@ function dropRefusedWorkspace(queryClient: QueryClient, slug: string): () => voi
  * An accepted invitation sends no event, so a closed workspace is also read on every reconnect. Not
  * on the first connect: it was read a moment ago, and another read would flash the loading state.
  *
- * The cancel ends a read sent before the event: a first load is otherwise joined, and its late
- * answer would win. It may be the read a reconnect waits for, so the new one is counted in its
+ * The cancel ends a read sent before the event or the reconnect: a first load is otherwise joined,
+ * and its late answer would win. It may be the read a reconnect waits for, so the new one is counted in its
  * place (`runCatchUp`) and `syncing` lasts until its answer.
  */
 function useRecheckOnProjectAccess(slug: string): void {
@@ -92,13 +92,12 @@ function useRecheckOnProjectAccess(slug: string): void {
     // A refusal just answered may not have dropped the data yet.
     const isClosed = () => isRefused() || queryClient.getQueryState(queryKey)?.data === undefined;
     const isReading = () => queryClient.isFetching({ queryKey, exact: true }) > 0;
-    const recheck = () => {
+    const readAgain = async () => {
       const session = getSessionStamp();
-      void runCatchUp(async () => {
-        await queryClient.cancelQueries({ queryKey });
-        if (session === getSessionStamp()) await queryClient.invalidateQueries({ queryKey });
-      });
+      await queryClient.cancelQueries({ queryKey });
+      if (session === getSessionStamp()) await queryClient.invalidateQueries({ queryKey });
     };
+    const recheck = () => void runCatchUp(readAgain);
     const onProjectRemoved = (payload: unknown) => {
       const parsed = ProjectRemovedEvent.safeParse(payload);
       if (!parsed.success || parsed.data.workspaceSlug !== slug || isRefused()) return;
@@ -110,8 +109,7 @@ function useRecheckOnProjectAccess(slug: string): void {
       if (isClosed() || isReading()) recheck();
     };
     const unregisterCatchUp = registerCatchUp(async () => {
-      if (isSessionStarting() || !isClosed() || isReading()) return;
-      await queryClient.invalidateQueries({ queryKey });
+      if (!isSessionStarting() && isClosed()) await readAgain();
     });
     socket.on(PROJECT_REMOVED_EVENT, onProjectRemoved);
     socket.on(PROJECT_ADDED_EVENT, onProjectAdded);
