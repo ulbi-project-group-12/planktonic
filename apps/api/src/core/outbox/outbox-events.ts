@@ -153,6 +153,13 @@ const TASK_NOTIFICATION_OPTIONS = {
   backoff: { type: 'exponential', delay: 5_000 },
 } satisfies OutboxRoute['options'];
 
+/** Job name and BullMQ retry options of voice access revocations (UL-767, ADR-0010). */
+export const VOICE_REVOKE_JOB = 'revoke';
+export const VOICE_ACCESS_REVOKE_OPTIONS = {
+  attempts: 5,
+  backoff: { type: 'exponential', delay: 2_000 },
+} satisfies OutboxRoute['options'];
+
 /**
  * Event type → queue, in one place (UL-256). A new reliable side effect:
  * 1. add its type here with the queue, the job name and the payload schema (the queue in `QUEUES`);
@@ -163,13 +170,6 @@ const TASK_NOTIFICATION_OPTIONS = {
  * type removed from here while rows of it still wait is not lost: the relay skips types it does
  * not know, and the rows wait for a release that knows them.
  */
-/** Job name and BullMQ retry options of voice access revocations (UL-767, ADR-0010). */
-export const VOICE_REVOKE_JOB = 'revoke';
-export const VOICE_ACCESS_REVOKE_OPTIONS = {
-  attempts: 5,
-  backoff: { type: 'exponential', delay: 2_000 },
-} satisfies OutboxRoute['options'];
-
 export const OUTBOX_EVENTS = {
   /** Diagnostic (UL-256): the debug.ping job, enqueued through the outbox instead of directly. */
   'debug.ping': route({

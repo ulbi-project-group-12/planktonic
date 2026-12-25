@@ -2,7 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OutboxService } from '../../core/outbox/outbox.service.js';
 import type { Env } from '../../core/config/env.js';
-import { AccessService, type ChannelAccessFacts } from '../../core/access/access.service.js';
+import { AccessService } from '../../core/access/access.service.js';
 import { withDeadlockRetry } from '../../core/prisma/deadlock.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import {
@@ -12,20 +12,10 @@ import {
 } from './voice-identity.js';
 import {
   VoiceRevocationRepository,
-  type LockedVoiceFacts,
   type VoiceRevocationRow,
   revocationGenerationKey,
 } from './voice-revocation.repository.js';
 import { VoiceRoomsService } from './voice-rooms.service.js';
-
-function aclFacts(locked: LockedVoiceFacts): ChannelAccessFacts {
-  return {
-    channel: locked.channel,
-    workspaceRole: locked.workspaceRole,
-    projectRole: locked.projectRole,
-    channelRole: locked.channelRole,
-  };
-}
 
 export interface VoiceMembershipTarget {
   channelIds: readonly string[];
@@ -38,6 +28,9 @@ export interface VoiceMembershipTarget {
  *   outbox rows commit or roll back with the membership change;
  * - `execute` runs in the worker and confirms (`completedAt`) only after LiveKit removed the target
  *   identities (404 `not_found` counts as removed) and only for the recorded generation.
+ *
+ * While voice is off (LIVEKIT_* empty) nothing is recorded or executed, but `rotate` still runs, so
+ * generations stay monotonic and voice can be switched on later (ADR-0010 §10).
  */
 @Injectable()
 export class VoiceRevocationService {
@@ -49,9 +42,15 @@ export class VoiceRevocationService {
     private readonly access: AccessService,
   ) {}
 
+  /** False while LIVEKIT_* is empty (`VoiceRoomsService.enabled`). */
+  get enabled(): boolean {
+    return this.rooms.enabled;
+  }
+
   /**
-   * Records one revocation per affected channel at the state's current generation, deduplicated
-   * against OTHER PENDING rows only (partial unique index on `WHERE completed_at IS NULL`).
+   * Records nothing while voice is off: no token can be issued then, and nothing could finish the
+   * row. Otherwise records one revocation per affected channel at the state's current generation,
+   * deduplicated against OTHER PENDING rows only (partial unique index on `WHERE completed_at IS NULL`).
    * Narrow removals followed by wider ones while the first revocation is still pending share its
    * pending row: it runs after both commits and its bare step re-checks locked access then.
    * A COMPLETED row is history only — after a re-grant that did NOT rotate generation (e.g. an old
@@ -60,6 +59,7 @@ export class VoiceRevocationService {
    * write holds the same state `FOR UPDATE` lock, so concurrent writers never race a completion.
    */
   async record(tx: Prisma.TransactionClient, target: VoiceMembershipTarget): Promise<void> {
+    if (!this.enabled) return;
     const userId = target.userId.toLowerCase();
     const protocolVersion = voiceProtocolVersion(
       this.config.get('VOICE_ACCESS_PROTOCOL', { infer: true }),
@@ -71,23 +71,33 @@ export class VoiceRevocationService {
       userId,
       states.map((state) => state.channelId),
     );
-    for (const state of states) {
-      if (pendingExisting.has(revocationGenerationKey(state.channelId, state.generation))) {
-        continue;
-      }
-      const revocationId = await this.repository.mintRevocationId(tx);
-      const { id: outboxId } = await this.outbox.add(tx, 'voice.access_revoke_requested', {
-        revocationId,
-      });
-      await this.repository.insertRevocation(tx, {
-        id: revocationId,
+    const fresh = states.filter(
+      (state) => !pendingExisting.has(revocationGenerationKey(state.channelId, state.generation)),
+    );
+    if (fresh.length === 0) return;
+
+    // Two inserts whatever the number of channels: a workspace removal records hundreds of rows
+    // inside the membership transaction. The first half of the ids are the outbox rows' ids.
+    const ids = await this.repository.mintIds(tx, fresh.length * 2);
+    const rows = fresh.map((state, index) => {
+      const jobId = ids[index];
+      const id = ids[fresh.length + index];
+      if (jobId === undefined || id === undefined) throw new Error('Too few ids were minted');
+      return {
+        id,
         channelId: state.channelId,
         userId,
         generation: state.generation,
         protocolVersion,
-        jobId: outboxId,
-      });
-    }
+        jobId,
+      };
+    });
+    await this.outbox.addMany(
+      tx,
+      'voice.access_revoke_requested',
+      rows.map(({ id, jobId }) => ({ id: jobId, payload: { revocationId: id } })),
+    );
+    await this.repository.insertRevocations(tx, rows);
   }
 
   /** Rotates generations when access is granted back to a user. */
@@ -98,15 +108,18 @@ export class VoiceRevocationService {
   /**
    * Executes one durable revocation idempotently. Never completes on a LiveKit or access-check
    * error: errors are rethrown to BullMQ and recovery also keeps the row pending without limit.
+   * While voice is off the row is left pending and quiet; the recovery sweep of a worker with voice
+   * on runs it again.
    */
   async execute(revocationId: string): Promise<'completed' | 'skipped'> {
+    if (!this.enabled) return 'skipped';
     const row = await this.repository.findById(revocationId);
     // Missing row (optional chain yields undefined ≠ null) or already completed row: skip.
     if (row?.completedAt !== null) return 'skipped';
 
     if (row.protocolVersion === 1) {
       // v1 has ONLY the bare identity to remove (no generation identity to revoke outside lock).
-      await this.completeBareUnderLock(row, true);
+      await this.completeBareUnderLock(row);
       return 'completed';
     }
 
@@ -118,32 +131,28 @@ export class VoiceRevocationService {
       generationVoiceIdentity(row.userId, row.generation),
       cutoff,
     );
-    await this.completeBareUnderLock(row, false);
+    await this.completeBareUnderLock(row);
     return 'completed';
   }
 
   /**
-   * Sets `completed_at` inside the lock-protected bare transaction. The skip-or-remove decision
-   * is ALWAYS made on facts and `generation` read under the state `FOR UPDATE` lock — never from
-   * an earlier external read:
-   * - for v1 (`legacyBareOnly`) skip when locked `generation !== row.generation` (user re-added
-   *   with rotate: generation N+1 has its own revocation row) OR `canReadChannelFacts` is true;
-   * - for v2 skip only when `canReadChannelFacts` on locked facts is true.
-   * Otherwise (user has no access; for v1 generation also unchanged) perform bare RPC + cutoff
-   * hold until `cutoff + margin` via `waitForBareCutoff` under those same locks, then `completed_at`.
+   * The bare identity step, the same for both protocols, and `completed_at` in one transaction that
+   * holds the voice state `FOR UPDATE`. The decision is made only on facts read under that lock:
+   * - the user may read the channel now: skip, a bare session may be their new permitted call;
+   * - otherwise remove the bare identity and hold the lock until `cutoff + margin`.
+   *
+   * The generation plays no part. After a re-add and a second removal the user has no access, so
+   * ending the bare session is right, and the second removal may have no row of its own: it is not
+   * recorded while voice is off.
    */
-  private async completeBareUnderLock(
-    row: VoiceRevocationRow,
-    legacyBareOnly: boolean,
-  ): Promise<void> {
+  private async completeBareUnderLock(row: VoiceRevocationRow): Promise<void> {
     await withDeadlockRetry(() =>
       this.repository.withLockedBareRevocation(
         row.channelId,
         row.userId,
         row.id,
         async (tx, facts, cutoff) => {
-          if (legacyBareOnly && facts.generation !== row.generation) return;
-          if (this.access.canReadChannelFacts(aclFacts(facts))) return;
+          if (this.access.canReadChannelFacts(facts)) return;
           await this.rooms.removeParticipant(
             row.channelId,
             legacyVoiceIdentity(row.userId),

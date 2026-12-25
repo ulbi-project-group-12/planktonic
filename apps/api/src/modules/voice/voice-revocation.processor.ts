@@ -36,6 +36,14 @@ const LIVE_JOB_STATES = new Set([
 ]);
 
 /**
+ * Each bare removal holds one database connection for the LiveKit call and the cutoff wait (up to
+ * ~4 s). The worker's pool has 10 connections for the outbox relay and every other queue, so a
+ * LiveKit that hangs may take only a few of them. Above 1 so that the cutoff waits of one large
+ * removal (≤ ~1.1 s each) still overlap.
+ */
+export const VOICE_ACCESS_CONCURRENCY = 3;
+
+/**
  * BullMQ processor of durable voice access revocations (UL-767, ADR-0010). Provider of
  * `VoiceWorkerModule` only (`WorkerModule`), never `AppModule`.
  *
@@ -44,11 +52,10 @@ const LIVE_JOB_STATES = new Set([
  * - `recover` (Job Scheduler `voice-access-revocation-recovery` every 30 s, re-registered every
  *   5 min) repairs rows older than 60 s whose job is `failed`, `completed` (job finished but row
  *   unacknowledged) or `unknown` (lost with app Redis / never enqueued). It never removes jobs and
- *   has no terminal repair limit: a row stays pending until LiveKit confirms it.
+ *   has no terminal repair limit: a row stays pending until LiveKit confirms it. While voice is off
+ *   it does nothing.
  */
-// Concurrency > 1 lets bare-cutoff DB-clock waits (≤ ~1.1 s each, on different state rows) overlap
-// instead of serializing many channels of one workspace removal into seconds of queueing.
-@Processor(QUEUES.voiceAccess, { concurrency: 10 })
+@Processor(QUEUES.voiceAccess, { concurrency: VOICE_ACCESS_CONCURRENCY })
 export class VoiceRevocationProcessor
   extends QueueProcessor
   implements OnApplicationBootstrap, OnModuleDestroy
@@ -100,6 +107,8 @@ export class VoiceRevocationProcessor
 
   async recover(): Promise<VoiceRecoveryResult> {
     const result: VoiceRecoveryResult = { examined: 0, retried: 0, added: 0 };
+    // Voice is off: the open rows wait, untouched, for a worker that can reach LiveKit.
+    if (!this.service.enabled) return result;
     const olderThan = new Date(Date.now() - VOICE_ACCESS_RECOVERY_GRACE_MS);
     for (let seen = 0; seen < VOICE_ACCESS_RECOVERY_MAX_ROWS; seen += VOICE_ACCESS_RECOVERY_PAGE) {
       const page = await this.repository.listPendingBefore(

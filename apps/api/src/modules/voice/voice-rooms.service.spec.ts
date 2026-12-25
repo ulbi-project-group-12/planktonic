@@ -64,6 +64,11 @@ describe('VoiceRoomsService.removeParticipant (UL-767)', () => {
     ).rejects.toBe(failure);
   });
 
+  it('tells whether voice is on', () => {
+    expect(new VoiceRoomsService(fakeClient().rooms).enabled).toBe(true);
+    expect(new VoiceRoomsService(null).enabled).toBe(false);
+  });
+
   it('throws when LiveKit is not configured (voice off) instead of pretending to succeed', async () => {
     await expect(
       new VoiceRoomsService(null).removeParticipant(CHANNEL_ID, IDENTITY, 100n),
@@ -115,6 +120,24 @@ describe('voiceRoomsFactory', () => {
     );
     expect(rooms?.client).toBeInstanceOf(RoomServiceClient);
     expect(rooms?.roomPrefix).toBe('prod');
+  });
+
+  it('gives every LiveKit call one attempt and a time limit', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('no route'));
+    const rooms = voiceRoomsFactory(
+      config({
+        LIVEKIT_URL: 'wss://voice.livekit.cloud',
+        LIVEKIT_API_KEY: 'test-key',
+        LIVEKIT_API_SECRET: 'test-only-livekit-secret-of-32-chars',
+        LIVEKIT_ROOM_PREFIX: 'prod',
+      }),
+    );
+
+    await expect(rooms?.client.removeParticipant('room', IDENTITY)).rejects.toThrow('no route');
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(timeout).toHaveBeenCalledExactlyOnceWith(3_000);
+    expect(fetchMock.mock.calls[0]?.[1]?.signal).toBe(timeout.mock.results[0]?.value);
   });
 
   it('returns null without settings, so removals stay unacknowledged', () => {

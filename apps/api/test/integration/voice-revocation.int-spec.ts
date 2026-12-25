@@ -24,6 +24,8 @@ import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
 import { ChannelsRepository } from '../../src/modules/channels/channels.repository.js';
 import { ChannelsService } from '../../src/modules/channels/channels.service.js';
+import { MessagesService } from '../../src/modules/messages/messages.service.js';
+import { ReadStateService } from '../../src/modules/read-state/read-state.service.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { VoiceRevocationProcessor } from '../../src/modules/voice/voice-revocation.processor.js';
 import { VoiceRevocationRepository } from '../../src/modules/voice/voice-revocation.repository.js';
@@ -107,11 +109,15 @@ function prismaService(): PrismaService {
   return stand.prisma as unknown as PrismaService;
 }
 
-/** Production revocation service wired to fake LiveKit RPCs and a ConfigService for `protocol`. */
+/**
+ * Production revocation service wired to fake LiveKit RPCs and a ConfigService for `protocol`.
+ * `voice: 'off'` is a process with empty LIVEKIT_* settings.
+ */
 function harness(
   protocol: 'legacy' | 'generation' = 'generation',
   fake = fakeLiveKit(),
   queue = makeQueue(),
+  voice: 'on' | 'off' = 'on',
 ) {
   const app = stand.apps[0]!;
   const baseConfig = app.get(ConfigService<Env>);
@@ -124,7 +130,9 @@ function harness(
   const repository = new VoiceRevocationRepository(prismaService());
   const outboxRepository = new OutboxRepository(prismaService());
   const outbox = new OutboxService(outboxRepository);
-  const roomsService = new VoiceRoomsService({ client: fake.client, roomPrefix: 'int-test' });
+  const roomsService = new VoiceRoomsService(
+    voice === 'on' ? { client: fake.client, roomPrefix: 'int-test' } : null,
+  );
   const access = app.get(AccessService, { strict: false });
   const service = new VoiceRevocationService(repository, outbox, config, roomsService, access);
   const processor = new VoiceRevocationProcessor(service, repository, queue);
@@ -1409,7 +1417,7 @@ describe('voice access revocation (UL-767)', () => {
   );
 
   it(
-    'bare-removal TOCTOU A: worker holds locks inside bare RPC → concurrent legacy token waits and gets 404',
+    'bare-removal TOCTOU A: a token request of the removed user during the bare RPC gets 404 without waiting',
     { timeout: caseTimeout(3) },
     async () => {
       const { slug, priv, member } = await fixture();
@@ -1434,41 +1442,226 @@ describe('voice access revocation (UL-767)', () => {
       const execution = h.service.execute(rev.id);
       await rpcEntered.promise;
 
-      let tokenSettled = false;
-      const tokenAttempt = legacyVoiceService()
-        .issueToken(slug, priv.id, member)
-        .then(
-          (value) => ({ ok: true as const, value }),
-          (error: unknown) => ({ ok: false as const, error }),
-        )
-        .finally(() => {
-          tokenSettled = true;
-        });
-
       try {
-        await waitFor(async () => {
-          if ((await lockWaiters()) === 0) {
-            throw new Error('Token issuance is not blocked on the bare-removal state lock');
-          }
-        });
-        expect(tokenSettled).toBe(false);
-        expect(toJwt).not.toHaveBeenCalled();
+        // Refused before the voice state lock: queueing there would hold the channel row too.
+        const error: unknown = await legacyVoiceService()
+          .issueToken(slug, priv.id, member)
+          .then(
+            () => undefined,
+            (reason: unknown) => reason,
+          );
+        expect(error).toBeInstanceOf(HttpException);
+        expect((error as HttpException).getStatus()).toBe(404);
+        expect((await h.repository.findById(rev.id))?.completedAt).toBeNull();
 
         releaseRpc.resolve();
         await execution;
-        const result = await tokenAttempt;
-        expect(result.ok).toBe(false);
-        if (!result.ok) {
-          expect(result.error).toBeInstanceOf(HttpException);
-          expect((result.error as HttpException).getStatus()).toBe(404);
-        }
         // Bare identity removed only once, while user had no access; token never signed.
         expect(fake.calls.map((c) => c.identity)).toEqual([`v2:${member.id}:1`, member.id]);
         expect(toJwt).not.toHaveBeenCalled();
       } finally {
         releaseRpc.resolve();
-        await Promise.allSettled([execution, tokenAttempt]);
+        await Promise.allSettled([execution]);
       }
+    },
+  );
+
+  it.each(['legacy', 'generation'] as const)(
+    '%s: while LiveKit hangs, others send, mark read and join in that channel',
+    { timeout: caseTimeout(2) },
+    async (protocol) => {
+      const { slug, priv, project, member, peer, ownerId } = await fixture();
+      const app = stand.apps[0]!;
+      const channels = app.get(ChannelsService, { strict: false });
+      const chanRepo = app.get(ChannelsRepository, { strict: false });
+      await stand.prisma.projectMember.create({
+        data: { projectId: project.id, userId: peer.id, role: ProjectRole.MEMBER },
+      });
+      const invite = await stand.prisma.channelInvite.create({
+        data: {
+          channelId: priv.id,
+          recipientId: peer.id,
+          createdById: ownerId,
+          expiresAt: new Date(Date.now() + 60_000),
+        },
+      });
+
+      const rpcEntered = deferred();
+      const releaseRpc = deferred();
+      const fake = fakeLiveKit();
+      fake.setHandler(async (_room, identity) => {
+        if (identity !== member.id) return;
+        rpcEntered.resolve();
+        await releaseRpc.promise;
+      });
+      const h = harness(protocol, fake);
+      await chanRepo.removeMember(slug, priv.id, ownerId, member.id, (tx, ids) =>
+        h.service.record(tx, { channelIds: ids, userId: member.id }),
+      );
+      const rev = await stand.prisma.voiceRevocation.findFirstOrThrow({
+        where: { channelId: priv.id, userId: member.id },
+      });
+      const execution = h.service.execute(rev.id);
+      await rpcEntered.promise;
+
+      try {
+        // Each of these would wait for the worker, and fail on Prisma's 5 s transaction limit, if
+        // the channel row or a membership row were locked during the RPC.
+        await app
+          .get(MessagesService, { strict: false })
+          .create(priv.id, ownerId, randomUUID(), 'sent while LiveKit hangs');
+        const read = await app
+          .get(ReadStateService, { strict: false })
+          .markRead(priv.id, ownerId, '1');
+        expect(read.lastReadSeq).toBe('1');
+        await channels.acceptInvite(slug, priv.id, invite.id, peer.id);
+        expect(await stand.prisma.message.count({ where: { channelId: priv.id } })).toBe(1);
+        // The RPC is still running: none of the above waited for it.
+        expect((await h.repository.findById(rev.id))?.completedAt).toBeNull();
+
+        releaseRpc.resolve();
+        await expect(execution).resolves.toBe('completed');
+        expect((await h.repository.findById(rev.id))?.completedAt).not.toBeNull();
+      } finally {
+        releaseRpc.resolve();
+        await Promise.allSettled([execution]);
+      }
+    },
+  );
+
+  it(
+    'access granted during the bare RPC without touching the voice state: the token waits and outlives the cutoff',
+    { timeout: caseTimeout(3) },
+    async () => {
+      const { slug, priv, member } = await fixture();
+      const channels = stand.apps[0]!.get(ChannelsService, { strict: false });
+      await channels.removeMember(slug, priv.id, DEFAULT_AUTHOR_ID, member.id);
+      const rev = await stand.prisma.voiceRevocation.findFirstOrThrow({
+        where: { channelId: priv.id, userId: member.id },
+      });
+
+      const rpcEntered = deferred();
+      const releaseRpc = deferred();
+      const fake = fakeLiveKit();
+      fake.setHandler(async (_room, identity) => {
+        if (identity !== member.id) return;
+        rpcEntered.resolve();
+        await releaseRpc.promise;
+      });
+      const h = harness('generation', fake);
+      const toJwt = vi.spyOn(AccessToken.prototype, 'toJwt');
+      const execution = h.service.execute(rev.id);
+      const tasks: Promise<unknown>[] = [execution];
+      try {
+        await rpcEntered.promise;
+        // The worker locks no membership, so this commits at once.
+        await stand.prisma.channelMember.create({
+          data: { channelId: priv.id, userId: member.id, role: ChannelRole.MEMBER },
+        });
+        const token = legacyVoiceService().issueToken(slug, priv.id, member);
+        tasks.push(token);
+        await waitFor(async () => {
+          if ((await lockWaiters()) === 0) {
+            throw new Error('Token signing is not waiting on the voice state yet');
+          }
+        });
+        expect(toJwt).not.toHaveBeenCalled();
+
+        releaseRpc.resolve();
+        await execution;
+        const claims = await tokenVerifier().verify((await token).token);
+        const bare = fake.calls.find((c) => c.identity === member.id)!;
+        expect(claims.sub).toBe(member.id);
+        expect(BigInt(claims.nbf!)).toBeGreaterThanOrEqual(bare.revokeTokenTs!);
+      } finally {
+        releaseRpc.resolve();
+        await Promise.allSettled(tasks);
+      }
+    },
+  );
+
+  it(
+    'voice off: removals record nothing, open rows wait untouched and finish once voice is on',
+    { timeout: caseTimeout(2) },
+    async () => {
+      const { slug, priv, member, ownerId } = await fixture();
+      const chanRepo = stand.apps[0]!.get(ChannelsRepository, { strict: false });
+      const fake = fakeLiveKit();
+      const on = harness('legacy', fake);
+      const off = harness('legacy', fake, on.queue, 'off');
+      const remove = (h: typeof on) =>
+        chanRepo.removeMember(slug, priv.id, ownerId, member.id, (tx, ids) =>
+          h.service.record(tx, { channelIds: ids, userId: member.id }),
+        );
+
+      // Removed while voice was on; voice is switched off before the worker got to the row.
+      await remove(on);
+      const rev = await stand.prisma.voiceRevocation.findFirstOrThrow({
+        where: { channelId: priv.id, userId: member.id },
+      });
+      await on.relay.relay();
+      const offWorker = startBullWorker((j) => off.processor.process(j));
+      await waitFor(async () => {
+        if ((await on.queue.getJobState(rev.jobId)) !== 'completed') {
+          throw new Error('The job has not been skipped yet');
+        }
+      });
+      await offWorker.close();
+      await backdateRevs();
+      expect(await off.processor.recover()).toEqual({ examined: 0, retried: 0, added: 0 });
+      expect(fake.calls).toHaveLength(0);
+      expect((await on.repository.findById(rev.id))?.completedAt).toBeNull();
+
+      // Still off: re-added (the generation moves on) and removed again, which records nothing.
+      await stand.prisma.$transaction(async (tx) => {
+        await tx.channelMember.create({
+          data: { channelId: priv.id, userId: member.id, role: ChannelRole.MEMBER },
+        });
+        await off.service.rotate(tx, { channelIds: [priv.id], userId: member.id });
+      });
+      expect((await on.repository.findState(priv.id, member.id))?.generation).toBe(2n);
+      const outboxBefore = await stand.prisma.outbox.count();
+      expect(await remove(off)).toBe('removed');
+      expect(await stand.prisma.voiceRevocation.count()).toBe(1);
+      expect(await stand.prisma.outbox.count()).toBe(outboxBefore);
+
+      // On again: the sweep finishes the old row, and the user without access loses the session.
+      expect(await on.processor.recover()).toMatchObject({ examined: 1, retried: 1 });
+      startBullWorker((j) => on.processor.process(j));
+      await waitCompleted(on.repository, rev.id);
+      expect(fake.calls.map((c) => c.identity)).toEqual([member.id]);
+    },
+  );
+
+  it(
+    'workspace removal leaves out the DM and GROUP channels of other people',
+    { timeout: caseTimeout(1) },
+    async () => {
+      const { slug, workspace, pub, priv, group, dm, member, peer, ownerId } = await fixture();
+      await stand.prisma.channel.create({
+        data: {
+          workspaceId: workspace.id,
+          type: ChannelType.DM,
+          createdById: ownerId,
+          dmKey: `${workspace.id}:${[ownerId, peer.id].sort().join(':')}`,
+          members: {
+            create: [
+              { userId: ownerId, role: ChannelRole.MEMBER },
+              { userId: peer.id, role: ChannelRole.MEMBER },
+            ],
+          },
+        },
+      });
+      await stand.apps[0]!.get(WorkspaceService, { strict: false }).removeMember(
+        slug,
+        DEFAULT_AUTHOR_ID,
+        member.id,
+      );
+      const revs = await stand.prisma.voiceRevocation.findMany({ where: { userId: member.id } });
+      expect(revs.map((r) => r.channelId).sort()).toEqual(
+        [pub.id, priv.id, group.id, dm.id].sort(),
+      );
+      await assertOneToOneWithOutbox(member.id, 4);
     },
   );
 

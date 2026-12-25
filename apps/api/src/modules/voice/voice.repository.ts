@@ -1,8 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
-import { VoiceRevocationRepository, type LockedVoiceFacts } from './voice-revocation.repository.js';
-
-export type VoiceTokenLockedFacts = LockedVoiceFacts;
+import { VoiceRevocationRepository, type VoiceAccessFacts } from './voice-revocation.repository.js';
 
 @Injectable()
 export class VoiceRepository {
@@ -12,28 +10,31 @@ export class VoiceRepository {
   ) {}
 
   /**
-   * Runs `sign` inside a transaction holding the locks that serialize token signing with access
-   * removal and bare revocation (UL-767, ADR-0010). Lock order: channel (`FOR SHARE`) →
-   * `workspace_members` / active `users` (`FOR SHARE`) → `project_members` (`FOR SHARE`) →
-   * `channel_members` (`FOR SHARE`) → `voice_access_states` (`FOR SHARE`), shared with the worker's
-   * bare-removal lock method (`lockVoiceFactsInTx`). Removals take channel or membership `FOR
-   * UPDATE` before locking voice states `FOR UPDATE`, so a removal either waits until after
-   * signing (and then revokes the signed token) or commits first (and the membership re-read here
-   * denies signing). Returns `null` when no channel of that id exists under `slug`.
+   * Runs `check` and then `sign` inside one transaction that serializes token signing with access
+   * removal, re-adding and bare revocation (UL-767, ADR-0010 §4). Lock order: channel →
+   * `workspace_members` / active `users` → `project_members` → `channel_members` →
+   * `voice_access_states`, all `FOR SHARE`. A removal either waits until after signing (and then
+   * revokes the signed token) or commits first (and the memberships read here deny signing).
+   *
+   * `check` throws for a caller who gets no token, BEFORE the voice state is locked. The worker may
+   * hold that state while it waits for LiveKit, and a refused caller queueing behind it would keep
+   * the channel row locked and stop everyone from sending there.
+   *
+   * Returns `null` when no channel of that id exists under `slug`.
    */
   async withTokenAccess<T>(
     slug: string,
     channelId: string,
     userId: string,
-    sign: (facts: VoiceTokenLockedFacts) => Promise<T>,
+    check: (facts: VoiceAccessFacts) => void,
+    sign: (facts: VoiceAccessFacts, generation: bigint) => Promise<T>,
   ): Promise<T | null> {
     return this.prisma.$transaction(async (tx) => {
-      const facts = await this.voiceStates.lockVoiceFactsInTx(tx, channelId, userId, {
-        stateMode: 'SHARE',
-        slug,
-      });
+      const facts = await this.voiceStates.lockAccessFactsForSigning(tx, slug, channelId, userId);
       if (facts === null) return null;
-      return sign(facts);
+      check(facts);
+      const generation = await this.voiceStates.lockStateForSigning(tx, facts.channel.id, userId);
+      return sign(facts, generation);
     });
   }
 }

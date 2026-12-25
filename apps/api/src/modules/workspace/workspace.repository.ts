@@ -191,11 +191,19 @@ export class WorkspaceRepository {
         data: { revokedAt: new Date() },
       });
       const affectedTasks = await unassignMemberTasks(tx, { workspaceId }, userId, actorIdLower);
-      // Every workspace channel loses readability for a non-member (PUBLIC, PRIVATE and surviving
-      // DM/GROUP alike): read the complete set inside this transaction and write durable voice
-      // revocations here (UL-767). Voice states lock last, in ascending channel id order.
+      // Every channel the member may have read loses readability: all PUBLIC and PRIVATE ones (their
+      // project and channel memberships are already deleted above, so they are not narrowed), and
+      // their own DM/GROUP, whose `channel_members` rows survive. Other people's DM/GROUP are left
+      // out: the member never had access. Voice revocations are written in this transaction
+      // (UL-767); voice states lock last, in ascending channel id order.
       const voiceChannels = await tx.channel.findMany({
-        where: { workspaceId },
+        where: {
+          workspaceId,
+          OR: [
+            { type: { in: [ChannelType.PUBLIC, ChannelType.PRIVATE] } },
+            { members: { some: { userId } } },
+          ],
+        },
         select: { id: true },
         orderBy: { id: 'asc' },
       });

@@ -889,7 +889,7 @@ project/workspace remove without an intervening re-add) share the pending row un
 deduplicates: a later removal after a re-grant that did not rotate generation (old API on stage 1)
 inserts a fresh revocation row and fresh outbox row with the same generation number. The api never
 calls LiveKit on these paths; the worker (`voice.access` queue, `VoiceRevocationProcessor`,
-concurrency 10) executes `removeParticipant` with `revokeTokenTs` and sets `completed_at` (inside
+concurrency 3) executes `removeParticipant` with `revokeTokenTs` and sets `completed_at` (inside
 the locked bare transaction, under the same state `FOR UPDATE` lock as `record`) only after LiveKit
 confirms (404 `not_found` counts). `outbox.processed_at`
 only means enqueued. BullMQ jobs have 5 attempts with exponential backoff (2 s base); after attempts
@@ -917,6 +917,7 @@ consumer for `voice.access` (so they never read that Redis queue).
 1. **Migrate first.** Run `20261225075102_voice_access_revocation` (`prisma migrate deploy`) before
    new containers: creates `voice_access_states` and `voice_access_revocations` (new tables only, no
    `ACCESS EXCLUSIVE` on existing tables) and backfills generation 1 for currently allowed pairs.
+   Writes to `channels` and `users`, message sends included, wait until it commits (ADR-0010 §2).
    Measure backfill duration and query plan on staging volume before production.
 2. **Roll ALL api replicas to UL-767 with `VOICE_ACCESS_PROTOCOL=legacy` (stage 1), keeping old
    pre-UL-767 workers and starting NO new UL-767 workers yet.** New UL-767 apis already write durable
@@ -931,18 +932,18 @@ NULL`) while old pre-UL-767 API replicas or their in-process `removeFromRooms` r
    `VOICE_ACCESS_PROTOCOL=legacy`.** Every api writer is now lock-aware UL-767 and the only voice
    worker executing RPCs is UL-767. New workers relay accumulated voice outbox rows (recovery also
    re-enqueues lost jobs after grace) and drain accumulated v1 operations (v1 skip decisions are made
-   only under locked `voice_access_states` `FOR UPDATE`: skip bare if locked generation changed or
-   locked `canReadChannelFacts` is true). Check that `voice_access_revocations` with `completed_at IS
+   only under locked `voice_access_states` `FOR UPDATE`: skip bare only if
+   `canReadChannelFacts` is true on the facts read under it). Check that `voice_access_revocations` with `completed_at IS
 NULL` drains to 0 / baseline before stage 2.
 5. **Stage 2: set `VOICE_ACCESS_PROTOCOL=generation` on ALL api replicas and ALL workers and
    recreate them (UL-767 images only).** New tokens use identity
    `v2:<lowerUserId>:<generation>` (stable within one membership, rotated on re-grant), new
    revocations use `protocol_version = 2`. A v2 revocation always removes the recorded generation
    identity `v2:<lowerUserId>:N`. It removes legacy bare `<lowerUserId>` **only under the locked
-   access gate**: worker locks channel and membership rows `FOR SHARE` plus `voice_access_states`
-   `FOR UPDATE` (same lock order as token signing), computes fresh DB cutoff `floor(clock)+1` inside
+   access gate**: worker locks only `voice_access_states` `FOR UPDATE` (never the channel or
+   membership rows, so nobody else in the channel waits for LiveKit), reads the access facts, computes fresh DB cutoff `floor(clock)+1` inside
    the transaction and checks `AccessService.canReadChannelFacts`. If user still has no read access,
-   bare `removeParticipant` runs **while locks are held**, then worker holds locks until DB clock is
+   bare `removeParticipant` runs **while that lock is held**, then worker holds it until DB clock is
    `>= cutoff + 0.1` s via `pg_sleep` (≤ ~1.1 s, 100 ms margin for NTP-synced clock skew) and only then
    writes `completed_at` in the same transaction and commits. Every old token has `nbf < cutoff`
    (revoked), while every token signed after lock release has whole-second `nbf >= cutoff` and is NOT
@@ -972,6 +973,11 @@ NULL` drains to 0 / baseline before stage 2.
     pods must be fully terminated before new UL-767 workers start**, after which the new workers
     recover and execute every still-pending row from Postgres without loss.
 - Never drop the new tables or outbox rows on rollback.
+
+**Switching voice off** (empty `LIVEKIT_*`). Removals then record no revocation, and rows that are
+still open wait without attempts or log lines; the recovery sweep finishes them once voice is on
+again. A call that is already running is not ended by a removal made while voice is off, so stop
+LiveKit as well (ADR-0010 §10).
 
 Losing **app Redis** (`REDIS_URL`, BullMQ jobs and Job Schedulers) is fully recoverable from Postgres
 by the recovery sweep (and unprocessed outbox rows by the relay). Losing **LiveKit Redis**

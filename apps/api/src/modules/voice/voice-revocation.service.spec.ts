@@ -43,14 +43,18 @@ function row(
   };
 }
 
-function setup(options: { protocol?: 'legacy' | 'generation'; lockedGeneration?: bigint } = {}) {
+function setup(options: { protocol?: 'legacy' | 'generation'; voiceOff?: boolean } = {}) {
   const repository = {
     lockStatesForRecord: vi.fn().mockResolvedValue([]),
     listPendingRevocationGenerations: vi.fn().mockResolvedValue(new Set<string>()),
     withLockedBareRevocation: vi.fn(),
     rotateGenerations: vi.fn().mockResolvedValue(undefined),
-    mintRevocationId: vi.fn().mockResolvedValueOnce(REV_ID_1).mockResolvedValueOnce(REV_ID_2),
-    insertRevocation: vi.fn().mockResolvedValue(undefined),
+    mintIds: vi.fn((_tx: unknown, count: number) =>
+      Promise.resolve(
+        count === 2 ? [OUTBOX_1, REV_ID_1] : [OUTBOX_1, OUTBOX_2, REV_ID_1, REV_ID_2],
+      ),
+    ),
+    insertRevocations: vi.fn().mockResolvedValue(undefined),
     findById: vi.fn(),
     findState: vi.fn(),
     freshRevokeCutoff: vi.fn().mockResolvedValue(CUTOFF),
@@ -79,17 +83,17 @@ function setup(options: { protocol?: 'legacy' | 'generation'; lockedGeneration?:
           workspaceRole: null,
           projectRole: null,
           channelRole: null,
-          generation: options.lockedGeneration ?? 2n,
         },
         CUTOFF,
       );
       await repository.markCompleted(revocationId);
     },
   );
-  const outbox = {
-    add: vi.fn().mockResolvedValueOnce({ id: OUTBOX_1 }).mockResolvedValueOnce({ id: OUTBOX_2 }),
+  const outbox = { addMany: vi.fn().mockResolvedValue(undefined) };
+  const rooms = {
+    enabled: options.voiceOff !== true,
+    removeParticipant: vi.fn().mockResolvedValue(undefined),
   };
-  const rooms = { removeParticipant: vi.fn().mockResolvedValue(undefined) };
   const access = {
     assertCanRead: vi.fn(),
     canReadChannelFacts: vi.fn().mockReturnValue(false),
@@ -126,32 +130,31 @@ describe('VoiceRevocationService.record / rotate (UL-767)', () => {
       [CHANNEL_B, CHANNEL_A],
       USER_ID,
     );
-    expect(outbox.add).toHaveBeenCalledTimes(2);
-    expect(outbox.add).toHaveBeenNthCalledWith(1, TX, 'voice.access_revoke_requested', {
-      revocationId: REV_ID_1,
-    });
-    expect(repository.insertRevocation.mock.calls).toEqual([
+    expect(outbox.addMany).toHaveBeenCalledExactlyOnceWith(TX, 'voice.access_revoke_requested', [
+      { id: OUTBOX_1, payload: { revocationId: REV_ID_1 } },
+      { id: OUTBOX_2, payload: { revocationId: REV_ID_2 } },
+    ]);
+    expect(repository.insertRevocations.mock.calls).toEqual([
       [
         TX,
-        {
-          id: REV_ID_1,
-          channelId: CHANNEL_A,
-          userId: USER_ID,
-          generation: 3n,
-          protocolVersion: 1,
-          jobId: OUTBOX_1,
-        },
-      ],
-      [
-        TX,
-        {
-          id: REV_ID_2,
-          channelId: CHANNEL_B,
-          userId: USER_ID,
-          generation: 1n,
-          protocolVersion: 1,
-          jobId: OUTBOX_2,
-        },
+        [
+          {
+            id: REV_ID_1,
+            channelId: CHANNEL_A,
+            userId: USER_ID,
+            generation: 3n,
+            protocolVersion: 1,
+            jobId: OUTBOX_1,
+          },
+          {
+            id: REV_ID_2,
+            channelId: CHANNEL_B,
+            userId: USER_ID,
+            generation: 1n,
+            protocolVersion: 1,
+            jobId: OUTBOX_2,
+          },
+        ],
       ],
     ]);
   });
@@ -164,10 +167,9 @@ describe('VoiceRevocationService.record / rotate (UL-767)', () => {
 
     await service.record(TX, { channelIds: [CHANNEL_A], userId: USER_ID });
 
-    expect(repository.insertRevocation).toHaveBeenCalledWith(
-      TX,
+    expect(repository.insertRevocations).toHaveBeenCalledWith(TX, [
       expect.objectContaining({ protocolVersion: 2 }),
-    );
+    ]);
   });
 
   it('propagates an outbox error so the membership transaction rolls back', async () => {
@@ -175,12 +177,12 @@ describe('VoiceRevocationService.record / rotate (UL-767)', () => {
     repository.lockStatesForRecord.mockResolvedValue([
       { channelId: CHANNEL_A, userId: USER_ID, generation: 1n },
     ]);
-    outbox.add.mockReset().mockRejectedValue(new Error('outbox failed'));
+    outbox.addMany.mockRejectedValue(new Error('outbox failed'));
 
     await expect(service.record(TX, { channelIds: [CHANNEL_A], userId: USER_ID })).rejects.toThrow(
       'outbox failed',
     );
-    expect(repository.insertRevocation).not.toHaveBeenCalled();
+    expect(repository.insertRevocations).not.toHaveBeenCalled();
   });
 
   it('deduplicates generations that already have a PENDING revocation and writes no outbox for them', async () => {
@@ -197,12 +199,12 @@ describe('VoiceRevocationService.record / rotate (UL-767)', () => {
       CHANNEL_A,
       CHANNEL_B,
     ]);
-    expect(outbox.add).toHaveBeenCalledTimes(1);
-    expect(repository.insertRevocation).toHaveBeenCalledTimes(1);
-    expect(repository.insertRevocation).toHaveBeenCalledWith(
-      TX,
+    expect(outbox.addMany).toHaveBeenCalledExactlyOnceWith(TX, 'voice.access_revoke_requested', [
+      { id: OUTBOX_1, payload: { revocationId: REV_ID_1 } },
+    ]);
+    expect(repository.insertRevocations).toHaveBeenCalledExactlyOnceWith(TX, [
       expect.objectContaining({ channelId: CHANNEL_B, generation: 1n, jobId: OUTBOX_1 }),
-    );
+    ]);
   });
 
   it('skips all inserts and outbox when every generation already has a PENDING revocation', async () => {
@@ -213,9 +215,24 @@ describe('VoiceRevocationService.record / rotate (UL-767)', () => {
     repository.listPendingRevocationGenerations.mockResolvedValue(new Set([`${CHANNEL_A}:3`]));
 
     await service.record(TX, { channelIds: [CHANNEL_A], userId: USER_ID });
-    expect(outbox.add).not.toHaveBeenCalled();
-    expect(repository.insertRevocation).not.toHaveBeenCalled();
-    expect(repository.mintRevocationId).not.toHaveBeenCalled();
+    expect(outbox.addMany).not.toHaveBeenCalled();
+    expect(repository.insertRevocations).not.toHaveBeenCalled();
+    expect(repository.mintIds).not.toHaveBeenCalled();
+  });
+
+  it('records nothing while voice is off, but still rotates so generations stay monotonic', async () => {
+    const { service, repository, outbox } = setup({ voiceOff: true });
+    repository.lockStatesForRecord.mockResolvedValue([
+      { channelId: CHANNEL_A, userId: USER_ID, generation: 1n },
+    ]);
+
+    await service.record(TX, { channelIds: [CHANNEL_A], userId: USER_ID });
+    expect(repository.lockStatesForRecord).not.toHaveBeenCalled();
+    expect(repository.insertRevocations).not.toHaveBeenCalled();
+    expect(outbox.addMany).not.toHaveBeenCalled();
+
+    await service.rotate(TX, { channelIds: [CHANNEL_A], userId: USER_ID });
+    expect(repository.rotateGenerations).toHaveBeenCalledExactlyOnceWith(TX, [CHANNEL_A], USER_ID);
   });
 
   it('delegates rotate with lowercased user id', async () => {
@@ -237,6 +254,23 @@ describe('VoiceRevocationService.execute (UL-767)', () => {
     expect(rooms.removeParticipant).not.toHaveBeenCalled();
     expect(repository.markCompleted).not.toHaveBeenCalled();
   });
+
+  it.each([1, 2])(
+    'skips a protocol %i row while voice is off and leaves it open for later',
+    async (protocolVersion) => {
+      const { service, repository, rooms } = setup({ voiceOff: true });
+      repository.findById.mockResolvedValue(row({ protocolVersion }));
+
+      await expect(service.execute(REV_ID_1)).resolves.toBe('skipped');
+      expect(rooms.removeParticipant).not.toHaveBeenCalled();
+      expect(repository.withLockedBareRevocation).not.toHaveBeenCalled();
+      expect(repository.markCompleted).not.toHaveBeenCalled();
+
+      rooms.enabled = true;
+      await expect(service.execute(REV_ID_1)).resolves.toBe('completed');
+      expect(repository.markCompleted).toHaveBeenCalledExactlyOnceWith(REV_ID_1);
+    },
+  );
 
   it('v2 removes ONLY generation identity of the row plus legacy bare, then marks completed', async () => {
     const { service, repository, rooms } = setup();
@@ -305,21 +339,8 @@ describe('VoiceRevocationService.execute (UL-767)', () => {
     expect(repository.markCompleted).not.toHaveBeenCalled();
   });
 
-  it('v1 skips and completes without RPC when LOCKED generation changed (re-add with rotate)', async () => {
-    const { service, repository, rooms, access } = setup({ lockedGeneration: 3n });
-    repository.findById.mockResolvedValue(row({ protocolVersion: 1, generation: 2n }));
-
-    await service.execute(REV_ID_1);
-
-    expect(rooms.removeParticipant).not.toHaveBeenCalled();
-    expect(repository.waitForBareCutoff).not.toHaveBeenCalled();
-    expect(access.assertCanRead).not.toHaveBeenCalled();
-    expect(repository.findState).not.toHaveBeenCalled();
-    expect(repository.markCompleted).toHaveBeenCalledWith(REV_ID_1);
-  });
-
   it('v1 skips and completes without RPC when LOCKED canReadChannelFacts is true', async () => {
-    const { service, repository, rooms, access } = setup({ lockedGeneration: 2n });
+    const { service, repository, rooms, access } = setup();
     repository.findById.mockResolvedValue(row({ protocolVersion: 1, generation: 2n }));
     access.canReadChannelFacts.mockReturnValue(true);
 
@@ -331,8 +352,8 @@ describe('VoiceRevocationService.execute (UL-767)', () => {
     expect(repository.markCompleted).toHaveBeenCalledWith(REV_ID_1);
   });
 
-  it('v1 removes bare and waits cutoff when LOCKED generation unchanged and locked read denied', async () => {
-    const { service, repository, rooms, access } = setup({ lockedGeneration: 2n });
+  it('v1 removes bare and waits cutoff when locked read is denied, whatever the generation is now', async () => {
+    const { service, repository, rooms, access } = setup();
     repository.findById.mockResolvedValue(row({ protocolVersion: 1, generation: 2n }));
     access.canReadChannelFacts.mockReturnValue(false);
 
@@ -357,7 +378,7 @@ describe('VoiceRevocationService.execute (UL-767)', () => {
   });
 
   it('v1 also never marks completed when the bare removal RPC fails', async () => {
-    const { service, repository, rooms } = setup({ lockedGeneration: 1n });
+    const { service, repository, rooms } = setup();
     repository.findById.mockResolvedValue(row({ protocolVersion: 1, generation: 1n }));
     rooms.removeParticipant.mockRejectedValue(new Error('rpc failed'));
 

@@ -13,7 +13,11 @@ export interface VoiceRoomClient {
   ): Promise<void>;
 }
 
-/** Seconds a LiveKit call may take: a removal must not hang on an unreachable server. */
+/**
+ * Seconds a LiveKit call may take, connection and body included: the worker makes one of its calls
+ * with a database connection and a voice state lock held. Below 5 s the SDK also makes one attempt
+ * only (no region failover), so this bounds the whole call.
+ */
 const LIVEKIT_REQUEST_TIMEOUT_SECONDS = 3;
 
 /**
@@ -59,6 +63,11 @@ export function isParticipantNotFound(error: unknown): boolean {
 @Injectable()
 export class VoiceRoomsService {
   constructor(@Inject(VOICE_ROOMS) private readonly rooms: VoiceRooms | null) {}
+
+  /** False while LIVEKIT_* is empty: no token can be issued and no LiveKit call can be made. */
+  get enabled(): boolean {
+    return this.rooms !== null;
+  }
 
   /**
    * Resolves when the participant was removed or was already absent (404 `not_found`). Throws when

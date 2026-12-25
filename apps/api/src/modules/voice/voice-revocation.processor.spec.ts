@@ -22,7 +22,7 @@ function job(name: string, data: unknown, attemptsMade = 0): Job {
 }
 
 function setup() {
-  const service = { execute: vi.fn().mockResolvedValue('completed') };
+  const service = { enabled: true, execute: vi.fn().mockResolvedValue('completed') };
   const repository = { listPendingBefore: vi.fn().mockResolvedValue([]) };
   const queue = {
     getJobState: vi.fn().mockResolvedValue('waiting'),
@@ -44,6 +44,13 @@ afterEach(() => {
 });
 
 describe('VoiceRevocationProcessor.process (UL-767)', () => {
+  it('runs few jobs at once, so a hanging LiveKit leaves the database pool to other queues', () => {
+    // The metadata key of @nestjs/bullmq's @Processor worker options.
+    expect(Reflect.getMetadata('bullmq:worker_metadata', VoiceRevocationProcessor)).toMatchObject({
+      concurrency: 3,
+    });
+  });
+
   it('executes a revoke job by revocationId', async () => {
     const { processor, service } = setup();
     await processor.process(job('revoke', { revocationId: REV_ID }, 2));
@@ -111,6 +118,25 @@ describe('VoiceRevocationProcessor scheduler (UL-767)', () => {
 });
 
 describe('VoiceRevocationProcessor.recover (UL-767)', () => {
+  it('does nothing while voice is off and picks the open rows up once it is on', async () => {
+    const { processor, service, repository, queue } = setup();
+    repository.listPendingBefore.mockResolvedValue([
+      { id: REV_ID, jobId: JOB_ID, createdAt: new Date() },
+    ]);
+    const retry = vi.fn().mockResolvedValue(undefined);
+    // The job a worker without voice finished as `skipped`.
+    queue.getJobState.mockResolvedValue('completed');
+    queue.getJob.mockResolvedValue({ retry });
+
+    service.enabled = false;
+    await expect(processor.recover()).resolves.toEqual({ examined: 0, retried: 0, added: 0 });
+    expect(repository.listPendingBefore).not.toHaveBeenCalled();
+    expect(retry).not.toHaveBeenCalled();
+
+    service.enabled = true;
+    await expect(processor.recover()).resolves.toMatchObject({ examined: 1, retried: 1 });
+  });
+
   it('skips live jobs and leaves failed/completed to retry and unknown to re-add with same jobId', async () => {
     const { processor, repository, queue } = setup();
     vi.useFakeTimers({ toFake: ['Date'] });

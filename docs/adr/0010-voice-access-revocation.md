@@ -48,8 +48,8 @@ and its acceptance, project `PUBLIC` by `addProjectMember`, and workspace `DM`/`
 ### 2. Migration, backfill and lazy states
 
 - Created with `pnpm db:new voice_access_revocation`; existing `main` migrations are untouched.
-- Both tables are new, so indexes are created directly on them; `CREATE INDEX CONCURRENTLY` and long
-  locks on hot existing tables are unnecessary.
+- Both tables are new, so indexes are created directly on them; `CREATE INDEX CONCURRENTLY` is not
+  needed.
 - The backfill inserts generation `1` with `INSERT … SELECT … ON CONFLICT DO NOTHING` for currently
   allowed pairs of an active user (`users.deactivated_at IS NULL`):
   - `PUBLIC`: workspace membership + project membership + non-null `project_id`;
@@ -57,7 +57,11 @@ and its acceptance, project `PUBLIC` by `addProjectMember`, and workspace `DM`/`
   - `DM`/`GROUP`: workspace membership + `channel_members` row.
 - The backfill runs plain `SELECT`s on `users`, `workspace_members`, `project_members`,
   `channel_members` and `channels`: it does not rewrite them and never takes `ACCESS EXCLUSIVE` on
-  them. Its duration and query plan must still be measured on a staging-sized dataset before deploy.
+  them. Writes do wait, though: `ADD FOREIGN KEY` takes `SHARE ROW EXCLUSIVE` on `channels` and
+  `users`, and the backfill runs after it in the same transaction, so until the migration commits
+  every write to those two tables waits, message sends included (they lock and update the channel
+  row). Reads are not blocked. At our size this is short; measure the duration and the query plan on
+  a staging-sized dataset before deploy.
 - Rows for pairs that gain access after backfill (including through an old API during rolling
   deploy) are created lazily at generation 1 by token issuance and removal
   (`INSERT … ON CONFLICT DO NOTHING`). Only an actual re-grant after a removal rotates the
@@ -71,7 +75,8 @@ Membership changes and revocations commit or roll back together:
   the `channel_members` row was actually deleted, for PRIVATE removal, PRIVATE leave and GROUP leave.
 - `WorkspaceRepository.removeProjectMember` (admin remove and `leaveProject` self-leave) records for
   every channel of the project read inside the transaction after memberships are locked.
-- `WorkspaceRepository.removeMember` records for every channel of the workspace read inside the
+- `WorkspaceRepository.removeMember` records for every `PUBLIC` and `PRIVATE` channel of the workspace
+  and for the removed user's own `DM`/`GROUP` channels (not other people's), read inside the
   transaction after `workspace_members` is deleted under `FOR UPDATE`. Post-commit channel listing,
   `VoiceRoomsService.removeFromRooms` and its fallback lists are removed. `channel:removed` UI hints
   and task/handover announcements are unchanged and still happen after commit.
@@ -98,12 +103,12 @@ pending rows**, never against completed ones:
    `(userId, channelIds)` (`listPendingRevocationGenerations`). Postgres `READ COMMITTED` gives each
    statement a fresh snapshot, so pending rows committed by a concurrent `record` while this
    transaction waited on the state lock are visible and skipped.
-3. It calls `OutboxService.add` and inserts `voice_access_revocations` (with fresh `id` and fresh
-   `job_id = outbox.id`) **only** for states whose `(channelId, generation)` has no pending row.
+3. It writes the outbox rows (`OutboxService.addMany`) and the `voice_access_revocations` rows (fresh
+   `id`, fresh `job_id = outbox.id`), each as one batch insert, **only** for states whose `(channelId, generation)` has no pending row.
    Partial unique index `voice_access_revocations_pending_generation_key (channel_id, user_id,
 generation) WHERE completed_at IS NULL` backs this invariant in the database.
 
-`VoiceRevocationRepository.insertRevocation` is the single production writer of
+`VoiceRevocationRepository.insertRevocations` is the single production writer of
 `voice_access_revocations`, and `record` always holds state `FOR UPDATE` when calling it — so two
 concurrent `record` transactions cannot both pass the post-lock pending check and hit `P2002`.
 
@@ -118,7 +123,7 @@ completion commits after `record` finishes waiting on the state lock.
 
 Why skipping an already-**pending** row is safe even with old-API re-grant without rotate: a pending
 row's LiveKit RPCs have either not completed yet or are about to run/retry (recovery). When its bare
-step executes, it evaluates `canReadChannelFacts` on freshly locked membership rows **at execution
+step executes, it evaluates `canReadChannelFacts` on membership rows read under the state lock **at execution
 time** and only then removes bare (or skips bare because access is genuinely restored at that
 moment). If the user lost access a second time and the first row still ends up skipping bare because
 a later re-grant restored access before its bare lock, that later access is genuinely permitted now;
@@ -143,17 +148,17 @@ Lock order is **channel row → membership rows (`workspace_members`, `project_m
      or wrong slug → `404 channel.not_found`.
   2. `workspace_members` (+ active `users`) `FOR SHARE`, then `project_members` `FOR SHARE` (if
      `project_id`), then `channel_members` `FOR SHARE` (if non-`PUBLIC`).
-  3. Ensure `voice_access_states` row, then `SELECT … FOR SHARE` of the state row.
-  4. Inside the callback, `VoiceService` checks `AccessService.canReadChannelFacts` (`404
-channel.not_found` on denial), archive (`403 voice.channel_archived`), LiveKit configuration
-     (`503 voice.unavailable`), picks identity and awaits `toJwt()` **before** releasing locks.
+  3. `VoiceService` checks `AccessService.canReadChannelFacts` (`404 channel.not_found` on denial) and
+     the archive (`403 voice.channel_archived`). A refused caller never asks for the state lock: they
+     would queue behind a running bare removal while holding the channel row.
+  4. Ensure `voice_access_states` row, then `SELECT … FOR SHARE` of the state row.
+  5. LiveKit configuration (`503 voice.unavailable`), identity and `toJwt()`, **before** releasing
+     locks.
 - Removals take channel `FOR UPDATE` (channel paths) or `workspace_members` / `project_members` `FOR
 UPDATE` on the target (workspace/project paths) first, delete memberships, then take
   `voice_access_states` `FOR UPDATE` in sorted channel id order.
-- Both token issuance and worker bare-identity removal call the single shared implementation
-  `VoiceRevocationRepository.lockVoiceFactsInTx(tx, channelId, userId, { stateMode, slug? })`:
-  identical channel and membership `FOR SHARE` SQL and identical lock order, differing only in the
-  final `voice_access_states` lock (`FOR SHARE` for token signing, `FOR UPDATE` for bare removal).
+- The worker's bare removal takes **only** `voice_access_states` `FOR UPDATE`, then reads the channel
+  and membership facts with one plain `SELECT` (`withLockedBareRevocation`).
 
 Therefore a removal either waits for an in-flight token signing and then revokes the issued token
 (its fresh `revokeTokenTs` exceeds the token's `nbf`), or commits first and the waiting token
@@ -161,34 +166,47 @@ transaction re-reads the deleted membership under `FOR SHARE` and answers 404 wi
 `AccessService.assertCanRead` outside the transaction is never used as the bare-removal security
 boundary either.
 
-**Lock safety of the worker's bare-removal transaction (`withLockedBareRevocation`):**
+**Why the state lock alone is enough for the worker.** The worker (W) holds the state from before it
+reads the facts until the RPC has returned and the clock has passed the cutoff. Every transaction
+that could make its decision wrong needs the same state row, as its last lock: signing a token (T,
+`FOR SHARE`), re-adding (A, `rotate`) and removing (R, `record`, `FOR UPDATE`). `READ COMMITTED` gives
+W's `SELECT` a snapshot taken after the lock was granted, so it sees everything those transactions
+committed. "Bare step" is the same in both protocols; protocol 2 first removes `v2:<user>:N` with its
+own cutoff, outside any transaction.
 
-- It acquires channel `FOR SHARE` and memberships `FOR SHARE` **before** requesting `voice_access_states
-FOR UPDATE` — identical prefix order to `withTokenAccess`. It never holds a state lock while waiting
-  on channel or membership locks.
-- Who else holds `voice_access_states` `FOR UPDATE`/write locks? `record` (`lockStatesForRecord`) and
-  `rotateGenerations` (`ON CONFLICT DO UPDATE`), both holding their channel/membership locks before
-  the state lock. Row-lock order of the three rotate paths relative to the invite row lock:
-  - channel `acceptInvite` (PRIVATE): locks channel `FOR UPDATE` → memberships → `channel_members`
-    insert → `afterGranted` (`rotate` state locks); after rotate only a plain unlocked
-    `findUniqueOrThrow` SELECT.
-  - `addProjectMember`: users/wm/pm locks → `project_members` insert → `afterGranted` (`rotate`); after
-    rotate only `SELECT clock_timestamp()` (no row locks).
-  - workspace `acceptInvite`: user row `FOR UPDATE` → `workspace_members` insert → **`invite.updateMany`
-    (takes `FOR UPDATE` row lock on the `invites` row)** → plain unlocked `channel.findMany` SELECT →
-    `afterJoined` (`rotate` state locks) → `return`. Here `invite.updateMany` runs **before** `rotate`
-    in code (`afterJoined` is placed after invite consumption deliberately), so the invite row lock
-    is taken **before** voice-state locks and no row lock of any kind is taken after state locks.
-    Even without that ordering, no code path holds an `invites` row lock and then requests a
-    `voice_access_states` lock (`createInvite`/`revokeInvite` lock `workspace_members` before `invites`
-    and never touch voice states; token signing and bare removal never read `invites`), so no cycle
-    `invites → voice_access_states` exists anywhere. With `afterJoined` after `invite.updateMany` the
-    graph has no `state → invite` edge either. Therefore none of the rotate writers can hold a state
-    lock while waiting on a lock held by the worker's bare-removal transaction.
-- The bare-removal transaction is wrapped in `withDeadlockRetry` (a rare `40P01` victim rolls back and
-  re-runs the whole locked check + RPC safely) and has a bounded transaction timeout of `15_000` ms
-  while LiveKit's RPC timeout is `3_000` ms. If it times out or RPC fails, no `completedAt` is written
-  and BullMQ/recovery retries.
+| Order                                                               | Protocol 1 (`legacy`, bare identity)                                                                                                                                        | Protocol 2 (`generation`)                                                                                                                              |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| T, R, W                                                             | R waits for T's membership locks, so R commits after the signing. W runs after R: its cutoff is later than the token's `nbf`, the token and the session end.                | The same for `v2:<user>:N`: its cutoff is read after R committed. The bare step also ends a bare session from before the switch.                       |
+| R, T                                                                | T re-reads the memberships under its locks and answers 404. Nothing is signed.                                                                                              | The same.                                                                                                                                              |
+| R, W running, T of the removed user                                 | T answers 404 without asking for the state lock.                                                                                                                            | The same.                                                                                                                                              |
+| R, A, T, W                                                          | W sees access and skips the RPC. The new call stays; an old bare session stays too (accepted, §7).                                                                          | `v2:<user>:N` ends, `N+1` is never named. The bare step sees access and skips.                                                                         |
+| R, W running, A, T                                                  | A waits for the state lock in `rotate`, so it commits after the cutoff has passed. T signs after A: `nbf >= cutoff`, the token is valid.                                    | The same for the bare step. During the generation RPC A does not wait, and does not need to: its tokens carry `N+1`.                                   |
+| R, W running, access granted by a write that takes no state lock, T | The grant commits at once. T sees it, waits for the state lock, signs after the cutoff: valid.                                                                              | The same if the token is bare. Every grant of this release rotates; one that does not may only come from an old api, which must not run beside W (§8). |
+| R, A, T, R2, W                                                      | R2 waits for T, then adds a row for `N+1`. W on the old row sees no access and ends the bare session; the row of `N+1` repeats it. Both are right.                          | Each row ends its own generation; the bare step as in protocol 1.                                                                                      |
+| R, W running, R2 (no A between)                                     | R2 waits for the state lock in `record`. If W has completed the row by then, R2 adds a new one: one more RPC, no loss. If W failed, the row is still open and R2 shares it. | The same.                                                                                                                                              |
+| R, R2, W                                                            | R2 finds the pending row and shares it. W reads the facts later than both.                                                                                                  | The same: no token of `N` can be signed between R and R2.                                                                                              |
+
+- **A token for a lost membership signed after the cutoff:** impossible. T holds its membership rows
+  `FOR SHARE` until it has signed, so the removal commits later, and the cutoff is read later still.
+- **A new allowed call ended by an old operation:** impossible for a token signed by this release.
+  Either W saw the access and skipped, or the token was signed after W's cutoff.
+- **A deadlock through W:** impossible. W asks for the state as its first lock, holding nothing. After
+  it, it writes only its own revocation row, which nobody else locks. A transaction that waits for
+  nothing while others wait for it is not part of a cycle. (`withDeadlockRetry` around it stays as a
+  guard; a retry is safe.)
+
+**One lock order everywhere:** channel → memberships → (`invites`) → `voice_access_states`, several
+states in ascending channel id order, and no row lock after them. In the three `rotate` paths:
+
+- channel `acceptInvite` (PRIVATE): channel `FOR UPDATE` → memberships → `channel_members` insert →
+  `rotate`; then only a plain `SELECT`;
+- `addProjectMember`: users and membership locks → `project_members` insert → `rotate`; then only
+  `SELECT clock_timestamp()`;
+- workspace `acceptInvite`: user row → `workspace_members` insert → `invite.updateMany` → plain
+  `SELECT` of channels → `rotate`. The invite is updated before `rotate` on purpose.
+
+The bare-removal transaction has a timeout of `15_000` ms, the RPC one of `3_000` ms. If it times out
+or the RPC fails, no `completedAt` is written and BullMQ or the recovery retries.
 
 ### 5. Execution, cutoff and outbox
 
@@ -196,19 +214,18 @@ FOR UPDATE` — identical prefix order to `withTokenAccess`. It never holds a st
   `voice.access` (`QUEUES.voiceAccess`), job name `revoke`, options `attempts: 5`,
   `backoff: { type: 'exponential', delay: 2_000 }`. Job id is the outbox id.
 - `record` in one transaction: ensure + lock states `FOR UPDATE` in channel-id order → read existing
-  **pending** `(channelId, generation)` revocations (`listPendingRevocationGenerations`) → for each
-  state without a pending revocation: mint `revocationId` (`SELECT uuidv7()`), call
-  `OutboxService.add(tx, 'voice.access_revoke_requested', { revocationId })` (returns outbox row
-  `id`), and insert `voice_access_revocations` with that `id` and `job_id = outbox.id`
+  **pending** `(channelId, generation)` revocations (`listPendingRevocationGenerations`) → for the
+  states without a pending revocation: mint two ids each (`mintIds`, `uuidv7()`), insert the outbox
+  rows (`OutboxService.addMany`) and then the `voice_access_revocations` rows with
+  `job_id = outbox.id`. The number of queries does not depend on the number of channels
   (`protocol_version` from config at record time: `1` for `legacy`, `2` for `generation`). States
   with an existing **pending** revocation get neither a second revocation nor a second outbox row;
   states with only **completed** rows get a fresh pair of rows (§3).
 - Processors run only in `WorkerModule` (via `VoiceWorkerModule`, never `AppModule`).
 - Low-level `VoiceRoomsService.removeParticipant(channelId, identity, revokeTokenTs)` calls LiveKit
   `removeParticipant(room, identity, { revokeTokenTs })`. Only `ServerError` with `status === 404`
-  and `code === 'not_found'` is treated as already absent; any other 404 or error throws. When voice
-  is not configured (`VOICE_ROOMS` is `null`) it throws, so operations stay pending until LiveKit is
-  configured again. No in-process retry loop and no tokens or secrets in logs.
+  and `code === 'not_found'` is treated as already absent; any other 404 or error throws. One attempt
+  with a 3 s limit (`requestTimeout`). While voice is off it is not called at all (§10). No in-process retry loop and no tokens or secrets in logs.
 - **Cutoff:** every execution attempt uses a fresh database clock cutoff
   `floor(extract(epoch from clock_timestamp())) + 1`, not the historical `created_at`. LiveKit
   refuses a cutoff older than 60 s, and Postgres `now()` is transaction start, which can predate a
@@ -220,9 +237,12 @@ FOR UPDATE` — identical prefix order to `withTokenAccess`. It never holds a st
   `COALESCE(completed_at, clock_timestamp())` — never outside state lock and never before required
   RPCs. Generation identity RPC (`v2:...:N`) runs before that transaction, outside locks. Any error
   throws back to BullMQ without setting `completedAt`.
-- Processor concurrency is `10` (`@Processor(QUEUES.voiceAccess, { concurrency: 10 })`) so multiple
-  channels' bare cutoff waits overlap on different state rows instead of serializing at 1 job/s.
-  back to BullMQ without setting `completedAt`.
+- Processor concurrency is `3` (`VOICE_ACCESS_CONCURRENCY`). Each bare step holds one database
+  connection for the RPC and the cutoff wait (up to ~4 s) and the worker's pool has 10, shared with
+  the outbox relay and every other queue: a LiveKit that hangs may take 3 of them, not all. Above 1,
+  so the cutoff waits of one large removal still overlap. The price is speed: a removal from 100
+  channels where the user has no access ends its last call after roughly 20–40 s (estimate). New
+  tokens are refused from the commit on, whatever the queue does.
 
 ### 6. Recovery
 
@@ -258,22 +278,20 @@ Env var `VOICE_ACCESS_PROTOCOL` ∈ `legacy` | `generation`, default `legacy`, v
   the bare lowercase `userId`.
 - **Stage 1 — `legacy` (code/identity mode):** migration applied before new containers. New UL-767
   APIs sign bare identities but serialize token issuance under §4 locks and write
-  `protocol_version = 1` revocations. A **v1 operation** (`completeBareUnderLock(row, true)`) makes
+  `protocol_version = 1` revocations. A **v1 operation** (`completeBareUnderLock(row)`) makes
   its skip-or-remove decision **exclusively on data read under the state `FOR UPDATE` lock**:
-  - skip bare RPC (and write `completed_at` in the same lock-holding transaction) when locked
-    `voice_access_states.generation !== row.generation` (re-add with rotate happened: generation
-    `N+1` has its own pending revocation row from `record`, so ending bare under v1's N is safe) OR
-    `AccessService.canReadChannelFacts` on `FOR SHARE` membership facts under lock is `true`;
-  - otherwise (locked generation still `row.generation` AND locked `canReadChannelFacts` false)
-    execute bare `removeParticipant` + `waitForBareCutoff` under those same locks and write
-    `completed_at` before releasing them. A DB error reading locked facts rolls back the tx before
-    any RPC and throws to BullMQ for retry — never removes bare on a failed read.
+  - skip bare RPC (and write `completed_at` in the same lock-holding transaction) when
+    `AccessService.canReadChannelFacts` is `true` on the facts read under that lock;
+  - otherwise execute bare `removeParticipant` + `waitForBareCutoff` under the same lock and write
+    `completed_at` before releasing it. The current generation plays no part: a user re-added and
+    removed again has no access, so ending the bare session is right. A DB error reading the facts
+    rolls back the tx before any RPC and throws to BullMQ for retry.
   - **No external `assertCanRead` or pre-lock `findState` is used in `execute` for v1 at all.** An
     external read's result can be stale by the time the worker takes `state FOR UPDATE`, and
     pending dedup means a second removal can arrive between that stale read and the lock without
     inserting another row (the failure fixed after review 3). Locked-only decision makes pending
-    dedup safe: whichever committed removal was latest before the worker acquired `FOR SHARE`
-    membership locks is what `canReadChannelFacts` sees.
+    dedup safe: whichever committed removal was latest before the worker acquired the state
+    lock is what `canReadChannelFacts` sees.
 - **Stage 2 — `generation`:** precondition: every API replica that writes memberships or signs
   tokens has been replaced with the new version and old in-process retries have ended.
   - New tokens carry `v2:<lowerUserId>:<generation>`; new revocations are `protocol_version = 2`.
@@ -281,17 +299,17 @@ Env var `VOICE_ACCESS_PROTOCOL` ∈ `legacy` | `generation`, default `legacy`, v
     transaction: this identity belongs only to ended generation `N` and is never re-issued for `N+1`).
   - v2 execution then handles legacy bare `<lowerUserId>` via **`completeBareUnderLock`** — a
     lock-protected gate, never an unconditional RPC:
-    1. `withLockedBareRevocation` opens a transaction, locks channel `FOR SHARE`, memberships `FOR
-SHARE` and `voice_access_states` `FOR UPDATE` (§4), and computes a fresh DB clock cutoff
+    1. `withLockedBareRevocation` opens a transaction, locks only `voice_access_states` `FOR UPDATE`
+       (§4), reads the access facts with a plain `SELECT`, and computes a fresh DB clock cutoff
        `cutoff = floor(extract(epoch FROM clock_timestamp())) + 1` (`S + 1`, end of second `S`) inside
-       the transaction **after** locks are held.
-    2. It evaluates `AccessService.canReadChannelFacts` synchronously on those locked facts. If the
+       the transaction **after** the lock is held.
+    2. It evaluates `AccessService.canReadChannelFacts` synchronously on those facts. If the
        user **currently has read access** (re-added, access restored during mixed rollout or after
        rollback to `legacy`), bare RPC is **skipped entirely** — no cutoff, no `pg_sleep` — and
        `completed_at` is set under the same state lock (v1 early-skip branches also go through this
        wrapper so `completed_at` is never written without the state lock).
     3. Only when `canReadChannelFacts` is **`false`** does it call `removeParticipant` for bare
-       identity with that cutoff **while still holding the locks**. After the RPC succeeds it calls
+       identity with that cutoff **while still holding the state lock**. After the RPC succeeds it calls
        `VoiceRevocationRepository.waitForBareCutoff(tx, cutoff)` (all `pg_sleep`/`clock_timestamp` SQL
        stays in `*.repository.ts`):
        `SELECT pg_sleep(GREATEST(0.0, (cutoff - extract(epoch FROM clock_timestamp())) + 0.1))`.
@@ -304,29 +322,28 @@ SHARE` and `voice_access_states` `FOR UPDATE` (§4), and computes a fresh DB clo
     - Any `VoiceService` token signing (bare in `legacy` or `v2:` in `generation`) locks
       `voice_access_states` `FOR SHARE` before `toJwt()`. While the worker holds state `FOR UPDATE`
       from membership check through bare RPC return, no new token of any identity can be signed.
-      A token that signed before worker acquired locks was signed when user still had no access
-      (so user could not have obtained a new permitted bare token); a token signed after worker
+      A token signed before the worker got the lock belongs to an access that the worker's facts
+      show too, unless it has been removed since; a token signed after worker
       commits is signed after the bare `removeParticipant` RPC has already returned.
     - Every new-API re-grant path (`addProjectMember`, `acceptInvite`, workspace `acceptInvite`)
       takes `voice_access_states` row locks (`rotate` `ON CONFLICT DO UPDATE` or `record` `FOR UPDATE`)
       before committing re-add. If such a re-add commits after worker's bare step, it commits after
       worker's bare RPC already completed — so it never disconnects that permitted bare call. If it
-      commits before worker acquires locks, worker's `FOR SHARE` membership reads see the new
+      commits before worker acquires the state lock, worker's membership reads see the new
       membership rows and `canReadChannelFacts` returns `true` → bare is skipped. **Precondition of
       BOTH stages (§8 steps 3–4):** no UL-767 voice worker may run while any pre-UL-767 API that
       bypasses locks is still serving requests.
     - **Why the post-RPC cutoff wait makes `nbf` and cutoff disjoint:** cutoff is `S + 1`. Every
       token signed before/during removal has whole-second `nbf <= S < cutoff` and is revoked. While
-      the worker sleeps until DB clock `>= cutoff + 0.1` it still holds state `FOR UPDATE` (and
-      channel `FOR SHARE`), which blocks `rotate` (needed for new-API re-grant commit) and `FOR SHARE`
+      the worker sleeps until DB clock `>= cutoff + 0.1` it still holds state `FOR UPDATE`,
+      which blocks `rotate` (needed for new-API re-grant commit) and `FOR SHARE`
       token signing. Any new token signed **after** locks are released therefore has
       `nbf = floor(API_now) >= cutoff` — it is **never** revoked by this cutoff (`nbf < cutoff` is
       false). This assumes NTP-synchronized clocks between API and Postgres hosts — an assumption
       LiveKit `nbf` vs server-clock verification already requires for token auth to work at all.
-    - Holding locks across RPC + cutoff wait costs at most `~3 s RPC timeout + ~1.1 s sleep` inside a
-      `15 s` transaction timeout; a waiting token transaction (default 5 s Prisma tx timeout) only
-      ever waits behind a fast RPC + ≤1.1 s sleep (~1.15 s typical bound), never behind a hung RPC
-      because a timed-out RPC rolls back without sleeping.
+    - Holding the state lock across RPC + cutoff wait costs at most `~3 s RPC timeout + ~1.1 s sleep`
+      inside a `15 s` transaction timeout. A timed-out RPC rolls back without sleeping. Only the same
+      user's re-add, second removal or token in the same channel waits for it.
   - Dual bare removal is therefore preserved exactly when it is safe and needed — when the user
     **still has no access** (pre-v2 bare sessions of an un-re-added user are disconnected and their
     bare tokens revoked). Token TTL alone does not prove a pre-v2 bare call ended, which is why the
@@ -419,6 +436,24 @@ deploy` before any new UL-767 containers start (creates `voice_access_states` an
   revocation is still pending; token-rejoin protection against tokens signed before the cutoff is
   bounded by the 10-minute token TTL, exactly as before UL-767.
 
+### 10. Voice switched off (empty `LIVEKIT_*`)
+
+"Off" means `VOICE_ROOMS` is `null` (`VoiceRoomsService.enabled`). The token endpoint answers 503, so
+no token can be issued, and nothing could finish a revocation. While voice is off:
+
+- `record` writes nothing: no state, no revocation, no outbox row;
+- `rotate` still runs, so generations stay monotonic. Every re-grant gets a number that no earlier
+  token carries, and a missing state row means that no token was ever issued for the pair;
+- `execute` returns `skipped` and leaves the row open; `recover` returns at once. Rows recorded while
+  voice was on stay pending without attempts or log lines.
+
+When voice is on again, the recovery sweep of the worker retries the jobs of the open rows (or adds
+them back) and they finish by the usual rules.
+
+Not covered: someone who was in a call when voice was switched off and is removed while it is off.
+Their token expires within 10 minutes, but a LiveKit server that keeps running keeps the call until
+they hang up. When you switch voice off, stop or restart LiveKit too.
+
 ## Consequences
 
 - Access revocation survives API/worker restarts, BullMQ attempt exhaustion and total app Redis
@@ -435,12 +470,15 @@ deploy` before any new UL-767 containers start (creates `voice_access_states` an
   losslessly in Postgres (`Outbox.processed_at IS NULL`, `completed_at IS NULL`) and drain once the
   new worker starts after all old API pods have terminated. Config-only `generation` ↔ `legacy`
   rollback on UL-767 code needs no worker pause.
-- Legacy bare removal in the worker holds row locks (channel/memberships `FOR SHARE`, state `FOR
-UPDATE`) for the duration of ONE LiveKit RPC (timeout 3 s; transaction timeout 15 s, wrapped in
-  `withDeadlockRetry`). Only bare removal pays this RPC-under-lock cost; generation identity
-  `removeParticipant` runs outside any DB transaction. A slow LiveKit therefore delays concurrent
-  bare token signings and removals of the same memberships for up to the RPC timeout, then those
-  retries/requests proceed (or token requests after removal commit get 404 when access is denied).
+- Bare removal in the worker holds ONE row lock, the voice state of one user in one channel, for one
+  LiveKit RPC (3 s limit) and the cutoff wait (≤ ~1.1 s). Generation identity `removeParticipant` runs
+  outside any DB transaction. Nobody else in the channel waits: sends, read marks and other people's
+  membership changes take no lock the worker holds.
+- What does wait is a re-add or a second removal of the **same person** in the same channel during
+  that time, up to ~4 s for each such state. Those transactions already hold the channel row (PRIVATE
+  accept, remove and leave) or membership rows, so sends in that one channel can wait behind them for
+  the same time. While LiveKit hangs, a second removal that covers many channels can meet several
+  held states, reach Prisma's 5 s transaction limit and fail; it rolls back whole and can be repeated.
 - Worker count and queue count increase by one queue (`voice.access`) plus one recurring scheduler.
 - Monitoring should watch count and max age of `voice_access_revocations WHERE completed_at IS NULL`,
   and worker warnings on failed removal attempts.
@@ -468,15 +506,19 @@ UPDATE`) for the duration of ONE LiveKit RPC (timeout 3 s; transaction timeout 1
 - **Deciding v1 bare skip from external `assertCanRead` / pre-lock `findState` before locking state:**
   rejected — pending dedup can let a new removal commit between the stale external read and the
   worker's `state FOR UPDATE` lock, causing `skipBare` to mark the single shared pending row
-  completed without RPC. The decision is made only from locked facts and locked `generation`.
+  completed without RPC. The decision is made only from facts read under that lock.
 - **Checking `assertCanRead` outside locks before an unconditional v2 bare RPC:** rejected — a user
   can re-add and obtain a bare token between the check and the RPC; a DB access re-check alone does
-  not close that TOCTOU window. The check must be `canReadChannelFacts` on facts read `FOR SHARE`
-  with state `FOR UPDATE` held until the bare RPC returns.
-- **Serializing bare removal by holding `voice_access_states FOR UPDATE` while reading memberships
-  afterwards (state → memberships order):** rejected — inverts `record`/removal lock order
-  (memberships → state) and can deadlock. Bare removal uses the same channel/memberships → state
-  prefix order as token signing and `record`.
+  not close that TOCTOU window. The check must be `canReadChannelFacts` on facts read with state `FOR
+UPDATE` held until the bare RPC returns.
+- **Locking the channel and membership rows `FOR SHARE` in the worker before the state lock:**
+  rejected — every message send takes the channel row `FOR NO KEY UPDATE`, which conflicts with `FOR
+SHARE`, so nobody could send in the channel during the RPC and the cutoff wait, and for as long as
+  LiveKit does not answer. The locks add nothing: see the table in §4. Reading those rows after the
+  state lock with a plain `SELECT` takes no lock, so it cannot invert the lock order.
+- **Skipping a v1 bare removal because the generation has moved on:** rejected — it relied on the
+  second removal having its own row, which is not so when that removal happened while voice was off
+  (§10). Current access alone decides.
 - **Storing generation inside the JWT client-visible response or changing REST contracts:**
   unnecessary — LiveKit `identity` is inside the opaque signed JWT; `packages/contracts` and web are
   untouched.
@@ -487,6 +529,6 @@ UPDATE`) for the duration of ONE LiveKit RPC (timeout 3 s; transaction timeout 1
   rows: not needed for correctness (partial index keeps the pending scan small); can be added with
   general outbox retention.
 - Measuring backfill duration and `EXPLAIN` on production-sized staging data: operational step before
-  stage 1 deploy (no blocking DDL on existing tables is expected).
+  stage 1 deploy; writes to `channels` and `users` wait for its whole length (§2).
 - Live LiveKit `v1.14.0` verification results and manual rolling/rollback exercise: to be recorded in
   the PR's test section by the verifier.

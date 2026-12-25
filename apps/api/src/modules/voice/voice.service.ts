@@ -78,24 +78,16 @@ export class VoiceService {
     const roomPrefix = this.config.get('LIVEKIT_ROOM_PREFIX', { infer: true });
     // Blank still means voice is off (defence in depth; ConfigService reads only the validated
     // env since UL-585). Whether voice is on is not revealed to a caller who cannot read the channel.
-
     const response = await this.repository.withTokenAccess(
       slug,
       channelId,
       user.id,
-      async ({ channel, workspaceRole, projectRole, channelRole, generation }) => {
-        if (
-          !this.access.canReadChannelFacts({
-            channel,
-            workspaceRole,
-            projectRole,
-            channelRole,
-          })
-        ) {
-          throw apiError(404, 'channel.not_found');
-        }
+      (facts) => {
+        if (!this.access.canReadChannelFacts(facts)) throw apiError(404, 'channel.not_found');
         // An archive keeps the history readable but closes the channel to new activity (ADR-0002 §5).
-        if (channel.archivedAt !== null) throw apiError(403, 'voice.channel_archived');
+        if (facts.channel.archivedAt !== null) throw apiError(403, 'voice.channel_archived');
+      },
+      async ({ channel }, generation) => {
         if (!url?.trim() || !apiKey?.trim() || !apiSecret?.trim() || !roomPrefix?.trim()) {
           throw apiError(503, 'voice.unavailable');
         }

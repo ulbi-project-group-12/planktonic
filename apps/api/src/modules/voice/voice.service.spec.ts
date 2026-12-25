@@ -6,7 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../../core/access/access.service.js';
 import type { Env } from '../../core/config/env.js';
 import { generationVoiceIdentity, legacyVoiceIdentity } from './voice-identity.js';
-import type { VoiceRepository, VoiceTokenLockedFacts } from './voice.repository.js';
+import type { VoiceAccessFacts } from './voice-revocation.repository.js';
+import type { VoiceRepository } from './voice.repository.js';
 import { VoiceService } from './voice.service.js';
 
 // Test-only dummy credentials: LiveKit secrets are at least 32 characters.
@@ -21,9 +22,11 @@ const WORKSPACE_ID = '0193a4f2-0000-7000-8000-000000000001';
 const CHANNEL_ID = '0193A4F2-7C1D-7B3E-8F00-123456789ABC';
 const OTHER_CHANNEL_ID = '0193a4f2-7c1d-7b3e-8f00-999999999999';
 const USER = { id: '0193a4f2-0000-7000-8000-0000000000aa', name: 'Ada Lovelace' };
+/** What the locked transaction reads: the access facts and the voice generation. */
+type LockedFacts = VoiceAccessFacts & { generation: bigint };
 const NOW = new Date('2026-12-10T12:00:00.000Z');
 
-function facts(overrides: Partial<VoiceTokenLockedFacts> = {}): VoiceTokenLockedFacts {
+function facts(overrides: Partial<LockedFacts> = {}): LockedFacts {
   return {
     channel: {
       id: CHANNEL_ID.toLowerCase(),
@@ -44,7 +47,7 @@ function setup(
   options: {
     env?: Partial<Record<keyof typeof LIVEKIT, string>>;
     protocol?: 'legacy' | 'generation';
-    facts?: VoiceTokenLockedFacts | null;
+    facts?: LockedFacts | null;
     canRead?: boolean;
   } = {},
 ) {
@@ -56,14 +59,22 @@ function setup(
       AccessService.prototype.canReadChannelFacts.call({} as AccessService, input),
   );
   const access = { canReadChannelFacts };
+  /** Stands for the voice state lock, which the repository takes between `check` and `sign`. */
+  const lockState = vi.fn();
   const repository = {
     withTokenAccess: vi.fn(
       async (
         _slug: string,
         _channelId: string,
         _userId: string,
-        sign: (input: VoiceTokenLockedFacts) => Promise<unknown>,
-      ) => (locked === null ? null : sign(locked)),
+        check: (input: VoiceAccessFacts) => void,
+        sign: (input: VoiceAccessFacts, generation: bigint) => Promise<unknown>,
+      ) => {
+        if (locked === null) return null;
+        check(locked);
+        lockState();
+        return sign(locked, locked.generation);
+      },
     ),
   };
   const config = {
@@ -76,7 +87,7 @@ function setup(
     repository as unknown as VoiceRepository,
     config as unknown as ConfigService<Env>,
   );
-  return { service, access, repository };
+  return { service, access, repository, lockState };
 }
 
 /** The status and code of what `promise` rejects with. */
@@ -102,14 +113,16 @@ describe('VoiceService.issueToken (UL-441, UL-767)', () => {
     vi.restoreAllMocks();
   });
 
-  it('refuses a caller for whom canReadChannelFacts is false inside the locked callback', async () => {
-    const { service, access } = setup({ canRead: false });
+  it('refuses a caller who cannot read the channel before the voice state is locked', async () => {
+    const { service, access, lockState } = setup({ canRead: false });
 
     expect(await failure(service.issueToken('team', CHANNEL_ID, USER))).toEqual({
       status: 404,
       code: 'channel.not_found',
     });
     expect(access.canReadChannelFacts).toHaveBeenCalledOnce();
+    // Queueing for that lock behind a running removal would keep the channel row locked.
+    expect(lockState).not.toHaveBeenCalled();
   });
 
   it('applies the real ACL matrix to the locked membership facts (PUBLIC, PRIVATE, DM/GROUP)', async () => {
@@ -218,10 +231,11 @@ describe('VoiceService.issueToken (UL-441, UL-767)', () => {
       return originalToJwt.call(this);
     });
     vi.mocked(repository.withTokenAccess).mockImplementationOnce(
-      async (_slug, _channelId, _userId, sign) => {
+      async (_slug, _channelId, _userId, check, sign) => {
         insideTransaction = true;
         try {
-          return await sign(facts());
+          check(facts());
+          return await sign(facts(), 1n);
         } finally {
           insideTransaction = false;
         }

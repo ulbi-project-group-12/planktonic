@@ -521,19 +521,19 @@ by the partial unique index `WHERE completed_at IS NULL` under `voice_access_sta
 locks: narrower removals followed by wider ones while a row is still pending share it and never hit
 `P2002`, whereas a completed row never blocks a fresh revocation after a re-grant without rotate
 (old API on stage 1). `Outbox.processedAt` means only "enqueued by the relay"; the worker-only
-`VoiceRevocationProcessor` on queue `voice.access` (concurrency 10) calls LiveKit `removeParticipant`
+`VoiceRevocationProcessor` on queue `voice.access` (concurrency 3) calls LiveKit `removeParticipant`
 (3 s RPC timeout) and sets `completedAt` only after every required RPC succeeds or answers 404
 `not_found` — the `completed_at` write itself runs inside the locked bare transaction under the
 same state `FOR UPDATE` lock, so `record` never races a half-written completion. A v2 revocation
 always removes `v2:<userId>:<generation>` and removes legacy bare identity only when
-`AccessService.canReadChannelFacts` is `false` on facts locked `FOR SHARE` with state `FOR UPDATE`;
-after a successful bare RPC it holds locks until the DB clock passes `cutoff + 0.1` s (`pg_sleep`)
+`AccessService.canReadChannelFacts` is `false` on facts read while it holds the state `FOR UPDATE`
+(its only lock, so message sends never wait for LiveKit); after a successful bare RPC it holds the lock until the DB clock passes `cutoff + 0.1` s (`pg_sleep`)
 before writing `completed_at` and releasing locks, so old tokens (`nbf < cutoff`) are revoked while
 every token signed after lock release (`nbf >= cutoff`) is not — a re-added user's permitted bare
 call (including after rollback to `legacy`) is never disconnected or left with a revoked token.
-v1 skip-or-remove is likewise decided **only** on locked facts (`generation === row.generation`
-and `canReadChannelFacts` false under `state FOR UPDATE`), never on an external `assertCanRead`
-that could go stale before lock acquisition. Because locks serialize only lock-aware writers,
+v1 skip-or-remove is likewise decided **only** on `canReadChannelFacts` under that lock, never on an external `assertCanRead`
+that could go stale before lock acquisition. While voice is off (empty `LIVEKIT_*`) nothing is
+recorded or executed, open rows wait, and generations still rotate. Because locks serialize only lock-aware writers,
 rollout and code rollback must **never run a UL-767 voice worker while pre-UL-767 api replicas are
 live**: migrate → all UL-767 api in `legacy` while old workers leave voice outbox rows pending in
 Postgres → terminate all pre-UL-767 api pods → start new UL-767 workers in `legacy` and drain →
