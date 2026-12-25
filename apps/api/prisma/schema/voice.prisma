@@ -1,0 +1,49 @@
+// Voice access generations and durable LiveKit revocations (UL-767, ADR-0010). Membership tables
+// stay the only ACL (ADR-0002); `voice_access_states` is the single monotonic generation source
+// that survives membership removal. `completed_at` is set only after the LiveKit RPCs succeed (or
+// answer 404 not_found), never by the outbox relay, and always under the voice state's FOR UPDATE
+// lock. Several sequential completed rows may share `(channel_id, user_id, generation)` when access
+// was re-granted without rotating the generation; at most ONE pending row exists per generation.
+
+model VoiceAccessState {
+  channelId  String @map("channel_id") @db.Uuid
+  userId     String @map("user_id") @db.Uuid
+  /// Current voice access generation: 1 on first grant, +1 on each re-grant after a removal.
+  generation BigInt @default(1)
+
+  channel     Channel           @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  user        User              @relation(fields: [userId], references: [id], onDelete: Restrict)
+  revocations VoiceRevocation[]
+
+  @@id([channelId, userId])
+  @@map("voice_access_states")
+}
+
+// Raw SQL only (not expressed in Prisma schema, ADR-0003):
+// - partial UNIQUE index `voice_access_revocations_pending_generation_key
+//   (channel_id, user_id, generation) WHERE completed_at IS NULL` — deduplicates pending
+//   operations of the same generation without blocking a later act of revocation after a
+//   completed one;
+// - partial index `voice_access_revocations_pending_idx (created_at, id) WHERE completed_at IS NULL`,
+//   which the worker's recovery sweep scans;
+// - CHECK `voice_access_states_generation_check` (generation >= 1);
+// - CHECK `voice_access_revocations_generation_check` (generation >= 1);
+// - CHECK `voice_access_revocations_protocol_version_check` (protocol_version IN (1, 2)).
+model VoiceRevocation {
+  id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  channelId       String    @map("channel_id") @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  /// Generation this operation ends; never removes an identity of a newer generation.
+  generation      BigInt
+  /// Protocol at record time: 1 = legacy bare identity; 2 = generation + legacy bare identity.
+  protocolVersion Int       @map("protocol_version")
+  /// BullMQ job id: the `voice.access_revoke_requested` outbox id, written in the same transaction.
+  jobId           String    @unique @map("job_id") @db.Uuid
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// Null while the operation is still pending; set under voice state FOR UPDATE after RPCs.
+  completedAt     DateTime? @map("completed_at") @db.Timestamptz(3)
+
+  state VoiceAccessState @relation(fields: [channelId, userId], references: [channelId, userId], onDelete: Cascade)
+
+  @@map("voice_access_revocations")
+}

@@ -10,6 +10,7 @@ import { AccessToken, TrackSource, type VideoGrant } from 'livekit-server-sdk';
 import { AccessService } from '../../core/access/access.service.js';
 import type { Env } from '../../core/config/env.js';
 import { apiError } from '../../core/errors/api-error.js';
+import { generationVoiceIdentity, legacyVoiceIdentity } from './voice-identity.js';
 import { VoiceRepository } from './voice.repository.js';
 
 /**
@@ -51,9 +52,11 @@ function expiryOf(jwt: string): number {
 }
 
 /**
- * Join tokens of channel voice rooms (phase 15). Who may enter is decided here, by the same
- * `channel.read` rule as reading the channel (ADR-0002 §4); LiveKit only checks the signature, so
- * nobody gets a token for a room before that check passes.
+ * Join tokens of channel voice rooms (phase 15, UL-767 ADR-0010). Who may enter is decided by the
+ * same `channel.read` rule as reading the channel (`AccessService.canReadChannelFacts`, ADR-0002 §4),
+ * re-checked on facts read under row locks that serialize with every membership removal; `toJwt()`
+ * runs before those locks are released. Identity is bare user id in `legacy` protocol and
+ * `v2:<userId>:<generation>` in `generation` protocol.
  */
 @Injectable()
 export class VoiceService {
@@ -68,47 +71,62 @@ export class VoiceService {
     channelId: string,
     user: { id: string; name: string },
   ): Promise<VoiceTokenResponse> {
-    const workspaceId = await this.repository.findWorkspaceIdBySlug(slug);
-    // 404 for a channel the caller cannot read, as everywhere (ADR-0002 §0: no existence leak).
-    // The last database read before signing: a removal committed before it is seen here, and one
-    // committed after it revokes this token too (UL-442 cuts off at the end of its second).
-    const channel = await this.access.assertCanRead(user, channelId);
-    // An id minted under another workspace answers 404 under this slug, as GET channels/:id does.
-    if (workspaceId !== channel.workspaceId) throw apiError(404, 'channel.not_found');
-    // An archive keeps the history readable but closes the channel to anything new (ADR-0002 §5):
-    // a call is new activity, like sending a message.
-    if (channel.archivedAt !== null) throw apiError(403, 'voice.channel_archived');
-
+    const protocol = this.config.get('VOICE_ACCESS_PROTOCOL', { infer: true });
     const url = this.config.get('LIVEKIT_URL', { infer: true });
     const apiKey = this.config.get('LIVEKIT_API_KEY', { infer: true });
     const apiSecret = this.config.get('LIVEKIT_API_SECRET', { infer: true });
-    // Staging and prod share one LiveKit server, so every room name starts with this env prefix.
     const roomPrefix = this.config.get('LIVEKIT_ROOM_PREFIX', { infer: true });
     // Blank still means voice is off (defence in depth; ConfigService reads only the validated
-    // env since UL-585).
-    if (!url?.trim() || !apiKey?.trim() || !apiSecret?.trim() || !roomPrefix?.trim()) {
-      throw apiError(503, 'voice.unavailable');
-    }
+    // env since UL-585). Whether voice is on is not revealed to a caller who cannot read the channel.
 
-    const room = voiceRoomName(roomPrefix, channel.id);
-    const token = new AccessToken(apiKey, apiSecret, {
-      // The user id: UL-442 removes a participant by it when they lose access to the channel.
-      identity: user.id,
-      name: user.name,
-      // Seconds. Without it the SDK signs for 6 hours.
-      ttl: VOICE_TOKEN_TTL_SECONDS,
-    });
-    token.addGrant(voiceGrant(room));
-    // toJwt() stamps `nbf` with the signing time (the spec checks it): LiveKit's token revocation
-    // refuses a token whose `nbf` is before the cutoff of a removal (UL-442), so it relies on it.
-    // Async since SDK v2: without `await` the response would carry a Promise.
-    const jwt = await token.toJwt();
+    const response = await this.repository.withTokenAccess(
+      slug,
+      channelId,
+      user.id,
+      async ({ channel, workspaceRole, projectRole, channelRole, generation }) => {
+        if (
+          !this.access.canReadChannelFacts({
+            channel,
+            workspaceRole,
+            projectRole,
+            channelRole,
+          })
+        ) {
+          throw apiError(404, 'channel.not_found');
+        }
+        // An archive keeps the history readable but closes the channel to new activity (ADR-0002 §5).
+        if (channel.archivedAt !== null) throw apiError(403, 'voice.channel_archived');
+        if (!url?.trim() || !apiKey?.trim() || !apiSecret?.trim() || !roomPrefix?.trim()) {
+          throw apiError(503, 'voice.unavailable');
+        }
 
-    return VoiceTokenResponseSchema.parse({
-      token: jwt,
-      url,
-      room,
-      expiresAt: new Date(expiryOf(jwt) * 1000).toISOString(),
-    });
+        const room = voiceRoomName(roomPrefix, channel.id);
+        const identity =
+          protocol === 'generation'
+            ? generationVoiceIdentity(user.id, generation)
+            : legacyVoiceIdentity(user.id);
+        const token = new AccessToken(apiKey, apiSecret, {
+          identity,
+          name: user.name,
+          // Seconds. Without it the SDK signs for 6 hours.
+          ttl: VOICE_TOKEN_TTL_SECONDS,
+        });
+        token.addGrant(voiceGrant(room));
+        // toJwt() stamps `nbf` with the signing time and runs under the locks: a removal that
+        // commits after us revokes a cutoff covering this `nbf`; one that committed before us was
+        // already seen by the membership reads above and denied signing.
+        const jwt = await token.toJwt();
+
+        return VoiceTokenResponseSchema.parse({
+          token: jwt,
+          url,
+          room,
+          expiresAt: new Date(expiryOf(jwt) * 1000).toISOString(),
+        });
+      },
+    );
+
+    if (response === null) throw apiError(404, 'channel.not_found');
+    return response;
   }
 }

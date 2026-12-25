@@ -47,6 +47,7 @@ import { TaskDeadlineRepository } from './modules/tasks/task-deadline.repository
 import { TaskDueSoonProcessor } from './modules/tasks/task-due-soon.processor.js';
 import { TaskNotifierRepository } from './modules/tasks/task-notifier.repository.js';
 import { TaskNotifierService } from './modules/tasks/task-notifier.service.js';
+import { VoiceWorkerModule } from './modules/voice/voice.worker-module.js';
 
 /**
  * The worker process (worker.ts, UL-254): the same Nest codebase as the api, started as an
@@ -90,6 +91,8 @@ import { TaskNotifierService } from './modules/tasks/task-notifier.service.js';
     // The chat client (UL-382): only the worker calls the model.
     AiWorkerModule,
     AiRequestSweepModule,
+    // Durable LiveKit voice access revocations and recovery (UL-767).
+    VoiceWorkerModule,
   ],
   providers: [
     WorkerMaintenance,

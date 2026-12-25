@@ -198,6 +198,9 @@ services:
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-}
       LIVEKIT_ROOM_PREFIX: ${LIVEKIT_ROOM_PREFIX:-}
+      # Voice access protocol (UL-767, ADR-0010): empty = legacy (stage 1); worker inherits the
+      # same anchor so api and worker agree on identity and revocation rules.
+      VOICE_ACCESS_PROTOCOL: ${VOICE_ACCESS_PROTOCOL:-legacy}
     depends_on:
       postgres:
         condition: service_healthy

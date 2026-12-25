@@ -44,6 +44,8 @@ export const QUEUES = {
   aiCatalogSync: 'ai.catalog_sync',
   /** Every minute: AI requests whose `ai.generate` job is lost (UL-847). */
   aiRequestSweep: 'ai.request_sweep',
+  /** Durable LiveKit voice access revocations and their recovery sweep (UL-767, ADR-0010). */
+  voiceAccess: 'voice.access',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

@@ -163,6 +163,13 @@ const TASK_NOTIFICATION_OPTIONS = {
  * type removed from here while rows of it still wait is not lost: the relay skips types it does
  * not know, and the rows wait for a release that knows them.
  */
+/** Job name and BullMQ retry options of voice access revocations (UL-767, ADR-0010). */
+export const VOICE_REVOKE_JOB = 'revoke';
+export const VOICE_ACCESS_REVOKE_OPTIONS = {
+  attempts: 5,
+  backoff: { type: 'exponential', delay: 2_000 },
+} satisfies OutboxRoute['options'];
+
 export const OUTBOX_EVENTS = {
   /** Diagnostic (UL-256): the debug.ping job, enqueued through the outbox instead of directly. */
   'debug.ping': route({
@@ -262,6 +269,17 @@ export const OUTBOX_EVENTS = {
     // `seq` is a bigint: a string on the way.
     payload: z.object({ channelId: z.uuid(), seq: z.string().regex(/^[1-9]\d{0,18}$/) }),
     options: { priority: 10, attempts: 5, backoff: { type: 'exponential', delay: 5_000 } },
+  }),
+  /**
+   * Voice access ended (UL-767): recorded in the membership removal's transaction. `processedAt`
+   * on outbox only means enqueued; `voice_access_revocations.completed_at` is set by the worker only
+   * after LiveKit confirms (or answers 404 not_found), and recovery re-queues unfinished rows.
+   */
+  'voice.access_revoke_requested': route({
+    queue: QUEUES.voiceAccess,
+    job: VOICE_REVOKE_JOB,
+    payload: z.object({ revocationId: z.uuid() }),
+    options: VOICE_ACCESS_REVOKE_OPTIONS,
   }),
 } as const;
 

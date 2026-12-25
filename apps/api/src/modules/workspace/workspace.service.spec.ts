@@ -15,7 +15,7 @@ import type { PresenceService } from '../../core/realtime/presence/presence.serv
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import type { UnassignedTask } from '../tasks/tasks.repository.js';
 import { WorkspaceService } from './workspace.service.js';
-import type { VoiceRoomsService } from '../voice/voice-rooms.service.js';
+import type { VoiceRevocationService } from '../voice/voice-revocation.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { settingsStub } from '../../core/settings/settings.testing.js';
 import { Prisma } from '../../generated/prisma/client.js';
@@ -56,9 +56,8 @@ function setup() {
   const publishToTaskReaders = vi
     .fn<RealtimePublisher['publishToTaskReaders']>()
     .mockResolvedValue(undefined);
-  const removeFromRooms = vi
-    .fn<VoiceRoomsService['removeFromRooms']>()
-    .mockResolvedValue(undefined);
+  const voiceRecord = vi.fn<VoiceRevocationService['record']>().mockResolvedValue(undefined);
+  const voiceRotate = vi.fn<VoiceRevocationService['rotate']>().mockResolvedValue(undefined);
   const online = vi.fn<PresenceService['online']>();
   const canUpdateProject = vi.fn<AccessService['canUpdateProject']>().mockReturnValue(true);
   const service = new WorkspaceService(
@@ -89,7 +88,7 @@ function setup() {
       listAllReadableChannelIds,
     } as unknown as AccessService,
     { publish, publishToChannel, publishToTaskReaders } as unknown as RealtimePublisher,
-    { removeFromRooms } as unknown as VoiceRoomsService,
+    { record: voiceRecord, rotate: voiceRotate } as unknown as VoiceRevocationService,
     { online } as unknown as PresenceService,
     settingsStub(),
   );
@@ -121,7 +120,8 @@ function setup() {
     publish,
     publishToChannel,
     publishToTaskReaders,
-    removeFromRooms,
+    voiceRecord,
+    voiceRotate,
   };
 }
 
@@ -348,6 +348,7 @@ describe('WorkspaceService.removeMember', () => {
       'ADMIN',
       userId,
       expect.any(Function),
+      expect.any(Function),
     );
 
     // The repository re-checks the actor under the row lock with the same target role.
@@ -432,90 +433,36 @@ describe('WorkspaceService.removeMember', () => {
     await expect(service.removeMember(input.slug, userId, targetId)).resolves.toBeUndefined();
 
     expect(setupResult.publish).not.toHaveBeenCalled();
-    // The before-set and the voice-room fallback (UL-442, not awaited) both fail to read them.
-    await vi.waitFor(() => {
-      expect(logError).toHaveBeenCalledTimes(2);
-    });
-    expect(setupResult.removeFromRooms).not.toHaveBeenCalled();
+    expect(logError).toHaveBeenCalledTimes(1);
     logError.mockRestore();
   });
 
-  it('takes the removed member out of the calls of every channel of the workspace, read after the commit (UL-442)', async () => {
+  it('passes a transactional voice revocation callback to workspace removal (UL-767)', async () => {
     const setupResult = setup();
-    const { service, findBySlug, can, getWorkspaceRole, removeMember } = setupResult;
+    const { service, findBySlug, can, getWorkspaceRole, removeMember, voiceRecord } = setupResult;
     findBySlug.mockResolvedValue(workspace);
     can.mockResolvedValue(true);
     getWorkspaceRole.mockResolvedValue('MEMBER');
-    // `channel-new` is created after the before-set was read: the member may have joined its call.
-    setupResult.listChannelIds
-      .mockResolvedValueOnce(['channel-a', 'channel-dm', 'channel-never'])
-      .mockResolvedValue(['channel-a', 'channel-dm', 'channel-never', 'channel-new']);
-    setupResult.listAllReadableChannelIds
-      .mockResolvedValueOnce(['channel-a', 'channel-dm', 'other-workspace'])
-      .mockResolvedValueOnce(['other-workspace']);
-    removeMember.mockImplementation(() => {
-      expect(setupResult.removeFromRooms).not.toHaveBeenCalled();
-      return Promise.resolve({ handedOver: [], affectedTasks: [] });
+    removeMember.mockImplementation(async (...args) => {
+      const afterRemoved = args[5];
+      await afterRemoved?.({} as never, ['channel-a', 'channel-b']);
+      return { handedOver: [], affectedTasks: [] };
     });
 
     await service.removeMember(input.slug, userId, targetId);
 
-    await vi.waitFor(() => {
-      expect(setupResult.removeFromRooms).toHaveBeenCalledExactlyOnceWith(
-        ['channel-a', 'channel-dm', 'channel-never', 'channel-new'],
-        targetId,
-      );
+    expect(removeMember).toHaveBeenCalledExactlyOnceWith(
+      workspace.id,
+      targetId,
+      'MEMBER',
+      userId,
+      expect.any(Function),
+      expect.any(Function),
+    );
+    expect(voiceRecord).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      channelIds: ['channel-a', 'channel-b'],
+      userId: targetId,
     });
-    // The UI hint still names only the channels the member could read before.
-    expect(setupResult.publish).toHaveBeenCalledWith(`user:${targetId}`, 'channel:removed', {
-      channelIds: ['channel-a', 'channel-dm'],
-    });
-  });
-
-  it('uses the channels readable before when the workspace list fails after the commit', async () => {
-    const logError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
-    const setupResult = setup();
-    const { service, findBySlug, can, getWorkspaceRole, removeMember } = setupResult;
-    findBySlug.mockResolvedValue(workspace);
-    can.mockResolvedValue(true);
-    getWorkspaceRole.mockResolvedValue('MEMBER');
-    removeMember.mockResolvedValue({ handedOver: [], affectedTasks: [] });
-    setupResult.listChannelIds
-      .mockResolvedValueOnce(['channel-a', 'channel-b'])
-      .mockRejectedValue(new Error('db hiccup'));
-    setupResult.listAllReadableChannelIds
-      .mockResolvedValueOnce(['channel-a'])
-      .mockResolvedValueOnce([]);
-
-    await service.removeMember(input.slug, userId, targetId);
-
-    await vi.waitFor(() => {
-      expect(setupResult.removeFromRooms).toHaveBeenCalledExactlyOnceWith(['channel-a'], targetId);
-    });
-    logError.mockRestore();
-  });
-
-  it('falls back to every channel of the workspace when the readable ones could not be read', async () => {
-    const logError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
-    const setupResult = setup();
-    const { service, findBySlug, can, getWorkspaceRole, removeMember } = setupResult;
-    findBySlug.mockResolvedValue(workspace);
-    can.mockResolvedValue(true);
-    getWorkspaceRole.mockResolvedValue('MEMBER');
-    removeMember.mockResolvedValue({ handedOver: [], affectedTasks: [] });
-    setupResult.listChannelIds.mockResolvedValue(['channel-a', 'channel-b']);
-    setupResult.listAllReadableChannelIds.mockRejectedValueOnce(new Error('db hiccup'));
-
-    await service.removeMember(input.slug, userId, targetId);
-
-    // Not awaited by the removal: the fallback list is read afterwards.
-    await vi.waitFor(() => {
-      expect(setupResult.removeFromRooms).toHaveBeenCalledExactlyOnceWith(
-        ['channel-a', 'channel-b'],
-        targetId,
-      );
-    });
-    logError.mockRestore();
   });
 
   it('retries the whole removal with fresh access checks after a 40P01 deadlock', async () => {
@@ -986,6 +933,7 @@ describe('WorkspaceService.addProjectMember', () => {
       userId,
       targetId.toLowerCase(),
       expect.any(Function),
+      expect.any(Function),
     );
     expect(publish).toHaveBeenCalledExactlyOnceWith(
       `user:${targetId.toLowerCase()}`,
@@ -1223,7 +1171,7 @@ describe('WorkspaceService.removeProjectMember', () => {
   };
   const targetId = '019a8f00-0000-7000-8000-000000000006';
 
-  it('removes the target and announces project:removed, channel:removed and voice cleanup', async () => {
+  it('removes the target and announces project:removed and channel:removed', async () => {
     const setupResult = setup();
     const {
       service,
@@ -1238,7 +1186,6 @@ describe('WorkspaceService.removeProjectMember', () => {
     findProjectByKey.mockResolvedValue(project);
     can.mockResolvedValue(true);
     removeProjectMember.mockResolvedValue({
-      channelIds: ['channel-a', 'channel-b'],
       readableChannelIds: ['channel-a', 'channel-b'],
       handedOver: [{ channelId: 'channel-x', userId: 'successor' }],
       affectedTasks: [unassignedTask],
@@ -1264,13 +1211,8 @@ describe('WorkspaceService.removeProjectMember', () => {
       targetId.toLowerCase(),
       'admin_remove',
       expect.any(Function),
+      expect.any(Function),
     );
-    await vi.waitFor(() => {
-      expect(setupResult.removeFromRooms).toHaveBeenCalledExactlyOnceWith(
-        ['channel-a', 'channel-b', 'channel-c'],
-        targetId.toLowerCase(),
-      );
-    });
     expect(publish.mock.calls).toEqual([
       [
         `user:${targetId.toLowerCase()}`,
@@ -1314,7 +1256,6 @@ describe('WorkspaceService.removeProjectMember', () => {
     findProjectByKey.mockResolvedValue(project);
     can.mockResolvedValue(true);
     removeProjectMember.mockResolvedValue({
-      channelIds: ['channel-a', 'channel-new', 'channel-private'],
       readableChannelIds: ['channel-a', 'channel-new'],
       handedOver: [],
       affectedTasks: [],
@@ -1333,34 +1274,32 @@ describe('WorkspaceService.removeProjectMember', () => {
     });
   });
 
-  it('falls back to the transaction channel list when the post-commit voice-room read fails', async () => {
-    const logError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+  it('passes a transactional voice revocation callback to project removal (UL-767)', async () => {
     const setupResult = setup();
-    const { service, findBySlug, findProjectByKey, can, removeProjectMember } = setupResult;
+    const { service, findBySlug, findProjectByKey, can, removeProjectMember, voiceRecord } =
+      setupResult;
     findBySlug.mockResolvedValue(workspace);
     findProjectByKey.mockResolvedValue(project);
     can.mockResolvedValue(true);
-    removeProjectMember.mockResolvedValue({
-      channelIds: ['channel-a', 'channel-b'],
-      readableChannelIds: ['channel-a', 'channel-b'],
-      handedOver: [],
-      affectedTasks: [unassignedTask],
-      removedAt: new Date('2026-12-21T10:00:00.000Z'),
+    removeProjectMember.mockImplementation(async (...args) => {
+      await args[6]?.({} as never, ['channel-a', 'channel-b']);
+      return {
+        readableChannelIds: ['channel-a'],
+        handedOver: [],
+        affectedTasks: [],
+        removedAt: new Date('2026-12-21T10:00:00.000Z'),
+      };
     });
-    setupResult.listChannelIds.mockRejectedValue(new Error('db down'));
     setupResult.listAllReadableChannelIds
       .mockResolvedValueOnce(['channel-a'])
       .mockResolvedValueOnce([]);
 
     await service.removeProjectMember(input.slug, project.key, userId, targetId);
 
-    await vi.waitFor(() => {
-      expect(setupResult.removeFromRooms).toHaveBeenCalledExactlyOnceWith(
-        ['channel-a', 'channel-b'],
-        targetId.toLowerCase(),
-      );
+    expect(voiceRecord).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      channelIds: ['channel-a', 'channel-b'],
+      userId: targetId.toLowerCase(),
     });
-    logError.mockRestore();
   });
 
   it('retries the whole removal (access checks included) after a 40P01 and publishes once', async () => {
@@ -1376,7 +1315,6 @@ describe('WorkspaceService.removeProjectMember', () => {
       .mockResolvedValueOnce(['channel-a'])
       .mockResolvedValueOnce([]);
     removeProjectMember.mockRejectedValueOnce(deadlockError()).mockResolvedValueOnce({
-      channelIds: ['channel-a'],
       readableChannelIds: ['channel-a'],
       handedOver: [],
       affectedTasks: [],
@@ -1432,7 +1370,7 @@ describe('WorkspaceService.leaveProject', () => {
     description: '',
   };
 
-  it('leaves, announces project:removed to the actor and cleans up voice rooms', async () => {
+  it('leaves and announces project:removed to the actor', async () => {
     const setupResult = setup();
     const {
       service,
@@ -1447,7 +1385,6 @@ describe('WorkspaceService.leaveProject', () => {
     findProjectByKey.mockResolvedValue(project);
     can.mockResolvedValue(true);
     removeProjectMember.mockResolvedValue({
-      channelIds: ['channel-a'],
       readableChannelIds: ['channel-a'],
       handedOver: [],
       affectedTasks: [unassignedTask],
@@ -1471,13 +1408,8 @@ describe('WorkspaceService.leaveProject', () => {
       userId.toLowerCase(),
       'self_leave',
       expect.any(Function),
+      expect.any(Function),
     );
-    await vi.waitFor(() => {
-      expect(setupResult.removeFromRooms).toHaveBeenCalledExactlyOnceWith(
-        ['channel-a', 'channel-b'],
-        userId.toLowerCase(),
-      );
-    });
     expect(publish).toHaveBeenLastCalledWith(
       `user:${userId.toLowerCase()}`,
       PROJECT_REMOVED_EVENT,
@@ -1501,34 +1433,32 @@ describe('WorkspaceService.leaveProject', () => {
     });
   });
 
-  it('falls back to the transaction channel list when the post-commit voice-room read fails on leave', async () => {
-    const logError = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+  it('passes a transactional voice revocation callback on project leave', async () => {
     const setupResult = setup();
-    const { service, findBySlug, findProjectByKey, can, removeProjectMember } = setupResult;
+    const { service, findBySlug, findProjectByKey, can, removeProjectMember, voiceRecord } =
+      setupResult;
     findBySlug.mockResolvedValue(workspace);
     findProjectByKey.mockResolvedValue(project);
     can.mockResolvedValue(true);
-    removeProjectMember.mockResolvedValue({
-      channelIds: ['channel-a'],
-      readableChannelIds: ['channel-a'],
-      handedOver: [],
-      affectedTasks: [unassignedTask],
-      removedAt: new Date('2026-12-21T10:00:00.000Z'),
+    removeProjectMember.mockImplementation(async (...args) => {
+      await args[6]?.({} as never, ['channel-a']);
+      return {
+        readableChannelIds: ['channel-a'],
+        handedOver: [],
+        affectedTasks: [],
+        removedAt: new Date('2026-12-21T10:00:00.000Z'),
+      };
     });
-    setupResult.listChannelIds.mockRejectedValue(new Error('db down'));
     setupResult.listAllReadableChannelIds
       .mockResolvedValueOnce(['channel-a'])
       .mockResolvedValueOnce([]);
 
     await service.leaveProject(input.slug, project.key, userId);
 
-    await vi.waitFor(() => {
-      expect(setupResult.removeFromRooms).toHaveBeenCalledExactlyOnceWith(
-        ['channel-a'],
-        userId.toLowerCase(),
-      );
+    expect(voiceRecord).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      channelIds: ['channel-a'],
+      userId: userId.toLowerCase(),
     });
-    logError.mockRestore();
   });
 
   it('retries a deadlocked leave with repeated access checks', async () => {
@@ -1544,7 +1474,6 @@ describe('WorkspaceService.leaveProject', () => {
       .mockResolvedValueOnce(['channel-a'])
       .mockResolvedValueOnce([]);
     removeProjectMember.mockRejectedValueOnce(deadlockError()).mockResolvedValueOnce({
-      channelIds: ['channel-a'],
       readableChannelIds: ['channel-a'],
       handedOver: [],
       affectedTasks: [],
