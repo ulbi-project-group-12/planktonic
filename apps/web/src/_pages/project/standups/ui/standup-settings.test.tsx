@@ -567,3 +567,69 @@ it.each([
   await user.click(screen.getByRole('option', { name: '# daily' }));
   expect(screen.queryByText(/Выбранный канал больше недоступен/)).not.toBeInTheDocument();
 });
+
+it('leaves the field empty after an unsaved choice is lost, until the admin chooses again', async () => {
+  const [a, b] = channels;
+  const third = { id: '019a8f00-0000-7000-8000-000000000103', name: 'third', archivedAt: null };
+  let answer: unknown = { config: hiddenConfig, channels: [b, third], canManage: true };
+  const put = vi.fn();
+  server.use(
+    http.get(url, () => HttpResponse.json(answer as object)),
+    http.put(url, async ({ request }) => {
+      put(await request.json());
+      return HttpResponse.json({
+        config: { ...savedConfig, channelId: third.id, updatedAt: '2026-12-10T11:00:00.000Z' },
+        channels: [a, b, third],
+        canManage: true,
+      });
+    }),
+  );
+  const user = userEvent.setup();
+  const { queryClient } = renderWithApi(<StandupSettings workspaceSlug={slug} projectKey={key} />, {
+    locale: 'ru',
+  });
+  const reread = async (next: unknown) => {
+    answer = next;
+    await act(async () => {
+      await queryClient.invalidateQueries();
+      // The screen follows the answer by a timer tick.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+  };
+  const expectEmpty = () => {
+    expect(screen.getByText(/Выбранный канал больше недоступен/)).toBeInTheDocument();
+    expect(channelField()).toHaveTextContent('Выберите канал');
+  };
+  await screen.findByRole('heading', { name: 'Стендап' });
+  await user.click(channelField());
+  await user.click(screen.getByRole('option', { name: '# random' }));
+
+  // The saved channel is shown now, the chosen one is gone: neither is put in for the admin.
+  await reread({ config: savedConfig, channels: [a, third], canManage: true });
+  expectEmpty();
+  // Read once more with a change elsewhere in the list, then with the chosen channel back.
+  await reread({ config: savedConfig, channels: [a], canManage: true });
+  expectEmpty();
+  await reread({ config: savedConfig, channels: [a, b, third], canManage: true });
+  expectEmpty();
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+  await waitFor(() => {
+    expect(channelField()).toBeInvalid();
+  });
+  expect(put).not.toHaveBeenCalled();
+
+  await user.click(channelField());
+  await user.click(screen.getByRole('option', { name: '# third' }));
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+  expect(await screen.findByText('Настройки стендапа сохранены')).toBeInTheDocument();
+  expect(put).toHaveBeenCalledWith(expect.objectContaining({ channelId: third.id }));
+
+  // The saved state starts over: a later read moves the field again.
+  await reread({
+    config: { ...hiddenConfig, updatedAt: '2026-12-10T11:00:00.000Z' },
+    channels: [a, b],
+    canManage: true,
+  });
+  expect(channelField()).toHaveTextContent('Выберите канал');
+  expect(screen.getByText(/Канал стендапа скрыт от вас/)).toBeInTheDocument();
+});

@@ -184,25 +184,23 @@ function StandupForm({
     watch,
     setError,
     resetField,
-    setValue,
-    formState: { errors, dirtyFields },
+    formState: { errors },
   } = useForm<StandupFormValues>({
     resolver: zodResolver(standupFormSchema),
     defaultValues,
   });
-  // A later read may hide the channel, or show it, with nothing saved in between: the form is not
-  // remounted then, and the field must not keep a channel the caller may no longer know.
-  const channelChosen = dirtyFields.channelId === true;
+  // The admin's own choice, not saved yet: `null` before one is made, `''` once it has left the
+  // list (archived, closed). A lost choice stays empty until the next one, whatever is read then:
+  // the saved channel, or the lost one coming back, is not put in without a word.
+  const [choice, setChoice] = useState<string | null>(null);
+  if (choice && !settings.channels.some(({ id }) => id === choice)) setChoice('');
+  const choiceGone = choice === '';
+  // A later read may hide the saved channel, or show it, with nothing saved in between: the form is
+  // not remounted then, and the field must not keep a channel the caller may no longer know.
+  const channelId = choice ?? configuredChannelId;
   useEffect(() => {
-    if (!channelChosen) resetField('channelId', { defaultValue: configuredChannelId });
-  }, [channelChosen, configuredChannelId, resetField]);
-  // The same for a channel chosen here and not saved yet: once it is off the list (archived,
-  // closed), the choice is emptied, not swapped for the saved channel without a word.
-  const [chosenId, setChosenId] = useState<string | null>(null);
-  const choiceGone = chosenId !== null && !settings.channels.some(({ id }) => id === chosenId);
-  useEffect(() => {
-    if (choiceGone) setValue('channelId', '', { shouldDirty: true });
-  }, [choiceGone, setValue]);
+    resetField('channelId', { defaultValue: channelId });
+  }, [channelId, resetField]);
   const questions = useFieldArray({ control, name: 'questions' });
   const localTime = watch('localTime');
   const timeZone = watch('tz');
@@ -297,7 +295,7 @@ function StandupForm({
               value={field.value ? [field.value] : []}
               onValueChange={(values) => {
                 field.onChange(values[0] ?? '');
-                setChosenId(values[0] ?? null);
+                setChoice(values[0] ?? null);
                 onChange();
               }}
             />
