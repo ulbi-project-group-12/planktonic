@@ -69,6 +69,7 @@ function mention(id: string, overrides: Partial<NotificationItem> = {}): Notific
       deleted: false,
       channel: { type: 'PUBLIC', name: 'general', workspaceSlug: 'team' },
     },
+    task: null,
     ...overrides,
   };
 }

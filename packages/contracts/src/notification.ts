@@ -110,6 +110,33 @@ export const ThreadRepliesNotificationPayload = z.object({
 
 export type ThreadRepliesNotificationPayload = z.infer<typeof ThreadRepliesNotificationPayload>;
 
+/**
+ * What every task notification stores (docs/notifications.md, "task_*"): ids only. The key and the
+ * title come with the item's `task`, and only to whoever may read the task now.
+ */
+const TaskNotificationPayload = z.object({ taskId: z.uuid(), projectId: z.uuid() });
+
+/** `payload` of a `task_assigned`. */
+export const TaskAssignedNotificationPayload = TaskNotificationPayload.extend({
+  /** Who had the task before; `null` when nobody did. */
+  previousAssigneeId: z.uuid().nullable(),
+});
+
+export type TaskAssignedNotificationPayload = z.infer<typeof TaskAssignedNotificationPayload>;
+
+/** `payload` of a `task_blocked`. The blocking reason is not part of it. */
+export const TaskBlockedNotificationPayload = TaskNotificationPayload;
+
+export type TaskBlockedNotificationPayload = z.infer<typeof TaskBlockedNotificationPayload>;
+
+/** `payload` of a `task_due_soon`. */
+export const TaskDueSoonNotificationPayload = TaskNotificationPayload.extend({
+  /** The deadline the notification was about, ISO 8601. */
+  dueAt: z.iso.datetime(),
+});
+
+export type TaskDueSoonNotificationPayload = z.infer<typeof TaskDueSoonNotificationPayload>;
+
 /** How many notifications one page holds at most, and by default. */
 export const NOTIFICATIONS_PAGE_LIMIT = 30;
 
@@ -160,6 +187,21 @@ export const NotificationMessage = z.object({
 
 export type NotificationMessage = z.infer<typeof NotificationMessage>;
 
+/**
+ * The task a `TASK` notification points at, as it is when the list is read (UL-345). `null` when
+ * the task is gone or the caller may not read it now (`project.task.read`): the row stays, but
+ * says nothing about the task. No blocking reason and no description.
+ */
+export const NotificationTask = z.object({
+  id: z.uuid(),
+  key: z.string(),
+  title: z.string(),
+  projectKey: z.string(),
+  workspaceSlug: z.string(),
+});
+
+export type NotificationTask = z.infer<typeof NotificationTask>;
+
 export const NotificationItem = z.object({
   id: z.uuid(),
   /** One of `NOTIFICATION_TYPES`, or a newer one this client does not know yet. */
@@ -175,6 +217,8 @@ export const NotificationItem = z.object({
   readAt: z.iso.datetime().nullable(),
   actor: NotificationActor.nullable(),
   message: NotificationMessage.nullable(),
+  /** Always `null` for a row that is not about a task. */
+  task: NotificationTask.nullable(),
 });
 
 export type NotificationItem = z.infer<typeof NotificationItem>;

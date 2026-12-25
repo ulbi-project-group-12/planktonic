@@ -7,6 +7,7 @@
 import type { NotificationList200ItemsItemActor } from './notificationList200ItemsItemActor';
 import type { NotificationList200ItemsItemMessage } from './notificationList200ItemsItemMessage';
 import type { NotificationList200ItemsItemPayload } from './notificationList200ItemsItemPayload';
+import type { NotificationList200ItemsItemTask } from './notificationList200ItemsItemTask';
 
 export type NotificationList200ItemsItem = {
   /** @pattern ^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$ */
@@ -28,4 +29,6 @@ export type NotificationList200ItemsItem = {
   actor: NotificationList200ItemsItemActor;
   /** @nullable */
   message: NotificationList200ItemsItemMessage;
+  /** @nullable */
+  task: NotificationList200ItemsItemTask;
 };

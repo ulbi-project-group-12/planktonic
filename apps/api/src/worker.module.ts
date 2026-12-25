@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { DiscoveryModule } from '@nestjs/core';
 import { SentryModule } from '@sentry/nestjs/setup';
+import { AccessModule } from './core/access/access.module.js';
 import { AuditModule } from './core/audit/audit.module.js';
 import { appConfigModule } from './core/config/config.module.js';
 import { validateWorkerEnv } from './core/config/worker-env.js';
@@ -44,6 +45,8 @@ import { TaskBlockedProcessor } from './modules/tasks/task-blocked.processor.js'
 import { TaskDeadlineProcessor } from './modules/tasks/task-deadline.processor.js';
 import { TaskDeadlineRepository } from './modules/tasks/task-deadline.repository.js';
 import { TaskDueSoonProcessor } from './modules/tasks/task-due-soon.processor.js';
+import { TaskNotifierRepository } from './modules/tasks/task-notifier.repository.js';
+import { TaskNotifierService } from './modules/tasks/task-notifier.service.js';
 
 /**
  * The worker process (worker.ts, UL-254): the same Nest codebase as the api, started as an
@@ -64,6 +67,8 @@ import { TaskDueSoonProcessor } from './modules/tasks/task-due-soon.processor.js
     LoggingModule,
     MetricsModule,
     PrismaModule,
+    // A job that notifies checks again what the person may read (UL-345).
+    AccessModule,
     OutboxModule,
     WorkerRealtimeModule,
     AuditModule,
@@ -89,6 +94,9 @@ import { TaskDueSoonProcessor } from './modules/tasks/task-due-soon.processor.js
   providers: [
     WorkerMaintenance,
     QueueDebugProcessor,
+    // Task events and the notifications they make (UL-345).
+    TaskNotifierRepository,
+    TaskNotifierService,
     TaskAssignedProcessor,
     TaskBlockedProcessor,
     // The hourly scan for near deadlines and the event it writes (UL-309).

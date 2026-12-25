@@ -30,7 +30,7 @@ export class NotificationsController {
     summary: 'Your notifications, newest first',
     description:
       'Only the caller’s own notifications. `message` is null when its channel is no longer ' +
-      'readable. Page with `nextCursor`.',
+      'readable, `task` when the task is gone or no longer readable. Page with `nextCursor`.',
     operationId: 'Notification_list',
   })
   @ApiZodResponse(200, 'One page of your notifications', ListNotificationsResponse)

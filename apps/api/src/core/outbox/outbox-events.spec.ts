@@ -27,6 +27,15 @@ describe('OUTBOX_EVENTS', () => {
     }
   });
 
+  it('retries every task notification with a pause (UL-345)', () => {
+    for (const type of ['task.assigned', 'task.blocked', 'task.due_soon'] as const) {
+      expect(OUTBOX_EVENTS[type].options).toEqual({
+        attempts: 3,
+        backoff: { type: 'exponential', delay: 5_000 },
+      });
+    }
+  });
+
   it('knows its own types and nothing else', () => {
     expect(isOutboxEventType('debug.ping')).toBe(true);
     expect(isOutboxEventType('task.assigned')).toBe(true);

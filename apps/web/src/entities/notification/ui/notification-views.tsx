@@ -1,13 +1,23 @@
 import type { LucideIcon } from 'lucide-react';
-import { AtSign, Bell, ClipboardList, MessagesSquare } from 'lucide-react';
-import { useLocale, useTranslations } from 'next-intl';
+import {
+  AtSign,
+  Bell,
+  CalendarClock,
+  ClipboardList,
+  MessagesSquare,
+  OctagonAlert,
+  UserCheck,
+} from 'lucide-react';
+import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import {
   StandupReminderNotificationPayload,
+  TaskDueSoonNotificationPayload,
   ThreadRepliesNotificationPayload,
   type NotificationItem,
   type NotificationType,
 } from '@app/contracts';
 import { formatStandupDate } from '@/entities/standup/@x/notification';
+import { dueAtTimeZone } from '@/entities/task/@x/notification';
 import { routes } from '@/shared/config';
 
 /** How one notification type looks in the center: its icon, its text and where it leads. */
@@ -54,6 +64,39 @@ function StandupReminderText({ item }: { item: NotificationItem }): string {
   });
 }
 
+function TaskAssignedText({ item: { actor, task } }: { item: NotificationItem }): string {
+  const t = useTranslations('layout.notifications');
+  if (task === null) return t('task.hidden');
+  const name = actor?.name ?? t('mention.someone');
+  return t('task.assigned', { name, key: task.key, title: task.title });
+}
+
+function TaskBlockedText({ item: { actor, task } }: { item: NotificationItem }): string {
+  const t = useTranslations('layout.notifications');
+  if (task === null) return t('task.hidden');
+  const name = actor?.name ?? t('mention.someone');
+  return t('task.blocked', { name, key: task.key, title: task.title });
+}
+
+function TaskDueSoonText({ item }: { item: NotificationItem }): string {
+  const t = useTranslations('layout.notifications');
+  const format = useFormatter();
+  const { task } = item;
+  if (task === null) return t('task.hidden');
+  const payload = TaskDueSoonNotificationPayload.safeParse(item.payload);
+  if (!payload.success) return t('fallback');
+  return t('task.dueSoon', {
+    key: task.key,
+    title: task.title,
+    date: format.dateTime(new Date(payload.data.dueAt), 'dateTime', { timeZone: dueAtTimeZone() }),
+  });
+}
+
+/** The task's card; nothing to open once the task is gone or hidden. */
+function taskHref({ task }: NotificationItem): string | undefined {
+  return task === null ? undefined : routes.task(task.workspaceSlug, task.projectKey, task.key);
+}
+
 function FallbackText(): string {
   return useTranslations('layout.notifications')('fallback');
 }
@@ -77,6 +120,9 @@ export const notificationViews: Partial<Record<NotificationType, NotificationVie
               : { thread: message.parentId, message: message.id },
           ),
   },
+  task_assigned: { icon: UserCheck, Text: TaskAssignedText, href: taskHref },
+  task_blocked: { icon: OctagonAlert, Text: TaskBlockedText, href: taskHref },
+  task_due_soon: { icon: CalendarClock, Text: TaskDueSoonText, href: taskHref },
   thread_replies: {
     icon: MessagesSquare,
     Text: ThreadRepliesText,

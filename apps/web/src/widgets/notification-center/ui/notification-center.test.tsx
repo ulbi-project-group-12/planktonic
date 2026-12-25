@@ -42,6 +42,7 @@ function mention(id: string, overrides: Partial<NotificationItem> = {}): Notific
       deleted: false,
       channel: { type: 'PUBLIC', name: 'general', workspaceSlug: 'team' },
     },
+    task: null,
     ...overrides,
   };
 }
@@ -221,6 +222,75 @@ describe('NotificationCenter (UL-341)', () => {
 
     const row = await screen.findByRole('menuitem', { name: /^New notification/ });
     expect(row).not.toHaveAttribute('href');
+  });
+
+  const TASK = '00000000-0000-7000-8000-0000000000e1';
+  // A local time, as the row shows it: the test passes in any zone.
+  const DUE_AT = new Date(2026, 11, 24, 14, 5).toISOString();
+  const taskItem = (type: string, overrides: Partial<NotificationItem> = {}) =>
+    mention('00000000-0000-7000-8000-0000000000e0', {
+      type,
+      entityType: 'TASK',
+      entityId: TASK,
+      payload: { taskId: TASK, projectId: ANN, dueAt: DUE_AT },
+      actor: type === 'task_due_soon' ? null : { id: ANN, name: 'Ann' },
+      message: null,
+      task: {
+        id: TASK,
+        key: 'WEB-7',
+        title: 'Fix {login}',
+        projectKey: 'WEB',
+        workspaceSlug: 'team',
+      },
+      ...overrides,
+    });
+
+  it.each([
+    ['task_assigned', 'en', 'Ann assigned you WEB-7: Fix {login}', 'lucide-user-check'],
+    ['task_blocked', 'en', 'Ann blocked WEB-7: Fix {login}', 'lucide-octagon-alert'],
+    [
+      'task_due_soon',
+      'en',
+      /^WEB-7 is due .*24.*2:05\sPM: Fix \{login\}$/,
+      'lucide-calendar-clock',
+    ],
+    ['task_assigned', 'ru', 'Ann: вам назначена задача WEB-7 «Fix {login}»', 'lucide-user-check'],
+    ['task_blocked', 'ru', /^Ann: заблокирована ваша задача WEB-7/, 'lucide-octagon-alert'],
+    ['task_due_soon', 'ru', /^Срок задачи WEB-7 .* — 24.*14:05$/, 'lucide-calendar-clock'],
+  ] as const)(
+    'lists %s (%s) with its own text, icon and a link to the task (UL-345)',
+    async (type, locale, text, icon) => {
+      serve({ items: [taskItem(type)], nextCursor: null });
+      const user = userEvent.setup();
+      renderWithApi(<NotificationCenter />, { locale });
+      await user.click(screen.getByRole('button', { name: /^(Notifications|Уведомления)/ }));
+
+      const row = (await screen.findByText(text)).closest('a');
+      expect(row).toHaveAttribute('href', '/workspaces/team/projects/WEB/tasks/WEB-7');
+      expect(row?.querySelector('svg')).toHaveClass(icon);
+    },
+  );
+
+  it.each(['task_assigned', 'task_blocked', 'task_due_soon'])(
+    'shows a %s of a hidden task without a link (UL-345)',
+    async (type) => {
+      serve({
+        items: [taskItem(type, { task: null, actor: null, payload: {} })],
+        nextCursor: null,
+      });
+      await openCenter();
+
+      const row = await screen.findByRole('menuitem', { name: /^A task you can no longer see/ });
+      expect(row).not.toHaveAttribute('href');
+    },
+  );
+
+  it('keeps the link of a deadline row whose payload it cannot read (UL-345)', async () => {
+    serve({ items: [taskItem('task_due_soon', { payload: { dueAt: 'soon' } })], nextCursor: null });
+    await openCenter();
+
+    const row = await screen.findByRole('menuitem', { name: /^New notification/ });
+    expect(row).toHaveAttribute('href', '/workspaces/team/projects/WEB/tasks/WEB-7');
   });
 
   it('shows the fallback view for a type this build does not know', async () => {

@@ -35,22 +35,50 @@ function message(id: string, channelId: string) {
   };
 }
 
+const T1 = '0193b3a0-7c1e-7000-8000-000000000031';
+const T2 = '0193b3a0-7c1e-7000-8000-000000000032';
+const GONE = '0193b3a0-7c1e-7000-8000-000000000033';
+const WORKSPACE = '0193b3a0-7c1e-7000-8000-000000000041';
+const OPEN_PROJECT = '0193b3a0-7c1e-7000-8000-000000000051';
+const LEFT_PROJECT = '0193b3a0-7c1e-7000-8000-000000000052';
+
+function task(id: string, projectId: string, number: number) {
+  const project = { key: 'WEB', workspaceId: WORKSPACE, workspace: { slug: 'team' } };
+  return { id, number, title: `Task ${String(number)}`, projectId, project };
+}
+
+function taskRow(id: string, entityId: string): NotificationRow {
+  return {
+    ...row(id, entityId),
+    type: 'task_assigned',
+    entityType: 'TASK',
+    payload: { taskId: entityId, projectId: OPEN_PROJECT },
+    actor: { id: BOB, name: 'Ann' },
+  };
+}
+
 function setup(rows: NotificationRow[]) {
   const repository = {
     list: vi.fn().mockResolvedValue(rows),
     findMessages: vi.fn().mockResolvedValue([message(M1, READABLE), message(M2, CLOSED)]),
+    findTasks: vi.fn().mockResolvedValue([]),
     countUnread: vi.fn(),
     markRead: vi.fn(),
     markAllRead: vi.fn(),
   };
-  const access = { listAllReadableChannelIds: vi.fn().mockResolvedValue([READABLE]) };
+  const access = {
+    listAllReadableChannelIds: vi.fn().mockResolvedValue([READABLE]),
+    can: vi.fn((_user: unknown, permission: string, scope: { projectId?: string }) =>
+      Promise.resolve(permission === 'project.task.read' && scope.projectId === OPEN_PROJECT),
+    ),
+  };
   const realtime = { publish: vi.fn() };
   const service = new NotificationCenterService(
     repository as unknown as NotificationsRepository,
     access as unknown as AccessService,
     realtime as unknown as RealtimePublisher,
   );
-  return { service, repository, realtime };
+  return { service, repository, access, realtime };
 }
 
 describe('NotificationCenterService.list (UL-341)', () => {
@@ -96,6 +124,39 @@ describe('NotificationCenterService.list (UL-341)', () => {
 
     expect(items[0]?.payload).toMatchObject({ count: 3, authorIds: [BOB] });
     expect(items[1]?.payload).toEqual({ channelId: CLOSED, rootMessageId: M2 });
+  });
+
+  it('names a task only to whoever may read it now, and nothing of a hidden one (UL-345)', async () => {
+    const { service, repository } = setup([taskRow(M1, T1), taskRow(M2, T2), taskRow(T1, GONE)]);
+    repository.findTasks.mockResolvedValue([task(T1, OPEN_PROJECT, 1), task(T2, LEFT_PROJECT, 2)]);
+
+    const { items } = await service.list(BOB, { limit: 5 });
+
+    expect(repository.findTasks).toHaveBeenCalledWith([T1, T2, GONE]);
+    expect(items[0]).toMatchObject({
+      payload: { taskId: T1 },
+      actor: { name: 'Ann' },
+      message: null,
+      task: { id: T1, key: 'WEB-1', title: 'Task 1', projectKey: 'WEB', workspaceSlug: 'team' },
+    });
+    for (const hidden of items.slice(1)) {
+      expect(hidden).toMatchObject({ payload: {}, actor: null, task: null });
+      expect(hidden.payload).toEqual({});
+    }
+  });
+
+  it('checks a project once for all of its tasks, and none without task rows (UL-345)', async () => {
+    const { service, repository, access } = setup([taskRow(M1, T1), taskRow(M2, T2)]);
+    repository.findTasks.mockResolvedValue([task(T1, OPEN_PROJECT, 1), task(T2, OPEN_PROJECT, 2)]);
+    await service.list(BOB, { limit: 5 });
+    expect(access.can).toHaveBeenCalledExactlyOnceWith({ id: BOB }, 'project.task.read', {
+      workspaceId: WORKSPACE,
+      projectId: OPEN_PROJECT,
+    });
+
+    const messages = setup([row(M1, M1)]);
+    await messages.service.list(BOB, { limit: 5 });
+    expect(messages.repository.findTasks).not.toHaveBeenCalled();
   });
 
   it('answers the last page without a cursor', async () => {

@@ -36,6 +36,15 @@ export interface NotificationMessageRow {
   channel: { type: ChannelType; name: string | null; workspace: { slug: string } };
 }
 
+/** A task a notification points at: what names and opens it, and what access is decided on. */
+export interface NotificationTaskRow {
+  id: string;
+  number: number;
+  title: string;
+  projectId: string;
+  project: { key: string; workspaceId: string; workspace: { slug: string } };
+}
+
 /**
  * What a `NotificationRow` is read with, in `list` and `findByDedupeKey` alike: one select, so
  * the two cannot drift apart.
@@ -108,6 +117,22 @@ export class NotificationsRepository {
         parentId: true,
         deletedAt: true,
         channel: { select: { type: true, name: true, workspace: { select: { slug: true } } } },
+      },
+    });
+  }
+
+  findTasks(ids: readonly string[]): Promise<NotificationTaskRow[]> {
+    if (ids.length === 0) return Promise.resolve([]);
+    return this.prisma.task.findMany({
+      where: { id: { in: [...ids] } },
+      select: {
+        id: true,
+        number: true,
+        title: true,
+        projectId: true,
+        project: {
+          select: { key: true, workspaceId: true, workspace: { select: { slug: true } } },
+        },
       },
     });
   }

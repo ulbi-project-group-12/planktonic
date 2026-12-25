@@ -14882,7 +14882,7 @@ export const getNotificationListUrl = (params?: NotificationListParams) => {
 };
 
 /**
- * Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+ * Only the caller’s own notifications. `message` is null when its channel is no longer readable, `task` when the task is gone or no longer readable. Page with `nextCursor`.
  * @summary Your notifications, newest first
  */
 export const notificationList = async (
@@ -14927,7 +14927,7 @@ export type NotificationListQueryResult = NonNullable<Awaited<ReturnType<typeof 
 export type NotificationListQueryError = ErrorType<NotificationList400 | NotificationList401>;
 
 /**
- * Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+ * Only the caller’s own notifications. `message` is null when its channel is no longer readable, `task` when the task is gone or no longer readable. Page with `nextCursor`.
  * @summary Your notifications, newest first
  */
 export function useNotificationList<
@@ -14950,7 +14950,7 @@ export function useNotificationList<
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
- * Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+ * Only the caller’s own notifications. `message` is null when its channel is no longer readable, `task` when the task is gone or no longer readable. Page with `nextCursor`.
  * @summary Your notifications, newest first
  */
 export function useNotificationList<
@@ -14973,7 +14973,7 @@ export function useNotificationList<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
- * Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+ * Only the caller’s own notifications. `message` is null when its channel is no longer readable, `task` when the task is gone or no longer readable. Page with `nextCursor`.
  * @summary Your notifications, newest first
  */
 export function useNotificationList<
@@ -14988,7 +14988,7 @@ export function useNotificationList<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
- * Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+ * Only the caller’s own notifications. `message` is null when its channel is no longer readable, `task` when the task is gone or no longer readable. Page with `nextCursor`.
  * @summary Your notifications, newest first
  */
 export function useNotificationList<

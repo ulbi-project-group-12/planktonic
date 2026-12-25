@@ -549,6 +549,7 @@ const notification = {
   readAt: null,
   actor: null,
   message: null,
+  task: null,
 };
 
 describe('NotificationNewEvent', () => {
