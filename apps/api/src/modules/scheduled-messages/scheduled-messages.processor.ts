@@ -80,10 +80,8 @@ export class ScheduledMessagesProcessor extends QueueProcessor implements OnAppl
    * committed the send and may have died before telling the author, so tell them now (UL-590).
    */
   private async unclaimed(id: string, version: number): Promise<ScheduledJobResult> {
-    const row = await this.repository.findById(id);
-    if (row?.status !== 'SENT' || row.version !== version || row.messageId === null) {
-      return { outcome: 'skipped' };
-    }
+    const row = await this.repository.findSent(id, version);
+    if (!row?.messageId) return { outcome: 'skipped' };
     this.sender.notify(row);
     return { outcome: 'sent', messageId: row.messageId };
   }

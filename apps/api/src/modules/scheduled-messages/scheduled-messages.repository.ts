@@ -97,8 +97,11 @@ export class ScheduledMessagesRepository {
     return this.prisma.scheduledMessage.findFirst({ where: { id, authorId } });
   }
 
-  findById(id: string): Promise<ScheduledMessageRow | null> {
-    return this.prisma.scheduledMessage.findUnique({ where: { id } });
+  /** The message if exactly this `version` was sent; null when it was not, or another one was. */
+  findSent(id: string, version: number): Promise<ScheduledMessageRow | null> {
+    return this.prisma.scheduledMessage.findFirst({
+      where: { id, version, status: ScheduledMessageStatus.SENT },
+    });
   }
 
   /** The author's unsent scheduled messages, soonest first. */
@@ -160,10 +163,11 @@ export class ScheduledMessagesRepository {
    * Claims a due message for the job queued for `version`. A retry of the same job, after a crash
    * mid-send or a transient error, finds it SENDING and claims it again: the send itself is
    * idempotent on `clientMsgId` and marks only the claimed version (`markSentIn`). Null when the
-   * job is stale (edited, moved, deleted, sent).
+   * job is stale (edited, moved, deleted, sent). The row comes from the UPDATE itself, as in
+   * `claimForSendNow`: a second read could return the version and text of a later claim (UL-590).
    */
   async claimForJob(id: string, version: number): Promise<ScheduledMessageRow | null> {
-    const { count } = await this.prisma.scheduledMessage.updateMany({
+    const [row] = await this.prisma.scheduledMessage.updateManyAndReturn({
       where: {
         id,
         version,
@@ -171,7 +175,7 @@ export class ScheduledMessagesRepository {
       },
       data: { status: ScheduledMessageStatus.SENDING },
     });
-    return count === 0 ? null : this.findById(id);
+    return row ?? null;
   }
 
   /**
@@ -187,13 +191,11 @@ export class ScheduledMessagesRepository {
   ): Promise<{ row: ScheduledMessageRow; previous: ScheduledMessageRow } | ScheduledChangeRefusal> {
     const current = await this.findOwn(id, authorId);
     if (current === null) return 'not_found';
-    const { count } = await this.prisma.scheduledMessage.updateMany({
+    const [row] = await this.prisma.scheduledMessage.updateManyAndReturn({
       where: { id, authorId, version: current.version, status: { in: EDITABLE } },
       data: { status: ScheduledMessageStatus.SENDING, sendAt: now, version: { increment: 1 } },
     });
-    if (count === 0) return this.refusal(id, authorId);
-    const row = await this.findById(id);
-    if (row === null) return 'not_found';
+    if (row === undefined) return this.refusal(id, authorId);
     return { row, previous: current };
   }
 
@@ -225,7 +227,7 @@ export class ScheduledMessagesRepository {
 
   /**
    * Marks the claimed `version` sent. False when it changed nothing: that version is marked already
-   * or is no longer this sender's (UL-590).
+   * or is no longer this sender's (UL-590); `findSent` tells the two apart.
    */
   markSent(id: string, version: number, messageId: string): Promise<boolean> {
     return this.markSentWith(this.prisma, id, version, messageId);

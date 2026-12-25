@@ -58,6 +58,7 @@ function setup(create: MessagesService['create'], earlier: MessageRow | null = n
     markSent: vi.fn().mockResolvedValue(true),
     markFailed: vi.fn().mockResolvedValue(true),
     markSentIn: vi.fn(),
+    findSent: vi.fn().mockResolvedValue(null),
   };
   const publish = vi.fn();
   const sender = new ScheduledMessageSender(
@@ -93,7 +94,8 @@ describe('ScheduledMessageSender', () => {
     const tx = {} as never;
     await messages.create.mock.calls[0]![6]!(tx);
     expect(repository.markSentIn).toHaveBeenCalledWith(tx, scheduled);
-    expect(repository.markSent).toHaveBeenCalledWith(scheduled.id, 2, stored.id);
+    // Nothing is left to do after the commit that could fail.
+    expect(repository.markSent).not.toHaveBeenCalled();
     expect(publish).toHaveBeenCalledWith(`user:${AUTHOR}`, 'scheduled-messages:changed', {
       channelId: CHANNEL,
     });
@@ -228,17 +230,47 @@ describe('ScheduledMessageSender', () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
-  it('marks its version sent when a concurrent run stored the message first', async () => {
+  // The message is stored already: found before the send, or by the insert that lost a race.
+  describe.each([
+    ['found before the send', stored],
+    ['stored by a concurrent run', null],
+  ])('a message %s', (_where, earlier) => {
     const message = { id: stored.id } as never;
-    const { sender, repository, publish } = setup(() =>
-      Promise.resolve({ message, created: false }),
-    );
-    // Whoever marked it, the message is in the channel: never "stale".
-    repository.markSent.mockResolvedValue(false);
+    const setupStored = () => setup(() => Promise.resolve({ message, created: false }), earlier);
 
-    await expect(sender.send(scheduled, onTime)).resolves.toEqual({ outcome: 'sent', message });
-    expect(repository.markSent).toHaveBeenCalledWith(scheduled.id, 2, stored.id);
-    expect(publish).toHaveBeenCalledOnce();
+    it('is this send when its own version is marked now', async () => {
+      const { sender, repository, publish } = setupStored();
+
+      await expect(sender.send(scheduled, onTime)).resolves.toMatchObject({
+        outcome: 'sent',
+        message: { id: stored.id },
+      });
+      expect(repository.markSent).toHaveBeenCalledWith(scheduled.id, 2, stored.id);
+      expect(publish).toHaveBeenCalledOnce();
+    });
+
+    it('is this send when another run of the same version marked it', async () => {
+      const { sender, repository, publish } = setupStored();
+      repository.markSent.mockResolvedValue(false);
+      repository.findSent.mockResolvedValue({ ...scheduled, messageId: stored.id });
+
+      await expect(sender.send(scheduled, onTime)).resolves.toMatchObject({ outcome: 'sent' });
+      expect(repository.findSent).toHaveBeenCalledWith(scheduled.id, 2);
+      expect(publish).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['another version sent it', null],
+      ['its version sent another message', { ...scheduled, messageId: 'm-other' }],
+    ])('is not this send when %s', async (_why, sent) => {
+      const { sender, repository, publish } = setupStored();
+      repository.markSent.mockResolvedValue(false);
+      repository.findSent.mockResolvedValue(sent);
+
+      await expect(sender.send(scheduled, onTime)).resolves.toEqual({ outcome: 'stale' });
+      expect(repository.markFailed).not.toHaveBeenCalled();
+      expect(publish).not.toHaveBeenCalled();
+    });
   });
 
   it('tells nobody when it gives up on a message another sender owns by now', async () => {
@@ -250,7 +282,25 @@ describe('ScheduledMessageSender', () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
-  it('tells the author when it gives up after the send was committed and marked', async () => {
+  // null: the commit whose answer was lost landed between the lookup by key and the mark.
+  it.each([
+    ['before', stored],
+    ['while', null],
+  ])('tells the author when the send was committed %s it gives up', async (_when, earlier) => {
+    const { sender, repository, publish } = setup(
+      () => Promise.reject(new Error('unused')),
+      earlier,
+    );
+    repository.markSent.mockResolvedValue(false);
+    repository.markFailed.mockResolvedValue(false);
+    repository.findSent.mockResolvedValue({ ...scheduled, messageId: stored.id });
+
+    await sender.giveUp(scheduled);
+
+    expect(publish).toHaveBeenCalledOnce();
+  });
+
+  it('tells nobody when it gives up on a message another version sent', async () => {
     const { sender, repository, publish } = setup(
       () => Promise.reject(new Error('unused')),
       stored,
@@ -259,6 +309,6 @@ describe('ScheduledMessageSender', () => {
 
     await sender.giveUp(scheduled);
 
-    expect(publish).toHaveBeenCalledOnce();
+    expect(publish).not.toHaveBeenCalled();
   });
 });

@@ -36,7 +36,7 @@ import { recordEvents, waitForEvent } from './support/events.js';
 import { authorization, createChannel } from './support/http.js';
 import { waitingOn } from './support/locks.js';
 import { useStand } from './support/stand.js';
-import { LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
+import { caseTimeout, LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1'] });
 const workers: TestingModule[] = [];
@@ -286,6 +286,11 @@ describe('a scheduled message whose sender lost its claim (UL-590)', () => {
     const [message, ...others] = await messagesOf(channelId);
     expect(others).toEqual([]);
     expect(await stored(id)).toMatchObject({ status: 'SENT', messageId: message!.id });
+    // The message of another version is not the late sender's success either.
+    await expect(sender().send(old, sending)).resolves.toEqual({ outcome: 'stale' });
+    await sender().giveUp(old);
+    expect(await messagesOf(channelId)).toHaveLength(1);
+    expect(await stored(id)).toMatchObject({ version: 3, status: 'SENT', messageId: message!.id });
     // Events of one channel keep their order: one for the old text would have come first.
     await arrived.waitForCount(1);
     expect(arrived.events.map((event) => event.message.body)).toEqual(['new text']);
@@ -304,154 +309,170 @@ describe('a scheduled message whose sender lost its claim (UL-590)', () => {
     expect(await lastSeq(channelId)).toBe(0n);
   });
 
-  it('publishes nothing when the release comes while its insert waits for the channel', async () => {
-    const channelId = await createChannel(stand.prisma);
-    const { id } = await schedule(channelId, HOUR_MS);
-    const old = await claimAndFreeze(id, 1);
+  it(
+    'publishes nothing when the release comes while its insert waits for the channel',
+    async () => {
+      const channelId = await createChannel(stand.prisma);
+      const { id } = await schedule(channelId, HOUR_MS);
+      const old = await claimAndFreeze(id, 1);
 
-    const { sent } = await stand.prisma.$transaction(
-      async (tx) => {
-        const [holder] = await tx.$queryRaw<{ pid: number }[]>`
+      const { sent } = await stand.prisma.$transaction(
+        async (tx) => {
+          const [holder] = await tx.$queryRaw<{ pid: number }[]>`
           SELECT pg_backend_pid() AS pid FROM channels WHERE id = ${channelId}::uuid FOR UPDATE`;
-        const send = sender().send(old, sending);
-        send.catch(() => undefined);
-        await waitFor(async () => {
-          expect(await waitingOn(stand.prisma, holder!.pid)).not.toBeNull();
-        });
-        expect(await release(old)).toMatchObject({ version: 2, status: 'PENDING' });
-        // Wrapped: returning the promise itself would wait for it inside the transaction.
-        return { sent: send };
-      },
-      { timeout: LOCK_HOLD_TIMEOUT_MS },
-    );
+          const send = sender().send(old, sending);
+          send.catch(() => undefined);
+          await waitFor(async () => {
+            expect(await waitingOn(stand.prisma, holder!.pid)).not.toBeNull();
+          });
+          expect(await release(old)).toMatchObject({ version: 2, status: 'PENDING' });
+          // Wrapped: returning the promise itself would wait for it inside the transaction.
+          return { sent: send };
+        },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
+      );
 
-    await expect(sent).resolves.toEqual({ outcome: 'stale' });
-    expect(await messagesOf(channelId)).toHaveLength(0);
-    expect(await stored(id)).toMatchObject({ version: 2, status: 'PENDING' });
-  });
+      await expect(sent).resolves.toEqual({ outcome: 'stale' });
+      expect(await messagesOf(channelId)).toHaveLength(0);
+      expect(await stored(id)).toMatchObject({ version: 2, status: 'PENDING' });
+    },
+    caseTimeout(1),
+  );
 
-  it('makes a release wait for a send that is about to commit, and then change nothing', async () => {
-    const channelId = await createChannel(stand.prisma);
-    const { workspaceId, projectId } = await stand.prisma.channel.findUniqueOrThrow({
-      where: { id: channelId },
-    });
-    const mentioned = await stand.prisma.user.create({
-      data: {
-        emailVerifiedAt: new Date(),
-        name: 'mentioned',
-        email: 'mentioned@users.invalid',
-        passwordHash: '!',
-        workspaceMemberships: { create: { workspaceId, role: 'MEMBER' } },
-        projectMemberships: { create: { projectId: projectId!, role: 'MEMBER' } },
-      },
-      select: { id: true },
-    });
-    const { id } = await schedule(channelId, HOUR_MS, `hello <@${mentioned.id}>`);
-    const row = await claimAndFreeze(id, 1);
+  it(
+    'makes a release wait for a send that is about to commit, and then change nothing',
+    async () => {
+      const channelId = await createChannel(stand.prisma);
+      const { workspaceId, projectId } = await stand.prisma.channel.findUniqueOrThrow({
+        where: { id: channelId },
+      });
+      const mentioned = await stand.prisma.user.create({
+        data: {
+          emailVerifiedAt: new Date(),
+          name: 'mentioned',
+          email: 'mentioned@users.invalid',
+          passwordHash: '!',
+          workspaceMemberships: { create: { workspaceId, role: 'MEMBER' } },
+          projectMemberships: { create: { projectId: projectId!, role: 'MEMBER' } },
+        },
+        select: { id: true },
+      });
+      const { id } = await schedule(channelId, HOUR_MS, `hello <@${mentioned.id}>`);
+      const row = await claimAndFreeze(id, 1);
 
-    const { sent, released } = await stand.prisma.$transaction(
-      async (tx) => {
-        // The mention's foreign key waits for this row: the send stops after it marked the scheduled
-        // message sent and before it commits.
-        const [holder] = await tx.$queryRaw<{ pid: number }[]>`
+      const { sent, released } = await stand.prisma.$transaction(
+        async (tx) => {
+          // The mention's foreign key waits for this row: the send stops after it marked the scheduled
+          // message sent and before it commits.
+          const [holder] = await tx.$queryRaw<{ pid: number }[]>`
           SELECT pg_backend_pid() AS pid FROM users WHERE id = ${mentioned.id}::uuid FOR UPDATE`;
-        const send = sender().send(row, sending);
-        send.catch(() => undefined);
-        let sendPid: number | null = null;
-        await waitFor(async () => {
-          sendPid = await waitingOn(stand.prisma, holder!.pid);
-          expect(sendPid).not.toBeNull();
-        });
-        const releasing = release(row);
-        releasing.catch(() => undefined);
-        await waitFor(async () => {
-          expect(await waitingOn(stand.prisma, sendPid!)).not.toBeNull();
-        });
-        return { sent: send, released: releasing };
-      },
-      { timeout: LOCK_HOLD_TIMEOUT_MS },
-    );
+          const send = sender().send(row, sending);
+          send.catch(() => undefined);
+          let sendPid: number | null = null;
+          await waitFor(async () => {
+            sendPid = await waitingOn(stand.prisma, holder!.pid);
+            expect(sendPid).not.toBeNull();
+          });
+          const releasing = release(row);
+          releasing.catch(() => undefined);
+          await waitFor(async () => {
+            expect(await waitingOn(stand.prisma, sendPid!)).not.toBeNull();
+          });
+          return { sent: send, released: releasing };
+        },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
+      );
 
-    await expect(sent).resolves.toMatchObject({ outcome: 'sent' });
-    expect(await released).toBeNull();
-    expect(await stored(id)).toMatchObject({ version: 1, status: 'SENT' });
-    expect((await request('PATCH', `/scheduled-messages/${id}`, { body: 'late' })).status).toBe(
-      404,
-    );
-    expect(await messagesOf(channelId)).toHaveLength(1);
-  });
+      await expect(sent).resolves.toMatchObject({ outcome: 'sent' });
+      expect(await released).toBeNull();
+      expect(await stored(id)).toMatchObject({ version: 1, status: 'SENT' });
+      expect((await request('PATCH', `/scheduled-messages/${id}`, { body: 'late' })).status).toBe(
+        404,
+      );
+      expect(await messagesOf(channelId)).toHaveLength(1);
+    },
+    caseTimeout(2),
+  );
 
-  it('sends once when two runs of one claim race, and both answer with that message', async () => {
-    const channelId = await createChannel(stand.prisma);
-    const { id } = await schedule(channelId, HOUR_MS);
-    const row = (await repository().claimForJob(id, 1))!;
+  it(
+    'sends once when two runs of one claim race, and both answer with that message',
+    async () => {
+      const channelId = await createChannel(stand.prisma);
+      const { id } = await schedule(channelId, HOUR_MS);
+      const row = (await repository().claimForJob(id, 1))!;
 
-    const { sends } = await stand.prisma.$transaction(
-      async (tx) => {
-        const [holder] = await tx.$queryRaw<{ pid: number }[]>`
+      const { sends } = await stand.prisma.$transaction(
+        async (tx) => {
+          const [holder] = await tx.$queryRaw<{ pid: number }[]>`
           SELECT pg_backend_pid() AS pid FROM channels WHERE id = ${channelId}::uuid FOR UPDATE`;
-        const first = sender().send(row, sending);
-        first.catch(() => undefined);
-        let firstPid: number | null = null;
-        await waitFor(async () => {
-          firstPid = await waitingOn(stand.prisma, holder!.pid);
-          expect(firstPid).not.toBeNull();
-        });
-        const second = sender().send(row, sending);
-        second.catch(() => undefined);
-        // The second queues behind the first or beside it: both have looked for the key and missed.
-        await waitFor(async () => {
-          const [waiting] = await stand.prisma.$queryRaw<{ count: number }[]>`
+          const first = sender().send(row, sending);
+          first.catch(() => undefined);
+          let firstPid: number | null = null;
+          await waitFor(async () => {
+            firstPid = await waitingOn(stand.prisma, holder!.pid);
+            expect(firstPid).not.toBeNull();
+          });
+          const second = sender().send(row, sending);
+          second.catch(() => undefined);
+          // The second queues behind the first or beside it: both have looked for the key and missed.
+          await waitFor(async () => {
+            const [waiting] = await stand.prisma.$queryRaw<{ count: number }[]>`
             SELECT count(*)::int AS count FROM pg_stat_activity
             WHERE pg_blocking_pids(pid) && ARRAY[${holder!.pid}::int, ${firstPid}::int]`;
-          expect(waiting!.count).toBeGreaterThanOrEqual(2);
-        });
-        return { sends: Promise.all([first, second]) };
-      },
-      { timeout: LOCK_HOLD_TIMEOUT_MS },
-    );
+            expect(waiting!.count).toBeGreaterThanOrEqual(2);
+          });
+          return { sends: Promise.all([first, second]) };
+        },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
+      );
 
-    const outcomes = await sends;
-    const [message, ...others] = await messagesOf(channelId);
-    expect(others).toEqual([]);
-    for (const outcome of outcomes) {
-      expect(outcome).toMatchObject({ outcome: 'sent', message: { id: message!.id } });
-    }
-    expect(await stored(id)).toMatchObject({ status: 'SENT', messageId: message!.id });
-  });
+      const outcomes = await sends;
+      const [message, ...others] = await messagesOf(channelId);
+      expect(others).toEqual([]);
+      for (const outcome of outcomes) {
+        expect(outcome).toMatchObject({ outcome: 'sent', message: { id: message!.id } });
+      }
+      expect(await stored(id)).toMatchObject({ status: 'SENT', messageId: message!.id });
+    },
+    caseTimeout(2),
+  );
 
-  it('tells the author on a retry after a commit nobody heard about', async () => {
-    const channelId = await createChannel(stand.prisma);
-    const author = await stand.connect(stand.apps[0]!, 'author');
-    const notices = recordEvents(author, SCHEDULED_MESSAGES_CHANGED_EVENT);
-    const { id } = await schedule(channelId, HOUR_MS);
-    const row = (await repository().claimForJob(id, 1))!;
-    const sent = await sender().send(row, sending);
-    if (sent.outcome !== 'sent') throw new Error(`Expected a sent message, got ${sent.outcome}`);
-    // One for the scheduling and one for the send.
-    await notices.waitForCount(2);
+  it(
+    'tells the author on a retry after a commit nobody heard about',
+    async () => {
+      const channelId = await createChannel(stand.prisma);
+      const author = await stand.connect(stand.apps[0]!, 'author');
+      const notices = recordEvents(author, SCHEDULED_MESSAGES_CHANGED_EVENT);
+      const { id } = await schedule(channelId, HOUR_MS);
+      const row = (await repository().claimForJob(id, 1))!;
+      const sent = await sender().send(row, sending);
+      if (sent.outcome !== 'sent') throw new Error(`Expected a sent message, got ${sent.outcome}`);
+      // One for the scheduling and one for the send.
+      await notices.waitForCount(2);
 
-    const processor = new ScheduledMessagesProcessor(
-      repository(),
-      sender(),
-      stand.apps[0]!.get(ScheduledMessageQueue, { strict: false }),
-    );
-    const job = {
-      name: 'send',
-      data: { scheduledMessageId: id, version: 1 },
-      opts: { attempts: 5 },
-      attemptsMade: 1,
-    } as unknown as Job<SendScheduledJob, ScheduledJobResult>;
-    await expect(processor.process(job)).resolves.toEqual({
-      outcome: 'sent',
-      messageId: sent.message.id,
-    });
-    await notices.waitForCount(3);
+      const processor = new ScheduledMessagesProcessor(
+        repository(),
+        sender(),
+        stand.apps[0]!.get(ScheduledMessageQueue, { strict: false }),
+      );
+      const job = {
+        name: 'send',
+        data: { scheduledMessageId: id, version: 1 },
+        opts: { attempts: 5 },
+        attemptsMade: 1,
+      } as unknown as Job<SendScheduledJob, ScheduledJobResult>;
+      await expect(processor.process(job)).resolves.toEqual({
+        outcome: 'sent',
+        messageId: sent.message.id,
+      });
+      await notices.waitForCount(3);
 
-    // The last attempt failed after its commit: it stays sent, and the author hears of it.
-    await sender().giveUp(row);
-    await notices.waitForCount(4);
-    expect(await stored(id)).toMatchObject({ status: 'SENT', messageId: sent.message.id });
-    expect(await messagesOf(channelId)).toHaveLength(1);
-  });
+      // The last attempt failed after its commit: it stays sent, and the author hears of it.
+      await sender().giveUp(row);
+      await notices.waitForCount(4);
+      expect(await stored(id)).toMatchObject({ status: 'SENT', messageId: sent.message.id });
+      expect(await messagesOf(channelId)).toHaveLength(1);
+    },
+    caseTimeout(2),
+  ); // Three waits of EVENT_TIMEOUT_MS, half of WAIT each.
 });

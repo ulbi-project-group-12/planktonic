@@ -61,9 +61,7 @@ export class ScheduledMessageSender {
     // (UL-242) is not this one, and the send below then refuses it as a reused key.
     const earlier = await this.messagesRepository.findByKey(row.authorId, row.clientMsgId);
     if (earlier !== null && earlier.channelId === row.channelId && earlier.parentId === null) {
-      await this.repository.markSent(row.id, row.version, earlier.id);
-      this.notify(row);
-      return { outcome: 'sent', message: toResponse(earlier) };
+      return this.sentAlready(row, toResponse(earlier));
     }
 
     const now = options.now ?? new Date();
@@ -72,7 +70,7 @@ export class ScheduledMessageSender {
     }
 
     try {
-      const { message } = await this.messages.create(
+      const { message, created } = await this.messages.create(
         row.channelId,
         row.authorId,
         row.clientMsgId,
@@ -81,9 +79,8 @@ export class ScheduledMessageSender {
         [],
         (tx) => this.repository.markSentIn(tx, row),
       );
-      // Marked by the insert already, unless a concurrent run stored the message first: then nothing
-      // was inserted here and nothing marked.
-      await this.repository.markSent(row.id, row.version, message.id);
+      // A concurrent run stored it first: nothing was inserted here, so nothing was marked either.
+      if (!created) return await this.sentAlready(row, message);
       this.notify(row);
       return { outcome: 'sent', message };
     } catch (error) {
@@ -98,8 +95,9 @@ export class ScheduledMessageSender {
    * Marks it failed after the last attempt of a transient error, so the author is not left waiting.
    * Unless the message was in fact sent and only marking it failed (`markSent` threw): then it is
    * marked sent. If even that lookup fails, it stays SENDING and the sweep takes it back later.
-   * A message another sender owns by now is left alone. When the message is found the author is told
-   * even if no row changed: the insert marked it sent, but nobody heard of it yet (UL-590).
+   * A message another sender owns by now is left alone, and nobody is told. If this version was sent
+   * (its commit went through, then something threw), the author is told though no row changes here:
+   * nobody has heard of it yet (UL-590).
    */
   async giveUp(row: {
     id: string;
@@ -109,12 +107,11 @@ export class ScheduledMessageSender {
     clientMsgId: string;
   }): Promise<void> {
     const sent = await this.messagesRepository.findByKey(row.authorId, row.clientMsgId);
-    if (sent !== null && sent.channelId === row.channelId && sent.parentId === null) {
-      await this.repository.markSent(row.id, row.version, sent.id);
-    } else if (!(await this.repository.markFailed(row.id, row.version, 'server.internal'))) {
-      return;
-    }
-    this.notify(row);
+    const marked =
+      sent !== null && sent.channelId === row.channelId && sent.parentId === null
+        ? await this.repository.markSent(row.id, row.version, sent.id)
+        : await this.repository.markFailed(row.id, row.version, 'server.internal');
+    if (marked || (await this.repository.findSent(row.id, row.version)) !== null) this.notify(row);
   }
 
   /** Tells the author's sockets to refetch their scheduled list (`user:{id}`, after the commit). */
@@ -122,6 +119,23 @@ export class ScheduledMessageSender {
     this.realtime.publish(userRoom(row.authorId), SCHEDULED_MESSAGES_CHANGED_EVENT, {
       channelId: row.channelId,
     });
+  }
+
+  /**
+   * The channel already has the message of this `clientMsgId`. That alone does not make it this
+   * send: it is, if the claimed version is marked sent now or was by another run of the same claim.
+   * Otherwise a later version sent it, and this sender lost its claim (UL-590).
+   */
+  private async sentAlready(
+    row: ScheduledMessageRow,
+    message: MessageResponse,
+  ): Promise<SendOutcome> {
+    if (!(await this.repository.markSent(row.id, row.version, message.id))) {
+      const sent = await this.repository.findSent(row.id, row.version);
+      if (sent?.messageId !== message.id) return this.stale(row);
+    }
+    this.notify(row);
+    return { outcome: 'sent', message };
   }
 
   private async fail(
