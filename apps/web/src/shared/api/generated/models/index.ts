@@ -1808,6 +1808,7 @@ export * from './voiceCreateToken403';
 export * from './voiceCreateToken404';
 export * from './voiceCreateToken503';
 export * from './voiceTokenResponse';
+export * from './webSignInProvidersResponse';
 export * from './workHoursGet200';
 export * from './workHoursGet200WorkHours';
 export * from './workHoursGet401';

@@ -36,7 +36,10 @@ install and the run.
 
 If a default port is taken, set `E2E_WEB_PORT` / `E2E_API_PORT`; the run fails fast instead of
 testing whatever already listens there. `E2E_REUSE_SERVERS=true` reuses api and web servers you
-started yourself on those ports (faster iterations while writing a test).
+started yourself on those ports (faster iterations while writing a test). Start that api with a
+`GOOGLE_OAUTH_WEB_CLIENT_ID` (any value) and without Apple: `tests/login-press.spec.ts` needs one
+sign-in provider on and one off. Start the web server with `API_PORT` set to that api's port (`3101`
+by default), or it calls the api on `3001`.
 
 Repeat runs must pass: the harness never drops or truncates the database, and tests generate
 unique data. Override the `E2E_*` connection variables only for a deliberate custom stand, never
@@ -117,6 +120,9 @@ and 1280 px: it scrolls inside itself and does not stretch the page (found with 
 the day open, a colleague answers in a browser of their own, and the owner's counter and lists change
 without a reload. The day is opened by `apps/api/prisma/open-standup-day.ts` through `runApiScript`,
 because the worker opens it only at the scheduled time.
+
+`tests/standup-settings-answer.spec.ts` covers the standup settings form (UL-738): the owner saves a
+configuration that survives a reload, and a colleague's answer is read from the day in the history.
 
 `tests/platform-admin.spec.ts` covers the platform admin's door (UL-741): an ordinary user gets the
 not-found page at `/admin`; an admin sees only the code form until a fresh TOTP code opens Admin
@@ -242,8 +248,9 @@ opened with:
 pnpm --filter @app/e2e exec playwright show-trace test-results/<test-dir>/trace.zip
 ```
 
-In CI the `e2e` job uploads the report and test results as the `playwright-e2e-artifacts`
-artifact when the job fails. Download that artifact first; do not debug only by retrying the job.
+In CI each `e2e-shard` job uploads its report and test results when it fails, as
+`playwright-e2e-artifacts-1` or `-2`. Download that artifact first; do not debug only by retrying
+the job.
 `e2e-changes`, `e2e` and `e2e-multi` are required merge checks: a red browser test blocks the
 merge. Playwright has no retries, so fix a flaky test instead of running the job again until it
 passes.

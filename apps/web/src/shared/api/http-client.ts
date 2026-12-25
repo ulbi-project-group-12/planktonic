@@ -25,6 +25,8 @@ export class RequestTimeoutError extends Error {
 export interface ApiRequestOptions extends RequestInit {
   /** The time limit of this request instead of `REQUEST_TIMEOUT_MS`, for a slower endpoint. */
   timeoutMs?: number;
+  /** Server-side only: absolute trusted origin the relative `/api/...` URL is fetched from. */
+  serverOrigin?: string;
 }
 export type RefreshResult = 'refreshed' | 'rejected' | 'unavailable';
 
@@ -185,10 +187,11 @@ function interfaceLocale(): string | undefined {
 
 export async function apiFetch<T>(
   url: string,
-  { timeoutMs = REQUEST_TIMEOUT_MS, ...options }: ApiRequestOptions = {},
+  { timeoutMs = REQUEST_TIMEOUT_MS, serverOrigin, ...options }: ApiRequestOptions = {},
 ): Promise<T> {
   // Not a TypeError: that is what fetch throws for a network failure, and those are retried.
   if (!url.startsWith('/api/')) throw new Error('Expected a relative /api/ URL');
+  const href = serverOrigin ? new URL(url, serverOrigin).toString() : url;
 
   async function send(isRetry: boolean): Promise<T> {
     const headers = normalizeHeaders(options.headers);
@@ -202,7 +205,7 @@ export async function apiFetch<T>(
     // Each attempt has the whole limit; waiting for the token refresh between them does not count,
     // it is a request with its own.
     const { response, text } = await withTimeLimit(options.signal, timeoutMs, async (signal) => {
-      const answer = await fetch(url, { ...options, headers, credentials: 'same-origin', signal });
+      const answer = await fetch(href, { ...options, headers, credentials: 'same-origin', signal });
       const body = await answer.text().catch((error: unknown) => {
         // The status of a refusal is known even if its body is cut off or late, and it decides what
         // happens next: a refresh, the end of the session, the drop of what a 403 or 404 closed.

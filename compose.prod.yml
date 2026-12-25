@@ -121,10 +121,9 @@ services:
       # Prototype and demo routes (UL-471): staging's .env sets true; empty (production) means
       # they answer 404. Read per request, so one image serves both stacks.
       ENABLE_PROTOTYPES: ${ENABLE_PROTOTYPES:-}
-      # Whether the sign-in pages show Google and Apple (UL-836): the same ids the api gets below.
-      # Empty: not rendered. Read per request; only yes or no reaches the browser.
-      GOOGLE_OAUTH_WEB_CLIENT_ID: ${GOOGLE_OAUTH_WEB_CLIENT_ID:-}
-      APPLE_SIGNIN_SERVICES_ID: ${APPLE_SIGNIN_SERVICES_ID:-}
+      # The sign-in pages read Google and Apple availability from the api (UL-749): a 60 s cached
+      # internal request, fail-closed on error. Web needs no copy of the OAuth ids.
+      API_INTERNAL_URL: http://api:3001
       # The AI panel (UL-401): shown only for the exact value `true`. Empty until the worker can
       # answer (UL-397). Read per request.
       AI_PANEL_ENABLED: ${AI_PANEL_ENABLED:-}

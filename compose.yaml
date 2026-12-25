@@ -277,6 +277,8 @@ services:
       context: .
       dockerfile: apps/web/Dockerfile
     environment:
+      # The Next server asks the api for web sign-in availability (UL-749).
+      API_INTERNAL_URL: http://api:3001
       # A local stack: the built image serves the prototype routes too (UL-471).
       ENABLE_PROTOTYPES: ${ENABLE_PROTOTYPES:-true}
       # The AI panel (UL-401): off unless exactly `true`.

@@ -311,11 +311,16 @@ a layer). Without the secret the build skips the upload silently. On the server,
 
 ## Sign-in providers
 
-The sign-in and sign-up pages render Google and Apple only where the web server's environment says
-so: `GOOGLE_OAUTH_WEB_CLIENT_ID` and `APPLE_SIGNIN_SERVICES_ID` (the api's own names;
-`compose.prod.yml` passes them to both). Set means shown, empty means not rendered. Unset
-(`pnpm dev`, tests) means unknown: the button asks the api and, if the provider is off, turns
-invisible without giving up its place (UL-836).
+The api (`GET /api/auth/web-providers`, no secrets or nonces) is the only source of truth. The
+Next server fetches it from `API_INTERNAL_URL` (empty: `http://127.0.0.1:${API_PORT}`, default
+port `3001`; compose sets `http://api:3001`, never request `Host`, timeout 3 s, no Next fetch cache),
+caches the validated raw answer for 60 s and renders a provider and its consent in the first HTML
+only when enabled. Apple also needs
+`appleWebRedirectUri` on the `getRequestOrigin` origin, checked per request after the cache.
+Concurrent page views share one request. Errors or bad payloads fail closed to both `false`
+(remembered for 5 s); password, email link and GitHub
+still render. Web OAuth id env flags are gone. A mounted button keeps its fixed-height slot on
+nonce or script errors, offering `common.actions.retry` without a reload.
 
 ## AI panel
 

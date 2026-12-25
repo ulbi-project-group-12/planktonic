@@ -9,6 +9,8 @@ import { formats, type Locale } from '../../i18n';
 import { messages } from '../../i18n/messages';
 import { TooltipProvider } from '../../ui/tooltip';
 
+export { providerFirstHtmlTests } from './provider-first-html';
+
 /**
  * Test-only: a server-side `getTranslations` stand-in for one locale, for mocking
  * `next-intl/server` in tests of server components and metadata.

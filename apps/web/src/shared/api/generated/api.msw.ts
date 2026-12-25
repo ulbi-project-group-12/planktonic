@@ -832,6 +832,7 @@ import type {
   VoiceCreateToken404,
   VoiceCreateToken503,
   VoiceTokenResponse,
+  WebSignInProvidersResponse,
   WorkHoursGet200,
   WorkHoursGet401,
   WorkHoursSet200,
@@ -5017,6 +5018,30 @@ export const getAuthAppleAndroidCompleteResponseMock503 = (
   ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getAuthWebProvidersResponseMock = (
+  overrideResponse: Partial<Extract<WebSignInProvidersResponse, object>> = {},
+): WebSignInProvidersResponse => ({
+  google: faker.datatype.boolean(),
+  apple: faker.datatype.boolean(),
+  appleWebRedirectUri: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 20 } }),
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getAuthWebProvidersResponseMock200 = (
+  overrideResponse: Partial<Extract<WebSignInProvidersResponse, object>> = {},
+): WebSignInProvidersResponse => ({
+  google: faker.datatype.boolean(),
+  apple: faker.datatype.boolean(),
+  appleWebRedirectUri: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 1, max: 20 } }),
+    null,
+  ]),
   ...overrideResponse,
 });
 
@@ -27751,6 +27776,54 @@ export const getAuthAppleAndroidCompleteMockHandler503 = (
   );
 };
 
+export const getAuthWebProvidersMockHandler = (
+  overrideResponse?:
+    | WebSignInProvidersResponse
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<WebSignInProvidersResponse> | WebSignInProvidersResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/auth/web-providers',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthWebProvidersResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAuthWebProvidersMockHandler200 = (
+  overrideResponse?:
+    | WebSignInProvidersResponse
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<WebSignInProvidersResponse> | WebSignInProvidersResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/auth/web-providers',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAuthWebProvidersResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
 export const getAuthListLinkedAccountsMockHandler = (
   overrideResponse?:
     | AuthListLinkedAccounts200Item[]
@@ -47670,6 +47743,7 @@ export const getApiMock = () => [
   getAuthAppleSignInMockHandler(),
   getAuthAppleAndroidStartMockHandler(),
   getAuthAppleAndroidCompleteMockHandler(),
+  getAuthWebProvidersMockHandler(),
   getAuthListLinkedAccountsMockHandler(),
   getAuthUnlinkGithubMockHandler(),
   getAdminModeMockHandler(),

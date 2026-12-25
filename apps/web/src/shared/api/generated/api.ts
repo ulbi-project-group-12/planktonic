@@ -855,6 +855,7 @@ import type {
   VoiceCreateToken404,
   VoiceCreateToken503,
   VoiceTokenResponse,
+  WebSignInProvidersResponse,
   WorkHoursGet200,
   WorkHoursGet401,
   WorkHoursSet200,
@@ -6219,6 +6220,119 @@ export const useAuthAppleAndroidComplete = <
 > => {
   return useMutation(getAuthAppleAndroidCompleteMutationOptions(options), queryClient);
 };
+
+export const getAuthWebProvidersUrl = () => {
+  return `/api/auth/web-providers`;
+};
+
+/**
+ * @summary Web sign-in providers config
+ */
+export const authWebProviders = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<WebSignInProvidersResponse> => {
+  return apiFetch<WebSignInProvidersResponse>(getAuthWebProvidersUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAuthWebProvidersQueryKey = () => {
+  return [`/api/auth/web-providers`] as const;
+};
+
+export const getAuthWebProvidersQueryOptions = <
+  TData = Awaited<ReturnType<typeof authWebProviders>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authWebProviders>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAuthWebProvidersQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof authWebProviders>>> = ({ signal }) =>
+    authWebProviders({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof authWebProviders>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AuthWebProvidersQueryResult = NonNullable<Awaited<ReturnType<typeof authWebProviders>>>;
+export type AuthWebProvidersQueryError = ErrorType<unknown>;
+
+/** @summary Web sign-in providers config */
+export function useAuthWebProviders<
+  TData = Awaited<ReturnType<typeof authWebProviders>>,
+  TError = ErrorType<unknown>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof authWebProviders>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authWebProviders>>,
+          TError,
+          Awaited<ReturnType<typeof authWebProviders>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Web sign-in providers config */
+export function useAuthWebProviders<
+  TData = Awaited<ReturnType<typeof authWebProviders>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authWebProviders>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authWebProviders>>,
+          TError,
+          Awaited<ReturnType<typeof authWebProviders>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Web sign-in providers config */
+export function useAuthWebProviders<
+  TData = Awaited<ReturnType<typeof authWebProviders>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authWebProviders>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Web sign-in providers config */
+export function useAuthWebProviders<
+  TData = Awaited<ReturnType<typeof authWebProviders>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authWebProviders>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAuthWebProvidersQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getAuthListLinkedAccountsUrl = () => {
   return `/api/auth/linked-accounts`;

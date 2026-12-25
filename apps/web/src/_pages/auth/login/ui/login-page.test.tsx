@@ -1,6 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { renderWithApi } from '@/shared/lib/testing';
+import { server } from '@/shared/api-mocks-node';
+import { providerFirstHtmlTests, renderWithApi } from '@/shared/lib/testing';
 import { LoginPage } from './login-page';
 
 vi.mock('next/navigation', () => ({
@@ -52,4 +53,7 @@ describe('the GitHub sign-in button', () => {
       '/api/auth/github',
     );
   });
+});
+describe('provider availability before first HTML (UL-749)', () => {
+  providerFirstHtmlTests(server, (p) => <LoginPage providers={p} />);
 });
