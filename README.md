@@ -590,13 +590,17 @@ checklist:
   Storybook build), `integration`, `e2e-changes`, `e2e` and `e2e-multi`.
 - CodeRabbit reviews every non-draft PR in Russian as the AI first pass. Answer or resolve its
   comments before asking a teammate; it never approves, so the human approval stays required.
-- `integration` runs the api integration suite (`pnpm --filter @app/api test:integration`) on
-  Postgres and Redis service containers, after `pnpm db:migrate`.
-  Locally: `pnpm services:up`, then the commands in
+- `integration` covers the api integration suite (`pnpm --filter @app/api test:integration`), run
+  on Postgres and Redis service containers, after `pnpm db:migrate`, in three parallel jobs,
+  `integration-shard (1)` to `(3)`; `integration` itself only checks that all passed. On a pull
+  request that changes nothing the suite covers (`scripts/integration-changed.mjs`) they are
+  skipped, which counts as passed. Locally: `pnpm services:up`, then the commands in
   [apps/api/README.md](apps/api/README.md#integration-tests-real-services).
 - `e2e` and `e2e-multi` run the browser tests ([e2e/README.md](e2e/README.md)). `e2e-changes`
   decides whether a pull request changes anything they cover; if not, both are skipped, which
-  counts as passed.
+  counts as passed. The `e2e` tests run in two parallel jobs, `e2e-shard (1)` and `e2e-shard (2)`;
+  `e2e` itself only checks that both passed. A failed part uploads its report and traces as
+  `playwright-e2e-artifacts-1` or `-2`.
 - `pr-hygiene` only warns: a missing `UL-n` / `[no-ticket]` in the title, or more than 600 changed
   lines. It never blocks.
 - Each job restores the local Turbo cache (`.turbo/cache`) through `actions/cache`, so unchanged
@@ -623,8 +627,9 @@ older line would move it backwards, so deploys always name an explicit version (
   (`.github/rulesets/release-create.json`), and only a reviewed PR can change one, so a tag on a
   feature branch or an unmerged commit never becomes an image. Until then, any writer can push a
   `release/X.Y` branch, so check the branch before you publish.
-- **Release tags are immutable** once the rulesets are applied (`.github/rulesets/tags.json`): a
-  `v*` tag cannot be moved or deleted, except by an org admin.
+- **Release tags belong to org admins** once the rulesets are applied (`.github/rulesets/tags.json`):
+  nobody else can create, move or delete a `v*` tag. Publishing a release creates its tag, so an org
+  admin publishes it.
 - **A human publishes.** A release created by a workflow's `GITHUB_TOKEN` does not trigger
   `release.yml`, so publish in the UI or with `gh release create` and your own token.
 - **Hotfix:** fix it in a PR to `main`, cherry-pick the commit to `release/x.y` through a PR, then
@@ -693,8 +698,8 @@ The rules live as code in `.github/repo-settings.json` and `.github/rulesets/`, 
   the lead too.
 - **Secret scanning and push protection:** on, so GitHub flags committed secrets and rejects a
   push that contains a known token format.
-- **`release/*` and `v*` tags:** only an org admin creates a `release/*` branch; tags cannot be
-  moved or deleted except by an org admin.
+- **`release/*` and `v*` tags:** only an org admin creates a `release/*` branch, and only an org
+  admin creates, moves or deletes a `v*` tag.
 
 **Who approves.** The team is horizontal: every developer has write access through the org team
 `devs`, so any teammate's approval counts, on every path (the TZ asks for cross-review, not the

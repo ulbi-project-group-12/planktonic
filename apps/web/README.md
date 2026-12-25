@@ -294,7 +294,9 @@ has `SENTRY_DSN`**: local dev, CI and e2e send nothing.
   `.next/static` either way, so the image never serves them. A failed upload warns and does not
   fail the build.
 
-What the repository needs for source maps (GitHub → Settings → Secrets and variables → Actions):
+What GitHub needs for source maps: the secret in both environments, `staging` and `production`
+([docs/server-setup.md](../../docs/server-setup.md#deploy-secrets)), and the variables at the
+repository level (Settings → Secrets and variables → Actions):
 
 | Kind     | Name                 | Value                                                                |
 | -------- | -------------------- | -------------------------------------------------------------------- |

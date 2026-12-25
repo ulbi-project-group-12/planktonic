@@ -139,7 +139,7 @@ pnpm e2e:multi -- --headed                                # Playwright arguments
 pnpm e2e:multi down                                       # stop it, delete its volumes and images
 ```
 
-`scripts/e2e-multi.mjs` runs `docker compose --profile realtime up --build --wait api web traefik`
+`scripts/e2e-multi.mjs` runs `docker compose --profile realtime up --build --wait api worker web traefik`
 under the compose project `app-e2e-multi`, so the stand has its own containers, volumes and
 database and never touches your `app` stack or the `pnpm e2e` database. It publishes Traefik on
 `127.0.0.1:58491` (Postgres `55291`, Redis `56291`, Mailpit `51291`/`58591`); override with

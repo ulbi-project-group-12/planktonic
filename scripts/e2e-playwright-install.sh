@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The browser install of the ci.yml jobs e2e and e2e-multi (UL-742). Both are required checks and
-# both install system packages over the network, so one failing server must not block every merge.
+# The browser install of the ci.yml jobs e2e-shard and e2e-multi (UL-742). Merges need both to pass,
+# and both install system packages over the network, so one failing server must not block them all.
 #
 # usage: scripts/e2e-playwright-install.sh install --with-deps   the browser and its libraries
 #        scripts/e2e-playwright-install.sh install-deps          the libraries only (cache hit)

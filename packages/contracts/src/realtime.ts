@@ -156,6 +156,7 @@ export const PROJECT_CHANGED_EVENT = 'project:changed';
 export const WORKSPACE_CHANGED_EVENT = 'workspace:changed';
 
 export const NOTIFICATION_NEW_EVENT = 'notification:new';
+export const NOTIFICATION_READ_EVENT = 'notification:read';
 
 /**
  * `message:new`: a message was committed in a channel the user may read. The server reads the
@@ -481,6 +482,27 @@ export const NotificationNewEvent = z.object({
 export type NotificationNewEvent = z.infer<typeof NotificationNewEvent>;
 
 /**
+ * `notification:read`: one unread notification of this user was marked read, or every unread one
+ * created at or before `upTo` was (UL-343). Sent to `user:{id}` after the commit, only when the
+ * request changed at least one row: a repeated `PATCH` sends nothing. The single-row form carries
+ * the stored `readAt`; in the read-all form `upTo` is both the cutoff and the read mark the rows
+ * received, so a notification created after the click stays unread. At most once: a reconnect
+ * invalidates the notification queries.
+ */
+export const NotificationReadEvent = z.union([
+  z.object({
+    id: z.uuid(),
+    readAt: z.iso.datetime(),
+  }),
+  z.object({
+    all: z.literal(true),
+    upTo: z.iso.datetime(),
+  }),
+]);
+
+export type NotificationReadEvent = z.infer<typeof NotificationReadEvent>;
+
+/**
  * `task:created`: a task was created from a message (UL-285), so the message gets its plaque. Sent
  * after the commit to the live sessions of the users who may read BOTH the message's channel and
  * the tasks of the task's project (ADR-0006: recipients read at emit time, no project rooms): a
@@ -724,6 +746,7 @@ export interface ServerToClientEvents {
   [AI_STATUS_EVENT]: (event: AiStatusEvent) => void;
   [AI_DELTA_EVENT]: (event: AiDeltaEvent) => void;
   [NOTIFICATION_NEW_EVENT]: (event: NotificationNewEvent) => void;
+  [NOTIFICATION_READ_EVENT]: (event: NotificationReadEvent) => void;
 }
 
 /**
@@ -765,6 +788,7 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [AI_STATUS_EVENT]: AiStatusEvent,
   [AI_DELTA_EVENT]: AiDeltaEvent,
   [NOTIFICATION_NEW_EVENT]: NotificationNewEvent,
+  [NOTIFICATION_READ_EVENT]: NotificationReadEvent,
 } as const satisfies {
   [E in keyof ServerToClientEvents]: z.ZodType<Parameters<ServerToClientEvents[E]>[0]>;
 };

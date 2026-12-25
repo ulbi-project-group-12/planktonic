@@ -403,6 +403,15 @@ export class AccessService {
     return false;
   }
 
+  /**
+   * The `project.read` row of the matrix for roles already read under row locks: a workspace OWNER
+   * or ADMIN sees every project, a MEMBER only their own.
+   */
+  canReadProjectFacts(workspaceRole: WsRole | null, projectRole: ProjectRole | null): boolean {
+    if (workspaceRole === null) return false;
+    return workspaceRole === OWNER || workspaceRole === ADMIN || projectRole !== null;
+  }
+
   /** Task visibility in this slice is project membership plus active workspace membership. */
   canReadTaskFacts(workspaceRole: WsRole | null, projectRole: ProjectRole | null): boolean {
     return workspaceRole !== null && projectRole !== null;

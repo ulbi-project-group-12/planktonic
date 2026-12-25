@@ -1,7 +1,8 @@
-import { screen } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { projectKeys } from '@/entities/project';
 import { server } from '@/shared/api-mocks-node';
 import { ensureSessionHandlers, sessionStore } from '@/shared/api';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -73,6 +74,48 @@ describe('ProjectOverview', () => {
     expect(screen.getByRole('status', { name: 'Загружаем проект' })).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Веб приложение' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Редактировать' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [503, true],
+    [403, false],
+    [404, false],
+  ])('keeps the open menu after a later %i only if access is not lost', async (status, kept) => {
+    ensureSessionHandlers();
+    let fail = false;
+    server.use(
+      http.get(`*/api/workspaces/${SLUG}/projects/${KEY}`, () =>
+        fail
+          ? HttpResponse.json({ statusCode: status, message: 'no' }, { status })
+          : HttpResponse.json({
+              id: 'p1',
+              name: 'Веб приложение',
+              key: KEY,
+              description: '',
+              canEditProject: false,
+            }),
+      ),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(overview());
+    await user.click(await screen.findByRole('button', { name: /: All \(default\)$/ }));
+    const menu = screen.getByRole('menu');
+
+    fail = true;
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: projectKeys.detail(SLUG, KEY) });
+      // The screen follows the answer by a timer tick.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    if (kept) {
+      expect(menu).toBeInTheDocument();
+    } else {
+      await waitFor(() => {
+        expect(menu).not.toBeInTheDocument();
+      });
+      expect(screen.queryByText('Веб приложение')).not.toBeInTheDocument();
+    }
   });
 
   it('renders the name, workspace subtitle, key and description', async () => {

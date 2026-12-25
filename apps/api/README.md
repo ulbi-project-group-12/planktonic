@@ -57,6 +57,10 @@ channel is a client bug and returns `409`. Run the `POST` above twice to see it.
 `MessagesService.create` also returns `created` (`true` for the insert, `false` for a retry),
 so the `message:new` broadcast (UL-127) goes out once.
 
+A scheduled message (UL-201) goes through the same `create` with its own `clientMsgId`, so two runs
+of its job make one message. The insert's transaction also marks it sent, only while it is still the
+version its sender claimed: a sender that froze and lost its claim publishes nothing (UL-590).
+
 `PATCH /api/channels/:channelId/messages/:messageId` edits one of the caller's own messages
 (UL-195). The body carries the `version` the client read; the update is atomic on
 `(id, channelId, authorId, version)`, so a concurrent edit returns `409 message.version_conflict`
@@ -1040,8 +1044,9 @@ same shell still uses the dev database.
 
 `generate` and the contracts build are needed because the specs import the git-ignored Prisma
 client and `@app/contracts` (from its `dist`), and `test:integration` does not go through Turbo.
-The host, ports and password are the `.env.example` defaults. In CI the `integration` job runs the
-same commands against Postgres and Redis service containers and a SeaweedFS container.
+The host, ports and password are the `.env.example` defaults. In CI the `integration-shard` jobs run the
+same commands, each on a third of the files (`--shard`), against their own Postgres and Redis
+service containers and SeaweedFS container; `integration` is the check that all of them passed.
 
 #### The stand (`test/integration/support/`)
 

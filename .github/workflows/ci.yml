@@ -62,6 +62,7 @@ jobs:
       - run: node --test --test-reporter=tap scripts/check-pins.test.mjs
       - run: node --test --test-reporter=tap scripts/e2e-playwright-install.test.mjs
       - run: node --test --test-reporter=tap scripts/staging-green.test.mjs
+      - run: node --test --test-reporter=tap scripts/integration-changed.test.mjs
       # UL-457: scans the tracked files under apps/ and packages/ only. Cyrillic is allowed in
       # messages/ru, tests, fixtures (stories, api-mocks) and prisma/migrations (docs/i18n.md "Guards").
       # UI text in JSX is the i18n/no-jsx-text ESLint rule, run by `turbo run lint` below.
@@ -106,17 +107,55 @@ jobs:
         run: pnpm check:api
       - run: pnpm turbo run build
 
-  # api integration suite (UL-132) on real Postgres, Redis and S3 (SeaweedFS, UL-260). A required
-  # check: its name is a required status context in .github/rulesets/main.json (see the header
-  # comment). `pnpm test` (the test job) stays service-free. The images and digests are the ones
-  # in compose.yaml; keep them in step.
-  # Credentials are throwaway literals for a container that lives only as long as this job.
-  integration:
-    name: integration
+  # Whether the api integration tests have anything to test (UL-911), a job-level gate like
+  # `e2e-changes` below. A push to main and a merge queue entry always run them, so here the queue
+  # answers `true`; a pull request runs them when it changes the api or what the api is built from.
+  # Not a required check: when this job does not succeed, `integration` runs and fails.
+  integration-changes:
+    name: integration-changes
     runs-on: ubuntu-24.04
-    # The suite runs its files one by one (fileParallelism: false) and took ~8.5 min of tests
-    # plus setup on 2026-12-17, so 10 min cancelled green runs; 20 leaves room to grow.
-    timeout-minutes: 20
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: diff
+        name: Look for changes the integration tests cover
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        # The path rule and its tests live in scripts/integration-changed.mjs (node built-ins only,
+        # so it runs before any install).
+        run: |
+          if [ "$EVENT_NAME" != pull_request ]; then
+            echo run=true >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          run=$(node scripts/integration-changed.mjs HEAD^1 HEAD)
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  # api integration suite (UL-132) on real Postgres, Redis and S3 (SeaweedFS, UL-260), in parallel
+  # parts (UL-911); the required check is the `integration` job below. Each part has its own
+  # services. Vitest splits the suite by whole files, and inside a part they still run one by one.
+  # `pnpm test` (the test job) stays service-free. The images and digests are the ones in
+  # compose.yaml; keep them in step.
+  # Credentials are throwaway literals for a container that lives only as long as this job.
+  # No `name:` here: the checks are `integration-shard (1)` and so on, or `integration-shard` when
+  # skipped, and scripts/staging-green.mjs finds them by that prefix.
+  integration-shard:
+    needs: integration-changes
+    if: needs.integration-changes.outputs.run == 'true'
+    strategy:
+      # A failed part must not hide what the other ones find.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    runs-on: ubuntu-24.04
+    # The whole suite took about 14 min of tests in one job on 2026-12-24. If a part nears this
+    # limit, add a number to the matrix.
+    timeout-minutes: 12
     services:
       postgres:
         image: pgvector/pgvector:0.8.6-pg18@sha256:2ba9ca5f2e7daa0f0e7723cba1ee9167bab54efd3640516a44ac1a928dd67e7a
@@ -168,12 +207,41 @@ jobs:
           done
           docker logs seaweedfs
           exit 1
-      - run: pnpm --filter @app/api test:integration
+      - name: Run this part
+        run: >-
+          pnpm --filter @app/api test:integration
+          --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+  # The required check for the api integration tests: green only when every part above passed.
+  # GitHub counts a skipped required job as passed, so this job is skipped in one case only:
+  # `integration-changes` succeeded and answered `false`. `always()` keeps it running when a part
+  # failed, timed out, was cancelled or was skipped, or when `integration-changes` itself did not
+  # succeed. Its name is a required status context in .github/rulesets/main.json (see the header).
+  integration:
+    name: integration
+    needs: [integration-changes, integration-shard]
+    if: >-
+      always() &&
+      !(needs.integration-changes.result == 'success' &&
+      needs.integration-changes.outputs.run == 'false')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check that every part passed
+        env:
+          CHANGES: ${{ needs.integration-changes.result }}
+          SHARDS: ${{ needs.integration-shard.result }}
+        run: |
+          echo "integration-changes: $CHANGES, integration-shard: $SHARDS"
+          if [ "$CHANGES" != success ] || [ "$SHARDS" != success ]; then
+            echo "::error::The integration tests did not pass: see the integration-changes and integration-shard jobs of this run."
+            exit 1
+          fi
 
   # Whether the e2e and e2e-multi jobs have anything to test. A job-level gate, not a workflow
   # path filter (see the header): the workflow always runs, and a job skipped by its own `if:`
   # reports success, so both can be required checks. This job is required too: when it fails or is
-  # cancelled, the two jobs that need it are skipped, and only its own status blocks the merge.
+  # cancelled, `e2e-multi` is skipped, and only this job's own status blocks the merge for it.
   # A pull request checks out its merge commit, whose first parent is the base tip:
   # `HEAD^1..HEAD` is the change as it would merge. A push to main always runs e2e (one run per
   # merge); a merge queue entry never does (see the header).
@@ -206,17 +274,26 @@ jobs:
           run=$(node scripts/e2e-changed.mjs HEAD^1 HEAD)
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
-  # Browser harness (UL-207). A required check (UL-742). It uses its own database and
-  # Redis logical DB so the integration job's destructive test stand can never intersect it.
-  # It runs only when `e2e-changes` found something it covers.
-  e2e:
-    name: e2e
+  # Browser harness (UL-207), in parallel parts (UL-912); the required check is the `e2e` job
+  # below. Each part has its own stand: a database and a Redis logical DB apart from the
+  # integration parts' destructive one. Playwright splits the suite by whole files and runs the
+  # `setup` project in every part that needs it. The parts run only when `e2e-changes` found
+  # something they cover.
+  # No `name:` here: the checks are `e2e-shard (1)`, `e2e-shard (2)`, or `e2e-shard` when skipped,
+  # and scripts/staging-green.mjs finds them by that prefix.
+  e2e-shard:
     needs: e2e-changes
     if: needs.e2e-changes.outputs.run == 'true'
+    strategy:
+      # A failed part must not hide what the other one finds.
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-24.04
-    # Took up to 13 min on green runs (2026-12-17 to 24), most of the excess in a slow package
-    # mirror, and every new scenario adds to it.
-    timeout-minutes: 20
+    # The whole suite in one job took up to 13 min on green runs (2026-12-17 to 24), most of the
+    # excess in a slow package mirror, which slows a part just as much. If a part nears this limit,
+    # add a number to the matrix.
+    timeout-minutes: 15
     services:
       postgres:
         image: pgvector/pgvector:0.8.6-pg18@sha256:2ba9ca5f2e7daa0f0e7723cba1ee9167bab54efd3640516a44ac1a928dd67e7a
@@ -276,7 +353,7 @@ jobs:
         run: scripts/e2e-playwright-install.sh install-deps
       # Object storage for the file tests (UL-273): scripts/e2e.mjs pins the api to
       # 127.0.0.1:58333 and the bucket app-dev, as the dev stand's compose.yaml has them. Same
-      # image and digest as compose.yaml and the integration job; a plain container because a
+      # image and digest as compose.yaml and `integration-shard`; a plain container because a
       # service container cannot set `server -s3`.
       - name: Start SeaweedFS
         run: |
@@ -307,17 +384,41 @@ jobs:
           docker logs seaweedfs
           exit 1
       - name: Run browser tests
-        run: pnpm e2e
+        run: pnpm e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       - name: Upload Playwright failure artifacts
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-e2e-artifacts
+          name: playwright-e2e-artifacts-${{ matrix.shard }}
           path: |
             e2e/playwright-report/
             e2e/test-results/
           if-no-files-found: warn
           retention-days: 7
+
+  # The required check for the browser tests (UL-742): green only when every part above passed.
+  # GitHub counts a skipped required job as passed, so this job is skipped in one case only:
+  # `e2e-changes` succeeded and answered `false`. `always()` keeps it running when a part failed,
+  # timed out, was cancelled or was skipped, or when `e2e-changes` itself did not succeed.
+  e2e:
+    name: e2e
+    needs: [e2e-changes, e2e-shard]
+    if: >-
+      always() &&
+      !(needs.e2e-changes.result == 'success' && needs.e2e-changes.outputs.run == 'false')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check that every part passed
+        env:
+          CHANGES: ${{ needs.e2e-changes.result }}
+          SHARDS: ${{ needs.e2e-shard.result }}
+        run: |
+          echo "e2e-changes: $CHANGES, e2e-shard: $SHARDS"
+          if [ "$CHANGES" != success ] || [ "$SHARDS" != success ]; then
+            echo "::error::The browser tests did not pass: see the e2e-changes and e2e-shard jobs of this run."
+            exit 1
+          fi
 
   # Two users on two api instances (UL-197, UL-198): the realtime compose stand (two api
   # replicas and the web app behind Traefik with the sticky cookie io_srv) built from this

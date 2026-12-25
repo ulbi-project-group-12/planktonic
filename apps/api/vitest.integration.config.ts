@@ -1,6 +1,6 @@
 // Integration suite: specs in test/integration/ as *.int-spec.ts run on the UL-132 stand
 // (test/integration/support/stand.ts) against real Postgres and Redis: locally the services from
-// `pnpm services:up`, in CI the service containers of the `integration` job. Object storage
+// `pnpm services:up`, in CI the service containers of each `integration-shard` job. Object storage
 // (UL-260) is the SeaweedFS of the same stand; storage.int-spec.ts creates its bucket if missing.
 //
 //   DATABASE_URL=postgresql://app:app_dev_password@127.0.0.1:55432/app_test \

@@ -53,6 +53,7 @@ export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/workspaces/{slug}/projects/{key}/channels',
   'GET /api/workspaces/{slug}/projects/{key}/board',
   'GET /api/workspaces/{slug}/projects/{key}/columns',
+  // Standup settings: a closed channel is named only after the channel.read check (UL-856).
   'GET /api/workspaces/{slug}/projects/{key}/standup',
   // Standup history (UL-375): the thread id and answer count of a day come only after the
   // channel.read check, which hides PRIVATE channels from an impersonation session.
@@ -87,8 +88,9 @@ export const FORBIDDEN_GET: readonly string[] = [
   // The user's own notification settings: do-not-disturb and working hours (UL-351, UL-352).
   'GET /api/users/me/dnd',
   'GET /api/users/me/work-hours',
-  // The user's own notification level of a channel (UL-348).
+  // The user's own notification level of a channel (UL-348) and of a project (UL-349).
   'GET /api/channels/{channelId}/notification-level',
+  'GET /api/workspaces/{slug}/projects/{key}/notification-level',
   // The notification center (UL-341): the user's own inbox, with rows from closed channels and DMs
   // that the closed-channel filter of the readable routes does not remove.
   'GET /api/notifications',

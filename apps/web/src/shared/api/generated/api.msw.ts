@@ -529,6 +529,9 @@ import type {
   NotificationLevelGet400,
   NotificationLevelGet401,
   NotificationLevelGet404,
+  NotificationLevelReset400,
+  NotificationLevelReset401,
+  NotificationLevelReset404,
   NotificationLevelResponse,
   NotificationLevelSet400,
   NotificationLevelSet401,
@@ -536,6 +539,12 @@ import type {
   NotificationList200,
   NotificationList400,
   NotificationList401,
+  NotificationMarkAllRead200,
+  NotificationMarkAllRead401,
+  NotificationMarkRead200,
+  NotificationMarkRead400,
+  NotificationMarkRead401,
+  NotificationMarkRead404,
   Passkey,
   PasswordResetConfirmResponse,
   PinsList200,
@@ -590,6 +599,15 @@ import type {
   ProjectListMembers401,
   ProjectListMembers403,
   ProjectListMembers404,
+  ProjectNotificationLevelGet400,
+  ProjectNotificationLevelGet401,
+  ProjectNotificationLevelGet404,
+  ProjectNotificationLevelReset400,
+  ProjectNotificationLevelReset401,
+  ProjectNotificationLevelReset404,
+  ProjectNotificationLevelSet400,
+  ProjectNotificationLevelSet401,
+  ProjectNotificationLevelSet404,
   ProjectRemoveMember400,
   ProjectRemoveMember401,
   ProjectRemoveMember403,
@@ -13766,6 +13784,16 @@ export const getNotificationListResponseMock = (
       },
       null,
     ]),
+    task: faker.helpers.arrayElement([
+      {
+        id: faker.string.uuid(),
+        key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        workspaceSlug: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      },
+      null,
+    ]),
   })),
   nextCursor: faker.helpers.arrayElement([faker.string.uuid(), null]),
   ...overrideResponse,
@@ -13806,6 +13834,16 @@ export const getNotificationListResponseMock200 = (
           ]),
           workspaceSlug: faker.string.alpha({ length: { min: 10, max: 20 } }),
         },
+      },
+      null,
+    ]),
+    task: faker.helpers.arrayElement([
+      {
+        id: faker.string.uuid(),
+        key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        workspaceSlug: faker.string.alpha({ length: { min: 10, max: 20 } }),
       },
       null,
     ]),
@@ -13873,10 +13911,109 @@ export const getNotificationGetUnreadCountResponseMock401 = (
   ...overrideResponse,
 });
 
+export const getNotificationMarkAllReadResponseMock = (
+  overrideResponse: Partial<Extract<NotificationMarkAllRead200, object>> = {},
+): NotificationMarkAllRead200 => ({
+  upTo: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  readCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getNotificationMarkAllReadResponseMock200 = (
+  overrideResponse: Partial<Extract<NotificationMarkAllRead200, object>> = {},
+): NotificationMarkAllRead200 => ({
+  upTo: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  readCount: faker.number.int({ min: 0, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getNotificationMarkAllReadResponseMock401 = (
+  overrideResponse: Partial<Extract<NotificationMarkAllRead401, object>> = {},
+): NotificationMarkAllRead401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getNotificationMarkReadResponseMock = (
+  overrideResponse: Partial<Extract<NotificationMarkRead200, object>> = {},
+): NotificationMarkRead200 => ({
+  id: faker.string.uuid(),
+  readAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getNotificationMarkReadResponseMock200 = (
+  overrideResponse: Partial<Extract<NotificationMarkRead200, object>> = {},
+): NotificationMarkRead200 => ({
+  id: faker.string.uuid(),
+  readAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  ...overrideResponse,
+});
+
+export const getNotificationMarkReadResponseMock400 = (
+  overrideResponse: Partial<Extract<NotificationMarkRead400, object>> = {},
+): NotificationMarkRead400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getNotificationMarkReadResponseMock401 = (
+  overrideResponse: Partial<Extract<NotificationMarkRead401, object>> = {},
+): NotificationMarkRead401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getNotificationMarkReadResponseMock404 = (
+  overrideResponse: Partial<Extract<NotificationMarkRead404, object>> = {},
+): NotificationMarkRead404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
 export const getNotificationLevelGetResponseMock = (
   overrideResponse: Partial<Extract<NotificationLevelResponse, object>> = {},
 ): NotificationLevelResponse => ({
   level: faker.helpers.arrayElement(['ALL', 'MENTIONS', 'NONE'] as const),
+  source: faker.helpers.arrayElement(['CHANNEL', 'PROJECT', 'DEFAULT'] as const),
   ...overrideResponse,
 });
 
@@ -13884,6 +14021,7 @@ export const getNotificationLevelGetResponseMock200 = (
   overrideResponse: Partial<Extract<NotificationLevelResponse, object>> = {},
 ): NotificationLevelResponse => ({
   level: faker.helpers.arrayElement(['ALL', 'MENTIONS', 'NONE'] as const),
+  source: faker.helpers.arrayElement(['CHANNEL', 'PROJECT', 'DEFAULT'] as const),
   ...overrideResponse,
 });
 
@@ -13948,6 +14086,7 @@ export const getNotificationLevelSetResponseMock = (
   overrideResponse: Partial<Extract<NotificationLevelResponse, object>> = {},
 ): NotificationLevelResponse => ({
   level: faker.helpers.arrayElement(['ALL', 'MENTIONS', 'NONE'] as const),
+  source: faker.helpers.arrayElement(['CHANNEL', 'PROJECT', 'DEFAULT'] as const),
   ...overrideResponse,
 });
 
@@ -13955,6 +14094,7 @@ export const getNotificationLevelSetResponseMock200 = (
   overrideResponse: Partial<Extract<NotificationLevelResponse, object>> = {},
 ): NotificationLevelResponse => ({
   level: faker.helpers.arrayElement(['ALL', 'MENTIONS', 'NONE'] as const),
+  source: faker.helpers.arrayElement(['CHANNEL', 'PROJECT', 'DEFAULT'] as const),
   ...overrideResponse,
 });
 
@@ -13997,6 +14137,266 @@ export const getNotificationLevelSetResponseMock401 = (
 export const getNotificationLevelSetResponseMock404 = (
   overrideResponse: Partial<Extract<NotificationLevelSet404, object>> = {},
 ): NotificationLevelSet404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getNotificationLevelResetResponseMock400 = (
+  overrideResponse: Partial<Extract<NotificationLevelReset400, object>> = {},
+): NotificationLevelReset400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getNotificationLevelResetResponseMock401 = (
+  overrideResponse: Partial<Extract<NotificationLevelReset401, object>> = {},
+): NotificationLevelReset401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getNotificationLevelResetResponseMock404 = (
+  overrideResponse: Partial<Extract<NotificationLevelReset404, object>> = {},
+): NotificationLevelReset404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectNotificationLevelGetResponseMock = (
+  overrideResponse: Partial<Extract<NotificationLevelResponse, object>> = {},
+): NotificationLevelResponse => ({
+  level: faker.helpers.arrayElement(['ALL', 'MENTIONS', 'NONE'] as const),
+  source: faker.helpers.arrayElement(['CHANNEL', 'PROJECT', 'DEFAULT'] as const),
+  ...overrideResponse,
+});
+
+export const getProjectNotificationLevelGetResponseMock200 = (
+  overrideResponse: Partial<Extract<NotificationLevelResponse, object>> = {},
+): NotificationLevelResponse => ({
+  level: faker.helpers.arrayElement(['ALL', 'MENTIONS', 'NONE'] as const),
+  source: faker.helpers.arrayElement(['CHANNEL', 'PROJECT', 'DEFAULT'] as const),
+  ...overrideResponse,
+});
+
+export const getProjectNotificationLevelGetResponseMock400 = (
+  overrideResponse: Partial<Extract<ProjectNotificationLevelGet400, object>> = {},
+): ProjectNotificationLevelGet400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getProjectNotificationLevelGetResponseMock401 = (
+  overrideResponse: Partial<Extract<ProjectNotificationLevelGet401, object>> = {},
+): ProjectNotificationLevelGet401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectNotificationLevelGetResponseMock404 = (
+  overrideResponse: Partial<Extract<ProjectNotificationLevelGet404, object>> = {},
+): ProjectNotificationLevelGet404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectNotificationLevelSetResponseMock = (
+  overrideResponse: Partial<Extract<NotificationLevelResponse, object>> = {},
+): NotificationLevelResponse => ({
+  level: faker.helpers.arrayElement(['ALL', 'MENTIONS', 'NONE'] as const),
+  source: faker.helpers.arrayElement(['CHANNEL', 'PROJECT', 'DEFAULT'] as const),
+  ...overrideResponse,
+});
+
+export const getProjectNotificationLevelSetResponseMock200 = (
+  overrideResponse: Partial<Extract<NotificationLevelResponse, object>> = {},
+): NotificationLevelResponse => ({
+  level: faker.helpers.arrayElement(['ALL', 'MENTIONS', 'NONE'] as const),
+  source: faker.helpers.arrayElement(['CHANNEL', 'PROJECT', 'DEFAULT'] as const),
+  ...overrideResponse,
+});
+
+export const getProjectNotificationLevelSetResponseMock400 = (
+  overrideResponse: Partial<Extract<ProjectNotificationLevelSet400, object>> = {},
+): ProjectNotificationLevelSet400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getProjectNotificationLevelSetResponseMock401 = (
+  overrideResponse: Partial<Extract<ProjectNotificationLevelSet401, object>> = {},
+): ProjectNotificationLevelSet401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectNotificationLevelSetResponseMock404 = (
+  overrideResponse: Partial<Extract<ProjectNotificationLevelSet404, object>> = {},
+): ProjectNotificationLevelSet404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectNotificationLevelResetResponseMock400 = (
+  overrideResponse: Partial<Extract<ProjectNotificationLevelReset400, object>> = {},
+): ProjectNotificationLevelReset400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getProjectNotificationLevelResetResponseMock401 = (
+  overrideResponse: Partial<Extract<ProjectNotificationLevelReset401, object>> = {},
+): ProjectNotificationLevelReset401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getProjectNotificationLevelResetResponseMock404 = (
+  overrideResponse: Partial<Extract<ProjectNotificationLevelReset404, object>> = {},
+): ProjectNotificationLevelReset404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -15946,7 +16346,7 @@ export const getStandupGetSettingsResponseMock = (
 ): StandupGetSettings200 => ({
   config: faker.helpers.arrayElement([
     {
-      channelId: faker.string.uuid(),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
         () => ({
           id: faker.string.uuid(),
@@ -15982,7 +16382,7 @@ export const getStandupGetSettingsResponseMock200 = (
 ): StandupGetSettings200 => ({
   config: faker.helpers.arrayElement([
     {
-      channelId: faker.string.uuid(),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
         () => ({
           id: faker.string.uuid(),
@@ -16075,7 +16475,7 @@ export const getStandupUpdateSettingsResponseMock = (
 ): StandupUpdateSettings200 => ({
   config: faker.helpers.arrayElement([
     {
-      channelId: faker.string.uuid(),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
         () => ({
           id: faker.string.uuid(),
@@ -16111,7 +16511,7 @@ export const getStandupUpdateSettingsResponseMock200 = (
 ): StandupUpdateSettings200 => ({
   config: faker.helpers.arrayElement([
     {
-      channelId: faker.string.uuid(),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
         () => ({
           id: faker.string.uuid(),
@@ -37802,6 +38202,198 @@ export const getNotificationGetUnreadCountMockHandler401 = (
   );
 };
 
+export const getNotificationMarkAllReadMockHandler = (
+  overrideResponse?:
+    | NotificationMarkAllRead200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<NotificationMarkAllRead200> | NotificationMarkAllRead200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch(
+    '*/api/notifications/read-all',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationMarkAllReadResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationMarkAllReadMockHandler200 = (
+  overrideResponse?:
+    | NotificationMarkAllRead200
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<NotificationMarkAllRead200> | NotificationMarkAllRead200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch(
+    '*/api/notifications/read-all',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationMarkAllReadResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationMarkAllReadMockHandler401 = (
+  overrideResponse?:
+    | NotificationMarkAllRead401
+    | ((
+        info: Parameters<HttpResponseResolver>[0],
+      ) => Promise<NotificationMarkAllRead401> | NotificationMarkAllRead401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch(
+    '*/api/notifications/read-all',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationMarkAllReadResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationMarkReadMockHandler = (
+  overrideResponse?:
+    | NotificationMarkRead200
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }>>[0],
+      ) => Promise<NotificationMarkRead200> | NotificationMarkRead200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ id: string }>(
+    '*/api/notifications/:id/read',
+    async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationMarkReadResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationMarkReadMockHandler200 = (
+  overrideResponse?:
+    | NotificationMarkRead200
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }>>[0],
+      ) => Promise<NotificationMarkRead200> | NotificationMarkRead200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ id: string }>(
+    '*/api/notifications/:id/read',
+    async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationMarkReadResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationMarkReadMockHandler400 = (
+  overrideResponse?:
+    | NotificationMarkRead400
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }>>[0],
+      ) => Promise<NotificationMarkRead400> | NotificationMarkRead400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ id: string }>(
+    '*/api/notifications/:id/read',
+    async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationMarkReadResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationMarkReadMockHandler401 = (
+  overrideResponse?:
+    | NotificationMarkRead401
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }>>[0],
+      ) => Promise<NotificationMarkRead401> | NotificationMarkRead401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ id: string }>(
+    '*/api/notifications/:id/read',
+    async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationMarkReadResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationMarkReadMockHandler404 = (
+  overrideResponse?:
+    | NotificationMarkRead404
+    | ((
+        info: Parameters<HttpResponseResolver<{ id: string }>>[0],
+      ) => Promise<NotificationMarkRead404> | NotificationMarkRead404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ id: string }>(
+    '*/api/notifications/:id/read',
+    async (info: Parameters<HttpResponseResolver<{ id: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationMarkReadResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getNotificationLevelGetMockHandler = (
   overrideResponse?:
     | NotificationLevelResponse
@@ -38055,6 +38647,500 @@ export const getNotificationLevelSetMockHandler404 = (
             ? await overrideResponse(info)
             : overrideResponse
           : getNotificationLevelSetResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationLevelResetMockHandler = (
+  overrideResponse?:
+    | void
+    | ((info: Parameters<HttpResponseResolver<{ channelId: string }>>[0]) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string }>(
+    '*/api/channels/:channelId/notification-level',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getNotificationLevelResetMockHandler204 = (
+  overrideResponse?:
+    | void
+    | ((info: Parameters<HttpResponseResolver<{ channelId: string }>>[0]) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string }>(
+    '*/api/channels/:channelId/notification-level',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getNotificationLevelResetMockHandler400 = (
+  overrideResponse?:
+    | NotificationLevelReset400
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }>>[0],
+      ) => Promise<NotificationLevelReset400> | NotificationLevelReset400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string }>(
+    '*/api/channels/:channelId/notification-level',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationLevelResetResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationLevelResetMockHandler401 = (
+  overrideResponse?:
+    | NotificationLevelReset401
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }>>[0],
+      ) => Promise<NotificationLevelReset401> | NotificationLevelReset401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string }>(
+    '*/api/channels/:channelId/notification-level',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationLevelResetResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getNotificationLevelResetMockHandler404 = (
+  overrideResponse?:
+    | NotificationLevelReset404
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }>>[0],
+      ) => Promise<NotificationLevelReset404> | NotificationLevelReset404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string }>(
+    '*/api/channels/:channelId/notification-level',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getNotificationLevelResetResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectNotificationLevelGetMockHandler = (
+  overrideResponse?:
+    | NotificationLevelResponse
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<NotificationLevelResponse> | NotificationLevelResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/notification-level',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectNotificationLevelGetResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectNotificationLevelGetMockHandler200 = (
+  overrideResponse?:
+    | NotificationLevelResponse
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<NotificationLevelResponse> | NotificationLevelResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/notification-level',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectNotificationLevelGetResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectNotificationLevelGetMockHandler400 = (
+  overrideResponse?:
+    | ProjectNotificationLevelGet400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectNotificationLevelGet400> | ProjectNotificationLevelGet400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/notification-level',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectNotificationLevelGetResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectNotificationLevelGetMockHandler401 = (
+  overrideResponse?:
+    | ProjectNotificationLevelGet401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectNotificationLevelGet401> | ProjectNotificationLevelGet401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/notification-level',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectNotificationLevelGetResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectNotificationLevelGetMockHandler404 = (
+  overrideResponse?:
+    | ProjectNotificationLevelGet404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectNotificationLevelGet404> | ProjectNotificationLevelGet404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/notification-level',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectNotificationLevelGetResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectNotificationLevelSetMockHandler = (
+  overrideResponse?:
+    | NotificationLevelResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, SetNotificationLevelRequest>
+        >[0],
+      ) => Promise<NotificationLevelResponse> | NotificationLevelResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, SetNotificationLevelRequest>(
+    '*/api/workspaces/:slug/projects/:key/notification-level',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, SetNotificationLevelRequest>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectNotificationLevelSetResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectNotificationLevelSetMockHandler200 = (
+  overrideResponse?:
+    | NotificationLevelResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, SetNotificationLevelRequest>
+        >[0],
+      ) => Promise<NotificationLevelResponse> | NotificationLevelResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, SetNotificationLevelRequest>(
+    '*/api/workspaces/:slug/projects/:key/notification-level',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, SetNotificationLevelRequest>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectNotificationLevelSetResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectNotificationLevelSetMockHandler400 = (
+  overrideResponse?:
+    | ProjectNotificationLevelSet400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, SetNotificationLevelRequest>
+        >[0],
+      ) => Promise<ProjectNotificationLevelSet400> | ProjectNotificationLevelSet400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, SetNotificationLevelRequest>(
+    '*/api/workspaces/:slug/projects/:key/notification-level',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, SetNotificationLevelRequest>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectNotificationLevelSetResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectNotificationLevelSetMockHandler401 = (
+  overrideResponse?:
+    | ProjectNotificationLevelSet401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, SetNotificationLevelRequest>
+        >[0],
+      ) => Promise<ProjectNotificationLevelSet401> | ProjectNotificationLevelSet401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, SetNotificationLevelRequest>(
+    '*/api/workspaces/:slug/projects/:key/notification-level',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, SetNotificationLevelRequest>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectNotificationLevelSetResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectNotificationLevelSetMockHandler404 = (
+  overrideResponse?:
+    | ProjectNotificationLevelSet404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, SetNotificationLevelRequest>
+        >[0],
+      ) => Promise<ProjectNotificationLevelSet404> | ProjectNotificationLevelSet404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, SetNotificationLevelRequest>(
+    '*/api/workspaces/:slug/projects/:key/notification-level',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, SetNotificationLevelRequest>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectNotificationLevelSetResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectNotificationLevelResetMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/notification-level',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getProjectNotificationLevelResetMockHandler204 = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/notification-level',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getProjectNotificationLevelResetMockHandler400 = (
+  overrideResponse?:
+    | ProjectNotificationLevelReset400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectNotificationLevelReset400> | ProjectNotificationLevelReset400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/notification-level',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectNotificationLevelResetResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectNotificationLevelResetMockHandler401 = (
+  overrideResponse?:
+    | ProjectNotificationLevelReset401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectNotificationLevelReset401> | ProjectNotificationLevelReset401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/notification-level',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectNotificationLevelResetResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getProjectNotificationLevelResetMockHandler404 = (
+  overrideResponse?:
+    | ProjectNotificationLevelReset404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<ProjectNotificationLevelReset404> | ProjectNotificationLevelReset404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/notification-level',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getProjectNotificationLevelResetResponseMock404(),
         { status: 404 },
       );
     },
@@ -46733,8 +47819,14 @@ export const getApiMock = () => [
   getWorkHoursSetMockHandler(),
   getNotificationListMockHandler(),
   getNotificationGetUnreadCountMockHandler(),
+  getNotificationMarkAllReadMockHandler(),
+  getNotificationMarkReadMockHandler(),
   getNotificationLevelGetMockHandler(),
   getNotificationLevelSetMockHandler(),
+  getNotificationLevelResetMockHandler(),
+  getProjectNotificationLevelGetMockHandler(),
+  getProjectNotificationLevelSetMockHandler(),
+  getProjectNotificationLevelResetMockHandler(),
   getPinsListMockHandler(),
   getPinsPinMockHandler(),
   getPinsUnpinMockHandler(),

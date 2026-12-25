@@ -5,7 +5,9 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { NotificationLevelResponseLevel } from './notificationLevelResponseLevel';
+import type { NotificationLevelResponseSource } from './notificationLevelResponseSource';
 
 export interface NotificationLevelResponse {
   level: NotificationLevelResponseLevel;
+  source: NotificationLevelResponseSource;
 }
