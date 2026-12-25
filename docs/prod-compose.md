@@ -932,6 +932,14 @@ consumer for `voice.access` (so they never read that Redis queue).
   back with it. A stopped one renews nothing, so 12 minutes outlast every token: 10 minutes
   (`VOICE_TOKEN_TTL_SECONDS`, and LiveKit's own renewals), 1 minute of clock tolerance in LiveKit, 1 spare.
 
+  **Every stack on this LiveKit server that runs a pre-UL-767 api must have voice off during the pause**
+  (production too, while staging makes its pause). Otherwise that api signs a token, loses the removal while
+  LiveKit is down, and the user joins after the start and stays. In each such stack:
+  - _voice off_, before the stop: comment out all four `LIVEKIT_*` in `.env` (some but not all fail at start),
+    then `scripts/deploy.sh <running tag> --no-pull` with that tag's commit checked out;
+  - _voice on_, after the start: restore them and run the same deploy, at a quiet moment: until it ends, a
+    removal handled by a replica that still has voice off does not reach LiveKit.
+
 **Mandatory 6-step rollout (stage 1 → stage 2).** Set `VOICE_ACCESS_PROTOCOL=legacy` in `.env`. One
 `scripts/deploy.sh <first UL-767 tag>` does steps 1–4 in this order: it migrates, replaces every api replica, and
 only then the worker. Go on to steps 5 and 6, by hand, only if it exited with 0; otherwise see "After a failed
@@ -985,7 +993,8 @@ NULL`) while old pre-UL-767 API replicas or their in-process `removeFromRooms` r
 removals that the old worker never runs, so do this whatever the number of open revocations is. If it stopped
 before the line `api: starting`, no new replica has served and nothing is needed. Otherwise:
 
-- _It failed at the api:_ only old replicas run again. Make a LiveKit pause now: it ends the calls of the users
+- _It failed at the api:_ only old replicas run again. Make a LiveKit pause now, with voice off in this
+  stack too: it ends the calls of the users
   whose removal nobody executes. Then start the rollout again when the cause is fixed.
 - _It failed later (worker, web or the final check):_ UL-767 apis serve, possibly with the old worker, which runs
   no voice removal. Never leave it so. Run `scripts/deploy.sh <UL-767 tag>` again until it exits with 0 (name
@@ -1005,25 +1014,29 @@ before the line `api: starting`, no new replica has served and nothing is needed
     worker does not run open revocations.
   - Let no other deploy of this stack run until the last step. Production: publish no release. Staging deploys
     on every green push to `main`: pause it with `gh workflow disable staging.yml` (and
-    `gh workflow enable staging.yml` afterwards). Check that no deploy is running or waiting already.
+    `gh workflow enable staging.yml` afterwards). Check that no deploy is running or waiting already. Enable it
+    only when `main` is fixed or reverted, otherwise the next green push rolls forward by itself; that deploy
+    is a rollout, so do steps 5 and 6 after it.
   1. **Remove the UL-767 worker** with `docker compose rm -sf worker`. Remove, not stop: `scripts/deploy.sh`
      counts stopped containers too (`ps -a`) and would start it again beside the old api. Notifications, push
      and AI jobs wait until step 3 has started the old worker.
-  2. **Stop LiveKit**, in `/opt/app/livekit`: `docker compose -f compose.livekit.yml stop livekit`. Do not start
-     it before step 4. Set `VOICE_ACCESS_PROTOCOL=legacy` in the stack's `.env`: the old code ignores it, but
-     the next UL-767 deploy must start in `legacy`.
+  2. In the stack's `.env` comment out all four `LIVEKIT_*`, so that step 3 starts the old api with voice off, and
+     set `VOICE_ACCESS_PROTOCOL=legacy` for the next UL-767 deploy. Then **stop LiveKit**, in `/opt/app/livekit`:
+     `docker compose -f compose.livekit.yml stop livekit`. Do not start it before step 4. Other stacks: see
+     "LiveKit pause".
   3. Check out the pre-UL-767 commit and run `scripts/deploy.sh <pre-UL-767 tag>`
      ([by hand](server-setup.md#deploys)): it replaces the api, then starts the old worker.
      - If it fails at the api, the UL-767 api stays but no worker runs: check out the UL-767 commit and run
-       `scripts/deploy.sh <UL-767 tag>` until it exits with 0. Then go to step 4.
+       `scripts/deploy.sh <UL-767 tag>` until it exits with 0, then go to step 4. Before `generation` is
+       switched on again, open revocations must have reached 0, as in rollout step 6.
      - If it fails later, the old api already serves: repeat the deploy of the old tag until it exits with 0.
   4. **Start LiveKit** no sooner than 12 minutes after the last deploy of step 3 has ended:
      `docker compose -f compose.livekit.yml start livekit`. By then no call and no valid token of the time
-     before is left, so no open revocation is needed to keep a removed user out.
+     before is left, so no open revocation is needed to keep a removed user out. Then switch voice on again:
+     restore `LIVEKIT_*` and run `scripts/deploy.sh <running tag> --no-pull`.
 
   Open voice outbox rows and revocations stay in Postgres; the old worker ignores them. The old api removes
-  users with its old best-effort in-process `removeFromRooms`, an accepted degraded mode: a removal it makes
-  while LiveKit is stopped or hangs is lost after the last retry. To roll forward again, do the whole rollout
+  users with its old best-effort in-process `removeFromRooms`, as before UL-767. To roll forward again, do the whole rollout
   above, steps 1–6; the new worker then executes every row that is still open.
 
 - Never drop the new tables or outbox rows on rollback.

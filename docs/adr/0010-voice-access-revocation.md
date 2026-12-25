@@ -406,7 +406,8 @@ worker; then switch to `generation`.
 - An old API can leave a removed user in a call, or with a valid token, without any record. So a LiveKit pause
   after the last old replica is gone is mandatory before `generation`. No check of rooms replaces it: LiveKit
   keeps renewing tokens while it runs.
-- **LiveKit pause:** stopped for at least 12 minutes, then started. LiveKit v1.14.0 gives connected clients a
+- **LiveKit pause:** stopped for at least 12 minutes, then started. A stack that runs a
+  pre-UL-767 API has voice off meanwhile, or it could sign a token and lose the removal. LiveKit v1.14.0 gives connected clients a
   new 10-minute token every 5 minutes (`refreshToken` in `roommanager.go`), only while it runs, and accepts a
   token for 1 more minute after it expires (`tokenLeeway` in its `protocol` module). Our own tokens live
   10 minutes too. A restart is not enough: the client comes back with its renewed token.
