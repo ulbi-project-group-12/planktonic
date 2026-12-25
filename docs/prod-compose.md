@@ -987,7 +987,9 @@ NULL` drains to 0 / baseline before stage 2.
 
        Do not wait for an empty `voice.access` queue: the `recover` scheduler job and finished jobs stay
        in it, and a `revoke` job whose row is completed does nothing. With voice switched off
-       (`LIVEKIT_*` empty) open rows never finish: skip this step;
+       (`LIVEKIT_*` empty) open rows never finish: skip this step. If the count is not 0 after about
+       5 minutes (LiveKit hangs), go on with step 5: the open rows stay pending, as in the urgent rollback
+       below;
 
     5. **remove the UL-767 worker** with `docker compose rm -sf worker`;
     6. check out the pre-UL-767 commit and run `scripts/deploy.sh <pre-UL-767 tag>`
