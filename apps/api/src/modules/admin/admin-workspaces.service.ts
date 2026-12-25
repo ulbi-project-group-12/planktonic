@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import {
   type AdminWorkspace,
   type AdminWorkspaceDetailsResponse,
@@ -7,6 +8,7 @@ import {
   fieldConflictIssue,
   type ValidationErrorResponse,
 } from '@app/contracts';
+import type { Env } from '../../core/config/env.js';
 import { AuditService } from '../../core/audit/audit.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import type { AdminRequestFacts } from './admin-mode.service.js';
@@ -66,7 +68,13 @@ export class AdminWorkspacesService {
   constructor(
     private readonly repository: AdminWorkspacesRepository,
     private readonly audit: AuditService,
+    private readonly config: ConfigService<Env>,
   ) {}
+
+  /** The secret the cursor's key comes from. Set whenever a request is signed in. */
+  private cursorSecret(): string {
+    return this.config.getOrThrow<string>('JWT_ACCESS_SECRET');
+  }
 
   /**
    * One page. Every answered page is journaled, an empty one too, in the transaction of the read:
@@ -78,7 +86,7 @@ export class AdminWorkspacesService {
   ): Promise<AdminWorkspacesResponse> {
     let from: CursorPosition | undefined;
     if (query.cursor !== undefined) {
-      const decoded = decodeCursor(query.cursor, query.sort);
+      const decoded = decodeCursor(query.cursor, query.sort, this.cursorSecret());
       if (!decoded) throw unknownCursor();
       from = decoded;
     }
@@ -94,7 +102,7 @@ export class AdminWorkspacesService {
           searched: query.q !== undefined,
           filters: { createdFrom: query.createdFrom, createdTo: query.createdTo },
           sort: query.sort,
-          // The id only: a cursor can hold a name.
+          // The id only: the rest of the cursor holds the sort value, a name among them.
           cursor: from?.id,
           limit: query.limit,
         },
@@ -102,7 +110,7 @@ export class AdminWorkspacesService {
       const last = rows.length > query.limit ? shown.at(-1) : undefined;
       return {
         page: shown,
-        nextCursor: last ? encodeCursor(position(query.sort, last)) : null,
+        nextCursor: last ? encodeCursor(position(query.sort, last), this.cursorSecret()) : null,
       };
     });
     return { items: page.map(item), nextCursor };

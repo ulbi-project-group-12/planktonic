@@ -4,7 +4,7 @@ import { AdminWorkspacesQuerySchema } from './admin-workspaces.js';
 const accepts = (query: Record<string, unknown>) =>
   AdminWorkspacesQuerySchema.safeParse(query).success;
 
-const CURSOR = 'w.WyJuZXdlc3QiXQ';
+const CURSOR = 'AbC_-019';
 
 describe('AdminWorkspacesQuerySchema', () => {
   it('applies the defaults to an empty query and drops unknown keys', () => {
@@ -31,14 +31,21 @@ describe('AdminWorkspacesQuerySchema', () => {
     });
   });
 
+  it('takes a bound of the period to the millisecond', () => {
+    expect(
+      accepts({ createdFrom: '2026-12-02T00:00:00.001Z', createdTo: '2026-12-02T00:00:00.002Z' }),
+    ).toBe(true);
+  });
+
   it.each([
     { q: 'a' },
     { q: 'a'.repeat(101) },
     { q: 'a\u0000b' },
     { sort: 'projects' },
-    { cursor: 'abc' },
-    { cursor: '01936b2e-0000-7000-8000-000000000001' },
-    { cursor: `w.${'a'.repeat(2047)}` },
+    { cursor: 'a.b' },
+    { cursor: 'a'.repeat(2049) },
+    { createdFrom: '2026-12-02T00:00:00.0001Z' },
+    { createdTo: '2026-12-02T00:00:00.0000+03:00' },
     { limit: '0' },
     { limit: '101' },
     { createdFrom: 'yesterday' },

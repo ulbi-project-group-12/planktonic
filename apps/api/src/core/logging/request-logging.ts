@@ -76,10 +76,6 @@ function isSensitiveParam(rawParam: string): boolean {
   // `q` is search text a user typed: words of their messages (message search) or a person's
   // address (the admin users list, UL-564). Private content, so it is global like `code`.
   if (key === 'q' || key.startsWith('q[')) return true;
-  // The cursor of the admin workspaces list, marked `w.`, can hold a workspace's name (UL-564).
-  if (key === 'cursor') {
-    return decodeKey(rawParam.split('=').slice(1).join('=')).startsWith('w.');
-  }
   // `next` is usually an innocent in-app path, but the OAuth start carries it in the query,
   // and for an invited guest that path *is* the invite credential (`/invite/<token>` or
   // `/channel-invite/…/<inviteId>`). A logged `next` of that shape redeems the invitation,
