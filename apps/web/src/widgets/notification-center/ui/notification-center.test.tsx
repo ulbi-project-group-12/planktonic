@@ -232,7 +232,7 @@ describe('NotificationCenter (UL-341)', () => {
       type,
       entityType: 'TASK',
       entityId: TASK,
-      payload: { taskId: TASK, projectId: ANN, dueAt: DUE_AT },
+      payload: type === 'task_due_soon' ? { dueAt: DUE_AT } : {},
       actor: type === 'task_due_soon' ? null : { id: ANN, name: 'Ann' },
       message: null,
       task: {

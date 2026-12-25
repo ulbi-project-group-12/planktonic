@@ -1060,8 +1060,6 @@ export {
   NotificationUnreadCountResponse,
   StandupReminderNotificationPayload,
   type StandupReminderNotificationPayloadInput,
-  TaskAssignedNotificationPayload,
-  TaskBlockedNotificationPayload,
   TaskDueSoonNotificationPayload,
   THREAD_REPLIES_AUTHORS_LIMIT,
   ThreadRepliesNotificationPayload,

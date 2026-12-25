@@ -28,7 +28,7 @@ export interface TaskNotificationEvent {
   /** Who did it; `null` for the scheduler. */
   actorId: string | null;
   dedupeKey: string;
-  /** The type's own payload fields, next to `taskId` and `projectId`, from the task as it is now. */
+  /** What the type stores of the task as it is now; empty by default, `entityId` names the task. */
   payload?: (task: NotifiedTask) => Prisma.InputJsonObject;
   /** The type's own reason to stay silent, from the task as it is now. */
   outdated?: (task: NotifiedTask) => TaskSkipReason | null;
@@ -70,16 +70,15 @@ export class TaskNotifierService {
       this.log(event, `skipped: ${checked.reason}`);
       return { outcome: 'skipped', reason: checked.reason, dedupeKey };
     }
-    const { projectId, workspaceId } = checked.task;
     // No `channelId`: a task notification is never muted by a channel or project level (rule A4).
     const outcome = await this.notifications.notify({
       userId: assigneeId,
       actorId,
-      workspaceId,
+      workspaceId: checked.task.workspaceId,
       type,
       entityType: 'TASK',
       entityId: event.task.id,
-      payload: { taskId: event.task.id, projectId, ...event.payload?.(checked.task) },
+      payload: event.payload?.(checked.task) ?? {},
       dedupeKey,
     });
     if (outcome === 'created') await this.events.publishNew([{ userId: assigneeId, dedupeKey }]);

@@ -50,9 +50,9 @@ function task(id: string, projectId: string, number: number) {
 function taskRow(id: string, entityId: string): NotificationRow {
   return {
     ...row(id, entityId),
-    type: 'task_assigned',
+    type: 'task_due_soon',
     entityType: 'TASK',
-    payload: { taskId: entityId, projectId: OPEN_PROJECT },
+    payload: { dueAt: '2026-12-23T12:00:00.000Z' },
     actor: { id: BOB, name: 'Ann' },
   };
 }
@@ -134,7 +134,7 @@ describe('NotificationCenterService.list (UL-341)', () => {
 
     expect(repository.findTasks).toHaveBeenCalledWith([T1, T2, GONE]);
     expect(items[0]).toMatchObject({
-      payload: { taskId: T1 },
+      payload: { dueAt: '2026-12-23T12:00:00.000Z' },
       actor: { name: 'Ann' },
       message: null,
       task: { id: T1, key: 'WEB-1', title: 'Task 1', projectKey: 'WEB', workspaceSlug: 'team' },

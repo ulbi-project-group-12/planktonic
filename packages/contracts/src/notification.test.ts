@@ -11,8 +11,6 @@ import {
   NotificationTask,
   NotificationUnreadCountResponse,
   StandupReminderNotificationPayload,
-  TaskAssignedNotificationPayload,
-  TaskBlockedNotificationPayload,
   TaskDueSoonNotificationPayload,
   ThreadRepliesNotificationPayload,
 } from './notification.js';
@@ -98,18 +96,11 @@ describe('notifications (UL-341)', () => {
     }
   });
 
-  it('checks the task payloads and lets no title or key through (UL-345)', () => {
-    const task = { taskId: ID, projectId: ID };
-    const titled = { ...task, title: 'Secret plan', key: 'WEB-1', reason: 'API' };
-    expect(TaskBlockedNotificationPayload.parse(titled)).toEqual(task);
-    expect(TaskAssignedNotificationPayload.parse({ ...titled, previousAssigneeId: null })).toEqual({
-      ...task,
-      previousAssigneeId: null,
-    });
+  it('keeps only the deadline of a task_due_soon payload (UL-345)', () => {
     const dueAt = '2026-12-23T12:00:00.000Z';
-    expect(TaskDueSoonNotificationPayload.parse({ ...titled, dueAt })).toEqual({ ...task, dueAt });
-    expect(TaskDueSoonNotificationPayload.safeParse(task).success).toBe(false);
-    expect(TaskBlockedNotificationPayload.safeParse({ taskId: ID }).success).toBe(false);
+    const titled = { dueAt, taskId: ID, title: 'Secret plan', key: 'WEB-1' };
+    expect(TaskDueSoonNotificationPayload.parse(titled)).toEqual({ dueAt });
+    expect(TaskDueSoonNotificationPayload.safeParse({}).success).toBe(false);
   });
 
   it('names a task by its key, title and place only (UL-345)', () => {

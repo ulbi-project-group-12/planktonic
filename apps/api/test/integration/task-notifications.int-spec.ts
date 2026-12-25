@@ -184,7 +184,7 @@ const rows = () => stand.prisma.notification.findMany({ orderBy: { id: 'asc' } }
 
 describe('a task event becomes a notification (UL-345)', () => {
   it.each(types)('%s: one row for its assignee, however often the event comes', async (type) => {
-    const { workspace, project, task, bob, carol, job } = await announced(type);
+    const { workspace, task, bob, carol, job } = await announced(type);
     const { run, publish } = worker();
 
     // Two workers at once, then a late redelivery.
@@ -195,8 +195,10 @@ describe('a task event becomes a notification (UL-345)', () => {
     expect(late).toMatchObject({ outcome: 'duplicate' });
     const written = await rows();
     expect(written).toHaveLength(1);
-    // Neither the title nor the reason is copied into the row.
-    expect(JSON.stringify(written[0]?.payload)).not.toMatch(/Ship it|Waiting|WEB-1/);
+    // Nothing of the task is copied into the row but the deadline it tells of.
+    expect(written[0]?.payload).toEqual(
+      type === 'task.due_soon' ? { dueAt: (job.data as { dueAt: string }).dueAt } : {},
+    );
 
     const items = await list(bob);
     expect(items).toMatchObject([
@@ -204,7 +206,6 @@ describe('a task event becomes a notification (UL-345)', () => {
         type: rowType[type],
         entityType: 'TASK',
         entityId: task.id,
-        payload: { taskId: task.id, projectId: project.id },
         actor: type === 'task.due_soon' ? null : { id: ANN },
         message: null,
         task: {
@@ -275,7 +276,6 @@ describe('a task event becomes a notification (UL-345)', () => {
     }
 
     expect((await rows()).map(({ userId }) => userId)).toEqual([bob, carol, bob]);
-    expect((await list(bob))[0]?.payload).toMatchObject({ previousAssigneeId: carol });
   });
 
   it('skips a block that is over', async () => {

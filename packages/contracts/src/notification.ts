@@ -111,26 +111,11 @@ export const ThreadRepliesNotificationPayload = z.object({
 export type ThreadRepliesNotificationPayload = z.infer<typeof ThreadRepliesNotificationPayload>;
 
 /**
- * What every task notification stores (docs/notifications.md, "task_*"): ids only. The key and the
- * title come with the item's `task`, and only to whoever may read the task now.
+ * `payload` of a `task_due_soon` (docs/notifications.md, "task_*"). The other task types store an
+ * empty one: `entityId` names the task, and its key and title come with the item's `task`, only to
+ * whoever may read the task now.
  */
-const TaskNotificationPayload = z.object({ taskId: z.uuid(), projectId: z.uuid() });
-
-/** `payload` of a `task_assigned`. */
-export const TaskAssignedNotificationPayload = TaskNotificationPayload.extend({
-  /** Who had the task before; `null` when nobody did. */
-  previousAssigneeId: z.uuid().nullable(),
-});
-
-export type TaskAssignedNotificationPayload = z.infer<typeof TaskAssignedNotificationPayload>;
-
-/** `payload` of a `task_blocked`. The blocking reason is not part of it. */
-export const TaskBlockedNotificationPayload = TaskNotificationPayload;
-
-export type TaskBlockedNotificationPayload = z.infer<typeof TaskBlockedNotificationPayload>;
-
-/** `payload` of a `task_due_soon`. */
-export const TaskDueSoonNotificationPayload = TaskNotificationPayload.extend({
+export const TaskDueSoonNotificationPayload = z.object({
   /** The deadline the task had when the notification was made, ISO 8601. */
   dueAt: z.iso.datetime(),
 });

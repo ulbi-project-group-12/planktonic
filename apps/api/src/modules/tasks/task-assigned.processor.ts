@@ -23,14 +23,13 @@ export class TaskAssignedProcessor extends QueueProcessor {
   async process(
     job: Job<TaskAssignedPayload, TaskNotificationResult>,
   ): Promise<TaskNotificationResult> {
-    const { task, assignee, previousAssignee, assignedBy } = job.data;
+    const { task, assignee, assignedBy } = job.data;
     return this.notifier.notify({
       type: 'task_assigned',
       task,
       assigneeId: assignee.id,
       actorId: assignedBy.id,
       dedupeKey: `assign:${task.id}:${assignee.id}:${outboxEventId(job)}`,
-      payload: () => ({ previousAssigneeId: previousAssignee?.id ?? null }),
     });
   }
 }

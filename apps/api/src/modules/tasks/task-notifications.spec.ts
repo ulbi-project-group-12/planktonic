@@ -120,34 +120,37 @@ afterEach(() => {
 
 describe('task notifications (UL-345)', () => {
   it.each([
-    ['task_assigned', ANN, { previousAssigneeId: ANN }],
+    ['task_assigned', ANN, {}],
     ['task_blocked', ANN, {}],
     ['task_due_soon', null, { dueAt: DUE_AT }],
-  ] as const)('%s notifies the assignee with ids only', async (type, actorId, own) => {
-    const { run, rows, can, publishNew } = setup();
+  ] as const)(
+    '%s notifies the assignee and copies nothing of the task',
+    async (type, actorId, payload) => {
+      const { run, rows, can, publishNew } = setup();
 
-    await expect(run(type)).resolves.toEqual({ outcome: 'created', dedupeKey: keys[type] });
+      await expect(run(type)).resolves.toEqual({ outcome: 'created', dedupeKey: keys[type] });
 
-    expect(rows).toEqual([
-      {
-        userId: BOB,
+      expect(rows).toEqual([
+        {
+          userId: BOB,
+          workspaceId: WORKSPACE,
+          actorId,
+          type,
+          entityType: 'TASK',
+          entityId: TASK,
+          payload,
+          dedupeKey: keys[type],
+          groupKey: null,
+        },
+      ]);
+      expect(can).toHaveBeenCalledWith({ id: BOB }, 'project.task.read', {
         workspaceId: WORKSPACE,
-        actorId,
-        type,
-        entityType: 'TASK',
-        entityId: TASK,
-        payload: { taskId: TASK, projectId: PROJECT, ...own },
-        dedupeKey: keys[type],
-        groupKey: null,
-      },
-    ]);
-    expect(can).toHaveBeenCalledWith({ id: BOB }, 'project.task.read', {
-      workspaceId: WORKSPACE,
-      projectId: PROJECT,
-    });
-    expect(publishNew).toHaveBeenCalledExactlyOnceWith([{ userId: BOB, dedupeKey: keys[type] }]);
-    expect(log).toHaveBeenCalledWith(expect.stringContaining('WEB-1'));
-  });
+        projectId: PROJECT,
+      });
+      expect(publishNew).toHaveBeenCalledExactlyOnceWith([{ userId: BOB, dedupeKey: keys[type] }]);
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('WEB-1'));
+    },
+  );
 
   it.each(types)('%s: the same job again writes and announces nothing', async (type) => {
     const { run, rows, publishNew } = setup();

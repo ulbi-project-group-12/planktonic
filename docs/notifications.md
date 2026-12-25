@@ -97,7 +97,8 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
   never may). A skip is final: it is logged with ids and keys, and not retried.
 - A database error is not a skip: the job fails and runs again, three attempts with a growing pause
   like `mention.created`, and the dedupe key keeps it to one row.
-- The stored payload has ids only. The center resolves the key, the title and the link when the list
+- The stored payload is empty, but for the deadline of `task_due_soon`: `entityId` names the task, and
+  a row outlives the person's access. The center resolves the key, the title and the link when the list
   is read (`NotificationItem.task`), so a renamed task shows its current title. For a task that is
   gone or that the reader may not read now, `task` and the actor are `null` and the payload is empty.
   The row keeps its place in the list and in the unread count, as for a hidden message.
@@ -111,7 +112,7 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
   gives one. The answer to the UL-345 question is "two, and that is intended".
 - Assigning a task to yourself notifies nobody (rule A1). The previous assignee is not notified
   in phase 11.
-- `entityType = TASK`. `payload`: `taskId`, `projectId`, `previousAssigneeId`.
+- `entityType = TASK`, `entityId = taskId`. `payload`: empty.
 
 ### `task_blocked`
 
@@ -119,7 +120,7 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
   each block is its own outbox event. Unblocking writes no event (UL-305) and no notification.
 - The assignee who blocked their own task gets nothing (rule A1).
 - Skipped when the task is not blocked any more by the time the event is handled.
-- `entityType = TASK`. `payload`: `taskId`, `projectId`. The reason is in neither the event nor the
+- `entityType = TASK`, `entityId = taskId`. `payload`: empty. The reason is in neither the event nor the
   notification, on purpose: a copy would outlive the person's access to the project. It is read on
   the task's card.
 
@@ -136,7 +137,7 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
 - Skipped when, by the time the event is handled, the task is in a `DONE`-category column, has
   no deadline or one on another UTC date, or the deadline has passed: an overdue task is not "due
   soon". A deadline moved within the same UTC day is told as it is now: the scan announces a day once.
-- `entityType = TASK`. `payload`: `taskId`, `projectId`, `dueAt` (the deadline the task had when the
+- `entityType = TASK`, `entityId = taskId`. `payload`: `dueAt` (the deadline the task had when the
   notification was made).
 
 ### `review_requested`
