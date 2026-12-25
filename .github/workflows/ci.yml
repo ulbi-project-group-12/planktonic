@@ -63,6 +63,7 @@ jobs:
       - run: node --test --test-reporter=tap scripts/e2e-playwright-install.test.mjs
       - run: node --test --test-reporter=tap scripts/staging-green.test.mjs
       - run: node --test --test-reporter=tap scripts/integration-changed.test.mjs
+      - run: node --test --test-reporter=tap scripts/clean-images.test.mjs
       # UL-457: scans the tracked files under apps/ and packages/ only. Cyrillic is allowed in
       # messages/ru, tests, fixtures (stories, api-mocks) and prisma/migrations (docs/i18n.md "Guards").
       # UI text in JSX is the i18n/no-jsx-text ESLint rule, run by `turbo run lint` below.

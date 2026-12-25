@@ -1,0 +1,43 @@
+# Unit tests of the query of the rule `root-disk-usage` (infra/grafana/provisioning/alerting/
+# rules-app.yml), run by `pnpm check:alerts` with promtool: the used share of the root disk in
+# percent. Above 85 for 15 minutes fires; no sample is No Data, which fires too.
+rule_files:
+  - rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  # 100 bytes, 10 available: 90 % used. Other mount points, the rootfs entry and other jobs are
+  # not the root disk.
+  - interval: 1m
+    input_series:
+      - series: 'node_filesystem_size_bytes{job="node", instance="n1", mountpoint="/", fstype="ext4"}'
+        values: '100x20'
+      - series: 'node_filesystem_avail_bytes{job="node", instance="n1", mountpoint="/", fstype="ext4"}'
+        values: '10x20'
+      - series: 'node_filesystem_size_bytes{job="node", instance="n1", mountpoint="/", fstype="rootfs"}'
+        values: '100x20'
+      - series: 'node_filesystem_avail_bytes{job="node", instance="n1", mountpoint="/", fstype="rootfs"}'
+        values: '0x20'
+      - series: 'node_filesystem_size_bytes{job="node", instance="n1", mountpoint="/boot", fstype="ext4"}'
+        values: '100x20'
+      - series: 'node_filesystem_avail_bytes{job="node", instance="n1", mountpoint="/boot", fstype="ext4"}'
+        values: '1x20'
+      - series: 'node_filesystem_size_bytes{job="other", instance="x1", mountpoint="/", fstype="ext4"}'
+        values: '100x20'
+      - series: 'node_filesystem_avail_bytes{job="other", instance="x1", mountpoint="/", fstype="ext4"}'
+        values: '1x20'
+    promql_expr_test:
+      - expr: grafana_rule:root_disk_usage
+        eval_time: 20m
+        exp_samples:
+          - labels: 'grafana_rule:root_disk_usage{job="node", instance="n1", mountpoint="/", fstype="ext4"}'
+            value: 90
+
+  # No node_exporter: no sample (No Data).
+  - interval: 1m
+    input_series: []
+    promql_expr_test:
+      - expr: grafana_rule:root_disk_usage
+        eval_time: 20m
+        exp_samples: []

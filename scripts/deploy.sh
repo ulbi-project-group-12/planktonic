@@ -7,6 +7,9 @@
 # (.github/workflows/deploy.yml). It can also be run by hand. A GHCR token may be passed on
 # stdin; it is used for one `docker login` in a throw-away config and never stored.
 #
+# Before a pull it checks the free space on Docker's disk, and after a successful deploy it
+# removes old images (scripts/clean-images.sh, UL-1031).
+#
 # Steps, each a gate for the next:
 #   1. write the tag into .env (APP_VERSION) and pull the web and api images;
 #   2. make sure Postgres, Redis, S3 and the stack's Traefik run (no-op when they do);
@@ -76,7 +79,7 @@ docker network inspect edge >/dev/null 2>&1 ||
 log "${project}: tag ${tag}, commit $(git rev-parse --short HEAD 2>/dev/null || echo '?')"
 
 # 1. Tag and images
-previous=$(env_value APP_VERSION)
+previous=$(env_value APP_VERSION | tr -d "\"'\r")
 set_version() {
   if grep -q '^APP_VERSION=' .env; then
     sed -i "s/^APP_VERSION=.*/APP_VERSION=$1/" .env
@@ -85,6 +88,54 @@ set_version() {
   fi
 }
 restore() { [[ -n "$previous" ]] && set_version "$previous" && log "APP_VERSION back to ${previous}"; }
+# Tags every stack's cleanup keeps, beside .env (git-ignored by `.env*`, kept by the checkout).
+remember() { # $1 = PREVIOUS or FAILED, $2 = tag
+  local rest tmp=.env.keep-tags.tmp
+  rest=$(grep -v "^$1=" .env.keep-tags 2>/dev/null || true)
+  # Written beside and renamed, so a full disk never empties the file.
+  if ! { printf '%s\n' ${rest:+"$rest"} "$1=$2" >"$tmp" && mv "$tmp" .env.keep-tags; }; then
+    rm -f "$tmp" || true
+    log "could not record $1=$2 in .env.keep-tags"
+  fi
+}
+# Never fails the deploy. stdin is closed: it carries the registry token.
+clean_images() { scripts/clean-images.sh "$@" </dev/null || log "image cleanup incomplete (see above); not an error of the deploy"; }
+
+# Free space, checked before anything changes: a pull that fills the disk breaks every stack on it.
+# 5 GB is about twice a full pull (web and api, downloaded and unpacked). When short, clean up
+# first, so that a full disk does not block the deploy that would clean it.
+MIN_FREE_GB=${MIN_FREE_GB:-5}
+# With the containerd image store the images are in containerd's directory, which may be on
+# another disk than Docker's: check both, the smaller counts.
+CONTAINERD_ROOT=${CONTAINERD_ROOT:-/var/lib/containerd}
+# Prints the smallest free space measured; fails when a directory could not be measured.
+free_gb() {
+  local root dirs out status=0
+  root=$(docker info -f '{{.DockerRootDir}}' 2>/dev/null) && [[ -n "$root" ]] || return 1
+  dirs=("$root")
+  [[ ! -d "$CONTAINERD_ROOT" ]] || dirs+=("$CONTAINERD_ROOT")
+  out=$(df -Pk "${dirs[@]}" 2>/dev/null) || status=1
+  awk 'NR > 1 { gb = int($4 / 1048576); if (min == "" || gb < min) min = gb } END { if (min != "") print min }' <<<"$out"
+  return "$status"
+}
+if $pull; then
+  measured=true
+  free=$(free_gb) || measured=false
+  if [[ -n "$free" ]] && ((free < MIN_FREE_GB)); then
+    log "${free} GB free on Docker's disk, ${MIN_FREE_GB} needed; removing old images first"
+    clean_images "$tag" "$previous"
+    measured=true
+    free=$(free_gb) || measured=false
+  fi
+  if [[ -n "$free" ]] && ((free < MIN_FREE_GB)); then
+    echo "deploy: only ${free} GB free on Docker's disk, ${MIN_FREE_GB} needed; nothing was changed." >&2
+    echo "deploy: free space by hand (docs/prod-compose.md, \"Disk space and old images\"), then deploy again" >&2
+    exit 1
+  elif ! $measured || [[ -z "$free" ]]; then
+    # A broken measurement must not block an urgent deploy; the disk alert watches independently.
+    log "WARNING: could not read the free space of every image disk; deploying without that check"
+  fi
+fi
 trap 'status=$?; ((status == 0)) || restore' EXIT
 set_version "$tag"
 
@@ -110,6 +161,7 @@ dc up -d --no-deps s3-init >/dev/null
 log "migrating"
 if ! dc run --rm --no-deps migrate; then
   echo "deploy: migration failed; the running replicas were not touched" >&2
+  remember FAILED "$tag" # `migrate resolve` runs from this image
   exit 1
 fi
 
@@ -183,6 +235,8 @@ roll web 1
 # the way back is a deploy of the previous tag.
 previous_tag=$previous
 previous=
+# For the rollback; a redeploy of the same tag keeps the older record.
+[[ -z "$previous_tag" || "$previous_tag" == "$tag" ]] || remember PREVIOUS "$previous_tag"
 failed_check() {
   echo "deploy: $1" >&2
   echo "deploy: ${tag} is running but failed the check; to roll back, deploy ${previous_tag:-the previous tag}" >&2
@@ -215,3 +269,6 @@ for id in "${api_containers[@]}"; do
 done
 
 log "${project}: ${tag} is live on ${host}"
+
+# 6. Remove old images; the previous tag stays for a rollback
+clean_images "$tag" "$previous_tag"
