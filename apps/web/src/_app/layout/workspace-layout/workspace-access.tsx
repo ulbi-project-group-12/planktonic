@@ -13,9 +13,13 @@ import {
 } from '@app/contracts';
 import { NotFoundPage } from '@/_pages/system/not-found';
 import {
+  getSessionStamp,
   getSocket,
   getWorkspaceGetBySlugQueryKey,
   hasApiStatus,
+  isSessionStarting,
+  registerCatchUp,
+  runCatchUp,
   sessionStore,
   useWorkspaceGetBySlug,
 } from '@/shared/api';
@@ -66,11 +70,16 @@ function dropRefusedWorkspace(queryClient: QueryClient, slug: string): () => voi
  * leaves the open page, and the text typed there, as it is. After a 404 there is nothing left to
  * close, and another read would only flash the loading state over that page.
  *
- * `project:added` opens a closed workspace again: the person came back. It is read only when it was
- * refused, or is being read now, which may still answer from before the return.
+ * `project:added` opens a closed workspace again: the person came back. It is read only when nothing
+ * of it is shown, whatever the last read answered, or when it is being read now, which may still
+ * answer from before the return.
+ *
+ * An accepted invitation sends no event, so a closed workspace is also read on every reconnect. Not
+ * on the first connect: it was read a moment ago, and another read would flash the loading state.
  *
  * The cancel ends a read sent before the event: a first load is otherwise joined, and its late
- * answer would win.
+ * answer would win. It may be the read a reconnect waits for, so the new one is counted in its
+ * place (`runCatchUp`) and `syncing` lasts until its answer.
  */
 function useRecheckOnProjectAccess(slug: string): void {
   const queryClient = useQueryClient();
@@ -80,10 +89,15 @@ function useRecheckOnProjectAccess(slug: string): void {
     const socket = getSocket();
     const queryKey = getWorkspaceGetBySlugQueryKey(slug);
     const isRefused = () => isRefusal(queryClient.getQueryState(queryKey)?.error);
+    // A refusal just answered may not have dropped the data yet.
+    const isClosed = () => isRefused() || queryClient.getQueryState(queryKey)?.data === undefined;
+    const isReading = () => queryClient.isFetching({ queryKey, exact: true }) > 0;
     const recheck = () => {
-      void queryClient
-        .cancelQueries({ queryKey })
-        .then(() => queryClient.invalidateQueries({ queryKey }));
+      const session = getSessionStamp();
+      void runCatchUp(async () => {
+        await queryClient.cancelQueries({ queryKey });
+        if (session === getSessionStamp()) await queryClient.invalidateQueries({ queryKey });
+      });
     };
     const onProjectRemoved = (payload: unknown) => {
       const parsed = ProjectRemovedEvent.safeParse(payload);
@@ -93,11 +107,16 @@ function useRecheckOnProjectAccess(slug: string): void {
     const onProjectAdded = (payload: unknown) => {
       const parsed = ProjectAddedEvent.safeParse(payload);
       if (!parsed.success || parsed.data.workspaceSlug !== slug) return;
-      if (isRefused() || queryClient.isFetching({ queryKey, exact: true }) > 0) recheck();
+      if (isClosed() || isReading()) recheck();
     };
+    const unregisterCatchUp = registerCatchUp(async () => {
+      if (isSessionStarting() || !isClosed() || isReading()) return;
+      await queryClient.invalidateQueries({ queryKey });
+    });
     socket.on(PROJECT_REMOVED_EVENT, onProjectRemoved);
     socket.on(PROJECT_ADDED_EVENT, onProjectAdded);
     return () => {
+      unregisterCatchUp();
       socket.off(PROJECT_REMOVED_EVENT, onProjectRemoved);
       socket.off(PROJECT_ADDED_EVENT, onProjectAdded);
     };

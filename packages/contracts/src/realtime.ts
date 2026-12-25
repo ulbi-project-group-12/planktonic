@@ -618,7 +618,7 @@ export type ProjectAddedEvent = z.infer<typeof ProjectAddedEvent>;
  * The event may arrive after the `project:added` of a newer membership: one with `removedAt` earlier
  * than the last `addedAt` is about an ended membership. A client then asks the server what the user may read
  * instead of clearing the project at once. Without the field (an older server) or without a known
- * `addedAt`, the event is about the current membership.
+ * `addedAt` the order is not known: the client asks as well, and keeps an open page only on a success.
  */
 export const ProjectRemovedEvent = z.object({
   workspaceSlug: WorkspaceSlug,

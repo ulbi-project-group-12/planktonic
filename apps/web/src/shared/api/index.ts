@@ -1,6 +1,7 @@
 export {
   type CatchUpTask,
   getConnectionState,
+  isSessionStarting,
   registerCatchUp,
   resetConnectionStore,
   runCatchUp,

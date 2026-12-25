@@ -7,8 +7,11 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { PROJECT_ADDED_EVENT, PROJECT_REMOVED_EVENT } from '@app/contracts';
 import {
   createQueryClient,
+  getConnectionState,
+  ensureSocketSession,
   getWorkspaceGetBySlugQueryKey,
   getWorkspaceGetBySlugQueryOptions,
+  registerCatchUp,
   resetConnectionStore,
   resetSocket,
   sessionStore,
@@ -247,6 +250,7 @@ describe('WorkspaceAccess and the loss of a project (UL-300)', () => {
           : new HttpResponse(null, { status });
       }),
     );
+    ensureSocketSession();
     sessionStore.setState({ accessToken: 'token' });
     const page = (
       <WorkspaceAccess slug={slug}>
@@ -264,7 +268,22 @@ describe('WorkspaceAccess and the loss of a project (UL-300)', () => {
       });
     const removeProject = (...payloads: unknown[]) => send(PROJECT_REMOVED_EVENT, payloads);
     const addProject = (...payloads: unknown[]) => send(PROJECT_ADDED_EVENT, payloads);
-    return { api, page, queryClient, unmount, removeProject, addProject, listeners };
+    const connect = () => send('connect', [undefined]);
+    const reconnect = async () => {
+      await send('disconnect', ['transport close']);
+      await connect();
+    };
+    return {
+      api,
+      page,
+      queryClient,
+      unmount,
+      removeProject,
+      addProject,
+      connect,
+      reconnect,
+      listeners,
+    };
   }
 
   /** The same, loaded and with unsaved text in the field. */
@@ -402,6 +421,63 @@ describe('WorkspaceAccess and the loss of a project (UL-300)', () => {
     expect(await screen.findByLabelText('Note')).toBeVisible();
   });
 
+  it('reads a closed page again on a reconnect, for a person who accepted an invitation', async () => {
+    const { api, connect, reconnect, removeProject } = await openPage();
+    await connect();
+    api.status = 404;
+    await removeProject(lost);
+    expect(await screen.findByRole('heading', { name: '404' })).toBeVisible();
+    api.status = 200;
+
+    await reconnect();
+
+    expect(await screen.findByLabelText('Note')).toBeVisible();
+    expect(api.reads).toBe(3);
+  });
+
+  it('does not read on the first connect, nor an open page on a reconnect', async () => {
+    const { api, queryClient, connect, reconnect } = renderPage();
+    api.status = 404;
+    expect(await screen.findByRole('heading', { name: '404' })).toBeVisible();
+    const { reads } = api;
+    await connect();
+    expect(api.reads).toBe(reads);
+
+    api.status = 200;
+    await reconnect();
+    expect(await screen.findByLabelText('Note')).toBeVisible();
+    await reconnect();
+    expect(queryClient.isFetching()).toBe(0);
+    expect(api.reads).toBe(reads + 1);
+  });
+
+  it('stays syncing until the read that replaced the one of the reconnect is answered', async () => {
+    const { api, queryClient, connect, reconnect, removeProject } = await openPage();
+    await connect();
+    // As the workspace events do on every connect.
+    const queryKey = getWorkspaceGetBySlugQueryKey(slug);
+    onTestFinished(registerCatchUp(() => queryClient.invalidateQueries({ queryKey })));
+    api.hold = true;
+    await reconnect();
+    await waitFor(() => {
+      expect(api.answers).toHaveLength(1);
+    });
+    api.status = 404;
+
+    await removeProject(lost);
+    await waitFor(() => {
+      expect(api.answers).toHaveLength(2);
+    });
+    expect(getConnectionState()).toBe('syncing');
+    expect(screen.getByLabelText('Note')).toBeVisible();
+
+    api.answers[1]!();
+    expect(await screen.findByRole('heading', { name: '404' })).toBeVisible();
+    await waitFor(() => {
+      expect(getConnectionState()).toBe('connected');
+    });
+  });
+
   describe('when a project is added', () => {
     const added = { workspaceSlug: slug, projectKey: 'WEB', addedAt: '2026-12-22T10:05:00.000Z' };
 
@@ -457,6 +533,21 @@ describe('WorkspaceAccess and the loss of a project (UL-300)', () => {
 
       api.status = 200;
       await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByLabelText('Note')).toBeVisible();
+    });
+
+    it('reads again when the read of an earlier project:added failed', async () => {
+      const { api, removeProject, addProject } = await openPage();
+      api.status = 404;
+      await removeProject(lost);
+      expect(await screen.findByRole('heading', { name: '404' })).toBeVisible();
+      api.status = 500;
+      await addProject(added);
+      expect(await screen.findByRole('alert')).toBeVisible();
+      api.status = 200;
+
+      await addProject({ ...added, projectKey: 'OPS' });
+
       expect(await screen.findByLabelText('Note')).toBeVisible();
     });
 

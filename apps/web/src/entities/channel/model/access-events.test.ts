@@ -548,9 +548,11 @@ describe('applyProjectRemoved', () => {
       await vi.waitFor(() => {
         expect(observer.getCurrentResult().data).toEqual({ secret: true });
       });
+      const project = { workspaceSlug: 'team', projectKey: 'WEB' };
+      await applyProjectAdded(queryClient, { ...project, addedAt: '2026-12-21T10:00:00.000Z' });
       visibleData.length = 0;
 
-      await applyProjectRemoved(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+      await applyProjectRemoved(queryClient, { ...project, removedAt: '2026-12-21T10:00:01.000Z' });
 
       // The mounted observer actually refetched, and at no point kept showing the old secret data.
       expect(queryFn).toHaveBeenCalledTimes(2);
@@ -757,10 +759,6 @@ describe('applyProjectRemoved after a newer project:added (UL-772)', () => {
   it.each([
     ['the current membership ended', ADDED, { ...project, removedAt: '2026-12-21T10:00:02.000Z' }],
     ['both times are equal', ADDED, { ...project, removedAt: ADDED.addedAt }],
-    ['the removal has no time (an older server)', ADDED, project],
-    ['the addition had no time (an older server)', project, LATE],
-    ['only another project was added', { ...ADDED, projectKey: 'APP' }, LATE],
-    ['only another workspace added the user', { ...ADDED, workspaceSlug: 'other-team' }, LATE],
   ])('empties the open task at once when %s', async (_case, added, removed) => {
     const open = await openTask(() => new Promise(() => undefined));
 
@@ -771,6 +769,133 @@ describe('applyProjectRemoved after a newer project:added (UL-772)', () => {
       expect(open.observer.getCurrentResult().data).toBeUndefined();
     });
     open.stop();
+  });
+
+  describe('when the order is not known (UL-300)', () => {
+    const refuse = (status: number) => () => Promise.reject(new ApiError(status, undefined));
+
+    it.each([
+      ['no addition is known', undefined, LATE],
+      ['the removal has no time (an older server)', ADDED, project],
+      ['the addition had no time (an older server)', project, LATE],
+      ['only another project was added', { ...ADDED, projectKey: 'APP' }, LATE],
+      ['only another workspace added the user', { ...ADDED, workspaceSlug: 'other-team' }, LATE],
+    ])('never empties an open task the server still allows: %s', async (_case, added, removed) => {
+      const open = await openTask(() => Promise.resolve({ title: 'New' }));
+      if (added) await applyProjectAdded(open.queryClient, added);
+
+      await applyProjectRemoved(open.queryClient, removed);
+
+      expect(open.queryFn).toHaveBeenCalledTimes(2);
+      expect(open.seen).not.toContain(undefined);
+      expect(open.observer.getCurrentResult().data).toEqual({ title: 'New' });
+      open.stop();
+    });
+
+    it.each([403, 404, 500])('empties the open task on a %i', async (status) => {
+      const open = await openTask(refuse(status));
+
+      await applyProjectRemoved(open.queryClient, LATE);
+
+      expect(open.observer.getCurrentResult()).toMatchObject({ status: 'error', data: undefined });
+      open.stop();
+    });
+
+    it('empties the open task when the server does not answer in time', async () => {
+      const open = await openTask(() => new Promise(() => undefined));
+      vi.useFakeTimers();
+      try {
+        void applyProjectRemoved(open.queryClient, LATE);
+
+        await vi.advanceTimersByTimeAsync(4_999);
+        expect(open.observer.getCurrentResult().data).toEqual({ title: 'Old' });
+        await vi.advanceTimersByTimeAsync(1);
+        expect(open.observer.getCurrentResult().data).toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+        open.stop();
+      }
+    });
+
+    it('leaves a confirmed task alone when the time is over', async () => {
+      const open = await openTask(() => Promise.resolve({ title: 'New' }));
+      vi.useFakeTimers();
+      try {
+        await applyProjectRemoved(open.queryClient, LATE);
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect(open.queryFn).toHaveBeenCalledTimes(2);
+        expect(open.seen).not.toContain(undefined);
+      } finally {
+        vi.useRealTimers();
+        open.stop();
+      }
+    });
+
+    it('does not read a refused task again when the time is over', async () => {
+      const open = await openTask(refuse(404));
+      vi.useFakeTimers();
+      try {
+        await applyProjectRemoved(open.queryClient, LATE);
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect(open.queryFn).toHaveBeenCalledTimes(2);
+      } finally {
+        vi.useRealTimers();
+        open.stop();
+      }
+    });
+
+    it('gives a second event its full time', async () => {
+      const open = await openTask(() => Promise.resolve({ title: 'New' }));
+      vi.useFakeTimers();
+      try {
+        await applyProjectRemoved(open.queryClient, LATE);
+        await vi.advanceTimersByTimeAsync(4_000);
+        open.queryFn.mockImplementation(() => new Promise(() => undefined));
+        void applyProjectRemoved(open.queryClient, LATE);
+
+        await vi.advanceTimersByTimeAsync(4_999);
+        expect(open.observer.getCurrentResult().data).toEqual({ title: 'New' });
+        await vi.advanceTimersByTimeAsync(1);
+        expect(open.observer.getCurrentResult().data).toBeUndefined();
+      } finally {
+        vi.useRealTimers();
+        open.stop();
+      }
+    });
+
+    it('asks first after a disconnect, when a newer addition may have been missed', async () => {
+      const queryClient = createQueryClient({ retry: false });
+      const listeners = new Map<string, (payload?: unknown) => void>();
+      const stop = subscribeToChannelAccess(queryClient, {
+        on: (event: string, listener: (payload?: unknown) => void) => {
+          listeners.set(event, listener);
+        },
+        off: vi.fn(),
+      } as unknown as Parameters<typeof subscribeToChannelAccess>[1]);
+      const observer = new QueryObserver(queryClient, {
+        queryKey: getTaskGetByKeyQueryKey('team', 'WEB', 'WEB-1'),
+        queryFn: () => Promise.resolve({ title: 'Old' }),
+      });
+      const seen: unknown[] = [];
+      const stopObserver = observer.subscribe(({ data }) => seen.push(data));
+      await applyProjectAdded(queryClient, ADDED);
+      await vi.waitFor(() => {
+        expect(observer.getCurrentResult().data).toEqual({ title: 'Old' });
+      });
+      seen.length = 0;
+
+      listeners.get('disconnect')!();
+      await applyProjectRemoved(queryClient, {
+        ...project,
+        removedAt: '2026-12-21T10:00:02.000Z',
+      });
+
+      expect(seen).not.toContain(undefined);
+      stopObserver();
+      stop();
+    });
   });
 
   it('keeps the newest membership when an older project:added arrives after it', async () => {

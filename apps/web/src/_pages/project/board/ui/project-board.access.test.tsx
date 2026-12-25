@@ -3,7 +3,7 @@ import { act, screen, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { io } from 'socket.io-client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { PROJECT_REMOVED_EVENT, type BoardResponse } from '@app/contracts';
+import { PROJECT_ADDED_EVENT, PROJECT_REMOVED_EVENT, type BoardResponse } from '@app/contracts';
 import { useChannelAccessEvents } from '@/entities/channel';
 import { useTaskRealtimeEvents } from '@/entities/task';
 import {
@@ -131,18 +131,18 @@ describe('ProjectBoard and the end of a project membership (UL-300)', () => {
   it.each([
     [403, 'task.read_forbidden', 'You can’t see the board of this project'],
     [404, 'project.not_found', 'Project not found'],
-  ])('clears an open board at once and then shows the %i answer', async (status, code, heading) => {
+  ])('clears an open board when the server answers %i', async (status, code, heading) => {
     const { reads, emit } = await openBoard();
     reads.refusal = { status, code };
     reads.hold = true;
 
     emit(PROJECT_REMOVED_EVENT, { ...project, removedAt: '2026-12-21T10:00:00.000Z' });
 
-    // The cards are gone while the server has not answered yet.
+    // This tab does not know when the membership began: the answer decides.
     await waitFor(() => {
       expect(reads.answers).toHaveLength(1);
     });
-    expect(screen.queryByText(TITLE)).not.toBeInTheDocument();
+    expect(screen.getByText(TITLE)).toBeInTheDocument();
     reads.answers[0]!();
 
     expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
@@ -151,6 +151,19 @@ describe('ProjectBoard and the end of a project membership (UL-300)', () => {
       '/workspaces/board-access/projects/WEB',
     );
     expect(screen.queryByRole('region', { name: 'Project board' })).not.toBeInTheDocument();
+    expect(screen.queryByText(TITLE)).not.toBeInTheDocument();
+  });
+
+  it('clears an open board before the answer when the membership that ended is known', async () => {
+    const { reads, emit } = await openBoard();
+    emit(PROJECT_ADDED_EVENT, { ...project, addedAt: '2026-12-21T09:00:00.000Z' });
+    reads.hold = true;
+
+    emit(PROJECT_REMOVED_EVENT, { ...project, removedAt: '2026-12-21T10:00:00.000Z' });
+
+    await waitFor(() => {
+      expect(reads.answers).toHaveLength(1);
+    });
     expect(screen.queryByText(TITLE)).not.toBeInTheDocument();
   });
 
