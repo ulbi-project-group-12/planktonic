@@ -34,13 +34,12 @@ keep_tags=$(printf '%s\n' "$@"; env_values APP_VERSION .env ../*/.env)
 # Image ids and names of every container. Without the full answer nothing is removed.
 containers=$(timeout 30 docker ps -a -q --no-trunc) ||
   { log "cannot list containers; removing nothing" >&2; exit 1; }
-used=""
-if [[ -n "$containers" ]]; then
-  # shellcheck disable=SC2086 # one argument per container id
-  used=$(timeout 30 docker inspect -f '{{.Image}} {{.Config.Image}}' $containers) ||
-    { log "cannot tell which images are in use; removing nothing" >&2; exit 1; }
-  used=$(tr ' ' '\n' <<<"$used")
-fi
+# A deploy has just started containers: an empty list means the answer is wrong.
+[[ -n "$containers" ]] || { log "no containers listed; removing nothing" >&2; exit 1; }
+# shellcheck disable=SC2086 # one argument per container id
+used=$(timeout 30 docker inspect -f '{{.Image}} {{.Config.Image}}' $containers) ||
+  { log "cannot tell which images are in use; removing nothing" >&2; exit 1; }
+used=$(tr ' ' '\n' <<<"$used")
 
 status=0
 for repo in "${prefix}-web" "${prefix}-api"; do

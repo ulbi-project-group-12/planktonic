@@ -306,7 +306,8 @@ Take a database backup before a release that carries a risky migration.
 Staging and production share the server's disk, and every deploy leaves its web and api images.
 `scripts/deploy.sh` (UL-1031):
 
-- **Before a pull** it needs 5 GB free on Docker's disk (`MIN_FREE_GB`). With less it first
+- **Before a pull** it needs 5 GB free (`MIN_FREE_GB`) on Docker's disk and on the disk of
+  `/var/lib/containerd`. With less it first
   removes old images; if that is not enough, it stops before anything changes.
 - **After a successful deploy** it runs `scripts/clean-images.sh`, which removes at most 20 old
   images (10 of web, 10 of api) within about two minutes. A failure is logged and does not fail
@@ -327,6 +328,11 @@ docker system df                                    # what takes the space
 cd /opt/app/staging && scripts/clean-images.sh      # repeat until "removed 0"
 df -h /
 ```
+
+**The alert** is evaluated by production's Grafana, which reads the rule files of its own
+checkout. It works only after a release has brought them to production and Grafana has been
+restarted by hand (`cd /opt/app/prod && docker compose restart grafana`): a deploy replaces only
+api, worker and web.
 
 If that is not enough, look at what else grew (`sudo du -xh --max-depth=2 /var | sort -h | tail`).
 Do not run `docker system prune` or remove volumes: the data of both stacks is in them.

@@ -19,7 +19,8 @@ const PREFIX = 'registry.test/team/app';
 const tagOf = (n) => `sha-${String(n).padStart(2, '0')}`;
 
 // State in FAKE_STATE (JSON): images [{ref, id, created}], containers [{id, image, ref}],
-// free (GB), freePerImage (GB), failRm [refs], failInspect, calls [argv].
+// free (GB), freeContainerd (GB), freePerImage (GB), failRm [refs], failInspect, failPs,
+// failImages [repository], calls [argv].
 const FAKE_DOCKER = `#!/usr/bin/env node
 const fs = require('fs');
 const file = process.env.FAKE_STATE;
@@ -34,9 +35,11 @@ const done = (out = '', code = 0) => {
 if (a[0] === 'info') done('/var/lib/docker');
 if (a[0] === 'images') {
   const repo = a[a.length - 1];
+  if (s.failImages.includes(repo)) done('', 1);
   done(s.images.filter((i) => i.ref.startsWith(repo + ':')).map((i) => i.created + '|' + i.id + '|' + i.ref).join('\\n'));
 }
-if (a[0] === 'ps') done(s.containers.map((c) => c.id).join('\\n'));
+// A failing ps still prints: the exit code alone must stop the cleanup.
+if (a[0] === 'ps') done(s.containers.map((c) => c.id).join('\\n'), s.failPs ? 1 : 0);
 if (a[0] === 'inspect') {
   if (a[2].includes('.State')) done('healthy');
   if (s.failInspect) done('', 1);
@@ -88,7 +91,10 @@ function setup({ images = [], env = {}, ...state } = {}) {
     df: `#!/usr/bin/env node
 const s = JSON.parse(require('fs').readFileSync(process.env.FAKE_STATE, 'utf8'));
 console.log('Filesystem 1024-blocks Used Available Capacity Mounted');
-console.log('disk 1 1 ' + s.free * 1048576 + ' 1% /');
+for (const path of process.argv.slice(3)) {
+  const free = path.endsWith('containerd') ? (s.freeContainerd ?? s.free) : s.free;
+  console.log('disk 1 1 ' + free * 1048576 + ' 1% ' + path);
+}
 `,
     curl: '#!/bin/sh\necho 200\n',
     // deploy.sh uses GNU `sed -i`; BSD sed (macOS) needs an empty suffix.
@@ -109,10 +115,12 @@ console.log('disk 1 1 ' + s.free * 1048576 + ' 1% /');
     stateFile,
     JSON.stringify({
       images,
-      containers: [],
+      // Something always runs on the server.
+      containers: [{ id: 'c0', image: 'sha256:running', ref: 'running' }],
       free: 100,
       freePerImage: 0,
       failRm: [],
+      failImages: [],
       calls: [],
       ...state,
     }),
@@ -208,6 +216,27 @@ describe('clean-images.sh', () => {
     assert.deepEqual(r.removed, []);
   });
 
+  it('removes nothing when the container list is empty', () => {
+    const r = setup({ images: builds('web', 12), containers: [] }).run('clean-images.sh');
+    assert.equal(r.status, 1);
+    assert.match(r.output, /no containers listed/);
+    assert.deepEqual(r.removed, []);
+  });
+
+  it('removes nothing when listing the containers fails', () => {
+    const r = setup({ images: builds('web', 12), failPs: true }).run('clean-images.sh');
+    assert.equal(r.status, 1);
+    assert.match(r.output, /cannot list containers/);
+    assert.deepEqual(r.removed, []);
+  });
+
+  it('exits 1 when a repository cannot be listed, and cleans the other one', () => {
+    const images = [...builds('web', 11), ...builds('api', 11)];
+    const r = setup({ images, failImages: [`${PREFIX}-web`] }).run('clean-images.sh');
+    assert.equal(r.status, 1);
+    assert.deepEqual(r.removed, [`${PREFIX}-api:sha-01`]);
+  });
+
   it('logs a failing rm, goes on and exits 1', () => {
     const r = setup({ images: builds('web', 13), failRm: [`${PREFIX}-web:sha-01`] }).run(
       'clean-images.sh',
@@ -259,6 +288,17 @@ describe('deploy.sh', () => {
     assert.match(r.output, /Disk space and old images/);
     assert.match(s.envFile(), /^APP_VERSION=sha-01$/m);
     assert.ok(!r.calls.some((c) => c.startsWith('compose')), r.calls.join('\n'));
+  });
+
+  it("counts the smaller free space of Docker's and containerd's directories", () => {
+    const s = setup({ env, freeContainerd: 3 });
+    const r = s.run('deploy.sh', ['sha-12'], { CONTAINERD_ROOT: s.app });
+    assert.equal(r.status, 0, 'a directory not named containerd has the free space of Docker');
+    const containerd = join(s.root, 'containerd');
+    mkdirSync(containerd);
+    const low = s.run('deploy.sh', ['sha-13'], { CONTAINERD_ROOT: containerd });
+    assert.equal(low.status, 1);
+    assert.match(low.output, /only 3 GB free/);
   });
 
   it('cleans up first on a full disk, then deploys', () => {

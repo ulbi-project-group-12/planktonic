@@ -95,10 +95,16 @@ clean_images() { scripts/clean-images.sh "$@" </dev/null || log "image cleanup i
 # 5 GB is about twice a full pull (web and api, downloaded and unpacked). When short, clean up
 # first, so that a full disk does not block the deploy that would clean it.
 MIN_FREE_GB=${MIN_FREE_GB:-5}
+# With the containerd image store the images are in containerd's directory, which may be on
+# another disk than Docker's: check both, the smaller counts.
+CONTAINERD_ROOT=${CONTAINERD_ROOT:-/var/lib/containerd}
 free_gb() {
-  local root
+  local root dirs
   root=$(docker info -f '{{.DockerRootDir}}' 2>/dev/null) || return 0
-  df -Pk "$root" 2>/dev/null | awk 'NR == 2 { print int($4 / 1048576) }'
+  dirs=("$root")
+  [[ ! -d "$CONTAINERD_ROOT" ]] || dirs+=("$CONTAINERD_ROOT")
+  df -Pk "${dirs[@]}" 2>/dev/null |
+    awk 'NR > 1 { gb = int($4 / 1048576); if (min == "" || gb < min) min = gb } END { if (min != "") print min }'
 }
 if $pull; then
   free=$(free_gb || true)
