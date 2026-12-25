@@ -414,8 +414,9 @@ function rememberProjectAdded(queryClient: QueryClient, event: ProjectAddedEvent
   const known = lastAddedAt.get(queryClient) ?? new Map<string, { at: number; isLast: boolean }>();
   lastAddedAt.set(queryClient, known);
   const key = `${event.workspaceSlug}/${event.projectKey}`;
-  const at = Math.max(known.get(key)?.at ?? 0, Date.parse(event.addedAt));
-  known.set(key, { at, isLast: true });
+  const at = Date.parse(event.addedAt);
+  // An older one that arrives late says nothing of what may have been missed since.
+  if (at >= (known.get(key)?.at ?? 0)) known.set(key, { at, isLast: true });
 }
 
 /**

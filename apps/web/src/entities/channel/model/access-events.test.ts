@@ -910,6 +910,19 @@ describe('applyProjectRemoved after a newer project:added (UL-772)', () => {
       open.stop();
     });
 
+    it('does not trust an older addition that arrives after the disconnect', async () => {
+      const open = await openTask(() => Promise.resolve({ title: 'New' }));
+      await applyProjectAdded(open.queryClient, ADDED);
+      open.disconnect();
+      await applyProjectAdded(open.queryClient, addedAt(-1));
+
+      await applyProjectRemoved(open.queryClient, removedAt(2));
+
+      expect(open.seen).not.toContain(undefined);
+      expect(open.observer.getCurrentResult().data).toEqual({ title: 'New' });
+      open.stop();
+    });
+
     it('forgets the additions of the account that signed out', async () => {
       const open = await openTask(() => Promise.resolve({ title: 'New' }));
       await applyProjectAdded(open.queryClient, ADDED);
