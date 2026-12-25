@@ -1,0 +1,87 @@
+import { expect, test } from '@playwright/test';
+import { openOwnerApi, PROJECT_KEY, sendMessage, uniqueId } from '../support/channel-scenario.js';
+import { openOnDistinctInstances, type BoundBrowser } from '../support/instances.js';
+import { loginAsSeedUser } from '../support/login.js';
+import { t } from '../support/messages.js';
+import { seedUsers, seedWorkspace } from '../support/seed-users.js';
+import { assignTask, boardCard, createTaskFromMessage, openBoard } from '../support/tasks.js';
+
+// Demo 2 (UL-335), on the two-api stand (`pnpm e2e:multi`): a bug reported in a channel becomes a
+// task, and its card appears on the board the member already has open on the other replica.
+//
+// The board does not listen to `task:created`. The card arrives with the `task:updated` that the
+// assignment sends, so the member's board is opened before the task is created and assigned.
+//
+// Like demo 1, it runs in the seed project `DEV` of workspace `dev`: nothing can add a second
+// person to a new project yet. The channel is the test's own and public, so both seed users read
+// it; it is made over the api, as its creation is demo 1's subject.
+
+test.describe('demo 2 on two api instances', () => {
+  let browsers: BoundBrowser[] = [];
+
+  test.afterEach(async () => {
+    await Promise.all(browsers.map(({ context }) => context.close()));
+    browsers = [];
+  });
+
+  test('from a bug message to a card on the other member’s board', async ({
+    browser,
+    baseURL,
+    locale,
+  }) => {
+    browsers = await openOnDistinctInstances(browser, 2, { baseURL, locale });
+    const [ownerBrowser, memberBrowser] = browsers as [BoundBrowser, BoundBrowser];
+    const owner = ownerBrowser.page;
+    const member = memberBrowser.page;
+    expect(ownerBrowser.instanceId).not.toBe(memberBrowser.instanceId);
+
+    await loginAsSeedUser(owner, seedUsers.owner);
+    await loginAsSeedUser(member, seedUsers.member);
+
+    const api = await openOwnerApi(baseURL!);
+    const channel = await api.createChannel('PUBLIC');
+    await api.dispose();
+
+    const bug = `bug ${uniqueId()}`;
+    let taskKey = '';
+
+    await test.step('the member opens the board and stays there', async () => {
+      await openBoard(member, seedWorkspace.slug, PROJECT_KEY);
+    });
+
+    await test.step('the owner reports a bug in a channel', async () => {
+      await owner.goto(channel.path);
+      await expect(owner.getByRole('heading', { name: channel.name, level: 1 })).toBeVisible();
+      await sendMessage(owner, bug);
+    });
+
+    await test.step('the owner creates a task from the message', async () => {
+      taskKey = await createTaskFromMessage(owner, bug);
+    });
+
+    await test.step('the owner assigns the member on the task card', async () => {
+      await owner.getByRole('link', { name: bug }).click();
+      await expect(owner.getByRole('article', { name: taskKey, exact: true })).toBeVisible();
+      await assignTask(owner, seedUsers.member.name);
+    });
+
+    const card = boardCard(member, taskKey);
+
+    await test.step('the member sees the card on the board without a reload', async () => {
+      await expect(card).toBeVisible();
+      await expect(card).toContainText(bug);
+      await expect(card).toContainText(seedUsers.member.name);
+    });
+
+    await test.step('the member opens the card and sees the source message', async () => {
+      await card.click();
+      const source = member.getByRole('region', { name: t('task.source.title'), exact: true });
+      await expect(source.getByText(bug, { exact: true })).toBeVisible();
+      await source.getByRole('link', { name: t('task.source.open') }).click();
+      await expect(member).toHaveURL(new RegExp(`${channel.path}(\\?|$)`));
+      await expect(
+        member.getByRole('log', { name: t('chat.feed.label') }).getByText(bug, { exact: true }),
+      ).toBeVisible();
+    });
+  });
+});
