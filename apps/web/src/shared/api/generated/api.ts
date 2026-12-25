@@ -544,6 +544,9 @@ import type {
   NotificationLevelGet400,
   NotificationLevelGet401,
   NotificationLevelGet404,
+  NotificationLevelReset400,
+  NotificationLevelReset401,
+  NotificationLevelReset404,
   NotificationLevelResponse,
   NotificationLevelSet400,
   NotificationLevelSet401,
@@ -612,6 +615,15 @@ import type {
   ProjectListMembers401,
   ProjectListMembers403,
   ProjectListMembers404,
+  ProjectNotificationLevelGet400,
+  ProjectNotificationLevelGet401,
+  ProjectNotificationLevelGet404,
+  ProjectNotificationLevelReset400,
+  ProjectNotificationLevelReset401,
+  ProjectNotificationLevelReset404,
+  ProjectNotificationLevelSet400,
+  ProjectNotificationLevelSet401,
+  ProjectNotificationLevelSet404,
   ProjectRemoveMember400,
   ProjectRemoveMember401,
   ProjectRemoveMember403,
@@ -15556,6 +15568,481 @@ export const useNotificationLevelSet = <
   TContext
 > => {
   return useMutation(getNotificationLevelSetMutationOptions(options), queryClient);
+};
+
+export const getNotificationLevelResetUrl = (channelId: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/notification-level`;
+};
+
+/**
+ * The level of its project applies again, or the default.
+ * @summary Remove the channel’s own notification level for the current user
+ */
+export const notificationLevelReset = async (
+  channelId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getNotificationLevelResetUrl(channelId), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getNotificationLevelResetMutationKey = () => ['notificationLevelReset'] as const;
+
+export const getNotificationLevelResetMutationOptions = <
+  TError = ErrorType<
+    NotificationLevelReset400 | NotificationLevelReset401 | NotificationLevelReset404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof notificationLevelReset>>,
+    TError,
+    NotificationLevelResetMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof notificationLevelReset>>,
+  TError,
+  NotificationLevelResetMutationVariables,
+  TContext
+> => {
+  const mutationKey = getNotificationLevelResetMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof notificationLevelReset>>,
+    NotificationLevelResetMutationVariables
+  > = (props) => {
+    const { channelId } = props ?? {};
+
+    return notificationLevelReset(channelId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type NotificationLevelResetMutationResult = NonNullable<
+  Awaited<ReturnType<typeof notificationLevelReset>>
+>;
+
+export type NotificationLevelResetMutationError = ErrorType<
+  NotificationLevelReset400 | NotificationLevelReset401 | NotificationLevelReset404
+>;
+export type NotificationLevelResetMutationVariables = { channelId: string };
+
+/**
+ * The level of its project applies again, or the default.
+ * @summary Remove the channel’s own notification level for the current user
+ */
+export const useNotificationLevelReset = <
+  TError = ErrorType<
+    NotificationLevelReset400 | NotificationLevelReset401 | NotificationLevelReset404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof notificationLevelReset>>,
+      TError,
+      NotificationLevelResetMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof notificationLevelReset>>,
+  TError,
+  NotificationLevelResetMutationVariables,
+  TContext
+> => {
+  return useMutation(getNotificationLevelResetMutationOptions(options), queryClient);
+};
+
+export const getProjectNotificationLevelGetUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/notification-level`;
+};
+
+/**
+ * @summary Read the notification level of a project for the current user
+ */
+export const projectNotificationLevelGet = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<NotificationLevelResponse> => {
+  return apiFetch<NotificationLevelResponse>(getProjectNotificationLevelGetUrl(slug, key), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getProjectNotificationLevelGetQueryKey = (slug: string, key: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/notification-level`] as const;
+};
+
+export const getProjectNotificationLevelGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof projectNotificationLevelGet>>,
+  TError = ErrorType<
+    ProjectNotificationLevelGet400 | ProjectNotificationLevelGet401 | ProjectNotificationLevelGet404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectNotificationLevelGet>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getProjectNotificationLevelGetQueryKey(slug, key);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof projectNotificationLevelGet>>> = ({
+    signal,
+  }) => projectNotificationLevelGet(slug, key, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof projectNotificationLevelGet>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type ProjectNotificationLevelGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof projectNotificationLevelGet>>
+>;
+export type ProjectNotificationLevelGetQueryError = ErrorType<
+  ProjectNotificationLevelGet400 | ProjectNotificationLevelGet401 | ProjectNotificationLevelGet404
+>;
+
+/** @summary Read the notification level of a project for the current user */
+export function useProjectNotificationLevelGet<
+  TData = Awaited<ReturnType<typeof projectNotificationLevelGet>>,
+  TError = ErrorType<
+    ProjectNotificationLevelGet400 | ProjectNotificationLevelGet401 | ProjectNotificationLevelGet404
+  >,
+>(
+  slug: string,
+  key: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectNotificationLevelGet>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof projectNotificationLevelGet>>,
+          TError,
+          Awaited<ReturnType<typeof projectNotificationLevelGet>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Read the notification level of a project for the current user */
+export function useProjectNotificationLevelGet<
+  TData = Awaited<ReturnType<typeof projectNotificationLevelGet>>,
+  TError = ErrorType<
+    ProjectNotificationLevelGet400 | ProjectNotificationLevelGet401 | ProjectNotificationLevelGet404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectNotificationLevelGet>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof projectNotificationLevelGet>>,
+          TError,
+          Awaited<ReturnType<typeof projectNotificationLevelGet>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Read the notification level of a project for the current user */
+export function useProjectNotificationLevelGet<
+  TData = Awaited<ReturnType<typeof projectNotificationLevelGet>>,
+  TError = ErrorType<
+    ProjectNotificationLevelGet400 | ProjectNotificationLevelGet401 | ProjectNotificationLevelGet404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectNotificationLevelGet>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Read the notification level of a project for the current user */
+export function useProjectNotificationLevelGet<
+  TData = Awaited<ReturnType<typeof projectNotificationLevelGet>>,
+  TError = ErrorType<
+    ProjectNotificationLevelGet400 | ProjectNotificationLevelGet401 | ProjectNotificationLevelGet404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectNotificationLevelGet>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getProjectNotificationLevelGetQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getProjectNotificationLevelSetUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/notification-level`;
+};
+
+/**
+ * Applies to the messages of the project channels that have no level of their own. Notifications addressed to the person (a task, a review, a standup) do not follow it.
+ * @summary Set the notification level of a project for the current user
+ */
+export const projectNotificationLevelSet = async (
+  slug: string,
+  key: string,
+  setNotificationLevelRequest: SetNotificationLevelRequest,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<NotificationLevelResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<NotificationLevelResponse>(getProjectNotificationLevelSetUrl(slug, key), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(setNotificationLevelRequest),
+  });
+};
+
+export const getProjectNotificationLevelSetMutationKey = () =>
+  ['projectNotificationLevelSet'] as const;
+
+export const getProjectNotificationLevelSetMutationOptions = <
+  TError = ErrorType<
+    ProjectNotificationLevelSet400 | ProjectNotificationLevelSet401 | ProjectNotificationLevelSet404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof projectNotificationLevelSet>>,
+    TError,
+    ProjectNotificationLevelSetMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof projectNotificationLevelSet>>,
+  TError,
+  ProjectNotificationLevelSetMutationVariables,
+  TContext
+> => {
+  const mutationKey = getProjectNotificationLevelSetMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof projectNotificationLevelSet>>,
+    ProjectNotificationLevelSetMutationVariables
+  > = (props) => {
+    const { slug, key, data } = props ?? {};
+
+    return projectNotificationLevelSet(slug, key, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ProjectNotificationLevelSetMutationResult = NonNullable<
+  Awaited<ReturnType<typeof projectNotificationLevelSet>>
+>;
+export type ProjectNotificationLevelSetMutationBody = SetNotificationLevelRequest;
+export type ProjectNotificationLevelSetMutationError = ErrorType<
+  ProjectNotificationLevelSet400 | ProjectNotificationLevelSet401 | ProjectNotificationLevelSet404
+>;
+export type ProjectNotificationLevelSetMutationVariables = {
+  slug: string;
+  key: string;
+  data: SetNotificationLevelRequest;
+};
+
+/**
+ * Applies to the messages of the project channels that have no level of their own. Notifications addressed to the person (a task, a review, a standup) do not follow it.
+ * @summary Set the notification level of a project for the current user
+ */
+export const useProjectNotificationLevelSet = <
+  TError = ErrorType<
+    ProjectNotificationLevelSet400 | ProjectNotificationLevelSet401 | ProjectNotificationLevelSet404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof projectNotificationLevelSet>>,
+      TError,
+      ProjectNotificationLevelSetMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof projectNotificationLevelSet>>,
+  TError,
+  ProjectNotificationLevelSetMutationVariables,
+  TContext
+> => {
+  return useMutation(getProjectNotificationLevelSetMutationOptions(options), queryClient);
+};
+
+export const getProjectNotificationLevelResetUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/notification-level`;
+};
+
+/**
+ * @summary Remove the notification level of a project for the current user
+ */
+export const projectNotificationLevelReset = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getProjectNotificationLevelResetUrl(slug, key), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getProjectNotificationLevelResetMutationKey = () =>
+  ['projectNotificationLevelReset'] as const;
+
+export const getProjectNotificationLevelResetMutationOptions = <
+  TError = ErrorType<
+    | ProjectNotificationLevelReset400
+    | ProjectNotificationLevelReset401
+    | ProjectNotificationLevelReset404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof projectNotificationLevelReset>>,
+    TError,
+    ProjectNotificationLevelResetMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof projectNotificationLevelReset>>,
+  TError,
+  ProjectNotificationLevelResetMutationVariables,
+  TContext
+> => {
+  const mutationKey = getProjectNotificationLevelResetMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof projectNotificationLevelReset>>,
+    ProjectNotificationLevelResetMutationVariables
+  > = (props) => {
+    const { slug, key } = props ?? {};
+
+    return projectNotificationLevelReset(slug, key, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ProjectNotificationLevelResetMutationResult = NonNullable<
+  Awaited<ReturnType<typeof projectNotificationLevelReset>>
+>;
+
+export type ProjectNotificationLevelResetMutationError = ErrorType<
+  | ProjectNotificationLevelReset400
+  | ProjectNotificationLevelReset401
+  | ProjectNotificationLevelReset404
+>;
+export type ProjectNotificationLevelResetMutationVariables = { slug: string; key: string };
+
+/** @summary Remove the notification level of a project for the current user */
+export const useProjectNotificationLevelReset = <
+  TError = ErrorType<
+    | ProjectNotificationLevelReset400
+    | ProjectNotificationLevelReset401
+    | ProjectNotificationLevelReset404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof projectNotificationLevelReset>>,
+      TError,
+      ProjectNotificationLevelResetMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof projectNotificationLevelReset>>,
+  TError,
+  ProjectNotificationLevelResetMutationVariables,
+  TContext
+> => {
+  return useMutation(getProjectNotificationLevelResetMutationOptions(options), queryClient);
 };
 
 export const getPinsListUrl = (channelId: string) => {

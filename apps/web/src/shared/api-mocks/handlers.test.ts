@@ -1091,6 +1091,30 @@ it('archives a channel and forbids further updates', async () => {
   expect(rePatch.status).toBe(403);
 });
 
+it('answers a channel without a level of its own with the level of its project (UL-349)', async () => {
+  await postWorkspace({ name: 'Level Mock Team', slug: 'level-mock-team' });
+  await postProject('level-mock-team', { name: 'Web', key: 'WEB' });
+  const project = 'http://api.example.invalid/api/workspaces/level-mock-team/projects/WEB';
+  const send = (url: string, method: string, body?: unknown) =>
+    fetch(url, {
+      method,
+      headers: { 'content-type': 'application/json' },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  const created = await send(`${project}/channels`, 'POST', { name: 'General' });
+  const { id } = (await created.json()) as { id: string };
+  const channelLevel = `http://api.example.invalid/api/channels/${id}/notification-level`;
+  const read = async (): Promise<unknown> => (await fetch(channelLevel)).json();
+
+  expect(await read()).toEqual({ level: 'ALL', source: 'DEFAULT' });
+  await send(`${project}/notification-level`, 'PUT', { level: 'NONE' });
+  expect(await read()).toEqual({ level: 'NONE', source: 'PROJECT' });
+  await send(channelLevel, 'PUT', { level: 'MENTIONS' });
+  expect(await read()).toEqual({ level: 'MENTIONS', source: 'CHANNEL' });
+  await send(channelLevel, 'DELETE');
+  expect(await read()).toEqual({ level: 'NONE', source: 'PROJECT' });
+});
+
 it('opens channels in a project created while localStorage refuses writes', async () => {
   await postWorkspace({ name: 'Channel Team Storage', slug: 'chan-storage' });
   // Storage full or blocked: the project lives only in the in-memory map of this handler set.
