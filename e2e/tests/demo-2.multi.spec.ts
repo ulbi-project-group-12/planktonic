@@ -1,5 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { openOwnerApi, PROJECT_KEY, sendMessage, uniqueId } from '../support/channel-scenario.js';
+import {
+  messageRow,
+  openOwnerApi,
+  PROJECT_KEY,
+  sendMessage,
+  uniqueId,
+} from '../support/channel-scenario.js';
 import { openOnDistinctInstances, type BoundBrowser } from '../support/instances.js';
 import { loginAsSeedUser } from '../support/login.js';
 import { t } from '../support/messages.js';
@@ -79,9 +85,8 @@ test.describe('demo 2 on two api instances', () => {
       await expect(source.getByText(bug, { exact: true })).toBeVisible();
       await source.getByRole('link', { name: t('task.source.open') }).click();
       await expect(member).toHaveURL(new RegExp(`${channel.path}(\\?|$)`));
-      await expect(
-        member.getByRole('log', { name: t('chat.feed.label') }).getByText(bug, { exact: true }),
-      ).toBeVisible();
+      // The row, not the text: the task plaque under the message repeats it as the task's title.
+      await expect(messageRow(member, bug)).toBeVisible();
     });
   });
 });
