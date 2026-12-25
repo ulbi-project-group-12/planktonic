@@ -41,6 +41,7 @@ export {
   ApiError,
   apiFetch,
   RequestTimeoutError,
+  SessionRefreshError,
   setAccessTokenProvider,
   setRefreshHandler,
   tokenSessionId,

@@ -35,6 +35,7 @@ import {
   type RefreshResult,
 } from './http-client';
 import { bumpSessionGeneration, getSessionGeneration } from './session-generation';
+import { endRefreshPause, pauseRefresh, refreshPauseLeft } from './refresh-pause';
 import { routes } from '@/shared/config';
 import { clearStoredSends } from './outbox-storage';
 import { forgetPushSubscription, rebindPushSubscription } from './push-binding';
@@ -232,7 +233,46 @@ function leaveReplacedSession(): void {
   else window.location.replace(routes.workspaces());
 }
 
-export async function refreshAccessToken(): Promise<RefreshResult> {
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Asks again once the pause is over, whether or not anything on the page needs it: the reads that
+ * failed meanwhile wait for the new token instead of asking one by one.
+ */
+function refreshAfterPause(): void {
+  clearTimeout(refreshTimer);
+  const stamp = getSessionStamp();
+  refreshTimer = setTimeout(() => void retryRefresh(stamp), refreshPauseLeft());
+}
+
+async function retryRefresh(stamp: string): Promise<void> {
+  refreshTimer = undefined;
+  const { accessToken, restoreStatus } = sessionStore.getState();
+  if (accessToken === undefined && restoreStatus !== 'error') return;
+  if (stamp !== getSessionStamp()) return;
+  const result = await refreshAccessToken();
+  if (result === 'unavailable' || stamp !== getSessionStamp()) return;
+  // Also ends the "could not restore the session" screen, which has no token to start with.
+  sessionStore.setState({
+    restoreStatus: 'done',
+    ...(result === 'rejected' ? { accessToken: undefined } : {}),
+  });
+}
+
+/** The browser is back online: no reason to sit out the pause. */
+function onOnline(): void {
+  if (refreshTimer === undefined) return;
+  clearTimeout(refreshTimer);
+  endRefreshPause();
+  void retryRefresh(getSessionStamp());
+}
+
+/**
+ * One refresh at a time in the browser: the tab shares one promise, the tabs share the session
+ * lock. After a temporary failure nobody asks until the pause is over (`refresh-pause`), and the
+ * answer is `unavailable` at once. `skipPause` is for a page load and its retry button.
+ */
+export async function refreshAccessToken({ skipPause = false } = {}): Promise<RefreshResult> {
   const { accessToken: previousToken, restoreStatus } = sessionStore.getState();
   if (restoreStatus === 'done' && previousToken === undefined) return 'unavailable';
   // The sign-out button was pressed in this browser, maybe in another tab. Until the server ends
@@ -246,9 +286,17 @@ export async function refreshAccessToken(): Promise<RefreshResult> {
   refreshPromiseGeneration = generation;
   refreshPromise = withSessionLock(async () => {
     try {
+      // Read under the lock: the tab that held it may have just failed.
+      if (!skipPause && refreshPauseLeft() > 0) {
+        refreshAfterPause();
+        return 'unavailable';
+      }
       const { accessToken } = RefreshResponseSchema.parse(
         await apiFetch('/api/auth/refresh', { method: 'POST', timeoutMs: REFRESH_TIMEOUT_MS }),
       );
+      endRefreshPause();
+      clearTimeout(refreshTimer);
+      refreshTimer = undefined;
       // signIn/signOut happened while the refresh was in flight: do not touch the new session.
       if (getSessionGeneration() !== generation) return 'unavailable';
       // Another tab signed out while this refresh was in flight.
@@ -260,9 +308,10 @@ export async function refreshAccessToken(): Promise<RefreshResult> {
       sessionStore.setState({ accessToken });
       return 'refreshed';
     } catch (error) {
-      return error instanceof ApiError && NO_SESSION_STATUSES.has(error.status)
-        ? 'rejected'
-        : 'unavailable';
+      if (error instanceof ApiError && NO_SESSION_STATUSES.has(error.status)) return 'rejected';
+      pauseRefresh(error instanceof ApiError ? error.retryAfterMs : undefined);
+      refreshAfterPause();
+      return 'unavailable';
     } finally {
       // Only the refresh that is currently registered clears the shared slot; a newer
       // generation's refresh must stay visible to its own callers.
@@ -291,7 +340,7 @@ export async function restoreSession(): Promise<void> {
 
   const generation = getSessionGeneration();
   sessionStore.setState({ restoreStatus: 'pending' });
-  const result = await refreshAccessToken();
+  const result = await refreshAccessToken({ skipPause: true });
   // A newer session already has its own token; do not clear it because restore failed.
   if (getSessionGeneration() !== generation) return;
   sessionStore.setState({
@@ -326,6 +375,7 @@ export function ensureSessionHandlers(): void {
   if (!watchingOtherTabs && typeof window !== 'undefined') {
     watchingOtherTabs = true;
     window.addEventListener('storage', onStorage);
+    window.addEventListener('online', onOnline);
   }
   setAccessTokenProvider(
     () => sessionStore.getState().accessToken,

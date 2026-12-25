@@ -1,6 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { authMe } from './generated/api';
-import { apiFetch, setAccessTokenProvider, setRefreshHandler } from './http-client';
+import {
+  apiFetch,
+  SessionRefreshError,
+  setAccessTokenProvider,
+  setRefreshHandler,
+} from './http-client';
 import {
   clearSignedOutFlag,
   completeTwoFactorSignIn,
@@ -13,6 +18,7 @@ import {
   signInWithEmailLink,
   signOut,
 } from './session';
+import { endRefreshPause } from './refresh-pause';
 import { bumpSessionGeneration } from './session-generation';
 
 const credentials = { email: 'ada@example.com', password: 'example-passphrase' };
@@ -22,6 +28,7 @@ afterEach(() => {
   setAccessTokenProvider(undefined);
   setRefreshHandler(undefined);
   clearSignedOutFlag();
+  endRefreshPause();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -154,7 +161,7 @@ it('ends the session when any request with the token gets 401 and refresh is rej
   expect(sessionStore.getState().accessToken).toBeUndefined();
 });
 
-it('keeps the token after a refresh network error and refreshes on the next request', async () => {
+it('keeps the token after a refresh network error and refreshes after the pause', async () => {
   vi.spyOn(globalThis, 'fetch')
     .mockResolvedValueOnce(Response.json({ accessToken: 'old-token' }))
     .mockResolvedValueOnce(new Response(null, { status: 401 }))
@@ -165,9 +172,10 @@ it('keeps the token after a refresh network error and refreshes on the next requ
 
   await signIn(credentials);
 
-  await expect(apiFetch('/api/workspaces')).rejects.toMatchObject({ status: 401 });
+  await expect(apiFetch('/api/workspaces')).rejects.toBeInstanceOf(SessionRefreshError);
   expect(sessionStore.getState().accessToken).toBe('old-token');
 
+  endRefreshPause();
   await expect(apiFetch('/api/workspaces')).resolves.toEqual({ ok: true });
   expect(sessionStore.getState().accessToken).toBe('new-token');
 });

@@ -4,12 +4,29 @@ import { getSessionGeneration } from './session-generation';
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
+  /** What the answer's `Retry-After` asks for, when it has one. */
+  readonly retryAfterMs?: number;
 
-  constructor(status: number, body: unknown) {
+  constructor(status: number, body: unknown, retryAfterMs?: number) {
     super(`API request failed with HTTP ${String(status)}`);
     this.name = 'ApiError';
     this.status = status;
     this.body = body;
+    if (retryAfterMs !== undefined) this.retryAfterMs = retryAfterMs;
+  }
+}
+
+/**
+ * The access token has run out and the session could not be asked for a new one: no network, no
+ * answer in time, a 5xx, a 429 (UL-940). Not a refusal, so not an `ApiError`: the session may well
+ * be alive, and what is on screen stays. The api did nothing with the request, so sending it again
+ * repeats nothing. Reads are repeated by themselves after the next refresh (`createQueryClient`);
+ * a write is sent again only by the person.
+ */
+export class SessionRefreshError extends Error {
+  constructor() {
+    super('The session could not be refreshed for now');
+    this.name = 'SessionRefreshError';
   }
 }
 
@@ -75,8 +92,8 @@ export function setAccessTokenProvider(
 /**
  * Registers the callback used to restore an expired access token. The handler is invoked when
  * an eligible request returns `401` and no newer token is available. `rejected` means the
- * session is over and ends it; `unavailable` is a temporary failure and keeps it. Pass
- * `undefined` to remove the callback.
+ * session is over and ends it; `unavailable` is a temporary failure and keeps it: the request
+ * then fails with `SessionRefreshError`. Pass `undefined` to remove the callback.
  */
 export function setRefreshHandler(handler: (() => Promise<RefreshResult>) | undefined): void {
   refreshHandler = handler;
@@ -107,6 +124,14 @@ function parseErrorBody(text: string | undefined): unknown {
     // Preserve non-JSON errors from proxies and other upstream services.
     return text;
   }
+}
+
+/** `Retry-After` in milliseconds: seconds or a date (RFC 9110). */
+function retryAfterMsOf(response: Response): number | undefined {
+  const value = response.headers.get('Retry-After')?.trim();
+  if (!value) return undefined;
+  const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  return Number.isNaN(ms) ? undefined : Math.max(0, ms);
 }
 
 /** A string claim of an access token, unverified; undefined when it cannot be read. */
@@ -239,12 +264,16 @@ export async function apiFetch<T>(
             return send(true);
           }
           if (result === 'rejected') rejectedTokenHandler?.(sentToken);
+          // Without a token the session has ended meanwhile (a sign-out in another tab).
+          else if (accessTokenProvider?.() !== undefined) throw new SessionRefreshError();
           throw unauthorized();
         }
       }
     }
 
-    if (!response.ok) throw new ApiError(response.status, parseErrorBody(text));
+    if (!response.ok) {
+      throw new ApiError(response.status, parseErrorBody(text), retryAfterMsOf(response));
+    }
 
     return (text ? JSON.parse(text) : undefined) as T;
   }

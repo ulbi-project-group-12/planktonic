@@ -1,5 +1,6 @@
-import { QueryClient } from '@tanstack/react-query';
-import { ApiError, RequestTimeoutError } from './http-client';
+import { type Query, QueryCache, QueryClient } from '@tanstack/react-query';
+import { ApiError, RequestTimeoutError, SessionRefreshError } from './http-client';
+import { getSessionStamp, sessionStore } from './session';
 
 /** Attempts after the first failure for errors worth retrying. */
 const MAX_RETRIES = 2;
@@ -9,7 +10,8 @@ const MAX_RETRIES = 2;
  * that can go away by themselves get two more attempts: a 5xx answer, no answer in time, and the
  * `TypeError` fetch rejects with when the network fails. Everything else is final, because repeating it only
  * delays the error on screen: every 4xx (408 and 429 included: the screen offers the retry),
- * an aborted request, a response that is not JSON.
+ * an aborted request, a response that is not JSON. A `SessionRefreshError` is not repeated on a
+ * timer either: `readAfterRefresh` waits for the new token.
  */
 export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
   const transient =
@@ -20,12 +22,36 @@ export function shouldRetryQuery(failureCount: number, error: unknown): boolean 
 }
 
 /**
+ * A read that failed because the session could not be refreshed runs again, once, when this session
+ * gets its new token (UL-940). Until then it asks nothing, so an outage costs no requests per
+ * query. It repeats what failed: the same page of a list, not the whole list.
+ */
+function readAfterRefresh(query: Query): void {
+  const stamp = getSessionStamp();
+  const { error } = query.state;
+  const stop = sessionStore.subscribe(({ accessToken }, previous) => {
+    if (accessToken === previous.accessToken) return;
+    stop();
+    // Signed out or in as somebody else meanwhile, or the page has read it again by itself.
+    if (accessToken === undefined || stamp !== getSessionStamp()) return;
+    if (query.state.error !== error || query.state.fetchStatus !== 'idle') return;
+    if (!query.isActive() || query.isDisabled()) return;
+    query.fetch(undefined, { meta: query.state.fetchMeta ?? undefined }).catch(() => undefined);
+  });
+}
+
+/**
  * The one way to create a QueryClient: the app, Storybook and tests share these defaults (ESLint
  * forbids `new QueryClient` elsewhere). The policy also applies to `fetchQuery` and
  * `prefetchQuery`. `retry: false` is for tests and stories, where an error state must show at once.
  */
 export function createQueryClient({ retry = true }: { retry?: boolean } = {}): QueryClient {
   return new QueryClient({
+    queryCache: new QueryCache({
+      onError: (error, query) => {
+        if (error instanceof SessionRefreshError) readAfterRefresh(query as Query);
+      },
+    }),
     defaultOptions: {
       queries: {
         retry: retry ? shouldRetryQuery : false,
