@@ -352,7 +352,7 @@ Env var `VOICE_ACCESS_PROTOCOL` ∈ `legacy` | `generation`, default `legacy`, v
       worker's bare RPC already completed — so it never disconnects that permitted bare call. If it
       commits before worker acquires the state lock, worker's membership reads see the new
       membership rows and `canReadChannelFacts` returns `true` → bare is skipped. **Precondition of
-      BOTH stages (§8 steps 3–4):** no UL-767 voice worker may run while any pre-UL-767 API that
+      BOTH stages (§8):** no UL-767 voice worker may run while any pre-UL-767 API that
       bypasses locks is still serving requests.
     - **Why the post-RPC cutoff wait makes `nbf` and cutoff disjoint:** cutoff is `S + 1`. Every
       token signed before/during removal has whole-second `nbf <= S < cutoff` and is revoked. While
@@ -371,7 +371,7 @@ Env var `VOICE_ACCESS_PROTOCOL` ∈ `legacy` | `generation`, default `legacy`, v
     bare removal is kept for that case. Identity of generation `N+1` is never removed.
   - A leftover v1 operation (`protocol_version = 1`) executed by a worker follows the v1
     rules above regardless of the worker's current `VOICE_ACCESS_PROTOCOL` value.
-    This is one more reason to drain v1 rows before stage 2 (§8 step 5): if an old API re-added the
+    This is one more reason to drain v1 rows before stage 2 (§8): if an old API re-added the
     user without rotating, a late v1 row would also end their new `v2:<user>:N` call. They can rejoin.
 - **Transition limitation (accepted explicitly):** bare identity cannot tell an old pre-v2 session
   apart from a new permitted bare session after re-add. Consequently, when a v2 bare removal finds
@@ -395,83 +395,41 @@ voice outbox rows (they stay `processed_at IS NULL` in Postgres), and (b) they h
 process old outbox/job types. Conversely, a UL-767 voice worker **does** consume `voice.access` and
 cannot be mixed with pre-UL-767 API writers.
 
-**Mandatory 5-step rollout sequence (stage 1 → stage 2):**
+The procedure, with its commands and time limits, is only in `docs/prod-compose.md` ("Voice (LiveKit)"). The
+rules it follows:
 
-1. **Apply the migration first.** Run `20261225075102_voice_access_revocation` via `prisma migrate
-deploy` before any new UL-767 containers start (creates `voice_access_states` and
-   `voice_access_revocations`, backfills generation 1 for currently allowed active pairs). Measure
-   backfill duration/plan on staging volume beforehand.
-2. **Roll ALL API replicas to UL-767 code with `VOICE_ACCESS_PROTOCOL=legacy` (stage 1), keeping old
-   pre-UL-767 workers running (and NO new UL-767 workers started yet).** New UL-767 APIs write durable
-   `protocol_version = 1` revocations + voice outbox rows and already serialize their bare token
-   issuance under locks. Old workers leave the unknown voice outbox rows unprocessed in Postgres;
-   no one executes LiveKit revocations from those rows yet — they accumulate safely as pending
-   (`completed_at IS NULL`). During this step pre-UL-767 API replicas may still exist and old
-   in-process `removeFromRooms` retries may still run: that is acceptable precisely because no
-   UL-767 voice worker is executing concurrently.
-3. **Wait until EVERY pre-UL-767 API replica/pod has fully terminated.** Verify zero old API pods
-   remain and their in-process `removeFromRooms` retry chains (2 s/10 s/30 s delays) have stopped
-   with their processes (container/pod termination kills in-process timers). Old workers running
-   meanwhile execute only old outbox/job types — they never call LiveKit for voice rows.
-4. **Only now stop old pre-UL-767 workers and start NEW UL-767 workers with
-   `VOICE_ACCESS_PROTOCOL=legacy`.** From this moment all API writers are lock-aware UL-767 code
-   and the only workers executing voice revocations are UL-767. The new workers run the outbox
-   relay on accumulated rows (recovery also re-enqueues missing jobs after grace) and drain all
-   accumulated v1 operations. Verify `voice_access_revocations` `completed_at IS NULL` count drains
-   to 0 (or normal live baseline) before moving to step 5.
-5. **Stage 2: switch `VOICE_ACCESS_PROTOCOL=generation` on ALL API replicas and ALL workers.**
-   New tokens use `v2:<lowerUserId>:<generation>`; new revocations have `protocol_version = 2`.
-   Keep all workers UL-767 code (never reintroduce pre-UL-767 API pods). v2 `v2:...:N` generation
-   removal plus the lock-gated legacy bare removal continue; leftover v1 rows follow locked v1
-   rules.
+**Rollout:** migrate; replace all API replicas (`legacy`); when no pre-UL-767 API replica is left, replace the
+worker; then switch to `generation`.
 
-**Rollback runbook:**
+- The new worker starts only after the last old API replica, with its in-process `removeFromRooms` retries,
+  has terminated. Until then revocations wait in Postgres.
+- An old API can leave a removed user in a call without any record. A LiveKit pause after the last old replica
+  is gone ends such calls; it is not needed when nobody is in a call once the
+  tokens signed by old replicas have expired.
+- `generation` is switched on only when no revocation is open. A row from the transition can carry the
+  generation of a user whom an old API let in again without rotating, and would end their new v2 call (§7).
+- A first rollout that fails after a new replica has served can leave open rows with no worker to run them.
+  They run after the next UL-767 deploy; a LiveKit pause ends the calls at once.
 
-- **Supported config-only rollback (recommended, no lock-gate loss):** change ONLY
-  `VOICE_ACCESS_PROTOCOL` from `generation` to `legacy` on **new UL-767 API replicas and new UL-767
-  workers** (recreate API and worker containers from UL-767 image). Both modes execute every row the
-  same way: the generation identity `v2:<user>:N`, then the locked bare step. So a removal after the
-  flip, recorded as protocol 1, still ends a call that was started with a v2 token: nobody rotated
-  since, so the row carries the generation of that call. The same holds while replicas of both modes
-  run side by side. Rows recorded before the flip drain as usual.
-- **If a code rollback to pre-UL-767 API code is unavoidable:** never run the new UL-767 voice
-  worker concurrently with pre-UL-767 API writers. And if `generation` was ever on, **no v2 call may
-  be left when the old API starts**: the old code only knows bare identities, so it cannot end such a
-  call when it removes the member, and it writes no row for later. **Stop LiveKit for at least 11
-  minutes. This step must not be skipped.** A restart is not enough: LiveKit renews the token of
-  every connected client (valid for 10 minutes, v1.14.0), and the client comes back with it under the
-  same identity. The stop ends the calls of every environment that shares this LiveKit server.
+**Rollback:**
 
-  In both sequences containers are removed, not stopped: `scripts/deploy.sh` counts stopped containers
-  too (`ps -a`) and would start them again beside the old API. The commands are in
-  `docs/prod-compose.md` ("Rollback").
-  1. _Drain-first (preferred; the site is down from step 3 to the end of step 6):_
-     1. set `VOICE_ACCESS_PROTOCOL=legacy` on every UL-767 API replica and worker, recreate them and
-        check that no replica with `generation` is left: from here on nobody gets a v2 token;
-     2. if `generation` was ever on, stop LiveKit, wait at least 11 minutes, start it again;
-     3. **remove every UL-767 API replica.** This is the barrier: while one serves, a removal can commit
-        a new row after the check of step 4, and the old code would never run it;
-     4. wait until no `voice_access_revocations` row has `completed_at IS NULL`. The queue is no
-        criterion: `voice.access` keeps the `recover` scheduler job and finished jobs, and a `revoke`
-        job whose row is completed does nothing. With voice switched off (§10) open rows never finish,
-        so skip this step;
-     5. **remove the UL-767 worker**;
-     6. deploy the pre-UL-767 tag.
-
-     The worker cannot instead run until the last UL-767 API replica is replaced: a rolling deploy
-     starts the old replicas first, and the two must never overlap.
-
-  2. _Immediate urgent rollback (no downtime of the site):_ **remove the UL-767 worker first** and, if
-     `generation` was ever on, stop LiveKit. Then deploy the pre-UL-767 tag. Start LiveKit no sooner
-     than 11 minutes after the last UL-767 API replica has stopped; voice is off until then.
-     Voice outbox rows and `voice_access_revocations` that are open or added meanwhile stay pending in
-     Postgres (old workers ignore them), so a removed user's running call goes on unless LiveKit was
-     stopped; pre-UL-767 API resumes its old best-effort in-process `removeFromRooms` — an explicitly
-     accepted degraded mode during the rollback window.
-     To roll forward again, repeat the 5-step rollout from step 2, with `VOICE_ACCESS_PROTOCOL=legacy`: **terminate all pre-UL-767 API
-     pods completely before starting the new UL-767 workers**, which then recover and execute every
-     pending row still in Postgres.
-
+- **Config only (recommended):** `generation` → `legacy` on UL-767 images. Both modes execute every row the
+  same way: the generation identity `v2:<user>:N`, then the locked bare step. So a removal after the flip,
+  recorded as protocol 1, still ends a call that was started with a v2 token: nobody rotated since, so the row
+  carries the generation of that call. The same holds while replicas of both modes run side by side.
+- **To pre-UL-767 code, only if unavoidable:**
+  - If `generation` was ever on, no v2 call may be left when the old API serves: the old code only knows bare
+    identities and writes no row for later. LiveKit must be stopped for at least 11 minutes. A restart is not
+    enough: LiveKit renews the token of every connected client (valid for 10 minutes, v1.14.0), and the client
+    comes back with it under the same identity.
+  - The UL-767 worker is removed before the first old API replica starts. It cannot run until the last UL-767
+    replica is replaced, because a rolling deploy starts the new containers first.
+  - To lose no revocation, all UL-767 API replicas are removed before the last check for open rows; otherwise a
+    removal can commit a row after the check. This costs downtime of the site. The wait is limited: if LiveKit
+    hangs, the rows stay open.
+  - The urgent variant keeps the site up and accepts that open rows wait: a removed user's running call goes
+    on unless LiveKit was stopped, and the old API works with its best-effort in-process `removeFromRooms`.
+  - Rows left open are executed after the next UL-767 rollout, which follows the rollout rules again.
 - **Never drop the new tables or outbox rows on rollback** — durable pending state in Postgres is
   what makes pause-and-resume of voice workers lossless.
 

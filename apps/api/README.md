@@ -536,12 +536,12 @@ that could go stale before lock acquisition. While voice is off (empty `LIVEKIT_
 recorded or executed, open rows wait, and generations still rotate. Because locks serialize only lock-aware writers,
 rollout and code rollback must **never run a UL-767 voice worker while pre-UL-767 api replicas are
 live**: migrate → all UL-767 api in `legacy` while old workers leave voice outbox rows pending in
-Postgres → terminate all pre-UL-767 api pods → start new UL-767 workers in `legacy` and drain →
-switch `generation` on all api and workers. Rollback on UL-767 code flips only `VOICE_ACCESS_PROTOCOL`
+Postgres → terminate all pre-UL-767 api pods → start new UL-767 workers in `legacy` → LiveKit pause if
+anyone may still be in an old call → 0 open revocations → switch `generation` on all api and workers. Rollback on UL-767 code flips only `VOICE_ACCESS_PROTOCOL`
 to `legacy` on api and worker; a removal after that still ends a running v2 call. A pre-UL-767 code
-rollback stops new workers **before** old api runs and, if `generation` was ever on, first stops LiveKit
+rollback removes new workers **before** old api runs and, if `generation` was ever on, first stops LiveKit
 for at least 11 minutes: the old code cannot end v2 calls.
-Full runbook: `docs/prod-compose.md` ("Voice (LiveKit)") and ADR-0010 §8. Normal jobs have 5
+Full runbook: `docs/prod-compose.md` ("Voice (LiveKit)"); its rules: ADR-0010 §8. Normal jobs have 5
 attempts with exponential backoff (2 s base); a Job Scheduler (`voice-access-revocation-recovery`,
 every 30 s, re-registered every 5 min) recovers `failed`, completed-but-unacknowledged and `unknown`
 jobs older than 60 s from Postgres without a terminal repair cap, so app Redis loss (BullMQ jobs and
