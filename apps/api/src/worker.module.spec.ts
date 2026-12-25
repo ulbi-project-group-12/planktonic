@@ -30,6 +30,7 @@ import { TaskAssignedProcessor } from './modules/tasks/task-assigned.processor.j
 import { TaskBlockedProcessor } from './modules/tasks/task-blocked.processor.js';
 import { TaskDeadlineProcessor } from './modules/tasks/task-deadline.processor.js';
 import { TaskDueSoonProcessor } from './modules/tasks/task-due-soon.processor.js';
+import { VoiceRevocationProcessor } from './modules/voice/voice-revocation.processor.js';
 import { WorkerModule } from './worker.module.js';
 
 const opened: TestingModule[] = [];
@@ -80,6 +81,7 @@ describe('processor registration', () => {
       AiGenerateProcessor,
       AiIndexProcessor,
       AiRequestSweepProcessor,
+      VoiceRevocationProcessor,
     ]);
   });
 });

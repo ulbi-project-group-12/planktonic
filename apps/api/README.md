@@ -169,6 +169,7 @@ variable and the rule, never the value, and the process exits 1.
 | `JWT_REFRESH_SECRET`                                                          | at least 32 characters, not the access secret                                                                                                                                                                                       | required                                                  |
 | `TWO_FACTOR_ENCRYPTION_KEYS`                                                  | comma-separated `v<N>:<base64>` 32-byte keys, first current                                                                                                                                                                         | required in production; unset elsewhere: 2FA answers 503  |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `LIVEKIT_ROOM_PREFIX` | Voice rooms (UL-441): LiveKit server (`ws://`/`wss://`), the key pair that signs join tokens (secret ≥ 32 chars) and the environment prefix of room names (`staging` → `staging:ch_<id>`; lowercase letters, digits, `-`, up to 32) | all four or none; unset: `POST …/voice/token` answers 503 |
+| `VOICE_ACCESS_PROTOCOL`                                                       | Voice access identity and revocation protocol (UL-767, ADR-0010): `legacy` (v1, bare user id identity) or `generation` (v2, `v2:<userId>:<generation>` identity and dual generation + bare removal). Shared by api and worker       | `legacy`                                                  |
 | `GITHUB_APP_ID`                                                               | numeric App ID ([GitHub App](#github-app-for-development))                                                                                                                                                                          | all three or none; none: GitHub answers 503               |
 | `GITHUB_APP_PRIVATE_KEY`                                                      | the App's PEM RSA key, multi-line or one line with `\n`                                                                                                                                                                             | all three or none                                         |
 | `GITHUB_APP_WEBHOOK_SECRET`                                                   | at least 32 characters: `openssl rand -hex 32`                                                                                                                                                                                      | all three or none                                         |
@@ -511,6 +512,42 @@ A processor that must postpone a job without spending an attempt (for example a 
 rate limit kept in Redis) calls `job.moveToDelayed(timestamp, token)` and throws BullMQ's
 `DelayedError`. Repeated jobs use `upsertJobScheduler`: BullMQ 6 removed the `repeat` option.
 Processors are never sandboxed (forked): a forked processor has no Nest DI.
+
+**Voice access revocation (UL-767, ADR-0010).** Membership removals write
+`voice_access_revocations` rows and `voice.access_revoke_requested` outbox rows in the same
+transaction as the membership delete (the api never calls LiveKit from membership paths and never
+keeps in-process removal retries). Pending rows are deduplicated per `(channel_id, user_id, generation)`
+by the partial unique index `WHERE completed_at IS NULL` under `voice_access_states` `FOR UPDATE`
+locks: narrower removals followed by wider ones while a row is still pending share it and never hit
+`P2002`, whereas a completed row never blocks a fresh revocation after a re-grant without rotate
+(old API on stage 1). `Outbox.processedAt` means only "enqueued by the relay"; the worker-only
+`VoiceRevocationProcessor` on queue `voice.access` (concurrency 3) calls LiveKit `removeParticipant`
+(3 s RPC timeout) and sets `completedAt` only after every required RPC succeeds or answers 404
+`not_found` — the `completed_at` write itself runs inside the locked bare transaction under the
+same state `FOR UPDATE` lock, so `record` never races a half-written completion. A revocation
+of either protocol first removes `v2:<userId>:<generation>` with no lock held and removes legacy bare identity only when
+`AccessService.canReadChannelFacts` is `false` on facts read while it holds the state `FOR UPDATE`
+(its only lock, so message sends never wait for LiveKit); after a successful bare RPC it holds the lock until the DB clock passes `cutoff + 0.1` s (`pg_sleep`)
+before writing `completed_at` and releasing locks, so old tokens (`nbf < cutoff`) are revoked while
+every token signed after lock release (`nbf >= cutoff`) is not — a re-added user's permitted bare
+call (including after rollback to `legacy`) is never disconnected or left with a revoked token.
+v1 skip-or-remove is likewise decided **only** on `canReadChannelFacts` under that lock, never on an external `assertCanRead`
+that could go stale before lock acquisition. While voice is off (empty `LIVEKIT_*`) nothing is
+recorded or executed, open rows wait, and generations still rotate. Because locks serialize only lock-aware writers,
+rollout and code rollback must **never run a UL-767 voice worker while pre-UL-767 api replicas are
+live**: migrate → all UL-767 api in `legacy` while old workers leave voice outbox rows pending in
+Postgres → terminate all pre-UL-767 api pods → start new UL-767 workers in `legacy` → LiveKit pause (always) → 0 open revocations → switch `generation` on all api and workers. Rollback on UL-767 code flips only `VOICE_ACCESS_PROTOCOL`
+to `legacy` on api and worker; a removal after that still ends a running v2 call. A pre-UL-767 code
+rollback removes new workers and stops LiveKit **before** old api runs, and starts LiveKit no sooner than
+12 minutes after the last UL-767 api is gone: the old code cannot end v2 calls or run open revocations.
+Full runbook: `docs/prod-compose.md` ("Voice (LiveKit)"); its rules: ADR-0010 §8. Normal jobs have 5
+attempts with exponential backoff (2 s base); a Job Scheduler (`voice-access-revocation-recovery`,
+every 30 s, re-registered every 5 min) recovers `failed`, completed-but-unacknowledged and `unknown`
+jobs older than 60 s from Postgres without a terminal repair cap, so app Redis loss (BullMQ jobs and
+scheduler entries) is healed from Postgres. Losing LiveKit's own separate, non-persistent Redis (its
+token revocation list) is not healed from Postgres: old-token refusal after such a loss is bounded
+by the 10-minute token TTL. See `docs/prod-compose.md` ("Voice (LiveKit)") for the `legacy` →
+`generation` rollout and rollback order.
 
 **Realtime events from a job (UL-259).** The worker has no sockets, but a processor injects
 `RealtimePublisher` as an api service does: `publish(userRoom(id), event, payload)` or

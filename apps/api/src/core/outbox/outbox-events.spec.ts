@@ -43,6 +43,23 @@ describe('OUTBOX_EVENTS', () => {
     expect(isOutboxEventType('file.unknown')).toBe(false);
   });
 
+  it('routes voice.access_revoke_requested with bounded attempts, backoff and uuid payload (UL-767)', () => {
+    const route = OUTBOX_EVENTS['voice.access_revoke_requested'];
+    expect(route.queue).toBe(QUEUES.voiceAccess);
+    expect(route.job).toBe('revoke');
+    expect(route.options).toEqual({
+      attempts: 5,
+      backoff: { type: 'exponential', delay: 2_000 },
+    });
+    const id = '0193a4f2-7c1d-7b3e-8f00-123456789abc';
+    expect(route.payload.safeParse({ revocationId: id }).success).toBe(true);
+    for (const bad of [{}, { revocationId: 'not-a-uuid' }, { revocationId: 42 }]) {
+      expect(route.payload.safeParse(bad).success).toBe(false);
+    }
+    expect(isOutboxEventType('voice.access_revoke_requested')).toBe(true);
+    expect(outboxQueues()).toContain(QUEUES.voiceAccess);
+  });
+
   it('refuses a `task.blocked` payload without an assignee (UL-305)', () => {
     const id = '0198e99f-5b4d-7b3f-b58f-0e675c876ec1';
     const payload = {

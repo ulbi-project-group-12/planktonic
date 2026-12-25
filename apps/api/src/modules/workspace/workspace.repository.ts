@@ -121,6 +121,7 @@ export class WorkspaceRepository {
     currentRole: WsRole,
     actorId: string,
     canRemove: (actorRole: WsRole | null) => boolean,
+    afterRemoved?: (tx: Prisma.TransactionClient, channelIds: readonly string[]) => Promise<void>,
   ): Promise<
     | { handedOver: { channelId: string; userId: string }[]; affectedTasks: UnassignedTask[] }
     | 'forbidden'
@@ -190,6 +191,28 @@ export class WorkspaceRepository {
         data: { revokedAt: new Date() },
       });
       const affectedTasks = await unassignMemberTasks(tx, { workspaceId }, userId, actorIdLower);
+      // Every channel the member may have read loses readability: all PUBLIC and PRIVATE ones (their
+      // project and channel memberships are already deleted above, so they are not narrowed), and
+      // their own DM/GROUP, whose `channel_members` rows survive. A voice state also makes a DM/GROUP
+      // their own: a GROUP they left through a pre-UL-767 api has no membership row and no revocation,
+      // so its call may still run. Other people's DM/GROUP have neither row. Voice revocations are written in this transaction
+      // (UL-767); voice states lock last, in ascending channel id order.
+      const voiceChannels = await tx.channel.findMany({
+        where: {
+          workspaceId,
+          OR: [
+            { type: { in: [ChannelType.PUBLIC, ChannelType.PRIVATE] } },
+            { members: { some: { userId } } },
+            { voiceAccessStates: { some: { userId } } },
+          ],
+        },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      });
+      await afterRemoved?.(
+        tx,
+        voiceChannels.map(({ id }) => id),
+      );
       return { handedOver, affectedTasks };
     });
   }
@@ -383,6 +406,7 @@ export class WorkspaceRepository {
     actorId: string,
     targetUserId: string,
     canAdd: (workspaceRole: WsRole, projectRole: ProjectRole | null) => boolean,
+    afterGranted?: (tx: Prisma.TransactionClient, channelIds: readonly string[]) => Promise<void>,
   ): Promise<
     | { userId: string; name: string; addedAt: Date }
     | 'not_found'
@@ -447,6 +471,18 @@ export class WorkspaceRepository {
         skipDuplicates: true,
       });
       if (created.count === 0) return 'already_member';
+
+      // New project access grants PUBLIC channel read: rotate voice generations of the project's
+      // PUBLIC channels in this transaction (UL-767).
+      const publicChannels = await tx.channel.findMany({
+        where: { projectId, type: ChannelType.PUBLIC },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      });
+      await afterGranted?.(
+        tx,
+        publicChannels.map(({ id }) => id),
+      );
 
       const targetUser = users.find(({ id }) => id === targetUserIdLower);
       return {
@@ -558,9 +594,9 @@ export class WorkspaceRepository {
     targetUserId: string,
     mode: 'admin_remove' | 'self_leave',
     canAct: (actorWorkspaceRole: WsRole, actorProjectRole: ProjectRole | null) => boolean,
+    afterRemoved?: (tx: Prisma.TransactionClient, channelIds: readonly string[]) => Promise<void>,
   ): Promise<
     | {
-        channelIds: string[];
         /** The project channels the target could read when the removal committed. */
         readableChannelIds: string[];
         handedOver: { channelId: string; userId: string }[];
@@ -713,16 +749,20 @@ export class WorkspaceRepository {
         actorIdLower,
       );
 
-      // Return every channel of the project for post-commit voice-room cleanup; the caller forms
-      // `channel:removed` from the channels the target could actually read before removal.
-      const channelIds = await tx.channel.findMany({
+      // Every channel of the project loses readability (PUBLIC and PRIVATE): record their durable
+      // voice revocations in this transaction (UL-767). `channel:removed` is formed by the caller
+      // from `readableChannelIds` (the channels the target could actually read before removal).
+      const allProjectChannels = await tx.channel.findMany({
         where: { projectId },
         select: { id: true },
         orderBy: { id: 'asc' },
       });
+      await afterRemoved?.(
+        tx,
+        allProjectChannels.map(({ id }) => id),
+      );
 
       return {
-        channelIds: channelIds.map(({ id }) => id),
         readableChannelIds: readableChannels.map(({ id }) => id),
         handedOver,
         affectedTasks,
@@ -812,7 +852,11 @@ export class WorkspaceRepository {
     });
   }
 
-  acceptInvite(tokenHash: string, userId: string) {
+  acceptInvite(
+    tokenHash: string,
+    userId: string,
+    afterJoined?: (tx: Prisma.TransactionClient, channelIds: readonly string[]) => Promise<void>,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       await lockUserWithoutPlatformRole(tx, userId);
       const invite = requireActiveInvite(
@@ -839,6 +883,24 @@ export class WorkspaceRepository {
         );
         throw new Error('Active invite could not be consumed');
       }
+
+      // Rejoining a workspace restores the user's surviving DM/GROUP `channel_members` rows
+      // (ADR-0002 §4): rotate their voice generations AFTER invite update (which row-locks the
+      // invite) so voice states remain the last row locks taken in this transaction (UL-767).
+      const conversations = await tx.channel.findMany({
+        where: {
+          workspaceId,
+          type: { in: [ChannelType.DM, ChannelType.GROUP] },
+          members: { some: { userId } },
+        },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      });
+      await afterJoined?.(
+        tx,
+        conversations.map(({ id }) => id),
+      );
+
       return { workspaceId, workspaceSlug, outcome: 'joined' } as const;
     });
   }

@@ -57,7 +57,7 @@ import { AccessService } from '../../core/access/access.service.js';
 import { withDeadlockRetry } from '../../core/prisma/deadlock.js';
 import { requireActiveInvite } from './invite-status.js';
 import { WorkspaceRepository } from './workspace.repository.js';
-import { VoiceRoomsService } from '../voice/voice-rooms.service.js';
+import { VoiceRevocationService } from '../voice/voice-revocation.service.js';
 import type { UnassignedTask } from '../tasks/tasks.repository.js';
 import { toPlaque } from '../tasks/tasks.service.js';
 import { apiError } from '../../core/errors/api-error.js';
@@ -77,7 +77,7 @@ export class WorkspaceService {
     private readonly repository: WorkspaceRepository,
     private readonly access: AccessService,
     private readonly realtime: RealtimePublisher,
-    private readonly voiceRooms: VoiceRoomsService,
+    private readonly voiceRevocations: VoiceRevocationService,
     private readonly presence: PresenceService,
     private readonly settings: SettingsService,
   ) {}
@@ -191,6 +191,7 @@ export class WorkspaceService {
         targetRole,
         actorId,
         (actorRole) => this.access.canRemoveWorkspaceMember(actorRole, targetRole),
+        (tx, channelIds) => this.voiceRevocations.record(tx, { channelIds, userId }),
       );
       return { workspace: ws, readableBefore: before, outcome: removed };
     });
@@ -201,37 +202,11 @@ export class WorkspaceService {
       });
     }
     if (readableBefore) await this.announceLostChannels(workspace.id, userId, readableBefore);
-    void this.leaveVoiceRooms(workspace.id, userId, readableBefore);
+    // Voice revocations for every workspace channel committed with the membership removal and
+    // are executed durably by the worker (UL-767); no post-commit voice list is needed.
     this.announceHandedOverChannels(workspace.slug, outcome.handedOver);
     void this.announceTaskUpdates(workspace.slug, outcome.affectedTasks);
     await this.announceConversationsChanged(workspace.id, workspace.slug, userId);
-  }
-
-  /**
-   * After a committed removal, takes the user out of the calls of this workspace (UL-442): without
-   * a workspace membership they may read none of its channels (ADR-0002 §4), so every room they
-   * could be in goes. Unlike `channel:removed` this is not only a UI hint (a join token is checked
-   * only at connect), so it lists every channel of the workspace after the commit: a channel
-   * created after `readableBefore` was read may hold a call the user joined in between. Falls back
-   * to `readableBefore` when that list fails. Never throws: the removal is already committed.
-   */
-  private async leaveVoiceRooms(
-    workspaceId: string,
-    userId: string,
-    readableBefore: readonly string[] | null,
-  ): Promise<void> {
-    let channelIds: readonly string[];
-    try {
-      channelIds = await this.repository.listChannelIds(workspaceId);
-    } catch (error) {
-      this.logger.error(
-        `Failed to list the voice rooms of workspace:${workspaceId} for user:${userId}`,
-        error instanceof Error ? error.stack : String(error),
-      );
-      if (!readableBefore) return;
-      channelIds = readableBefore;
-    }
-    await this.voiceRooms.removeFromRooms(channelIds, userId);
   }
 
   /** Channels of this workspace the user may read now, or null (logged) when that fails. */
@@ -468,6 +443,8 @@ export class WorkspaceService {
       actorId,
       normalizedTargetId,
       (workspaceRole, projectRole) => this.access.canUpdateProject(workspaceRole, projectRole),
+      (tx, channelIds) =>
+        this.voiceRevocations.rotate(tx, { channelIds, userId: normalizedTargetId }),
     );
 
     if (outcome === 'not_found') throw apiError(404, 'project.not_found');
@@ -596,6 +573,8 @@ export class WorkspaceService {
         normalizedTargetId,
         'admin_remove',
         (workspaceRole, projectRole) => this.access.canUpdateProject(workspaceRole, projectRole),
+        (tx, channelIds) =>
+          this.voiceRevocations.record(tx, { channelIds, userId: normalizedTargetId }),
       );
       return {
         workspaceId: readable.workspaceId,
@@ -642,6 +621,8 @@ export class WorkspaceService {
         normalizedActorId,
         'self_leave',
         () => false,
+        (tx, channelIds) =>
+          this.voiceRevocations.record(tx, { channelIds, userId: normalizedActorId }),
       );
       return {
         workspaceId: readable.workspaceId,
@@ -666,7 +647,7 @@ export class WorkspaceService {
   /**
    * UL-571: everything that follows a committed removal or leave. The channels read before the
    * transaction are joined with those it read under its locks, so a channel created in between is
-   * announced as lost too.
+   * announced as lost too. Voice revocations were already written inside the transaction (UL-767).
    */
   private async announceProjectDeparture(
     project: { slug: string; key: string; workspaceId: string; projectId: string },
@@ -674,41 +655,13 @@ export class WorkspaceService {
     readableBefore: readonly string[],
     outcome: Exclude<Awaited<ReturnType<WorkspaceRepository['removeProjectMember']>>, string>,
   ): Promise<void> {
-    const { slug, key, workspaceId, projectId } = project;
+    const { slug, key, workspaceId } = project;
     await this.announceLostChannels(workspaceId, userId, [
       ...new Set([...readableBefore, ...outcome.readableChannelIds]),
     ]);
-    void this.leaveVoiceRoomsOfProject(workspaceId, projectId, userId, outcome.channelIds);
     this.announceHandedOverChannels(slug, outcome.handedOver);
     void this.announceTaskUpdates(slug, outcome.affectedTasks);
     this.announceProjectRemoved(slug, key, userId, outcome.removedAt);
-  }
-
-  /**
-   * UL-571: takes the user out of the voice rooms of every channel of the project after a committed
-   * leave or removal. A channel created after `readableBefore` was read may hold a call the user
-   * joined in between, so the list is read again after the commit. The transaction already returned
-   * every channel of the project, so that list is used as a fallback when the post-commit read fails,
-   * guaranteeing at least one attempt to revoke the user's voice sessions. Errors are logged and not
-   * thrown.
-   */
-  private async leaveVoiceRoomsOfProject(
-    workspaceId: string,
-    projectId: string,
-    userId: string,
-    fallbackChannelIds: readonly string[],
-  ): Promise<void> {
-    let channelIds: readonly string[];
-    try {
-      channelIds = await this.repository.listChannelIds(workspaceId, projectId);
-    } catch (error) {
-      this.logger.error(
-        `Failed to list the voice rooms of project:${projectId} for user:${userId}; using the transaction fallback`,
-        error instanceof Error ? error.stack : String(error),
-      );
-      channelIds = fallbackChannelIds;
-    }
-    await this.voiceRooms.removeFromRooms(channelIds, userId);
   }
 
   /**
@@ -977,7 +930,12 @@ export class WorkspaceService {
     });
     if (!allowed) throw apiError(403, 'invite.accept_forbidden');
 
-    const { workspaceId, ...accepted } = await this.repository.acceptInvite(tokenHash, userId);
+    const { workspaceId, ...accepted } = await this.repository.acceptInvite(
+      tokenHash,
+      userId,
+      (tx, channelIds) =>
+        this.voiceRevocations.rotate(tx, { channelIds, userId: userId.toLowerCase() }),
+    );
     if (accepted.outcome === 'joined') {
       // A member who comes back can be written to again in their old DMs (UL-181).
       await this.announceConversationsChanged(
