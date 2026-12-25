@@ -85,6 +85,17 @@ import type {
   AdminUsers403,
   AdminUsers404,
   AdminUsersParams,
+  AdminWorkspace200,
+  AdminWorkspace400,
+  AdminWorkspace401,
+  AdminWorkspace403,
+  AdminWorkspace404,
+  AdminWorkspaces200,
+  AdminWorkspaces400,
+  AdminWorkspaces401,
+  AdminWorkspaces403,
+  AdminWorkspaces404,
+  AdminWorkspacesParams,
   AiQuotaExhaustedResponse,
   AiRequest,
   AiRequestCancel400,
@@ -7180,6 +7191,277 @@ export function useAdminUser<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
   const queryOptions = getAdminUserQueryOptions(userId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAdminWorkspacesUrl = (params?: AdminWorkspacesParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/admin/workspaces?${stringifiedParams}`
+    : `/api/admin/workspaces`;
+};
+
+/**
+ * @summary List and search workspaces (journaled)
+ */
+export const adminWorkspaces = async (
+  params?: AdminWorkspacesParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminWorkspaces200> => {
+  return apiFetch<AdminWorkspaces200>(getAdminWorkspacesUrl(params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAdminWorkspacesQueryKey = (params?: AdminWorkspacesParams) => {
+  return [`/api/admin/workspaces`, ...(params ? [params] : [])] as const;
+};
+
+export const getAdminWorkspacesQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminWorkspaces>>,
+  TError = ErrorType<
+    AdminWorkspaces400 | AdminWorkspaces401 | AdminWorkspaces403 | AdminWorkspaces404
+  >,
+>(
+  params?: AdminWorkspacesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminWorkspaces>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAdminWorkspacesQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminWorkspaces>>> = ({ signal }) =>
+    adminWorkspaces(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminWorkspaces>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminWorkspacesQueryResult = NonNullable<Awaited<ReturnType<typeof adminWorkspaces>>>;
+export type AdminWorkspacesQueryError = ErrorType<
+  AdminWorkspaces400 | AdminWorkspaces401 | AdminWorkspaces403 | AdminWorkspaces404
+>;
+
+/** @summary List and search workspaces (journaled) */
+export function useAdminWorkspaces<
+  TData = Awaited<ReturnType<typeof adminWorkspaces>>,
+  TError = ErrorType<
+    AdminWorkspaces400 | AdminWorkspaces401 | AdminWorkspaces403 | AdminWorkspaces404
+  >,
+>(
+  params: undefined | AdminWorkspacesParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminWorkspaces>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminWorkspaces>>,
+          TError,
+          Awaited<ReturnType<typeof adminWorkspaces>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List and search workspaces (journaled) */
+export function useAdminWorkspaces<
+  TData = Awaited<ReturnType<typeof adminWorkspaces>>,
+  TError = ErrorType<
+    AdminWorkspaces400 | AdminWorkspaces401 | AdminWorkspaces403 | AdminWorkspaces404
+  >,
+>(
+  params?: AdminWorkspacesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminWorkspaces>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminWorkspaces>>,
+          TError,
+          Awaited<ReturnType<typeof adminWorkspaces>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List and search workspaces (journaled) */
+export function useAdminWorkspaces<
+  TData = Awaited<ReturnType<typeof adminWorkspaces>>,
+  TError = ErrorType<
+    AdminWorkspaces400 | AdminWorkspaces401 | AdminWorkspaces403 | AdminWorkspaces404
+  >,
+>(
+  params?: AdminWorkspacesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminWorkspaces>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List and search workspaces (journaled) */
+export function useAdminWorkspaces<
+  TData = Awaited<ReturnType<typeof adminWorkspaces>>,
+  TError = ErrorType<
+    AdminWorkspaces400 | AdminWorkspaces401 | AdminWorkspaces403 | AdminWorkspaces404
+  >,
+>(
+  params?: AdminWorkspacesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminWorkspaces>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAdminWorkspacesQueryOptions(params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAdminWorkspaceUrl = (workspaceId: string) => {
+  return `/api/admin/workspaces/${encodeURIComponent(String(workspaceId))}`;
+};
+
+/**
+ * @summary One workspace's card (journaled)
+ */
+export const adminWorkspace = async (
+  workspaceId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminWorkspace200> => {
+  return apiFetch<AdminWorkspace200>(getAdminWorkspaceUrl(workspaceId), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAdminWorkspaceQueryKey = (workspaceId: string) => {
+  return [`/api/admin/workspaces/${workspaceId}`] as const;
+};
+
+export const getAdminWorkspaceQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminWorkspace>>,
+  TError = ErrorType<AdminWorkspace400 | AdminWorkspace401 | AdminWorkspace403 | AdminWorkspace404>,
+>(
+  workspaceId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminWorkspace>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAdminWorkspaceQueryKey(workspaceId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminWorkspace>>> = ({ signal }) =>
+    adminWorkspace(workspaceId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: workspaceId !== null && workspaceId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof adminWorkspace>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type AdminWorkspaceQueryResult = NonNullable<Awaited<ReturnType<typeof adminWorkspace>>>;
+export type AdminWorkspaceQueryError = ErrorType<
+  AdminWorkspace400 | AdminWorkspace401 | AdminWorkspace403 | AdminWorkspace404
+>;
+
+/** @summary One workspace's card (journaled) */
+export function useAdminWorkspace<
+  TData = Awaited<ReturnType<typeof adminWorkspace>>,
+  TError = ErrorType<AdminWorkspace400 | AdminWorkspace401 | AdminWorkspace403 | AdminWorkspace404>,
+>(
+  workspaceId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminWorkspace>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminWorkspace>>,
+          TError,
+          Awaited<ReturnType<typeof adminWorkspace>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary One workspace's card (journaled) */
+export function useAdminWorkspace<
+  TData = Awaited<ReturnType<typeof adminWorkspace>>,
+  TError = ErrorType<AdminWorkspace400 | AdminWorkspace401 | AdminWorkspace403 | AdminWorkspace404>,
+>(
+  workspaceId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminWorkspace>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminWorkspace>>,
+          TError,
+          Awaited<ReturnType<typeof adminWorkspace>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary One workspace's card (journaled) */
+export function useAdminWorkspace<
+  TData = Awaited<ReturnType<typeof adminWorkspace>>,
+  TError = ErrorType<AdminWorkspace400 | AdminWorkspace401 | AdminWorkspace403 | AdminWorkspace404>,
+>(
+  workspaceId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminWorkspace>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary One workspace's card (journaled) */
+export function useAdminWorkspace<
+  TData = Awaited<ReturnType<typeof adminWorkspace>>,
+  TError = ErrorType<AdminWorkspace400 | AdminWorkspace401 | AdminWorkspace403 | AdminWorkspace404>,
+>(
+  workspaceId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminWorkspace>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAdminWorkspaceQueryOptions(workspaceId, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, TData, TError>;

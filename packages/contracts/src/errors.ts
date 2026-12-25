@@ -147,6 +147,7 @@ export const ERROR_MESSAGES = {
   'platform.admin_mode_required':
     'Confirm with your authentication code to open the platform admin',
   'admin.user_not_found': 'User not found',
+  'admin.workspace_not_found': 'Workspace not found',
   'settings.unknown_key': 'Unknown setting',
   'settings.env_only': 'This setting is set only in the environment',
   'settings.locked_by_env': 'This setting is set in the environment and cannot be changed here',

@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Query, Req } from '@nestjs/common';
+import { Controller, Get, Header, Param, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation } from '@nestjs/swagger';
 import {
   type AdminStatsResponse,
@@ -39,6 +39,7 @@ export class AdminOverviewController {
 
   @Get('stats')
   @RequireAccess({ kind: 'platform', permission: 'platform.users.read' })
+  @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Platform counters', operationId: 'Admin_stats' })
   @ApiZodResponse(200, 'The counters', AdminStatsResponseSchema)
   @ApiZodResponse(401, 'Authentication required', unauthorizedResponse)
@@ -50,6 +51,7 @@ export class AdminOverviewController {
 
   @Get('users')
   @RequireAccess({ kind: 'platform', permission: 'platform.users.read' })
+  @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'List and search users (journaled)', operationId: 'Admin_users' })
   @ApiZodResponse(200, 'One page of users', AdminUsersResponseSchema)
   @ApiZodResponse(400, 'Invalid search, filter or page', ValidationErrorResponse)
@@ -71,6 +73,7 @@ export class AdminOverviewController {
 
   @Get('users/:userId')
   @RequireAccess({ kind: 'platform', permission: 'platform.users.read' })
+  @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: "One user's card (journaled)", operationId: 'Admin_user' })
   @ApiZodResponse(200, "The user's card", AdminUserDetailsResponseSchema)
   @ApiZodResponse(400, 'Invalid user id', ValidationErrorResponse)

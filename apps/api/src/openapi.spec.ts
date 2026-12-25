@@ -68,6 +68,8 @@ describe('pnpm openapi:export', () => {
       'get /api/admin/stats Admin_stats',
       'get /api/admin/users Admin_users',
       'get /api/admin/users/{userId} Admin_user',
+      'get /api/admin/workspaces Admin_workspaces',
+      'get /api/admin/workspaces/{workspaceId} Admin_workspace',
       'get /api/ai/requests/{requestId} AiRequest_get',
       'get /api/auth/github Auth_startGithub',
       'get /api/auth/github/callback Auth_githubCallback',

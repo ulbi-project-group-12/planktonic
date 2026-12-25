@@ -245,7 +245,8 @@
       "forbidden": "You cannot pin or unpin messages in this channel."
     },
     "admin": {
-      "user_not_found": "There is no such user."
+      "user_not_found": "There is no such user.",
+      "workspace_not_found": "There is no such workspace."
     },
     "platform": {
       "two_factor_required": "Turn on two-factor authentication to open the platform admin.",
