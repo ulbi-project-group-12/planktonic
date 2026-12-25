@@ -121,6 +121,9 @@ the day open, a colleague answers in a browser of their own, and the owner's cou
 without a reload. The day is opened by `apps/api/prisma/open-standup-day.ts` through `runApiScript`,
 because the worker opens it only at the scheduled time.
 
+`tests/standup-settings-answer.spec.ts` covers the standup settings form (UL-738): the owner saves a
+configuration that survives a reload, and a colleague's answer is read from the day in the history.
+
 `tests/platform-admin.spec.ts` covers the platform admin's door (UL-741): an ordinary user gets the
 not-found page at `/admin`; an admin sees only the code form until a fresh TOTP code opens Admin
 Mode; a setting they change shows up in the audit journal. No seed user is a platform admin: the
@@ -245,8 +248,9 @@ opened with:
 pnpm --filter @app/e2e exec playwright show-trace test-results/<test-dir>/trace.zip
 ```
 
-In CI the `e2e` job uploads the report and test results as the `playwright-e2e-artifacts`
-artifact when the job fails. Download that artifact first; do not debug only by retrying the job.
+In CI each `e2e-shard` job uploads its report and test results when it fails, as
+`playwright-e2e-artifacts-1` or `-2`. Download that artifact first; do not debug only by retrying
+the job.
 `e2e-changes`, `e2e` and `e2e-multi` are required merge checks: a red browser test blocks the
 merge. Playwright has no retries, so fix a flaky test instead of running the job again until it
 passes.
