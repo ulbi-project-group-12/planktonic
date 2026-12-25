@@ -1,5 +1,7 @@
 import { WebSignInProvidersResponseSchema, type WebSignInProvidersResponse } from '@app/contracts';
-import { authWebProviders } from '@/shared/api';
+// Direct import: the shared/api barrel loads socket.ts, closing a module cycle with session.ts
+// through shared/config (socket.test.ts mocks session and would get the real module).
+import { authWebProviders } from '../api/generated/api';
 export interface SignInProviders {
   google: boolean;
   apple: boolean;

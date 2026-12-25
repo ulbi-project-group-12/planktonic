@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { authWebProviders } from '@/shared/api';
+import { authWebProviders } from '../api/generated/api';
 import { getSignInProviders as get, resetSignInProvidersCache as reset } from './sign-in-providers';
-vi.mock('@/shared/api', () => ({ authWebProviders: vi.fn() }));
+vi.mock('../api/generated/api', () => ({ authWebProviders: vi.fn() }));
 const api = vi.mocked(authWebProviders);
 const A = 'https://app.example.com';
 const cfg = { google: true, apple: true, appleWebRedirectUri: `${A}/login` };
