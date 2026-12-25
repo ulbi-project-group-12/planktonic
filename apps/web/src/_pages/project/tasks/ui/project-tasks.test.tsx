@@ -4,7 +4,7 @@ import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { getTaskListQueryKey, sessionStore } from '@/shared/api';
-import { renderWithApi } from '@/shared/lib/testing';
+import { renderWithApi, startTestSession, testRefreshOutage } from '@/shared/lib/testing';
 import { ProjectTasks } from './project-tasks';
 import { ProjectTasksPage } from './project-tasks-page';
 
@@ -283,6 +283,28 @@ describe('ProjectTasks', () => {
     });
     expect(screen.getByLabelText(/Название/)).toHaveValue('Черновик');
     expect(screen.getByLabelText(/Описание/)).toHaveValue('Не потерять');
+  });
+
+  it('keeps the draft when the session cannot be refreshed, and creates one task afterwards', async () => {
+    startTestSession();
+    const tasks: unknown[] = [];
+    const posted = useTasksApi(tasks);
+    const user = userEvent.setup();
+    renderWithApi(<ProjectTasks workspaceSlug={SLUG} projectKey={KEY} />, { locale: 'ru' });
+    await user.click(await screen.findByRole('button', { name: 'Новая задача' }));
+    await user.type(screen.getByLabelText(/Название/), 'Черновик');
+
+    const outage = testRefreshOutage();
+    server.use(...outage.handlers);
+    await user.click(screen.getByRole('button', { name: 'Создать задачу' }));
+    expect(await screen.findByText('Не удалось создать задачу')).toBeInTheDocument();
+    await act(outage.end);
+    expect(screen.getByLabelText(/Название/)).toHaveValue('Черновик');
+    expect(posted()).toBeUndefined();
+
+    await user.click(screen.getByRole('button', { name: 'Создать задачу' }));
+    expect(await screen.findByText('WEB-1')).toBeInTheDocument();
+    expect(tasks).toHaveLength(1);
   });
 
   it('still shows the full-page error when the first load fails, and recovers on retry', async () => {

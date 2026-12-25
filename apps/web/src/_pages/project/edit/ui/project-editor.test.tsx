@@ -6,7 +6,7 @@ import { projectKeys, useProjects } from '@/entities/project';
 import { subscribeToChannelAccess } from '@/entities/channel';
 import { createQueryClient } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
-import { renderWithApi } from '@/shared/lib/testing';
+import { renderWithApi, startTestSession, testRefreshOutage } from '@/shared/lib/testing';
 import { ProjectEditor } from './project-editor';
 
 const replace = vi.fn();
@@ -119,6 +119,34 @@ it('refreshes the cached edit right when saving is forbidden', async () => {
     expect(queryClient.getQueryData(projectKeys.detail(slug, key))).toMatchObject({
       canEditProject: false,
     });
+  });
+});
+
+it('keeps the typed text when the session cannot be refreshed, and saves it afterwards', async () => {
+  startTestSession();
+  const saved = vi.fn();
+  server.use(
+    http.get(`${url}/${key}`, () => HttpResponse.json({ ...original, canEditProject: true })),
+    http.patch(`${url}/${key}`, async ({ request }) => {
+      saved(await request.json());
+      return HttpResponse.json(original);
+    }),
+  );
+  const user = userEvent.setup();
+  renderWithApi(<ProjectEditor workspaceSlug={slug} projectKey={key} />, { locale: 'ru' });
+  await user.type(await screen.findByRole('textbox', { name: 'Название' }), '!');
+
+  const outage = testRefreshOutage();
+  server.use(...outage.handlers);
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+  expect(await screen.findByText('Не удалось сохранить проект')).toBeInTheDocument();
+  await act(outage.end);
+  expect(screen.getByRole('textbox', { name: 'Название' })).toHaveValue('Сайт!');
+  expect(saved).not.toHaveBeenCalled();
+
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+  await waitFor(() => {
+    expect(saved).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: 'Сайт!' }));
   });
 });
 
