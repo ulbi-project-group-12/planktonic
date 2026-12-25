@@ -97,17 +97,17 @@ function comparePositions(a: Position, b: Position): number {
   return b.id.localeCompare(a.id);
 }
 
-/** `w.` and base64url of the position's JSON; a name may be in any script. */
+/** The api seals its cursor; here it is only encoded. A name may be in any script. */
 function encodeCursor(position: Position): string {
   const bytes = new TextEncoder().encode(JSON.stringify(position));
   const text = btoa(String.fromCharCode(...bytes));
-  return `w.${text.replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')}`;
+  return text.replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 }
 
 /** The position in a cursor of this `sort`, or null for any other string. */
 function decodeCursor(cursor: string, sort: string): Position | null {
   try {
-    const text = atob(cursor.slice(2).replaceAll('-', '+').replaceAll('_', '/'));
+    const text = atob(cursor.replaceAll('-', '+').replaceAll('_', '/'));
     const bytes = Uint8Array.from(text, (char) => char.charCodeAt(0));
     const parsed = JSON.parse(new TextDecoder().decode(bytes)) as Position | null;
     return parsed?.sort === sort && typeof parsed.id === 'string' ? parsed : null;

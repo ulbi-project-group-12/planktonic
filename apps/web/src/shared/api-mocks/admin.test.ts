@@ -348,14 +348,14 @@ it('pages the workspaces by a cursor that holds a place, as the api does', async
   for (const sort of ['newest', 'name', 'members', 'storage']) {
     const all = (await workspaces(`?sort=${sort}`)).items.map((item) => item.name);
     const first = await workspaces(`?sort=${sort}&limit=1`);
-    expect(first.nextCursor).toMatch(/^w\.[A-Za-z0-9_-]+$/);
+    expect(first.nextCursor).toMatch(/^[A-Za-z0-9_-]+$/);
     const second = await workspaces(`?sort=${sort}&limit=1&cursor=${first.nextCursor!}`);
     expect([first.items[0]!.name, second.items[0]!.name]).toEqual(all);
     expect(second.nextCursor).toBeNull();
   }
 
   const members = (await workspaces('?sort=members&limit=1')).nextCursor!;
-  for (const query of [`sort=name&cursor=${members}`, 'cursor=w.AAAA']) {
+  for (const query of [`sort=name&cursor=${members}`, 'cursor=AAAA']) {
     const refused = await adminFetch(`/admin/workspaces?${query}`);
     expect(refused.status).toBe(400);
     await expect(refused.json()).resolves.toMatchObject({ issues: [{ path: 'cursor' }] });

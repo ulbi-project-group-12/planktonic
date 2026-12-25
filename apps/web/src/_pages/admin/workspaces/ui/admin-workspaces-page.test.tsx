@@ -311,7 +311,7 @@ describe('AdminWorkspacesPage', () => {
     await loadMore();
 
     expect(await link('\u0416 60')).toBeVisible();
-    expect(requests.at(-1)!.get('cursor')).toMatch(/^w\.[A-Za-z0-9_-]+$/);
+    expect(requests.at(-1)!.get('cursor')).toMatch(/^[A-Za-z0-9_-]+$/);
   });
 
   it('dates the list by its first page, not by the last one loaded', async () => {

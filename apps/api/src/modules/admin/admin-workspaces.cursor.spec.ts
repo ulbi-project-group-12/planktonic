@@ -35,6 +35,14 @@ describe('the admin workspaces cursor', () => {
   const made = encodeCursor({ sort: 'members', value: 3, id }, SECRET);
   const changed = `${made.slice(0, 40)}${made[40] === 'A' ? 'B' : 'A'}${made.slice(41)}`;
 
+  it('refuses a changed one that would still read as the same position', () => {
+    const bytes = Buffer.from(made, 'base64url');
+    // The last byte is padding: a space becomes a tab, which JSON.parse ignores just the same.
+    bytes[bytes.length - 1]! ^= 0x20 ^ 0x09;
+
+    expect(decodeCursor(bytes.toString('base64url'), 'members', SECRET)).toBeNull();
+  });
+
   it.each([
     ['another sort', made, 'storage', SECRET],
     ['a changed character', changed, 'members', SECRET],
