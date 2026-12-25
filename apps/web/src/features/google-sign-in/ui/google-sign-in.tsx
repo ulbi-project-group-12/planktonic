@@ -186,7 +186,7 @@ export function GoogleSignIn({
     );
   }
   return (
-    <div className="flex w-full flex-col gap-3" aria-busy={busy || preparing}>
+    <div className="flex w-full flex-col gap-3" aria-busy={busy || (preparing && !prepError)}>
       {error ? <Alert palette="danger" title={t('google.failed')} description={error} /> : null}
       {prepError ? (
         <div role="alert" className={PREP_BOX_CLASS}>

@@ -20,7 +20,11 @@ function apiOrigin(): string {
 async function loadConfig(): Promise<WebSignInProvidersResponse | undefined> {
   if (cached && cached.expiresAt > Date.now()) return cached.value;
   try {
-    const raw = await authWebProviders({ serverOrigin: apiOrigin(), next: { revalidate: 60 } });
+    const raw = await authWebProviders({
+      serverOrigin: apiOrigin(),
+      timeoutMs: 3_000,
+      cache: 'no-store',
+    });
     const parsed = WebSignInProvidersResponseSchema.safeParse(raw);
     if (!parsed.success) return undefined;
     cached = { value: parsed.data, expiresAt: Date.now() + 60_000 };

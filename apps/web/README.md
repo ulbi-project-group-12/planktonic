@@ -313,8 +313,9 @@ a layer). Without the secret the build skips the upload silently. On the server,
 
 The api (`GET /api/auth/web-providers`, no secrets or nonces) is the only source of truth. The
 Next server fetches it from `API_INTERNAL_URL` (empty: `http://127.0.0.1:${API_PORT}`, default
-port `3001`; compose sets `http://api:3001`, never request `Host`), caches the raw answer for 60
-s and renders a provider and its consent in the first HTML only when enabled. Apple also needs
+port `3001`; compose sets `http://api:3001`, never request `Host`, timeout 3 s, no Next fetch cache),
+caches the validated raw answer for 60 s and renders a provider and its consent in the first HTML
+only when enabled. Apple also needs
 `appleWebRedirectUri` on the `getRequestOrigin` origin, checked per request after the cache.
 Errors or bad payloads fail closed to both `false` (not cached); password, email link and GitHub
 still render. Web OAuth id env flags are gone. A mounted button keeps its fixed-height slot on

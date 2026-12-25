@@ -63,7 +63,11 @@ export default defineConfig({
       timeout: 180_000,
       reuseExistingServer,
       // Explicitly off for this stand so login-press.spec.ts gets both providers left out.
-      env: { GOOGLE_OAUTH_WEB_CLIENT_ID: '', APPLE_SIGNIN_SERVICES_ID: '' },
+      env: {
+        GOOGLE_OAUTH_WEB_CLIENT_ID: '',
+        APPLE_SIGNIN_SERVICES_ID: '',
+        APPLE_SIGNIN_ANDROID_REDIRECT_URI: '',
+      },
       stdout: 'pipe',
       stderr: 'pipe',
     },

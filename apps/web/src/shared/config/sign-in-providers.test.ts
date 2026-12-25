@@ -20,6 +20,8 @@ describe('sign-in-providers (UL-749)', () => {
     expect(await get('https://www.example.com')).toEqual({ google: true, apple: false });
     expect(api).toHaveBeenCalledTimes(1);
     expect(api.mock.calls[0]?.[0]?.serverOrigin).toBe('http://internal:3001');
+    expect(api.mock.calls[0]?.[0]?.cache).toBe('no-store');
+    expect(api.mock.calls[0]?.[0]?.timeoutMs).toBe(3_000);
     now.mockReturnValue(1_060_001);
     await get(A);
     expect(api).toHaveBeenCalledTimes(2);

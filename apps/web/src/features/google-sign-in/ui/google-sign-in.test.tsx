@@ -266,8 +266,11 @@ describe('GoogleSignIn', () => {
       http.post('*/api/auth/google/nonce', () => new HttpResponse('', { status }), { once: true }),
       http.post('*/api/auth/google', () => HttpResponse.json({ accessToken: 'a' })),
     );
-    renderWithApi(<GoogleSignIn next="/invite/abc" mode="signin" />, { locale: 'en' });
+    const { container } = renderWithApi(<GoogleSignIn next="/invite/abc" mode="signin" />, {
+      locale: 'en',
+    });
     expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(container.querySelector('[aria-busy]')).toHaveAttribute('aria-busy', 'false');
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => {
       expect(gis.renderButton).toHaveBeenCalledTimes(1);
