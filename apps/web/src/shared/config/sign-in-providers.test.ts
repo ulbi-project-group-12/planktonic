@@ -34,7 +34,7 @@ describe('sign-in-providers (UL-749)', () => {
     api.mockResolvedValue({ google: false, apple: false, appleWebRedirectUri: null });
     expect(await get(A)).toEqual({ google: false, apple: false });
   });
-  it('uses API_PORT fallback and fails closed uncached on errors', async () => {
+  it('uses API_PORT fallback and fails closed on errors', async () => {
     vi.stubEnv('API_INTERNAL_URL', '');
     vi.stubEnv('API_PORT', '3101');
     await get(A);
@@ -42,8 +42,34 @@ describe('sign-in-providers (UL-749)', () => {
     reset();
     api.mockRejectedValueOnce(new Error('net'));
     expect(await get(A)).toEqual({ google: false, apple: false });
+    reset();
     api.mockResolvedValueOnce({ google: 'x' } as never);
     expect(await get(A)).toEqual({ google: false, apple: false });
+  });
+  it('shares one pending request between concurrent misses', async () => {
+    const answer = Promise.withResolvers<typeof cfg>();
+    api.mockReturnValue(answer.promise);
+    const views = [get(A), get('https://www.example.com')];
+    answer.resolve(cfg);
+    expect(await Promise.all(views)).toEqual([
+      { google: true, apple: true },
+      { google: true, apple: false },
+    ]);
+    expect(api).toHaveBeenCalledTimes(1);
+  });
+  it('remembers a failure for 5 s from its end, then asks again', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    api.mockImplementationOnce(() => {
+      now.mockReturnValue(1_003_000);
+      return Promise.reject(new Error('timeout'));
+    });
+    expect(await get(A)).toEqual({ google: false, apple: false });
+    now.mockReturnValue(1_007_999);
+    expect(await get(A)).toEqual({ google: false, apple: false });
+    expect(api).toHaveBeenCalledTimes(1);
+    now.mockReturnValue(1_008_000);
     expect(await get(A)).toEqual({ google: true, apple: true });
+    expect(api).toHaveBeenCalledTimes(2);
+    now.mockRestore();
   });
 });

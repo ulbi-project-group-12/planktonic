@@ -317,7 +317,8 @@ port `3001`; compose sets `http://api:3001`, never request `Host`, timeout 3 s, 
 caches the validated raw answer for 60 s and renders a provider and its consent in the first HTML
 only when enabled. Apple also needs
 `appleWebRedirectUri` on the `getRequestOrigin` origin, checked per request after the cache.
-Errors or bad payloads fail closed to both `false` (not cached); password, email link and GitHub
+Concurrent page views share one request. Errors or bad payloads fail closed to both `false`
+(remembered for 5 s); password, email link and GitHub
 still render. Web OAuth id env flags are gone. A mounted button keeps its fixed-height slot on
 nonce or script errors, offering `common.actions.retry` without a reload.
 
