@@ -46,6 +46,8 @@ export interface ApiRequestOptions extends RequestInit {
   serverOrigin?: string;
 }
 export type RefreshResult = 'refreshed' | 'rejected' | 'unavailable';
+/** Who needs the new token: decides how long it waits after a failed refresh (`refresh-pause`). */
+export type RefreshReason = 'background' | 'write' | 'page';
 
 /**
  * How long a request may take, its body included (UL-827). The api bounds its own slow steps well
@@ -71,9 +73,20 @@ const SIGN_IN_URLS: ReadonlySet<string> = new Set([
   '/api/auth/apple',
 ]);
 
+/**
+ * Requests that are no GET but that the app sends by itself: read marks, links to files (a read in
+ * a POST), the push subscription, the preview of an invitation. Every other write is the person's.
+ */
+const BACKGROUND_WRITES =
+  /^\/api\/(channels\/[^/]+\/read|files\/sign|push\/(subscriptions|unsubscribe)|invites\/preview)$/;
+
+function refreshReasonOf(url: string, method = 'GET'): RefreshReason {
+  return method === 'GET' || BACKGROUND_WRITES.test(url) ? 'background' : 'write';
+}
+
 let accessTokenProvider: (() => string | undefined) | undefined;
 let rejectedTokenHandler: ((token: string) => void) | undefined;
-let refreshHandler: (() => Promise<RefreshResult>) | undefined;
+let refreshHandler: ((reason: RefreshReason) => Promise<RefreshResult>) | undefined;
 
 /**
  * Registers the single source of the access token (kept in application memory by the auth
@@ -95,7 +108,7 @@ export function setAccessTokenProvider(
  * session is over and ends it; `unavailable` is a temporary failure and keeps it: the request
  * then fails with `SessionRefreshError`. Pass `undefined` to remove the callback.
  */
-export function setRefreshHandler(handler: (() => Promise<RefreshResult>) | undefined): void {
+export function setRefreshHandler(handler: typeof refreshHandler): void {
   refreshHandler = handler;
 }
 
@@ -254,7 +267,7 @@ export async function apiFetch<T>(
         }
 
         if (refreshHandler) {
-          const result = await refreshHandler();
+          const result = await refreshHandler(refreshReasonOf(url, options.method));
           if (getSessionGeneration() !== sentGeneration) throw unauthorized();
           if (result === 'refreshed') {
             const refreshedToken = accessTokenProvider?.();

@@ -9,7 +9,7 @@ import {
   setRefreshHandler,
 } from './http-client';
 import { createQueryClient } from './query-client';
-import { endRefreshPause } from './refresh-pause';
+import { endRefreshPause, REFRESH_PAUSE_KEY } from './refresh-pause';
 import {
   clearSignedOutFlag,
   ensureSessionHandlers,
@@ -97,6 +97,8 @@ it.each<[string, typeof refresh]>([
   ['a 503', status(503)],
   ['a 429', status(429)],
   ['a 403 of a proxy', status(403)],
+  ['a 404 of the web server while the api is away', status(404)],
+  ['a 405 of the web server', status(405)],
 ])(
   '%s is no refusal: reads come back by themselves, a write is not repeated',
   async (_, answer) => {
@@ -186,6 +188,130 @@ it('waits as long as Retry-After says', async () => {
   expect(refreshes).toBe(1);
   await pass(1_000);
   expect(refreshes).toBe(2);
+});
+
+it('waits 5 minutes at most, whatever Retry-After says', async () => {
+  refresh = status(503, { 'Retry-After': '3600' });
+  watch();
+  await pass(299_000);
+  expect(refreshes).toBe(1);
+  await pass(1_000);
+  expect(refreshes).toBe(2);
+});
+
+it.each([
+  ['a pause no version of this page could write (the clock was moved)', 10 * 60_000],
+  ['a pause of an outage long over', -10 * 60_000],
+])('does not go by %s', async (_, shift) => {
+  const until = Date.now() + shift;
+  localStorage.setItem(REFRESH_PAUSE_KEY, JSON.stringify({ until, writeFrom: until, failures: 9 }));
+  refresh = status(503);
+  watch();
+  await pass(1_900);
+  expect(refreshes).toBe(1);
+  // The first pause again, not the tenth.
+  await pass(100);
+  expect(refreshes).toBe(2);
+});
+
+it('keeps the pause of the tab when the storage cannot be written', async () => {
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('Full', 'QuotaExceededError');
+  });
+  refresh = status(503);
+  const client = createQueryClient();
+  watch(client);
+  await pass(0);
+  watch(client, '/api/channels');
+  await pass(1_900);
+  expect(refreshes).toBe(1);
+});
+
+it('does not read over a value the page has written during the outage', async () => {
+  refresh = status(503);
+  const client = createQueryClient();
+  const read = watch(client);
+  await pass(0);
+  client.setQueryData(['/api/tasks'], 'typed');
+  refresh = granted();
+  await pass(2_000);
+  expect(sessionStore.getState().accessToken).toBe(NEW);
+  expect(read.getCurrentResult().data).toBe('typed');
+  expect(accepted('GET /api/tasks')).toEqual([]);
+});
+
+it('lets the person send again at once when the outage is over, in the longest pause', async () => {
+  refresh = status(503, { 'Retry-After': '300' });
+  await write();
+  await pass(2_000);
+  refresh = granted();
+  // What the app sends by itself still waits.
+  await outcomeOf(apiFetch('/api/tasks'));
+  await outcomeOf(apiFetch('/api/channels/1/read', { method: 'PUT', body: '{}' }));
+  expect(refreshes).toBe(1);
+
+  await expect(write()).resolves.toEqual({ ok: true });
+  expect(refreshes).toBe(2);
+  expect(accepted('POST /api/tasks')).toHaveLength(1);
+});
+
+it('asks once per 2 s however often the person presses, and keeps the pause as it was', async () => {
+  refresh = status(503);
+  watch();
+  await pass(6_000);
+  // Asked at 0, 2 and 6 s; the next one by itself is due at 14 s.
+  expect(refreshes).toBe(3);
+  await pass(2_000);
+  for (let press = 0; press < 10; press += 1) {
+    await expect(write()).resolves.toBeInstanceOf(SessionRefreshError);
+    await pass(100);
+  }
+  expect(refreshes).toBe(4);
+  await pass(4_900);
+  expect(refreshes).toBe(4);
+  await pass(100);
+  expect(refreshes).toBe(5);
+  // The presses have not made the next pause longer: 16 s after 8 s.
+  await pass(16_000);
+  expect(refreshes).toBe(6);
+  expect(accepted('POST /api/tasks')).toEqual([]);
+});
+
+it.each([
+  ['10', 10_000],
+  ['300', 30_000],
+])('a write waits for the Retry-After of %s s of a 429, 30 s at most', async (after, wait) => {
+  refresh = status(429, { 'Retry-After': after });
+  await write();
+  await pass(wait - 100);
+  // The timer of the page itself has not asked either.
+  await write();
+  expect(refreshes).toBe(1);
+  refresh = granted();
+  await pass(100);
+  await expect(write()).resolves.toEqual({ ok: true });
+  expect(refreshes).toBe(2);
+});
+
+it('a write that joins a refresh waiting for the lock is not held by the pause', async () => {
+  refresh = status(503);
+  await write();
+  await pass(2_000);
+  await write();
+  const free = Promise.withResolvers<undefined>();
+  const request = (_: string, operation: () => Promise<unknown>) => free.promise.then(operation);
+  vi.stubGlobal('navigator', { locks: { request }, onLine: true });
+  // A pause of the background, over for the person.
+  const until = Date.now() + 30_000;
+  localStorage.setItem(REFRESH_PAUSE_KEY, JSON.stringify({ until, writeFrom: 0, failures: 5 }));
+  const read = outcomeOf(apiFetch('/api/tasks'));
+  await pass(0);
+  const wrote = write();
+  await pass(0);
+  refresh = granted();
+  free.resolve(undefined);
+  await expect(wrote).resolves.toEqual({ ok: true });
+  await expect(read).resolves.toEqual({ ok: true });
 });
 
 it('asks at once when the browser is back online', async () => {

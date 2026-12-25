@@ -436,7 +436,9 @@ One Socket.IO client per tab, owned by the session, not by a page:
   The request fails with `SessionRefreshError`, not with an `ApiError`, so pages keep their data and
   forms. The tab asks again after a pause shared by all tabs of the browser
   (`src/shared/api/refresh-pause.ts`), and the reads that failed run again once the token is there.
-  A write is never repeated by itself.
+  A write is never repeated by itself; when the person sends it again, it may ask for the refresh
+  2 s after the last failure. A write the app sends by itself goes into `BACKGROUND_WRITES`
+  (`http-client.ts`) and waits like a read.
 - A refresh that returns another user's token (somebody signed in from a neighbour tab without
   signing out) never reaches the tab: `refreshAccessToken` drops it and loads the app again.
 - Components never call `connect()` or `disconnect()`. They add their own event listeners on

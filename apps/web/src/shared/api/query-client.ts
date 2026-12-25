@@ -32,10 +32,9 @@ function readAfterRefresh(query: Query): void {
   const stop = sessionStore.subscribe(({ accessToken }, previous) => {
     if (accessToken === previous.accessToken) return;
     stop();
-    // Signed out or in as somebody else meanwhile, or the page has read it again by itself.
+    // Signed out or in as somebody else meanwhile, or the page has written a value of its own.
     if (accessToken === undefined || stamp !== getSessionStamp()) return;
-    if (query.state.error !== error || query.state.fetchStatus !== 'idle') return;
-    if (!query.isActive() || query.isDisabled()) return;
+    if (query.state.error !== error || !query.isActive() || query.isDisabled()) return;
     query.fetch(undefined, { meta: query.state.fetchMeta ?? undefined }).catch(() => undefined);
   });
 }
