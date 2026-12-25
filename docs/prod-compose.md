@@ -301,6 +301,36 @@ previous api is still running (`scripts/deploy.sh` stopped before touching it); 
 
 Take a database backup before a release that carries a risky migration.
 
+### Disk space and old images
+
+Staging and production share the server's disk, and every deploy leaves its web and api images.
+`scripts/deploy.sh` (UL-1031):
+
+- **Before a pull** it needs 5 GB free on Docker's disk (`MIN_FREE_GB`). With less it first
+  removes old images; if that is not enough, it stops before anything changes.
+- **After a successful deploy** it runs `scripts/clean-images.sh`, which removes at most 20 old
+  images (10 of web, 10 of api) within about two minutes. A failure is logged and does not fail
+  the deploy.
+
+Removed: tags `sha-*` of `${IMAGE_PREFIX}-web` and `-api`, oldest first. Kept: the 10 newest of
+each (by creation time), every release tag `v*` and any other tag, images of any container
+(running or stopped), the deployed and the previous tag, `APP_VERSION` of every stack in
+`/opt/app`. Volumes, other images and the build cache are never touched. A removed image can be
+pulled again from the registry (a manual rollback to an old tag needs `docker login`).
+
+**By hand**, when the disk is filling up (alert "Root disk above 85% full") or a deploy stopped
+for lack of space:
+
+```bash
+df -h /
+docker system df                                    # what takes the space
+cd /opt/app/staging && scripts/clean-images.sh      # repeat until "removed 0"
+df -h /
+```
+
+If that is not enough, look at what else grew (`sudo du -xh --max-depth=2 /var | sort -h | tail`).
+Do not run `docker system prune` or remove volumes: the data of both stacks is in them.
+
 ## Metrics
 
 `compose.prod.observability.yml` is an overlay with Prometheus, node_exporter and cAdvisor
@@ -658,6 +688,7 @@ on every start; a rule, the contact point or the policy cannot be edited in the 
 | `api-5xx-share`        | over 2 % of api responses are 5xx (5-minute window) for 5 min                                                            | OK       |
 | `queue-stuck`          | a queue has waiting jobs and none active for 10 min, or a backlog that does not shrink for about 20 min (paused for now) | Alerting |
 | `api-ws-zero-instance` | an api instance holds no WebSocket while the others hold 10 or more, for 10 min                                          | OK       |
+| `root-disk-usage`      | the server's root disk is over 85 % full for 15 min ("Disk space and old images")                                        | Alerting |
 
 - **5xx share.** From the counter of the api's request histogram, all replicas together:
   `5xx / all` over `rate(http_request_duration_seconds_count[5m])`. The liveness probes
@@ -788,7 +819,7 @@ docker exec app-prod-grafana-1 sh -c 'P=$(cat /run/secrets/grafana_admin_passwor
   curl -s -u "admin:$P" http://127.0.0.1:3000/api/prometheus/grafana/api/v1/rules | grep -o "\"state\":\"[a-z]*\""'
 ```
 
-Expect the three uids, the name and `"state":"inactive"` (Normal) for every rule; a paused rule
+Expect the four uids, the name and `"state":"inactive"` (Normal) for every rule; a paused rule
 (`queue-stuck` until the worker runs) is listed with `"isPaused":true`. Before a change reaches the server,
 `pnpm check:alerts` checks the rule files' conventions and runs the promtool unit tests in
 `infra/grafana/alerting-tests/` (one file per rule uid), and `scripts/check-alerts-grafana.sh`
