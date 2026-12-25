@@ -70,6 +70,8 @@
     "noChannels": "The project has no public channels yet: create one first.",
     "channelArchived": "# {name} (archived)",
     "channelArchivedHint": "The standup channel is archived: the standup will not start until another channel is chosen.",
+    "channelHidden": "Hidden from you",
+    "channelHiddenHint": "The standup channel is hidden from you. Choose another channel to change the settings.",
     "days": "Days of the week",
     "weekdays": {
       "1": "Mon",

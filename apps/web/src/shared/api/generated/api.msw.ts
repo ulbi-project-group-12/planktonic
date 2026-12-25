@@ -16301,7 +16301,7 @@ export const getStandupGetSettingsResponseMock = (
 ): StandupGetSettings200 => ({
   config: faker.helpers.arrayElement([
     {
-      channelId: faker.string.uuid(),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
         () => ({
           id: faker.string.uuid(),
@@ -16337,7 +16337,7 @@ export const getStandupGetSettingsResponseMock200 = (
 ): StandupGetSettings200 => ({
   config: faker.helpers.arrayElement([
     {
-      channelId: faker.string.uuid(),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
         () => ({
           id: faker.string.uuid(),
@@ -16430,7 +16430,7 @@ export const getStandupUpdateSettingsResponseMock = (
 ): StandupUpdateSettings200 => ({
   config: faker.helpers.arrayElement([
     {
-      channelId: faker.string.uuid(),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
         () => ({
           id: faker.string.uuid(),
@@ -16466,7 +16466,7 @@ export const getStandupUpdateSettingsResponseMock200 = (
 ): StandupUpdateSettings200 => ({
   config: faker.helpers.arrayElement([
     {
-      channelId: faker.string.uuid(),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       questions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
         () => ({
           id: faker.string.uuid(),

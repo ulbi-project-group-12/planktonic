@@ -51,6 +51,7 @@ export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/workspaces/{slug}/projects/{key}/channels',
   'GET /api/workspaces/{slug}/projects/{key}/board',
   'GET /api/workspaces/{slug}/projects/{key}/columns',
+  // Standup settings: a closed channel is named only after the channel.read check (UL-856).
   'GET /api/workspaces/{slug}/projects/{key}/standup',
   // Standup history (UL-375): the thread id and answer count of a day come only after the
   // channel.read check, which hides PRIVATE channels from an impersonation session.

@@ -11,6 +11,7 @@ import {
   UpdateStandupConfigRequestSchema,
   StandupParticipationSchema,
   StandupRunDetailSchema,
+  StandupSettingsResponseSchema,
   SubmitStandupAnswerRequestSchema,
 } from './standup.js';
 import { toValidationIssue } from './validation-issue.js';
@@ -94,6 +95,25 @@ describe('UpdateStandupConfigRequestSchema', () => {
     expect(
       UpdateStandupConfigRequestSchema.safeParse({ ...valid, enabled: undefined }).success,
     ).toBe(false);
+  });
+});
+
+describe('StandupSettingsResponseSchema', () => {
+  it('has a configuration whose channel the caller may not know (UL-856)', () => {
+    const config = {
+      ...valid,
+      questions: [{ id: '019a8f00-0000-7000-8000-000000000011', text: 'Что мешает?' }],
+      updatedAt: '2026-12-10T10:00:00.000Z',
+    };
+    const hidden = { config: { ...config, channelId: null }, channels: [], canManage: true };
+
+    expect(StandupSettingsResponseSchema.parse(hidden)).toEqual(hidden);
+  });
+
+  it('still needs a channel to save', () => {
+    expect(UpdateStandupConfigRequestSchema.safeParse({ ...valid, channelId: null }).success).toBe(
+      false,
+    );
   });
 });
 
