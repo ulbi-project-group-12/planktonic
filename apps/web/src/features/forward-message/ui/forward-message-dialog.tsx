@@ -57,7 +57,7 @@ export function ForwardMessageDialog({
   const keysRef = useRef(new Map<string, string>());
   // The pairs that got no clear answer: their copy may exist.
   const [doubtful, setDoubtful] = useState<ReadonlySet<string>>(() => new Set());
-  const [error, setError] = useState<{ targetId: string; text: string }>();
+  const [error, setError] = useState<string>();
   // Goes up when the dialog is closed or removed: an answer to an earlier visit has no dialog.
   const visitRef = useRef(0);
   useEffect(
@@ -76,7 +76,6 @@ export function ForwardMessageDialog({
   const isUnclear = pair !== undefined && doubtful.has(pair);
   // Another pair got no answer: its copy may exist whatever is sent now.
   const isOtherUnclear = pair !== undefined && !isUnclear && doubtful.size > 0;
-  const shownError = error && error.targetId === targetId ? error.text : undefined;
 
   const close = () => {
     visitRef.current += 1;
@@ -94,7 +93,7 @@ export function ForwardMessageDialog({
     setError(undefined);
     // Nothing leaves the browser, so nothing new is in doubt.
     if (!navigator.onLine) {
-      setError({ targetId, text: tCommon('errors.network') });
+      setError(tCommon('errors.network'));
       return;
     }
     const sent = pairOf(targetId, note);
@@ -138,14 +137,14 @@ export function ForwardMessageDialog({
       }
       setDoubtful((current) => doubtAfter(current, sent, outcome));
       // The warning tells a lost answer; a refusal has a reason of its own.
-      if (outcome !== 'lost') setError({ targetId, text });
+      if (outcome !== 'lost') setError(text);
     }
   };
 
   return (
     <Modal isShown={isShown} onClose={close} title={t('title')} size="m">
-      {shownError ? (
-        <Alert palette="danger" title={t('failed')} description={shownError} className="mb-4" />
+      {error ? (
+        <Alert palette="danger" title={t('failed')} description={error} className="mb-4" />
       ) : null}
       {isUnclear ? (
         <Alert
@@ -167,11 +166,14 @@ export function ForwardMessageDialog({
             options={available.map((target) => ({ value: target.channelId, label: target.label }))}
             value={targetId ? [targetId] : []}
             onValueChange={(value) => {
+              // A list opened before the request can still be picked from.
+              if (forward.isPending) return;
               setTargetId(value[0]);
               setError(undefined);
             }}
             placeholder={isPending ? t('loadingTargets') : t('targetPlaceholder')}
-            disabled={isPending && available.length === 0}
+            // Locked like the note: what the request carries is what stays on screen.
+            disabled={forward.isPending || (isPending && available.length === 0)}
           />
         </Field>
         <Field
@@ -182,6 +184,9 @@ export function ForwardMessageDialog({
             placeholder={t('notePlaceholder')}
             rows={3}
             value={note}
+            // A successful answer closes the dialog: text typed meanwhile would be lost.
+            readOnly={forward.isPending}
+            className="read-only:bg-sunken read-only:text-fg-muted"
             onChange={(event) => {
               setNote(event.target.value);
             }}

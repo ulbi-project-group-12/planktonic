@@ -1,5 +1,5 @@
 import { onlineManager } from '@tanstack/react-query';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { useState } from 'react';
@@ -428,21 +428,89 @@ describe('a lost answer (UL-1036)', () => {
     expect(sent).toHaveLength(1);
   });
 
-  it('does not show the refusal of one channel under another', async () => {
+  it('drops the refusal of one channel when another is picked', async () => {
+    useAnswers(429);
+    const dialog = open();
+    await dialog.pick('# secret');
+    await dialog.send();
+    expect(screen.getByText('Couldn’t forward the message')).toBeInTheDocument();
+    await dialog.pick('Bob');
+
+    expect(screen.queryByText('Couldn’t forward the message')).not.toBeInTheDocument();
+  });
+
+  /** A dialog whose request is out, and the way to answer it. */
+  async function sendNote() {
+    const held = holdAnswer(() => HttpResponse.json({}, { status: 429 }));
+    server.use(http.post(FORWARD, held.handler));
+    const dialog = open();
+    await dialog.pick('# secret');
+    await dialog.user.type(dialog.note(), 'old');
+    await dialog.user.click(screen.getByRole('button', { name: 'Forward' }));
+    await held.asked;
+    return { dialog, held };
+  }
+
+  it('takes no typing while the request is out, and again after it', async () => {
+    useApi();
+    const { dialog, held } = await sendNote();
+    await waitFor(() => {
+      expect(dialog.note()).toHaveAttribute('readonly');
+    });
+    await dialog.user.type(dialog.note(), ' plus NEW');
+    await dialog.user.keyboard('{Enter}');
+    expect(dialog.note()).toHaveValue('old');
+
+    held.answer();
+    await waitFor(() => {
+      expect(dialog.note()).not.toHaveAttribute('readonly');
+    });
+  });
+
+  it('offers no other target while the request is out', async () => {
+    useApi();
+    const { held } = await sendNote();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Send to' })).toBeDisabled();
+    });
+    held.answer();
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Send to' })).toBeEnabled();
+    });
+  });
+
+  it('ignores a pick from a list left open over the request', async () => {
     useApi();
     const held = holdAnswer(() => HttpResponse.json({}, { status: 429 }));
     server.use(http.post(FORWARD, held.handler));
     const dialog = open();
     await dialog.pick('# secret');
-    await dialog.user.click(screen.getByRole('button', { name: 'Forward' }));
+    const form = dialog.note().closest('form');
+    await dialog.user.click(screen.getByRole('button', { name: 'Send to' }));
+    const other = await screen.findByRole('option', { name: 'Bob' });
+    // Sent without a press outside the list, which would close it.
+    fireEvent.submit(form!);
     await held.asked;
-    await dialog.pick('Bob');
+    await waitFor(() => {
+      expect(dialog.queryClient.isMutating()).toBe(1);
+    });
+    await dialog.user.click(other);
+
+    expect(screen.getByRole('button', { name: 'Send to', hidden: true })).toHaveTextContent(
+      '# secret',
+    );
+    held.answer();
+  });
+
+  it('can be left with Escape while the request is out', async () => {
+    useApi();
+    const { dialog, held } = await sendNote();
+    await dialog.user.keyboard('{Escape}');
+    expect(dialog.onClose).toHaveBeenCalledOnce();
     held.answer();
     await waitFor(() => {
-      expect(dialog.queryClient.isMutating()).toBe(0);
+      expect(toast).toHaveBeenCalledWith(expect.objectContaining({ palette: 'danger' }));
     });
-
-    expect(screen.queryByText('Couldn’t forward the message')).not.toBeInTheDocument();
   });
 
   it.each([
