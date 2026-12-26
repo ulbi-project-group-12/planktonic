@@ -34,10 +34,20 @@ export function isHandledGithubEvent(event: string, action: string | null): bool
 export type GithubDelivery = StoredDelivery;
 
 /**
+ * Thrown by a handler when a delivery does not concern us, e.g. its repository is not connected to
+ * any project: the delivery is settled IGNORED, with no retry and no stored error (UL-322).
+ */
+export class GithubDeliveryIgnored extends Error {
+  override readonly name = 'GithubDeliveryIgnored';
+}
+
+/**
  * A handler of one event (UL-322 and later). It is a provider of a module the worker imports,
  * marked with `@HandlesGithubEvent`; the worker finds it by that mark, so adding one never
  * touches the processor. Throwing retries the delivery (5 attempts, growing pauses); throwing
- * BullMQ's `UnrecoverableError` fails it at once. A handler must be safe to run twice for one
+ * BullMQ's `UnrecoverableError` fails it at once, `GithubDeliveryIgnored` settles it
+ * IGNORED. The message of any other error is logged and stored in `last_error`, so it must not
+ * quote the payload: Prisma's errors can, and are not let through as they are. A handler must be safe to run twice for one
  * delivery: a retry after a partial success runs it again.
  */
 export interface GithubEventHandler {

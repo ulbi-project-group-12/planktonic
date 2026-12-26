@@ -137,6 +137,67 @@ describe('POST /api/github/webhooks', () => {
     expect(received).toEqual([]);
   });
 
+  describe('the size of the body (UL-322)', () => {
+    /** A delivery of exactly `size` bytes. */
+    const sized = (size: number) => {
+      const empty = '{"action":"opened","filler":""}';
+      return empty.replace('""', `"${'x'.repeat(size - empty.length)}"`);
+    };
+    const signed = (body: string) => ({ 'x-hub-signature-256': sign(body) });
+    const MB = 1024 * 1024;
+
+    it('accepts a signed delivery above the limit of the other routes', async () => {
+      const body = sized(300 * 1024);
+      expect((await deliver(body, signed(body))).status).toBe(202);
+      expect(received[0]?.payload).toEqual(JSON.parse(body));
+    });
+
+    it('answers 401 to a large body with a wrong signature, without parsing it', async () => {
+      const parse = vi.spyOn(JSON, 'parse');
+      try {
+        const body = sized(300 * 1024);
+        expect((await deliver(body, signed(`${body} `))).status).toBe(401);
+        expect(parse.mock.calls.filter(([text]) => text.includes('filler'))).toEqual([]);
+      } finally {
+        parse.mockRestore();
+      }
+      expect(received).toEqual([]);
+    });
+
+    it('answers 413 above 5 MB, even to a signed delivery', async () => {
+      const body = sized(5 * MB + 1);
+      expect((await deliver(body, signed(body))).status).toBe(413);
+      const largest = sized(5 * MB);
+      expect((await deliver(largest, signed(largest))).status).toBe(202);
+    });
+
+    it('answers 415 to a compressed body', async () => {
+      const headers = { ...signed(BODY), 'content-encoding': 'gzip' };
+      expect((await deliver(BODY, headers)).status).toBe(415);
+    });
+
+    it('answers 400 to a signed body that is not a JSON object', async () => {
+      for (const body of ['not json', 'null', '7']) {
+        expect((await deliver(body, signed(body))).status).toBe(400);
+      }
+      expect(received).toEqual([]);
+    });
+
+    it('leaves every other route its JSON parser and its 100 kB', async () => {
+      const post = (body: string) =>
+        fetch(url.replace('/github/webhooks', '/auth/login'), {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body,
+        });
+      const parsed = await post('{"email":"not-an-email","password":7}');
+      expect(parsed.status).toBe(400);
+      // The schema saw the fields, so the body was parsed.
+      expect(await parsed.text()).toContain('"path":"password","code":"validation.invalid_type"');
+      expect((await post(sized(101 * 1024))).status).toBe(413);
+    });
+  });
+
   it('keeps the signature header out of the logs', async () => {
     const signature = sign(BODY);
     await deliver(BODY, { 'x-hub-signature-256': signature });

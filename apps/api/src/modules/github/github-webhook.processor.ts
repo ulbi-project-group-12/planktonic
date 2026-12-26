@@ -5,7 +5,7 @@ import { QueueProcessor } from '../../core/queue/queue-processor.js';
 import { GithubDeliveryRepository } from './github-delivery.repository.js';
 import type { GithubWebhookJob } from './github-delivery.service.js';
 import { GithubEventRouter } from './github-event-router.js';
-import { isHandledGithubEvent } from './github-events.js';
+import { GithubDeliveryIgnored, isHandledGithubEvent } from './github-events.js';
 
 /** How a job ended; the job's return value, for logs and tests. */
 export type GithubDeliveryResult = 'DONE' | 'IGNORED' | 'SKIPPED';
@@ -13,9 +13,9 @@ export type GithubDeliveryResult = 'DONE' | 'IGNORED' | 'SKIPPED';
 /**
  * Worker side of `github.webhook` (UL-319, architecture §10): reads the delivery the route stored
  * (UL-318), and
- * - IGNORED: the event or action is not one §8 lists;
- * - DONE: every handler of the event and action succeeded (none yet is fine: handlers arrive with
- *   UL-322 and later);
+ * - IGNORED: the event or action is not one §8 lists, or a handler threw `GithubDeliveryIgnored`;
+ * - DONE: every handler of the event and action succeeded (none yet is fine: they arrive
+ *   ticket by ticket);
  * - FAILED: the last of the job's attempts failed (5, exponential pauses, set by the route), or a
  *   handler threw `UnrecoverableError`; the row keeps the error and the attempt count.
  * A failure before the last attempt is thrown back to BullMQ, which retries it. A provider of
@@ -50,6 +50,11 @@ export class GithubWebhookProcessor extends QueueProcessor {
         await handler.handle(delivery);
       }
     } catch (error) {
+      if (error instanceof GithubDeliveryIgnored) {
+        this.logger.debug(`GitHub delivery ${deliveryId} ignored: ${error.message}`);
+        await this.deliveries.settle(deliveryId, 'IGNORED');
+        return 'IGNORED';
+      }
       const finalAttempt = job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
       if (finalAttempt || error instanceof UnrecoverableError) {
         await this.deliveries.fail(

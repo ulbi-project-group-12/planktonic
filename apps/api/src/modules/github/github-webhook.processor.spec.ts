@@ -6,7 +6,11 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { GithubDeliveryRepository, StoredDelivery } from './github-delivery.repository.js';
 import type { GithubWebhookJob } from './github-delivery.service.js';
 import type { GithubEventRouter } from './github-event-router.js';
-import type { GithubDelivery, GithubEventHandler } from './github-events.js';
+import {
+  type GithubDelivery,
+  GithubDeliveryIgnored,
+  type GithubEventHandler,
+} from './github-events.js';
 import { GithubWebhookProcessor } from './github-webhook.processor.js';
 
 const DELIVERY_ID = '72d3162e-cc78-11e3-81ab-4c9367dc0958';
@@ -157,6 +161,14 @@ describe('GithubWebhookProcessor (UL-319)', () => {
       attempts: 1,
       lastError: 'UnrecoverableError: payload has no pull_request',
     });
+  });
+
+  it('marks a delivery IGNORED when its handler says it is not ours (UL-322)', async () => {
+    deliveries.add('pull_request', 'opened');
+    handler.failWith = new GithubDeliveryIgnored('repository 7 is not connected');
+
+    await expect(processor.process(job(1))).resolves.toBe('IGNORED');
+    expect(deliveries.row()).toMatchObject({ status: 'IGNORED', attempts: 1, lastError: null });
   });
 
   it.each(['DONE', 'IGNORED', 'FAILED'] as const)(

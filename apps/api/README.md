@@ -432,10 +432,15 @@ signature: `X-Hub-Signature-256` is the HMAC-SHA256 of the raw request body unde
 `GITHUB_APP_WEBHOOK_SECRET`, compared in constant time (`webhook-signature.ts`). The api is
 created with `rawBody: true` (main.ts) for that, so the check runs over the bytes GitHub signed,
 never a re-serialized JSON; the legacy SHA-1 `X-Hub-Signature` is ignored. A missing, malformed or
-wrong signature, or a body changed in transit, gets 401 before anything is read or stored; a
+wrong signature, or a body changed in transit, gets 401 before anything is parsed or stored; a
 signed request without `X-GitHub-Event`, `X-GitHub-Delivery` or a JSON object body gets 400. The
 signature header is redacted from logs ([Logs](#logs)). Without the `GITHUB_APP_*` variables the
 route answers 503.
+
+This route alone takes a body of up to 5 MB (`app.setup.ts`, UL-322): a pull request with a long
+description is larger than the 100 kB of every other route, and GitHub does not send a refused event
+again. The body is read as bytes and parsed only once its signature is right. Above the limit it is
+413, compressed 415.
 
 A genuine delivery is recorded and queued, and the route does nothing else, so GitHub gets its
 answer well inside its 10-second limit (UL-318, `GithubDeliveryService`):
@@ -457,7 +462,8 @@ The worker settles each delivery (UL-319, `GithubWebhookProcessor` in `GithubWor
 imported by `WorkerModule` only):
 
 - **`IGNORED`**: the event or action is not in architecture §8 "Events"
-  (`HANDLED_GITHUB_EVENTS` in `github-events.ts`);
+  (`HANDLED_GITHUB_EVENTS` in `github-events.ts`), or a handler threw `GithubDeliveryIgnored`: the
+  repository is not connected to a project;
 - **`DONE`**: every handler of the event and action succeeded (a listed event with no handler
   yet is `DONE` too);
 - **`FAILED`**: the job's last attempt failed (5 attempts, exponential pauses), or a handler threw
@@ -468,7 +474,17 @@ A handler of an event is a provider marked `@HandlesGithubEvent('pull_request', 
 (actions optional) that implements `GithubEventHandler.handle(delivery)`; list it in
 `GithubWorkerModule` (or a module imported there) and `GithubEventRouter` finds it, without a
 change to the processor. A handler of an event or action §8 does not list stops the worker at
-startup. A retry runs every handler of the delivery again, so handlers must be idempotent.
+startup. A retry runs every handler of the delivery again, so handlers must be idempotent. The
+message of an error is logged and stored in `last_error`: throw one that does not quote the payload.
+
+**Pull requests** (UL-322, `pull-requests/`). Every `pull_request` event carries the whole pull
+request, so each one brings the record in `pull_requests` (one row per repository and number) up to
+date by itself. An event belongs to the project whose `project_repos` row has both its
+`repository.id` and its `installation.id`. GitHub promises no order: an event older than the record
+(`updated_at`) changes nothing. That time has whole seconds, so events of one second are told apart
+by what cannot have happened (`nextSnapshot`): nothing precedes `opened`, a merge is final, only
+`reopened` opens a closed pull request. Otherwise the later arrival wins. Locks: the `project_repos`
+row shared, then the pull request's row; `project_repos` is never updated in that transaction.
 
 ### Webhooks locally
 

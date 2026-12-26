@@ -8,8 +8,8 @@ enum GithubDeliveryStatus {
   PENDING
   /// Handled by the worker: a redelivery of it is a duplicate and does nothing.
   DONE
-  /// An event or action the integration does not handle (architecture §8 "Events"): nothing to
-  /// do, and a redelivery is a duplicate too.
+  /// An event or action the integration does not handle (architecture §8 "Events"), or one of a
+  /// repository no project is connected to: nothing to do, and a redelivery is a duplicate too.
   IGNORED
   /// The worker gave up after its attempts (`attempts`, `last_error`): a manual redelivery
   /// (same id) queues it again.
@@ -71,10 +71,56 @@ model ProjectRepo {
   installation  GithubInstallation @relation(fields: [installationId], references: [id], onDelete: Restrict)
   notifyChannel Channel?           @relation(fields: [notifyChannelId], references: [id], onDelete: SetNull)
   connectedBy   User?              @relation("ProjectRepoConnectedBy", fields: [connectedById], references: [id], onDelete: SetNull)
+  pullRequests  PullRequest[]
 
   @@index([installationId])
   @@index([notifyChannelId])
   @@map("project_repos")
+}
+
+enum PrState {
+  OPEN
+  /// Closed without a merge; it can be reopened.
+  CLOSED
+  /// Final: a merged pull request never opens again.
+  MERGED
+
+  @@map("pr_state")
+}
+
+/// The current state of one pull request of a connected repository (UL-322), written only from
+/// webhook events. It goes with the connection. Title and branches can be a private repository's
+/// text: never logged.
+model PullRequest {
+  id              String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  projectRepoId   String   @map("project_repo_id") @db.Uuid
+  /// The number people see (`#12`), unique within its repository.
+  number          Int
+  /// GitHub's own pull request id.
+  githubId        BigInt   @map("github_id")
+  title           String   @db.VarChar(1000)
+  url             String   @db.VarChar(500)
+  /// Both null when GitHub no longer has the author's account.
+  authorLogin     String?  @map("author_login") @db.VarChar(100)
+  authorGithubId  BigInt?  @map("author_github_id")
+  state           PrState
+  draft           Boolean
+  headRef         String   @map("head_ref") @db.VarChar(255)
+  headSha         String   @map("head_sha") @db.VarChar(64)
+  baseRef         String   @map("base_ref") @db.VarChar(255)
+  /// Made by GitHub's Revert button.
+  isRevert        Boolean  @map("is_revert")
+  /// Its branch is in another repository, or in a fork that is gone.
+  isFork          Boolean  @map("is_fork")
+  isBot           Boolean  @map("is_bot")
+  /// The payload's `updated_at` (whole seconds) of the event this row was last written from.
+  githubUpdatedAt DateTime @map("github_updated_at") @db.Timestamptz(3)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  projectRepo ProjectRepo @relation(fields: [projectRepoId], references: [id], onDelete: Cascade)
+
+  @@unique([projectRepoId, number])
+  @@map("pull_requests")
 }
 
 model GithubDelivery {

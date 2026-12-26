@@ -1,8 +1,10 @@
+import type { IncomingMessage } from 'node:http';
 import {
   BadRequestException,
   type INestApplication,
   StandardSchemaValidationPipe,
 } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import {
   toValidationIssue,
   type ValidationErrorResponse,
@@ -12,6 +14,26 @@ import { ApiExceptionFilter } from './core/errors/api-exception.filter.js';
 import type { TrustProxyFn } from './core/http/trusted-proxies.js';
 
 export const API_PREFIX = 'api';
+
+const GITHUB_WEBHOOK_PATH = `/${API_PREFIX}/github/webhooks`;
+/** Above Express's 100 kB: a pull request with a long description in Cyrillic is larger (UL-322). */
+const GITHUB_WEBHOOK_BODY_LIMIT = '5mb';
+
+/**
+ * Reads the body of the GitHub webhook route, and of no other, as bytes: `rawBody` is what the
+ * signature is checked over, and the controller parses the JSON only after that check. It is
+ * registered before Nest's own parsers, which skip a request that has been read; every other route
+ * keeps them and their limit. (`useBodyParser('json')` would replace the parser of the whole api.)
+ * A compressed body gets 415: GitHub sends none, and a small one could unpack to the full limit.
+ */
+function readGithubWebhookAsBytes(app: INestApplication): void {
+  (app as NestExpressApplication).useBodyParser('raw', {
+    limit: GITHUB_WEBHOOK_BODY_LIMIT,
+    inflate: false,
+    type: (request: IncomingMessage) =>
+      request.method === 'POST' && request.url?.split('?', 1)[0] === GITHUB_WEBHOOK_PATH,
+  });
+}
 
 type StandardSchema = Parameters<StandardSchemaValidationPipe['validate']>[1];
 
@@ -75,6 +97,7 @@ export function configureApp(app: INestApplication, trustProxy?: TrustProxyFn): 
   };
   server.disable('x-powered-by');
   if (trustProxy) server.set('trust proxy', trustProxy);
+  readGithubWebhookAsBytes(app);
   app.setGlobalPrefix(API_PREFIX);
   // Validates every `@Body({ schema })` / `@Param(..., { schema })` against its zod schema (zod 4
   // implements Standard Schema); parameters without a schema pass through untouched.

@@ -1,0 +1,144 @@
+// UL-322: what is read from a `pull_request` event, and which of two events wins. The same rules on
+// real rows: test/integration/github-pull-requests.int-spec.ts.
+import { UnrecoverableError } from 'bullmq';
+import { describe, expect, it } from 'vitest';
+import { fixtureBody, fixtureIndex } from '../../../../test/fixtures/github-webhooks/send.js';
+import {
+  nextSnapshot,
+  parsePullRequestPayload,
+  type PullRequestSnapshot,
+  snapshotOf,
+} from './pull-request-payload.js';
+
+interface RawEvent {
+  repository: Record<string, unknown>;
+  pull_request: Record<string, unknown> & {
+    user: Record<string, unknown> | null;
+    head: Record<string, unknown>;
+  };
+}
+
+const raw = (name = 'pull-request-opened') =>
+  JSON.parse(fixtureBody(name).toString('utf8')) as RawEvent;
+
+function snapshot(change: (event: RawEvent) => void = () => undefined, name?: string) {
+  const event = raw(name);
+  change(event);
+  return snapshotOf(parsePullRequestPayload(event));
+}
+
+describe('parsePullRequestPayload', () => {
+  it.each(
+    Object.entries(fixtureIndex())
+      .filter(([, headers]) => headers['x-github-event'] === 'pull_request')
+      .map(([name]) => name),
+  )('reads %s', (name) => {
+    expect(parsePullRequestPayload(raw(name)).pull_request.number).toBe(2);
+  });
+
+  it('fails a payload of another shape for good, naming the fields and not their values', () => {
+    const event = raw();
+    event.pull_request.title = { secret: 'Private title' };
+    event.pull_request.html_url = 'javascript:private';
+    let error: unknown;
+    try {
+      parsePullRequestPayload(event);
+    } catch (thrown) {
+      error = thrown;
+    }
+    expect(error).toBeInstanceOf(UnrecoverableError);
+    expect((error as Error).message).toBe(
+      'Not a pull_request payload: pull_request.title, pull_request.html_url',
+    );
+    expect(() => parsePullRequestPayload({ action: 'opened' })).toThrow(UnrecoverableError);
+    expect(() => parsePullRequestPayload(null)).toThrow(UnrecoverableError);
+  });
+});
+
+describe('snapshotOf', () => {
+  it('reads an open pull request', () => {
+    expect(snapshot()).toEqual({
+      title: 'Update the README with new information.',
+      url: 'https://github.com/Codertocat/Hello-World/pull/2',
+      authorLogin: 'Codertocat',
+      authorGithubId: 21031067n,
+      state: 'OPEN',
+      draft: false,
+      headRef: 'changes',
+      headSha: raw().pull_request.head.sha,
+      baseRef: 'master',
+      isRevert: false,
+      isFork: false,
+      isBot: false,
+      githubUpdatedAt: new Date('2019-05-15T15:20:33Z'),
+    });
+  });
+
+  it('tells a merge from a close', () => {
+    expect(snapshot(undefined, 'pull-request-closed-merged').state).toBe('MERGED');
+    expect(snapshot(undefined, 'pull-request-closed-unmerged').state).toBe('CLOSED');
+  });
+
+  it.each<[string, (event: RawEvent) => void, Partial<PullRequestSnapshot>]>([
+    ['a draft', (e) => (e.pull_request.draft = true), { draft: true }],
+    ['a fork', (e) => (e.pull_request.head.repo = { id: 99 }), { isFork: true }],
+    ['a deleted fork', (e) => (e.pull_request.head.repo = null), { isFork: true }],
+    ['a Revert title', (e) => (e.pull_request.title = 'Revert "WEB-1"'), { isRevert: true }],
+    ['a Revert branch', (e) => (e.pull_request.head.ref = 'revert-7-x'), { isRevert: true }],
+    ['a bot', (e) => (e.pull_request.user!.type = 'Bot'), { isBot: true }],
+    [
+      'a deleted account',
+      (e) => (e.pull_request.user = null),
+      { authorLogin: null, authorGithubId: null, isBot: false },
+    ],
+    [
+      'a title longer than its column',
+      (e) => (e.pull_request.title = 'x'.repeat(1001)),
+      { title: 'x'.repeat(1000) },
+    ],
+  ])('recognizes %s', (_label, change, expected) => {
+    expect(snapshot(change)).toMatchObject(expected);
+  });
+});
+
+describe('nextSnapshot', () => {
+  const at = (second: number, fields: Partial<PullRequestSnapshot> = {}): PullRequestSnapshot => ({
+    ...snapshot(),
+    githubUpdatedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, second)),
+    ...fields,
+  });
+
+  it('takes a newer event and drops an older one', () => {
+    const newer = at(2, { title: 'new' });
+    expect(nextSnapshot(at(1), newer, 'edited')).toEqual(newer);
+    expect(nextSnapshot(newer, at(1), 'edited')).toBeNull();
+  });
+
+  it('takes an event of the same second', () => {
+    const push = at(1, { headSha: 'b'.repeat(40) });
+    expect(nextSnapshot(at(1), push, 'synchronize')).toEqual(push);
+  });
+
+  it('never puts `opened` over an event of the same second', () => {
+    expect(nextSnapshot(at(1, { title: 'edited' }), at(1), 'opened')).toBeNull();
+  });
+
+  it('never undoes a merge', () => {
+    const merged = at(1, { state: 'MERGED' });
+    for (const action of ['synchronize', 'closed', 'reopened']) {
+      expect(nextSnapshot(merged, at(1, { state: 'OPEN' }), action)).toBeNull();
+      expect(nextSnapshot(merged, at(1, { state: 'CLOSED' }), action)).toBeNull();
+      expect(nextSnapshot(merged, at(2, { title: 'later' }), action)).toMatchObject({
+        title: 'later',
+        state: 'MERGED',
+      });
+    }
+  });
+
+  it('opens a closed one in the same second only for `reopened`', () => {
+    const closed = at(1, { state: 'CLOSED' });
+    expect(nextSnapshot(closed, at(1), 'edited')).toBeNull();
+    expect(nextSnapshot(closed, at(1), 'reopened')).toMatchObject({ state: 'OPEN' });
+    expect(nextSnapshot(closed, at(2), 'edited')).toMatchObject({ state: 'OPEN' });
+  });
+});

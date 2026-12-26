@@ -1,0 +1,104 @@
+import { Injectable } from '@nestjs/common';
+import { withDeadlockRetry } from '../../../core/prisma/deadlock.js';
+import { PrismaService } from '../../../core/prisma/prisma.service.js';
+import { nextSnapshot, type PullRequestSnapshot } from './pull-request-payload.js';
+
+export interface PullRequestEvent {
+  /** Both must match one `project_repos` row: that is what makes the event ours. */
+  repoId: bigint;
+  installationId: bigint;
+  number: number;
+  githubId: bigint;
+  action: string | null;
+  snapshot: PullRequestSnapshot;
+}
+
+export interface AppliedPullRequestEvent {
+  /** False when the event was older than the record, which then stays as it was. */
+  applied: boolean;
+  projectRepoId: string;
+  projectId: string;
+  pullRequestId: string;
+  /** The record before this event; null when this event created it. */
+  prev: PullRequestSnapshot | null;
+  /** The record now. */
+  next: PullRequestSnapshot;
+}
+
+const SNAPSHOT = {
+  title: true,
+  url: true,
+  authorLogin: true,
+  authorGithubId: true,
+  state: true,
+  draft: true,
+  headRef: true,
+  headSha: true,
+  baseRef: true,
+  isRevert: true,
+  isFork: true,
+  isBot: true,
+  githubUpdatedAt: true,
+} as const;
+
+/** `pull_requests`: one record per pull request of a connected repository (UL-322). */
+@Injectable()
+export class PullRequestsRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Brings the record up to date with one event, in one transaction. Null when no project is
+   * connected to the repository through that installation.
+   *
+   * Lock order (README "GitHub App for development"): the `project_repos` row, shared, so that a
+   * disconnect waits for the event or the event finds the row gone; then the pull request's row.
+   * The `project_repos` row must not be updated in here: two events that share its lock would each
+   * wait for the other.
+   */
+  applyEvent(event: PullRequestEvent): Promise<AppliedPullRequestEvent | null> {
+    const { number, snapshot } = event;
+    return withDeadlockRetry(() =>
+      this.prisma.$transaction(async (tx) => {
+        const [repo] = await tx.$queryRaw<{ id: string; projectId: string }[]>`
+          SELECT id, project_id AS "projectId" FROM project_repos
+          WHERE repo_id = ${event.repoId} AND installation_id = ${event.installationId}
+          FOR SHARE`;
+        if (!repo) return null;
+        const projectRepoId = repo.id;
+        const where = { projectRepoId_number: { projectRepoId, number } };
+
+        // Waits for another event that is inserting the same pull request.
+        const { count } = await tx.pullRequest.createMany({
+          data: [{ projectRepoId, number, githubId: event.githubId, ...snapshot }],
+          skipDuplicates: true,
+        });
+        await tx.$queryRaw`
+          SELECT id FROM pull_requests
+          WHERE project_repo_id = ${projectRepoId}::uuid AND number = ${number}
+          FOR UPDATE`;
+        const { id: pullRequestId, ...stored } = await tx.pullRequest.findUniqueOrThrow({
+          where,
+          select: { id: true, ...SNAPSHOT },
+        });
+        const result = { projectRepoId, projectId: repo.projectId, pullRequestId };
+        if (count === 1) return { ...result, applied: true, prev: null, next: stored };
+
+        const next = nextSnapshot(stored, snapshot, event.action);
+        if (!next) return { ...result, applied: false, prev: stored, next: stored };
+        await tx.pullRequest.update({ where, data: next, select: { id: true } });
+        return { ...result, applied: true, prev: stored, next };
+      }),
+    );
+  }
+
+  /** The repository's name and privacy as GitHub gave them last; writes only a difference. */
+  async refreshRepository(
+    projectRepoId: string,
+    { fullName, isPrivate }: { fullName: string; isPrivate: boolean },
+  ): Promise<void> {
+    await this.prisma.projectRepo.updateMany({
+      where: { id: projectRepoId, OR: [{ fullName: { not: fullName } }, { NOT: { isPrivate } }] },
+      data: { fullName, isPrivate },
+    });
+  }
+}
