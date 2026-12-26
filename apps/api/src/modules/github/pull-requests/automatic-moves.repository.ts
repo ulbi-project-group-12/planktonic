@@ -18,7 +18,7 @@ export interface AutomaticMoveResult {
 }
 
 /**
- * Moves the tasks of a pull request (UL-326, UL-327) to the end of the first column of the
+ * Moves the tasks of a pull request (UL-326, UL-327, UL-328) to the end of the first column of the
  * category, each with its version and one event in its history. Call it inside the transaction that
  * wrote the pull request, after `syncTaskLinks`: that has locked these tasks by id. The column is
  * locked after them, as a move by a person does.
@@ -35,19 +35,9 @@ export async function moveTasks(
     select: { id: true, column: { select: { id: true, name: true, category: true } } },
     orderBy: { id: 'asc' },
   });
-  // Written while the task was locked, so its time is that of the step, not of its transaction.
-  const takenBack = await tx.taskEvent.findMany({
-    where: {
-      taskId: { in: tasks.map(({ id }) => id) },
-      kind: TASK_STATUS_EVENT_KIND,
-      actorType: 'USER',
-      createdAt: { gt: since },
-      NOT: from.map((category) => ({ before: { path: ['category'], equals: category } })),
-    },
-    select: { taskId: true },
-  });
-  const kept = new Set(takenBack.map(({ taskId }) => taskId));
-  const free = tasks.filter(({ id }) => !kept.has(id));
+  const free = since
+    ? await notTakenBack(tx, tasks, from, since)
+    : await lastMovedByGithub(tx, tasks);
   const driving = onlyIf && (await drivingStates(tx, free));
   const moving = driving ? free.filter(({ id }) => onlyIf(driving.get(id) ?? [])) : free;
   if (moving.length === 0) return { moved: [], noColumn: false };
@@ -81,10 +71,61 @@ export async function moveTasks(
   return { moved, noColumn: false };
 }
 
+/** The tasks no person has moved out of a category that is not in `from` after `since`. */
+async function notTakenBack<T extends { id: string }>(
+  tx: Prisma.TransactionClient,
+  tasks: T[],
+  from: AutomaticMove['from'],
+  since: Date,
+): Promise<T[]> {
+  // Written while the task was locked, so its time is that of the step, not of its transaction.
+  const takenBack = await tx.taskEvent.findMany({
+    where: {
+      taskId: { in: tasks.map(({ id }) => id) },
+      kind: TASK_STATUS_EVENT_KIND,
+      actorType: 'USER',
+      createdAt: { gt: since },
+      NOT: from.map((category) => ({ before: { path: ['category'], equals: category } })),
+    },
+    select: { taskId: true },
+  });
+  const kept = new Set(takenBack.map(({ taskId }) => taskId));
+  return tasks.filter(({ id }) => !kept.has(id));
+}
+
+/**
+ * The tasks whose latest step between columns GitHub made, for a pull request we still have (UL-328).
+ * A disconnect empties `pullRequestId`: what else was open for the task then, nobody knows any more.
+ * Steps are written under the lock of the task, so the highest id is the latest.
+ */
+async function lastMovedByGithub<T extends { id: string }>(
+  tx: Prisma.TransactionClient,
+  tasks: T[],
+): Promise<T[]> {
+  const steps = await tx.task.findMany({
+    where: { id: { in: tasks.map(({ id }) => id) } },
+    select: {
+      id: true,
+      events: {
+        where: { kind: TASK_STATUS_EVENT_KIND },
+        orderBy: { id: 'desc' },
+        take: 1,
+        select: { actorType: true, pullRequestId: true },
+      },
+    },
+  });
+  const own = new Set(
+    steps
+      .filter(({ events: [last] }) => last?.actorType === 'GITHUB' && last.pullRequestId !== null)
+      .map(({ id }) => id),
+  );
+  return tasks.filter(({ id }) => own.has(id));
+}
+
 /**
  * The states of the pull requests that drive each task. A statement of its own after the lock of the
- * tasks, and the pull request of the event is written before that lock: so of two merges at once the
- * later one sees both.
+ * tasks, and the pull request of the event is written before that lock: so of two merges or closes
+ * at once the later one sees both.
  */
 async function drivingStates(
   tx: Prisma.TransactionClient,

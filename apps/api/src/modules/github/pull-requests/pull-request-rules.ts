@@ -1,5 +1,5 @@
-// When a pull request moves its tasks (UL-326, UL-327). Pure: the move itself, with its guards on
-// real rows, is in `automatic-moves.repository.ts`.
+// When a pull request moves its tasks (UL-326, UL-327, UL-328). Pure: the move itself, with its
+// guards on real rows, is in `automatic-moves.repository.ts`.
 import type { RepoRules } from '@app/contracts';
 import type { ColumnCategory, PrState } from '../../../generated/prisma/client.js';
 import type { TaskLinkChanges } from './pull-request-links.js';
@@ -32,8 +32,11 @@ export interface AutomaticMove {
   /**
    * The change on GitHub came after this moment. A person who has since taken the task back, out of
    * a category that is not in `from`, had the last word: the task stays.
+   *
+   * Null for a move that only undoes one: the task moves if its latest step was made by GitHub for a
+   * pull request we still have a record of, whenever that was.
    */
-  since: Date;
+  since: Date | null;
   /** Asked with the states of all pull requests that drive the task; without it, every task moves. */
   onlyIf?: (driving: PrState[]) => boolean;
 }
@@ -52,9 +55,10 @@ function changedAt({ receivedAt, next }: PullRequestChange): Date {
 }
 
 /**
- * The move an event asks for, or null. It follows from what changed in the record and not from the
- * action, since GitHub promises no order: a push that overtakes `ready_for_review` moves the task,
- * and the late event is then older than the record. A push without such a change moves nothing.
+ * The moves an event asks for; no task meets the conditions of two of them. They follow from what
+ * changed in the record and not from the action, since GitHub promises no order: a push that
+ * overtakes `ready_for_review` moves the task, and the late event is then older than the record. A
+ * push without such a change moves nothing.
  *
  * On first sight nothing is known to have changed: the pull request can be older than the
  * connection, and its task placed by a person. Then the event must be the change itself, or the
@@ -64,15 +68,16 @@ function changedAt({ receivedAt, next }: PullRequestChange): Date {
  * disconnected and connected to another project. GitHub's times are whole seconds of its own clock, so
  * a change in the very second of the connection can be taken for an earlier one.
  */
-export function automaticMove(change: PullRequestChange, rules: RepoRules): AutomaticMove | null {
+export function automaticMoves(change: PullRequestChange, rules: RepoRules): AutomaticMove[] {
   const { next, mergedAt, connectedAt } = change;
   // Also of one that a later event shows first.
-  if (next.githubUpdatedAt < connectedAt || (mergedAt && mergedAt < connectedAt)) return null;
-  const move =
-    next.state === 'OPEN'
-      ? rules.prOpenedToReview && moveToReview(change)
-      : rules.prMergedToDone && moveToDone(change);
-  return move && move.taskIds.length > 0 ? move : null;
+  if (next.githubUpdatedAt < connectedAt || (mergedAt && mergedAt < connectedAt)) return [];
+  const moves = [
+    // The way back undoes the move to review, so it has the same switch.
+    rules.prOpenedToReview && (next.state === 'OPEN' ? moveToReview(change) : moveBack(change)),
+    rules.prMergedToDone && next.state !== 'OPEN' && moveToDone(change),
+  ];
+  return moves.filter((move) => !!move && move.taskIds.length > 0) as AutomaticMove[];
 }
 
 /** A pull request that became ready, or a key added to one that is (UL-326). */
@@ -102,13 +107,22 @@ function moveToDone(change: PullRequestChange): AutomaticMove | null {
   const since = change.next.state === 'MERGED' ? mergedSince(change) : closedSince(change);
   return (
     since && {
-      taskIds: change.links.driving,
+      taskIds: drivenAtTheEnd(change),
       from: ['TODO', 'IN_PROGRESS', 'REVIEW'],
       to: 'DONE',
       since,
       onlyIf: isFinished,
     }
   );
+}
+
+/**
+ * The tasks the pull request drove when it was merged or closed. Only `closed` itself names them for
+ * certain: another event that shows the end first is from after it, so a key it adds may be too.
+ */
+function drivenAtTheEnd({ action, links }: PullRequestChange): string[] {
+  if (action === 'closed') return links.driving;
+  return links.driving.filter((id) => !links.newlyDriving.includes(id));
 }
 
 /**
@@ -130,6 +144,27 @@ function mergedSince(change: PullRequestChange): Date | null {
 const closedSince = ({ prev }: PullRequestChange): Date | null =>
   prev?.state === 'OPEN' ? new Date(0) : null;
 
+/**
+ * A pull request that was given up, and with it all work on the task that we know of (UL-328). The
+ * only move backwards: it takes a task out of Review that GitHub has put there and nobody has moved
+ * since. When that is not certain, the task stays.
+ */
+function moveBack(change: PullRequestChange): AutomaticMove | null {
+  const { prev, next } = change;
+  if (prev?.state !== 'OPEN' || next.state !== 'CLOSED') return null;
+  return {
+    taskIds: drivenAtTheEnd(change),
+    from: ['REVIEW'],
+    to: 'IN_PROGRESS',
+    since: null,
+    onlyIf: isGivenUp,
+  };
+}
+
 /** Of the pull requests that drive a task, none is open (a draft is) and at least one is merged. */
 export const isFinished = (driving: PrState[]): boolean =>
   driving.includes('MERGED') && !driving.includes('OPEN');
+
+/** All pull requests that drive a task were closed without a merge. */
+export const isGivenUp = (driving: PrState[]): boolean =>
+  driving.length > 0 && driving.every((state) => state === 'CLOSED');

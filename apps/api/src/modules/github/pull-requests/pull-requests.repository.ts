@@ -7,7 +7,7 @@ import { lockConnection, markApplied } from './event-transaction.repository.js';
 import { nextSnapshot, type PullRequestSnapshot } from './pull-request-payload.js';
 import type { TaskLinkChanges } from './pull-request-links.js';
 import { syncTaskLinks } from './pull-request-links.repository.js';
-import { automaticMove } from './pull-request-rules.js';
+import { automaticMoves } from './pull-request-rules.js';
 import {
   CiSuitesSchema,
   ciStateOf,
@@ -52,7 +52,7 @@ export interface AppliedPullRequestEvent {
   next: PullRequestSnapshot;
   /** What became of its links to tasks; null when the event was not applied. */
   links: TaskLinkChanges | null;
-  /** What it did to the tasks (UL-326, UL-327); null when it asked for no move. */
+  /** What it did to the tasks (UL-326, UL-327, UL-328); null when it asked for no move. */
   moves: AutomaticMoveResult | null;
 }
 
@@ -72,6 +72,11 @@ const SNAPSHOT = {
   githubUpdatedAt: true,
 } as const;
 
+const joinResults = (results: AutomaticMoveResult[]): AutomaticMoveResult => ({
+  moved: results.flatMap(({ moved }) => moved),
+  noColumn: results.some(({ noColumn }) => noColumn),
+});
+
 /** `pull_requests`: one record per pull request of a connected repository (UL-322). */
 @Injectable()
 export class PullRequestsRepository {
@@ -85,7 +90,9 @@ export class PullRequestsRepository {
    * Lock order (README "GitHub App for development"): the `project_repos` row, so that a
    * disconnect waits for the event or the event finds the row gone; then the pull request's row and
    * its review requests; then the tasks it is or becomes linked to, by id; then the links
-   * (`syncTaskLinks`) and the column its tasks move to (`moveTasks`).
+   * (`syncTaskLinks`) and the columns its tasks move to (`moveTasks`). A close can lock two of them,
+   * In progress and Done; nothing else that writes tasks does, and the events of one project go one
+   * after another, so no two transactions wait for each other's column.
    * Not a shared lock: the repository's name is written in here too, and two events that share the
    * lock would each wait for the other. So the events of one repository go one after another.
    */
@@ -174,9 +181,9 @@ export class PullRequestsRepository {
           firstSight: prev === null,
         });
         // A retry whose record was made anew after a reconnect: its move was decided the first time.
-        const move = marked
-          ? null
-          : automaticMove(
+        const wanted = marked
+          ? []
+          : automaticMoves(
               {
                 action: event.action,
                 receivedAt,
@@ -191,7 +198,9 @@ export class PullRequestsRepository {
               RepoRulesSchema.parse(repo.rules),
             );
         const source = { projectId: repo.projectId, pullRequestId, deliveryId: event.deliveryId };
-        const moves = move && (await moveTasks(tx, source, move));
+        const results: AutomaticMoveResult[] = [];
+        for (const move of wanted) results.push(await moveTasks(tx, source, move));
+        const moves = results.length === 0 ? null : joinResults(results);
         return { ...result, applied: true, prev, next, links, moves };
       }),
     );

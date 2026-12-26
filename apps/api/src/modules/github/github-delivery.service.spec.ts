@@ -85,6 +85,7 @@ class FakeQueue {
     const job = this.jobs.get(id);
     if (!job) return Promise.resolve(undefined);
     return Promise.resolve({
+      data: job.data,
       isFailed: () => Promise.resolve(job.state === 'failed'),
       isCompleted: () => Promise.resolve(job.state === 'completed'),
       remove: () => {
@@ -177,6 +178,24 @@ describe('GithubDeliveryService.receive (UL-318)', () => {
     await expect(deliver()).resolves.toBe('queued');
     expect(table.rows.get(DELIVERY_ID)?.status).toBe('PENDING');
     expect(queue.jobs.get(githubWebhookJobId(DELIVERY_ID))?.state).toBe('waiting');
+  });
+
+  it.each([
+    ['more, after a rollback', GITHUB_EVENT_STEPS + 1, GITHUB_EVENT_STEPS + 1],
+    ['fewer', GITHUB_EVENT_STEPS - 1, GITHUB_EVENT_STEPS],
+    ['none', undefined, GITHUB_EVENT_STEPS],
+  ])('keeps the greater number of steps when the ended job needed %s', async (_, had, steps) => {
+    await deliver();
+    table.rows.get(DELIVERY_ID)!.status = 'FAILED';
+    const job = queue.jobs.get(githubWebhookJobId(DELIVERY_ID))!;
+    job.state = 'failed';
+    job.data = { ...job.data, steps: had };
+
+    await deliver();
+    expect(queue.jobs.get(githubWebhookJobId(DELIVERY_ID))).toMatchObject({
+      state: 'waiting',
+      data: { steps },
+    });
   });
 
   it('queues a delivery set to FAILED by hand although its completed job is still there', async () => {

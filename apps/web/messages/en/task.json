@@ -51,7 +51,8 @@
       "failed": "Couldn’t move {key}",
       "noAnswer": "No answer from the server. Check your connection: the move may not have been saved.",
       "moving": "Moving {key}…",
-      "moved": "{key} moved"
+      "moved": "{key} moved",
+      "movedTo": "{key} moved to {column}, place {place} of {count}"
     }
   },
   "view": {

@@ -20,8 +20,8 @@ export interface GithubWebhookJob {
   deliveryId: string;
   event: string;
   /**
-   * `GITHUB_EVENT_STEPS` of the api that queued it, or of a newer worker that has begun it; absent in
-   * jobs from before UL-322.
+   * `GITHUB_EVENT_STEPS` of the api that queued it, or of a newer worker that has begun it, also when
+   * an older api queues it again; absent in jobs from before UL-322.
    */
   steps?: number;
 }
@@ -101,10 +101,10 @@ export class GithubDeliveryService {
     redelivered = false,
   ): Promise<void> {
     try {
-      if (redelivered) await this.removeEndedJob(deliveryId);
+      const needed = redelivered ? await this.removeEndedJob(deliveryId) : 0;
       await this.queue.add(
         GITHUB_WEBHOOK_JOB,
-        { deliveryId, event, steps: GITHUB_EVENT_STEPS },
+        { deliveryId, event, steps: Math.max(needed, GITHUB_EVENT_STEPS) },
         {
           jobId: githubWebhookJobId(deliveryId),
           attempts: 5,
@@ -127,10 +127,13 @@ export class GithubDeliveryService {
   /**
    * A job that has ended keeps its id in Redis, a failed one for 14 days, and would block a new one.
    * A completed one is there when the row was set to FAILED by hand (README, "Deploys").
-   * A job that waits or runs is left alone.
+   * A job that waits or runs is left alone. Returns the steps the removed job needed: after a rollback
+   * they can be more than this api knows, and an older worker must not settle the delivery (UL-328).
    */
-  private async removeEndedJob(deliveryId: string): Promise<void> {
+  private async removeEndedJob(deliveryId: string): Promise<number> {
     const job = await this.queue.getJob(githubWebhookJobId(deliveryId));
-    if (job && ((await job.isFailed()) || (await job.isCompleted()))) await job.remove();
+    if (!job || !((await job.isFailed()) || (await job.isCompleted()))) return 0;
+    await job.remove();
+    return job.data.steps ?? 0;
   }
 }

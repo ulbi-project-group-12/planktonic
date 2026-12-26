@@ -1,5 +1,5 @@
-// A project with a board and three tasks for the specs of the automatic moves (UL-326, UL-327): the
-// deliveries move the cards, and a person does through the api.
+// A project with a board and three tasks for the specs of the automatic moves (UL-326, UL-327, UL-328):
+// the deliveries move the cards, and a person does through the api.
 import { beforeEach, expect } from 'vitest';
 import { BASE_BOARD_COLUMNS } from '../../../src/core/prisma/base-board-columns.js';
 import type { ColumnCategory } from '../../../src/generated/prisma/client.js';
