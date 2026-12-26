@@ -637,17 +637,27 @@ older line would move it backwards, so deploys always name an explicit version (
 - **Rollback:** redeploy the previous known-good tag (the server layout is in
   [docs/server-setup.md](docs/server-setup.md#deploys)).
   1. **Through GitHub Actions (the usual way):** open **Actions → release**, pick the run of the
-     previous stable tag (e.g. `v0.1.0`) and click **Re-run all jobs**. `scripts/deploy.sh` pulls
-     the old images, skips migrations that are already applied, replaces the `api` and `web`
-     replicas one generation at a time and checks `/api/health` on every api replica.
+     previous stable tag (e.g. `v0.1.0`) and click **Re-run all jobs**. It builds the images of
+     that commit again and pushes them; `scripts/deploy.sh` then pulls them, skips migrations that
+     are already applied, replaces the `api` and `web` replicas one generation at a time and checks
+     `/api/health` on every api replica. GitHub allows a re-run only within 30 days of the first
+     run: for an older release use the manual run with a token (step 2), or publish a new tag.
   2. **By hand over SSH (when GitHub is down):**
 
      ```sh
      ssh deploy@<server-ip>
      cd /opt/app/prod
      git fetch --tags origin
-     DEPLOY_LOCKED=1 flock -w 900 ../.prod.deploy.lock sh -c 'set -e; git checkout -q --detach <previous-tag>; scripts/deploy.sh <previous-tag>'
+     DEPLOY_LOCKED=1 flock -w 900 ../.prod.deploy.lock sh -c 'set -e; git checkout -q --detach <previous-tag>; scripts/deploy.sh <previous-tag> --no-pull'
      ```
+
+     The previous version is normally still on the server, so `--no-pull` needs no registry. It
+     may be gone if the other stack cleaned up during a deploy that could not record it (a release
+     older than this cleanup, or a failed write). Then, and for an older version, use step 1 (within its 30 days), or pull it by hand with a token that has `read:packages`. Run
+     `read -rs TOKEN` alone and paste the token at its silent prompt (never type it into a
+     command), then run the command above without `--no-pull` and with `printf '%s' "$TOKEN" |`
+     in front of it, and `unset TOKEN`. `scripts/deploy.sh` reads it from stdin for one
+     `docker login` and does not store it.
 
   3. **The database (expand/contract):** `scripts/deploy.sh` runs the migrations as a gate before it
      touches the running replicas: if a migration fails, the deploy stops, `.env` keeps the old

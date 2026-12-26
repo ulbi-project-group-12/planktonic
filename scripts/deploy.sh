@@ -88,8 +88,10 @@ set_version() {
   fi
 }
 restore() { [[ -n "$previous" ]] && set_version "$previous" && log "APP_VERSION back to ${previous}"; }
-# Tags every stack's cleanup keeps, beside .env (git-ignored by `.env*`, kept by the checkout).
-remember() { # $1 = PREVIOUS or FAILED, $2 = tag
+# Records beside .env (git-ignored by `.env*`, kept by the checkout). Every stack's cleanup keeps
+# the tags of PREVIOUS, REPLACING and FAILED; UNPASSED, a tag that went live and failed its check,
+# only stops it from becoming PREVIOUS.
+remember() { # $1 = PREVIOUS, REPLACING, FAILED or UNPASSED, $2 = tag
   local rest tmp=.env.keep-tags.tmp
   rest=$(grep -v "^$1=" .env.keep-tags 2>/dev/null || true)
   # Written beside and renamed, so a full disk never empties the file.
@@ -136,6 +138,9 @@ if $pull; then
     log "WARNING: could not read the free space of every image disk; deploying without that check"
   fi
 fi
+# Recorded before .env stops naming it: a cleanup next door keeps it while the containers of the
+# old tag are replaced, before PREVIOUS is written (UL-1032).
+[[ -z "$previous" ]] || remember REPLACING "$previous"
 trap 'status=$?; ((status == 0)) || restore' EXIT
 set_version "$tag"
 
@@ -159,11 +164,18 @@ dc up -d --no-deps s3-init >/dev/null
 
 # 3. Migration gate
 log "migrating"
-if ! dc run --rm --no-deps migrate; then
+migrated=true
+# Shown as it comes (a long or stuck migration, a cancelled job) and kept for the code below.
+migrate_output=$(dc run --rm --no-deps migrate 2>&1 | tee >(cat >&2)) || migrated=false
+failed_recorded() { grep -q '^FAILED=.' .env.keep-tags 2>/dev/null; }
+if ! $migrated; then
   echo "deploy: migration failed; the running replicas were not touched" >&2
-  remember FAILED "$tag" # `migrate resolve` runs from this image
+  # FAILED is the image `migrate resolve` runs from: the one whose migration failed (P3018). A later
+  # deploy that only stops on it (P3009), or fails for another reason, does not take its place.
+  if [[ "$migrate_output" == *P3018* ]] || ! failed_recorded; then remember FAILED "$tag"; fi
   exit 1
 fi
+! failed_recorded || remember FAILED "" # nothing is left to resolve
 
 # 4. Rolling replacement
 health() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1" 2>/dev/null || echo gone; }
@@ -235,11 +247,18 @@ roll web 1
 # the way back is a deploy of the previous tag.
 previous_tag=$previous
 previous=
-# For the rollback; a redeploy of the same tag keeps the older record.
-[[ -z "$previous_tag" || "$previous_tag" == "$tag" ]] || remember PREVIOUS "$previous_tag"
+# For the rollback; a redeploy of the same tag, or replacing one that failed its check, keeps the
+# older record.
+unpassed=$(sed -n 's/^UNPASSED=//p' .env.keep-tags 2>/dev/null || true)
+[[ -z "$previous_tag" || "$previous_tag" == "$tag" || "$previous_tag" == "$unpassed" ]] ||
+  remember PREVIOUS "$previous_tag"
 failed_check() {
+  local back
+  remember UNPASSED "$tag"
+  back=$(sed -n 's/^PREVIOUS=//p' .env.keep-tags 2>/dev/null || true)
+  [[ "$back" != "$tag" ]] || back=""
   echo "deploy: $1" >&2
-  echo "deploy: ${tag} is running but failed the check; to roll back, deploy ${previous_tag:-the previous tag}" >&2
+  echo "deploy: ${tag} is running but failed the check; to roll back, deploy ${back:-the previous tag}" >&2
   exit 1
 }
 
@@ -269,6 +288,7 @@ for id in "${api_containers[@]}"; do
 done
 
 log "${project}: ${tag} is live on ${host}"
+[[ "$unpassed" != "$tag" ]] || remember UNPASSED ""
 
 # 6. Remove old images; the previous tag stays for a rollback
 clean_images "$tag" "$previous_tag"

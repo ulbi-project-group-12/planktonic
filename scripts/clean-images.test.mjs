@@ -5,10 +5,12 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  closeSync,
   copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   writeFileSync,
 } from 'node:fs';
@@ -21,7 +23,7 @@ const tagOf = (n) => `sha-${String(n).padStart(2, '0')}`;
 
 // State in FAKE_STATE (JSON): images [{ref, id, created}], containers [{id, image, ref}],
 // free (GB), freeContainerd (GB), freePerImage (GB), failRm [refs], failInspect, failPs,
-// failImages [repository], failMigrate, failDf (path suffix), rmDelay (ms), onRm {path, text},
+// failImages [repository], rmStatus, failMigrate, migrateError, migrateSeenIn, failDf (path suffix), rmDelay (ms), onRm {path, text},
 // calls [argv].
 const FAKE_DOCKER = `#!/usr/bin/env node
 const fs = require('fs');
@@ -49,7 +51,7 @@ if (a[0] === 'inspect') {
 }
 if (a[0] === 'image' && a[1] === 'rm') {
   const ref = a[2];
-  if (a.length !== 3 || s.failRm.includes(ref)) done('', 1);
+  if (a.length !== 3 || s.failRm.includes(ref)) done('', s.rmStatus || 1);
   if (s.rmDelay) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, s.rmDelay);
   if (s.onRm) fs.writeFileSync(s.onRm.path, s.onRm.text);
   s.images = s.images.filter((i) => i.ref !== ref);
@@ -57,7 +59,14 @@ if (a[0] === 'image' && a[1] === 'rm') {
   done();
 }
 if (a[0] === 'compose') {
-  if (s.failMigrate && a.includes('run')) done('', 1);
+  // A migration that ends well only once its own line has reached the file of the deploy's stderr.
+  if (s.migrateSeenIn && a.includes('run')) {
+    fs.writeSync(1, 'long migration\\n');
+    const seen = () => fs.readFileSync(s.migrateSeenIn, 'utf8').includes('long migration');
+    for (let i = 0; i < 200 && !seen(); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    done('', seen() ? 0 : 1);
+  }
+  if (s.failMigrate && a.includes('run')) done(s.migrateError, 1);
   if (a.includes('ps')) {
     const svc = a[a.length - 1];
     done(s.containers.filter((c) => c.svc === svc).map((c) => c.id).join('\\n'));
@@ -104,14 +113,14 @@ for (const path of process.argv.slice(3)) {
 }
 process.exit(status);
 `,
-    curl: '#!/bin/sh\necho 200\n',
+    curl: '#!/bin/sh\necho "${CURL_CODE:-200}"\n',
     grep: `#!/bin/sh
 case "$FAIL_GREP:$*" in used:*"-e sha256:"* | tags:*"-e sha-"*) exit 2 ;; esac
 exec /usr/bin/grep "$@"
 `,
     mv: '#!/bin/sh\n[ -z "$FAIL_MV" ] || exit 1\nexec /bin/mv "$@"\n',
-    // Not on a Mac without coreutils; records the limit each call got.
-    timeout: '#!/bin/sh\necho "$1" >>"$FAKE_STATE.timeouts"\nshift\nexec "$@"\n',
+    // Not on a Mac without coreutils; records the limit and the command of each call.
+    timeout: '#!/bin/sh\necho "$1 $3" >>"$FAKE_STATE.timeouts"\nshift\nexec "$@"\n',
     // deploy.sh uses GNU `sed -i`; BSD sed (macOS) needs an empty suffix.
     ...(process.platform === 'darwin' && {
       sed: '#!/bin/sh\nif [ "$1" = -i ]; then shift; exec /usr/bin/sed -i "" "$@"; fi\nexec /usr/bin/sed "$@"\n',
@@ -140,10 +149,11 @@ exec /usr/bin/grep "$@"
       ...state,
     }),
   );
-  const run = (script, args = [], extraEnv = {}) => {
+  const run = (script, args = [], extraEnv = {}, stderr = 'pipe') => {
     const result = spawnSync('bash', [join(app, 'scripts', script), ...args], {
       encoding: 'utf8',
       input: '',
+      stdio: ['pipe', 'pipe', stderr],
       env: {
         PATH: `${bin}:${process.env.PATH}`,
         FAKE_STATE: stateFile,
@@ -155,9 +165,14 @@ exec /usr/bin/grep "$@"
     const after = JSON.parse(readFileSync(stateFile, 'utf8'));
     return {
       status: result.status,
-      output: result.stdout + result.stderr,
+      output: result.stdout + (result.stderr ?? ''),
       calls: after.calls,
-      limits: () => readFileSync(`${stateFile}.timeouts`, 'utf8').trim().split('\n').map(Number),
+      /** [seconds, docker command] of each call that had a time limit. */
+      limits: () =>
+        readFileSync(`${stateFile}.timeouts`, 'utf8')
+          .trim()
+          .split('\n')
+          .map((line) => [Number(line.split(' ')[0]), line.split(' ')[1]]),
       tags: (repo) =>
         after.images
           .filter((i) => i.ref.startsWith(`${PREFIX}-${repo}:`))
@@ -181,8 +196,8 @@ const builds = (repo, count) =>
 const tags = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => tagOf(from + i));
 
 describe('clean-images.sh', () => {
-  it('keeps the 10 newest by creation time and removes the rest, oldest first', () => {
-    const { run } = setup({ images: [...builds('web', 13), ...builds('api', 12)] });
+  it('keeps the 2 newest sha-* by creation time and removes the rest, oldest first', () => {
+    const { run } = setup({ images: [...builds('web', 5), ...builds('api', 4)] });
     const r = run('clean-images.sh');
     assert.equal(r.status, 0, r.output);
     assert.deepEqual(r.removed, [
@@ -191,19 +206,63 @@ describe('clean-images.sh', () => {
     ]);
   });
 
-  it('keeps release tags, other tags and other repositories', () => {
+  /** The releases removed of these, given as [tag, day of creation]. */
+  const removedReleases = (releases) =>
+    setup({ images: releases.map(([tag, day]) => image('web', tag, day)) })
+      .run('clean-images.sh')
+      .removed.map((ref) => ref.split(':')[1])
+      .sort();
+
+  it('keeps the 2 highest release versions, whenever they were created', () => {
+    // The older line was built last.
+    const releases = [
+      ['v0.0.3-rc.2', 1],
+      ['v0.0.2-rc.1', 4],
+      ['v0.10.0', 2],
+      ['v0.9.0', 3],
+    ];
+    assert.deepEqual(removedReleases(releases), ['v0.0.2-rc.1', 'v0.0.3-rc.2']);
+  });
+
+  it('orders release candidates by number and the final release after them', () => {
+    const rc = (n) => [`v0.0.6-rc.${n}`, 5];
+    // All with one creation time, as a cached build leaves them.
+    assert.deepEqual(removedReleases([rc(10), rc(9), rc(2), rc(1)]), [rc(1)[0], rc(2)[0]]);
+    assert.deepEqual(removedReleases([rc(3), ['v0.0.6', 5], rc(2), ['v0.0.5', 5]]), [
+      'v0.0.5',
+      'v0.0.6-rc.2',
+    ]);
+    assert.deepEqual(removedReleases([rc(2), rc(1), ['v0.0.7-rc.1', 5]]), [rc(1)[0]]);
+  });
+
+  it('keeps an old release that a container or a stack uses', () => {
+    const images = [1, 2, 3, 4, 5, 6].map((n) => image('web', `v0.${n}.0`, n));
+    const s = setup({
+      images,
+      containers: [{ id: 'c1', image: 'sha256:web-v0.1.0', ref: 'x' }],
+      env: { APP_VERSION: 'v0.2.0' },
+    });
+    writeFileSync(join(s.root, 'prod', '.env.keep-tags'), 'PREVIOUS=v0.3.0\n');
+    assert.deepEqual(s.run('clean-images.sh').removed, [`${PREFIX}-web:v0.4.0`]);
+  });
+
+  it('keeps other tags, however old, and other repositories', () => {
     const others = [
-      image('web', 'v0.1.0', 1),
       image('web', 'latest', 1),
+      image('web', 'vnext', 1),
+      image('web', 'vtest', 2),
+      image('web', 'vintage', 3),
+      image('web', 'dev-v1', 1),
+      image('web', '0.1.0', 1),
       { ref: 'other/image:sha-old', id: 'sha256:other', created: '2020-01-01' },
     ];
-    const r = setup({ images: [...others, ...builds('web', 11)] }).run('clean-images.sh');
+    const r = setup({ images: [...others, ...builds('web', 3)] }).run('clean-images.sh');
     assert.deepEqual(r.removed, [`${PREFIX}-web:sha-01`]);
   });
 
   it('keeps images of containers, by id or by name', () => {
     const { run } = setup({
-      images: builds('web', 14),
+      images: builds('web', 6),
       containers: [
         { id: 'c1', image: 'sha256:web-sha-01', ref: 'whatever' },
         { id: 'c2', image: 'sha256:moved', ref: `${PREFIX}-web:sha-02` },
@@ -216,7 +275,7 @@ describe('clean-images.sh', () => {
   });
 
   it('keeps the given tags and APP_VERSION of this and the neighbouring stacks', () => {
-    const s = setup({ images: builds('web', 15), env: { APP_VERSION: 'sha-02' } });
+    const s = setup({ images: builds('web', 7), env: { APP_VERSION: 'sha-02' } });
     writeFileSync(join(s.root, 'prod', '.env'), 'APP_VERSION="sha-03"\n');
     const r = s.run('clean-images.sh', ['sha-01', 'sha-04']);
     assert.deepEqual(r.removed, [`${PREFIX}-web:sha-05`]);
@@ -247,7 +306,7 @@ describe('clean-images.sh', () => {
   });
 
   it('exits 1 when a repository cannot be listed, and cleans the other one', () => {
-    const images = [...builds('web', 11), ...builds('api', 11)];
+    const images = [...builds('web', 3), ...builds('api', 3)];
     const r = setup({ images, failImages: [`${PREFIX}-web`] }).run('clean-images.sh');
     assert.equal(r.status, 1);
     assert.deepEqual(r.removed, [`${PREFIX}-api:sha-01`]);
@@ -265,7 +324,7 @@ describe('clean-images.sh', () => {
   });
 
   it('reads the tags again before every removal', () => {
-    const s = setup({ images: builds('web', 13) });
+    const s = setup({ images: builds('web', 5) });
     const state = JSON.parse(readFileSync(join(s.root, 'state.json'), 'utf8'));
     state.onRm = { path: join(s.root, 'prod', '.env'), text: 'APP_VERSION=sha-02\n' };
     writeFileSync(join(s.root, 'state.json'), JSON.stringify(state));
@@ -276,18 +335,35 @@ describe('clean-images.sh', () => {
   });
 
   it('limits every docker call by the time left', () => {
-    const r = setup({ images: builds('web', 11) }).run('clean-images.sh', [], {
+    const r = setup({ images: builds('web', 3) }).run('clean-images.sh', [], {
       CLEAN_IMAGES_SECONDS: '20',
     });
     assert.equal(r.limits().length, 5);
     assert.ok(
-      r.limits().every((s) => s > 0 && s <= 20),
+      r.limits().every(([s]) => s > 0 && s <= 20),
       String(r.limits()),
     );
   });
 
+  it('gives a removal longer than other calls', () => {
+    const r = setup({ images: builds('web', 3) }).run('clean-images.sh');
+    for (const [seconds, command] of r.limits())
+      assert.equal(seconds, command === 'image' ? 60 : 30, command);
+  });
+
+  it('says that a removal that ran out of time may still finish', () => {
+    const r = setup({
+      images: builds('web', 3),
+      failRm: [`${PREFIX}-web:sha-01`],
+      rmStatus: 124,
+    }).run('clean-images.sh');
+    assert.equal(r.status, 1);
+    assert.match(r.output, /sha-01 did not finish in time; Docker may still complete it/);
+    assert.doesNotMatch(r.output, /could not remove/);
+  });
+
   it('starts no docker call for the next repository when the time is up', () => {
-    const images = [...builds('web', 12), ...builds('api', 12)];
+    const images = [...builds('web', 4), ...builds('api', 4)];
     const r = setup({ images, rmDelay: 6500 }).run('clean-images.sh', [], {
       CLEAN_IMAGES_SECONDS: '6',
     });
@@ -298,7 +374,7 @@ describe('clean-images.sh', () => {
 
   it('keeps the image and stops when grep fails', () => {
     for (const FAIL_GREP of ['used', 'tags']) {
-      const r = setup({ images: builds('web', 12) }).run('clean-images.sh', [], { FAIL_GREP });
+      const r = setup({ images: builds('web', 3) }).run('clean-images.sh', [], { FAIL_GREP });
       assert.equal(r.status, 1, r.output);
       assert.match(r.output, /cannot compare image names \(grep 2\)/);
       assert.deepEqual(r.removed, []);
@@ -306,19 +382,24 @@ describe('clean-images.sh', () => {
   });
 
   it('logs a failing rm, goes on and exits 1', () => {
-    const r = setup({ images: builds('web', 13), failRm: [`${PREFIX}-web:sha-01`] }).run(
+    const r = setup({ images: builds('web', 5), failRm: [`${PREFIX}-web:sha-01`] }).run(
       'clean-images.sh',
     );
     assert.equal(r.status, 1);
     assert.match(r.output, /could not remove .*sha-01/);
-    assert.deepEqual(r.tags('web').sort(), ['sha-01', ...tags(4, 13)]);
+    assert.deepEqual(r.tags('web').sort(), ['sha-01', ...tags(4, 5)]);
   });
 
   it('removes at most CLEAN_IMAGES_MAX images, half per repository, within the time limit', () => {
-    const images = [...builds('web', 25), ...builds('api', 25)];
+    // Per repository 8 old releases and 8 old builds, the releases created before the builds.
+    const images = ['web', 'api'].flatMap((repo) => [
+      ...builds(repo, 10).map((i) => ({ ...i, created: `2026-02${i.created.slice(7)}` })),
+      ...Array.from({ length: 10 }, (_, n) => image(repo, `v0.${n}.0`, n + 1)),
+    ]);
     const r = setup({ images }).run('clean-images.sh');
     assert.equal(r.removed.length, 20);
-    assert.equal(r.tags('api').length, 15);
+    // Oldest first across both kinds: the 8 releases, then 2 builds.
+    assert.deepEqual(r.tags('api').sort(), [...tags(3, 10), 'v0.8.0', 'v0.9.0']);
     const late = setup({ images }).run('clean-images.sh', [], { CLEAN_IMAGES_SECONDS: '0' });
     assert.deepEqual(late.removed, []);
   });
@@ -328,7 +409,7 @@ describe('deploy.sh', () => {
   const env = { APP_VERSION: 'sha-01', API_REPLICAS: '1' };
 
   it('cleans up after a deploy, keeping the new and the previous tag', () => {
-    const s = setup({ images: builds('web', 14), env });
+    const s = setup({ images: builds('web', 6), env });
     const r = s.run('deploy.sh', ['sha-02']);
     assert.equal(r.status, 0, r.output);
     assert.deepEqual(
@@ -342,8 +423,8 @@ describe('deploy.sh', () => {
   });
 
   it('succeeds when the cleanup fails', () => {
-    const s = setup({ images: builds('web', 12), env, failRm: [`${PREFIX}-web:sha-02`] });
-    const r = s.run('deploy.sh', ['sha-12']);
+    const s = setup({ images: builds('web', 5), env, failRm: [`${PREFIX}-web:sha-02`] });
+    const r = s.run('deploy.sh', ['sha-05']);
     assert.equal(r.status, 0, r.output);
     assert.match(r.output, /image cleanup incomplete/);
   });
@@ -370,18 +451,18 @@ describe('deploy.sh', () => {
   });
 
   it('records the previous tag, which a later cleanup keeps', () => {
-    const s = setup({ images: builds('web', 14), env });
-    assert.equal(s.run('deploy.sh', ['sha-14']).status, 0);
-    assert.equal(s.run('deploy.sh', ['sha-14']).status, 0); // a redeploy keeps the record
-    writeFileSync(join(s.app, '.env'), `IMAGE_PREFIX=${PREFIX}\nAPP_VERSION=sha-14\n`);
+    const s = setup({ images: builds('web', 6), env });
+    assert.equal(s.run('deploy.sh', ['sha-06']).status, 0);
+    assert.equal(s.run('deploy.sh', ['sha-06']).status, 0); // a redeploy keeps the record
+    writeFileSync(join(s.app, '.env'), `IMAGE_PREFIX=${PREFIX}\nAPP_VERSION=sha-06\n`);
     const r = s.run('clean-images.sh');
     assert.ok(r.tags('web').includes('sha-01'), r.output);
   });
 
   it('records the tag of a failed migration, which a later cleanup keeps', () => {
     const s = setup({
-      images: builds('web', 14),
-      env: { APP_VERSION: 'sha-14' },
+      images: builds('web', 6),
+      env: { APP_VERSION: 'sha-06' },
       failMigrate: true,
     });
     assert.equal(s.run('deploy.sh', ['sha-02']).status, 1);
@@ -390,6 +471,94 @@ describe('deploy.sh', () => {
       r.removed,
       ['sha-01', 'sha-03', 'sha-04'].map((t) => `${PREFIX}-web:${t}`),
     );
+  });
+
+  it('records the tag it replaces before .env stops naming it', () => {
+    const s = setup({ images: builds('web', 6), env, failMigrate: true });
+    // PREVIOUS names another tag; a cleanup next door must still see the running one.
+    writeFileSync(join(s.app, '.env.keep-tags'), 'PREVIOUS=sha-03\n');
+    assert.equal(s.run('deploy.sh', ['sha-02']).status, 1);
+    assert.match(readFileSync(join(s.app, '.env.keep-tags'), 'utf8'), /^REPLACING=sha-01$/m);
+    writeFileSync(join(s.app, '.env'), `IMAGE_PREFIX=${PREFIX}\n`);
+    // Kept: sha-01 replaced, sha-02 failed, sha-03 previous, sha-05 and sha-06 newest.
+    assert.deepEqual(s.run('clean-images.sh').removed, [`${PREFIX}-web:sha-04`]);
+  });
+
+  it('keeps the last version that passed as PREVIOUS, not one that failed its check', () => {
+    const s = setup({ images: builds('web', 6), env });
+    const deploy = (tag, CURL_CODE = '200') => s.run('deploy.sh', [tag], { CURL_CODE });
+    const previous = () =>
+      /^PREVIOUS=(.*)$/m.exec(readFileSync(join(s.app, '.env.keep-tags'), 'utf8'))[1];
+    assert.equal(deploy('sha-02', '503').status, 1);
+    assert.equal(deploy('sha-03', '503').status, 1);
+    const good = deploy('sha-04');
+    assert.equal(good.status, 0, good.output);
+    assert.equal(previous(), 'sha-01');
+    assert.ok(good.tags('web').includes('sha-01'), good.output);
+    deploy('sha-05');
+    assert.equal(previous(), 'sha-04');
+    // A redeploy that passes clears the mark.
+    deploy('sha-06', '503');
+    deploy('sha-06');
+    deploy('sha-04');
+    assert.equal(previous(), 'sha-06');
+  });
+
+  it('names the recorded PREVIOUS after a failed check, also of a redeploy', () => {
+    const s = setup({ images: builds('web', 6), env });
+    const deploy = (tag) => s.run('deploy.sh', [tag], { CURL_CODE: '503' }).output;
+    assert.match(deploy('sha-02'), /to roll back, deploy sha-01$/m);
+    assert.match(deploy('sha-03'), /to roll back, deploy sha-01$/m);
+    assert.match(deploy('sha-01'), /to roll back, deploy the previous tag$/m, 'never itself');
+    // A redeploy that fails its check does not take the place of the recorded one.
+    writeFileSync(join(s.app, '.env.keep-tags'), 'PREVIOUS=sha-05\nUNPASSED=sha-01\n');
+    assert.match(deploy('sha-03'), /to roll back, deploy sha-05$/m);
+    s.run('deploy.sh', ['sha-04']);
+    assert.match(readFileSync(join(s.app, '.env.keep-tags'), 'utf8'), /^PREVIOUS=sha-05$/m);
+    assert.match(deploy('sha-05'), /to roll back, deploy sha-04$/m);
+  });
+
+  it('names no tag after a failed check without a record', () => {
+    const s = setup({ env: { API_REPLICAS: '1' } });
+    const r = s.run('deploy.sh', ['sha-02'], { CURL_CODE: '503' });
+    assert.match(r.output, /to roll back, deploy the previous tag$/m);
+  });
+
+  it('shows the migrate output while the migration still runs, and only once', () => {
+    const s = setup({ env });
+    const log = join(s.root, 'stderr.log');
+    const file = join(s.root, 'state.json');
+    const state = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...state, migrateSeenIn: log }));
+    const fd = openSync(log, 'a');
+    const r = s.run('deploy.sh', ['sha-02'], {}, fd);
+    closeSync(fd);
+    const output = r.output + readFileSync(log, 'utf8');
+    assert.equal(r.status, 0, output);
+    assert.equal(output.split('long migration').length, 2, output);
+  });
+
+  it('keeps FAILED on the migration that failed until a migration passes', () => {
+    const s = setup({ env });
+    const failed = () =>
+      /^FAILED=(.*)$/m.exec(readFileSync(join(s.app, '.env.keep-tags'), 'utf8'))[1];
+    const deploy = (tag, migrateError) => {
+      const file = join(s.root, 'state.json');
+      const state = JSON.parse(readFileSync(file, 'utf8'));
+      const failMigrate = migrateError !== undefined;
+      writeFileSync(file, JSON.stringify({ ...state, failMigrate, migrateError }));
+      return s.run('deploy.sh', [tag]);
+    };
+    deploy('sha-02', 'P1001 cannot reach the database');
+    assert.equal(failed(), 'sha-02');
+    assert.match(deploy('sha-03', 'Error: P3018 failed to apply').output, /P3018 failed to apply/);
+    assert.equal(failed(), 'sha-03');
+    deploy('sha-04', 'Error: P3009 found failed migrations');
+    assert.equal(failed(), 'sha-03');
+    deploy('sha-05');
+    assert.equal(failed(), '');
+    deploy('sha-06', 'Error: P3009 found failed migrations');
+    assert.equal(failed(), 'sha-06');
   });
 
   it('records PREVIOUS and FAILED without dropping each other', () => {
@@ -406,15 +575,15 @@ describe('deploy.sh', () => {
     };
     deploy('sha-12', false);
     deploy('sha-02', true);
-    assert.deepEqual(keep(), ['FAILED=sha-02', 'PREVIOUS=sha-01']);
+    assert.deepEqual(keep(), ['FAILED=sha-02', 'PREVIOUS=sha-01', 'REPLACING=sha-12']);
     deploy('sha-13', false);
-    assert.deepEqual(keep(), ['FAILED=sha-02', 'PREVIOUS=sha-12']);
+    assert.deepEqual(keep(), ['FAILED=', 'PREVIOUS=sha-12', 'REPLACING=sha-12']);
   });
 
   it('leaves the record whole when it cannot be written, and keeps a quoted previous tag', () => {
-    const s = setup({ images: builds('web', 14), env: { ...env, APP_VERSION: '"sha-01"' } });
+    const s = setup({ images: builds('web', 6), env: { ...env, APP_VERSION: '"sha-01"' } });
     writeFileSync(join(s.app, '.env.keep-tags'), 'FAILED=sha-03\n');
-    const r = s.run('deploy.sh', ['sha-14'], { FAIL_MV: '1' });
+    const r = s.run('deploy.sh', ['sha-06'], { FAIL_MV: '1' });
     assert.equal(r.status, 0, r.output);
     assert.match(r.output, /could not record PREVIOUS=sha-01/);
     assert.equal(readFileSync(join(s.app, '.env.keep-tags'), 'utf8'), 'FAILED=sha-03\n');
@@ -440,7 +609,7 @@ describe('deploy.sh', () => {
   });
 
   it('cleans up first on a full disk, then deploys', () => {
-    const s = setup({ images: builds('web', 14), env, free: 3, freePerImage: 1 });
+    const s = setup({ images: builds('web', 6), env, free: 3, freePerImage: 1 });
     const r = s.run('deploy.sh', ['sha-02']);
     assert.equal(r.status, 0, r.output);
     assert.match(r.output, /removing old images first/);
