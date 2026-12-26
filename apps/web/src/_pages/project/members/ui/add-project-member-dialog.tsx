@@ -90,7 +90,8 @@ export function AddProjectMemberDialog({
         onClick: close,
       }}
     >
-      <div className="flex flex-col gap-3">
+      {/* One height for loading, the list and a failure: the buttons stay put (UL-836). */}
+      <div className="flex min-h-48 flex-col gap-3">
         {candidates.isPending ? (
           <div className="flex flex-col gap-2" role="status" aria-label={t('loading')}>
             <Skeleton className="h-10 w-full" />

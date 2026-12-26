@@ -289,11 +289,11 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
         <Typography as="p" size="body-s" color="text-secondary">
           {t('subtitle')}
         </Typography>
+        {/* Always here: a refused role change must not move the rows under a finger (UL-836). */}
+        <p role="alert" className="min-h-10 text-body-s leading-5 text-danger">
+          {roleError ? `${t('changeRoleFailed')}. ${roleError}` : null}
+        </p>
       </div>
-
-      {roleError ? (
-        <Alert palette="danger" title={t('changeRoleFailed')} description={roleError} />
-      ) : null}
 
       <Table
         data={members.data}
@@ -377,7 +377,8 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
             onClick: closeRemoval,
           }}
         >
-          <div className="flex flex-col gap-3" aria-busy={removeMember.isPending}>
+          {/* The room for a failure is kept, so it moves no button of the window (UL-836). */}
+          <div className="flex min-h-48 flex-col gap-3" aria-busy={removeMember.isPending}>
             <Typography as="p" className="wrap-anywhere">
               {t('removeDialog.body', { name: removal.member.name })}
             </Typography>
@@ -421,7 +422,7 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
           onClick: closeLeave,
         }}
       >
-        <div className="flex flex-col gap-3" aria-busy={leave.isPending}>
+        <div className="flex min-h-48 flex-col gap-3" aria-busy={leave.isPending}>
           <Typography as="p">{t('leave.body')}</Typography>
           {/* A 404 closes the window: the person is out already, nothing failed. */}
           {leave.isError && !hasApiStatus(leave.error, 404) ? (

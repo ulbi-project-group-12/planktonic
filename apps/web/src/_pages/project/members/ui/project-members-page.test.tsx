@@ -384,12 +384,16 @@ describe('ProjectMembersSection role, remove and leave', () => {
     expect(bodies[0]).toEqual({ role: 'ADMIN' });
 
     // The second change fails: the row must return to the server's ADMIN, not stay MEMBER.
+    // The message lands in a block that was there before, so the table does not move.
+    const slot = screen.getByRole('alert');
+    expect(slot).toBeEmptyDOMElement();
+    expect(slot).toHaveClass('min-h-10');
     fail = true;
     await user.click(screen.getByRole('button', { name: 'Role: Admin, Bob Member' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Member' }));
 
-    const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Couldn’t change the role');
+    await waitFor(() => expect(slot).toHaveTextContent('Couldn’t change the role'));
+    expect(screen.getByRole('alert')).toBe(slot);
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Role: Admin, Bob Member' })).toBeInTheDocument();
     });
@@ -431,6 +435,7 @@ describe('ProjectMembersSection role, remove and leave', () => {
     dialog = screen.getByRole('dialog', { name: 'Remove from project?' });
     await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
     expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+    expect(within(dialog).getByRole('alert').parentElement).toHaveClass('min-h-48');
 
     fail = false;
     await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
