@@ -12,4 +12,5 @@ export const GithubGetConnection200Status = {
   unavailable: 'unavailable',
   disconnected: 'disconnected',
   choosing: 'choosing',
+  connected: 'connected',
 } as const;

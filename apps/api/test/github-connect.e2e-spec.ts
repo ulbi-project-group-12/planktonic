@@ -58,6 +58,8 @@ beforeAll(async () => {
     await import('../src/modules/github/connect/github-connect.connection.js');
   const { GithubConnectRepository } =
     await import('../src/modules/github/connect/github-connect.repository.js');
+  const { ProjectReposRepository } =
+    await import('../src/modules/github/project-repos.repository.js');
   const store = new GithubConnectStore(new MemoryRedis());
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(AccessTokenVerifier)
@@ -81,6 +83,8 @@ beforeAll(async () => {
       findProject: () => Promise.resolve({ projectId: 'web', workspaceId: 'acme' }),
       saveInstallations: () => Promise.resolve(),
     })
+    .overrideProvider(ProjectReposRepository)
+    .useValue({ findByProject: () => Promise.resolve(null) })
     .compile();
   app = configureApp(moduleRef.createNestApplication({ logger: false }));
   await app.listen(0, '127.0.0.1');
@@ -180,8 +184,14 @@ it('sends a return without a flow to the start page, uncached', async () => {
 });
 
 it('needs a session for everything but the two returns', async () => {
-  for (const path of ['', '/connect', '/connect/complete']) {
-    const method = path === '' ? 'GET' : 'POST';
+  for (const [method, path] of [
+    ['GET', ''],
+    ['POST', '/connect'],
+    ['POST', '/connect/complete'],
+    ['PUT', '/repository'],
+    ['PATCH', ''],
+    ['DELETE', '/repository'],
+  ] as const) {
     expect((await fetch(`${base}${PROJECT}${path}`, { method })).status).toBe(401);
   }
 });

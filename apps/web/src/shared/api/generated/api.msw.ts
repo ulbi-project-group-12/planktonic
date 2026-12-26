@@ -482,6 +482,18 @@ import type {
   GithubCompleteConnect502,
   GithubCompleteConnect503,
   GithubCompleteConnectBody,
+  GithubConnectRepository400,
+  GithubConnectRepository401,
+  GithubConnectRepository403,
+  GithubConnectRepository404,
+  GithubConnectRepository409,
+  GithubConnectRepository502,
+  GithubConnectRepository503,
+  GithubConnectRepositoryBody,
+  GithubDisconnectRepository400,
+  GithubDisconnectRepository401,
+  GithubDisconnectRepository403,
+  GithubDisconnectRepository404,
   GithubGetConnection200,
   GithubGetConnection400,
   GithubGetConnection401,
@@ -492,9 +504,15 @@ import type {
   GithubStartConnect401,
   GithubStartConnect403,
   GithubStartConnect404,
+  GithubStartConnect409,
   GithubStartConnect502,
   GithubStartConnect503,
   GithubStartConnectBody,
+  GithubUpdateConnection400,
+  GithubUpdateConnection401,
+  GithubUpdateConnection403,
+  GithubUpdateConnection404,
+  GithubUpdateConnectionBody,
   HealthLive200,
   HealthReady200,
   HealthReady503,
@@ -9288,7 +9306,12 @@ export const getFilesSignResponseMock400 = (
 export const getGithubGetConnectionResponseMock = (
   overrideResponse: Partial<Extract<GithubGetConnection200, object>> = {},
 ): GithubGetConnection200 => ({
-  status: faker.helpers.arrayElement(['unavailable', 'disconnected', 'choosing'] as const),
+  status: faker.helpers.arrayElement([
+    'unavailable',
+    'disconnected',
+    'choosing',
+    'connected',
+  ] as const),
   canManage: faker.datatype.boolean(),
   candidates: faker.helpers.arrayElement([
     Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
@@ -9301,13 +9324,35 @@ export const getGithubGetConnectionResponseMock = (
     undefined,
   ]),
   truncated: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
+  repository: faker.helpers.arrayElement([
+    {
+      repoId: faker.helpers.fromRegExp('^[1-9]\\d{0,18}$'),
+      fullName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      isPrivate: faker.datatype.boolean(),
+      url: faker.internet.url(),
+    },
+    undefined,
+  ]),
+  notifyChannel: faker.helpers.arrayElement([
+    {
+      id: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      isArchived: faker.datatype.boolean(),
+    },
+    null,
+  ]),
   ...overrideResponse,
 });
 
 export const getGithubGetConnectionResponseMock200 = (
   overrideResponse: Partial<Extract<GithubGetConnection200, object>> = {},
 ): GithubGetConnection200 => ({
-  status: faker.helpers.arrayElement(['unavailable', 'disconnected', 'choosing'] as const),
+  status: faker.helpers.arrayElement([
+    'unavailable',
+    'disconnected',
+    'choosing',
+    'connected',
+  ] as const),
   canManage: faker.datatype.boolean(),
   candidates: faker.helpers.arrayElement([
     Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
@@ -9320,6 +9365,23 @@ export const getGithubGetConnectionResponseMock200 = (
     undefined,
   ]),
   truncated: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
+  repository: faker.helpers.arrayElement([
+    {
+      repoId: faker.helpers.fromRegExp('^[1-9]\\d{0,18}$'),
+      fullName: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      isPrivate: faker.datatype.boolean(),
+      url: faker.internet.url(),
+    },
+    undefined,
+  ]),
+  notifyChannel: faker.helpers.arrayElement([
+    {
+      id: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      isArchived: faker.datatype.boolean(),
+    },
+    null,
+  ]),
   ...overrideResponse,
 });
 
@@ -9383,6 +9445,84 @@ export const getGithubGetConnectionResponseMock404 = (
 export const getGithubGetConnectionResponseMock503 = (
   overrideResponse: Partial<Extract<GithubGetConnection503, object>> = {},
 ): GithubGetConnection503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getGithubUpdateConnectionResponseMock400 = (
+  overrideResponse: Partial<Extract<GithubUpdateConnection400, object>> = {},
+): GithubUpdateConnection400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getGithubUpdateConnectionResponseMock401 = (
+  overrideResponse: Partial<Extract<GithubUpdateConnection401, object>> = {},
+): GithubUpdateConnection401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getGithubUpdateConnectionResponseMock403 = (
+  overrideResponse: Partial<Extract<GithubUpdateConnection403, object>> = {},
+): GithubUpdateConnection403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getGithubUpdateConnectionResponseMock404 = (
+  overrideResponse: Partial<Extract<GithubUpdateConnection404, object>> = {},
+): GithubUpdateConnection404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -9486,6 +9626,27 @@ export const getGithubStartConnectResponseMock403 = (
 export const getGithubStartConnectResponseMock404 = (
   overrideResponse: Partial<Extract<GithubStartConnect404, object>> = {},
 ): GithubStartConnect404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getGithubStartConnectResponseMock409 = (
+  overrideResponse: Partial<Extract<GithubStartConnect409, object>> = {},
+): GithubStartConnect409 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -9724,6 +9885,253 @@ export const getGithubCompleteConnectResponseMock502 = (
 export const getGithubCompleteConnectResponseMock503 = (
   overrideResponse: Partial<Extract<GithubCompleteConnect503, object>> = {},
 ): GithubCompleteConnect503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getGithubConnectRepositoryResponseMock400 = (): GithubConnectRepository400 =>
+  faker.helpers.arrayElement([
+    {
+      statusCode: faker.helpers.arrayElement([400] as const),
+      code: faker.helpers.arrayElement(['validation.failed'] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+          params: faker.helpers.arrayElement([
+            {
+              ...{
+                [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+                  faker.string.alpha({ length: { min: 10, max: 20 } }),
+                  faker.number.float({ fractionDigits: 2 }),
+                ]),
+              },
+            },
+            undefined,
+          ]),
+          message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+    },
+    {
+      statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  ]);
+
+export const getGithubConnectRepositoryResponseMock401 = (
+  overrideResponse: Partial<Extract<GithubConnectRepository401, object>> = {},
+): GithubConnectRepository401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getGithubConnectRepositoryResponseMock403 = (
+  overrideResponse: Partial<Extract<GithubConnectRepository403, object>> = {},
+): GithubConnectRepository403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getGithubConnectRepositoryResponseMock404 = (
+  overrideResponse: Partial<Extract<GithubConnectRepository404, object>> = {},
+): GithubConnectRepository404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getGithubConnectRepositoryResponseMock409 = (
+  overrideResponse: Partial<Extract<GithubConnectRepository409, object>> = {},
+): GithubConnectRepository409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getGithubConnectRepositoryResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getGithubConnectRepositoryResponseMock502 = (
+  overrideResponse: Partial<Extract<GithubConnectRepository502, object>> = {},
+): GithubConnectRepository502 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getGithubConnectRepositoryResponseMock503 = (
+  overrideResponse: Partial<Extract<GithubConnectRepository503, object>> = {},
+): GithubConnectRepository503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getGithubDisconnectRepositoryResponseMock400 = (
+  overrideResponse: Partial<Extract<GithubDisconnectRepository400, object>> = {},
+): GithubDisconnectRepository400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getGithubDisconnectRepositoryResponseMock401 = (
+  overrideResponse: Partial<Extract<GithubDisconnectRepository401, object>> = {},
+): GithubDisconnectRepository401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getGithubDisconnectRepositoryResponseMock403 = (
+  overrideResponse: Partial<Extract<GithubDisconnectRepository403, object>> = {},
+): GithubDisconnectRepository403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getGithubDisconnectRepositoryResponseMock404 = (
+  overrideResponse: Partial<Extract<GithubDisconnectRepository404, object>> = {},
+): GithubDisconnectRepository404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -34392,6 +34800,180 @@ export const getGithubGetConnectionMockHandler503 = (
   );
 };
 
+export const getGithubUpdateConnectionMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, GithubUpdateConnectionBody>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string }, GithubUpdateConnectionBody>(
+    '*/api/workspaces/:slug/projects/:key/github',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, GithubUpdateConnectionBody>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getGithubUpdateConnectionMockHandler204 = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, GithubUpdateConnectionBody>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string }, GithubUpdateConnectionBody>(
+    '*/api/workspaces/:slug/projects/:key/github',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, GithubUpdateConnectionBody>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getGithubUpdateConnectionMockHandler400 = (
+  overrideResponse?:
+    | GithubUpdateConnection400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, GithubUpdateConnectionBody>
+        >[0],
+      ) => Promise<GithubUpdateConnection400> | GithubUpdateConnection400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string }, GithubUpdateConnectionBody>(
+    '*/api/workspaces/:slug/projects/:key/github',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, GithubUpdateConnectionBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGithubUpdateConnectionResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGithubUpdateConnectionMockHandler401 = (
+  overrideResponse?:
+    | GithubUpdateConnection401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, GithubUpdateConnectionBody>
+        >[0],
+      ) => Promise<GithubUpdateConnection401> | GithubUpdateConnection401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string }, GithubUpdateConnectionBody>(
+    '*/api/workspaces/:slug/projects/:key/github',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, GithubUpdateConnectionBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGithubUpdateConnectionResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGithubUpdateConnectionMockHandler403 = (
+  overrideResponse?:
+    | GithubUpdateConnection403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, GithubUpdateConnectionBody>
+        >[0],
+      ) => Promise<GithubUpdateConnection403> | GithubUpdateConnection403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string }, GithubUpdateConnectionBody>(
+    '*/api/workspaces/:slug/projects/:key/github',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, GithubUpdateConnectionBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGithubUpdateConnectionResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGithubUpdateConnectionMockHandler404 = (
+  overrideResponse?:
+    | GithubUpdateConnection404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, GithubUpdateConnectionBody>
+        >[0],
+      ) => Promise<GithubUpdateConnection404> | GithubUpdateConnection404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string }, GithubUpdateConnectionBody>(
+    '*/api/workspaces/:slug/projects/:key/github',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, GithubUpdateConnectionBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGithubUpdateConnectionResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getGithubStartConnectMockHandler = (
   overrideResponse?:
     | GithubStartConnect200
@@ -34566,6 +35148,36 @@ export const getGithubStartConnectMockHandler404 = (
             : overrideResponse
           : getGithubStartConnectResponseMock404(),
         { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGithubStartConnectMockHandler409 = (
+  overrideResponse?:
+    | GithubStartConnect409
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, GithubStartConnectBody>
+        >[0],
+      ) => Promise<GithubStartConnect409> | GithubStartConnect409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string }, GithubStartConnectBody>(
+    '*/api/workspaces/:slug/projects/:key/github/connect',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, GithubStartConnectBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGithubStartConnectResponseMock409(),
+        { status: 409 },
       );
     },
     options,
@@ -34956,6 +35568,438 @@ export const getGithubCompleteConnectMockHandler503 = (
             : overrideResponse
           : getGithubCompleteConnectResponseMock503(),
         { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGithubConnectRepositoryMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, GithubConnectRepositoryBody>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, GithubConnectRepositoryBody>(
+    '*/api/workspaces/:slug/projects/:key/github/repository',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, GithubConnectRepositoryBody>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getGithubConnectRepositoryMockHandler204 = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, GithubConnectRepositoryBody>
+        >[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, GithubConnectRepositoryBody>(
+    '*/api/workspaces/:slug/projects/:key/github/repository',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, GithubConnectRepositoryBody>
+      >[0],
+    ) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getGithubConnectRepositoryMockHandler400 = (
+  overrideResponse?:
+    | GithubConnectRepository400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, GithubConnectRepositoryBody>
+        >[0],
+      ) => Promise<GithubConnectRepository400> | GithubConnectRepository400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, GithubConnectRepositoryBody>(
+    '*/api/workspaces/:slug/projects/:key/github/repository',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, GithubConnectRepositoryBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGithubConnectRepositoryResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGithubConnectRepositoryMockHandler401 = (
+  overrideResponse?:
+    | GithubConnectRepository401
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, GithubConnectRepositoryBody>
+        >[0],
+      ) => Promise<GithubConnectRepository401> | GithubConnectRepository401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, GithubConnectRepositoryBody>(
+    '*/api/workspaces/:slug/projects/:key/github/repository',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, GithubConnectRepositoryBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGithubConnectRepositoryResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGithubConnectRepositoryMockHandler403 = (
+  overrideResponse?:
+    | GithubConnectRepository403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, GithubConnectRepositoryBody>
+        >[0],
+      ) => Promise<GithubConnectRepository403> | GithubConnectRepository403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, GithubConnectRepositoryBody>(
+    '*/api/workspaces/:slug/projects/:key/github/repository',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, GithubConnectRepositoryBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGithubConnectRepositoryResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGithubConnectRepositoryMockHandler404 = (
+  overrideResponse?:
+    | GithubConnectRepository404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, GithubConnectRepositoryBody>
+        >[0],
+      ) => Promise<GithubConnectRepository404> | GithubConnectRepository404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, GithubConnectRepositoryBody>(
+    '*/api/workspaces/:slug/projects/:key/github/repository',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, GithubConnectRepositoryBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGithubConnectRepositoryResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGithubConnectRepositoryMockHandler409 = (
+  overrideResponse?:
+    | GithubConnectRepository409
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, GithubConnectRepositoryBody>
+        >[0],
+      ) => Promise<GithubConnectRepository409> | GithubConnectRepository409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, GithubConnectRepositoryBody>(
+    '*/api/workspaces/:slug/projects/:key/github/repository',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, GithubConnectRepositoryBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGithubConnectRepositoryResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGithubConnectRepositoryMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, GithubConnectRepositoryBody>
+        >[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, GithubConnectRepositoryBody>(
+    '*/api/workspaces/:slug/projects/:key/github/repository',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, GithubConnectRepositoryBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGithubConnectRepositoryResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGithubConnectRepositoryMockHandler502 = (
+  overrideResponse?:
+    | GithubConnectRepository502
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, GithubConnectRepositoryBody>
+        >[0],
+      ) => Promise<GithubConnectRepository502> | GithubConnectRepository502),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, GithubConnectRepositoryBody>(
+    '*/api/workspaces/:slug/projects/:key/github/repository',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, GithubConnectRepositoryBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGithubConnectRepositoryResponseMock502(),
+        { status: 502 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGithubConnectRepositoryMockHandler503 = (
+  overrideResponse?:
+    | GithubConnectRepository503
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, GithubConnectRepositoryBody>
+        >[0],
+      ) => Promise<GithubConnectRepository503> | GithubConnectRepository503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ slug: string; key: string }, GithubConnectRepositoryBody>(
+    '*/api/workspaces/:slug/projects/:key/github/repository',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, GithubConnectRepositoryBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGithubConnectRepositoryResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGithubDisconnectRepositoryMockHandler = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/github/repository',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getGithubDisconnectRepositoryMockHandler204 = (
+  overrideResponse?:
+    | void
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<void> | void),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/github/repository',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      if (typeof overrideResponse === 'function') {
+        await overrideResponse(info);
+      }
+
+      return new HttpResponse(null, { status: 204 });
+    },
+    options,
+  );
+};
+
+export const getGithubDisconnectRepositoryMockHandler400 = (
+  overrideResponse?:
+    | GithubDisconnectRepository400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<GithubDisconnectRepository400> | GithubDisconnectRepository400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/github/repository',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGithubDisconnectRepositoryResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGithubDisconnectRepositoryMockHandler401 = (
+  overrideResponse?:
+    | GithubDisconnectRepository401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<GithubDisconnectRepository401> | GithubDisconnectRepository401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/github/repository',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGithubDisconnectRepositoryResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGithubDisconnectRepositoryMockHandler403 = (
+  overrideResponse?:
+    | GithubDisconnectRepository403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<GithubDisconnectRepository403> | GithubDisconnectRepository403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/github/repository',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGithubDisconnectRepositoryResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGithubDisconnectRepositoryMockHandler404 = (
+  overrideResponse?:
+    | GithubDisconnectRepository404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0],
+      ) => Promise<GithubDisconnectRepository404> | GithubDisconnectRepository404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ slug: string; key: string }>(
+    '*/api/workspaces/:slug/projects/:key/github/repository',
+    async (info: Parameters<HttpResponseResolver<{ slug: string; key: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGithubDisconnectRepositoryResponseMock404(),
+        { status: 404 },
       );
     },
     options,
@@ -49575,8 +50619,11 @@ export const getApiMock = () => [
   getFilesDownloadMockHandler(),
   getFilesSignMockHandler(),
   getGithubGetConnectionMockHandler(),
+  getGithubUpdateConnectionMockHandler(),
   getGithubStartConnectMockHandler(),
   getGithubCompleteConnectMockHandler(),
+  getGithubConnectRepositoryMockHandler(),
+  getGithubDisconnectRepositoryMockHandler(),
   getHealthLiveMockHandler(),
   getHealthReadyMockHandler(),
   getMentionListMineMockHandler(),

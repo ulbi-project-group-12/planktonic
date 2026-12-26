@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   CompleteGithubConnectRequestSchema,
+  ConnectGithubRepositoryRequestSchema,
   GithubConnectionResponseSchema,
   GithubIdSchema,
+  RepoRulesSchema,
+  UpdateGithubConnectionRequestSchema,
 } from './github.js';
 
 describe('GitHub connection contracts (UL-313)', () => {
@@ -33,6 +36,29 @@ describe('GitHub connection contracts (UL-313)', () => {
     expect(
       parse({ status: 'choosing', canManage: true, candidates: [candidate], truncated: false }),
     ).toBe(true);
-    expect(parse({ status: 'connected', canManage: true })).toBe(false);
+    expect(parse({ status: 'connected', canManage: true, notifyChannel: null })).toBe(true);
+    expect(parse({ status: 'other', canManage: true })).toBe(false);
+  });
+
+  it('reads stored rules without keys as both on (UL-314)', () => {
+    expect(RepoRulesSchema.parse({})).toEqual({ prOpenedToReview: true, prMergedToDone: true });
+    const off = { prOpenedToReview: false, prMergedToDone: false };
+    expect(RepoRulesSchema.parse(off)).toEqual(off);
+    expect(RepoRulesSchema.safeParse({ prMergedToDone: 'false' }).success).toBe(false);
+  });
+
+  it('takes a repository id and a channel id to connect, and a channel id to change (UL-314)', () => {
+    const notifyChannelId = '01936f5e-7b2a-7c3d-8e4f-5a6b7c8d9e0f';
+    const connect = (body: object) => ConnectGithubRepositoryRequestSchema.safeParse(body).success;
+    const change = (body: object) => UpdateGithubConnectionRequestSchema.safeParse(body).success;
+    expect(connect({ repoId: '7', notifyChannelId })).toBe(true);
+    for (const repoId of ['0', 7, undefined]) {
+      expect(connect({ repoId, notifyChannelId })).toBe(false);
+    }
+    expect(change({ notifyChannelId })).toBe(true);
+    for (const invalid of [undefined, null, 'general']) {
+      expect(connect({ repoId: '7', notifyChannelId: invalid })).toBe(false);
+      expect(change({ notifyChannelId: invalid })).toBe(false);
+    }
   });
 });

@@ -414,6 +414,16 @@ the person (403 or 404, e.g. an organization's IP allow list) is skipped and `tr
 
 `GET …/projects/:key/github` shows those repositories to that admin only.
 
+**Choosing the repository** (UL-314, `project-repos.*`). `PUT …/github/repository` takes one of those
+repositories and a channel for the notifications. The installation is asked, with a token for that
+repository alone, whether it still has it; the token is not stored. A project has one repository
+and a repository one project (`project_repos`, two unique indexes). `PATCH …/github` changes the
+channel, `DELETE …/github/repository` disconnects. The connection outlives its channel and the
+person who made it.
+
+Lock order of every transaction that touches `project_repos`: the caller's memberships, the project
+(only when connecting), the `project_repos` row, then the rows that hang on it, and the channel last.
+
 ### Webhook
 
 GitHub posts every event to `POST /api/github/webhooks` (`GithubWebhookController`, UL-317). The

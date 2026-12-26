@@ -11,6 +11,7 @@ import { ActorContext } from '../../../core/access/actor-context.js';
 import type { Env } from '../../../core/config/env.js';
 import type { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
 import { GithubAppService } from '../github-app.service.js';
+import type { ProjectReposRepository } from '../project-repos.repository.js';
 import type { GithubConnectConnection } from './github-connect.connection.js';
 import type { GithubConnectRepository } from './github-connect.repository.js';
 import { type BrowserReturn, GithubConnectService, type Step } from './github-connect.service.js';
@@ -33,10 +34,14 @@ function setup(env: Partial<Env> = {}) {
     'bob:web': 'ADMIN',
     'mia:web': 'MEMBER',
   };
+  const channelMembers = new Set<string>();
   const access = new AccessService({
-    findWorkspaceRole: () => Promise.resolve('MEMBER'),
+    // `olga` owns the workspace and is in no project.
+    findWorkspaceRole: (userId: string) => Promise.resolve(userId === 'olga' ? 'OWNER' : 'MEMBER'),
     findProjectRole: (userId: string, _workspaceId: string, projectId: string) =>
       Promise.resolve(projectRoles[`${userId}:${projectId}`] ?? null),
+    findChannelRole: (userId: string) =>
+      Promise.resolve(channelMembers.has(userId) ? 'MEMBER' : null),
   } as unknown as AccessRepository);
   const values: Partial<Env> = {
     APP_PUBLIC_URL: APP,
@@ -47,6 +52,9 @@ function setup(env: Partial<Env> = {}) {
   };
   const config = { get: (name: keyof Env) => values[name] } as unknown as ConfigService<Env, true>;
   const saved: UserInstallation[] = [];
+  const repo: { connected: Awaited<ReturnType<ProjectReposRepository['findByProject']>> } = {
+    connected: null,
+  };
   const consume = vi.fn(() => Promise.resolve({ allowed: true }));
   const service = new GithubConnectService(
     config,
@@ -81,8 +89,9 @@ function setup(env: Partial<Env> = {}) {
         } as unknown as GithubAppService),
     new GithubUserClient(config),
     { consume } as unknown as RateLimiter,
+    { findByProject: () => Promise.resolve(repo.connected) } as unknown as ProjectReposRepository,
   );
-  return { service, redis, github, projectRoles, saved, consume };
+  return { service, redis, github, projectRoles, saved, consume, repo, channelMembers };
 }
 
 type Setup = ReturnType<typeof setup>;
@@ -527,6 +536,91 @@ describe('GithubConnectService (UL-313)', () => {
         impersonation,
       );
       expect(status).toBe(403);
+    });
+  });
+
+  describe('a connected repository (UL-314)', () => {
+    const channel = {
+      id: 'channel',
+      name: 'prs',
+      type: 'PUBLIC' as 'PUBLIC' | 'PRIVATE',
+      workspaceId: 'acme-id',
+      projectId: 'web',
+      archivedAt: null,
+    };
+    const connected = { repoId: 7n, fullName: 'acme-org/web', isPrivate: true };
+
+    it('is shown to a manager in place of the candidates, also with connecting switched off', async () => {
+      const one = setup({ GITHUB_APP_CLIENT_ID: undefined });
+      one.repo.connected = { ...connected, notifyChannel: channel };
+      await expect(one.service.getConnection('acme', 'WEB', 'bob')).resolves.toEqual({
+        status: 'connected',
+        canManage: true,
+        repository: {
+          repoId: '7',
+          fullName: 'acme-org/web',
+          isPrivate: true,
+          url: 'https://github.com/acme-org/web',
+        },
+        notifyChannel: { id: 'channel', name: 'prs', isArchived: false },
+      });
+    });
+
+    it('is not shown to a member who does not manage it', async () => {
+      test.repo.connected = { ...connected, notifyChannel: channel };
+      await expect(test.service.getConnection('acme', 'WEB', 'mia')).resolves.toEqual({
+        status: 'disconnected',
+        canManage: false,
+      });
+    });
+
+    it('does not name even a public channel to a workspace admin outside the project', async () => {
+      test.repo.connected = { ...connected, notifyChannel: channel };
+      await expect(test.service.getConnection('acme', 'WEB', 'olga')).resolves.toMatchObject({
+        status: 'connected',
+        canManage: true,
+        repository: { fullName: 'acme-org/web' },
+        notifyChannel: null,
+      });
+    });
+
+    it('stops another trip to GitHub at the start and at the end', async () => {
+      const ticket = ticketOf(
+        await comeBack(test, await test.service.start('acme', 'WEB', 'alice', false)),
+      );
+      test.repo.connected = { ...connected, notifyChannel: channel };
+      const refused = { status: 409, code: 'github.project_already_connected' };
+      for (const install of [false, true]) {
+        await expect(refusal(test.service.start('acme', 'WEB', 'alice', install))).resolves.toEqual(
+          refused,
+        );
+      }
+      // Somebody else's ticket still says nothing about the project.
+      await expect(
+        refusal(test.service.complete('acme', 'WEB', 'alice', 't'.repeat(43))),
+      ).resolves.toEqual(STATE_INVALID);
+      await expect(refusal(test.service.complete('acme', 'WEB', 'alice', ticket))).resolves.toEqual(
+        refused,
+      );
+      expect(test.github.requests).toEqual([]);
+      expect(test.saved).toEqual([]);
+    });
+
+    it('does not name a closed channel to a manager outside it, nor a channel that is gone', async () => {
+      const closed = { ...channel, type: 'PRIVATE' as const };
+      for (const notifyChannel of [closed, null]) {
+        test.repo.connected = { ...connected, notifyChannel };
+        const { status, notifyChannel: shown } = await test.service.getConnection(
+          'acme',
+          'WEB',
+          'bob',
+        );
+        expect([status, shown]).toEqual(['connected', null]);
+      }
+      test.channelMembers.add('bob');
+      test.repo.connected = { ...connected, notifyChannel: closed };
+      const own = await test.service.getConnection('acme', 'WEB', 'bob');
+      expect(own.notifyChannel?.name).toBe('prs');
     });
   });
 

@@ -220,6 +220,11 @@ export const ERROR_MESSAGES = {
   'github.installation_missing': 'The app is not installed on any GitHub account you can access',
   'github.installation_suspended': 'The app is suspended on every GitHub account you can access',
   'github.upstream_failed': 'GitHub did not answer as expected',
+  'github.repo_not_accessible': 'This repository cannot be connected',
+  'github.project_already_connected': 'This project already has a repository',
+  'github.repo_already_connected': 'This repository is already connected to another project',
+  'github.not_connected': 'No repository is connected to this project',
+  'github.notify_channel_invalid': 'Pick an active channel of this project that you can read',
 
   'standup.manage_forbidden': 'Standup settings change forbidden',
   'standup.channel_invalid': 'Pick an active public channel of this project',

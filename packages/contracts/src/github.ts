@@ -46,15 +46,46 @@ export const GithubRepositoryCandidateSchema = z.object({
 
 export type GithubRepositoryCandidate = z.infer<typeof GithubRepositoryCandidateSchema>;
 
+/** `PUT …/github/repository`: one of the caller's own `candidates`. */
+export const ConnectGithubRepositoryRequestSchema = z.object({
+  repoId: GithubIdSchema,
+  /** An active PUBLIC or PRIVATE channel of this project that the caller reads. */
+  notifyChannelId: z.uuid(),
+});
+
+export type ConnectGithubRepositoryRequest = z.infer<typeof ConnectGithubRepositoryRequestSchema>;
+
+/** `PATCH …/github`. */
+export const UpdateGithubConnectionRequestSchema = z.object({ notifyChannelId: z.uuid() });
+
+export type UpdateGithubConnectionRequest = z.infer<typeof UpdateGithubConnectionRequestSchema>;
+
+/** What a pull request does to its task; a stored connection without a key uses the default. */
+export const RepoRulesSchema = z.object({
+  prOpenedToReview: z.boolean().default(true),
+  prMergedToDone: z.boolean().default(true),
+});
+
+export type RepoRules = z.infer<typeof RepoRulesSchema>;
+
 /** `GET …/github`: the GitHub connection of a project, as the caller may see it. */
 export const GithubConnectionResponseSchema = z.object({
   /** `unavailable`: this server cannot connect GitHub. `choosing`: `candidates` are ready. */
-  status: z.enum(['unavailable', 'disconnected', 'choosing']),
+  status: z.enum(['unavailable', 'disconnected', 'choosing', 'connected']),
   canManage: z.boolean(),
   /** With `choosing` only, for the admin who went through GitHub. */
   candidates: z.array(GithubRepositoryCandidateSchema).optional(),
   /** There are more repositories than `candidates` lists. */
   truncated: z.boolean().optional(),
+  /** With `connected` only. */
+  repository: z
+    .object({ repoId: GithubIdSchema, fullName: z.string(), isPrivate: z.boolean(), url: z.url() })
+    .optional(),
+  /** With `connected` only; null when the channel is gone or the caller may not know it. */
+  notifyChannel: z
+    .object({ id: z.uuid(), name: z.string(), isArchived: z.boolean() })
+    .nullable()
+    .optional(),
 });
 
 export type GithubConnectionResponse = z.infer<typeof GithubConnectionResponseSchema>;
