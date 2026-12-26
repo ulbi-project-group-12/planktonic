@@ -55,8 +55,8 @@ export class NotificationService {
   ) {}
 
   /**
-   * The levels of many recipients in one query. A caller that notifies a whole channel reads them
-   * once and passes them to every `notify()`, instead of one query per person.
+   * The levels of many recipients, read together. A caller that notifies a whole channel reads them
+   * once and passes them to every `notify()`, instead of reading them for each person.
    */
   channelLevels(
     channelId: string,

@@ -4,30 +4,12 @@ import { openOnDistinctInstances, type BoundBrowser } from '../support/instances
 import { loginAsSeedUser } from '../support/login.js';
 import { t } from '../support/messages.js';
 import { seedUsers, seedWorkspace } from '../support/seed-users.js';
+import { socketConnected } from '../support/socket.js';
 
 // UL-299 on the two-api stand (`pnpm e2e:multi`): the owner drags a card to another column, and it
 // moves on the board the member has open in a browser bound to the other api replica.
 
 const PROJECT_PATH = `/workspaces/${seedWorkspace.slug}/projects/DEV`;
-
-/**
- * Resolves once the page's socket is accepted: an event sent before that is not for this page. The
- * server's «connect» packet of Socket.IO comes over the transport in use at that moment.
- */
-async function socketConnected(page: Page): Promise<void> {
-  const isConnect = (packet: string) => packet.includes('40{"sid"');
-  await Promise.any([
-    page.waitForResponse(
-      async (response) =>
-        response.url().includes('/socket.io/') && isConnect(await response.text().catch(() => '')),
-    ),
-    page.waitForEvent('websocket').then((socket) =>
-      socket.waitForEvent('framereceived', {
-        predicate: ({ payload }) => isConnect(payload.toString()),
-      }),
-    ),
-  ]);
-}
 
 function cardIn(page: Page, column: string, title: string) {
   return page.getByRole('region', { name: column, exact: true }).getByRole('link', { name: title });

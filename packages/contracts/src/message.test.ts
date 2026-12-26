@@ -191,6 +191,28 @@ describe('GetMessagesQuery', () => {
     expect(GetMessagesQuery.safeParse(query).success).toBe(false);
   });
 
+  describe('aroundMessageId (UL-861)', () => {
+    const id = '019a8f00-0000-7000-8000-000000000001';
+
+    it('accepts a message id alone and with a limit', () => {
+      expect(GetMessagesQuery.parse({ aroundMessageId: id, limit: '50' })).toEqual({
+        aroundMessageId: id,
+        limit: 50,
+      });
+    });
+
+    it.each(['', '42', 'not-a-uuid', `${id}0`])('rejects %j', (value) => {
+      expect(GetMessagesQuery.safeParse({ aroundMessageId: value }).success).toBe(false);
+    });
+
+    it.each([{ afterSeq: '0' }, { beforeSeq: '10' }, { aroundSeq: '5' }])(
+      'rejects it together with %j',
+      (cursor) => {
+        expect(GetMessagesQuery.safeParse({ aroundMessageId: id, ...cursor }).success).toBe(false);
+      },
+    );
+  });
+
   it('rejects afterSeq and beforeSeq together', () => {
     expect(GetMessagesQuery.safeParse({ afterSeq: '10', beforeSeq: '20' }).success).toBe(false);
   });

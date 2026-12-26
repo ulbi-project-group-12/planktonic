@@ -1274,6 +1274,40 @@ describe('a channel that has gone calm (UL-796)', () => {
     expect(tab.count()).toBe(2);
   });
 
+  it.each(['is hidden', 'has no network'])(
+    'a list that %s leaves the shared check to the next one (UL-837)',
+    async (what) => {
+      tab.queryClient.mount();
+      const id = '019a8f00-0000-7000-8000-0000000000e3';
+      const [listed] =
+        tab.queryClient.getQueryData<ListChannelsResponse>(getChannelListQueryKey('team', 'WEB')) ??
+        [];
+      if (!listed) throw new Error('no channel');
+      let loads = 0;
+      const stop = observeOther(tab, () => {
+        loads += 1;
+        return Promise.resolve([{ ...listed, id }]);
+      });
+      await pass(40_000);
+      loads = 0;
+      tab.server.loads = 0;
+      tab.server.channels.push({ id, last: 50, read: 50, own: new Set() });
+      tab.send(0);
+      await pass(10_000);
+      tab.send(2);
+      if (what === 'is hidden') tab.hide();
+      else onlineManager.setOnline(false);
+      // The check of channel 0 is due at 30 s, that of channel 2 at 40 s.
+      await pass(25_000);
+      expect([tab.server.loads, loads]).toEqual([0, 0]);
+      onlineManager.setOnline(true);
+      await pass(10_000);
+      expect(loads).toBe(1);
+      stop();
+      tab.queryClient.unmount();
+    },
+  );
+
   it('waits for a minute after the check of another list', async () => {
     const id = '019a8f00-0000-7000-8000-0000000000e3';
     const [listed] =

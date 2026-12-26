@@ -69,6 +69,7 @@ model User {
   savedMessages             SavedMessage[]
   taskEvents                TaskEvent[]
   taskMessageLinks          TaskMessageLink[]
+  taskDueReminders          TaskDueReminder[]
   decisions                 Decision[]
   workspaceMemberships      WorkspaceMember[]
   createdInvites            Invite[]
@@ -97,8 +98,11 @@ model User {
   passkeys                  Passkey[]
   reactions                 Reaction[]
   updatedStandupConfigs     StandupConfig[]            @relation("StandupConfigUpdatedBy")
+  connectedRepos            ProjectRepo[]              @relation("ProjectRepoConnectedBy")
+  linkedPullRequests        TaskPullRequest[]          @relation("TaskPullRequestLinkedBy")
   standupAnswers            StandupAnswer[]
   pushSubscriptions         PushSubscription[]
+  voiceAccessStates         VoiceAccessState[]
 
   @@map("users")
 }

@@ -38,6 +38,7 @@ import {
   type ProjectDetailsResponse,
   ProjectDetailsResponseSchema,
   type UpdateProjectRequest,
+  type UpdateWorkspaceRequest,
   type WorkspaceDetailsResponse,
   WorkspaceDetailsResponseSchema,
   type WorkspaceMember,
@@ -57,9 +58,9 @@ import { AccessService } from '../../core/access/access.service.js';
 import { withDeadlockRetry } from '../../core/prisma/deadlock.js';
 import { requireActiveInvite } from './invite-status.js';
 import { WorkspaceRepository } from './workspace.repository.js';
-import { VoiceRoomsService } from '../voice/voice-rooms.service.js';
+import { VoiceRevocationService } from '../voice/voice-revocation.service.js';
 import type { UnassignedTask } from '../tasks/tasks.repository.js';
-import { toPlaque } from '../tasks/tasks.service.js';
+import { toPlaque } from '../tasks/task-realtime-payloads.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 
@@ -77,7 +78,7 @@ export class WorkspaceService {
     private readonly repository: WorkspaceRepository,
     private readonly access: AccessService,
     private readonly realtime: RealtimePublisher,
-    private readonly voiceRooms: VoiceRoomsService,
+    private readonly voiceRevocations: VoiceRevocationService,
     private readonly presence: PresenceService,
     private readonly settings: SettingsService,
   ) {}
@@ -116,6 +117,34 @@ export class WorkspaceService {
       throw new ConflictException(response);
     }
     return WorkspaceResponseSchema.parse(workspace);
+  }
+
+  async update(
+    slug: string,
+    input: UpdateWorkspaceRequest,
+    userId: string,
+  ): Promise<WorkspaceResponse> {
+    const workspace = await this.repository.findBySlug(slug);
+    const user = { id: userId };
+    if (
+      !workspace ||
+      !(await this.access.can(user, 'workspace.read', { workspaceId: workspace.id }))
+    ) {
+      throw apiError(404, 'workspace.not_found');
+    }
+    if (!(await this.access.can(user, 'workspace.update', { workspaceId: workspace.id }))) {
+      // Removed since the read check above: the workspace is hidden from them now.
+      if (!(await this.access.can(user, 'workspace.read', { workspaceId: workspace.id }))) {
+        throw apiError(404, 'workspace.not_found');
+      }
+      throw apiError(403, 'workspace.update_forbidden');
+    }
+    const updated = await this.repository.updateWorkspace(workspace.id, userId, input, (role) =>
+      this.access.canUpdateWorkspace(role),
+    );
+    if (updated === 'forbidden') throw apiError(403, 'workspace.update_forbidden');
+    if (!updated) throw apiError(404, 'workspace.not_found');
+    return WorkspaceResponseSchema.parse(updated);
   }
 
   async listMembers(slug: string, userId: string): Promise<ListWorkspaceMembersResponse> {
@@ -191,6 +220,8 @@ export class WorkspaceService {
         targetRole,
         actorId,
         (actorRole) => this.access.canRemoveWorkspaceMember(actorRole, targetRole),
+        (role) => this.access.projectReadScopeOf(role),
+        (tx, channelIds) => this.voiceRevocations.record(tx, { channelIds, userId }),
       );
       return { workspace: ws, readableBefore: before, outcome: removed };
     });
@@ -201,37 +232,16 @@ export class WorkspaceService {
       });
     }
     if (readableBefore) await this.announceLostChannels(workspace.id, userId, readableBefore);
-    void this.leaveVoiceRooms(workspace.id, userId, readableBefore);
+    // Voice revocations for every workspace channel committed with the membership removal and
+    // are executed durably by the worker (UL-767); no post-commit voice list is needed.
     this.announceHandedOverChannels(workspace.slug, outcome.handedOver);
     void this.announceTaskUpdates(workspace.slug, outcome.affectedTasks);
-    await this.announceConversationsChanged(workspace.id, workspace.slug, userId);
-  }
-
-  /**
-   * After a committed removal, takes the user out of the calls of this workspace (UL-442): without
-   * a workspace membership they may read none of its channels (ADR-0002 §4), so every room they
-   * could be in goes. Unlike `channel:removed` this is not only a UI hint (a join token is checked
-   * only at connect), so it lists every channel of the workspace after the commit: a channel
-   * created after `readableBefore` was read may hold a call the user joined in between. Falls back
-   * to `readableBefore` when that list fails. Never throws: the removal is already committed.
-   */
-  private async leaveVoiceRooms(
-    workspaceId: string,
-    userId: string,
-    readableBefore: readonly string[] | null,
-  ): Promise<void> {
-    let channelIds: readonly string[];
-    try {
-      channelIds = await this.repository.listChannelIds(workspaceId);
-    } catch (error) {
-      this.logger.error(
-        `Failed to list the voice rooms of workspace:${workspaceId} for user:${userId}`,
-        error instanceof Error ? error.stack : String(error),
-      );
-      if (!readableBefore) return;
-      channelIds = readableBefore;
+    // UL-300: one event per project, as if they had left each: an open board, task or decision list
+    // lets go of its data at once.
+    for (const key of outcome.lostProjectKeys) {
+      this.announceProjectRemoved(workspace.slug, key, userId, outcome.removedAt);
     }
-    await this.voiceRooms.removeFromRooms(channelIds, userId);
+    await this.announceConversationsChanged(workspace.id, workspace.slug, userId);
   }
 
   /** Channels of this workspace the user may read now, or null (logged) when that fails. */
@@ -368,7 +378,10 @@ export class WorkspaceService {
       targetUserId,
       targetRole,
       newRole,
+      actorId,
+      (actorRole) => this.access.canChangeWorkspaceMemberRole(actorRole, targetRole, newRole),
     );
+    if (updated === 'forbidden') throw apiError(403, 'workspace.role_change_forbidden');
     if (!updated) throw apiError(409, 'workspace.member_changed');
     return WorkspaceMemberSchema.parse({
       userId: updated.userId,
@@ -465,6 +478,8 @@ export class WorkspaceService {
       actorId,
       normalizedTargetId,
       (workspaceRole, projectRole) => this.access.canUpdateProject(workspaceRole, projectRole),
+      (tx, channelIds) =>
+        this.voiceRevocations.rotate(tx, { channelIds, userId: normalizedTargetId }),
     );
 
     if (outcome === 'not_found') throw apiError(404, 'project.not_found');
@@ -593,6 +608,8 @@ export class WorkspaceService {
         normalizedTargetId,
         'admin_remove',
         (workspaceRole, projectRole) => this.access.canUpdateProject(workspaceRole, projectRole),
+        (tx, channelIds) =>
+          this.voiceRevocations.record(tx, { channelIds, userId: normalizedTargetId }),
       );
       return {
         workspaceId: readable.workspaceId,
@@ -639,6 +656,8 @@ export class WorkspaceService {
         normalizedActorId,
         'self_leave',
         () => false,
+        (tx, channelIds) =>
+          this.voiceRevocations.record(tx, { channelIds, userId: normalizedActorId }),
       );
       return {
         workspaceId: readable.workspaceId,
@@ -663,7 +682,7 @@ export class WorkspaceService {
   /**
    * UL-571: everything that follows a committed removal or leave. The channels read before the
    * transaction are joined with those it read under its locks, so a channel created in between is
-   * announced as lost too.
+   * announced as lost too. Voice revocations were already written inside the transaction (UL-767).
    */
   private async announceProjectDeparture(
     project: { slug: string; key: string; workspaceId: string; projectId: string },
@@ -671,41 +690,13 @@ export class WorkspaceService {
     readableBefore: readonly string[],
     outcome: Exclude<Awaited<ReturnType<WorkspaceRepository['removeProjectMember']>>, string>,
   ): Promise<void> {
-    const { slug, key, workspaceId, projectId } = project;
+    const { slug, key, workspaceId } = project;
     await this.announceLostChannels(workspaceId, userId, [
       ...new Set([...readableBefore, ...outcome.readableChannelIds]),
     ]);
-    void this.leaveVoiceRoomsOfProject(workspaceId, projectId, userId, outcome.channelIds);
     this.announceHandedOverChannels(slug, outcome.handedOver);
     void this.announceTaskUpdates(slug, outcome.affectedTasks);
     this.announceProjectRemoved(slug, key, userId, outcome.removedAt);
-  }
-
-  /**
-   * UL-571: takes the user out of the voice rooms of every channel of the project after a committed
-   * leave or removal. A channel created after `readableBefore` was read may hold a call the user
-   * joined in between, so the list is read again after the commit. The transaction already returned
-   * every channel of the project, so that list is used as a fallback when the post-commit read fails,
-   * guaranteeing at least one attempt to revoke the user's voice sessions. Errors are logged and not
-   * thrown.
-   */
-  private async leaveVoiceRoomsOfProject(
-    workspaceId: string,
-    projectId: string,
-    userId: string,
-    fallbackChannelIds: readonly string[],
-  ): Promise<void> {
-    let channelIds: readonly string[];
-    try {
-      channelIds = await this.repository.listChannelIds(workspaceId, projectId);
-    } catch (error) {
-      this.logger.error(
-        `Failed to list the voice rooms of project:${projectId} for user:${userId}; using the transaction fallback`,
-        error instanceof Error ? error.stack : String(error),
-      );
-      channelIds = fallbackChannelIds;
-    }
-    await this.voiceRooms.removeFromRooms(channelIds, userId);
   }
 
   /**
@@ -743,7 +734,8 @@ export class WorkspaceService {
   }
 
   /**
-   * UL-571: tells the user's open tabs that their membership in the project ended. The project may
+   * UL-571: tells the user's open tabs that their membership in the project ended, or with it the
+   * whole workspace (UL-300; then also a project they read only by their workspace role). The project may
    * still be visible to a workspace owner or admin without a project membership, so the client
    * refetches both the list and the detail and lets the fresh access decide what stays on screen.
    */
@@ -913,9 +905,14 @@ export class WorkspaceService {
       throw apiError(403, 'invite.list_forbidden');
     }
 
-    const actorRole = await this.access.getWorkspaceRole(user, workspace.id);
-    const roles = actorRole === 'OWNER' ? undefined : (['MEMBER'] as const);
-    const invites = await this.repository.listActiveInvites(workspace.id, roles);
+    const active = await this.repository.listActiveInvites(workspace.id);
+    // Asked after the rows are read: a former owner whose transfer (UL-877) committed meanwhile
+    // must not see an ADMIN invite of the new one.
+    const seesAll = await this.access.can(user, 'workspace.invite.list', {
+      workspaceId: workspace.id,
+      targetRole: 'ADMIN',
+    });
+    const invites = active.filter(({ role }) => seesAll || role === 'MEMBER');
     return ListInvitesResponseSchema.parse(
       invites.map((invite) => ({
         ...invite,
@@ -930,19 +927,25 @@ export class WorkspaceService {
     if (!invite) throw apiError(404, 'invite.not_found');
 
     const user = { id: userId };
+    const refuse = async (): Promise<never> => {
+      if (!(await this.access.can(user, 'workspace.read', { workspaceId: invite.workspaceId }))) {
+        throw apiError(404, 'invite.not_found');
+      }
+      throw apiError(403, 'invite.revoke_forbidden');
+    };
     if (
       !(await this.access.can(user, 'workspace.invite.revoke', {
         workspaceId: invite.workspaceId,
         targetRole: invite.role,
       }))
     ) {
-      if (!(await this.access.can(user, 'workspace.read', { workspaceId: invite.workspaceId }))) {
-        throw apiError(404, 'invite.not_found');
-      }
-      throw apiError(403, 'invite.revoke_forbidden');
+      await refuse();
     }
 
-    await this.repository.revokeInvite(inviteId);
+    const revoked = await this.repository.revokeInvite(invite, userId, (role) =>
+      this.access.canRevokeInvite(role, invite.role),
+    );
+    if (!revoked) await refuse();
   }
 
   async getInvite(token: string): Promise<GetInviteResponse> {
@@ -963,7 +966,12 @@ export class WorkspaceService {
     });
     if (!allowed) throw apiError(403, 'invite.accept_forbidden');
 
-    const { workspaceId, ...accepted } = await this.repository.acceptInvite(tokenHash, userId);
+    const { workspaceId, ...accepted } = await this.repository.acceptInvite(
+      tokenHash,
+      userId,
+      (tx, channelIds) =>
+        this.voiceRevocations.rotate(tx, { channelIds, userId: userId.toLowerCase() }),
+    );
     if (accepted.outcome === 'joined') {
       // A member who comes back can be written to again in their old DMs (UL-181).
       await this.announceConversationsChanged(

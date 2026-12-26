@@ -14,6 +14,8 @@ export interface RateLimitWindow {
  * - `upload`: upload links, one per file (UL-418). 60 per minute lets a user drop a folder of
  *   photos or fill several messages of 10 files in a row; 300 per hour caps how much one user can
  *   put into storage.
+ * - `github.connect`: 30 per 15 min, starts and completions together; one completion makes up to
+ *   27 requests to GitHub.
  */
 export const RATE_LIMIT_POLICIES = {
   'message.send': [
@@ -25,6 +27,7 @@ export const RATE_LIMIT_POLICIES = {
     { limit: 60, windowMs: 60_000 },
     { limit: 300, windowMs: 3_600_000 },
   ],
+  'github.connect': [{ limit: 30, windowMs: 15 * 60_000 }],
 } as const satisfies Record<string, readonly RateLimitWindow[]>;
 
 export type RateLimitPolicy = keyof typeof RATE_LIMIT_POLICIES;

@@ -8,14 +8,212 @@ enum GithubDeliveryStatus {
   PENDING
   /// Handled by the worker: a redelivery of it is a duplicate and does nothing.
   DONE
-  /// An event or action the integration does not handle (architecture §8 "Events"): nothing to
-  /// do, and a redelivery is a duplicate too.
+  /// An event or action the integration does not handle (architecture §8 "Events"), or one of a
+  /// repository no project is connected to: nothing to do, and a redelivery is a duplicate too.
   IGNORED
   /// The worker gave up after its attempts (`attempts`, `last_error`): a manual redelivery
   /// (same id) queues it again.
   FAILED
 
   @@map("github_delivery_status")
+}
+
+/// An installation of the App that a project admin was shown to reach on GitHub (UL-313). Ids and
+/// the account's public name only: tokens are issued on request and never stored.
+model GithubInstallation {
+  /// GitHub's own installation id.
+  id           BigInt    @id
+  accountId    BigInt    @map("account_id")
+  accountLogin String    @map("account_login") @db.VarChar(100)
+  /// `User` or `Organization`, as GitHub names it.
+  accountType  String    @map("account_type") @db.VarChar(32)
+  suspendedAt  DateTime? @map("suspended_at") @db.Timestamptz(3)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  repos ProjectRepo[]
+
+  @@map("github_installations")
+}
+
+/// Who among the project's members sees its pull requests (UL-315).
+enum RepoVisibility {
+  /// Every project member.
+  PROJECT
+  /// Those who can read the notification channel.
+  CHANNEL
+
+  @@map("repo_visibility")
+}
+
+/// The one repository connected to a project (UL-314). GitHub's ids and the public facts of the
+/// repository only: no token and no address with credentials. Both unique columns are the rule
+/// itself: one repository per project, and one project per repository in the whole installation.
+model ProjectRepo {
+  id              String         @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  projectId       String         @unique @map("project_id") @db.Uuid
+  installationId  BigInt         @map("installation_id")
+  /// GitHub's repository id: it survives a rename and a transfer.
+  repoId          BigInt         @unique @map("repo_id")
+  /// `owner/name` as GitHub last gave it.
+  fullName        String         @map("full_name") @db.VarChar(200)
+  isPrivate       Boolean        @map("is_private")
+  /// As of when `full_name` and `is_private` are true: the connection, then the `updated_at` of the
+  /// newest event. An older event does not write them. Whole seconds, as GitHub's times are.
+  githubUpdatedAt DateTime       @default(dbgenerated("date_trunc('second'::text, now())")) @map("github_updated_at") @db.Timestamptz(3)
+  /// Where pull request messages go; null when that channel is gone: the connection stays.
+  notifyChannelId String?        @map("notify_channel_id") @db.Uuid
+  visibility      RepoVisibility @default(CHANNEL)
+  /// Read through `RepoRulesSchema` only: a missing key means its default.
+  rules           Json           @default("{}")
+  /// Null when that account is gone: the connection belongs to the project.
+  connectedById   String?        @map("connected_by_id") @db.Uuid
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  project       Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// Restrict: whoever removes an installation must first decide what happens to its projects.
+  installation  GithubInstallation @relation(fields: [installationId], references: [id], onDelete: Restrict)
+  notifyChannel Channel?           @relation(fields: [notifyChannelId], references: [id], onDelete: SetNull)
+  connectedBy   User?              @relation("ProjectRepoConnectedBy", fields: [connectedById], references: [id], onDelete: SetNull)
+  pullRequests  PullRequest[]
+
+  @@index([installationId])
+  @@index([notifyChannelId])
+  @@map("project_repos")
+}
+
+enum PrState {
+  OPEN
+  /// Closed without a merge; it can be reopened.
+  CLOSED
+  /// Final: a merged pull request never opens again.
+  MERGED
+
+  @@map("pr_state")
+}
+
+/// What the reviewers of a pull request decided; null when nobody has, or it was dismissed.
+enum PrReviewState {
+  APPROVED
+  /// Someone's last verdict asks for changes, whatever the others say.
+  CHANGES_REQUESTED
+
+  @@map("pr_review_state")
+}
+
+/// The checks of a pull request's latest commit; null when none has finished.
+enum PrCiState {
+  SUCCESS
+  FAILURE
+  /// Finished, but neither passed nor failed: cancelled, or everything was skipped.
+  NEUTRAL
+
+  @@map("pr_ci_state")
+}
+
+/// The current state of one pull request of a connected repository (UL-322), written only from
+/// webhook events. It goes with the connection. Title and branches can be a private repository's
+/// text: never logged.
+model PullRequest {
+  id              String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  projectRepoId   String   @map("project_repo_id") @db.Uuid
+  /// The number people see (`#12`), unique within its repository.
+  number          Int
+  /// GitHub's own pull request id.
+  githubId        BigInt   @map("github_id")
+  title           String   @db.VarChar(1000)
+  url             String   @db.VarChar(500)
+  /// Both null when GitHub no longer has the author's account.
+  authorLogin     String?  @map("author_login") @db.VarChar(100)
+  authorGithubId  BigInt?  @map("author_github_id")
+  state           PrState
+  draft           Boolean
+  headRef         String   @map("head_ref") @db.VarChar(255)
+  headSha         String   @map("head_sha") @db.VarChar(64)
+  baseRef         String   @map("base_ref") @db.VarChar(255)
+  /// Made by GitHub's Revert button.
+  isRevert        Boolean  @map("is_revert")
+  /// Its branch is in another repository, or in a fork that is gone.
+  isFork          Boolean  @map("is_fork")
+  isBot           Boolean  @map("is_bot")
+  /// The payload's `updated_at` (whole seconds) of the event this row was last written from.
+  githubUpdatedAt DateTime @map("github_updated_at") @db.Timestamptz(3)
+  /// Each reviewer's last verdict and last review, by GitHub user id (UL-323). Read through
+  /// `ReviewsSchema` only.
+  reviews         Json           @default("{}")
+  /// Follows from `reviews`. For display only: on a public repository a stranger's approval counts.
+  reviewState     PrReviewState? @map("review_state")
+  /// Finished check suites by commit, a few commits only (UL-323). Read through `CiSuitesSchema`
+  /// only.
+  ciSuites        Json           @default("{}") @map("ci_suites")
+  /// Follows from the suites of `head_sha`: a result of another commit never counts.
+  ciState         PrCiState?     @map("ci_state")
+  /// `github_updated_at` of the last event the automatic moves were decided on (UL-326). Not equal
+  /// to `github_updated_at`: an older worker wrote the record since, and its links may be behind.
+  movesAt         DateTime?      @map("moves_at") @db.Timestamptz(3)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  projectRepo    ProjectRepo                @relation(fields: [projectRepoId], references: [id], onDelete: Cascade)
+  taskLinks      TaskPullRequest[]
+  reviewRequests PullRequestReviewRequest[]
+  taskEvents     TaskEvent[]
+
+  @@unique([projectRepoId, number])
+  // The checks of a fork's commit name no pull request: they are found by the commit.
+  @@index([projectRepoId, headSha])
+  @@map("pull_requests")
+}
+
+/// A person whose review is asked for now (UL-323); a requested team is not stored. The rows follow
+/// the newest event of the pull request and stay when it is closed. Written under its row lock.
+model PullRequestReviewRequest {
+  pullRequestId String @map("pull_request_id") @db.Uuid
+  /// GitHub's user id: it survives a change of the login.
+  githubUserId  BigInt @map("github_user_id")
+  login         String @db.VarChar(100)
+
+  pullRequest PullRequest @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+
+  @@id([pullRequestId, githubUserId])
+  @@index([githubUserId])
+  @@map("pull_request_review_requests")
+}
+
+/// Where a pull request names a task (`pr-task-links.ts`), or that only a person linked the two.
+enum PrLinkSource {
+  /// In the description, right after a closing keyword.
+  BODY_CLOSES
+  TITLE
+  BRANCH
+  /// Elsewhere in the description.
+  BODY
+  /// The text does not name the task: the link is there because `manual` is set.
+  MANUAL
+
+  @@map("pr_link_source")
+}
+
+/// A pull request linked to a task of the project its repository is connected to (UL-325). The
+/// links follow the current text of the pull request, except that a manual one is never removed.
+/// Written under the row lock of the pull request.
+model TaskPullRequest {
+  taskId        String       @map("task_id") @db.Uuid
+  pullRequestId String       @map("pull_request_id") @db.Uuid
+  source        PrLinkSource
+  /// Whether the pull request may move the task, or only shows on it.
+  drives        Boolean
+  /// A person made the link: it stays when the text does not name the task.
+  manual        Boolean      @default(false)
+  /// Who made a manual link; null for one from the text, or when that account is gone.
+  linkedById    String?      @map("linked_by_id") @db.Uuid
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  task        Task        @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  pullRequest PullRequest @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  linkedBy    User?       @relation("TaskPullRequestLinkedBy", fields: [linkedById], references: [id], onDelete: SetNull)
+
+  @@id([taskId, pullRequestId])
+  @@index([pullRequestId])
+  @@map("task_pull_requests")
 }
 
 model GithubDelivery {
@@ -33,11 +231,16 @@ model GithubDelivery {
   receivedAt     DateTime             @default(now()) @map("received_at") @db.Timestamptz(3)
   /// When the worker settled it (DONE, IGNORED or FAILED).
   processedAt    DateTime?            @map("processed_at") @db.Timestamptz(3)
+  /// Set in the transaction that brought our records up to date with this event: a later attempt
+  /// only finishes the steps after it.
+  appliedAt      DateTime?            @map("applied_at") @db.Timestamptz(3)
   /// Processing attempts made by the worker so far, failed ones included.
   attempts       Int                  @default(0)
   /// The last attempt's error message, for a FAILED delivery; never the payload.
   lastError      String?              @map("last_error") @db.VarChar(1000)
 
   @@index([status, receivedAt])
+  // Raw SQL in the migration (UL-1033): github_deliveries_check_suite_commit_idx, the finished check
+  // suites by the commit in the payload.
   @@map("github_deliveries")
 }

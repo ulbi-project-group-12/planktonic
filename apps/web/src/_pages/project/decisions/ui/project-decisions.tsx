@@ -8,6 +8,7 @@ import { useDecisions } from '@/entities/decision';
 import { hasApiStatus, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Skeleton, Typography } from '@/shared/ui';
+import { useLiveDecisionSources } from '../model/live-sources';
 import { buildDecisionChains, type DecisionChain, type ReplacedDecision } from '../model/chains';
 import { SupersedeDecisionDialog } from './supersede-decision-dialog';
 
@@ -28,7 +29,7 @@ function DecisionSource({
   const t = useTranslations('project.decisions');
   // The link is only worth following when the reader may read the channel: a project member
   // outside a private channel sees the decision, not the discussion.
-  if (!source.channelReadable) {
+  if (!source.channelReadable || source.channelId === null || source.messageId === null) {
     return (
       <Typography size="caption" color="text-secondary">
         {t('source.noAccess')}
@@ -239,6 +240,7 @@ function DecisionList({
   const tCommon = useTranslations('common');
   const errorText = useApiErrorText();
   const decisions = useDecisions(workspaceSlug, projectKey);
+  useLiveDecisionSources(workspaceSlug, projectKey);
 
   if (decisions.isPending) {
     return (

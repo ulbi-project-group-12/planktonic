@@ -122,6 +122,7 @@ describe('GET …/projects/:key/board (UL-293)', () => {
       priority: 'MEDIUM',
       assignee: null,
       dueAt: null,
+      blockedReason: null,
       version: first.version,
     });
   });

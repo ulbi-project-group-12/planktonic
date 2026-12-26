@@ -28,6 +28,13 @@ export class OutboxRepository {
     return tx.outbox.create({ data: row, select: { id: true } });
   }
 
+  async insertMany(
+    tx: Prisma.TransactionClient,
+    rows: { id: string; type: string; payload: Prisma.InputJsonValue }[],
+  ): Promise<void> {
+    await tx.outbox.createMany({ data: rows });
+  }
+
   /**
    * Takes up to `limit` unrelayed rows of the given types, oldest first, hands them to `enqueue`
    * and marks them processed, all in one transaction.

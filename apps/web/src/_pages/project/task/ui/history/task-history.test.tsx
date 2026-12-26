@@ -1,12 +1,18 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ListTaskEventsResponse, TaskEventResponse } from '@app/contracts';
 import { sessionStore } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { TaskHistory } from './task-history';
+
+// Saved deadlines are shown in the reader's zone: fix it, so the machine's does not matter.
+vi.mock('@/entities/task', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/entities/task')>()),
+  dueAtTimeZone: () => 'Asia/Tokyo',
+}));
 
 const SLUG = 'task-history';
 const KEY = 'WEB';
@@ -131,7 +137,7 @@ describe('TaskHistory', () => {
         events: [
           event('2', { actor: null, kind: 'constructor', before: 'a', after: 'b' }),
           event('1', {
-            kind: 'DUE',
+            kind: 'DUE_AT',
             before: '2026-12-05T00:00:00.000Z',
             after: '5',
             createdAt: '2026-12-01T09:00:00.000Z',
@@ -189,5 +195,69 @@ describe('TaskHistory', () => {
 
     rerender(view(2));
     await expect.poll(() => requests.length).toBe(2);
+  });
+
+  it('shows blocking and unblocking with both sides (UL-304), and a priority change', async () => {
+    useHistory({
+      first: {
+        events: [
+          event('3', { kind: 'BLOCKED', before: 'Waiting for the API', after: null }),
+          event('2', {
+            kind: 'BLOCKED',
+            before: null,
+            after: 'Waiting for the design',
+            createdAt: '2026-12-02T09:00:00.000Z',
+          }),
+          event('1', {
+            kind: 'PRIORITY',
+            before: 'Medium',
+            after: 'Urgent',
+            createdAt: '2026-12-01T09:00:00.000Z',
+          }),
+        ],
+        nextCursor: null,
+      },
+    });
+
+    renderWithApi(view(), { locale: 'ru' });
+
+    expect(await screen.findAllByText('Блокировка')).toHaveLength(2);
+    expect(screen.getByText('Waiting for the API')).toBeInTheDocument();
+    expect(screen.getByText('Waiting for the design')).toBeInTheDocument();
+    expect(screen.getAllByText('нет')).toHaveLength(2);
+    expect(screen.getByText('Приоритет:')).toBeInTheDocument();
+    expect(screen.getByText('Средний')).toBeInTheDocument();
+    expect(screen.getByText('Срочный')).toBeInTheDocument();
+  });
+
+  it('shows a saved deadline in the reader’s format, not as stored (UL-304)', async () => {
+    useHistory({
+      first: {
+        events: [event('1', { kind: 'DUE_AT', before: null, after: '2026-12-20 15:00 UTC' })],
+        nextCursor: null,
+      },
+    });
+
+    renderWithApi(view(), { locale: 'ru' });
+
+    // 15:00 UTC is midnight of the next day in the reader's zone.
+    expect(await screen.findByText(/21 дек\. 2026 г\., 0:00/)).toBeInTheDocument();
+    expect(screen.queryByText(/UTC/)).not.toBeInTheDocument();
+  });
+
+  it('shows a saved deadline it cannot read as it is (UL-304)', async () => {
+    useHistory({
+      first: {
+        events: [
+          event('1', { kind: 'DUE_AT', before: '2026-13-45', after: '2026-13-45 99:99 UTC' }),
+        ],
+        nextCursor: null,
+      },
+    });
+
+    renderWithApi(view(), { locale: 'ru' });
+
+    expect(await screen.findByText('2026-13-45')).toBeInTheDocument();
+    expect(screen.getByText('2026-13-45 99:99 UTC')).toBeInTheDocument();
   });
 });

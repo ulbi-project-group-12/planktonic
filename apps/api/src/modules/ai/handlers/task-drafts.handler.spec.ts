@@ -11,7 +11,7 @@ import {
   TASK_DESCRIPTION_MAX_LENGTH,
   TASK_TITLE_MAX_LENGTH,
 } from '@app/contracts';
-import type { AiChatRequest, AiProvider } from '../ai-provider.js';
+import type { AiChainRequest, AiModelChain } from '../ai-model-chain.js';
 import type { AiRequestRow } from '../ai-requests.repository.js';
 import type { AiSourcesRepository, ThreadMessage } from '../ai-sources.repository.js';
 import { TaskDraftsHandler } from './task-drafts.handler.js';
@@ -68,17 +68,23 @@ function setup({
       .mockResolvedValue(members),
   };
   const chat = vi
-    .fn<(request: AiChatRequest<TaskDraftsAnswer>) => ReturnType<AiProvider['chat']>>()
+    .fn<(request: AiChainRequest<TaskDraftsAnswer>) => ReturnType<AiModelChain['chat']>>()
     .mockResolvedValue({ data: answer, model: 'stub', tokensIn: 10, tokensOut: 5 });
   const handler = new TaskDraftsHandler(
     sources as unknown as AiSourcesRepository,
-    { chat } as unknown as AiProvider,
+    { chat } as unknown as AiModelChain,
   );
   const controller = new AbortController();
   const { signal } = controller;
   const confirmAccess = vi.fn().mockResolvedValue(undefined);
   const run = (row = request) =>
-    handler.run({ request: row, signal, confirmAccess, emitDelta: () => undefined });
+    handler.run({
+      request: row,
+      signal,
+      deadlineAt: 190_000,
+      confirmAccess,
+      emitDelta: () => undefined,
+    });
   const prompt = () => chat.mock.calls[0]![0].messages[1]!.content;
   return { run, chat, sources, signal, controller, confirmAccess, prompt };
 }
@@ -93,6 +99,7 @@ describe('TaskDraftsHandler: the prompt', () => {
 
     expect(chat.mock.calls[0]![0]).toMatchObject({ priority: 5 });
     expect(chat.mock.calls[0]![0].signal).toBe(signal);
+    expect(chat.mock.calls[0]![0].deadlineAt).toBe(190_000);
     expect(prompt().split('\n')).toEqual([
       '<members>',
       JSON.stringify(ANNA),
@@ -290,7 +297,7 @@ describe('TaskDraftsHandler: the answer', () => {
     expect(confirmAccess).not.toHaveBeenCalled();
 
     confirmAccess.mockRejectedValue(new Error('lost'));
-    await expect(chat.mock.calls[0]![0].beforeSend!()).rejects.toThrow('lost');
+    await expect(chat.mock.calls[0]![0].beforeSend()).rejects.toThrow('lost');
   });
 
   it('keeps the tokens of the call when the work after it fails', async () => {

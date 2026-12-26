@@ -23,6 +23,7 @@ function task(
     priority: 'MEDIUM' as const,
     assignee: null,
     dueAt: null,
+    blockedReason: null,
     version: 1,
     ...extra,
   };

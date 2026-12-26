@@ -52,28 +52,29 @@ describe('aiRequestMock', () => {
 });
 
 describe('aiRequestHandlers', () => {
-  it.each(AI_REQUEST_MOCK_SCENARIOS.filter((scenario) => scenario !== 'quota-exhausted'))(
-    '%s: creates a queued request from the body and reads the scenario state',
-    async (scenario) => {
-      server.use(...aiRequestHandlers(scenario));
+  it.each(
+    AI_REQUEST_MOCK_SCENARIOS.filter(
+      (scenario) => scenario !== 'quota-exhausted' && scenario !== 'disabled',
+    ),
+  )('%s: creates a queued request from the body and reads the scenario state', async (scenario) => {
+    server.use(...aiRequestHandlers(scenario));
 
-      const created = await post();
-      expect(created.status).toBe(201);
-      expect(AiRequest.parse(await created.json())).toMatchObject({
-        status: 'QUEUED',
-        kind: 'QA',
-        scope: body.scope,
-        question: body.question,
-      });
+    const created = await post();
+    expect(created.status).toBe(201);
+    expect(AiRequest.parse(await created.json())).toMatchObject({
+      status: 'QUEUED',
+      kind: 'QA',
+      scope: body.scope,
+      question: body.question,
+    });
 
-      const read = await fetch(`${API}/${AI_REQUEST_MOCK_ID}`);
-      expect(read.status).toBe(200);
-      expect(AiRequest.parse(await read.json())).toMatchObject({
-        id: AI_REQUEST_MOCK_ID,
-        status: scenario.toUpperCase(),
-      });
-    },
-  );
+    const read = await fetch(`${API}/${AI_REQUEST_MOCK_ID}`);
+    expect(read.status).toBe(200);
+    expect(AiRequest.parse(await read.json())).toMatchObject({
+      id: AI_REQUEST_MOCK_ID,
+      status: scenario.toUpperCase(),
+    });
+  });
 
   it.each(['queued', 'running'] as const)('%s: cancels the request', async (scenario) => {
     server.use(...aiRequestHandlers(scenario));
@@ -93,6 +94,13 @@ describe('aiRequestHandlers', () => {
       );
     },
   );
+
+  it('disabled: refuses to create while the assistant is switched off', async () => {
+    server.use(...aiRequestHandlers('disabled'));
+    const response = await post();
+    expect(response.status).toBe(503);
+    expect(HttpErrorResponse.parse(await response.json()).code).toBe('ai.disabled');
+  });
 
   it('quota-exhausted: refuses to create with the shared quota body', async () => {
     server.use(...aiRequestHandlers('quota-exhausted'));

@@ -14,7 +14,12 @@ import {
 } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { VERIFICATION_CONTINUATION_KEY } from '@/shared/config';
-import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
+import {
+  renderWithApi,
+  type RenderWithApiOptions,
+  startTestSession,
+  testRefreshOutage,
+} from '@/shared/lib/testing';
 import { SessionGate } from './session-gate';
 
 // These tests assert the Russian texts; English has its own cases.
@@ -185,24 +190,6 @@ describe('SessionGate', () => {
     expect(screen.queryByText('Закрытая страница')).not.toBeInTheDocument();
   });
 
-  it('sends a guest to the login screen when the api has no refresh endpoint', async () => {
-    sessionStore.setState({ restoreStatus: 'idle' });
-    server.use(
-      http.post('/api/auth/refresh', () =>
-        HttpResponse.json({ statusCode: 404, message: 'Not Found' }, { status: 404 }),
-      ),
-    );
-
-    renderGate();
-
-    await waitFor(() => {
-      expect(replace).toHaveBeenCalledExactlyOnceWith(
-        '/login?next=%2Fworkspaces%2Fmy-team%3Ftab%3Dmembers',
-      );
-    });
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
   it('keeps the return address on a visit after an earlier sign-out', async () => {
     await signOut();
     // A reload: the tab's memory starts over, the mark left by the sign-out stays.
@@ -309,6 +296,51 @@ describe('SessionGate', () => {
     expect(queryClient.getQueryData(['/api/auth/me'])).toBeUndefined();
     expect(screen.queryByText('Закрытая страница')).not.toBeInTheDocument();
   });
+
+  it('keeps the page and the text typed there while the session cannot be refreshed', async () => {
+    startTestSession();
+    server.use(http.get('/api/auth/me', () => HttpResponse.json(profile)));
+    const { queryClient } = renderRu(
+      <SessionGate>
+        <input aria-label="Черновик" />
+      </SessionGate>,
+    );
+    await userEvent.type(await screen.findByLabelText('Черновик'), 'Не потерять');
+
+    const outage = testRefreshOutage();
+    server.use(...outage.handlers);
+    await act(() => queryClient.refetchQueries());
+    expect(queryClient.getQueryState(['/api/auth/me'])?.status).toBe('error');
+    expect(screen.getByLabelText('Черновик')).toHaveValue('Не потерять');
+
+    await act(outage.end);
+    await waitFor(() => {
+      expect(queryClient.getQueryState(['/api/auth/me'])?.status).toBe('success');
+    });
+    expect(screen.getByLabelText('Черновик')).toHaveValue('Не потерять');
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it.each([403, 404])(
+    'closes the page when the profile read is refused with a %i',
+    async (status) => {
+      startTestSession();
+      let refused = false;
+      server.use(
+        http.get('/api/auth/me', () =>
+          refused ? new HttpResponse(null, { status }) : HttpResponse.json(profile),
+        ),
+      );
+      const { queryClient } = renderGate();
+      await screen.findByText('Закрытая страница');
+
+      refused = true;
+      await act(() => queryClient.refetchQueries());
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось загрузить профиль');
+      expect(screen.queryByText('Закрытая страница')).not.toBeInTheDocument();
+    },
+  );
 
   it('sends the visitor to login when another request finds the token rejected', async () => {
     server.use(

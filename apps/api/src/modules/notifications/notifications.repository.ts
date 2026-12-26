@@ -36,6 +36,31 @@ export interface NotificationMessageRow {
   channel: { type: ChannelType; name: string | null; workspace: { slug: string } };
 }
 
+/** A task a notification points at: what names and opens it, and what access is decided on. */
+export interface NotificationTaskRow {
+  id: string;
+  number: number;
+  title: string;
+  projectId: string;
+  project: { key: string; workspaceId: string; workspace: { slug: string } };
+}
+
+/**
+ * What a `NotificationRow` is read with, in `list` and `findByDedupeKey` alike: one select, so
+ * the two cannot drift apart.
+ */
+const NOTIFICATION_ROW_SELECT = {
+  id: true,
+  type: true,
+  entityType: true,
+  entityId: true,
+  payload: true,
+  groupKey: true,
+  createdAt: true,
+  readAt: true,
+  actor: { select: { id: true, name: true } },
+} as const;
+
 /** The only place that talks to the database for the notification center (UL-341). */
 @Injectable()
 export class NotificationsRepository {
@@ -66,17 +91,19 @@ export class NotificationsRepository {
       where: { userId, ...(beforeId !== undefined && { id: { lt: beforeId } }) },
       orderBy: { id: 'desc' },
       take,
-      select: {
-        id: true,
-        type: true,
-        entityType: true,
-        entityId: true,
-        payload: true,
-        groupKey: true,
-        createdAt: true,
-        readAt: true,
-        actor: { select: { id: true, name: true } },
-      },
+      select: NOTIFICATION_ROW_SELECT,
+    });
+  }
+
+  /**
+   * The one row of this user with this dedupe key, or null: how the worker reads back what it
+   * committed, since `createMany` cannot return the row the database gave a UUIDv7 id (UL-342).
+   * The key is unique per user, so `findUnique` can never hesitate between two rows.
+   */
+  findByDedupeKey(userId: string, dedupeKey: string): Promise<NotificationRow | null> {
+    return this.prisma.notification.findUnique({
+      where: { userId_dedupeKey: { userId, dedupeKey } },
+      select: NOTIFICATION_ROW_SELECT,
     });
   }
 
@@ -94,6 +121,22 @@ export class NotificationsRepository {
     });
   }
 
+  findTasks(ids: readonly string[]): Promise<NotificationTaskRow[]> {
+    if (ids.length === 0) return Promise.resolve([]);
+    return this.prisma.task.findMany({
+      where: { id: { in: [...ids] } },
+      select: {
+        id: true,
+        number: true,
+        title: true,
+        projectId: true,
+        project: {
+          select: { key: true, workspaceId: true, workspace: { select: { slug: true } } },
+        },
+      },
+    });
+  }
+
   /**
    * Who among `userIds` is still mentioned by the message now: an edit that dropped them, or a
    * delete, removed their `mentions` row before the worker got to the event.
@@ -105,5 +148,49 @@ export class NotificationsRepository {
       select: { userId: true },
     });
     return new Set(rows.map(({ userId }) => userId));
+  }
+
+  countUnread(userId: string): Promise<number> {
+    return this.prisma.notification.count({
+      where: { userId, readAt: null },
+    });
+  }
+
+  /**
+   * Marks the caller's own notification read once. `updateMany` is the atomic ownership and state
+   * check: a concurrent first read either waits for the row lock and finds `readAt` already set, or
+   * writes it itself. `null` means no such notification of this user (the answer is 404, even for
+   * somebody else's row); otherwise `changed` is true only in the request that wrote the mark.
+   */
+  async markRead(
+    userId: string,
+    id: string,
+    readAt: Date,
+  ): Promise<{ readAt: Date; changed: boolean } | null> {
+    const { count } = await this.prisma.notification.updateMany({
+      where: { id, userId, readAt: null },
+      data: { readAt },
+    });
+    if (count === 1) return { readAt, changed: true };
+
+    const row = await this.prisma.notification.findFirst({
+      where: { id, userId },
+      select: { readAt: true },
+    });
+    if (row?.readAt == null) return null;
+    return { readAt: row.readAt, changed: false };
+  }
+
+  /**
+   * Marks every unread notification created at or before `at` read at that same instant. The
+   * creation cutoff is part of the write itself, so a notification created after the click is not
+   * swallowed by the read-all (UL-343). Returns how many rows this call marked.
+   */
+  async markAllRead(userId: string, at: Date): Promise<number> {
+    const { count } = await this.prisma.notification.updateMany({
+      where: { userId, readAt: null, createdAt: { lte: at } },
+      data: { readAt: at },
+    });
+    return count;
   }
 }

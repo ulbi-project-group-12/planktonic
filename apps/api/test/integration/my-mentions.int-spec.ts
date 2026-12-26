@@ -224,13 +224,43 @@ describe('GET /workspaces/:slug/my-mentions (UL-311)', () => {
         channelId: f.publicChannelId,
         seq: message.seq,
         threadRootId: null,
-        excerpt: 'Look @ at the docs',
+        excerpt: `Look @it-${reader} at the docs`,
         author: { id: DEFAULT_AUTHOR_ID, name: author.name },
       },
       channel: { id: f.publicChannelId, name: channel.name, type: 'PUBLIC' },
     });
     expect(text).not.toContain('hidden.example');
     expect(text).not.toMatch(/"body(Text)?"/);
+  });
+
+  it('shows the current names in the excerpt, a deactivated person’s too (UL-846)', async () => {
+    const f = await fixture();
+    const [reader, colleague] = [await member(f), await member(f)];
+    await send(f.publicChannelId, `${mentionToken(reader)} ask ${mentionToken(colleague)}`);
+    const excerpt = async () => (await list(f.slug, reader)).items[0]?.message.excerpt;
+
+    await stand.prisma.user.update({ where: { id: reader }, data: { name: 'Rita' } });
+    await stand.prisma.user.update({
+      where: { id: colleague },
+      data: { name: '*Col*', deactivatedAt: new Date() },
+    });
+    expect(await excerpt()).toBe('@Rita ask @*Col*');
+
+    await stand.prisma.user.update({ where: { id: reader }, data: { name: 'Margarita' } });
+    expect(await excerpt()).toBe('@Margarita ask @*Col*');
+  });
+
+  it('never names a typed id of a person of another workspace (UL-846)', async () => {
+    const [f, elsewhere] = [await fixture(), await fixture()];
+    const reader = await member(f);
+    const stranger = await member(elsewhere);
+    await stand.prisma.user.update({ where: { id: stranger }, data: { name: 'Secret Stranger' } });
+    await send(f.publicChannelId, `${mentionToken(reader)} and ${mentionToken(stranger)}`);
+
+    const text = await (await request(f.slug, reader)).text();
+    expect(text).not.toContain('Secret Stranger');
+    const page = ListMyMentionsResponseSchema.parse(JSON.parse(text));
+    expect(page.items[0]?.message.excerpt).toBe(`@it-${reader} and @`);
   });
 
   it('lists @here as HERE, and a mention in a DM without a channel name', async () => {

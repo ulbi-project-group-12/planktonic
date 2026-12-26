@@ -43,7 +43,7 @@ import { useSavedMessageIds, useToggleSavedMessage } from '@/features/save-messa
 import { firstUnreadPosition, readFeedPosition, type ReadingPosition } from '../model/unread-above';
 import { useMarkRead } from '../model/use-mark-read';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
-import { getApiErrorCode, hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
+import { getApiErrorCode, getSessionStamp, useApiErrorText, useAuthMe } from '@/shared/api';
 import {
   Button,
   MentionsProvider,
@@ -84,6 +84,12 @@ import { MessageDeleteDialog } from './message-delete-dialog';
 import { ChannelUnreadAbove } from './channel-unread-above';
 import { MessageEditor } from './message-editor';
 import { FeedRowFrame, UnreadWindowFeed, useJumpHighlight } from './unread-window-feed';
+import { LinkedMessageNotice } from './linked-message-notice';
+import { showStartOfTallRow } from './tall-row';
+import { useLinkedMessage } from '../model/linked-message';
+import { withNewerCopies } from '../model/message-copies';
+import { useChannelRefused } from '../model/channel-access';
+import { useReaderScroll } from '../model/reader-scroll';
 import { useUnreadWindow, useUnreadWindowTarget } from '../model/unread-window';
 
 interface ChannelMessagesProps {
@@ -92,9 +98,9 @@ interface ChannelMessagesProps {
   /** The channel's type: a closed channel never forwards to a public one (UL-200). */
   channelType?: ChannelType;
   /**
-   * A message to scroll to and highlight once it is in the loaded pages (`?message=`, UL-250).
-   * Older than the loaded window, it is not fetched: that needs the window around a `seq`
-   * (UL-233), and until then the feed stays at its newest messages.
+   * A message to show and highlight (`?message=`, UL-250): the feed opens on it, or goes to it when
+   * it is already open (UL-859). One that is not in the loaded pages opens in a window around it,
+   * like a search hit; one the api does not find leaves the feed as it is, with a notice (UL-861).
    */
   targetMessageId?: string;
   /**
@@ -146,6 +152,8 @@ const LOAD_OLDER_THRESHOLD_PX = 120;
 const INITIAL_ITEM_INDEX = 1_000_000_000;
 /** How long after the feed was sent to its end, or its rows grew, the list may correct its offset. */
 const SETTLE_MS = 300;
+/** A list opens in frames, not in time: on a busy machine that many can take longer than the above. */
+const OPENING_FRAMES = 20;
 /** How long after the reader's input a scroll is still theirs: a smooth one takes many frames. */
 const READER_SCROLL_MS = 1_000;
 /** Frames over which a prepend keeps the reading position while rows are measured. */
@@ -190,6 +198,14 @@ function watchListScrolls(
       },
     });
   }
+}
+
+/** Whether the end of message `seq` is on screen, or as near as counts as the end of the feed. */
+function showsEndOf(list: HTMLElement, seq: string): boolean {
+  const row = list.querySelector(`[data-message-seq="${seq}"]`);
+  if (!row) return false;
+  const below = row.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom;
+  return below <= AT_BOTTOM_SLACK_PX;
 }
 
 function isAtBottom(list: HTMLElement): boolean {
@@ -272,21 +288,52 @@ export function ChannelMessages({
     currentUserId,
     jumpToSeq,
   );
-  const unreadWindow = useUnreadWindow(channelId, unreadTarget.aroundSeq);
-  const inUnreadWindow = unreadTarget.aroundSeq !== null;
+  /** The message of a `?message=` link that the feed has found and shows, `null` before that. */
+  const [shownTarget, setShownTarget] = useState<{
+    key: string;
+    opensList: boolean;
+    /**
+     * Whether the channel is still finding out where its unread messages start. A row known from
+     * an earlier visit can go meanwhile, with the refresh of the feed.
+     */
+    unconfirmed: boolean;
+  } | null>(null);
+  const targetKey = targetMessageId === undefined ? null : `${channelId}:${targetMessageId}`;
+  // One decision for the live feed, the window and the link: whichever is refused, all of them are.
+  const accessDenied = useChannelRefused(channelId);
+  const link = useLinkedMessage({
+    channelId,
+    messageId: jumpToSeq === null ? (targetMessageId ?? null) : null,
+    shown: shownTarget !== null && shownTarget.key === targetKey,
+    feedLoaded: messages.data !== undefined,
+    feedReady:
+      messages.data !== undefined &&
+      (!messages.isFetching || messages.isFetchingNextPage) &&
+      !messages.data.messages.some((message) => message.id === targetMessageId),
+    refused: accessDenied,
+  });
+  // Until the api has said where the link leads, a channel that is only being opened shows neither
+  // its newest messages nor its unread window: they would flash by. One already open stays, and so
+  // does a window that was refused: Retry reads it again.
+  const feedShownRef = useRef<string | null>(null);
+  const holdsFeed = link.resolving && feedShownRef.current !== channelId && !accessDenied;
+  const windowSeq = holdsFeed ? null : unreadTarget.aroundSeq;
+  const unreadWindow = useUnreadWindow(channelId, windowSeq);
+  const inUnreadWindow = windowSeq !== null;
   // While a window loads, or after that failed, the live rows already on screen stay there (UL-830).
   // A channel that opens straight into a window never showed them: it has the window's own spinner
   // and error, and does not flash the newest messages first.
   const liveShownRef = useRef<string | null>(null);
   const showWindow =
     inUnreadWindow && (unreadWindow.data !== undefined || liveShownRef.current !== channelId);
-  // A window opened by a jump (UL-366) rather than at the first unread message.
-  const inJumpWindow = jumpToSeq !== null && unreadTarget.aroundSeq === jumpToSeq;
+  // A window opened by a jump (UL-366, UL-861) rather than at the first unread message.
+  const jumpSeq = jumpToSeq ?? link.seq;
+  const inJumpWindow = jumpSeq !== null && windowSeq === jumpSeq;
   // The highlight lives here, not in the window: a hit among the newest messages hands over to the
   // live feed at once, and the row must stay highlighted there. Its time starts once a page with
   // the row has loaded, in whichever feed shows it.
   const highlightSeq = useJumpHighlight(
-    jumpToSeq,
+    jumpSeq,
     inUnreadWindow ? unreadWindow.data !== undefined : messages.data !== undefined,
   );
   const windowMessages = unreadWindow.data?.messages;
@@ -298,26 +345,30 @@ export function ChannelMessages({
   }, []);
   // Where the live feed opens after the window: at the window's last message when the window reached
   // its end, so messages that arrived meanwhile wait below instead of being skipped over, or with
-  // the first unread message at the top.
+  // the first unread message at the top. With `center` it is the message of a `?message=` link.
   const [liveAnchor, setLiveAnchor] = useState<{
     channelId: string;
     seq: string;
-    align: 'start' | 'end';
+    align: 'start' | 'center' | 'end';
   } | null>(null);
+  // The live feed was reset to its latest page: that one opens at its end, not on the link again.
+  if (messages.isPending && liveAnchor?.align === 'center') setLiveAnchor(null);
   // Whether the reader was at the newest end before the latest change. Updated on scroll, so it
   // describes the position the user chose, not the one a new message pushed the content to. Every
   // jump away from the end says so here: its scroll would look like the list settling.
   const atBottomRef = useRef(true);
   const newestLiveSeq = messages.data?.messages.at(-1)?.seq;
+  const { giveUp: giveUpLink } = link;
   const leaveWindowAt = useCallback(
     (newestSeq?: string) => {
+      if (newestSeq === undefined) giveUpLink();
       if (newestSeq !== undefined && newestLiveSeq !== undefined) {
         atBottomRef.current = BigInt(newestLiveSeq) <= BigInt(newestSeq);
       }
       setLiveAnchor(newestSeq === undefined ? null : { channelId, seq: newestSeq, align: 'end' });
       leaveUnreadWindow();
     },
-    [channelId, leaveUnreadWindow, newestLiveSeq],
+    [channelId, giveUpLink, leaveUnreadWindow, newestLiveSeq],
   );
   const send = useSendMessage();
   const pendingSends = usePendingChannelSends(channelId);
@@ -410,6 +461,10 @@ export function ChannelMessages({
   }, []);
   /** When the feed was last sent to its end. */
   const followedAtRef = useRef(Number.NEGATIVE_INFINITY);
+  /** When the list was mounted: until its own first scroll it cannot be sent anywhere. */
+  const listMountedAtRef = useRef(Number.NEGATIVE_INFINITY);
+  /** Whether that scroll, to the place the list was mounted for, can still be to come. */
+  const listOpeningRef = useRef(false);
   /** When the reader last touched the feed. */
   const readerInputAtRef = useRef(Number.NEGATIVE_INFINITY);
   /**
@@ -429,6 +484,13 @@ export function ChannelMessages({
   }, []);
   /** Whether the list opens at its newest message, not at the place the unread window ended. */
   const opensAtEndRef = useRef(true);
+  /** Whether it opens on the message of a `?message=` link: the reader is not at the end then. */
+  const opensOnTargetRef = useRef(false);
+  /**
+   * The list is still opening on that message: by estimated heights it can stand at its end for a
+   * moment, and following the end from there would lose the message.
+   */
+  const openingOnTargetRef = useRef(false);
   const overtakeListScroll = () => {
     if (askedScrollRef.current === 'repeats') askedScrollRef.current = 'overtaken';
   };
@@ -442,6 +504,10 @@ export function ChannelMessages({
           noteSize(list);
         };
         noteTop();
+        openingOnTargetRef.current = opensOnTargetRef.current;
+        if (openingOnTargetRef.current) atBottomRef.current = false;
+        listMountedAtRef.current = performance.now();
+        listOpeningRef.current = true;
         askedScrollRef.current = 'none';
         // What happened in the list before (another channel's) does not explain this one's scrolls.
         followedAtRef.current = Number.NEGATIVE_INFINITY;
@@ -465,13 +531,10 @@ export function ChannelMessages({
     },
     [noteSize],
   );
-  const deferredOlderChannelRef = useRef<string | undefined>(undefined);
+  /** The channel whose older page is still to come, and its oldest message when it was asked for. */
+  const deferredOlderRef = useRef<{ channelId: string; oldestSeq?: string } | undefined>(undefined);
   const { fetchNextPage, hasNextPage, isFetching, isFetchingNextPage, isFetchNextPageError } =
     messages;
-  // The window asks for the same channel: a refusal there says as much as one of the live feed.
-  const accessDenied = [messages.error, inUnreadWindow ? unreadWindow.error : null].some(
-    (error) => hasApiStatus(error, 401) || hasApiStatus(error, 403) || hasApiStatus(error, 404),
-  );
   const hasFeedError = messages.isLoadingError || accessDenied;
   // A first load that failed or was paused offline stays "failed" for this channel until data
   // arrives: a retry (or the resume when the network is back) keeps the failed screen with a busy
@@ -483,7 +546,7 @@ export function ChannelMessages({
   const firstLoadFailed = !messages.data && (firstLoadStalled || stalledIn === channelId);
   // The same for a window that failed over live rows: its Retry stays, busy, while it loads again.
   const windowMissing = inUnreadWindow && !showWindow;
-  const windowKey = windowMissing ? `${channelId}:${unreadTarget.aroundSeq ?? ''}` : null;
+  const windowKey = windowMissing ? `${channelId}:${windowSeq}` : null;
   const [failedWindow, setFailedWindow] = useState<string | null>(null);
   if (windowMissing && unreadWindow.isError && failedWindow !== windowKey) {
     setFailedWindow(windowKey);
@@ -495,7 +558,13 @@ export function ChannelMessages({
   // Unsent messages a closed page left behind come back with Retry (UL-194).
   useOutbox(channelId, currentUserId, confirmed);
   useEffect(() => {
-    liveShownRef.current = !showWindow && !accessDenied && confirmed.length > 0 ? channelId : null;
+    const showsLive = !showWindow && !holdsFeed && !accessDenied && confirmed.length > 0;
+    liveShownRef.current = showsLive ? channelId : null;
+    if (showsLive || (showWindow && unreadWindow.data !== undefined)) {
+      feedShownRef.current = channelId;
+    } else if (feedShownRef.current !== channelId) {
+      feedShownRef.current = null;
+    }
   });
   // Confirmed messages merged with this client's outgoing rows; the newest end of the list.
   const rows = useMemo(
@@ -523,14 +592,17 @@ export function ChannelMessages({
   // in the unread window, whichever is shown. Nothing is read before the window decision is made
   // (UL-233): a mark sent first would move the pointer the decision is made from.
   // Live rows shown in place of a window that has not loaded are not read either: a mark there
-  // would skip the unread messages the window is for.
-  const activeReadScroller = unreadTarget.pending
-    ? null
-    : inUnreadWindow
-      ? showWindow
-        ? windowScroller
-        : null
-      : scrollerElement;
+  // would skip the unread messages the window is for. The same while a link is being looked up: the
+  // reader asked for another place, not for the messages on screen until then (UL-861). That holds
+  // through the attempts after a failure and the wait for a connection too.
+  const activeReadScroller =
+    unreadTarget.pending || link.resolving || link.retrying || link.offline
+      ? null
+      : inUnreadWindow
+        ? showWindow
+          ? windowScroller
+          : null
+        : scrollerElement;
   const readThrough = useMarkRead(
     channelId,
     activeReadScroller,
@@ -583,7 +655,10 @@ export function ChannelMessages({
         disabled: editingId !== undefined,
         onSelect: ({ message }) => {
           const full = confirmedRef.current.find((item) => item.id === message.id);
-          if (full) startEditRef.current(full);
+          if (!full) return;
+          // The answer to a link would put a window over the editor.
+          giveUpLink();
+          startEditRef.current(full);
         },
       },
       {
@@ -729,6 +804,7 @@ export function ChannelMessages({
       channelProjectKey,
       pinnedIds,
       channelId,
+      giveUpLink,
       pinMessage,
       unpinMessage,
       errorText,
@@ -815,13 +891,23 @@ export function ChannelMessages({
     void fetchNextPage({ cancelRefetch: false });
   }, [channelId, fetchNextPage, hasNextPage, isFetching]);
 
+  const oldestSeq = messages.data?.messages[0]?.seq;
+  // While something else of the feed loads, the older page waits for it. A refresh that starts just
+  // then takes the place of the request (a connect of the socket does): it is sent once more after.
+  const loadOlderSoon = useCallback(() => {
+    if (!hasNextPage || isFetchingNextPage) return;
+    deferredOlderRef.current = { channelId, oldestSeq };
+    loadOlder();
+  }, [channelId, hasNextPage, isFetchingNextPage, loadOlder, oldestSeq]);
+
   useEffect(() => {
-    if (isFetching || deferredOlderChannelRef.current === undefined) return;
-    const deferredChannel = deferredOlderChannelRef.current;
-    deferredOlderChannelRef.current = undefined;
+    if (isFetching || deferredOlderRef.current === undefined) return;
+    const deferred = deferredOlderRef.current;
+    deferredOlderRef.current = undefined;
     const scroller = scrollerRef.current;
     if (
-      deferredChannel === channelId &&
+      deferred.channelId === channelId &&
+      deferred.oldestSeq === oldestSeq &&
       scroller &&
       scroller.scrollTop <= LOAD_OLDER_THRESHOLD_PX &&
       !isAtBottom(scroller) &&
@@ -829,7 +915,7 @@ export function ChannelMessages({
     ) {
       loadOlder();
     }
-  }, [channelId, isFetching, isFetchNextPageError, loadOlder]);
+  }, [channelId, isFetching, isFetchNextPageError, loadOlder, oldestSeq]);
 
   // The position kept across a prepend is the one the reader sees when the older page lands. The
   // one read when the request starts can be stale: Home or a fling reaches the top before the list
@@ -850,7 +936,6 @@ export function ChannelMessages({
     };
   }, [channelId, messages.isFetchingNextPage]);
 
-  const oldestSeq = messages.data?.messages[0]?.seq;
   const previousOldestRef = useRef<{ channelId: string; seq: string | undefined } | undefined>(
     undefined,
   );
@@ -905,13 +990,13 @@ export function ChannelMessages({
     return stop;
   }, [channelId, messages.isFetchingNextPage, oldestSeq, rows, scrollListTo]);
 
-  // An own send lands in the live feed: the unread window gives way to it.
+  // An own send lands at the end of the live feed: the unread window gives way to it.
   const windowSendCountRef = useRef(sendCount);
   useEffect(() => {
     if (windowSendCountRef.current === sendCount) return;
     windowSendCountRef.current = sendCount;
-    leaveUnreadWindow();
-  }, [sendCount, leaveUnreadWindow]);
+    leaveWindowAt();
+  }, [sendCount, leaveWindowAt]);
 
   /** The size of the feed at its last scroll, and when the height of its rows last changed. */
   const feedSizeRef = useRef<{ list: HTMLElement; content: number; viewport: number } | null>(null);
@@ -1003,6 +1088,7 @@ export function ChannelMessages({
     const now = performance.now();
     const lostHeight = onlyLostHeight(list);
     noteReaderScroll(list);
+    if (openingOnTargetRef.current) return false;
     // A message can grow with no scroll to tell it by, so an old change of size says nothing.
     const resized =
       now - resizedAtRef.current < SETTLE_MS &&
@@ -1051,6 +1137,7 @@ export function ChannelMessages({
   const jumpInFeed = useCallback(
     (location: FlatIndexLocationWithAlign) => {
       pendingFollowRef.current?.();
+      openingOnTargetRef.current = false;
       scrollListTo(location);
       if (scrollerRef.current) atBottomRef.current = isAtBottom(scrollerRef.current);
     },
@@ -1069,10 +1156,13 @@ export function ChannelMessages({
       currentUserId,
     );
     if (seq === null) return;
+    giveUpLink();
     setFocusUnreadRequest({ channelId, seq });
     const index = rows.findIndex((row) => row.status === 'confirmed' && row.message.seq === seq);
     if (index < 0) {
       unreadTarget.open(seq);
+      // The reader's own choice: a refresh that confirms the link's message does not take it back.
+      setShownTarget((target) => target && { ...target, unconfirmed: false });
       return;
     }
     // Already in the live feed: no window, which would miss the messages that arrive meanwhile.
@@ -1096,8 +1186,9 @@ export function ChannelMessages({
       const row = scroller.querySelector<HTMLElement>(
         `[data-message-seq="${focusUnreadRequest.seq}"]`,
       );
-      if (row) {
-        row.focus({ preventScroll: true });
+      row?.focus({ preventScroll: true });
+      // A list that is only opening keeps its rows hidden, and those take no focus yet.
+      if (row && document.activeElement === row) {
         if (!inUnreadWindow) atBottomRef.current = isAtBottom(scroller);
         setFocusUnreadRequest(null);
         return;
@@ -1133,6 +1224,7 @@ export function ChannelMessages({
   }, [messages.data?.isViewingHistory, unseenStore]);
 
   const scrollToNewest = useCallback(() => {
+    openingOnTargetRef.current = false;
     scrollListTo({ index: 'LAST', align: 'end' });
     atBottomRef.current = true;
     const list = scrollerRef.current;
@@ -1148,6 +1240,7 @@ export function ChannelMessages({
   // The reader asked for the newest messages. A window that has not loaded is given up: it would
   // take them away again. A history page does not have the newest messages, so it is left too.
   const goToLatest = () => {
+    giveUpLink();
     if (windowMissing) leaveWindowAt();
     if (viewingHistory) {
       returnToLatestMessages(queryClient, channelId);
@@ -1188,6 +1281,7 @@ export function ChannelMessages({
     if (!scrollerElement) return undefined;
     let touchY: number | undefined;
     const onInput = (event: Event) => {
+      openingOnTargetRef.current = false;
       // No `instanceof TouchEvent`: desktop Safari does not have it.
       const y = 'touches' in event ? (event as TouchEvent).touches[0]?.clientY : undefined;
       const fingerUp = event.type === 'touchmove' && Number(y) < Number(touchY);
@@ -1249,9 +1343,9 @@ export function ChannelMessages({
     [unseenStore],
   );
 
-  // A newly mounted virtual list opens at its newest message.
+  // A newly mounted virtual list opens at its newest message, or on the one a link names.
   useEffect(() => {
-    atBottomRef.current = true;
+    atBottomRef.current = !opensOnTargetRef.current;
     readerLeavingAtRef.current = Number.NEGATIVE_INFINITY;
     seenLiveSeqsRef.current = undefined;
     unseenStore.setState({
@@ -1329,29 +1423,218 @@ export function ChannelMessages({
     return accessories[index];
   };
 
-  // `?message=` (UL-250): once the target is in the loaded rows, bring it to the middle of the
-  // viewport and highlight it, once per channel and target.
-  const [highlightedId, setHighlightedId] = useState<string | undefined>(undefined);
-  const jumpedToRef = useRef<string | undefined>(undefined);
+  // Virtuoso makes that scroll a few frames after it has measured its first rows.
   useEffect(() => {
-    if (targetMessageId === undefined) return;
-    const jumpKey = `${channelId}:${targetMessageId}`;
-    if (jumpedToRef.current === jumpKey) return;
+    if (!scrollerElement) return undefined;
+    let frames = 0;
+    let frame = 0;
+    const count = () => {
+      frames += 1;
+      if (frames < OPENING_FRAMES) frame = requestAnimationFrame(count);
+      else listOpeningRef.current = false;
+    };
+    frame = requestAnimationFrame(count);
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [scrollerElement]);
+
+  // `?message=` (UL-250): once the target is in the loaded rows, show it in the middle of the
+  // viewport and highlight it, once per link. A list that is only being mounted opens on it: the
+  // list's own first scroll comes some frames later and would undo any other (UL-859). One that is
+  // still opening somewhere else, with the cached rows of an earlier visit, is mounted anew for it.
+  // Changes when the list has to open anew: on the target, or at its end without it.
+  const [listRevision, setListRevision] = useState(0);
+  if (shownTarget !== null && shownTarget.key !== targetKey) {
+    // The address moved on: browser Back to the same link shows its message again.
+    setShownTarget(null);
+    setLiveAnchor((anchor) => (anchor?.align === 'center' ? null : anchor));
+  } else if (accessDenied) {
+    // A refusal the unread window has received stays in force: leaving the window would forget it
+    // and show the cached messages again.
+  } else if (shownTarget === null && targetKey !== null && jumpToSeq === null && !link.done) {
+    const target = confirmed.find((message) => message.id === targetMessageId);
+    if (target) {
+      const reopensList = liveShownRef.current === channelId && listOpeningRef.current;
+      if (reopensList) setListRevision((revision) => revision + 1);
+      const opensList = reopensList || liveShownRef.current !== channelId;
+      const unconfirmed = unreadTarget.pending;
+      setShownTarget({ key: targetKey, opensList, unconfirmed });
+      if (opensList) setLiveAnchor({ channelId, seq: target.seq, align: 'center' });
+      // The link wins over the unread window; the unread bar leads to the first unread message.
+      if (!unconfirmed) leaveUnreadWindow();
+    }
+  } else if (shownTarget?.unconfirmed && !unreadTarget.pending) {
+    if (confirmed.some((message) => message.id === targetMessageId)) {
+      setShownTarget({ ...shownTarget, unconfirmed: false });
+      leaveUnreadWindow();
+    } else {
+      // Too many messages came since that visit: the window around the message takes over (UL-861).
+      setShownTarget(null);
+      setLiveAnchor(null);
+      setListRevision((revision) => revision + 1);
+    }
+  }
+  const highlightedId = shownTarget === null ? undefined : targetMessageId;
+  // Not a new start: a message missing below a loaded one (42 came before 41) is still to come.
+  const takeAsKnown = useCallback((loaded: readonly MessageResponse[]) => {
+    const seen = seenLiveSeqsRef.current;
+    for (const message of loaded) {
+      const seq = BigInt(message.seq);
+      if (seen && seq > seen.through) seen.ahead.add(seq);
+    }
+  }, []);
+  // The new list stands at its end from the start: a message that comes before its first scroll is
+  // followed, not counted. One that opens on the target has only rows known from the start.
+  useLayoutEffect(() => {
+    if (listRevision === 0) return;
+    if (opensOnTargetRef.current) {
+      takeAsKnown(confirmedRef.current);
+      return;
+    }
+    atBottomRef.current = true;
+    unseenStore.setState({ isReadingHistory: false });
+  }, [listRevision, takeAsKnown, unseenStore]);
+  // The same for the list a link held back (UL-861): what came meanwhile is there as it opens.
+  const heldRef = useRef(false);
+  useLayoutEffect(() => {
+    if (heldRef.current && !holdsFeed) takeAsKnown(confirmed);
+    heldRef.current = holdsFeed;
+  }, [confirmed, holdsFeed, takeAsKnown]);
+
+  // An open feed is there to read while a link is looked up (UL-861): whoever scrolls it is not taken
+  // away by a late answer. A press of Retry and another link start over.
+  useReaderScroll(
+    showWindow ? windowScroller : scrollerElement,
+    link.resolving || link.notice === 'failed'
+      ? `${targetKey ?? ''}:${String(link.retries)}`
+      : null,
+    () => {
+      const inNotice = document.activeElement?.closest('[data-link-notice]') != null;
+      // The notice goes away with the link, and the focus of a pressed Retry with it.
+      if (giveUpLink() && inNotice) {
+        (showWindow ? windowScroller : scrollerElement)?.focus({ preventScroll: true });
+      }
+    },
+  );
+
+  // A message that is not in the live feed: the window opens around it with the page the api has
+  // answered with. Before the paint, so the rows on screen are replaced in one step.
+  const { found: linkFound, changes: linkChanges, markOpened: markLinkOpened } = link;
+  const confirmedNowRef = useRef(confirmed);
+  confirmedNowRef.current = confirmed;
+  const openWindowRef = useRef(unreadTarget.open);
+  openWindowRef.current = unreadTarget.open;
+  /** The link whose Retry was pressed. */
+  const linkRetriedRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    // Signed out in another tab meanwhile: the answer is not for whoever is next.
+    if (linkFound?.sessionStamp !== getSessionStamp()) return;
+    markLinkOpened(linkFound.seq);
+    const { page } = linkFound;
+    // The api may have read the page before an edit or a delete that has already been told of.
+    const messages = withNewerCopies(page.messages, confirmedNowRef.current, linkChanges());
+    openWindowRef.current(linkFound.seq, { ...page, messages });
+    // The pressed Retry goes away: the row it was pressed for takes the focus.
+    if (linkRetriedRef.current === targetKey) {
+      setFocusUnreadRequest({ channelId, seq: linkFound.seq });
+    }
+    linkRetriedRef.current = null;
+  }, [channelId, linkChanges, linkFound, markLinkOpened, targetKey]);
+
+  const jumpedToRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (shownTarget === null) {
+      jumpedToRef.current = null;
+      return undefined;
+    }
+    if (shownTarget.opensList || jumpedToRef.current === shownTarget.key) return undefined;
     const index = rows.findIndex(
       (row) => row.status === 'confirmed' && row.message.id === targetMessageId,
     );
-    if (index < 0) return;
+    if (index < 0) return undefined;
     const frame = requestAnimationFrame(() => {
-      // Marked done only when the frame runs: a frame cancelled by a re-run (Strict Mode, new
-      // rows) leaves the jump to the next run.
-      jumpedToRef.current = jumpKey;
+      // Marked done only when the jump runs: a frame cancelled by a re-run (Strict Mode, new
+      // rows) leaves it to the next run.
+      jumpedToRef.current = shownTarget.key;
       jumpInFeed({ index, align: 'center' });
-      setHighlightedId(targetMessageId);
     });
     return () => {
       cancelAnimationFrame(frame);
     };
-  }, [channelId, jumpInFeed, rows, targetMessageId]);
+  }, [jumpInFeed, rows, shownTarget, targetMessageId]);
+
+  // A message taller than the feed is shown from its start, once per link as well: a list mounted
+  // later opens somewhere else.
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  const shownKey = shownTarget?.key ?? null;
+  const startShownRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (shownKey === null) startShownRef.current = null;
+    if (!scrollerElement || targetMessageId === undefined || startShownRef.current === shownKey) {
+      return undefined;
+    }
+    return showStartOfTallRow(
+      scrollerElement,
+      `[data-message-id="${targetMessageId}"]`,
+      () => {
+        const index = rowsRef.current.findIndex(
+          (row) => row.status === 'confirmed' && row.message.id === targetMessageId,
+        );
+        if (index >= 0) jumpInFeed({ index, align: 'start' });
+      },
+      () => {
+        startShownRef.current = shownKey;
+      },
+    );
+  }, [jumpInFeed, scrollerElement, shownKey, targetMessageId]);
+
+  // A feed that opened on the target can stand at one of its ends with no scroll event to tell of
+  // it: at the bottom (a short feed, a target among the last messages) new messages are followed, at
+  // the top the older ones are loaded. Looked at once its rows have been measured: before that every
+  // list looks shorter than its viewport.
+  const openedWithRef = useRef<{ list: HTMLElement; newestSeq: string | undefined } | null>(null);
+  useEffect(() => {
+    if (!scrollerElement || !openingOnTargetRef.current) return undefined;
+    if (openedWithRef.current?.list !== scrollerElement) {
+      openedWithRef.current = { list: scrollerElement, newestSeq: newestLiveSeq };
+    }
+    const { newestSeq } = openedWithRef.current;
+    // No scroll event may tell this either. A new message must not push the target's row out of a
+    // full page meanwhile, as it does while the reader is at the end.
+    unseenStore.setState({ isReadingHistory: true });
+    let frame = 0;
+    let frames = 0;
+    const settle = () => {
+      const settledAt = Math.max(resizedAtRef.current, listMountedAtRef.current) + SETTLE_MS;
+      frames += 1;
+      if (frames < OPENING_FRAMES || performance.now() < settledAt) {
+        frame = requestAnimationFrame(settle);
+        return;
+      }
+      openingOnTargetRef.current = false;
+      if (atBottomRef.current) return;
+      if (isAtBottom(scrollerElement)) {
+        atBottomRef.current = true;
+        noteEndReached();
+      } else if (
+        newestSeq !== undefined &&
+        newestSeq !== newestLiveSeq &&
+        showsEndOf(scrollerElement, newestSeq) &&
+        !readerIsLeaving()
+      ) {
+        // It opened at its end, and the messages that came meanwhile stand below.
+        followNewest();
+      } else if (scrollerElement.scrollTop <= LOAD_OLDER_THRESHOLD_PX) {
+        loadOlderSoon();
+      }
+    };
+    frame = requestAnimationFrame(settle);
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [followNewest, loadOlderSoon, newestLiveSeq, noteEndReached, scrollerElement, unseenStore]);
 
   // A pin chosen in the panel: scroll to it in the loaded pages and focus the row (UL-248). A
   // message older than the loaded history is not fetched here: that needs a window around its
@@ -1361,6 +1644,7 @@ export function ChannelMessages({
     if (jumpRequest === null || handledJumpRef.current === jumpRequest) return;
     if (jumpRequest.channelId !== channelId || !messages.data) return;
     handledJumpRef.current = jumpRequest;
+    giveUpLink();
     const index = rows.findIndex(
       (row) => row.status === 'confirmed' && row.message.id === jumpRequest.messageId,
     );
@@ -1387,7 +1671,7 @@ export function ChannelMessages({
     return () => {
       cancelAnimationFrame(frame);
     };
-  }, [jumpRequest, channelId, jumpInFeed, messages.data, rows, tPins]);
+  }, [jumpRequest, channelId, giveUpLink, jumpInFeed, messages.data, rows, tPins]);
 
   const renderFeedRow = (row: FeedRow) => {
     if (row.status === 'confirmed') {
@@ -1539,6 +1823,12 @@ export function ChannelMessages({
     feedStatusText = t('loading');
   } else if (windowMissing) {
     feedStatusText = t(windowFailed && !unreadWindow.isFetching ? 'loadFailed' : 'loading');
+  } else if (link.resolving || link.retrying) {
+    feedStatusText = t('loading');
+  } else if (link.notice === 'notFound') {
+    feedStatusText = t('linkNotFound');
+  } else if (link.notice === 'failed') {
+    feedStatusText = t(link.offline ? 'offlineHint' : 'loadFailed');
   }
   const feedStatusRegion = (
     <p role="status" aria-label={t('feedStatus')} className="sr-only">
@@ -1656,17 +1946,40 @@ export function ChannelMessages({
         readThrough={readThrough}
         onGo={goToFirstUnread}
       />
+      <LinkedMessageNotice
+        notice={accessDenied ? null : link.notice}
+        offline={link.offline}
+        retrying={link.retrying}
+        onRetry={() => {
+          linkRetriedRef.current = targetKey;
+          link.retry();
+        }}
+        onDismiss={() => {
+          link.close();
+          // The pressed button goes away with the notice.
+          (windowScroller ?? scrollerElement)?.focus();
+        }}
+        onHeightChange={(delta) => {
+          // The rows stay where they are on the screen: nothing moves under a finger or an eye. A
+          // live feed at its end keeps its end by itself, a list only being mounted opens later.
+          const list = showWindow ? windowScroller : scrollerElement;
+          if (!list || (!showWindow && atBottomRef.current)) return;
+          list.scrollTop += delta;
+        }}
+      />
       {feed}
       {dialogs}
     </MentionsProvider>
   );
 
-  if (showWindow && !accessDenied && unreadTarget.aroundSeq !== null) {
+  // Said anew by a render that shows the live list: not by one with the window or a loading screen.
+  opensOnTargetRef.current = false;
+  if (showWindow && !accessDenied) {
     return withStatus(
       <UnreadWindowFeed
-        key={`${channelId}:${unreadTarget.aroundSeq}:${String(unreadTarget.revision)}`}
+        key={`${channelId}:${windowSeq}:${String(unreadTarget.revision)}`}
         channelId={channelId}
-        aroundSeq={unreadTarget.aroundSeq}
+        aroundSeq={windowSeq}
         feed={unreadWindow}
         currentUserId={currentUserId}
         renderRow={renderFeedRow}
@@ -1674,13 +1987,14 @@ export function ChannelMessages({
         onLeave={leaveWindowAt}
         centered={inJumpWindow}
         highlightSeq={highlightSeq}
+        busy={link.resolving}
       />,
     );
   }
 
   // A first load that TanStack Query paused (the browser is offline) is not "loading": it falls
   // through to the error state below and resumes by itself when the network is back.
-  if (messages.isPending && !firstLoadFailed && rows.length === 0) {
+  if ((messages.isPending && !firstLoadFailed && rows.length === 0) || holdsFeed) {
     return withStatus(
       // Announced by the feed status region above.
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2">
@@ -1731,13 +2045,14 @@ export function ChannelMessages({
       ? { index: anchorIndex, align: liveAnchor?.align ?? ('end' as const) }
       : { index: 'LAST' as const, align: 'end' as const };
   opensAtEndRef.current = liveStartIndex.index === 'LAST';
+  opensOnTargetRef.current = liveStartIndex.align === 'center';
 
   return withStatus(
     <div className="relative flex min-h-0 flex-1 flex-col">
       <Virtuoso
         // A reset to the latest page (a history-mode submit, "back to latest") is a fresh list:
         // it mounts at the newest end instead of keeping a scroll window that no longer exists.
-        key={`${channelId}:${String(messages.isPending)}`}
+        key={`${channelId}:${String(messages.isPending)}:${String(listRevision)}`}
         ref={listRef}
         scrollerRef={setScroller}
         role="log"
@@ -1802,13 +2117,9 @@ export function ChannelMessages({
             event.currentTarget.scrollTop <= LOAD_OLDER_THRESHOLD_PX &&
             !isFetchNextPageError
           ) {
-            if (isFetching && !isFetchingNextPage && hasNextPage) {
-              deferredOlderChannelRef.current = channelId;
-            } else {
-              loadOlder();
-            }
+            loadOlderSoon();
           } else {
-            deferredOlderChannelRef.current = undefined;
+            deferredOlderRef.current = undefined;
           }
         }}
         itemContent={(_, row) => (
@@ -1867,7 +2178,7 @@ export function ChannelMessages({
           )}
         </div>
       ) : null}
-      {windowMissing ? (
+      {windowMissing || link.resolving ? (
         // Above the "new messages" button, which can show at the same time. The feed status region
         // announces both states.
         <div className="absolute bottom-14 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-md bg-surface px-2 py-1 shadow-md">

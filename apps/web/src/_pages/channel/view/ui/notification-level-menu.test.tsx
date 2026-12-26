@@ -30,20 +30,35 @@ const render = (ui: ReactElement = menu()) =>
     { locale: 'ru' },
   );
 
-/** What the "server" has; the PUTs it got. */
-let stored = 'ALL';
+/** What the "server" has for the channel itself and for its project; the PUTs it got. */
+let stored: string | undefined = 'ALL';
+let project: string | undefined;
+let resets = 0;
 let puts: unknown[] = [];
+
+const answer = () => {
+  if (stored) return HttpResponse.json({ level: stored, source: 'CHANNEL' });
+  if (project) return HttpResponse.json({ level: project, source: 'PROJECT' });
+  return HttpResponse.json({ level: 'ALL', source: 'DEFAULT' });
+};
 
 beforeEach(() => {
   stored = 'ALL';
+  project = undefined;
   puts = [];
+  resets = 0;
   server.use(
-    http.get(URL, () => HttpResponse.json({ level: stored })),
+    http.get(URL, answer),
+    http.delete(URL, () => {
+      resets += 1;
+      stored = undefined;
+      return new HttpResponse(null, { status: 204 });
+    }),
     http.put(URL, async ({ request }) => {
       const body = (await request.json()) as { level: string };
       puts.push(body);
       stored = body.level;
-      return HttpResponse.json(body);
+      return answer();
     }),
   );
 });
@@ -78,11 +93,11 @@ describe('NotificationLevelMenu (UL-348)', () => {
     (await trigger('Все')).focus();
 
     await user.keyboard('{Enter}');
-    expect(screen.getByRole('menuitemradio', { name: 'Все' })).toHaveFocus();
-    await user.keyboard('{Enter}');
+    expect(screen.getByRole('menuitemradio', { name: 'Как в проекте' })).toHaveFocus();
+    await user.keyboard('{ArrowDown}{Enter}');
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
 
-    await user.keyboard('{Enter}{ArrowDown}{Enter}');
+    await user.keyboard('{Enter}{ArrowDown}{ArrowDown}{Enter}');
     expect(await trigger('Только упоминания')).toBeInTheDocument();
     await waitFor(() => {
       expect(puts).toEqual([{ level: 'MENTIONS' }]);
@@ -112,9 +127,7 @@ describe('NotificationLevelMenu (UL-348)', () => {
     let failed = false;
     server.use(
       // The GET fails too once the PUT has: only the rollback can bring the old level back.
-      http.get(URL, () =>
-        failed ? HttpResponse.json({}, { status: 500 }) : HttpResponse.json({ level: stored }),
-      ),
+      http.get(URL, () => (failed ? HttpResponse.json({}, { status: 500 }) : answer())),
       http.put(URL, () => {
         failed = true;
         return HttpResponse.json({}, { status: 500 });
@@ -154,7 +167,7 @@ describe('NotificationLevelMenu (UL-348)', () => {
     });
     server.use(
       // Every GET after the first fails: only the rollbacks decide what is shown.
-      http.get(URL, () => HttpResponse.json({ level: 'ALL' }), { once: true }),
+      http.get(URL, () => HttpResponse.json({ level: 'ALL', source: 'CHANNEL' }), { once: true }),
       http.get(URL, () => HttpResponse.json({}, { status: 500 })),
       http.put(URL, async ({ request }) => {
         puts.push(await request.json());
@@ -257,7 +270,9 @@ describe('NotificationLevelMenu (UL-348)', () => {
     let failing = true;
     server.use(
       http.get(URL, () =>
-        failing ? HttpResponse.json({}, { status: 500 }) : HttpResponse.json({ level: 'NONE' }),
+        failing
+          ? HttpResponse.json({}, { status: 500 })
+          : HttpResponse.json({ level: 'NONE', source: 'CHANNEL' }),
       ),
     );
     const user = userEvent.setup();
@@ -283,5 +298,90 @@ describe('NotificationLevelMenu (UL-348)', () => {
       // Named: a toast of an earlier test may still be on screen with its close button.
       expect(screen.queryByRole('button', { name: /Уведомления канала/ })).not.toBeInTheDocument();
     });
+  });
+});
+
+describe('NotificationLevelMenu, the level of the project (UL-349)', () => {
+  const asProject = () => screen.getByRole('menuitemradio', { name: 'Как в проекте' });
+
+  it.each([
+    ['MENTIONS', 'Только упоминания', 'Сейчас «Только упоминания»: так задано в проекте.'],
+    [undefined, 'Все', 'Сейчас «Все»: по умолчанию, в проекте ничего не задано.'],
+  ])('shows which level applies and whose it is (project: %s)', async (level, shown, line) => {
+    stored = undefined;
+    project = level;
+    const user = userEvent.setup();
+    render();
+
+    await user.click(await trigger(shown));
+
+    expect(asProject()).toBeChecked();
+    expect(asProject()).toHaveAccessibleDescription(line);
+    // The mark is on the choice, not on the level it gives.
+    expect(screen.getByRole('menuitemradio', { name: shown })).not.toBeChecked();
+  });
+
+  it('stores the level the project gives as the channel’s own when it is chosen', async () => {
+    stored = undefined;
+    const user = userEvent.setup();
+    render();
+
+    await user.click(await trigger('Все'));
+    await user.click(screen.getByRole('menuitemradio', { name: 'Все' }));
+    await waitFor(() => {
+      expect(puts).toEqual([{ level: 'ALL' }]);
+    });
+
+    await user.click(await trigger('Все'));
+    expect(screen.getByRole('menuitemradio', { name: 'Все' })).toBeChecked();
+    expect(screen.getByText('Задано только для этого канала.')).toBeInTheDocument();
+  });
+
+  it('goes back to the level of the project, and not a second time', async () => {
+    project = 'NONE';
+    const user = userEvent.setup();
+    render();
+
+    await user.click(await trigger('Все'));
+    await user.click(asProject());
+
+    await user.click(await trigger('Ничего'));
+    expect(asProject()).toBeChecked();
+    await waitFor(() => {
+      expect(asProject()).not.toHaveAttribute('aria-disabled');
+    });
+    await user.click(asProject());
+    expect(resets).toBe(1);
+    expect(puts).toEqual([]);
+  });
+
+  it('keeps the channel’s level and says so when it cannot be removed', async () => {
+    stored = 'MENTIONS';
+    server.use(http.delete(URL, () => HttpResponse.json({}, { status: 500 })));
+    const user = userEvent.setup();
+    render(menu('reset'));
+
+    await user.click(await trigger('Только упоминания'));
+    await user.click(asProject());
+
+    expect(await screen.findByText(failure('reset'))).toBeInTheDocument();
+    expect(await trigger('Только упоминания')).toBeInTheDocument();
+  });
+
+  it('does not keep showing a removed level when the new one cannot be loaded', async () => {
+    stored = 'NONE';
+    server.use(http.get(URL, () => (stored ? answer() : HttpResponse.json({}, { status: 500 }))));
+    const user = userEvent.setup();
+    render();
+
+    await user.click(await trigger('Ничего'));
+    await user.click(asProject());
+
+    const unknown = await screen.findByRole('button', { name: 'Уведомления канала' });
+    await waitFor(() => {
+      expect(unknown).toBeEnabled();
+    });
+    await user.click(unknown);
+    expect(screen.getByRole('menuitem', { name: 'Повторить' })).toBeInTheDocument();
   });
 });

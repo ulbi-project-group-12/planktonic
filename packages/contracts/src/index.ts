@@ -149,6 +149,8 @@ export {
   TASK_TITLE_MAX_LENGTH,
   type TaskAssigneeEventValue,
   TaskAssigneeEventValueSchema,
+  TASK_BLOCKED_REASON_MAX_LENGTH,
+  TaskBlockedReasonSchema,
   TaskDescriptionSchema,
   type ChecklistItemParams,
   ChecklistItemParamsSchema,
@@ -274,6 +276,8 @@ export {
   type ListWorkspacesResponse,
   ListWorkspacesResponseSchema,
   RESERVED_WORKSPACE_SLUGS,
+  type UpdateWorkspaceRequest,
+  UpdateWorkspaceRequestSchema,
   WORKSPACE_NAME_MAX_LENGTH,
   WORKSPACE_SLUG_PATTERN,
   type WorkspaceDetailsResponse,
@@ -502,6 +506,10 @@ export {
   MessageDeletedEvent,
   MessageNewEvent,
   MessageUpdatedEvent,
+  NOTIFICATION_NEW_EVENT,
+  NOTIFICATION_READ_EVENT,
+  NotificationNewEvent,
+  NotificationReadEvent,
   PROJECT_ADDED_EVENT,
   ProjectAddedEvent,
   PROJECT_CHANGED_EVENT,
@@ -535,6 +543,8 @@ export {
   TYPING_SEND_INTERVAL_MS,
   TypingEvent,
   TypingRequest,
+  WORKSPACE_CHANGED_EVENT,
+  WorkspaceChangedEvent,
 } from './realtime.js';
 export {
   PRESENCE_OFFLINE_GRACE_MS,
@@ -842,6 +852,10 @@ export {
   AppleSignInRequestSchema,
 } from './auth/apple.js';
 export {
+  WebSignInProvidersResponseSchema,
+  type WebSignInProvidersResponse,
+} from './auth/web-providers.js';
+export {
   GITHUB_OAUTH_ERROR_CODES,
   GITHUB_OAUTH_TICKET_PATTERN,
   type GithubAccountNotLinkedResponse,
@@ -1031,6 +1045,23 @@ export {
   AdminUsersResponseSchema,
 } from './admin-overview.js';
 export {
+  ADMIN_WORKSPACES_CURSOR_MAX_LENGTH,
+  ADMIN_WORKSPACES_DEFAULT_PAGE_SIZE,
+  ADMIN_WORKSPACES_PAGE_LIMIT,
+  type AdminWorkspace,
+  type AdminWorkspaceDetailsResponse,
+  AdminWorkspaceDetailsResponseSchema,
+  type AdminWorkspaceParams,
+  AdminWorkspaceParamsSchema,
+  AdminWorkspaceSchema,
+  AdminWorkspaceSort,
+  type AdminWorkspacesQuery,
+  type AdminWorkspacesQueryInput,
+  AdminWorkspacesQuerySchema,
+  type AdminWorkspacesResponse,
+  AdminWorkspacesResponseSchema,
+} from './admin-workspaces.js';
+export {
   ListNotificationsQuery,
   type ListNotificationsQueryInput,
   ListNotificationsResponse,
@@ -1044,9 +1075,15 @@ export {
   NotificationItem,
   NotificationKey,
   NotificationMessage,
+  NotificationReadAllResponse,
+  NotificationReadParams,
+  NotificationReadResponse,
+  NotificationTask,
   NotificationType,
+  NotificationUnreadCountResponse,
   StandupReminderNotificationPayload,
   type StandupReminderNotificationPayloadInput,
+  TaskDueSoonNotificationPayload,
   THREAD_REPLIES_AUTHORS_LIMIT,
   ThreadRepliesNotificationPayload,
 } from './notification.js';
@@ -1059,3 +1096,24 @@ export {
   type SetNotificationLevelRequest,
   SetNotificationLevelRequestSchema,
 } from './notification-level.js';
+export {
+  GithubIdSchema,
+  StartGithubConnectRequestSchema,
+  type StartGithubConnectRequest,
+  StartGithubConnectResponseSchema,
+  type StartGithubConnectResponse,
+  CompleteGithubConnectRequestSchema,
+  type CompleteGithubConnectRequest,
+  CompleteGithubConnectResponseSchema,
+  type CompleteGithubConnectResponse,
+  GithubRepositoryCandidateSchema,
+  type GithubRepositoryCandidate,
+  GithubConnectionResponseSchema,
+  type GithubConnectionResponse,
+  ConnectGithubRepositoryRequestSchema,
+  type ConnectGithubRepositoryRequest,
+  UpdateGithubConnectionRequestSchema,
+  type UpdateGithubConnectionRequest,
+  RepoRulesSchema,
+  type RepoRules,
+} from './github.js';

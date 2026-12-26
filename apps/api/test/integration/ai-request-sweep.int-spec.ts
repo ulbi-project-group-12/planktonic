@@ -8,12 +8,13 @@ import { randomUUID } from 'node:crypto';
 import { getQueueToken } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
 import { type Job, type Queue, UnrecoverableError, Worker } from 'bullmq';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../../src/core/access/access.service.js';
 import { MetricsService } from '../../src/core/metrics/metrics.service.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
 import type { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
+import { SettingsService } from '../../src/core/settings/settings.service.js';
 import { AiCancelBus } from '../../src/modules/ai/ai-cancel.bus.js';
 import { AiGenerateProcessor } from '../../src/modules/ai/ai-generate.processor.js';
 import type { AiGenerateJob } from '../../src/modules/ai/ai-priority.js';
@@ -94,6 +95,7 @@ function startWorker() {
     ],
     app.get(ProviderGate),
     new MetricsService(),
+    app.get(SettingsService),
   );
   const worker = new Worker<AiGenerateJob>(
     QUEUES.aiGenerate,
@@ -259,12 +261,37 @@ describe('a QUEUED request without a live job', () => {
     expect(await queue().getJobState(id)).toBe('prioritized');
     expect(await jobCount()).toBe(1);
     expect(await queue().getJob(id)).toMatchObject({
-      data: { requestId: id, repairs: 1 },
+      data: { requestId: id },
+      progress: 1,
       attemptsMade: 0,
     });
     const { ran } = startWorker();
     await expect.poll(() => statusOf(id), WAIT).toBe('DONE');
     expect(ran).toEqual([id]);
+  });
+
+  it('keeps the end of a long wait that its next run stores before the repair is counted', async () => {
+    const id = await (await team()).create();
+    await failJob(id);
+    const notBefore = Date.now() + 60 * MINUTE_MS;
+    const jobs = queue();
+    const getJob = jobs.getJob.bind(jobs);
+    const read = vi.spyOn(jobs, 'getJob').mockImplementationOnce(async (jobId) => {
+      const job = (await getJob(jobId))!;
+      const retry = job.retry.bind(job);
+      job.retry = async (...args) => {
+        await retry(...args);
+        await (await getJob(jobId))!.updateData({ requestId: id, notBefore });
+      };
+      return job;
+    });
+    cleanups.push(() => {
+      read.mockRestore();
+    });
+
+    expect(await sweeper().processor.process()).toEqual({ ...NOTHING, requeued: 1 });
+
+    expect(await getJob(id)).toMatchObject({ data: { requestId: id, notBefore }, progress: 1 });
   });
 
   it('ends with an error after two repairs, told once', async () => {
@@ -273,7 +300,7 @@ describe('a QUEUED request without a live job', () => {
     for (const repairs of [1, 2]) {
       await failJob(id);
       expect(await processor.process()).toEqual({ ...NOTHING, requeued: 1 });
-      expect((await queue().getJob(id))?.data.repairs).toBe(repairs);
+      expect((await queue().getJob(id))?.progress).toBe(repairs);
     }
     await failJob(id);
     expect(statuses).toEqual([]);

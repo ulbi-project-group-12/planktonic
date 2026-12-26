@@ -1,9 +1,10 @@
 'use client';
 
 import { useParams, usePathname } from 'next/navigation';
-import { Bookmark, FolderKanban, Inbox, Layers, Mail, MessageSquare } from 'lucide-react';
+import { Bookmark, FolderKanban, Inbox, Layers, Mail, MessageSquare, Settings } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { WorkspaceSlug } from '@app/contracts';
+import { useWorkspace } from '@/entities/workspace';
 import { NavItem } from './nav-item';
 import { DirectMessages } from './direct-messages';
 import { ProjectNavList } from './project-nav-list';
@@ -91,10 +92,11 @@ export function AppSidebar({
 
       {/* The sidebar has the height of the screen: a long project list scrolls inside it instead
           of running past its edge. The padding keeps the focus rings from being clipped; nothing
-          shrinks to make room (the 1px separator would vanish first). */}
+          shrinks to make room (the 1px separator would vanish first). `relative`: the `sr-only` texts
+          of the entries are absolute, and would stretch the page from outside this scroll box. */}
       <nav
         aria-label={t('nav')}
-        className="-m-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1 *:shrink-0"
+        className="relative -m-1 flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto p-1 *:shrink-0"
       >
         <NavItem href={routes.workspaces()} active={pathname === routes.workspaces()}>
           <Layers className="size-4" />
@@ -151,6 +153,8 @@ export function AppSidebar({
         )}
       </nav>
 
+      {workspaceSlug ? <WorkspaceSettingsNavItem workspaceSlug={workspaceSlug} /> : null}
+
       <div
         role="separator"
         aria-label={t('resize')}
@@ -168,5 +172,28 @@ export function AppSidebar({
         tabIndex={0}
       />
     </aside>
+  );
+}
+
+/**
+ * The settings link, shown only to OWNER and ADMIN (UL-747): members never see it, and the api
+ * still checks `workspace.update` on its own. A footer outside the scrolling nav: the lists that
+ * load there do not move it, and it moves none of them when the role arrives (UL-836).
+ */
+function WorkspaceSettingsNavItem({ workspaceSlug }: { workspaceSlug: string }) {
+  const t = useTranslations('layout.sidebar');
+  const pathname = usePathname();
+  const workspace = useWorkspace(workspaceSlug);
+  const role = workspace.data?.role;
+  if (role !== 'OWNER' && role !== 'ADMIN') return null;
+  const href = routes.workspaceSettings(workspaceSlug);
+  return (
+    <div className="shrink-0">
+      <Separator className="my-2" />
+      <NavItem href={href} active={pathname === href}>
+        <Settings className="size-4" />
+        {t('workspaceSettings')}
+      </NavItem>
+    </div>
   );
 }

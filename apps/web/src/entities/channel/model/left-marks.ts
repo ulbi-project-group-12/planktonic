@@ -28,10 +28,14 @@ export interface LeftMarks {
  * and the first failure pauses all of them: however many channels were left during an outage, it
  * costs one request per pause. A new connection sends them at once. They belong to the session that
  * read them: after a sign-out or an account switch nothing is sent.
+ *
+ * The queue ends with the page, so a page that goes away hands every kept mark to `sendLast` at once
+ * (UL-837). A mark only moves forward on the server, so one that arrives twice changes nothing.
  */
 export function createLeftMarks(
   queryClient: QueryClient,
   send: (channelId: string, seq: string, signal: AbortSignal) => Promise<unknown>,
+  sendLast: (channelId: string, seq: string) => Promise<unknown>,
 ): LeftMarks {
   const marks = new Map<string, bigint>();
   let generation = getSessionGeneration();
@@ -100,7 +104,7 @@ export function createLeftMarks(
     sending = false;
     if (!isSameSession()) marks.clear();
     if (marks.size > 0) wait();
-    else getSocket().off('connect', onConnect);
+    else stopListening();
   };
   const wait = () => {
     clearTimeout(timer);
@@ -110,6 +114,18 @@ export function createLeftMarks(
   const onConnect = () => {
     failures = 0;
     void run();
+  };
+
+  // Nobody hears the answers, so the marks stay kept: the page may come back from the browser's cache.
+  const onPageHide = () => {
+    if (!isSameSession()) return;
+    for (const [channelId, seq] of marks) {
+      if (!isStored(channelId, seq)) sendLast(channelId, seq.toString()).catch(() => undefined);
+    }
+  };
+  const stopListening = () => {
+    getSocket().off('connect', onConnect);
+    window.removeEventListener('pagehide', onPageHide);
   };
 
   return {
@@ -129,7 +145,9 @@ export function createLeftMarks(
       if (!isFirst) return;
       // The visit's own attempt was the first failure.
       failures = 1;
-      getSocket().off('connect', onConnect).on('connect', onConnect);
+      stopListening();
+      getSocket().on('connect', onConnect);
+      window.addEventListener('pagehide', onPageHide);
       // During an attempt, its end starts the pause.
       if (!sending) wait();
     },

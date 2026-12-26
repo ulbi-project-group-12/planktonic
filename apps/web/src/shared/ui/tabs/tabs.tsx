@@ -28,6 +28,8 @@ interface TabsProps {
   /** underline — main style (2px brand.primary bar) · pill — segment filter (surface on sunken). */
   variant?: TabVariant;
   className?: string;
+  /** manual — arrows only move the focus, Enter or Space selects: for tabs that navigate. */
+  activationMode?: 'automatic' | 'manual';
 }
 
 /** True while the last user input was the keyboard. Radix focuses a clicked tab
@@ -54,7 +56,14 @@ function useKeyboardInput(): boolean {
 }
 
 /** Tabs per the "Atoms — tabs" mockup: underline with 2px bar · pill segment filter · counters. */
-function Tabs({ tabs, value, onValueChange, variant = 'underline', className }: TabsProps) {
+function Tabs({
+  tabs,
+  value,
+  onValueChange,
+  variant = 'underline',
+  className,
+  activationMode,
+}: TabsProps) {
   const isPill = variant === 'pill';
   const keyboardInput = useKeyboardInput();
 
@@ -62,6 +71,7 @@ function Tabs({ tabs, value, onValueChange, variant = 'underline', className }: 
     <TabsPrimitive.Root
       value={value}
       onValueChange={onValueChange}
+      activationMode={activationMode}
       data-slot="tabs"
       data-variant={variant}
       className={className}

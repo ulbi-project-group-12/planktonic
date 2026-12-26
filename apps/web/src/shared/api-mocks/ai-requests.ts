@@ -5,12 +5,14 @@ import {
   getAiRequestCancelMockHandler409,
   getAiRequestCreateMockHandler201,
   getAiRequestCreateMockHandler429,
+  getAiRequestCreateMockHandler503,
   getAiRequestGetMockHandler200,
 } from '../api/generated/api.msw';
 import type {
   AiQuotaExhaustedResponse,
   AiRequest,
   AiRequestCancel409,
+  AiRequestCreate503,
 } from '../api/generated/models';
 
 /**
@@ -25,6 +27,7 @@ import type {
  * | `error`           | `201` queued        | `ERROR` `ai.queue_timeout`            | `409`         |
  * | `cancelled`       | `201` queued        | `CANCELLED`                           | `409`         |
  * | `quota-exhausted` | `429` quota         | (none: nothing was created)           | (none)        |
+ * | `disabled`        | `503` switched off  | (none: nothing was created)           | (none)        |
  *
  * ```ts
  * export const Queued: Story = { loaders: withApiMocks(...aiRequestHandlers('queued')) };
@@ -40,11 +43,12 @@ export const AI_REQUEST_MOCK_SCENARIOS = [
   'error',
   'cancelled',
   'quota-exhausted',
+  'disabled',
 ] as const;
 
 export type AiRequestMockScenario = (typeof AI_REQUEST_MOCK_SCENARIOS)[number];
 
-type AiRequestMockState = Exclude<AiRequestMockScenario, 'quota-exhausted'>;
+type AiRequestMockState = Exclude<AiRequestMockScenario, 'quota-exhausted' | 'disabled'>;
 
 export const AI_REQUEST_MOCK_ID = '019a8f00-0000-7000-8000-000000000a01';
 
@@ -132,6 +136,14 @@ const alreadyFinished: AiRequestCancel409 = {
   error: 'Conflict',
 };
 
+/** The `503` while the platform admin has the assistant switched off. */
+const switchedOff: AiRequestCreate503 = {
+  statusCode: 503,
+  code: 'ai.disabled',
+  message: errorMessage('ai.disabled'),
+  error: 'Service Unavailable',
+};
+
 /**
  * The handlers of one scenario, for `withApiMocks(...)` in a story or `server.use(...)` in a test.
  * The created request echoes the body's kind, scope and question.
@@ -140,6 +152,7 @@ export function aiRequestHandlers(scenario: AiRequestMockScenario): RequestHandl
   if (scenario === 'quota-exhausted') {
     return [getAiRequestCreateMockHandler429(aiQuotaExhaustedMock())];
   }
+  if (scenario === 'disabled') return [getAiRequestCreateMockHandler503(switchedOff)];
   const finished = scenario === 'done' || scenario === 'error' || scenario === 'cancelled';
   return [
     getAiRequestCreateMockHandler201(async ({ request }) => {

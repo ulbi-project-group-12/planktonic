@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -170,25 +170,11 @@ describe('AppHeader', () => {
     });
   });
 
-  it('offers the language switch, back to the current page', () => {
+  // The app keeps no language switch (UL-746): the choice lives in the profile settings,
+  // and the landing's header carries the only switcher.
+  it('has no language switch', () => {
     renderWithApi(<AppHeader />);
-    const language = screen.getByRole('group', { name: 'Language' });
-    expect(within(language).getByRole('link', { name: 'English' })).toHaveAttribute(
-      'aria-current',
-      'true',
-    );
-    expect(within(language).getByRole('link', { name: 'Русский' })).toHaveAttribute(
-      'href',
-      '/set-locale?locale=ru&returnTo=%2Fworkspaces%2Facme',
-    );
-  });
-
-  it('names the language switch in Russian for a Russian reader', () => {
-    renderRu(<AppHeader />);
-    const language = screen.getByRole('group', { name: 'Язык' });
-    expect(within(language).getByRole('link', { name: 'Русский' })).toHaveAttribute(
-      'aria-current',
-      'true',
-    );
+    expect(screen.queryByRole('group', { name: 'Language' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Русский' })).not.toBeInTheDocument();
   });
 });

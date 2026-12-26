@@ -35,6 +35,10 @@
     "retry": "Try again",
     "empty": "No notifications yet. Mentions and replies in your threads show up here.",
     "loadMore": "Show older",
+    "readAll": "Read all",
+    "unread": "Unread",
+    "markRead": "Mark read",
+    "readFailed": "Could not mark notifications as read.",
     "fallback": "New notification",
     "mention": {
       "someone": "Someone",
@@ -48,9 +52,16 @@
       "direct": "{count, plural, one {# new reply} other {# new replies}} in a thread in direct messages",
       "hidden": "New replies in a thread in a channel you can no longer see"
     },
+    "task": {
+      "assigned": "{name} assigned you {key}: {title}",
+      "blocked": "{name} blocked {key}: {title}",
+      "dueSoon": "{key} is due {date}: {title}",
+      "hidden": "A task you can no longer see"
+    },
     "standupReminder": {
       "text": "Time to fill in the standup: {project}, {date}"
-    }
+    },
+    "triggerUnread": "Notifications, {count, plural, one {# unread notification} other {# unread notifications}}"
   },
   "header": {
     "openMenu": "Open menu",
@@ -85,7 +96,8 @@
     "directMessagesLoadFailed": "Could not load direct messages.",
     "noWorkspaceHint": "Sections appear once you choose a workspace",
     "resize": "Sidebar width",
-    "saved": "Saved"
+    "saved": "Saved",
+    "workspaceSettings": "Workspace settings"
   },
   "projects": {
     "section": "Workspace projects",

@@ -45,6 +45,8 @@ export type TaskCreate201 = {
    */
   dueAt: string | null;
   /** @nullable */
+  blockedReason: string | null;
+  /** @nullable */
   sourceMessage?: TaskCreate201SourceMessage;
   checklist?: TaskCreate201ChecklistItem[];
   thread?: TaskCreate201Thread;

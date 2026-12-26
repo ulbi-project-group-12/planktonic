@@ -162,6 +162,18 @@ describe('GithubController.startLink canonical host protection', () => {
     expect(startLink).toHaveBeenCalledOnce();
   });
 
+  it('ignores a forwarded host behind Traefik even in the shape of the local rewrite', async () => {
+    const { controller, startLink, response } = setup('https://app.example.com', {
+      API_BEHIND_TRAEFIK: 'true',
+    });
+    const headers = { host: '127.0.0.1:3001', 'x-forwarded-host': 'app.example.com' };
+
+    await expect(
+      controller.startLink(user, '127.0.0.1', { headers }, response),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(startLink).not.toHaveBeenCalled();
+  });
+
   it('accepts a fully qualified canonical host with a trailing dot', async () => {
     const { controller, startLink, response } = setup('https://app.example.com.');
 

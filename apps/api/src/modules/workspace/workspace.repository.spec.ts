@@ -109,3 +109,78 @@ describe('WorkspaceRepository.createWithOwner', () => {
     expect(findUnique).not.toHaveBeenCalled();
   });
 });
+
+describe('WorkspaceRepository.removeMember', () => {
+  const targetId = '019a8f00-0000-7000-8000-000000000005';
+  const actorId = '019a8f00-0000-7000-8000-000000000006';
+
+  it.each([
+    [WsRole.MEMBER, 'member', { members: { some: { userId: targetId } } }],
+    [WsRole.ADMIN, 'all', {}],
+  ] as const)(
+    'names the lost projects of a removed %s by the read scope of the role: %s (UL-300)',
+    async (role, scope, filter) => {
+      const removedAt = new Date('2026-12-22T10:00:00.000Z');
+      const findProjects = vi.fn().mockResolvedValue([{ key: 'WEB' }]);
+      const deleteProjectMembers = vi.fn().mockResolvedValue({ count: 1 });
+      // Answers by what each statement reads: the clock, the two roles; no channels and no tasks.
+      const queryRaw = vi.fn((sql: TemplateStringsArray, ...values: unknown[]) => {
+        const text = sql.join('?');
+        if (text.includes('clock_timestamp')) return Promise.resolve([{ now: removedAt }]);
+        if (!text.includes('SELECT wm.role')) return Promise.resolve([]);
+        return Promise.resolve([{ role: values.includes(targetId) ? role : WsRole.OWNER }]);
+      });
+      const tx = {
+        $queryRaw: queryRaw,
+        workspaceMember: { deleteMany: vi.fn().mockResolvedValue({ count: 1 }) },
+        project: { findMany: findProjects },
+        projectMember: { deleteMany: deleteProjectMembers },
+        channelMember: { deleteMany: vi.fn() },
+        channelInvite: { deleteMany: vi.fn() },
+        invite: { updateMany: vi.fn() },
+        channel: {
+          findMany: vi.fn().mockResolvedValue([{ id: 'channel-a' }, { id: 'channel-b' }]),
+        },
+      };
+      const repository = new WorkspaceRepository({
+        $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx),
+      } as unknown as PrismaService);
+      const readScope = vi.fn(() => scope);
+      const afterRemoved = vi.fn().mockResolvedValue(undefined);
+
+      await expect(
+        repository.removeMember(
+          workspace.id,
+          targetId,
+          role,
+          actorId,
+          () => true,
+          readScope,
+          afterRemoved,
+        ),
+      ).resolves.toEqual({
+        handedOver: [],
+        affectedTasks: [],
+        lostProjectKeys: ['WEB'],
+        removedAt,
+      });
+
+      expect(readScope).toHaveBeenCalledExactlyOnceWith(role);
+      expect(findProjects).toHaveBeenCalledExactlyOnceWith({
+        where: { workspaceId: workspace.id, ...filter },
+        select: { key: true },
+        orderBy: { key: 'asc' },
+      });
+      // Read while the memberships are still there.
+      expect(findProjects.mock.invocationCallOrder[0]).toBeLessThan(
+        deleteProjectMembers.mock.invocationCallOrder[0]!,
+      );
+      // Voice revocations lock last: after the tasks, the last raw statement here (ADR-0010 §4).
+      expect(afterRemoved).toHaveBeenCalledExactlyOnceWith(tx, ['channel-a', 'channel-b']);
+      expect(queryRaw.mock.calls.at(-1)![0].join('?')).toContain('FROM tasks');
+      expect(afterRemoved.mock.invocationCallOrder[0]).toBeGreaterThan(
+        queryRaw.mock.invocationCallOrder.at(-1)!,
+      );
+    },
+  );
+});

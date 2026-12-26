@@ -3,6 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
+import { useAdminHidden } from '@/entities/platform-admin';
 import {
   type AdminSettings200,
   type AdminSettings200SettingsItem as SystemSetting,
@@ -46,6 +47,7 @@ export function SettingRow({ setting }: { setting: SystemSetting }) {
   const [fieldError, setFieldError] = useState<string>();
   const [rowError, setRowError] = useState<string>();
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const hidden = useAdminHidden();
   const [reason, setReason] = useState('');
   const [modalError, setModalError] = useState<string>();
   /** i18n key of the consequence warning; null — the reason-only variant of the modal. */
@@ -198,7 +200,7 @@ export function SettingRow({ setting }: { setting: SystemSetting }) {
       </div>
 
       <Modal
-        isShown={confirmOpen}
+        isShown={confirmOpen && !hidden}
         // While the PUT runs the dialog stays: its answer (an error, a retry) belongs here.
         onClose={() => {
           if (!update.isPending) closeConfirm();
