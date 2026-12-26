@@ -3,12 +3,14 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
+import { useEffect, useRef } from 'react';
 import { useForm, type FieldError } from 'react-hook-form';
 import { WORKSPACE_NAME_MAX_LENGTH } from '@app/contracts';
 import { useUpdateWorkspace, useWorkspace } from '@/entities/workspace';
-import { hasApiStatus, isApiError, useApiErrorText } from '@/shared/api';
+import { getSessionStamp, hasApiStatus, isApiError, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Field, Input, Spinner, Typography } from '@/shared/ui';
+import { toast } from '@/shared/ui/toast';
 import { workspaceRenameFormSchema, type WorkspaceRenameFormValues } from '../model/form-schema';
 
 /**
@@ -36,7 +38,13 @@ export function WorkspaceRenameSection({ workspaceSlug }: { workspaceSlug: strin
     );
   }
 
-  return <WorkspaceRenameForm workspaceSlug={workspaceSlug} initialName={workspace.data.name} />;
+  return (
+    <WorkspaceRenameForm
+      key={workspaceSlug}
+      workspaceSlug={workspaceSlug}
+      initialName={workspace.data.name}
+    />
+  );
 }
 
 function WorkspaceRenameForm({
@@ -54,11 +62,25 @@ function WorkspaceRenameForm({
     register,
     handleSubmit,
     reset,
+    setFocus,
     formState: { errors, isDirty },
   } = useForm<WorkspaceRenameFormValues>({
     resolver: zodResolver(workspaceRenameFormSchema),
-    defaultValues: { name: initialName },
+    // `values` (not `defaultValues`) keeps an untouched field in step with a refetch that brings a
+    // name changed elsewhere; an edited one keeps its input, and `keepDirty` keeps Save
+    // enabled for it.
+    values: { name: initialName },
+    resetOptions: { keepDirtyValues: true, keepDirty: true },
   });
+
+  // The field locks while saving, which drops its focus: give it back unless it went elsewhere.
+  const wasPendingRef = useRef(false);
+  useEffect(() => {
+    if (wasPendingRef.current && !update.isPending && document.activeElement === document.body) {
+      setFocus('name');
+    }
+    wasPendingRef.current = update.isPending;
+  }, [update.isPending, setFocus]);
 
   const fieldError = (error: FieldError | undefined) => {
     if (!error?.message) return undefined;
@@ -69,7 +91,7 @@ function WorkspaceRenameForm({
   };
 
   const clearMutationState = () => {
-    if (update.isError || update.isSuccess) update.reset();
+    if (update.isError) update.reset();
   };
 
   if (hasApiStatus(update.error, 403)) {
@@ -87,45 +109,52 @@ function WorkspaceRenameForm({
   }
 
   return (
-    <>
-      {update.isSuccess ? <Alert palette="success" title={t('saved')} /> : null}
-      {update.isError ? (
-        <Alert
-          palette="danger"
-          // A body with a code (400, 404, 5xx) reads from the catalogue; a request that never
-          // reached the api is a network failure.
-          title={isApiError(update.error) ? errorText(update.error) : tCommon('errors.network')}
-        />
-      ) : null}
-      <form
-        className="flex w-full flex-col gap-5"
-        noValidate
-        onSubmit={handleSubmit((data) => {
-          if (update.isPending) return;
-          update.mutate(
-            { slug: workspaceSlug, data: { name: data.name } },
-            {
-              onSuccess: (saved) => {
-                reset({ name: saved.name });
-              },
+    <form
+      className="flex w-full flex-col gap-5"
+      noValidate
+      onSubmit={handleSubmit((data) => {
+        if (update.isPending) return;
+        const session = getSessionStamp();
+        update.mutate(
+          { slug: workspaceSlug, data: { name: data.name } },
+          {
+            onSuccess: (saved) => {
+              if (session !== getSessionStamp()) return;
+              // The saved name is the new baseline. A plain reset() inherits resetOptions and
+              // would leave the field marked as edited.
+              reset({ name: saved.name }, { keepDirtyValues: false, keepDirty: false });
+              toast({ palette: 'success', title: t('saved') });
             },
-          );
-        })}
-      >
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_200px]">
-          <Field label={t('name')} error={fieldError(errors.name)}>
-            <Input {...register('name', { onChange: clearMutationState })} />
-          </Field>
-          <Field label={t('address')}>
-            <Input value={workspaceSlug} readOnly />
-          </Field>
-        </div>
-        <div className="flex justify-end gap-3">
-          <Button type="submit" loading={update.isPending} disabled={update.isPending || !isDirty}>
-            {tCommon('actions.save')}
-          </Button>
-        </div>
-      </form>
-    </>
+          },
+        );
+      })}
+    >
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_200px]">
+        <Field label={t('name')} error={fieldError(errors.name)}>
+          {/* Locked while saving so the reset after it cannot clobber in-flight edits. */}
+          <Input
+            disabled={update.isPending}
+            {...register('name', { onChange: clearMutationState })}
+          />
+        </Field>
+        <Field label={t('address')}>
+          <Input value={workspaceSlug} readOnly />
+        </Field>
+      </div>
+      <div className="flex justify-end gap-3">
+        <Button type="submit" loading={update.isPending} disabled={update.isPending || !isDirty}>
+          {tCommon('actions.save')}
+        </Button>
+      </div>
+      {/* Below the button, so it moves neither the field nor the button (UL-836). */}
+      {update.isError ? (
+        isApiError(update.error) ? (
+          <Alert palette="danger" title={errorText(update.error)} />
+        ) : (
+          // No answer: the api may have saved the name before the connection was lost.
+          <Alert palette="danger" title={t('unknown')} description={t('unknownHint')} />
+        )
+      ) : null}
+    </form>
   );
 }

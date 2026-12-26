@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   getWorkspaceGetBySlugQueryKey,
   getWorkspaceListQueryKey,
-  hasApiStatus,
+  getSessionStamp,
   useWorkspaceUpdate,
 } from '@/shared/api';
 
@@ -11,18 +11,22 @@ import {
  * Renames the workspace (UL-747). The saved name goes straight into both caches — the workspace
  * details and the list the switcher and /workspaces read — so they show it at once; the refetch
  * then runs in the background. Not awaited on purpose: the caller's onSuccess must run while
- * the form is still mounted, even if the refetch answers right away.
+ * the form is still mounted, even if the refetch answers right away. An answer that arrives after
+ * sign-out (or a sign-in as someone else) does not touch the caches.
  */
 export function useUpdateWorkspace(slug: string) {
   const queryClient = useQueryClient();
+  const queryKeys = [getWorkspaceGetBySlugQueryKey(slug), getWorkspaceListQueryKey()];
   const refresh = () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: getWorkspaceGetBySlugQueryKey(slug) }),
-      queryClient.invalidateQueries({ queryKey: getWorkspaceListQueryKey() }),
-    ]);
+    Promise.all(queryKeys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
   return useWorkspaceUpdate({
     mutation: {
-      onSuccess: (saved) => {
+      onMutate: () => ({ session: getSessionStamp() }),
+      onSuccess: async (saved, _variables, sent) => {
+        if (sent.session !== getSessionStamp()) return;
+        // A read in flight may carry the old name and would land after this write.
+        await Promise.all(queryKeys.map((queryKey) => queryClient.cancelQueries({ queryKey })));
+        if (sent.session !== getSessionStamp()) return;
         queryClient.setQueryData<WorkspaceDetailsResponse>(
           getWorkspaceGetBySlugQueryKey(slug),
           (cached) => cached && { ...cached, name: saved.name },
@@ -34,10 +38,10 @@ export function useUpdateWorkspace(slug: string) {
         );
         void refresh();
       },
-      // A 403 or 404 means the role or the workspace changed since the page loaded: drop the
-      // cached details so the sidebar stops offering the settings link.
-      onError: async (error) => {
-        if (hasApiStatus(error, 403) || hasApiStatus(error, 404)) await refresh();
+      // A 403 or 404 means the role or the workspace changed since the page loaded; without an
+      // answer the name may have been saved. Either way the cached details may be stale.
+      onError: (_error, _variables, sent) => {
+        if (sent?.session === getSessionStamp()) void refresh();
       },
     },
   });

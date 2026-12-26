@@ -1,7 +1,7 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ensureSessionHandlers,
   getWorkspaceGetBySlugQueryKey,
@@ -9,8 +9,16 @@ import {
   sessionStore,
 } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
-import { renderWithApi } from '@/shared/lib/testing';
+import {
+  holdAnswer,
+  leaveFromAnotherTab,
+  renderWithApi,
+  startTestSession,
+} from '@/shared/lib/testing';
+import { toast } from '@/shared/ui/toast';
 import { WorkspaceRenameSection } from './workspace-rename-section';
+
+vi.mock('@/shared/ui/toast', () => ({ toast: vi.fn() }));
 
 const SLUG = 'rename-team';
 const DETAILS_URL = `*/api/workspaces/${SLUG}`;
@@ -23,8 +31,35 @@ function postWorkspace(name = 'Старая команда'): Promise<Response> 
   });
 }
 
+/** The workspace with a name of its own, whose rename answers when `held.answer()` is called. */
+function heldRename({ answerAtOnce = false } = {}) {
+  let storedName = 'Старая команда';
+  const held = holdAnswer(() => HttpResponse.json({ id: 'ws-1', name: storedName, slug: SLUG }));
+  if (answerAtOnce) held.answer();
+  server.use(
+    http.get(DETAILS_URL, () =>
+      HttpResponse.json({
+        id: 'ws-1',
+        name: storedName,
+        slug: SLUG,
+        role: 'OWNER',
+        canCreateProject: true,
+      }),
+    ),
+    http.patch(DETAILS_URL, async ({ request }) => {
+      storedName = ((await request.json()) as { name: string }).name;
+      return held.handler();
+    }),
+  );
+  const setStoredName = (name: string) => {
+    storedName = name;
+  };
+  return { held, setStoredName };
+}
+
 afterEach(() => {
   sessionStore.setState({ accessToken: undefined });
+  vi.mocked(toast).mockClear();
 });
 
 describe('WorkspaceRenameSection (UL-747)', () => {
@@ -65,7 +100,9 @@ describe('WorkspaceRenameSection (UL-747)', () => {
     await user.type(nameInput, 'Новая команда');
     await user.click(screen.getByRole('button', { name: 'Сохранить' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Сохранено');
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledExactlyOnceWith({ palette: 'success', title: 'Сохранено' });
+    });
     expect(patched).toEqual({ name: 'Новая команда' });
     await waitFor(() => {
       expect(
@@ -77,6 +114,171 @@ describe('WorkspaceRenameSection (UL-747)', () => {
     });
     // The saved name is the new baseline: the button rests until the next edit.
     expect(screen.getByRole('button', { name: 'Сохранить' })).toBeDisabled();
+  });
+
+  it('locks the field while saving and gives the focus back afterwards', async () => {
+    const { held } = heldRename();
+    const user = userEvent.setup();
+    renderWithApi(<WorkspaceRenameSection workspaceSlug={SLUG} />, { locale: 'ru' });
+
+    const nameInput = await screen.findByLabelText('Название');
+    await user.clear(nameInput);
+    await user.type(nameInput, 'Новая команда{Enter}');
+    await held.asked;
+    await waitFor(() => {
+      expect(nameInput).toBeDisabled();
+    });
+    await user.type(nameInput, ' потеряется');
+    // jsdom keeps the focus on a field that became disabled; a browser drops it.
+    act(() => {
+      nameInput.blur();
+    });
+
+    held.answer();
+    await waitFor(() => {
+      expect(nameInput).toBeEnabled();
+    });
+    expect(nameInput).toHaveValue('Новая команда');
+    await waitFor(() => {
+      expect(nameInput).toHaveFocus();
+    });
+  });
+
+  it('follows a name changed elsewhere, before and after a save, but keeps an edited one', async () => {
+    const { setStoredName } = heldRename({ answerAtOnce: true });
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(<WorkspaceRenameSection workspaceSlug={SLUG} />, {
+      locale: 'ru',
+    });
+    const refetchName = async (name: string) => {
+      setStoredName(name);
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: getWorkspaceGetBySlugQueryKey(SLUG) });
+        // The form hears of the new data in a later task.
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      });
+    };
+    const save = () => screen.getByRole('button', { name: 'Сохранить' });
+
+    const nameInput = await screen.findByLabelText('Название');
+    await refetchName('Чужое имя');
+    await waitFor(() => {
+      expect(nameInput).toHaveValue('Чужое имя');
+    });
+    expect(save()).toBeDisabled();
+
+    // The first name is a change again now, so it can be saved.
+    await user.clear(nameInput);
+    await user.type(nameInput, 'Старая команда');
+    expect(save()).toBeEnabled();
+    await refetchName('Ещё одно имя');
+    expect(nameInput).toHaveValue('Старая команда');
+    expect(save()).toBeEnabled();
+    await user.click(save());
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledOnce();
+    });
+    expect(save()).toBeDisabled();
+
+    await refetchName('Имя после сохранения');
+    await waitFor(() => {
+      expect(nameInput).toHaveValue('Имя после сохранения');
+    });
+  });
+
+  it('does not let a list read that started before the save bring the old name back', async () => {
+    const { held } = heldRename();
+    const oldList = holdAnswer(() =>
+      HttpResponse.json([{ id: 'ws-1', name: 'Старая команда', slug: SLUG }]),
+    );
+    const listName = () =>
+      queryClient.getQueryData<{ name: string }[]>(getWorkspaceListQueryKey())?.[0]?.name;
+    server.use(http.get('*/api/workspaces', oldList.handler));
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(<WorkspaceRenameSection workspaceSlug={SLUG} />, {
+      locale: 'ru',
+    });
+    queryClient.setQueryData(getWorkspaceListQueryKey(), [
+      { id: 'ws-1', name: 'Старая команда', slug: SLUG },
+    ]);
+    const nameInput = await screen.findByLabelText('Название');
+    await user.clear(nameInput);
+    await user.type(nameInput, 'Новая команда{Enter}');
+    await held.asked;
+    const lateRead = queryClient
+      .query({
+        queryKey: getWorkspaceListQueryKey(),
+        queryFn: () => fetch('http://api.example.invalid/api/workspaces').then((res) => res.json()),
+        staleTime: 0,
+      })
+      .catch(() => undefined);
+    await oldList.asked;
+
+    held.answer();
+    await waitFor(() => {
+      expect(listName()).toBe('Новая команда');
+    });
+    oldList.answer();
+    await lateRead;
+    // Longer than the old answer needs to arrive.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(listName()).toBe('Новая команда');
+  });
+
+  it.each([
+    ['before anyone signs in', false],
+    ['after somebody else signed in', true],
+  ])('writes nothing and says nothing when answered %s', async (_name, nextUserSignsIn) => {
+    startTestSession();
+    const { held } = heldRename();
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(<WorkspaceRenameSection workspaceSlug={SLUG} />, {
+      locale: 'ru',
+    });
+    const nameInput = await screen.findByLabelText('Название');
+    await user.clear(nameInput);
+    await user.type(nameInput, 'Новая команда{Enter}');
+    await held.asked;
+
+    await leaveFromAnotherTab({ nextUserSignsIn });
+    // What the next account has in the same cache.
+    const nextList = [{ id: 'ws-1', name: 'Имя у следующего', slug: SLUG }];
+    act(() => {
+      queryClient.setQueryData(getWorkspaceListQueryKey(), nextList);
+    });
+    held.answer();
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+
+    expect(queryClient.getQueryData(getWorkspaceListQueryKey())).toEqual(nextList);
+    expect(queryClient.getQueryState(getWorkspaceListQueryKey())?.isInvalidated).toBe(false);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('says that the name may have been saved when the answer is lost, and reads it again', async () => {
+    const { setStoredName } = heldRename();
+    server.use(
+      http.patch(DETAILS_URL, () => {
+        setStoredName('Новая команда');
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(<WorkspaceRenameSection workspaceSlug={SLUG} />, {
+      locale: 'ru',
+    });
+    const nameInput = await screen.findByLabelText('Название');
+    await user.clear(nameInput);
+    await user.type(nameInput, 'Новая команда{Enter}');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Возможно, название сохранилось');
+    await waitFor(() => {
+      expect(
+        queryClient.getQueryData<{ name: string }>(getWorkspaceGetBySlugQueryKey(SLUG))?.name,
+      ).toBe('Новая команда');
+    });
+    expect(nameInput).toHaveValue('Новая команда');
   });
 
   it('shows only a hint to a member', async () => {
