@@ -184,6 +184,7 @@ export const ErrorCode = {
   githubauthorization_cancelled: 'github.authorization_cancelled',
   githubinstallation_requested: 'github.installation_requested',
   githubinstallation_missing: 'github.installation_missing',
+  githubinstallation_suspended: 'github.installation_suspended',
   githubupstream_failed: 'github.upstream_failed',
   standupmanage_forbidden: 'standup.manage_forbidden',
   standupchannel_invalid: 'standup.channel_invalid',

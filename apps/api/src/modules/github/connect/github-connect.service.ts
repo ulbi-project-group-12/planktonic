@@ -33,7 +33,11 @@ type Flow = Omit<ConnectState, 'nonce' | 'verifier'>;
 
 const SECRET_PATTERN = /^[\w-]{43}$/;
 const MAX_CODE_LENGTH = 256;
+/** One deadline for everything one request asks GitHub. */
+const GITHUB_DEADLINE_MS = 20_000;
 const RETURNS_PER_IP = { limit: 30, windowMs: 15 * 60_000 };
+
+const githubDeadline = () => AbortSignal.timeout(GITHUB_DEADLINE_MS);
 
 const newSecret = () => randomBytes(32).toString('base64url');
 
@@ -64,7 +68,7 @@ export class GithubConnectService {
     const project = await this.requireManager(slug, key, userId);
     this.requireEnabled();
     const flow = { ...project, userId, slug, key, installTried: install };
-    return install ? this.toInstall(flow) : this.toAuthorize(flow);
+    return install ? this.toInstall(flow, githubDeadline()) : this.toAuthorize(flow);
   }
 
   async getConnection(
@@ -92,8 +96,14 @@ export class GithubConnectService {
       const returned = await this.takeState(query);
       if (!returned) return { url: this.errorUrl('github.state_invalid') };
       const { flow, cookie } = returned;
-      if (query.error !== undefined) {
+      if (query.error === 'access_denied') {
         return { url: this.errorUrl('github.authorization_cancelled', flow), cookie };
+      }
+      if (query.error !== undefined) {
+        // `redirect_uri_mismatch`, `application_suspended`: the App's settings, not the person.
+        const reason = /^[a-z_]{1,64}$/.test(query.error) ? query.error : 'unknown';
+        this.logger.warn(`GitHub refused the authorize step: ${reason}`);
+        return { url: this.errorUrl('github.upstream_failed', flow), cookie };
       }
       const { code } = query;
       if (!code || code.length > MAX_CODE_LENGTH) {
@@ -140,11 +150,14 @@ export class GithubConnectService {
       throw apiError(400, 'github.state_invalid');
     }
 
-    const found = await this.github.readAccess(flow.code, flow.verifier);
+    const signal = githubDeadline();
+    const found = await this.github.readAccess(flow.code, flow.verifier, signal);
+    if (found.onlySuspended) throw apiError(409, 'github.installation_suspended');
     if (found.installations.length === 0) {
       // Sent to the installation page once already: a second time would be a loop.
       if (flow.installTried) throw apiError(409, 'github.installation_missing');
-      const step = await this.toInstall({ ...project, userId, slug, key, installTried: true });
+      const next = { ...project, userId, slug, key, installTried: true };
+      const step = await this.toInstall(next, signal);
       return { status: 'install', ...step };
     }
     await this.repository.saveInstallations(found.installations);
@@ -186,8 +199,8 @@ export class GithubConnectService {
     return { url: this.github.authorizeUrl(state, challenge), cookie };
   }
 
-  private async toInstall(flow: Flow): Promise<Step> {
-    const page = await this.app.getAppInfo().then(
+  private async toInstall(flow: Flow, signal: AbortSignal): Promise<Step> {
+    const page = await this.app.getAppInfo(signal).then(
       ({ htmlUrl }) => htmlUrl,
       () => null,
     );

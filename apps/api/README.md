@@ -408,6 +408,9 @@ never read; GitHub is asked with the person's own token instead.
 4. No installation yet: step 3 answers with the App's installation page. GitHub then calls the Setup
    URL (`GET /api/github/connect/installed`), which starts step 2 again, once.
 
+Everything one request asks GitHub shares a 20-second deadline. An installation that is closed to
+the person (403 or 404, e.g. an organization's IP allow list) is skipped and `truncated` is set.
+
 `GET …/projects/:key/github` shows those repositories to that admin only.
 
 ### Webhook

@@ -93,10 +93,15 @@ afterAll(async () => {
   vi.unstubAllGlobals();
 });
 
-const post = (path: string, body: object) =>
+/** As the local web app's rewrite passes a request on: the browser's host is in a header. */
+const post = (path: string, body: object, host = 'app.example.test') =>
   fetch(`${base}${PROJECT}${path}`, {
     method: 'POST',
-    headers: { authorization: 'Bearer unit', 'content-type': 'application/json' },
+    headers: {
+      authorization: 'Bearer unit',
+      'content-type': 'application/json',
+      'x-forwarded-host': host,
+    },
     body: JSON.stringify(body),
   });
 
@@ -152,6 +157,18 @@ it('takes an admin through GitHub and leaves no secret in an answer or a log lin
   expect(logs).toContain('/api/github/connect/callback');
   for (const secret of [USER_TOKEN, CLIENT_SECRET, code, state, nonce, ticket]) {
     expect(logs).not.toContain(secret);
+  }
+});
+
+it('starts and finishes only on the canonical host, where the cookie belongs', async () => {
+  for (const [path, body] of [
+    ['/connect', {}],
+    ['/connect/complete', { ticket: 't'.repeat(43) }],
+  ] as const) {
+    const response = await post(path, body, 'www.example.test');
+    expect(response.status).toBe(400);
+    expect(response.headers.get('set-cookie')).toBeNull();
+    expect(((await response.json()) as { code: string }).code).toBe('request.invalid');
   }
 });
 

@@ -1,4 +1,5 @@
 import { Body, Controller, Get, HttpCode, Ip, Param, Post, Query, Req, Res } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { ApiBearerAuth, ApiExcludeEndpoint, ApiOperation } from '@nestjs/swagger';
 import {
   type CompleteGithubConnectRequest,
@@ -19,6 +20,9 @@ import {
 } from '@app/contracts';
 import { z } from 'zod';
 import { RequireAccess } from '../../../core/access/access.decorator.js';
+import type { Env } from '../../../core/config/env.js';
+import { apiError } from '../../../core/errors/api-error.js';
+import { type HostRequest, isCanonicalHost } from '../../../core/http/canonical-host.js';
 import { ApiZodResponse } from '../../../core/openapi/zod-decorators.js';
 import { RateLimit } from '../../../core/rate-limit/rate-limit.guard.js';
 import type { AuthenticatedUser } from '../../auth/auth.request.js';
@@ -26,8 +30,8 @@ import { CurrentUser } from '../../auth/decorators/current-user.decorator.js';
 import { Public } from '../../auth/decorators/public.decorator.js';
 import { GithubConnectService, type Step } from './github-connect.service.js';
 
-interface CookieRequest {
-  headers: { cookie?: string };
+interface BrowserRequest extends HostRequest {
+  headers: HostRequest['headers'] & { cookie?: string };
 }
 
 interface StepResponse {
@@ -43,7 +47,18 @@ const single = (value: unknown) => (typeof value === 'string' ? value : undefine
 /** HTTP adapter of the connect flow (UL-313); the rules are in GithubConnectService. */
 @Controller()
 export class GithubConnectController {
-  constructor(private readonly service: GithubConnectService) {}
+  constructor(
+    private readonly service: GithubConnectService,
+    private readonly config: ConfigService<Env, true>,
+  ) {}
+
+  /** The nonce cookie set on another host would be lost at the return: refused, as for sign-in. */
+  private requireCanonicalHost(request: BrowserRequest, ip: string): void {
+    if (isCanonicalHost(this.config, request, ip)) return;
+    throw apiError(400, 'request.invalid', {
+      message: 'Connecting GitHub must start on the canonical application host',
+    });
+  }
 
   @Get('workspaces/:slug/projects/:key/github')
   @RequireAccess({ kind: 'authenticated' })
@@ -80,7 +95,11 @@ export class GithubConnectController {
     operationId: 'Github_startConnect',
   })
   @ApiZodResponse(200, 'The GitHub address', StartGithubConnectResponseSchema)
-  @ApiZodResponse(400, 'Invalid workspace slug, project key or body', ValidationErrorResponse)
+  @ApiZodResponse(
+    400,
+    'Invalid workspace slug, project key or body, or not on the canonical application host',
+    z.union([ValidationErrorResponse, HttpErrorResponse]),
+  )
   @ApiZodResponse(401, 'Authentication required', unauthorized)
   @ApiZodResponse(403, 'Connecting GitHub forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
@@ -91,8 +110,11 @@ export class GithubConnectController {
     @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
     @Body({ schema: StartGithubConnectRequestSchema }) body: StartGithubConnectRequest,
     @CurrentUser() user: AuthenticatedUser,
+    @Ip() ip: string,
+    @Req() request: BrowserRequest,
     @Res({ passthrough: true }) response: StepResponse,
   ): Promise<StartGithubConnectResponse> {
+    this.requireCanonicalHost(request, ip);
     const { url, cookie } = await this.service.start(slug, key, user.id, body.install === true);
     if (cookie) response.setHeader('Set-Cookie', cookie);
     return { url };
@@ -112,13 +134,13 @@ export class GithubConnectController {
   @ApiZodResponse(200, 'What comes next', CompleteGithubConnectResponseSchema)
   @ApiZodResponse(
     400,
-    'An invalid body, or a ticket that is unknown, spent, expired or not for this person and project',
+    'An invalid body, not on the canonical application host, or a ticket that is unknown, spent, expired or not for this person and project',
     z.union([ValidationErrorResponse, HttpErrorResponse]),
   )
   @ApiZodResponse(401, 'Authentication required', unauthorized)
   @ApiZodResponse(403, 'Connecting GitHub forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
-  @ApiZodResponse(409, 'The App is still not installed', HttpErrorResponse)
+  @ApiZodResponse(409, 'The App is still not installed, or suspended', HttpErrorResponse)
   @ApiZodResponse(429, 'Too many attempts', RateLimitedResponse)
   @ApiZodResponse(502, 'GitHub did not answer as expected', HttpErrorResponse)
   @ApiZodResponse(503, 'GitHub is unavailable on this server', HttpErrorResponse)
@@ -126,8 +148,11 @@ export class GithubConnectController {
     @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
     @Body({ schema: CompleteGithubConnectRequestSchema }) body: CompleteGithubConnectRequest,
     @CurrentUser() user: AuthenticatedUser,
+    @Ip() ip: string,
+    @Req() request: BrowserRequest,
     @Res({ passthrough: true }) response: StepResponse,
   ): Promise<CompleteGithubConnectResponse> {
+    this.requireCanonicalHost(request, ip);
     const { cookie, ...next } = await this.service.complete(slug, key, user.id, body.ticket);
     if (cookie) response.setHeader('Set-Cookie', cookie);
     return next;
@@ -140,7 +165,7 @@ export class GithubConnectController {
   async callback(
     @Query() query: Record<string, unknown>,
     @Ip() ip: string,
-    @Req() request: CookieRequest,
+    @Req() request: BrowserRequest,
     @Res() response: StepResponse,
   ): Promise<void> {
     const step = await this.service.handleCallback({
@@ -160,7 +185,7 @@ export class GithubConnectController {
   async installed(
     @Query() query: Record<string, unknown>,
     @Ip() ip: string,
-    @Req() request: CookieRequest,
+    @Req() request: BrowserRequest,
     @Res() response: StepResponse,
   ): Promise<void> {
     const step = await this.service.handleInstalled({

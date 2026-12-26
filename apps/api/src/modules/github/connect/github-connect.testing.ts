@@ -33,6 +33,10 @@ export interface FakeInstallation {
   id: number;
   login: string;
   suspended?: boolean;
+  /** Answers the repository list with this error status. */
+  refuses?: number;
+  /** With `refuses`: the person's request limit is spent. */
+  limited?: boolean;
   repositories: FakeRepository[];
 }
 
@@ -61,6 +65,7 @@ export class FakeGithub {
   readonly fetch = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const request = new Request(input, init);
     this.requests.push(request.url);
+    if (request.redirect !== 'error') throw new Error('GitHub must be asked without redirects');
     return this.answer(request);
   };
 
@@ -82,8 +87,7 @@ export class FakeGithub {
     }
     if (url.pathname === '/user/installations') {
       return Response.json({
-        total_count: this.installations.length,
-        installations: this.installations.map(({ id, login, suspended }) => ({
+        installations: this.installations.slice(...pageOf(url)).map(({ id, login, suspended }) => ({
           id,
           suspended_at: suspended ? '2026-12-01T00:00:00Z' : null,
           account: { id: id + 1000, login, type: 'Organization' },
@@ -93,9 +97,12 @@ export class FakeGithub {
     const id = Number(/^\/user\/installations\/(\d+)\/repositories$/.exec(url.pathname)?.[1]);
     const installation = this.installations.find((one) => one.id === id);
     if (!installation) return Response.json({ message: 'Not Found' }, { status: 404 });
-    const start = (Number(url.searchParams.get('page')) - 1) * 100;
+    if (installation.refuses) {
+      const headers = installation.limited ? { 'x-ratelimit-remaining': '0' } : undefined;
+      return Response.json({ message: 'No' }, { status: installation.refuses, headers });
+    }
     return Response.json({
-      repositories: installation.repositories.slice(start, start + 100).map((one) => ({
+      repositories: installation.repositories.slice(...pageOf(url)).map((one) => ({
         id: one.id,
         full_name: `${installation.login}/${one.name}`,
         private: true,
@@ -103,4 +110,9 @@ export class FakeGithub {
       })),
     });
   }
+}
+
+function pageOf(url: URL): [number, number] {
+  const start = (Number(url.searchParams.get('page')) - 1) * 100;
+  return [start, start + 100];
 }

@@ -1,18 +1,16 @@
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { GithubRepositoryCandidate } from '@app/contracts';
 import { z } from 'zod';
 import { appPublicUrl, type Env } from '../../../core/config/env.js';
-import { apiError } from '../../../core/errors/api-error.js';
+import { apiError, errorBody } from '../../../core/errors/api-error.js';
 
 const AUTHORIZE_URL = 'https://github.com/login/oauth/authorize';
 const TOKEN_URL = 'https://github.com/login/oauth/access_token';
 const API_BASE = 'https://api.github.com';
-/** One deadline for everything one completion asks GitHub. */
-const DEADLINE_MS = 20_000;
 const PAGE_SIZE = 100;
-/** The fan-out of one completion: installations read, repository pages, candidates kept. */
-export const MAX_INSTALLATIONS = 10;
+/** The fan-out of one completion: pages of installations and of repositories, candidates kept. */
+export const MAX_INSTALLATION_PAGES = 5;
 export const MAX_REPOSITORY_PAGES = 20;
 export const MAX_CANDIDATES = 500;
 
@@ -21,7 +19,6 @@ const TokenSchema = z.object({ access_token: z.string().min(1) });
 const githubId = z.number().int().positive();
 
 const InstallationsSchema = z.object({
-  total_count: z.number(),
   installations: z.array(
     z.object({
       id: githubId,
@@ -53,9 +50,19 @@ export interface UserInstallation {
 }
 
 export interface UserAccess {
+  /** The active installations whose repositories were asked for. */
   installations: UserInstallation[];
+  /** There are installations, and an owner has suspended every one of them. */
+  onlySuspended: boolean;
   candidates: GithubRepositoryCandidate[];
   truncated: boolean;
+}
+
+/** The same 502 for an error status; `closed`: only this resource is closed to the person. */
+class GithubRefusal extends HttpException {
+  constructor(readonly closed: boolean) {
+    super(errorBody(502, 'github.upstream_failed'), 502);
+  }
 }
 
 interface GithubRequest extends RequestInit {
@@ -74,6 +81,8 @@ function upstreamFailed() {
  */
 @Injectable()
 export class GithubUserClient {
+  private readonly logger = new Logger(GithubUserClient.name);
+
   constructor(private readonly config: ConfigService<Env, true>) {}
 
   isConfigured(): boolean {
@@ -95,63 +104,87 @@ export class GithubUserClient {
    * The installations the owner of `code` can reach, and the repositories in them they administer.
    * GitHub answers both lists for that person only, so nothing here rests on a client's claim.
    */
-  async readAccess(code: string, verifier: string): Promise<UserAccess> {
-    const signal = AbortSignal.timeout(DEADLINE_MS);
+  async readAccess(code: string, verifier: string, signal: AbortSignal): Promise<UserAccess> {
     const token = await this.exchangeCode(code, verifier, signal);
-    const list = await this.get(
-      `/user/installations?per_page=${String(PAGE_SIZE)}`,
-      token,
-      InstallationsSchema,
-      signal,
-    );
-    const active = list.installations.flatMap(({ id, suspended_at, account }) =>
-      suspended_at || !account?.login
-        ? []
-        : [
-            {
-              id,
-              accountId: account.id,
-              accountLogin: account.login,
-              accountType: account.type ?? 'User',
-            },
-          ],
-    );
-    const installations = active.slice(0, MAX_INSTALLATIONS);
-    let truncated =
-      active.length > installations.length || list.total_count > list.installations.length;
+    const listed = await this.listInstallations(token, signal);
+    // The newest first: the one the person has just made is the one they came for.
+    const active = listed.active.sort((one, two) => two.id - one.id);
 
+    const read = new Set<UserInstallation>();
     const candidates: GithubRepositoryCandidate[] = [];
-    let pagesLeft = MAX_REPOSITORY_PAGES;
-    for (const installation of installations) {
-      for (let page = 1; ; page += 1) {
-        if (pagesLeft === 0 || candidates.length >= MAX_CANDIDATES) {
-          return { installations, candidates, truncated: true };
-        }
-        pagesLeft -= 1;
-        const { repositories } = await this.get(
-          `/user/installations/${String(installation.id)}/repositories?per_page=${String(PAGE_SIZE)}&page=${String(page)}`,
-          token,
-          RepositoriesSchema,
-          signal,
-        );
-        for (const repository of repositories) {
-          if (repository.permissions?.admin !== true) continue;
-          if (candidates.length === MAX_CANDIDATES) {
-            truncated = true;
-            break;
-          }
-          candidates.push({
-            installationId: String(installation.id),
-            accountLogin: installation.accountLogin,
-            repoId: String(repository.id),
-            fullName: repository.full_name,
-            isPrivate: repository.private,
-          });
-        }
-        if (repositories.length < PAGE_SIZE) break;
+    let truncated = listed.truncated;
+    // Breadth first, so that one large organization does not use up the pages of the others.
+    const queue = active.map((installation) => ({ installation, page: 1 }));
+    for (let pages = 0; pages < MAX_REPOSITORY_PAGES; pages += 1) {
+      const next = candidates.length < MAX_CANDIDATES ? queue.shift() : undefined;
+      if (!next) break;
+      const { installation, page } = next;
+      read.add(installation);
+      const repositories = await this.listRepositories(installation.id, page, token, signal);
+      if (!repositories) {
+        truncated = true;
+        continue;
       }
+      for (const repository of repositories) {
+        if (repository.permissions?.admin !== true) continue;
+        candidates.push({
+          installationId: String(installation.id),
+          accountLogin: installation.accountLogin,
+          repoId: String(repository.id),
+          fullName: repository.full_name,
+          isPrivate: repository.private,
+        });
+      }
+      if (repositories.length === PAGE_SIZE) queue.push({ installation, page: page + 1 });
     }
-    return { installations, candidates, truncated };
+    return {
+      installations: [...read],
+      onlySuspended: active.length === 0 && listed.suspended,
+      candidates: candidates.slice(0, MAX_CANDIDATES),
+      truncated: truncated || queue.length > 0 || candidates.length > MAX_CANDIDATES,
+    };
+  }
+
+  private async listInstallations(token: string, signal: AbortSignal) {
+    const active: UserInstallation[] = [];
+    let suspended = false;
+    for (let page = 1; page <= MAX_INSTALLATION_PAGES; page += 1) {
+      const { installations } = await this.get(
+        `/user/installations?per_page=${String(PAGE_SIZE)}&page=${String(page)}`,
+        token,
+        InstallationsSchema,
+        signal,
+      );
+      for (const { id, suspended_at, account } of installations) {
+        if (suspended_at) suspended = true;
+        else if (account?.login) {
+          const { id: accountId, login: accountLogin, type: accountType = 'User' } = account;
+          active.push({ id, accountId, accountLogin, accountType });
+        }
+      }
+      if (installations.length < PAGE_SIZE) return { active, suspended, truncated: false };
+    }
+    return { active, suspended, truncated: true };
+  }
+
+  /**
+   * One page, or null when GitHub closes this installation to the person (an organization's IP
+   * allow list or single sign-on): the others are still theirs to choose from.
+   */
+  private async listRepositories(id: number, page: number, token: string, signal: AbortSignal) {
+    try {
+      const { repositories } = await this.get(
+        `/user/installations/${String(id)}/repositories?per_page=${String(PAGE_SIZE)}&page=${String(page)}`,
+        token,
+        RepositoriesSchema,
+        signal,
+      );
+      return repositories;
+    } catch (error) {
+      if (!(error instanceof GithubRefusal) || !error.closed) throw error;
+      this.logger.warn(`GitHub installation ${String(id)} is closed to the person; skipped`);
+      return null;
+    }
   }
 
   private async exchangeCode(code: string, verifier: string, signal: AbortSignal): Promise<string> {
@@ -186,8 +219,9 @@ export class GithubUserClient {
   }
 
   private async request<T>(url: string, schema: z.ZodType<T>, init: GithubRequest): Promise<T> {
+    let response: Response;
     try {
-      const response = await fetch(url, {
+      response = await fetch(url, {
         ...init,
         // api.github.com refuses requests without a User-Agent.
         headers: { ...init.headers, 'user-agent': 'app-api' },
@@ -195,9 +229,13 @@ export class GithubUserClient {
       });
       if (response.ok) return schema.parse(await response.json());
     } catch {
-      // Falls through: the cause may quote the request, so it goes nowhere.
+      // The cause may quote the request, so it goes nowhere.
+      throw upstreamFailed();
     }
-    throw upstreamFailed();
+    // GitHub also answers 403 when the person's request limit is spent: that is no refusal.
+    const limited =
+      response.headers.get('x-ratelimit-remaining') === '0' || response.headers.has('retry-after');
+    throw new GithubRefusal([403, 404].includes(response.status) && !limited);
   }
 
   private redirectUri(): string {

@@ -218,6 +218,7 @@ export const ERROR_MESSAGES = {
   'github.authorization_cancelled': 'GitHub authorization was cancelled',
   'github.installation_requested': 'An organization owner must approve the app on GitHub first',
   'github.installation_missing': 'The app is not installed on any GitHub account you can access',
+  'github.installation_suspended': 'The app is suspended on every GitHub account you can access',
   'github.upstream_failed': 'GitHub did not answer as expected',
 
   'standup.manage_forbidden': 'Standup settings change forbidden',

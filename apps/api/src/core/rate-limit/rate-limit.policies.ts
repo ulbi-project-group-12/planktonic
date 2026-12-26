@@ -12,7 +12,7 @@ export interface RateLimitWindow {
  * - `message.send`: 5 per 5 s against bursts and 60 per minute against a steady flood.
  * - `typing`: 1 per 2 s; the socket drops the rest silently.
  * - `github.connect`: 30 per 15 min, starts and completions together; one completion makes up to
- *   22 requests to GitHub.
+ *   27 requests to GitHub.
  */
 export const RATE_LIMIT_POLICIES = {
   'message.send': [

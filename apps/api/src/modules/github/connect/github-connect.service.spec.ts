@@ -1,6 +1,8 @@
 // UL-313: who may connect which GitHub account to which project. Access rules, the store and the
 // GitHub client are the real ones; the database, Redis and GitHub itself are stand-ins.
-import { HttpException } from '@nestjs/common';
+import { generateKeyPairSync } from 'node:crypto';
+import { type AddressInfo, createServer, type Socket } from 'node:net';
+import { HttpException, Logger } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccessRepository } from '../../../core/access/access.repository.js';
@@ -8,7 +10,7 @@ import { AccessService } from '../../../core/access/access.service.js';
 import { ActorContext } from '../../../core/access/actor-context.js';
 import type { Env } from '../../../core/config/env.js';
 import type { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
-import type { GithubAppService } from '../github-app.service.js';
+import { GithubAppService } from '../github-app.service.js';
 import type { GithubConnectConnection } from './github-connect.connection.js';
 import type { GithubConnectRepository } from './github-connect.repository.js';
 import { type BrowserReturn, GithubConnectService, type Step } from './github-connect.service.js';
@@ -62,10 +64,12 @@ function setup(env: Partial<Env> = {}) {
       run: (operation: (store: GithubConnectStore) => unknown) =>
         operation(new GithubConnectStore(redis)),
     } as unknown as GithubConnectConnection,
-    {
-      enabled: true,
-      getAppInfo: () => Promise.resolve({ htmlUrl: 'https://github.com/apps/unit-app' }),
-    } as unknown as GithubAppService,
+    values.GITHUB_APP_ID
+      ? new GithubAppService(config)
+      : ({
+          enabled: true,
+          getAppInfo: () => Promise.resolve({ htmlUrl: 'https://github.com/apps/unit-app' }),
+        } as unknown as GithubAppService),
     new GithubUserClient(config),
     { consume } as unknown as RateLimiter,
   );
@@ -211,6 +215,36 @@ describe('GithubConnectService (UL-313)', () => {
       expect(back.cookie).toContain('Max-Age=0');
     });
 
+    it('does not call a refusal of the App a cancellation, and logs only its code', async () => {
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      for (const [error, logged] of [
+        ['redirect_uri_mismatch', 'redirect_uri_mismatch'],
+        ['application_suspended', 'application_suspended'],
+        ['x\ninjected line', 'unknown'],
+      ] as const) {
+        const start = await test.service.start('acme', 'WEB', 'alice', false);
+        const query = from(stateOf(start), cookieOf(start));
+        const back = await test.service.handleCallback({ ...query, code: undefined, error });
+        expect(back.url).toBe(`${PROJECT_PAGE}#github_error=github.upstream_failed`);
+        expect(warn).toHaveBeenLastCalledWith(`GitHub refused the authorize step: ${logged}`);
+      }
+      warn.mockRestore();
+    });
+
+    it('redirects when Redis is out, and does not hide an unexpected fault', async () => {
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const start = await test.service.start('acme', 'WEB', 'alice', false);
+      const take = vi.spyOn(test.redis, 'getDel');
+      take.mockRejectedValueOnce(new HttpException('out', 503));
+      await expect(comeBack(test, start)).resolves.toEqual({
+        url: `${APP}/#github_error=service.unavailable`,
+      });
+      const fault = new TypeError('a bug');
+      take.mockRejectedValueOnce(fault);
+      await expect(comeBack(test, start)).rejects.toBe(fault);
+      warn.mockRestore();
+    });
+
     it('is limited per address, before the state is spent', async () => {
       const start = await test.service.start('acme', 'WEB', 'alice', false);
       test.consume.mockResolvedValueOnce({ allowed: false });
@@ -323,6 +357,83 @@ describe('GithubConnectService (UL-313)', () => {
           test.service.handleInstalled({ ...query, setupAction: 'install' }),
         ).resolves.toEqual({ url: `${APP}/` });
       }
+    });
+  });
+
+  it('says that the App is suspended, not that it is missing', async () => {
+    test.github.installations = [{ id: 11, login: 'acme-org', suspended: true, repositories: [] }];
+    const start = await test.service.start('acme', 'WEB', 'alice', false);
+    const ticket = ticketOf(await comeBack(test, start));
+    await expect(refusal(test.service.complete('acme', 'WEB', 'alice', ticket))).resolves.toEqual({
+      status: 409,
+      code: 'github.installation_suspended',
+    });
+  });
+
+  describe('when GitHub accepts the connection and never answers', () => {
+    const upstreamFailed = { status: 502, code: 'github.upstream_failed' };
+    const sockets = new Set<Socket>();
+    const silent = createServer((socket) => sockets.add(socket.on('error', () => undefined)));
+    const realFetch = globalThis.fetch;
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    let deadlines: number[];
+
+    /** The real App client, with the requests to `stalled` sent to the silent server. */
+    function stall(stalled: string): Setup {
+      const one = setup({
+        GITHUB_APP_ID: '424242',
+        GITHUB_APP_PRIVATE_KEY: generateKeyPairSync('rsa', {
+          modulusLength: 2048,
+          publicKeyEncoding: { type: 'spki', format: 'pem' },
+          privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
+        }).privateKey,
+        GITHUB_APP_WEBHOOK_SECRET: 'unit-webhook-secret-5e18-0123456789abcdef',
+      });
+      one.github.installations = [];
+      const { port } = silent.address() as AddressInfo;
+      vi.stubGlobal('fetch', (input: string | URL | Request, init?: RequestInit) =>
+        (input instanceof Request ? input.url : String(input)) === stalled
+          ? realFetch(`http://127.0.0.1:${String(port)}/`, init)
+          : one.github.fetch(input, init),
+      );
+      return one;
+    }
+
+    beforeEach(async () => {
+      deadlines = [];
+      vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {
+        deadlines.push(ms);
+        return realTimeout(50);
+      });
+      await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
+    });
+
+    afterEach(async () => {
+      vi.restoreAllMocks();
+      for (const socket of sockets) socket.destroy();
+      await new Promise((resolve) => silent.close(resolve));
+    });
+
+    it('ends the start of an installation at the deadline', async () => {
+      const { service } = stall('https://api.github.com/app');
+      await expect(refusal(service.start('acme', 'WEB', 'alice', true))).resolves.toEqual(
+        upstreamFailed,
+      );
+      expect(deadlines).toEqual([20_000]);
+    });
+
+    it.each([
+      'https://github.com/login/oauth/access_token',
+      'https://api.github.com/user/installations?per_page=100&page=1',
+      'https://api.github.com/app',
+    ])('ends a completion at one deadline for all its requests: %s', async (stalled) => {
+      const one = stall(stalled);
+      const start = await one.service.start('acme', 'WEB', 'alice', false);
+      const ticket = ticketOf(await comeBack(one, start));
+      await expect(refusal(one.service.complete('acme', 'WEB', 'alice', ticket))).resolves.toEqual(
+        upstreamFailed,
+      );
+      expect(deadlines).toEqual([20_000]);
     });
   });
 

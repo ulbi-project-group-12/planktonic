@@ -4,13 +4,29 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
-import type { GithubStartConnect400Code } from './githubStartConnect400Code';
-import type { GithubStartConnect400IssuesItem } from './githubStartConnect400IssuesItem';
-import type { GithubStartConnect400StatusCode } from './githubStartConnect400StatusCode';
+import type { ErrorCode } from './errorCode';
+import type { ErrorParams } from './errorParams';
 
-export type GithubStartConnect400 = {
-  statusCode: GithubStartConnect400StatusCode;
-  code: GithubStartConnect400Code;
-  message: string;
-  issues: GithubStartConnect400IssuesItem[];
-};
+export type GithubStartConnect400 =
+  | {
+      statusCode: 400;
+      code: 'validation.failed';
+      message: string;
+      issues: {
+        path: string;
+        code: ErrorCode;
+        params?: ErrorParams;
+        message: string;
+      }[];
+    }
+  | {
+      /**
+       * @minimum -9007199254740991
+       * @maximum 9007199254740991
+       */
+      statusCode: number;
+      code: ErrorCode;
+      params?: ErrorParams;
+      message: string;
+      error: string;
+    };
