@@ -131,7 +131,10 @@ const gate = {
   acquire: vi.fn<ProviderGate['acquire']>(),
   throttled: vi.fn<ProviderGate['throttled']>(),
   succeeded: vi.fn<ProviderGate['succeeded']>(),
+  settle: vi.fn<ProviderGate['settle']>(),
 };
+/** The day the gate counted the call in. */
+const DAY = 20_812;
 const gateStub = gate as unknown as ProviderGate;
 
 /** The provider exactly as the worker builds it: from the validated environment. */
@@ -178,7 +181,8 @@ afterAll(async () => {
 
 // Every test captures the Nest logger: the log tests read it, the rest stay quiet.
 beforeEach(() => {
-  gate.acquire.mockReset().mockResolvedValue({ allowed: true });
+  gate.acquire.mockReset().mockResolvedValue({ allowed: true, day: DAY });
+  gate.settle.mockReset().mockResolvedValue(undefined);
   gate.throttled.mockReset().mockImplementation((_key, ms) => Promise.resolve(ms ?? 1000));
   gate.succeeded.mockReset().mockResolvedValue(undefined);
   for (const method of ['log', 'warn', 'error', 'debug', 'verbose'] as const) {
@@ -548,8 +552,27 @@ describe('AiProvider and the provider gate', () => {
   it('takes a slot with the priority of the job before it sends', async () => {
     await ask(provider(), { priority: 10 });
 
-    expect(gate.acquire).toHaveBeenCalledWith('chat:shared', 10);
+    expect(gate.acquire).toHaveBeenCalledWith('chat:shared', 10, { cost: 1 });
     expect(gate.succeeded).toHaveBeenCalledWith('chat:shared');
+  });
+
+  it('gives the place back once when the last check stops the call', async () => {
+    const stopped = new Error('switched off');
+
+    const call = ask(provider(), { priority: 10, beforeSend: () => Promise.reject(stopped) });
+
+    await expect(call).rejects.toBe(stopped);
+    expect(openai.requests).toHaveLength(0);
+    expect(gate.settle).toHaveBeenCalledExactlyOnceWith('chat:shared', 10, -1, DAY);
+  });
+
+  it.each([200, 400, 503])('keeps the place of a call that was sent and got %i', async (status) => {
+    if (status !== 200) openai.reply = () => ({ status, json: { error: { message: 'down' } } });
+
+    await ask(provider(), { beforeSend: () => Promise.resolve() }).catch(() => undefined);
+
+    expect(openai.requests).toHaveLength(1);
+    expect(gate.settle).not.toHaveBeenCalled();
   });
 
   it('sends nothing when the gate refuses', async () => {

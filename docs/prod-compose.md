@@ -275,6 +275,23 @@ a time and check `/api/health`.
   guarantees that Traefik routes only to a replica that is healthy (`/api/health` every 5 s, and
   a new container gets traffic after its first healthy probe).
 
+### Switching AI off around a deploy
+
+A worker older than UL-868 ignores the admin's switch `ai.enabled` for chat requests: it sends the ones
+it finds in the queue, those that were waiting included.
+
+- **The first deploy with UL-868:** switch AI off after `scripts/deploy.sh` has exited with 0. The api is
+  replaced first, so it may already refuse new requests while the old worker still sends queued ones.
+  Old and new worker run side by side until the new one is healthy (at most `HEALTH_TIMEOUT`, 180 s);
+  the old one then has 30 s to stop, and a job it has started may still make its calls. If the new
+  worker does not become healthy, the old one stays and the switch does not work.
+- **A rollback below UL-868:** the switch does not work there. To keep AI off, empty `OPENAI_BASE_URL`,
+  `OPENAI_API_KEY` and `AI_CHAT_MODEL` in the stack's `.env` (all three: the worker does not start with
+  only some of them) **before** the deploy of the old tag. If the old worker already runs, recreate it
+  after the change with `docker compose up -d --no-deps worker`; a `restart` does not read `.env`.
+  Queued requests then end `ai.generation_failed` and nothing is sent. Fill the three in again, and
+  recreate the worker, once a version with UL-868 runs.
+
 ### When a migration fails
 
 Migrations that completed before the failing one stay applied, and Prisma records the failing

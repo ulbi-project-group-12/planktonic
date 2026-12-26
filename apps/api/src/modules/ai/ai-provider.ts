@@ -153,9 +153,16 @@ export class AiProvider {
         : { reasoning: { effort: request.reasoningEffort } }),
     } as ChatCompletionCreateParamsNonStreaming;
 
-    const slot = await this.gate.acquire(this.gateKey, request.priority);
+    // The cost of any call without one; named, so that the slot says which day it was taken from.
+    const slot = await this.gate.acquire(this.gateKey, request.priority, { cost: 1 });
     if (!slot.allowed) throw new ProviderGateBusyError(slot);
-    await request.beforeSend?.();
+    try {
+      await request.beforeSend?.();
+    } catch (error) {
+      // Nothing was sent, so the call goes back to the day. The minute frees itself.
+      await this.gate.settle(this.gateKey, request.priority, -1, slot.day);
+      throw error;
+    }
 
     // One limit for the whole call: the SDK's own does not cover the body of an error.
     const deadline = new AbortController();

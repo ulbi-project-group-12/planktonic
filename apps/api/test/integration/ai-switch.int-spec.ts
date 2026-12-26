@@ -136,6 +136,15 @@ const queue = () => stand.apps[0]!.get<Queue<AiGenerateJob>>(getQueueToken(QUEUE
 const redisUrl = () => stand.apps[0]!.get(ConfigService).getOrThrow<string>('REDIS_URL');
 const stored = (id: string) => stand.prisma.aiRequest.findUniqueOrThrow({ where: { id } });
 
+/** The calls the gate has counted today: a call that was stopped gives its place back. */
+async function countedCalls(): Promise<number> {
+  const days = (await stand.redis.keys(`ai:gate:${AI_CHAT_GATE_KEY}:d:*`)).filter(
+    (key) => !key.endsWith(':bg'),
+  );
+  const counts = await Promise.all(days.map((key) => stand.redis.get(key)));
+  return counts.reduce((sum, count) => sum + Number(count), 0);
+}
+
 async function jobCount(): Promise<number> {
   return Object.values(await queue().getJobCounts()).reduce((sum, count) => sum + count, 0);
 }
@@ -374,6 +383,7 @@ describe('settings that get too old while the first model answers', () => {
       await expect.poll(async () => (await queue().getJob(id))?.getState(), WAIT).toBe('delayed');
 
       expect(model.asked).toEqual([ONE]);
+      expect(await countedCalls()).toBe(1);
       expect(reads).toHaveBeenCalledTimes(1);
       expect(await stored(id)).toMatchObject({
         status: 'QUEUED',
@@ -430,6 +440,7 @@ describe('a switch turned off while the first model answers', () => {
     expect(await processor().process(firstAttempt(id))).toBe('ERROR');
 
     expect(model.asked).toEqual([ONE]);
+    expect(await countedCalls()).toBe(1);
     expect(await stored(id)).toMatchObject({
       status: 'ERROR',
       errorCode: 'ai.disabled',

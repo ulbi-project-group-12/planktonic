@@ -184,7 +184,7 @@ export class AiRequestSweepProcessor
       // never runs and blocks its id.
       return (await this.lostState(requestId)) === 'unknown' ? this.fail(row, 'QUEUED') : null;
     }
-    const repairs = job.data.repairs ?? 0;
+    const repairs = repairsOf(job);
     if (repairs >= AI_REQUEST_MAX_REPAIRS) {
       // An overlapping sweep may have made the last repair since the state was read.
       return (await this.lostState(requestId)) === state ? this.fail(row, 'QUEUED') : null;
@@ -214,8 +214,9 @@ export class AiRequestSweepProcessor
     }
     try {
       // Counted after the move, so only the sweep that made the repair counts it, and a count at
-      // the cap is never seen before its job is back.
-      await job.updateData({ ...job.data, repairs });
+      // the cap is never seen before its job is back. Not in the job's data: the job may run by now
+      // and store its `notBefore` there, which a write of the data read above would wipe.
+      await job.updateProgress(repairs);
     } catch (error) {
       // Removed at once by a cancel: nothing is left to count.
       if (!isJobMoved(error)) throw error;
@@ -236,6 +237,11 @@ export class AiRequestSweepProcessor
     publishAiStatus(this.publisher, row.userId, row.id, 'ERROR', 'ai.generation_failed');
     return from === 'QUEUED' ? 'failed_queued' : 'failed_running';
   }
+}
+
+/** How often the sweep put this job back: BullMQ's `progress`, a field no run of the job writes. */
+function repairsOf({ progress }: Job<AiGenerateJob>): number {
+  return typeof progress === 'number' ? progress : 0;
 }
 
 /** BullMQ's answer that the job is gone or no longer in the expected state. */

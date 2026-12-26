@@ -715,7 +715,7 @@ once only the newer version runs
 `ai_requests` older than 2 minutes. The state of the `ai.generate` job in Redis decides, not the
 age: a waiting, active or delayed job is alive, so a request held back by the provider's limits is
 not touched. A `QUEUED` row whose job is failed, completed or gone gets its job back; one that
-fails again after two repairs (`repairs` in the job's data) ends `ai.generation_failed`. A
+fails again after two repairs (counted in the job's `progress`) ends `ai.generation_failed`. A
 `RUNNING` row past the longest run (`AI_GENERATION_TIMEOUT_MS` plus 2 minutes) without a live job
 ends `ai.generation_failed` and never runs again. A Redis error stops the rest of the tick; what the
 tick has already changed stays, and the next tick goes on.
@@ -750,9 +750,11 @@ way, without a retry. A worker whose copy of the settings is older than 60 s (AD
 read, reads it again at the start of a job; when that fails, it sends nothing and puts the job off by
 5 s without spending an attempt. Right before a call it only looks at its copy, so the text never
 waits for the settings; a copy that got too old in the middle of a run puts the request back into the
-queue the same way, or costs the attempt once tokens were spent. Not
+queue the same way, or costs the attempt once tokens were spent. A call stopped at that last check
+gives its place in the day's count back; the one in the minute's count ends with the minute. Not
 stopped: a call already on its way (its answer is stored), and the sync of the model catalogue,
-which sends no user text.
+which sends no user text. A worker of an older version does not know the switch: see
+[Switching AI off around a deploy](../../docs/prod-compose.md#switching-ai-off-around-a-deploy).
 
 **Stopping the worker (UL-255).** On SIGTERM (`docker stop`, a release) or SIGINT the worker
 takes no new job, waits for the active ones, then closes the queues, Redis and Postgres,

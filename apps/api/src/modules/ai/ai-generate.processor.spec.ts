@@ -824,6 +824,25 @@ describe('AiGenerateProcessor and the switch ai.enabled (UL-868)', () => {
     expect(t.moveToDelayed).not.toHaveBeenCalled();
   });
 
+  it('leaves a request that ended just before it goes back for the settings alone', async () => {
+    const { run } = sending(1);
+    const t = setup(row(), run);
+    t.repository.isRunning.mockImplementation(() => {
+      t.ai.old = true;
+      return Promise.resolve(true);
+    });
+    t.repository.putBack.mockResolvedValue(false);
+
+    await expect(t.processor.process(t.job(), 't')).resolves.toBe('CANCELLED');
+
+    expect(t.moveToDelayed).not.toHaveBeenCalled();
+    expect(t.publish).not.toHaveBeenCalledWith(
+      'user:user-1',
+      'ai:status',
+      expect.objectContaining({ status: 'QUEUED' }),
+    );
+  });
+
   it('checks access after the wait for the settings at the start', async () => {
     const run = vi.fn<AiHandler['run']>();
     const { processor, repository, job, ai, ensureFresh, canStillRead } = setup(row(), run);
