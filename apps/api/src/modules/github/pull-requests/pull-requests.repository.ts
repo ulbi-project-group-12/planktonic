@@ -1,10 +1,13 @@
+import { RepoRulesSchema } from '@app/contracts';
 import { Injectable } from '@nestjs/common';
 import { withDeadlockRetry } from '../../../core/prisma/deadlock.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
+import { type AutomaticMoveResult, moveTasks } from './automatic-moves.repository.js';
 import { lockConnection, markApplied } from './event-transaction.repository.js';
 import { nextSnapshot, type PullRequestSnapshot } from './pull-request-payload.js';
 import type { TaskLinkChanges } from './pull-request-links.js';
 import { syncTaskLinks } from './pull-request-links.repository.js';
+import { automaticMove } from './pull-request-rules.js';
 import { CiSuitesSchema, ciStateOf, type Reviewer, ReviewsSchema } from './pull-request-status.js';
 import { syncReviewRequests } from './pull-request-status.repository.js';
 
@@ -19,6 +22,8 @@ export interface PullRequestEvent {
   githubId: bigint;
   action: string | null;
   snapshot: PullRequestSnapshot;
+  /** When the pull request was created on GitHub. */
+  createdAt: Date;
   /** The description: read for task keys, never stored. */
   body: string | null;
   /** Everybody asked for a review as of this event. */
@@ -39,6 +44,8 @@ export interface AppliedPullRequestEvent {
   next: PullRequestSnapshot;
   /** What became of its links to tasks; null when the event was not applied. */
   links: TaskLinkChanges | null;
+  /** What it did to the tasks (UL-326); null when it asked for no move. */
+  moves: AutomaticMoveResult | null;
 }
 
 const SNAPSHOT = {
@@ -69,8 +76,8 @@ export class PullRequestsRepository {
    *
    * Lock order (README "GitHub App for development"): the `project_repos` row, so that a
    * disconnect waits for the event or the event finds the row gone; then the pull request's row and
-   * its review requests; then the tasks it is or becomes linked to, by id; the links last
-   * (`syncTaskLinks`).
+   * its review requests; then the tasks it is or becomes linked to, by id; then the links
+   * (`syncTaskLinks`) and the column its tasks move to (`moveTasks`).
    * Not a shared lock: the repository's name is written in here too, and two events that share the
    * lock would each wait for the other. So the events of one repository go one after another.
    */
@@ -85,7 +92,15 @@ export class PullRequestsRepository {
 
         // Nothing when the record exists: `count` tells the two apart.
         const { count } = await tx.pullRequest.createMany({
-          data: [{ projectRepoId, number, githubId: event.githubId, ...snapshot }],
+          data: [
+            {
+              projectRepoId,
+              number,
+              githubId: event.githubId,
+              ...snapshot,
+              movesAt: snapshot.githubUpdatedAt,
+            },
+          ],
           skipDuplicates: true,
         });
         await tx.$queryRaw`
@@ -96,13 +111,14 @@ export class PullRequestsRepository {
           id: pullRequestId,
           ciSuites,
           reviews,
+          movesAt,
           ...stored
         } = await tx.pullRequest.findUniqueOrThrow({
           where,
-          select: { id: true, ciSuites: true, reviews: true, ...SNAPSHOT },
+          select: { id: true, ciSuites: true, reviews: true, movesAt: true, ...SNAPSHOT },
         });
         // Read under the lock of the record: another attempt of this delivery has ended or waits.
-        const marked = await markApplied(tx, event.deliveryId);
+        const { marked, receivedAt } = await markApplied(tx, event.deliveryId);
         // An older event carries an older name, and a retry has written its own already.
         if (!marked) {
           const at = snapshot.githubUpdatedAt;
@@ -114,13 +130,15 @@ export class PullRequestsRepository {
         const result = { projectRepoId, projectId: repo.projectId, pullRequestId };
         const prev = count === 1 ? null : stored;
         const next = prev ? nextSnapshot(prev, snapshot, event.action, marked) : stored;
-        if (!next) return { ...result, applied: false, prev, next: stored, links: null };
+        if (!next) {
+          return { ...result, applied: false, prev, next: stored, links: null, moves: null };
+        }
         if (prev) {
           // The checks of the commit it has now; they can have finished before this event came.
           const ciState = ciStateOf(CiSuitesSchema.parse(ciSuites), next.headSha);
           await tx.pullRequest.update({
             where,
-            data: { ...next, ciState },
+            data: { ...next, ciState, movesAt: next.githubUpdatedAt },
             select: { id: true },
           });
         }
@@ -139,7 +157,25 @@ export class PullRequestsRepository {
           text: { ...next, branch: next.headRef, body: event.body },
           firstSight: prev === null,
         });
-        return { ...result, applied: true, prev, next, links };
+        // A retry whose record was made anew after a reconnect: its move was decided the first time.
+        const move = marked
+          ? null
+          : automaticMove(
+              {
+                action: event.action,
+                receivedAt,
+                prev,
+                next,
+                links,
+                linksCurrent: movesAt?.getTime() === prev?.githubUpdatedAt.getTime(),
+                createdAt: event.createdAt,
+                connectedAt: repo.createdAt,
+              },
+              RepoRulesSchema.parse(repo.rules),
+            );
+        const source = { projectId: repo.projectId, pullRequestId, deliveryId: event.deliveryId };
+        const moves = move && (await moveTasks(tx, source, move));
+        return { ...result, applied: true, prev, next, links, moves };
       }),
     );
   }

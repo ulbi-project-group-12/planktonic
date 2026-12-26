@@ -60,7 +60,7 @@ import { requireActiveInvite } from './invite-status.js';
 import { WorkspaceRepository } from './workspace.repository.js';
 import { VoiceRevocationService } from '../voice/voice-revocation.service.js';
 import type { UnassignedTask } from '../tasks/tasks.repository.js';
-import { toPlaque } from '../tasks/tasks.service.js';
+import { toPlaque } from '../tasks/task-realtime-payloads.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 

@@ -7,12 +7,17 @@ import { PrismaService } from '../../../src/core/prisma/prisma.service.js';
 import type { Prisma, PrismaClient } from '../../../src/generated/prisma/client.js';
 import { GithubDeliveryRepository } from '../../../src/modules/github/github-delivery.repository.js';
 import type { GithubWebhookJob } from '../../../src/modules/github/github-delivery.service.js';
-import type { GithubEventHandler } from '../../../src/modules/github/github-events.js';
+import {
+  GITHUB_EVENT_STEPS,
+  type GithubEventHandler,
+} from '../../../src/modules/github/github-events.js';
 import type { GithubEventRouter } from '../../../src/modules/github/github-event-router.js';
 import {
   type GithubDeliveryResult,
   GithubWebhookProcessor,
 } from '../../../src/modules/github/github-webhook.processor.js';
+import type { RealtimePublisher } from '../../../src/core/realtime/realtime-publisher.js';
+import { AutomaticMovesRepository } from '../../../src/modules/github/pull-requests/automatic-moves.repository.js';
 import { CheckSuiteHandler } from '../../../src/modules/github/pull-requests/check-suite.handler.js';
 import { PullRequestEventsHandler } from '../../../src/modules/github/pull-requests/pull-request-events.handler.js';
 import { PullRequestReviewHandler } from '../../../src/modules/github/pull-requests/pull-request-review.handler.js';
@@ -30,7 +35,7 @@ import { LOCK_HOLD_TIMEOUT_MS, WAIT, waitFor } from './wait.js';
 const REPO = 186853002;
 const INSTALLATION = 1;
 
-const second = (at: number) => `2026-01-01T00:00:0${String(at)}Z`;
+const DEFAULT_START = Date.UTC(2026, 0, 1);
 
 export interface Change {
   /** The second of `updated_at`. */
@@ -106,17 +111,31 @@ export function connectRepository(
   });
 }
 
+/** An event sent to the readers of a project's tasks. */
+export interface Published {
+  projectId: string;
+  event: string;
+  payload: unknown;
+  /** The moves by GitHub that another connection saw at that moment. */
+  committed: number;
+}
+
 /** Call it after `useStand`: it builds the processor anew before each test. */
 export function useGithubDeliveries(stand: Stand) {
   let deliveries: GithubDeliveryRepository;
   let processor: GithubWebhookProcessor;
   let transactions: number;
+  let start = DEFAULT_START;
+  const second = (at: number) => new Date(start + at * 1000).toISOString().replace('.000Z', 'Z');
   const applied: (AppliedPullRequestEvent | null)[] = [];
+  const published: Published[] = [];
 
   beforeEach(() => {
     const prisma = stand.apps[0]!.get(PrismaService);
     transactions = 0;
+    start = DEFAULT_START;
     applied.length = 0;
+    published.length = 0;
     const counting = {
       $transaction: (write: (tx: Prisma.TransactionClient) => Promise<unknown>) => {
         transactions += 1;
@@ -131,8 +150,22 @@ export function useGithubDeliveries(stand: Stand) {
       return result;
     };
     const statuses = new PullRequestStatusRepository(counting);
+    const realtime = {
+      publishToTaskReaders: async (
+        { projectId }: { projectId: string },
+        event: string,
+        payload: unknown,
+      ) => {
+        const committed = await stand.prisma.taskEvent.count({ where: { actorType: 'GITHUB' } });
+        published.push({ projectId, event, payload, committed });
+      },
+    } as unknown as RealtimePublisher;
     const handlers: Record<string, GithubEventHandler> = {
-      pull_request: new PullRequestEventsHandler(repository),
+      pull_request: new PullRequestEventsHandler(
+        repository,
+        new AutomaticMovesRepository(prisma),
+        realtime,
+      ),
       pull_request_review: new PullRequestReviewHandler(statuses),
       check_suite: new CheckSuiteHandler(statuses),
     };
@@ -223,7 +256,7 @@ export function useGithubDeliveries(stand: Stand) {
 
   function run(deliveryId: string, attempt = 1): Promise<GithubDeliveryResult> {
     return processor.process({
-      data: { deliveryId, event: 'pull_request' },
+      data: { deliveryId, event: 'pull_request', steps: GITHUB_EVENT_STEPS },
       attemptsMade: attempt - 1,
       opts: { attempts: 5 },
     } as unknown as Job<GithubWebhookJob>);
@@ -260,6 +293,12 @@ export function useGithubDeliveries(stand: Stand) {
 
   return {
     store,
+    /** GitHub's time of the second `at` in this test, as an event carries it. */
+    second,
+    /** Moves second 0 of the events; it is the start of 2026 otherwise. */
+    startAt(time: number): void {
+      start = Math.floor(time / 1000) * 1000;
+    },
     storeReview,
     storeSuite,
     run,
@@ -273,6 +312,8 @@ export function useGithubDeliveries(stand: Stand) {
     },
     /** Transactions the events of this test took so far: a deadlock adds one, for its retry. */
     transactions: () => transactions,
+    /** What was sent to the readers of the tasks in this test so far. */
+    published: () => published,
     /** What the last event did. */
     lastApplied: () => applied.at(-1) ?? null,
   };

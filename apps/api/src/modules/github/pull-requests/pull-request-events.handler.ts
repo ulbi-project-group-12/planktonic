@@ -1,10 +1,14 @@
+import { TASK_MOVED_EVENT, TASK_UPDATED_EVENT, WorkspaceSlug } from '@app/contracts';
 import { Injectable, Logger } from '@nestjs/common';
+import { RealtimePublisher } from '../../../core/realtime/realtime-publisher.js';
+import { taskMovedPayload, taskUpdatedPayload } from '../../tasks/task-realtime-payloads.js';
 import {
   type GithubDelivery,
   GithubDeliveryIgnored,
   type GithubEventHandler,
   HandlesGithubEvent,
 } from '../github-events.js';
+import { AutomaticMovesRepository } from './automatic-moves.repository.js';
 import {
   parsePullRequestPayload,
   requestedReviewersOf,
@@ -15,9 +19,10 @@ import { withoutValues } from './without-values.js';
 
 /**
  * Keeps the record of a pull request (UL-322), its links to tasks (UL-325) and the people asked for
- * a review (UL-323) current. The route has checked the signature; the event is ours when its
- * repository and its installation are those of one connection. Safe to run again for one delivery:
- * the same event leaves the same record.
+ * a review (UL-323) current, and moves the tasks (UL-326). The route has checked the signature; the
+ * event is ours when its repository and its installation are those of one connection. Safe to run
+ * again for one delivery: the same event leaves the same record, moves a task once and tells the
+ * open boards again.
  *
  * Only ids, the number and the action are logged. Title, body and branch can be private.
  */
@@ -26,7 +31,11 @@ import { withoutValues } from './without-values.js';
 export class PullRequestEventsHandler implements GithubEventHandler {
   private readonly logger = new Logger(PullRequestEventsHandler.name);
 
-  constructor(private readonly pullRequests: PullRequestsRepository) {}
+  constructor(
+    private readonly pullRequests: PullRequestsRepository,
+    private readonly moves: AutomaticMovesRepository,
+    private readonly realtime: RealtimePublisher,
+  ) {}
 
   async handle({ deliveryId, action, installationId, payload }: GithubDelivery): Promise<void> {
     const event = parsePullRequestPayload(payload);
@@ -43,24 +52,54 @@ export class PullRequestEventsHandler implements GithubEventHandler {
         githubId: pr.id,
         action,
         snapshot: snapshotOf(event),
+        createdAt: pr.created_at,
         body: pr.body ?? null,
         requestedReviewers: requestedReviewersOf(event),
         unrequested:
           action === 'review_request_removed' ? (event.requested_reviewer?.id ?? null) : null,
       }),
     );
+    // Before anything ends this attempt: an earlier one can have moved a task and failed after its
+    // commit, whatever became of the connection since.
+    await this.publishMoves(deliveryId);
     if (!result) {
       throw new GithubDeliveryIgnored(`repository ${String(repository.id)} is not connected`);
     }
     this.logger.debug(
       `GitHub delivery ${deliveryId}: pull request ${String(pr.number)} of repository ` +
         `${String(repository.id)}, ${String(action)}, ${result.applied ? 'applied' : 'unchanged'}, ` +
-        `task links changed: ${String(result.links?.changed.length ?? 0)}`,
+        `task links changed: ${String(result.links?.changed.length ?? 0)}, ` +
+        `tasks moved: ${String(result.moves?.moved.length ?? 0)}`,
     );
+    if (result.moves?.noColumn) {
+      this.logger.warn(
+        `GitHub delivery ${deliveryId}: project ${result.projectId} has no column to move ` +
+          'the tasks to',
+      );
+    }
     if (result.links && result.links.dropped > 0) {
       this.logger.warn(
         `GitHub delivery ${deliveryId}: pull request ${String(pr.number)} of repository ` +
           `${String(repository.id)} names too many tasks, ${String(result.links.dropped)} not linked`,
+      );
+    }
+  }
+
+  /** Tells the open boards as a move by a person does (`TasksService.moveTask`). */
+  private async publishMoves(deliveryId: string): Promise<void> {
+    const tasks = await withoutValues(() => this.moves.findMovedTasks(deliveryId));
+    for (const task of tasks) {
+      const readers = { projectId: task.projectId };
+      const slug = WorkspaceSlug.parse(task.project.workspace.slug);
+      await this.realtime.publishToTaskReaders(
+        readers,
+        TASK_MOVED_EVENT,
+        taskMovedPayload(slug, task),
+      );
+      await this.realtime.publishToTaskReaders(
+        readers,
+        TASK_UPDATED_EVENT,
+        taskUpdatedPayload(slug, task),
       );
     }
   }

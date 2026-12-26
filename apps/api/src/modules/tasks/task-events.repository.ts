@@ -7,7 +7,6 @@ export interface TaskEventRow {
   kind: string;
   actorType: ActorType;
   actor: { id: string; name: string } | null;
-  deliveryId: string | null;
   before: Prisma.JsonValue;
   after: Prisma.JsonValue;
   createdAt: Date;
@@ -32,7 +31,6 @@ export class TaskEventsRepository {
         kind: true,
         actorType: true,
         actor: { select: { id: true, name: true } },
-        deliveryId: true,
         before: true,
         after: true,
         createdAt: true,
