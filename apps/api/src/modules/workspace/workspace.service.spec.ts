@@ -45,6 +45,7 @@ function setup() {
     .mockResolvedValue([]);
   const findInvite = vi.fn<WorkspaceRepository['findInvite']>();
   const acceptInvite = vi.fn<WorkspaceRepository['acceptInvite']>();
+  const updateWorkspace = vi.fn<WorkspaceRepository['updateWorkspace']>();
   const findProjectByKey = vi.fn<WorkspaceRepository['findProjectByKey']>();
   const addProjectMember = vi.fn<WorkspaceRepository['addProjectMember']>();
   const changeProjectMemberRole = vi.fn<WorkspaceRepository['changeProjectMemberRole']>();
@@ -60,6 +61,7 @@ function setup() {
   const voiceRotate = vi.fn<VoiceRevocationService['rotate']>().mockResolvedValue(undefined);
   const online = vi.fn<PresenceService['online']>();
   const canUpdateProject = vi.fn<AccessService['canUpdateProject']>().mockReturnValue(true);
+  const canUpdateWorkspace = vi.fn<AccessService['canUpdateWorkspace']>().mockReturnValue(true);
   const projectReadScopeOf = vi.fn<AccessService['projectReadScopeOf']>();
   const service = new WorkspaceService(
     {
@@ -76,6 +78,7 @@ function setup() {
       listConversationIds,
       findInvite,
       acceptInvite,
+      updateWorkspace,
       findProjectByKey,
       addProjectMember,
       changeProjectMemberRole,
@@ -86,6 +89,7 @@ function setup() {
       getWorkspaceRole,
       canRemoveWorkspaceMember,
       canUpdateProject,
+      canUpdateWorkspace,
       projectReadScopeOf,
       listAllReadableChannelIds,
     } as unknown as AccessService,
@@ -114,11 +118,13 @@ function setup() {
     listConversationIds,
     findInvite,
     acceptInvite,
+    updateWorkspace,
     findProjectByKey,
     addProjectMember,
     changeProjectMemberRole,
     removeProjectMember,
     canUpdateProject,
+    canUpdateWorkspace,
     projectReadScopeOf,
     publish,
     publishToChannel,
@@ -238,6 +244,86 @@ describe('WorkspaceService.create', () => {
     createWithOwner.mockRejectedValue(failure);
 
     await expect(service.create(input, userId)).rejects.toBe(failure);
+  });
+});
+
+describe('WorkspaceService.update', () => {
+  const workspace = { id: '019a8f00-0000-7000-8000-000000000004', ...input };
+  const renamed = { ...workspace, name: 'Renamed team' };
+  const patch = { name: 'Renamed team' };
+
+  it('checks read then update access, and writes from the role re-read under the lock', async () => {
+    const { service, findBySlug, can, updateWorkspace, canUpdateWorkspace } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    updateWorkspace.mockResolvedValue(renamed);
+
+    await expect(service.update(input.slug, patch, userId)).resolves.toEqual(renamed);
+    expect(can.mock.calls).toEqual([
+      [{ id: userId }, 'workspace.read', { workspaceId: workspace.id }],
+      [{ id: userId }, 'workspace.update', { workspaceId: workspace.id }],
+    ]);
+    expect(updateWorkspace).toHaveBeenCalledExactlyOnceWith(
+      workspace.id,
+      userId,
+      patch,
+      expect.any(Function),
+    );
+
+    // The repository re-checks the actor's role under the row lock against the same matrix row.
+    const recheck = updateWorkspace.mock.calls[0]![3];
+    canUpdateWorkspace.mockReturnValue(false);
+    expect(recheck('MEMBER')).toBe(false);
+    expect(canUpdateWorkspace).toHaveBeenCalledExactlyOnceWith('MEMBER');
+  });
+
+  it.each([workspace, null])(
+    'returns the same 404 for a hidden or absent workspace',
+    async (found) => {
+      const { service, findBySlug, can, updateWorkspace } = setup();
+      findBySlug.mockResolvedValue(found);
+      can.mockResolvedValue(false);
+
+      await expect(service.update(input.slug, patch, userId)).rejects.toThrow(
+        apiError(404, 'workspace.not_found'),
+      );
+      expect(updateWorkspace).not.toHaveBeenCalled();
+    },
+  );
+
+  it('returns 403 to a member without the update right', async () => {
+    const { service, findBySlug, can, updateWorkspace } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    can.mockImplementation((_user, permission) =>
+      Promise.resolve(permission !== 'workspace.update'),
+    );
+
+    await expect(service.update(input.slug, patch, userId)).rejects.toThrow(
+      apiError(403, 'workspace.update_forbidden'),
+    );
+    expect(updateWorkspace).not.toHaveBeenCalled();
+  });
+
+  it('returns 403 when the actor lost the right between the check and the write', async () => {
+    const { service, findBySlug, can, updateWorkspace } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    updateWorkspace.mockResolvedValue('forbidden');
+
+    await expect(service.update(input.slug, patch, userId)).rejects.toThrow(
+      apiError(403, 'workspace.update_forbidden'),
+    );
+  });
+
+  it('returns 404 when the membership is gone between the check and the write', async () => {
+    const { service, findBySlug, can, updateWorkspace } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(true);
+    updateWorkspace.mockResolvedValue(undefined);
+
+    await expect(service.update(input.slug, patch, userId)).rejects.toThrow(
+      apiError(404, 'workspace.not_found'),
+    );
   });
 });
 

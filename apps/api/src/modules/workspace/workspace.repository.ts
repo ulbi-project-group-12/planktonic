@@ -4,6 +4,7 @@ import type {
   CreateWorkspaceRequest,
   InviteRole,
   UpdateProjectRequest,
+  UpdateWorkspaceRequest,
 } from '@app/contracts';
 import { apiError } from '../../core/errors/api-error.js';
 import { BASE_BOARD_COLUMNS } from '../../core/prisma/base-board-columns.js';
@@ -97,6 +98,36 @@ export class WorkspaceRepository {
     return this.prisma.workspace.findUnique({
       where: { slug },
       select: { id: true, name: true, slug: true },
+    });
+  }
+
+  /**
+   * Renames the workspace after re-reading the actor's role under the membership row lock
+   * (UL-747): the `workspace.update` right the service checked may be gone — the member was
+   * demoted or removed in between.
+   */
+  updateWorkspace(
+    workspaceId: string,
+    userId: string,
+    { name }: UpdateWorkspaceRequest,
+    canUpdate: (role: WsRole | null) => boolean,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      // Match the lock order of workspace member removal.
+      const [membership] = await tx.$queryRaw<{ role: WsRole }[]>`
+        SELECT wm.role FROM workspace_members wm
+        JOIN users u ON u.id = wm.user_id
+        WHERE wm.workspace_id = ${workspaceId}::uuid AND wm.user_id = ${userId}::uuid
+          AND u.deactivated_at IS NULL
+        FOR UPDATE OF wm
+      `;
+      if (!membership) return undefined;
+      if (!canUpdate(membership.role)) return 'forbidden' as const;
+      return tx.workspace.update({
+        where: { id: workspaceId },
+        data: { name },
+        select: { id: true, name: true, slug: true },
+      });
     });
   }
 

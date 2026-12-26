@@ -36,6 +36,19 @@
     "address": "Address: {slug}"
   },
   "settings": {
-    "title": "Workspace settings for {product} are coming soon"
+    "title": "Workspace settings",
+    "subtitle": "Name and address of the workspace",
+    "name": "Name",
+    "address": "Address",
+    "saved": "Saved",
+    "saveFailed": "Couldn’t save the workspace.",
+    "forbidden": "Only workspace owners and admins can change workspace settings.",
+    "memberHint": "Only workspace owners and admins can change workspace settings.",
+    "backToWorkspace": "Back to workspace",
+    "loading": "Loading the workspace…",
+    "validation": {
+      "nameRequired": "Enter a workspace name",
+      "nameTooLong": "Name must be {max} characters or fewer"
+    }
   }
 }

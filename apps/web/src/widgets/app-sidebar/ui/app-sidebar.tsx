@@ -1,9 +1,10 @@
 'use client';
 
 import { useParams, usePathname } from 'next/navigation';
-import { Bookmark, FolderKanban, Inbox, Layers, Mail, MessageSquare } from 'lucide-react';
+import { Bookmark, FolderKanban, Inbox, Layers, Mail, MessageSquare, Settings } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { WorkspaceSlug } from '@app/contracts';
+import { useWorkspace } from '@/entities/workspace';
 import { NavItem } from './nav-item';
 import { DirectMessages } from './direct-messages';
 import { ProjectNavList } from './project-nav-list';
@@ -131,6 +132,7 @@ export function AppSidebar({
               {t('channels')}
             </NavItem>
             <DirectMessages workspaceSlug={workspaceSlug} />
+            <WorkspaceSettingsNavItem workspaceSlug={workspaceSlug} />
           </>
         ) : (
           <>
@@ -169,5 +171,28 @@ export function AppSidebar({
         tabIndex={0}
       />
     </aside>
+  );
+}
+
+/**
+ * The settings link, shown only to OWNER and ADMIN (UL-747): members never see it, and the api
+ * still checks `workspace.update` on its own. It renders last in the nav, so appearing once the
+ * workspace details resolve moves nothing (UL-836).
+ */
+function WorkspaceSettingsNavItem({ workspaceSlug }: { workspaceSlug: string }) {
+  const t = useTranslations('layout.sidebar');
+  const pathname = usePathname();
+  const workspace = useWorkspace(workspaceSlug);
+  const role = workspace.data?.role;
+  if (role !== 'OWNER' && role !== 'ADMIN') return null;
+  const href = routes.workspaceSettings(workspaceSlug);
+  return (
+    <>
+      <Separator className="my-2" />
+      <NavItem href={href} active={pathname === href}>
+        <Settings className="size-4" />
+        {t('workspaceSettings')}
+      </NavItem>
+    </>
   );
 }

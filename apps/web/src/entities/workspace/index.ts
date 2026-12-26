@@ -1,3 +1,4 @@
+export { useUpdateWorkspace } from './api/use-update-workspace';
 export { useWorkspace } from './api/use-workspace';
 export { useWorkspaceMembers } from './api/use-workspace-members';
 export {

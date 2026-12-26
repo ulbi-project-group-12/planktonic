@@ -276,6 +276,8 @@ export {
   type ListWorkspacesResponse,
   ListWorkspacesResponseSchema,
   RESERVED_WORKSPACE_SLUGS,
+  type UpdateWorkspaceRequest,
+  UpdateWorkspaceRequestSchema,
   WORKSPACE_NAME_MAX_LENGTH,
   WORKSPACE_SLUG_PATTERN,
   type WorkspaceDetailsResponse,
