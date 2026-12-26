@@ -912,6 +912,16 @@ export {
   LinkedAccountsResponseSchema,
 } from './auth/github.js';
 export {
+  type PullRequestCiState,
+  PullRequestCiStateSchema,
+  type PullRequestReviewState,
+  PullRequestReviewStateSchema,
+  type PullRequestState,
+  PullRequestStateSchema,
+  type PullRequestSummary,
+  PullRequestSummarySchema,
+} from './pull-request.js';
+export {
   EMAIL_MAX_LENGTH,
   EmailInputSchema,
   NewPasswordSchema,

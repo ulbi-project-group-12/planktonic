@@ -10546,6 +10546,28 @@ export const getMessagesCreateResponseMock = (
     })),
     undefined,
   ]),
+  pullRequest: faker.helpers.arrayElement([
+    {
+      number: faker.number.int({ min: 1, max: 9007199254740991 }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      url: faker.internet.url(),
+      authorLogin: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+      ciState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+        null,
+      ]),
+      reviewState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+        null,
+      ]),
+      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+    },
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -10616,6 +10638,28 @@ export const getMessagesCreateResponseMock201 = (
       count: faker.number.int({ min: 1, max: 9007199254740991 }),
       mine: faker.datatype.boolean(),
     })),
+    undefined,
+  ]),
+  pullRequest: faker.helpers.arrayElement([
+    {
+      number: faker.number.int({ min: 1, max: 9007199254740991 }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      url: faker.internet.url(),
+      authorLogin: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+      ciState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+        null,
+      ]),
+      reviewState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+        null,
+      ]),
+      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+    },
     undefined,
   ]),
   ...overrideResponse,
@@ -10816,6 +10860,28 @@ export const getMessagesListResponseMock = (
         })),
         undefined,
       ]),
+      pullRequest: faker.helpers.arrayElement([
+        {
+          number: faker.number.int({ min: 1, max: 9007199254740991 }),
+          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          url: faker.internet.url(),
+          authorLogin: faker.helpers.arrayElement([
+            faker.string.alpha({ length: { min: 10, max: 20 } }),
+            null,
+          ]),
+          state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+          ciState: faker.helpers.arrayElement([
+            faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+            null,
+          ]),
+          reviewState: faker.helpers.arrayElement([
+            faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+            null,
+          ]),
+          reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+        },
+        undefined,
+      ]),
     }),
   ),
   hasMore: faker.datatype.boolean(),
@@ -10898,6 +10964,28 @@ export const getMessagesListResponseMock200 = (
           count: faker.number.int({ min: 1, max: 9007199254740991 }),
           mine: faker.datatype.boolean(),
         })),
+        undefined,
+      ]),
+      pullRequest: faker.helpers.arrayElement([
+        {
+          number: faker.number.int({ min: 1, max: 9007199254740991 }),
+          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          url: faker.internet.url(),
+          authorLogin: faker.helpers.arrayElement([
+            faker.string.alpha({ length: { min: 10, max: 20 } }),
+            null,
+          ]),
+          state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+          ciState: faker.helpers.arrayElement([
+            faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+            null,
+          ]),
+          reviewState: faker.helpers.arrayElement([
+            faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+            null,
+          ]),
+          reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+        },
         undefined,
       ]),
     }),
@@ -11024,6 +11112,28 @@ export const getMessagesForwardResponseMock = (
     })),
     undefined,
   ]),
+  pullRequest: faker.helpers.arrayElement([
+    {
+      number: faker.number.int({ min: 1, max: 9007199254740991 }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      url: faker.internet.url(),
+      authorLogin: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+      ciState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+        null,
+      ]),
+      reviewState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+        null,
+      ]),
+      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+    },
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -11094,6 +11204,28 @@ export const getMessagesForwardResponseMock201 = (
       count: faker.number.int({ min: 1, max: 9007199254740991 }),
       mine: faker.datatype.boolean(),
     })),
+    undefined,
+  ]),
+  pullRequest: faker.helpers.arrayElement([
+    {
+      number: faker.number.int({ min: 1, max: 9007199254740991 }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      url: faker.internet.url(),
+      authorLogin: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+      ciState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+        null,
+      ]),
+      reviewState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+        null,
+      ]),
+      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+    },
     undefined,
   ]),
   ...overrideResponse,
@@ -11258,6 +11390,28 @@ export const getMessagesUpdateResponseMock = (
     })),
     undefined,
   ]),
+  pullRequest: faker.helpers.arrayElement([
+    {
+      number: faker.number.int({ min: 1, max: 9007199254740991 }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      url: faker.internet.url(),
+      authorLogin: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+      ciState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+        null,
+      ]),
+      reviewState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+        null,
+      ]),
+      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+    },
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -11328,6 +11482,28 @@ export const getMessagesUpdateResponseMock200 = (
       count: faker.number.int({ min: 1, max: 9007199254740991 }),
       mine: faker.datatype.boolean(),
     })),
+    undefined,
+  ]),
+  pullRequest: faker.helpers.arrayElement([
+    {
+      number: faker.number.int({ min: 1, max: 9007199254740991 }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      url: faker.internet.url(),
+      authorLogin: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+      ciState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+        null,
+      ]),
+      reviewState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+        null,
+      ]),
+      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+    },
     undefined,
   ]),
   ...overrideResponse,
@@ -11492,6 +11668,28 @@ export const getMessagesDeleteResponseMock = (
     })),
     undefined,
   ]),
+  pullRequest: faker.helpers.arrayElement([
+    {
+      number: faker.number.int({ min: 1, max: 9007199254740991 }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      url: faker.internet.url(),
+      authorLogin: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+      ciState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+        null,
+      ]),
+      reviewState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+        null,
+      ]),
+      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+    },
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -11562,6 +11760,28 @@ export const getMessagesDeleteResponseMock200 = (
       count: faker.number.int({ min: 1, max: 9007199254740991 }),
       mine: faker.datatype.boolean(),
     })),
+    undefined,
+  ]),
+  pullRequest: faker.helpers.arrayElement([
+    {
+      number: faker.number.int({ min: 1, max: 9007199254740991 }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      url: faker.internet.url(),
+      authorLogin: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+      ciState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+        null,
+      ]),
+      reviewState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+        null,
+      ]),
+      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+    },
     undefined,
   ]),
   ...overrideResponse,
@@ -15676,6 +15896,28 @@ export const getPinsListResponseMock = (
         })),
         undefined,
       ]),
+      pullRequest: faker.helpers.arrayElement([
+        {
+          number: faker.number.int({ min: 1, max: 9007199254740991 }),
+          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          url: faker.internet.url(),
+          authorLogin: faker.helpers.arrayElement([
+            faker.string.alpha({ length: { min: 10, max: 20 } }),
+            null,
+          ]),
+          state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+          ciState: faker.helpers.arrayElement([
+            faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+            null,
+          ]),
+          reviewState: faker.helpers.arrayElement([
+            faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+            null,
+          ]),
+          reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+        },
+        undefined,
+      ]),
     },
   })),
   ...overrideResponse,
@@ -15760,6 +16002,28 @@ export const getPinsListResponseMock200 = (
           count: faker.number.int({ min: 1, max: 9007199254740991 }),
           mine: faker.datatype.boolean(),
         })),
+        undefined,
+      ]),
+      pullRequest: faker.helpers.arrayElement([
+        {
+          number: faker.number.int({ min: 1, max: 9007199254740991 }),
+          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          url: faker.internet.url(),
+          authorLogin: faker.helpers.arrayElement([
+            faker.string.alpha({ length: { min: 10, max: 20 } }),
+            null,
+          ]),
+          state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+          ciState: faker.helpers.arrayElement([
+            faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+            null,
+          ]),
+          reviewState: faker.helpers.arrayElement([
+            faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+            null,
+          ]),
+          reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+        },
         undefined,
       ]),
     },
@@ -15895,6 +16159,28 @@ export const getPinsPinResponseMock = (
       })),
       undefined,
     ]),
+    pullRequest: faker.helpers.arrayElement([
+      {
+        number: faker.number.int({ min: 1, max: 9007199254740991 }),
+        title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        url: faker.internet.url(),
+        authorLogin: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          null,
+        ]),
+        state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+        ciState: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+          null,
+        ]),
+        reviewState: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+          null,
+        ]),
+        reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+      },
+      undefined,
+    ]),
   },
   ...overrideResponse,
 });
@@ -15977,6 +16263,28 @@ export const getPinsPinResponseMock200 = (
         count: faker.number.int({ min: 1, max: 9007199254740991 }),
         mine: faker.datatype.boolean(),
       })),
+      undefined,
+    ]),
+    pullRequest: faker.helpers.arrayElement([
+      {
+        number: faker.number.int({ min: 1, max: 9007199254740991 }),
+        title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        url: faker.internet.url(),
+        authorLogin: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          null,
+        ]),
+        state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+        ciState: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+          null,
+        ]),
+        reviewState: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+          null,
+        ]),
+        reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+      },
       undefined,
     ]),
   },
@@ -16648,6 +16956,28 @@ export const getSavedMessageListResponseMock = (
         })),
         undefined,
       ]),
+      pullRequest: faker.helpers.arrayElement([
+        {
+          number: faker.number.int({ min: 1, max: 9007199254740991 }),
+          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          url: faker.internet.url(),
+          authorLogin: faker.helpers.arrayElement([
+            faker.string.alpha({ length: { min: 10, max: 20 } }),
+            null,
+          ]),
+          state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+          ciState: faker.helpers.arrayElement([
+            faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+            null,
+          ]),
+          reviewState: faker.helpers.arrayElement([
+            faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+            null,
+          ]),
+          reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+        },
+        undefined,
+      ]),
     },
     channel: {
       id: faker.string.uuid(),
@@ -16745,6 +17075,28 @@ export const getSavedMessageListResponseMock200 = (
           count: faker.number.int({ min: 1, max: 9007199254740991 }),
           mine: faker.datatype.boolean(),
         })),
+        undefined,
+      ]),
+      pullRequest: faker.helpers.arrayElement([
+        {
+          number: faker.number.int({ min: 1, max: 9007199254740991 }),
+          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          url: faker.internet.url(),
+          authorLogin: faker.helpers.arrayElement([
+            faker.string.alpha({ length: { min: 10, max: 20 } }),
+            null,
+          ]),
+          state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+          ciState: faker.helpers.arrayElement([
+            faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+            null,
+          ]),
+          reviewState: faker.helpers.arrayElement([
+            faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+            null,
+          ]),
+          reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+        },
         undefined,
       ]),
     },
@@ -17356,6 +17708,28 @@ export const getScheduledMessagesSendNowResponseMock = (
     })),
     undefined,
   ]),
+  pullRequest: faker.helpers.arrayElement([
+    {
+      number: faker.number.int({ min: 1, max: 9007199254740991 }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      url: faker.internet.url(),
+      authorLogin: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+      ciState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+        null,
+      ]),
+      reviewState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+        null,
+      ]),
+      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+    },
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -17426,6 +17800,28 @@ export const getScheduledMessagesSendNowResponseMock201 = (
       count: faker.number.int({ min: 1, max: 9007199254740991 }),
       mine: faker.datatype.boolean(),
     })),
+    undefined,
+  ]),
+  pullRequest: faker.helpers.arrayElement([
+    {
+      number: faker.number.int({ min: 1, max: 9007199254740991 }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      url: faker.internet.url(),
+      authorLogin: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+      ciState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+        null,
+      ]),
+      reviewState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+        null,
+      ]),
+      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+    },
     undefined,
   ]),
   ...overrideResponse,
@@ -18450,6 +18846,28 @@ export const getThreadsListResponseMock = (
       })),
       undefined,
     ]),
+    pullRequest: faker.helpers.arrayElement([
+      {
+        number: faker.number.int({ min: 1, max: 9007199254740991 }),
+        title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        url: faker.internet.url(),
+        authorLogin: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          null,
+        ]),
+        state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+        ciState: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+          null,
+        ]),
+        reviewState: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+          null,
+        ]),
+        reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+      },
+      undefined,
+    ]),
   },
   replies: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
     () => ({
@@ -18560,6 +18978,28 @@ export const getThreadsListResponseMock200 = (
         count: faker.number.int({ min: 1, max: 9007199254740991 }),
         mine: faker.datatype.boolean(),
       })),
+      undefined,
+    ]),
+    pullRequest: faker.helpers.arrayElement([
+      {
+        number: faker.number.int({ min: 1, max: 9007199254740991 }),
+        title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        url: faker.internet.url(),
+        authorLogin: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          null,
+        ]),
+        state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+        ciState: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+          null,
+        ]),
+        reviewState: faker.helpers.arrayElement([
+          faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+          null,
+        ]),
+        reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+      },
       undefined,
     ]),
   },
