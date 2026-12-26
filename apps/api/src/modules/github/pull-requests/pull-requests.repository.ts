@@ -30,6 +30,8 @@ export interface PullRequestEvent {
   snapshot: PullRequestSnapshot;
   /** When the pull request was created on GitHub. */
   createdAt: Date;
+  /** When it was merged there; null when it was not. */
+  mergedAt: Date | null;
   /** The description: read for task keys, never stored. */
   body: string | null;
   /** Everybody asked for a review as of this event. */
@@ -50,7 +52,7 @@ export interface AppliedPullRequestEvent {
   next: PullRequestSnapshot;
   /** What became of its links to tasks; null when the event was not applied. */
   links: TaskLinkChanges | null;
-  /** What it did to the tasks (UL-326); null when it asked for no move. */
+  /** What it did to the tasks (UL-326, UL-327); null when it asked for no move. */
   moves: AutomaticMoveResult | null;
 }
 
@@ -183,6 +185,7 @@ export class PullRequestsRepository {
                 links,
                 linksCurrent: movesAt?.getTime() === prev?.githubUpdatedAt.getTime(),
                 createdAt: event.createdAt,
+                mergedAt: event.mergedAt,
                 connectedAt: repo.createdAt,
               },
               RepoRulesSchema.parse(repo.rules),

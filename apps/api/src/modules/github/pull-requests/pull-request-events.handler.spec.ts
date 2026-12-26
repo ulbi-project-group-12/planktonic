@@ -78,6 +78,7 @@ describe('PullRequestEventsHandler', () => {
         repository: { fullName: 'Codertocat/Hello-World', isPrivate: false },
         number: 2,
         createdAt: new Date('2019-05-15T15:20:33Z'),
+        mergedAt: null,
         body: BODY,
         requestedReviewers: [{ githubUserId: 5346n, login: 'octocat' }],
         unrequested: null,
@@ -104,6 +105,17 @@ describe('PullRequestEventsHandler', () => {
     await handler.handle(event);
     expect(applyEvent).toHaveBeenCalledWith(
       expect.objectContaining({ createdAt: new Date('2019-05-01T00:00:00Z') }),
+    );
+  });
+
+  it('hands over when it was merged', async () => {
+    const { handler, applyEvent } = setup();
+    const payload = JSON.parse(
+      fixtureBody('pull-request-closed-merged').toString('utf8'),
+    ) as unknown;
+    await handler.handle({ ...delivery(), action: 'closed', payload });
+    expect(applyEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ mergedAt: new Date('2019-05-15T15:21:18Z') }),
     );
   });
 

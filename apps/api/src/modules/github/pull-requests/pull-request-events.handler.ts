@@ -19,7 +19,7 @@ import { withoutValues } from './without-values.js';
 
 /**
  * Keeps the record of a pull request (UL-322), its links to tasks (UL-325) and the people asked for
- * a review (UL-323) current, and moves the tasks (UL-326). The route has checked the signature; the
+ * a review (UL-323) current, and moves the tasks (UL-326, UL-327). The route has checked the signature; the
  * event is ours when its repository and its installation are those of one connection. Safe to run
  * again for one delivery: the same event leaves the same record, moves a task once and tells the
  * open boards again.
@@ -53,6 +53,7 @@ export class PullRequestEventsHandler implements GithubEventHandler {
         action,
         snapshot: snapshotOf(event),
         createdAt: pr.created_at,
+        mergedAt: pr.merged_at ?? null,
         body: pr.body ?? null,
         requestedReviewers: requestedReviewersOf(event),
         unrequested:

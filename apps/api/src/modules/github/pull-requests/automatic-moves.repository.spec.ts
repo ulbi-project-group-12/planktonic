@@ -1,0 +1,71 @@
+// UL-327: which of a pull request's tasks a move takes, by the other pull requests of each. The locks,
+// the guards in SQL and the races are in test/integration/github-auto-done.int-spec.ts.
+import { describe, expect, it, vi } from 'vitest';
+import type { Prisma, PrState } from '../../../generated/prisma/client.js';
+import { moveTasks } from './automatic-moves.repository.js';
+import { type AutomaticMove, isFinished } from './pull-request-rules.js';
+
+const SOURCE = { projectId: 'project', pullRequestId: 'pull', deliveryId: 'delivery' };
+const REVIEW = { id: 'review', name: 'Review', category: 'REVIEW' };
+const DONE = { id: 'done', name: 'Done', category: 'DONE' };
+
+const MOVE: AutomaticMove = {
+  taskIds: ['a', 'b', 'c'],
+  from: ['TODO', 'IN_PROGRESS', 'REVIEW'],
+  to: 'DONE',
+  since: new Date(0),
+  onlyIf: isFinished,
+};
+
+function setup(driving: Record<string, PrState[]>, takenBack: string[] = [], target = [DONE]) {
+  const links = Object.entries(driving).flatMap(([taskId, states]) =>
+    states.map((state) => ({ taskId, pullRequest: { state } })),
+  );
+  const readLinks = vi.fn(() => Promise.resolve(links));
+  const tx = {
+    task: {
+      findMany: () => Promise.resolve(MOVE.taskIds.map((id) => ({ id, column: REVIEW }))),
+      findFirst: () => Promise.resolve(null),
+      updateMany: () => Promise.resolve({ count: 1 }),
+    },
+    taskEvent: {
+      findMany: () => Promise.resolve(takenBack.map((taskId) => ({ taskId }))),
+      create: () => Promise.resolve({}),
+    },
+    taskPullRequest: { findMany: readLinks },
+    boardColumn: { findFirst: () => Promise.resolve(target[0] ?? null) },
+    $queryRaw: () => Promise.resolve(target),
+  } as unknown as Prisma.TransactionClient;
+  return { tx, readLinks };
+}
+
+describe('moveTasks with a condition on the pull requests of a task', () => {
+  it('moves the tasks that meet it, each by its own pull requests that drive it', async () => {
+    const { tx, readLinks } = setup({ a: ['MERGED', 'CLOSED'], b: ['MERGED', 'OPEN'] });
+    // `c` has lost its link since.
+    expect(await moveTasks(tx, SOURCE, MOVE)).toEqual({ moved: ['a'], noColumn: false });
+    expect(readLinks).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ where: { taskId: { in: ['a', 'b', 'c'] }, drives: true } }),
+    );
+  });
+
+  it('leaves a finished task that a person has taken back', async () => {
+    const { tx } = setup({ a: ['MERGED'], b: ['MERGED'] }, ['a']);
+    expect((await moveTasks(tx, SOURCE, MOVE)).moved).toEqual(['b']);
+  });
+
+  it('misses the column only when a task would move', async () => {
+    const waiting = setup({ a: ['MERGED', 'OPEN'] }, [], []);
+    expect(await moveTasks(waiting.tx, SOURCE, MOVE)).toEqual({ moved: [], noColumn: false });
+    const finished = setup({ a: ['MERGED'] }, [], []);
+    expect(await moveTasks(finished.tx, SOURCE, MOVE)).toEqual({ moved: [], noColumn: true });
+  });
+
+  it('does not look at them without a condition', async () => {
+    const { tx, readLinks } = setup({ a: ['OPEN'] });
+    const { taskIds, from, to, since } = MOVE;
+    const { moved } = await moveTasks(tx, SOURCE, { taskIds, from, to, since });
+    expect(moved).toEqual(['a', 'b', 'c']);
+    expect(readLinks).not.toHaveBeenCalled();
+  });
+});

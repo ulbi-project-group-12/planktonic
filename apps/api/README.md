@@ -546,6 +546,8 @@ and the pull request, and after the commit the boards get `task:moved` and `task
   `ready_for_review` moves the task and later pushes do not.
 - A pull request seen for the first time moves its tasks only if the event is its opening, or if it
   was created after the repository was connected.
+- Nothing from before the connection moves a task (`updated_at`, `merged_at`): a delivery can wait
+  while the repository is disconnected and connected to another project.
 - A person has the last word: a task taken back out of Review or Done after the event reached us
   stays, however long the delivery waited. An event that reached us more than a minute after its
   `updated_at` (GitHub does not send a lost one again by itself) counts from `updated_at`. An event that only reveals an earlier change gives way to
@@ -556,6 +558,26 @@ and the pull request, and after the commit the boards get `task:moved` and `task
 - One delivery moves a task once (`task_events_task_delivery_key`). A retry after the commit moves
   nothing and sends the socket events again, with the card as it is by then.
 - Without a Review column nothing moves; a warning is logged.
+
+**The move to done** (UL-327, the same files and the same path). When a pull request is merged, or
+closed without a merge, the tasks it drives go from any other column to the end of the first Done
+column, if no pull request that drives the task is open (a draft is) and at least one is merged.
+`rules.prMergedToDone` switches it off.
+
+- The other pull requests are read after the task is locked, and the record of this one is written
+  before that. So of two merges at once the later one sees both, and the task moves once.
+- Only a merge or a close asks for the move. Checks, reviews, a key added to a merged pull request and
+  a key taken out of the last open one do not: such a task is moved by hand.
+- A pull request first seen after its merge moves its tasks if it was merged after the repository was
+  connected (`merged_at`).
+- A task a person took out of Done after the merge (`merged_at`, not the arrival of the event) stays;
+  the next merge moves it. A step from Review to In progress does not count; the merge still finishes
+  the task. GitHub's clock and ours can differ, so a step within that difference of the merge can count
+  for the wrong side. A close without a merge never moves a task that a person has ever taken out of
+  Done: it only ends the work that followed.
+- A pull request we have no record of, such as one from before the connection without an event since,
+  cannot hold the task back. Nor can one that was reopened before the merge while its `reopened` comes
+  after it: the task is done then and stays there, since no automatic move takes a task out of Done.
 
 **Reviews, review requests and checks** (UL-323, `pull-request-status.ts`). Three streams without a
 common order write one record, so their rules give the same result in any order and when an event is

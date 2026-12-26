@@ -1,9 +1,10 @@
-// UL-326: which event asks for which move. The move on real rows, with the category it starts from:
-// test/integration/github-auto-review.int-spec.ts.
+// UL-326, UL-327: which event asks for which move. The move on real rows, with the category it starts from:
+// test/integration/github-auto-review.int-spec.ts and github-auto-done.int-spec.ts.
 import { RepoRulesSchema } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
+import type { PrState } from '../../../generated/prisma/client.js';
 import type { PullRequestSnapshot } from './pull-request-payload.js';
-import { automaticMove, type PullRequestChange } from './pull-request-rules.js';
+import { automaticMove, isFinished, type PullRequestChange } from './pull-request-rules.js';
 
 const at = (second: number) => new Date(`2026-01-01T00:00:0${String(second)}Z`);
 const RECEIVED = new Date('2026-01-01T00:01:00Z');
@@ -40,6 +41,7 @@ const change = (fields: Partial<PullRequestChange> = {}): PullRequestChange => (
   links: { driving: ['driven'], newlyDriving: [] },
   linksCurrent: true,
   createdAt: at(1),
+  mergedAt: null,
   connectedAt: at(3),
   ...fields,
 });
@@ -69,8 +71,6 @@ describe('automaticMove', () => {
     ['opened as a draft', { action: 'opened', prev: null, next: DRAFT }],
     ['converted_to_draft', { action: 'converted_to_draft', next: DRAFT }],
     ['reopened as a draft', { action: 'reopened', prev: CLOSED, next: DRAFT }],
-    ['closed', { action: 'closed', next: CLOSED }],
-    ['merged', { action: 'closed', next: MERGED }],
     ['closed, first sight', { action: 'closed', prev: null, next: CLOSED }],
     ['a key added to a draft', { next: DRAFT, links: { driving: ['a'], newlyDriving: ['a'] } }],
     ['no driven task', { action: 'opened', prev: null, links: { driving: [], newlyDriving: [] } }],
@@ -134,5 +134,126 @@ describe('automaticMove', () => {
       const ready = change({ prev: DRAFT, links, linksCurrent: false });
       expect(automaticMove(ready, RULES)?.taskIds).toEqual(['old', 'added']);
     });
+  });
+});
+
+/** The merge of an open pull request. */
+const merge = (fields: Partial<PullRequestChange> = {}) =>
+  change({ action: 'closed', next: MERGED, mergedAt: at(4), ...fields });
+
+describe('automaticMove to done (UL-327)', () => {
+  it.each([
+    ['of an open one', {}],
+    ['of a draft', { prev: DRAFT }],
+    ['of a closed one, its reopening lost', { prev: CLOSED }],
+    ['on first sight', { prev: null }],
+    // An older worker may have written the record: the driven tasks are those of this event.
+    ['with links that may be behind', { linksCurrent: false }],
+  ])('asks for it with a merge %s', (_, fields) => {
+    expect(automaticMove(merge(fields), RULES)).toEqual({
+      taskIds: ['driven'],
+      from: ['TODO', 'IN_PROGRESS', 'REVIEW'],
+      to: 'DONE',
+      since: at(4),
+      onlyIf: isFinished,
+    });
+  });
+
+  it('asks for it when an open one is given up, but never against a person', () => {
+    for (const prev of [OPEN, DRAFT]) {
+      expect(automaticMove(change({ action: 'closed', prev, next: CLOSED }), RULES)).toEqual({
+        taskIds: ['driven'],
+        from: ['TODO', 'IN_PROGRESS', 'REVIEW'],
+        to: 'DONE',
+        since: new Date(0),
+        onlyIf: isFinished,
+      });
+    }
+  });
+
+  const added = { driving: ['a'], newlyDriving: ['a'] };
+  it.each([
+    ['an edit of a merged one', { action: 'edited', prev: MERGED, next: MERGED, mergedAt: at(4) }],
+    [
+      'a key added to a merged one',
+      { action: 'edited', prev: MERGED, next: MERGED, mergedAt: at(4), links: added },
+    ],
+    ['an edit of a closed one', { action: 'edited', prev: CLOSED, next: CLOSED }],
+    ['a key added to a closed one', { action: 'edited', prev: CLOSED, next: CLOSED, links: added }],
+    ['a merge without a driven task', { next: MERGED, links: { driving: [], newlyDriving: [] } }],
+  ] satisfies [string, Partial<PullRequestChange>][])('moves nothing: %s', (_, fields) => {
+    expect(automaticMove(change(fields), RULES)).toBeNull();
+  });
+
+  it('has its own switch', () => {
+    const closed = change({ action: 'closed', next: CLOSED });
+    for (const event of [merge(), closed]) {
+      expect(automaticMove(event, { ...RULES, prMergedToDone: false })).toBeNull();
+      expect(automaticMove(event, { ...RULES, prOpenedToReview: false })).not.toBeNull();
+    }
+  });
+
+  it.each([
+    [at(2), null],
+    [at(3), at(3)],
+    [at(4), at(4)],
+    [null, null],
+  ])('on first sight of an edit, looks at the merge: merged at %j', (mergedAt, since) => {
+    const edit = merge({ action: 'edited', prev: null, mergedAt });
+    expect(automaticMove(edit, RULES)?.since ?? null).toEqual(since);
+  });
+
+  it('counts from the merge when an edit overtook its event', () => {
+    const edit = { action: 'edited', prev: record({ githubUpdatedAt: at(1) }) };
+    expect(automaticMove(merge(edit), RULES)?.since).toEqual(at(4));
+    expect(automaticMove(merge({ ...edit, mergedAt: null }), RULES)?.since).toEqual(at(1));
+  });
+
+  it('counts from its event when that does not say when it merged', () => {
+    expect(automaticMove(merge({ mergedAt: null }), RULES)?.since).toEqual(RECEIVED);
+    const late = new Date(at(5).getTime() + 61_000);
+    expect(automaticMove(merge({ mergedAt: null, receivedAt: late }), RULES)?.since).toEqual(at(5));
+  });
+});
+
+describe('a change from before the connection', () => {
+  const connectedAt = at(6);
+  const added = { driving: ['a'], newlyDriving: ['a'] };
+
+  it.each([
+    ['opened, first sight', { action: 'opened', prev: null }],
+    ['reopened, first sight', { action: 'reopened', prev: null }],
+    ['ready_for_review, after its waiting opened', { action: 'ready_for_review', prev: DRAFT }],
+    ['a key added', { action: 'edited', links: added }],
+    ['merged, first sight', { action: 'closed', prev: null, next: MERGED, mergedAt: at(5) }],
+    ['merged, after its waiting opened', { action: 'closed', next: MERGED, mergedAt: at(5) }],
+    ['merged, the time not given', { action: 'closed', next: MERGED }],
+    ['closed', { action: 'closed', next: CLOSED }],
+    [
+      'merged, shown by an edit since',
+      {
+        action: 'edited',
+        next: record({ state: 'MERGED', githubUpdatedAt: at(7) }),
+        mergedAt: at(5),
+      },
+    ],
+  ] satisfies [string, Partial<PullRequestChange>][])('moves nothing: %s', (_, fields) => {
+    expect(automaticMove(change({ ...fields, connectedAt }), RULES)).toBeNull();
+    expect(automaticMove(change({ ...fields, connectedAt: at(5) }), RULES)).not.toBeNull();
+  });
+});
+
+describe('isFinished', () => {
+  it.each([
+    [['MERGED'], true],
+    [['MERGED', 'MERGED'], true],
+    [['MERGED', 'CLOSED'], true],
+    [['MERGED', 'OPEN'], false],
+    [['MERGED', 'MERGED', 'OPEN'], false],
+    [['OPEN'], false],
+    [['CLOSED', 'CLOSED'], false],
+    [[], false],
+  ] satisfies [PrState[], boolean][])('%j: %s', (states, finished) => {
+    expect(isFinished(states)).toBe(finished);
   });
 });

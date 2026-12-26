@@ -74,7 +74,7 @@ describe('GithubEventRouter (UL-319)', () => {
 
 describe('GITHUB_EVENT_STEPS', () => {
   it('is the number of the newest step: change it here with every new handler or step', () => {
-    expect(GITHUB_EVENT_STEPS).toBe(5);
+    expect(GITHUB_EVENT_STEPS).toBe(6);
   });
 });
 
