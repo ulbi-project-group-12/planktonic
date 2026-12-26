@@ -193,9 +193,13 @@ describe('ProjectOverview', () => {
 
   it('reserves an invisible badge without a false count while members load', async () => {
     ensureSessionHandlers();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
     server.use(
       http.get(`*/api/workspaces/${SLUG}/projects/${KEY}/members`, async () => {
-        await new Promise((resolve) => setTimeout(resolve, 80));
+        await gate;
         return HttpResponse.json([memberRow('019a8f00-0000-7000-8000-000000000001', 'Ada')]);
       }),
     );
@@ -207,6 +211,7 @@ describe('ProjectOverview', () => {
     expect(link).toHaveAttribute('href', `/workspaces/${SLUG}/projects/${KEY}/members`);
     expect(link.querySelector('[data-slot="badge"]')).toHaveClass('invisible', 'w-10', 'shrink-0');
 
+    release();
     await waitFor(() => {
       expect(link.querySelector('[data-slot="badge"]')).not.toHaveClass('invisible');
     });
@@ -265,13 +270,16 @@ describe('ProjectOverview', () => {
       ),
     );
 
-    renderWithApi(overview(), { locale: 'ru' });
+    const { queryClient } = renderWithApi(overview(), { locale: 'ru' });
     await screen.findByRole('heading', { name: 'Веб приложение' });
+    await waitFor(() => {
+      expect(queryClient.getQueryState(getProjectListMembersQueryKey(SLUG, KEY))?.status).toBe(
+        'error',
+      );
+    });
 
     const link = screen.getByRole('link', { name: /Участники/ });
-    await waitFor(() => {
-      expect(link.querySelector('[data-slot="badge"]')).toHaveClass('invisible');
-    });
+    expect(link.querySelector('[data-slot="badge"]')).toHaveClass('invisible');
     expect(link.querySelector('[data-slot="badge"]')).toHaveClass('w-10', 'shrink-0');
     expect(link).toHaveAttribute('href', `/workspaces/${SLUG}/projects/${KEY}/members`);
     expect(screen.getByRole('link', { name: 'Задачи' })).toBeInTheDocument();
