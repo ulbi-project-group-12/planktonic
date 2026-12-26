@@ -40,7 +40,12 @@ export class TaskDraftsHandler implements AiHandler {
     private readonly chain: AiModelChain,
   ) {}
 
-  async run({ request, signal, confirmAccess }: AiHandlerContext): Promise<AiHandlerOutput> {
+  async run({
+    request,
+    signal,
+    deadlineAt,
+    confirmAccess,
+  }: AiHandlerContext): Promise<AiHandlerOutput> {
     const { workspaceId, projectId, channelId, rootMessageId } = request;
     if (projectId === null || channelId === null || rootMessageId === null) {
       throw new Error(`AI request ${request.id}: task drafts need a thread of a project channel`);
@@ -62,6 +67,7 @@ export class TaskDraftsHandler implements AiHandler {
       schemaName: 'task_drafts',
       priority: request.priority as AiPriority,
       askedAt: request.createdAt,
+      deadlineAt,
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       signal,
       beforeSend: () => untilAborted(signal, confirmAccess()),

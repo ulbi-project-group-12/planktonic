@@ -78,6 +78,13 @@ function refuse(status: number) {
 const render = () => renderWithApi(<MyMentionsSection workspaceSlug={SLUG} />);
 
 describe('MyMentionsSection (UL-311)', () => {
+  it('shows a mentioned name with markup characters literally (UL-846)', async () => {
+    serve([mention(1, '@<b>*Ann*</b> look')]);
+    const { container } = render();
+    expect(await screen.findByText('@<b>*Ann*</b> look')).toBeInTheDocument();
+    expect(container.querySelector('b')).toBeNull();
+  });
+
   it('shows that it loads, then who mentioned me, where, when and the start of the text', async () => {
     serve([mention(1, 'Look at this')]);
     render();

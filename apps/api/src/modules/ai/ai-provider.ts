@@ -197,7 +197,7 @@ export class AiProvider {
         throw withTokens(new AiModelUnavailableError(model, throttle.retryAfterMs));
       }
       const retryInMs = await this.gate.throttled(this.gateKey, throttle.retryAfterMs);
-      throw new ProviderGateBusyError({ reason: 'cooldown', retryInMs });
+      throw withTokens(new ProviderGateBusyError({ reason: 'cooldown', retryInMs }));
     } finally {
       clearTimeout(timer);
     }
@@ -242,6 +242,8 @@ function failureOf(
   deadline: AbortSignal,
 ): unknown {
   if (signal?.aborted) return caught;
+  // The status came before the limit; only the body of the error did not.
+  if (caught instanceof APIError && typeof caught.status === 'number') return caught;
   if (deadline.aborted) return new APIConnectionTimeoutError();
   // A connection lost in the body, or a body cut short. No cause: it may quote the answer.
   return caught instanceof APIError ? caught : new APIConnectionError({});

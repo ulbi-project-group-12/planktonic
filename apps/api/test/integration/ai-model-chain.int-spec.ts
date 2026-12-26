@@ -13,6 +13,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { z } from 'zod';
 import { AiScope } from '@app/contracts';
 import { AccessService } from '../../src/core/access/access.service.js';
+import type { WorkerEnv } from '../../src/core/config/worker-env.js';
 import { MetricsService } from '../../src/core/metrics/metrics.service.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
@@ -26,6 +27,7 @@ import { AiModelChain } from '../../src/modules/ai/ai-model-chain.js';
 import { AiModelChainRepository } from '../../src/modules/ai/ai-model-chain.repository.js';
 import {
   AI_GENERATE_JOB,
+  AI_GENERATION_TIMEOUT_MS,
   AI_PRIORITY,
   type AiGenerateJob,
   aiGenerateJobOptions,
@@ -104,6 +106,11 @@ function provider(
   );
 }
 
+/** The fake server stands in for OpenRouter: the chain is for the catalog's own endpoint only. */
+const openRouter = {
+  get: () => 'https://openrouter.ai/api/v1',
+} as unknown as ConfigService<WorkerEnv, true>;
+
 /** A chain as one worker has it: with Redis clients of its own. */
 function chain(breakerUrl = redisUrl(), rpm?: number, timeoutMs?: number): AiModelChain {
   const settings = settingsStub({
@@ -115,7 +122,7 @@ function chain(breakerUrl = redisUrl(), rpm?: number, timeoutMs?: number): AiMod
   });
   return new AiModelChain(
     provider(undefined, undefined, rpm, timeoutMs),
-    new AiModelChainRepository(prisma()),
+    new AiModelChainRepository(prisma(), openRouter),
     breaker,
   );
 }
@@ -128,6 +135,7 @@ function ask(from: AiModelChain, own?: AiProvider, signal?: AbortSignal) {
       schemaName: 'answer',
       priority: AI_PRIORITY.INTERACTIVE,
       askedAt: new Date(),
+      deadlineAt: performance.now() + AI_GENERATION_TIMEOUT_MS,
       beforeSend: () => Promise.resolve(),
       signal,
     },
@@ -182,7 +190,7 @@ function processor(using: AiModelChain, own?: AiProvider): AiGenerateProcessor {
     [
       {
         kind: 'CATCHUP',
-        run: async ({ request, signal, confirmAccess }) => {
+        run: async ({ request, signal, deadlineAt, confirmAccess }) => {
           const { data, ...usage } = await using.chat(
             {
               messages: [{ role: 'user', content: PROMPT }],
@@ -190,6 +198,7 @@ function processor(using: AiModelChain, own?: AiProvider): AiGenerateProcessor {
               schemaName: 'answer',
               priority: request.priority as AiPriority,
               askedAt: request.createdAt,
+              deadlineAt,
               signal,
               beforeSend: confirmAccess,
             },
@@ -361,6 +370,32 @@ describe('an upstream refusal with no other model left', () => {
   });
 });
 
+describe('tokens of a run that goes back to the queue', () => {
+  it(
+    'are stored once, and the next run adds its own',
+    async () => {
+      await model(ONE);
+      const { body } = failsIn200(429);
+      shared.script(ONE, { status: 200, body: { ...(body as object), usage: FAKE_USAGE } });
+      startWorker(chain());
+
+      const id = await enqueue();
+      await expect.poll(async () => (await queue().getJobs(['delayed'])).length, WAIT).toBe(1);
+      expect(await stored(id)).toMatchObject({
+        status: 'QUEUED',
+        startedAt: null,
+        tokensIn: FAKE_USAGE.prompt_tokens,
+      });
+
+      await elapse(ONE);
+      await (await queue().getJob(id))!.promote();
+      await expect.poll(() => statusOf(id), WAIT).toBe('DONE');
+      expect((await stored(id)).tokensIn).toBe(2 * FAKE_USAGE.prompt_tokens);
+    },
+    caseTimeout(2),
+  );
+});
+
 describe('the limit of our own key', () => {
   it(
     'leaves the request waiting in the queue and asks no other model',
@@ -381,6 +416,15 @@ describe('the limit of our own key', () => {
     },
     caseTimeout(1),
   );
+
+  it('makes the job wait after a model that was down too', async () => {
+    await model(ONE);
+    await model(TWO);
+    shared.script(ONE, fails(503));
+    shared.script(TWO, key429(300));
+
+    await expect(ask(chain())).rejects.toMatchObject({ reason: 'cooldown', retryInMs: 300_000 });
+  });
 });
 
 describe('an answer that is not the JSON we asked for', () => {
@@ -598,7 +642,7 @@ describe('the breaker', () => {
     expect(await probe(says('{"text":"back"}'))).toEqual([ONE, TWO]);
 
     expect(shared.countOf(ONE)).toBe(1);
-    expect(await breakerKeys()).toEqual([]);
+    expect(await breakerKeys()).toEqual([key(ONE, 'opened')]);
   });
 
   it('opens for twice as long when that job fails', async () => {
@@ -610,6 +654,85 @@ describe('the breaker', () => {
     expect(left).toBeGreaterThan(1.5 * COOLDOWN_MS);
     expect(left).toBeLessThanOrEqual(2 * COOLDOWN_MS);
     expect(await stand.redis.exists(key(ONE, 'probe'))).toBe(0);
+  });
+
+  it('is not asked by a second job while the first one tries it, even as the only model', async () => {
+    await model(ONE);
+    const [first, second] = [chain(), chain()];
+    shared.script(ONE, upstream429());
+    await swallow(1, first);
+    await elapse(ONE);
+
+    let refusal: unknown;
+    shared.script(ONE, async () => {
+      refusal = await ask(second).catch((caught: unknown) => caught);
+      return says('{"text":"back"}');
+    });
+    expect((await ask(first)).model).toBe(ONE);
+
+    expect(refusal).toMatchObject({ reason: 'cooldown', retryInMs: 10_000 });
+    expect(shared.countOf(ONE)).toBe(2);
+    expect(await breakerKeys()).toEqual([key(ONE, 'opened')]);
+  });
+
+  /** A call on model 1 that ends with `reply` after another worker's call opened its breaker. */
+  async function overtaken(reply: FakeReply, ended: boolean): Promise<void> {
+    await model(ONE);
+    await model(TWO);
+    const [slow, quick] = [chain(), chain()];
+    shared.script(
+      ONE,
+      async () => {
+        await ask(quick);
+        if (ended) await elapse(ONE);
+        return reply;
+      },
+      upstream429('busy', 300),
+    );
+    await ask(slow);
+  }
+
+  it('stays open at the success of a call that began before it opened', async () => {
+    await overtaken(says('{"text":"late"}'), false);
+
+    expect(await openFor(ONE)).toBeGreaterThan(200_000);
+    expect(await stand.redis.get(key(ONE, 'step'))).toBe('1');
+  });
+
+  it.each([
+    ['success', says('{"text":"late"}')],
+    ['failure', upstream429()],
+  ])('stays half-open at the late %s of such a call', async (_name, reply) => {
+    await overtaken(reply, true);
+
+    expect(await isOpen(ONE)).toBe(false);
+    expect(await stand.redis.get(key(ONE, 'step'))).toBe('1');
+  });
+
+  it('stays closed at the late 429 of a call that began before it opened and recovered', async () => {
+    await model(ONE);
+    await model(TWO);
+    const [slow, quick] = [chain(), chain()];
+    shared.script(
+      ONE,
+      async () => {
+        await ask(quick);
+        await elapse(ONE);
+        // The probe: the model is back.
+        expect((await ask(quick)).model).toBe(ONE);
+        return upstream429();
+      },
+      upstream429(),
+      says('{"text":"back"}'),
+    );
+
+    expect((await ask(slow)).model).toBe(TWO);
+
+    expect(await breakerKeys()).toEqual([key(ONE, 'opened')]);
+    // Kept only as long as such a call can last.
+    const left = await stand.redis.pTTL(key(ONE, 'opened'));
+    expect(left).toBeGreaterThan(180_000);
+    expect(left).toBeLessThanOrEqual(200_000);
   });
 
   it('gets its probe back from a job that learned nothing about the model', async () => {

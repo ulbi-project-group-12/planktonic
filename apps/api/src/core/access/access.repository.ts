@@ -148,6 +148,22 @@ export class AccessRepository {
   }
 
   /**
+   * The projects of one workspace the user is a member of, by the conditions of `findProjectRole`.
+   * The workspace membership is checked by the caller.
+   */
+  async listMemberProjectIds(userId: string, workspaceId: string, projectId?: string) {
+    return this.prisma.projectMember.findMany({
+      where: {
+        userId,
+        ...(projectId === undefined ? {} : { projectId }),
+        project: { workspaceId },
+        user: { deactivatedAt: null },
+      },
+      select: { projectId: true },
+    });
+  }
+
+  /**
    * Readable channels across every workspace the user belongs to. The workspace membership and
    * the account being active are part of the query: a channel of a workspace the user has left
    * is not listed even if their project or channel rows are still there.

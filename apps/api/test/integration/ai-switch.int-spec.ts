@@ -3,8 +3,9 @@
 //
 // While it is off no text leaves the server: a new request is refused on every instance and leaves
 // no row or job, a queued one ends `ai.disabled` without a call, and a run between two models of
-// the chain does not ask the second. Nothing is retried. Settings too old to trust send nothing
-// either, and the request waits.
+// the chain does not ask the second. Nothing is retried. A call that has left cannot be taken back:
+// its answer is stored and shown. Settings too old to trust send nothing either, and the request
+// waits.
 import { randomUUID } from 'node:crypto';
 import { getQueueToken } from '@nestjs/bullmq';
 import { ConfigService } from '@nestjs/config';
@@ -22,6 +23,7 @@ import {
 } from 'vitest';
 import { z } from 'zod';
 import { AiRequest, HttpErrorResponse } from '@app/contracts';
+import type { WorkerEnv } from '../../src/core/config/worker-env.js';
 import { AccessService } from '../../src/core/access/access.service.js';
 import { MetricsService } from '../../src/core/metrics/metrics.service.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
@@ -138,6 +140,11 @@ async function jobCount(): Promise<number> {
   return Object.values(await queue().getJobCounts()).reduce((sum, count) => sum + count, 0);
 }
 
+/** The fake server stands in for OpenRouter: the chain is for the catalog's own endpoint only. */
+const openRouter = {
+  get: () => 'https://openrouter.ai/api/v1',
+} as unknown as ConfigService<WorkerEnv, true>;
+
 /** The worker's processor, its only handler asking the model chain. */
 function processor(kind: AiHandler['kind'] = 'CATCHUP'): AiGenerateProcessor {
   const app = stand.apps[0]!;
@@ -160,7 +167,7 @@ function processor(kind: AiHandler['kind'] = 'CATCHUP'): AiGenerateProcessor {
       { baseURL: model.baseURL, apiKey: 'int-test-key', defaultModel: 'env-model' },
       gate,
     ),
-    new AiModelChainRepository(prisma),
+    new AiModelChainRepository(prisma, openRouter),
     breaker,
   );
   return new AiGenerateProcessor(
@@ -171,13 +178,14 @@ function processor(kind: AiHandler['kind'] = 'CATCHUP'): AiGenerateProcessor {
     [
       {
         kind,
-        run: async ({ request, signal, confirmAccess }) => {
+        run: async ({ request, signal, deadlineAt, confirmAccess }) => {
           const { data, ...usage } = await chain.chat({
             messages: [{ role: 'user', content: 'int-prompt-ul868' }],
             schema: z.object({ text: z.string() }),
             schemaName: 'answer',
             priority: request.priority as AiPriority,
             askedAt: request.createdAt,
+            deadlineAt,
             signal,
             beforeSend: confirmAccess,
           });
@@ -281,6 +289,30 @@ describe('a request already in the queue', () => {
   );
 });
 
+describe('a request that waits for a pause of the provider', () => {
+  it(
+    'ends ai.disabled when it wakes after the pause, without a call',
+    async () => {
+      const id = await ask();
+      const gate = new ProviderGate(redisUrl(), settingsStub());
+      cleanups.push(() => {
+        gate.onApplicationShutdown();
+      });
+      await gate.cooldown(AI_CHAT_GATE_KEY, 5_000);
+      startWorker(processor());
+      await expect.poll(async () => (await queue().getJob(id))?.getState(), WAIT).toBe('delayed');
+
+      await switchAi(false);
+
+      // Nothing wakes it early: with the switch on, the model would be asked now.
+      await expect.poll(async () => (await stored(id)).status, WAIT).toBe('ERROR');
+      expect(await stored(id)).toMatchObject({ errorCode: 'ai.disabled', startedAt: null });
+      expect(model.asked).toEqual([]);
+    },
+    caseTimeout(2),
+  );
+});
+
 describe('a request that waits for the daily reset', () => {
   it(
     'sleeps in steps that spend nothing, and ends at the first one after the switch',
@@ -356,6 +388,31 @@ describe('settings that get too old while the first model answers', () => {
     },
     caseTimeout(2),
   );
+});
+
+describe('a call that was sent before the switch went off', () => {
+  it('is not taken back: its answer is stored and shown, and the next request is refused', async () => {
+    await twoModels();
+    const id = await ask();
+    model.script(ONE, async () => {
+      await switchAi(false);
+      return says(JSON.stringify({ text: 'Sent before.' }));
+    });
+
+    expect(await processor().process(firstAttempt(id))).toBe('DONE');
+
+    expect(model.asked).toEqual([ONE]);
+    const app = stand.apps[1]!;
+    const shown = await fetch(`${await app.getUrl()}/api/ai/requests/${id}`, {
+      headers: { authorization: await authorization(app, DEFAULT_AUTHOR_ID) },
+    });
+    expect(shown.status).toBe(200);
+    expect(AiRequest.parse(await shown.json())).toMatchObject({
+      status: 'DONE',
+      result: { text: 'Sent before.' },
+    });
+    expect((await post(await body())).status).toBe(503);
+  });
 });
 
 describe('a switch turned off while the first model answers', () => {

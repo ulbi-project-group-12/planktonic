@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ListChannelsResponse } from '@app/contracts';
 import {
   ApiError,
+  SessionRefreshError,
   createQueryClient,
   getChannelListQueryKey,
   getSocket,
@@ -116,7 +117,7 @@ describe('marks left unsent by a closed channel (UL-808)', () => {
     ['a lost connection', offline],
     ['a 503', new ApiError(503, undefined)],
     ['a 429', new ApiError(429, undefined)],
-    ['a 401 of an unavailable refresh', new ApiError(401, undefined)],
+    ['an unavailable refresh', new SessionRefreshError()],
   ])('after %s the mark goes out later, exactly as it was read', async (_name, error) => {
     const listeners = getSocket().listeners('connect').length;
     tab.server.fail = () => error;

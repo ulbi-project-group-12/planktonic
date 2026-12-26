@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { NOTIFICATION_READ_EVENT } from '@app/contracts';
 import type { AccessService } from '../../core/access/access.service.js';
+import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { NotificationCenterService } from './notification-center.service.js';
 import type { NotificationRow, NotificationsRepository } from './notifications.repository.js';
 
@@ -33,18 +35,50 @@ function message(id: string, channelId: string) {
   };
 }
 
+const T1 = '0193b3a0-7c1e-7000-8000-000000000031';
+const T2 = '0193b3a0-7c1e-7000-8000-000000000032';
+const GONE = '0193b3a0-7c1e-7000-8000-000000000033';
+const WORKSPACE = '0193b3a0-7c1e-7000-8000-000000000041';
+const OPEN_PROJECT = '0193b3a0-7c1e-7000-8000-000000000051';
+const LEFT_PROJECT = '0193b3a0-7c1e-7000-8000-000000000052';
+
+function task(id: string, projectId: string, number: number) {
+  const project = { key: 'WEB', workspaceId: WORKSPACE, workspace: { slug: 'team' } };
+  return { id, number, title: `Task ${String(number)}`, projectId, project };
+}
+
+function taskRow(id: string, entityId: string): NotificationRow {
+  return {
+    ...row(id, entityId),
+    type: 'task_due_soon',
+    entityType: 'TASK',
+    payload: { dueAt: '2026-12-23T12:00:00.000Z' },
+    actor: { id: BOB, name: 'Ann' },
+  };
+}
+
 function setup(rows: NotificationRow[]) {
   const repository = {
     list: vi.fn().mockResolvedValue(rows),
     findMessages: vi.fn().mockResolvedValue([message(M1, READABLE), message(M2, CLOSED)]),
+    findTasks: vi.fn().mockResolvedValue([]),
     countUnread: vi.fn(),
+    markRead: vi.fn(),
+    markAllRead: vi.fn(),
   };
-  const access = { listAllReadableChannelIds: vi.fn().mockResolvedValue([READABLE]) };
+  const access = {
+    listAllReadableChannelIds: vi.fn().mockResolvedValue([READABLE]),
+    can: vi.fn((_user: unknown, permission: string, scope: { projectId?: string }) =>
+      Promise.resolve(permission === 'project.task.read' && scope.projectId === OPEN_PROJECT),
+    ),
+  };
+  const realtime = { publish: vi.fn() };
   const service = new NotificationCenterService(
     repository as unknown as NotificationsRepository,
     access as unknown as AccessService,
+    realtime as unknown as RealtimePublisher,
   );
-  return { service, repository };
+  return { service, repository, access, realtime };
 }
 
 describe('NotificationCenterService.list (UL-341)', () => {
@@ -92,6 +126,39 @@ describe('NotificationCenterService.list (UL-341)', () => {
     expect(items[1]?.payload).toEqual({ channelId: CLOSED, rootMessageId: M2 });
   });
 
+  it('names a task only to whoever may read it now, and nothing of a hidden one (UL-345)', async () => {
+    const { service, repository } = setup([taskRow(M1, T1), taskRow(M2, T2), taskRow(T1, GONE)]);
+    repository.findTasks.mockResolvedValue([task(T1, OPEN_PROJECT, 1), task(T2, LEFT_PROJECT, 2)]);
+
+    const { items } = await service.list(BOB, { limit: 5 });
+
+    expect(repository.findTasks).toHaveBeenCalledWith([T1, T2, GONE]);
+    expect(items[0]).toMatchObject({
+      payload: { dueAt: '2026-12-23T12:00:00.000Z' },
+      actor: { name: 'Ann' },
+      message: null,
+      task: { id: T1, key: 'WEB-1', title: 'Task 1', projectKey: 'WEB', workspaceSlug: 'team' },
+    });
+    for (const hidden of items.slice(1)) {
+      expect(hidden).toMatchObject({ payload: {}, actor: null, task: null });
+      expect(hidden.payload).toEqual({});
+    }
+  });
+
+  it('checks a project once for all of its tasks, and none without task rows (UL-345)', async () => {
+    const { service, repository, access } = setup([taskRow(M1, T1), taskRow(M2, T2)]);
+    repository.findTasks.mockResolvedValue([task(T1, OPEN_PROJECT, 1), task(T2, OPEN_PROJECT, 2)]);
+    await service.list(BOB, { limit: 5 });
+    expect(access.can).toHaveBeenCalledExactlyOnceWith({ id: BOB }, 'project.task.read', {
+      workspaceId: WORKSPACE,
+      projectId: OPEN_PROJECT,
+    });
+
+    const messages = setup([row(M1, M1)]);
+    await messages.service.list(BOB, { limit: 5 });
+    expect(messages.repository.findTasks).not.toHaveBeenCalled();
+  });
+
   it('answers the last page without a cursor', async () => {
     const { service } = setup([row('0193b3a0-7c1e-7000-8000-000000000101', M1)]);
 
@@ -106,5 +173,63 @@ describe('NotificationCenterService.unreadCount (UL-342)', () => {
 
     await expect(service.unreadCount(BOB)).resolves.toEqual({ unreadCount: 7 });
     expect(repository.countUnread).toHaveBeenCalledWith(BOB);
+  });
+});
+
+describe('NotificationCenterService read marks (UL-343)', () => {
+  const id = '0193b3a0-7c1e-7000-8000-000000000201';
+
+  it('answers the stored mark and publishes it only when this request changed the row', async () => {
+    const { service, repository, realtime } = setup([]);
+    const readAt = new Date('2026-12-21T10:00:00.000Z');
+    repository.markRead.mockResolvedValue({ readAt, changed: true });
+
+    await expect(service.markRead(BOB, id)).resolves.toEqual({ id, readAt: readAt.toISOString() });
+    expect(repository.markRead).toHaveBeenCalledWith(BOB, id, expect.any(Date));
+    expect(realtime.publish).toHaveBeenCalledWith('user:' + BOB, NOTIFICATION_READ_EVENT, {
+      id,
+      readAt: readAt.toISOString(),
+    });
+  });
+
+  it('keeps a repeated read silent', async () => {
+    const { service, repository, realtime } = setup([]);
+    const readAt = new Date('2026-12-21T10:00:00.000Z');
+    repository.markRead.mockResolvedValue({ readAt, changed: false });
+
+    await expect(service.markRead(BOB, id)).resolves.toEqual({ id, readAt: readAt.toISOString() });
+    expect(realtime.publish).not.toHaveBeenCalled();
+  });
+
+  it('answers 404 for a notification the caller does not own', async () => {
+    const { service, repository, realtime } = setup([]);
+    repository.markRead.mockResolvedValue(null);
+
+    await expect(service.markRead(BOB, id)).rejects.toMatchObject({
+      response: { statusCode: 404, code: 'notification.not_found' },
+    });
+    expect(realtime.publish).not.toHaveBeenCalled();
+  });
+
+  it('publishes the read-all cutoff only when rows changed', async () => {
+    const { service, repository, realtime } = setup([]);
+    repository.markAllRead.mockResolvedValue(2);
+
+    const response = await service.markAllRead(BOB);
+
+    expect(response.readCount).toBe(2);
+    expect(repository.markAllRead).toHaveBeenCalledWith(BOB, new Date(response.upTo));
+    expect(realtime.publish).toHaveBeenCalledWith('user:' + BOB, NOTIFICATION_READ_EVENT, {
+      all: true,
+      upTo: response.upTo,
+    });
+  });
+
+  it('does not publish an empty read-all', async () => {
+    const { service, repository, realtime } = setup([]);
+    repository.markAllRead.mockResolvedValue(0);
+
+    await expect(service.markAllRead(BOB)).resolves.toMatchObject({ readCount: 0 });
+    expect(realtime.publish).not.toHaveBeenCalled();
   });
 });

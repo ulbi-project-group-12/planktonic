@@ -491,7 +491,7 @@ describe('AiGenerateProcessor on the stand (UL-384)', () => {
     const [first, second] = [new Date(Date.now() - 1_000), new Date()];
     expect(await repository.claim(id, first)).toBe(true);
     expect(await repository.isRunning(id, first)).toBe(true);
-    await repository.putBack(id, null);
+    await repository.putBack(id, null, { model: null, tokensIn: 0, tokensOut: 0 });
     expect(await repository.isRunning(id, first)).toBe(false);
     expect(await repository.claim(id, second)).toBe(true);
 

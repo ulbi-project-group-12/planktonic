@@ -4,13 +4,27 @@ import { t } from '../support/messages.js';
 // A press on the sign-in page must survive what arrives while the button is held (UL-836): a
 // block that appears, vanishes or changes height moves the target, and the release lands elsewhere.
 // The window is tall enough for the card to be centred, where a block below a link moves it too.
-// Google is unknown to the web server here and Apple is not configured (playwright.config.ts).
+// The stand's api has Google on, with a fake client id, and Apple off (playwright.config.ts). Reused
+// servers (E2E_REUSE_SERVERS=true) must be started with the same providers.
 test.use({
   storageState: { cookies: [], origins: [] },
   viewport: { width: 1920, height: 1080 },
 });
 
-/** Presses `target`, lets the Google nonce answer "unavailable" mid-press, then releases. */
+test('server HTML has the provider that is on and leaves out the one that is off', async ({
+  request,
+}) => {
+  for (const path of ['/login', '/register']) {
+    const response = await request.get(path);
+    expect(response.ok()).toBe(true);
+    const html = await response.text();
+    expect(html).toContain('data-testid="google-sign-in"');
+    expect(html).toContain('policies.google.com/terms');
+    expect(html).not.toContain('apple.com/legal');
+  }
+});
+
+/** Presses `target`, lets the Google nonce answer 503 mid-press, then releases. */
 async function pressAcrossTheAnswer(page: Page, target: (page: Page) => Locator) {
   let answer = () => {};
   const held = new Promise<void>((resolve) => {
@@ -43,12 +57,13 @@ async function pressAcrossTheAnswer(page: Page, target: (page: Page) => Locator)
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   answer();
-  await expect(page.getByTestId('google-sign-in')).toBeHidden();
+  await expect(
+    page.getByRole('button', { name: t('common.actions.retry'), exact: true }),
+  ).toBeVisible();
+  // The error took the button's place: nothing moved under the pointer.
+  expect(await link.boundingBox()).toEqual(box);
   await page.mouse.up();
-
-  // A reused server (E2E_REUSE_SERVERS) was started without this run's environment, so there
-  // Apple may be unknown rather than not configured; the press above is still checked.
-  if (process.env.E2E_REUSE_SERVERS !== 'true') expect(appleRequests).toEqual([]);
+  expect(appleRequests).toEqual([]);
 }
 
 test('a press on the email link survives the providers answering', async ({ page }) => {

@@ -35,7 +35,7 @@ import { ActorContext } from '../../core/access/actor-context.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import { ChannelsRepository, type UnreadRow } from './channels.repository.js';
-import { VoiceRoomsService } from '../voice/voice-rooms.service.js';
+import { VoiceRevocationService } from '../voice/voice-revocation.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 
@@ -74,7 +74,7 @@ export class ChannelsService {
     private readonly repository: ChannelsRepository,
     private readonly access: AccessService,
     private readonly realtime: RealtimePublisher,
-    private readonly voiceRooms: VoiceRoomsService,
+    private readonly voiceRevocations: VoiceRevocationService,
     private readonly settings: SettingsService,
   ) {}
 
@@ -282,7 +282,15 @@ export class ChannelsService {
     inviteId: string,
     userId: string,
   ): Promise<ChannelResponse> {
-    const channel = await this.repository.acceptInvite(slug, channelId, inviteId, userId);
+    const normalizedUserId = userId.toLowerCase();
+    const channel = await this.repository.acceptInvite(
+      slug,
+      channelId,
+      inviteId,
+      userId,
+      (tx, channelIds) =>
+        this.voiceRevocations.rotate(tx, { channelIds, userId: normalizedUserId }),
+    );
     if (channel === 'not_found') throw apiError(404, 'invite.not_found');
     if (channel === 'expired') throw apiError(410, 'invite.expired');
     return ChannelResponseSchema.parse(toResponse(channel));
@@ -312,19 +320,22 @@ export class ChannelsService {
       channelId,
       actorId,
       targetId.toLowerCase(),
+      (tx, channelIds) =>
+        this.voiceRevocations.record(tx, {
+          channelIds,
+          userId: targetId.toLowerCase(),
+        }),
     );
     if (result === 'channel_not_found') throw apiError(404, 'channel.not_found');
     if (result === 'forbidden') throw apiError(403, 'channel.member_remove_forbidden');
     if (result === 'member_not_found') throw apiError(404, 'channel.member_not_found');
     // Committed: the user gets no later message of this channel whatever this event does (the
     // readers are read per message, ADR-0006). The event only lets their open tabs tidy up.
+    // Voice revocation is durable in Postgres from the same transaction and runs in the worker
+    // (UL-767), so a worker restart or LiveKit outage never drops it.
     this.realtime.publish(userRoom(targetId), CHANNEL_REMOVED_EVENT, {
       channelIds: [channelId.toLowerCase()],
     });
-    // Also committed: a call the user is in ends now, not when they hang up (UL-442). A new join
-    // token is refused by the read check; one issued before is revoked only where LiveKit supports
-    // it (see VoiceRoomsService).
-    void this.voiceRooms.removeFromRooms([channelId.toLowerCase()], targetId);
   }
 
   async updateMemberRole(
@@ -353,14 +364,19 @@ export class ChannelsService {
     channelId: string,
     userId: string,
   ): Promise<void> {
-    const left = await this.repository.leaveChannel(slug, channelId, userId);
+    const normalizedUserId = userId.toLowerCase();
+    const left = await this.repository.leaveChannel(slug, channelId, userId, (tx, channelIds) =>
+      this.voiceRevocations.record(tx, {
+        channelIds,
+        userId: normalizedUserId,
+      }),
+    );
     if (left === 'channel_not_found') throw apiError(404, 'channel.not_found');
 
     this.realtime.publish(userRoom(userId), CHANNEL_REMOVED_EVENT, {
       channelIds: [channelId.toLowerCase()],
     });
-    // Leaving the channel leaves its call too (UL-442), from every tab and device.
-    void this.voiceRooms.removeFromRooms([channelId.toLowerCase()], userId);
+    // Leaving the channel leaves its call too: the voice revocation committed with the leave.
     // A group's remaining participants refetch their group list and the open group, so its
     // participants and title drop the leaver (UL-475). Read after the commit, the readers no
     // longer include the leaver, who got `channel:removed` above.

@@ -1,8 +1,9 @@
 import type { ReactElement } from 'react';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
+import { AdminHiddenContext } from '@/entities/platform-admin';
 import { getAdminSettingsQueryKey } from '@/shared/api';
 import { createAdminHandlers } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
@@ -152,6 +153,26 @@ describe('AdminSettingsPage', () => {
     expect(last?.reason).toBe('Datacenter maintenance window');
   });
 
+  it('takes the confirm window off the screen while the admin content is hidden', async () => {
+    asAdmin();
+    const page = (hidden: boolean) => (
+      <AdminHiddenContext value={hidden}>
+        <AdminSettingsPage />
+      </AdminHiddenContext>
+    );
+    const { rerender } = renderPage(page(false));
+    await findSetting('maintenance.enabled');
+    await userEvent.click(screen.getByRole('switch', { name: 'maintenance.enabled' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    await userEvent.type(within(screen.getByRole('dialog')).getByRole('textbox'), 'typed');
+
+    rerender(page(true));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    rerender(page(false));
+
+    expect(within(screen.getByRole('dialog')).getByRole('textbox')).toHaveValue('typed');
+  });
+
   it('shows the reason-only modal for a non-destructive change of a requiresReason key', async () => {
     asAdmin();
     renderPage();
@@ -293,5 +314,123 @@ describe('AdminSettingsPage', () => {
       emailLink: true,
       github: false,
     });
+  });
+});
+
+describe('AdminSettingsPage when a later read fails (UL-845)', () => {
+  it.each([
+    [503, true],
+    [403, false],
+  ])('keeps the editors after a %i only if access is not lost', async (status, kept) => {
+    asAdmin();
+    const { queryClient } = renderPage();
+    await findSetting('push.include_message_text');
+    const toggle = screen.getByRole('switch', { name: 'push.include_message_text' });
+
+    server.use(
+      http.get('*/api/admin/settings', () =>
+        HttpResponse.json({ statusCode: status, message: 'no' }, { status }),
+      ),
+    );
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: getAdminSettingsQueryKey() });
+      // The screen follows the answer by a timer tick.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    if (kept) {
+      expect(toggle).toBeInTheDocument();
+    } else {
+      await waitFor(() => {
+        expect(toggle).not.toBeInTheDocument();
+      });
+    }
+  });
+});
+
+describe('AdminSettingsPage after a refusal (UL-845)', () => {
+  it('stays closed through a 5xx until a read succeeds', async () => {
+    let status = 200;
+    asAdmin();
+    const { queryClient } = renderPage();
+    await findSetting('push.include_message_text');
+    const readAs = async (next: number) => {
+      status = next;
+      await act(async () => {
+        await queryClient.invalidateQueries({ queryKey: getAdminSettingsQueryKey() });
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+    };
+    server.use(
+      http.get('*/api/admin/settings', () =>
+        status === 200
+          ? undefined
+          : HttpResponse.json({ statusCode: status, message: 'no' }, { status }),
+      ),
+    );
+    const toggle = () => screen.queryByRole('switch', { name: 'push.include_message_text' });
+
+    await readAs(403);
+    expect(toggle()).not.toBeInTheDocument();
+    await readAs(500);
+    expect(toggle()).not.toBeInTheDocument();
+    await readAs(200);
+    expect(toggle()).toBeInTheDocument();
+  });
+});
+
+describe('AdminSettingsPage when a read starts as the refusal arrives (UL-845)', () => {
+  it.each([
+    [0, 'cancel'],
+    [1, 'cancel'],
+    [0, 'unmount'],
+    [1, 'unmount'],
+  ])('keeps the values out, %i ticks later, ended by %s', async (gap, by) => {
+    let status = 200;
+    let hold = false;
+    asAdmin();
+    const page = renderPage();
+    const { queryClient } = page;
+    const queryKey = getAdminSettingsQueryKey();
+    await findSetting('push.include_message_text');
+    server.use(
+      http.get('*/api/admin/settings', async () => {
+        if (hold) await new Promise(() => undefined);
+        return status === 200
+          ? undefined
+          : HttpResponse.json({ statusCode: status, message: 'no' }, { status });
+      }),
+    );
+    const wait = (ms: number) => act(() => new Promise<void>((done) => setTimeout(done, ms)));
+    const state = () => queryClient.getQueryCache().find({ queryKey })!.state;
+
+    const saved = queryClient.getQueryData(queryKey);
+    status = 404;
+    await act(async () => {
+      void queryClient.invalidateQueries({ queryKey });
+      while (state().status !== 'error') await new Promise((done) => setTimeout(done, 0));
+      for (let i = 0; i < gap; i += 1) await new Promise((done) => setTimeout(done, 0));
+      hold = true;
+      void queryClient.refetchQueries({ queryKey });
+    });
+    await wait(40);
+    if (by === 'cancel') await act(() => queryClient.cancelQueries({ queryKey }));
+    else page.unmount();
+    await wait(20);
+    expect(state().data).toBeUndefined();
+
+    hold = false;
+    status = 500;
+    await act(() => queryClient.refetchQueries({ queryKey, type: 'all' }));
+    await wait(40);
+    expect(state().data).toBeUndefined();
+    expect(screen.queryByText('push.include_message_text')).not.toBeInTheDocument();
+
+    // A save answered late writes the values, also when the page is already left.
+    act(() => {
+      queryClient.setQueryData(queryKey, saved);
+    });
+    await wait(20);
+    expect(state().data).toBeUndefined();
   });
 });

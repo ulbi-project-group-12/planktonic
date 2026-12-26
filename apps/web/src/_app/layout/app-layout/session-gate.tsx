@@ -7,7 +7,7 @@ import { type ReactNode, useEffect, useRef } from 'react';
 import { useStore } from 'zustand';
 import { ProfileLocaleSync } from '@/features/locale-switch';
 import { clearPendingTaskEdits } from '@/entities/task';
-import { restoreSession, sessionStore, useAuthMe } from '@/shared/api';
+import { isAccessRefusal, restoreSession, sessionStore, useAuthMe } from '@/shared/api';
 import { routes, saveVerificationContinuation } from '@/shared/config';
 import { Alert, Spinner } from '@/shared/ui';
 
@@ -48,7 +48,7 @@ export function SessionGate({ children }: Readonly<{ children: ReactNode }>) {
     }
   }, [accessToken, restoreStatus]);
 
-  const unverified = me.isSuccess && !me.data.emailVerified;
+  const unverified = me.data?.emailVerified === false;
 
   useEffect(() => {
     if (!unverified) return;
@@ -90,7 +90,9 @@ export function SessionGate({ children }: Readonly<{ children: ReactNode }>) {
     );
   }
 
-  if (me.isError) {
+  // A failed read in the background keeps the page and the text typed there (UL-940); a refusal
+  // closes it.
+  if (me.isError && (me.data === undefined || isAccessRefusal(me.error))) {
     return (
       <main className="mx-auto flex min-h-svh max-w-2xl flex-col justify-center p-8">
         <Alert

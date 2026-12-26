@@ -19,6 +19,7 @@ import {
   AiModelUnavailableError,
   classifyAiFailure,
   classifyModelFailure,
+  rootOf,
   spentTokens,
 } from './ai-failure.js';
 import {
@@ -410,15 +411,29 @@ describe('AiProvider.chat on a failure after the headers (UL-548)', () => {
   beforeAll(() => fake.start());
   afterAll(() => fake.stop());
 
-  it.each([
-    ['its body stalls', { ...says(ANSWER), ends: 'stalls' }],
-    ['the body of its error stalls', { ...fails(503), ends: 'stalls' }],
-  ] as [string, FakeReply][])('ends the call at its limit when %s', async (_name, reply) => {
-    const error = await failure(reply, { timeoutMs: 150 });
+  it('ends the call at its limit when its body stalls', async () => {
+    const error = await failure({ ...says(ANSWER), ends: 'stalls' }, { timeoutMs: 150 });
 
     expect(error).toBeInstanceOf(APIConnectionTimeoutError);
     expect(classifyModelFailure(error)).toBe('timeout');
     expect(loggedText()).toContain('error=APIConnectionTimeoutError');
+  });
+
+  it.each([
+    [503, 'unavailable'],
+    [404, 'gone'],
+  ])('keeps the status %i of an error whose body stalls', async (status, kind) => {
+    const error = await failure({ ...fails(status), ends: 'stalls' }, { timeoutMs: 150 });
+
+    expect(classifyModelFailure(error)).toBe(kind);
+  });
+
+  it('pauses the key for a 429 whose body stalls', async () => {
+    const headers = { 'retry-after': '9' };
+    const error = await failure({ ...fails(429), headers, ends: 'stalls' }, { timeoutMs: 150 });
+
+    expect(error).toBeInstanceOf(ProviderGateBusyError);
+    expect(gate.throttled).toHaveBeenCalledWith(expect.anything(), 9000);
   });
 
   it('is still a cancel when the caller stops a stalled body', async () => {
@@ -478,6 +493,9 @@ describe('AiProvider.chat on a failure after the headers (UL-548)', () => {
     expect(gate.throttled).not.toHaveBeenCalled();
 
     expect(await failure(failsIn200(429))).toBeInstanceOf(ProviderGateBusyError);
+    const paid = await failure({ status: 200, body: { error: { code: 429 }, usage } });
+    expect(rootOf(paid)).toBeInstanceOf(ProviderGateBusyError);
+    expect(spentTokens(paid)).toEqual({ model: 'm', tokensIn: 40, tokensOut: 2 });
   });
 
   const good = '{"summary":"s","points":[]}';

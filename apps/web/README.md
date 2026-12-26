@@ -294,7 +294,9 @@ has `SENTRY_DSN`**: local dev, CI and e2e send nothing.
   `.next/static` either way, so the image never serves them. A failed upload warns and does not
   fail the build.
 
-What the repository needs for source maps (GitHub → Settings → Secrets and variables → Actions):
+What GitHub needs for source maps: the secret in both environments, `staging` and `production`
+([docs/server-setup.md](../../docs/server-setup.md#deploy-secrets)), and the variables at the
+repository level (Settings → Secrets and variables → Actions):
 
 | Kind     | Name                 | Value                                                                |
 | -------- | -------------------- | -------------------------------------------------------------------- |
@@ -309,11 +311,16 @@ a layer). Without the secret the build skips the upload silently. On the server,
 
 ## Sign-in providers
 
-The sign-in and sign-up pages render Google and Apple only where the web server's environment says
-so: `GOOGLE_OAUTH_WEB_CLIENT_ID` and `APPLE_SIGNIN_SERVICES_ID` (the api's own names;
-`compose.prod.yml` passes them to both). Set means shown, empty means not rendered. Unset
-(`pnpm dev`, tests) means unknown: the button asks the api and, if the provider is off, turns
-invisible without giving up its place (UL-836).
+The api (`GET /api/auth/web-providers`, no secrets or nonces) is the only source of truth. The
+Next server fetches it from `API_INTERNAL_URL` (empty: `http://127.0.0.1:${API_PORT}`, default
+port `3001`; compose sets `http://api:3001`, never request `Host`, timeout 3 s, no Next fetch cache),
+caches the validated raw answer for 60 s and renders a provider and its consent in the first HTML
+only when enabled. Apple also needs
+`appleWebRedirectUri` on the `getRequestOrigin` origin, checked per request after the cache.
+Concurrent page views share one request. Errors or bad payloads fail closed to both `false`
+(remembered for 5 s); password, email link and GitHub
+still render. Web OAuth id env flags are gone. A mounted button keeps its fixed-height slot on
+nonce or script errors, offering `common.actions.retry` without a reload.
 
 ## AI panel
 
@@ -425,6 +432,17 @@ One Socket.IO client per tab, owned by the session, not by a page:
 - The handshake carries the access token: `auth` is a function, so every (re)connect sends the
   token the tab holds at that moment. A refreshed token does not reconnect the socket; a sign-in
   as somebody else does.
+- A refresh that fails for a moment (no network, no answer, a 5xx, a 429) is no refusal (UL-940).
+  The request fails with `SessionRefreshError`, not with an `ApiError`, so pages keep their data and
+  forms. The tab asks again after a pause shared by all tabs of the browser
+  (`src/shared/api/refresh-pause.ts`), and the reads that failed run again once the token is there
+  (a list that was being read again starts from its first page).
+  A write is never repeated by itself; when the person sends it again, it may ask for the refresh
+  2 s after the last failure, after a 429 `max(2 s, min(Retry-After, 30 s))`; until then it fails at
+  once. A write the app sends by itself goes into `BACKGROUND_WRITES`
+  (`http-client.ts`) and waits like a read.
+- `__<product>_session_user` in `localStorage` names the user the refresh cookie belongs to. A
+  refresh nobody pressed is not sent for another user's cookie: the tab loads the app again.
 - A refresh that returns another user's token (somebody signed in from a neighbour tab without
   signing out) never reaches the tab: `refreshAccessToken` drops it and loads the app again.
 - Components never call `connect()` or `disconnect()`. They add their own event listeners on

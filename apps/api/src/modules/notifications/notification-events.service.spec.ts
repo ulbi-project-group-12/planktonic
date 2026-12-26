@@ -33,6 +33,7 @@ function item(id: string): NotificationItem {
     readAt: null,
     actor: null,
     message: null,
+    task: null,
   };
 }
 

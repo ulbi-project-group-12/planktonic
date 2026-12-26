@@ -140,7 +140,8 @@ export class ScheduledMessagesService {
    * Sends it at once, through the same path as the worker, and answers with the message. A refusal
    * (no access any more, archived channel) leaves it failed with that error and answers with it.
    * Over the send limit (429) it is left as it was, its job included, and the 429 says when to
-   * try again.
+   * try again. If the send lost its claim meanwhile (UL-590), the answer is that of a claim refused
+   * at the start: 409 while the message is still there, 404 once it is sent or deleted.
    */
   async sendNow(id: string, authorId: string, now = new Date()): Promise<MessageResponse> {
     const claimed = await this.repository.claimForSendNow(id, authorId, now);
@@ -162,6 +163,7 @@ export class ScheduledMessagesService {
     }
     // Sent or failed for good: the job of the old version has nothing left to do.
     await this.queue.discard(row.id, previous.version);
+    if (outcome.outcome === 'stale') refused(await this.repository.refusal(id, authorId));
     if (outcome.outcome === 'failed') {
       throw apiError(outcome.status, outcome.code as ErrorCode);
     }

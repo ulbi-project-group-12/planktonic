@@ -10,7 +10,8 @@ export interface AiFailure {
 }
 
 /**
- * A 429 of the model's upstream, not of our key: this model is overloaded, the others are not.
+ * A 429 of the model's upstream, not of our key: this model is overloaded, the others are not. Also
+ * ends a request that waited too long for another job to try such a model again.
  * Thrown only to a caller that has another model to ask (`AiChatRequest.fallback`). It carries no
  * provider text and no cause: either may echo the prompt.
  */
@@ -29,10 +30,14 @@ export class AiModelUnavailableError extends Error {
 
 /**
  * A failure (`cause`) that came after tokens were spent, by this call or by an earlier model of the
- * chain: they travel with the error that ends the run.
+ * chain. The one way tokens travel with an error of any class, a refusal of the gate included: read
+ * the failure with {@link rootOf} and the tokens with {@link spentTokens}.
  */
 export class AiTokensSpentError extends Error {
-  /** An earlier model gave a bad answer: a second attempt would pay for the same one again. */
+  /**
+   * No second attempt: an earlier model gave a bad answer, which it would pay for again, or the
+   * request has waited for overloaded models as long as it may.
+   */
   readonly final: boolean;
 
   constructor(
@@ -172,6 +177,11 @@ export function classifyModelFailure(error: unknown): AiModelFailure {
     if (status === 408 || status >= 500) return 'unavailable';
   }
   return 'other';
+}
+
+/** The failure itself, without the tokens it carries. */
+export function rootOf(error: unknown): unknown {
+  return error instanceof AiTokensSpentError ? error.cause : error;
 }
 
 /** Tokens a failed call spent anyway, when the error knows them. */

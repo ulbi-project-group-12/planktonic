@@ -116,7 +116,7 @@ function worker({ onAcquire }: { onAcquire?: () => Promise<unknown> } = {}): AiG
   // No model is switched on here: the chain asks the env model alone, and its breaker nothing.
   const chain = new AiModelChain(
     provider,
-    new AiModelChainRepository(prisma),
+    new AiModelChainRepository(prisma, app.get(ConfigService)),
     undefined as unknown as AiModelBreaker,
   );
   const bus = new AiCancelBus(app.get(ConfigService));

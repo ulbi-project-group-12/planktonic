@@ -4,12 +4,29 @@ import { getSessionGeneration } from './session-generation';
 export class ApiError extends Error {
   readonly status: number;
   readonly body: unknown;
+  /** What the answer's `Retry-After` asks for, when it has one. */
+  readonly retryAfterMs?: number;
 
-  constructor(status: number, body: unknown) {
+  constructor(status: number, body: unknown, retryAfterMs?: number) {
     super(`API request failed with HTTP ${String(status)}`);
     this.name = 'ApiError';
     this.status = status;
     this.body = body;
+    if (retryAfterMs !== undefined) this.retryAfterMs = retryAfterMs;
+  }
+}
+
+/**
+ * The access token has run out and the session could not be asked for a new one: no network, no
+ * answer in time, a 5xx, a 429 (UL-940). Not a refusal, so not an `ApiError`: the session may well
+ * be alive, and what is on screen stays. The api did nothing with the request, so sending it again
+ * repeats nothing. Reads are repeated by themselves after the next refresh (`createQueryClient`);
+ * a write is sent again only by the person.
+ */
+export class SessionRefreshError extends Error {
+  constructor() {
+    super('The session could not be refreshed for now');
+    this.name = 'SessionRefreshError';
   }
 }
 
@@ -25,8 +42,12 @@ export class RequestTimeoutError extends Error {
 export interface ApiRequestOptions extends RequestInit {
   /** The time limit of this request instead of `REQUEST_TIMEOUT_MS`, for a slower endpoint. */
   timeoutMs?: number;
+  /** Server-side only: absolute trusted origin the relative `/api/...` URL is fetched from. */
+  serverOrigin?: string;
 }
 export type RefreshResult = 'refreshed' | 'rejected' | 'unavailable';
+/** Who needs the new token: decides how long it waits after a failed refresh (`refresh-pause`). */
+export type RefreshReason = 'background' | 'write' | 'page';
 
 /**
  * How long a request may take, its body included (UL-827). The api bounds its own slow steps well
@@ -52,9 +73,20 @@ const SIGN_IN_URLS: ReadonlySet<string> = new Set([
   '/api/auth/apple',
 ]);
 
+/**
+ * Requests that are no GET but that the app sends by itself: read marks, links to files (a read in
+ * a POST), the push subscription, the preview of an invitation. Every other write is the person's.
+ */
+const BACKGROUND_WRITES =
+  /^\/api\/(channels\/[^/]+\/read|files\/sign|push\/(subscriptions|unsubscribe)|invites\/preview)$/;
+
+function refreshReasonOf(url: string, method = 'GET'): RefreshReason {
+  return method === 'GET' || BACKGROUND_WRITES.test(url) ? 'background' : 'write';
+}
+
 let accessTokenProvider: (() => string | undefined) | undefined;
 let rejectedTokenHandler: ((token: string) => void) | undefined;
-let refreshHandler: (() => Promise<RefreshResult>) | undefined;
+let refreshHandler: ((reason: RefreshReason) => Promise<RefreshResult>) | undefined;
 
 /**
  * Registers the single source of the access token (kept in application memory by the auth
@@ -73,10 +105,10 @@ export function setAccessTokenProvider(
 /**
  * Registers the callback used to restore an expired access token. The handler is invoked when
  * an eligible request returns `401` and no newer token is available. `rejected` means the
- * session is over and ends it; `unavailable` is a temporary failure and keeps it. Pass
- * `undefined` to remove the callback.
+ * session is over and ends it; `unavailable` is a temporary failure and keeps it: the request
+ * then fails with `SessionRefreshError`. Pass `undefined` to remove the callback.
  */
-export function setRefreshHandler(handler: (() => Promise<RefreshResult>) | undefined): void {
+export function setRefreshHandler(handler: typeof refreshHandler): void {
   refreshHandler = handler;
 }
 
@@ -105,6 +137,14 @@ function parseErrorBody(text: string | undefined): unknown {
     // Preserve non-JSON errors from proxies and other upstream services.
     return text;
   }
+}
+
+/** `Retry-After` in milliseconds: seconds or a date (RFC 9110). */
+function retryAfterMsOf(response: Response): number | undefined {
+  const value = response.headers.get('Retry-After')?.trim();
+  if (!value) return undefined;
+  const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  return Number.isNaN(ms) ? undefined : Math.max(0, ms);
 }
 
 /** A string claim of an access token, unverified; undefined when it cannot be read. */
@@ -185,10 +225,11 @@ function interfaceLocale(): string | undefined {
 
 export async function apiFetch<T>(
   url: string,
-  { timeoutMs = REQUEST_TIMEOUT_MS, ...options }: ApiRequestOptions = {},
+  { timeoutMs = REQUEST_TIMEOUT_MS, serverOrigin, ...options }: ApiRequestOptions = {},
 ): Promise<T> {
   // Not a TypeError: that is what fetch throws for a network failure, and those are retried.
   if (!url.startsWith('/api/')) throw new Error('Expected a relative /api/ URL');
+  const href = serverOrigin ? new URL(url, serverOrigin).toString() : url;
 
   async function send(isRetry: boolean): Promise<T> {
     const headers = normalizeHeaders(options.headers);
@@ -202,7 +243,7 @@ export async function apiFetch<T>(
     // Each attempt has the whole limit; waiting for the token refresh between them does not count,
     // it is a request with its own.
     const { response, text } = await withTimeLimit(options.signal, timeoutMs, async (signal) => {
-      const answer = await fetch(url, { ...options, headers, credentials: 'same-origin', signal });
+      const answer = await fetch(href, { ...options, headers, credentials: 'same-origin', signal });
       const body = await answer.text().catch((error: unknown) => {
         // The status of a refusal is known even if its body is cut off or late, and it decides what
         // happens next: a refresh, the end of the session, the drop of what a 403 or 404 closed.
@@ -226,7 +267,7 @@ export async function apiFetch<T>(
         }
 
         if (refreshHandler) {
-          const result = await refreshHandler();
+          const result = await refreshHandler(refreshReasonOf(url, options.method));
           if (getSessionGeneration() !== sentGeneration) throw unauthorized();
           if (result === 'refreshed') {
             const refreshedToken = accessTokenProvider?.();
@@ -236,12 +277,16 @@ export async function apiFetch<T>(
             return send(true);
           }
           if (result === 'rejected') rejectedTokenHandler?.(sentToken);
+          // Without a token the session has ended meanwhile (a sign-out in another tab).
+          else if (accessTokenProvider?.() !== undefined) throw new SessionRefreshError();
           throw unauthorized();
         }
       }
     }
 
-    if (!response.ok) throw new ApiError(response.status, parseErrorBody(text));
+    if (!response.ok) {
+      throw new ApiError(response.status, parseErrorBody(text), retryAfterMsOf(response));
+    }
 
     return (text ? JSON.parse(text) : undefined) as T;
   }
