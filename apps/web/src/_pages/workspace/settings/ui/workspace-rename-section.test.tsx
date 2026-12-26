@@ -171,8 +171,14 @@ describe('WorkspaceRenameSection (UL-747)', () => {
     await user.clear(nameInput);
     await user.type(nameInput, 'Старая команда');
     expect(save()).toBeEnabled();
+    const blinks = vi.fn();
+    const observer = new MutationObserver(blinks);
+    observer.observe(save(), { attributeFilter: ['disabled'] });
     await refetchName('Ещё одно имя');
+    observer.disconnect();
     expect(nameInput).toHaveValue('Старая команда');
+    // Save stays enabled all along: a click during the refetch is not lost.
+    expect(blinks).not.toHaveBeenCalled();
     expect(save()).toBeEnabled();
     await user.click(save());
     await waitFor(() => {

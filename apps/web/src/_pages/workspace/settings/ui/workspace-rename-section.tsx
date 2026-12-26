@@ -67,8 +67,8 @@ function WorkspaceRenameForm({
   } = useForm<WorkspaceRenameFormValues>({
     resolver: zodResolver(workspaceRenameFormSchema),
     // `values` (not `defaultValues`) keeps an untouched field in step with a refetch that brings a
-    // name changed elsewhere; an edited one keeps its input, and `keepDirty` keeps Save
-    // enabled for it.
+    // name changed elsewhere; an edited one keeps its input. Without `keepDirty` Save would
+    // be disabled for a moment on such a refetch, and a click right then would be lost.
     values: { name: initialName },
     resetOptions: { keepDirtyValues: true, keepDirty: true },
   });
