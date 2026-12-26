@@ -1789,4 +1789,32 @@ describe('PATCH /api/workspaces/:slug', () => {
       pendingUpdate.mockRestore();
     }
   });
+
+  it('answers 404 to the rename when the admin is removed after the permission check', async () => {
+    const { workspace, makeUser } = await setupWorkspace();
+    const admin = await makeUser('Removed-Renamer', WsRole.ADMIN);
+    const app = stand.apps[0]!;
+    const repository = app.get(WorkspaceRepository);
+    const updateWorkspace = repository.updateWorkspace.bind(repository);
+    const pendingUpdate = vi
+      .spyOn(repository, 'updateWorkspace')
+      .mockImplementationOnce(async (...args) => {
+        await stand.prisma.workspaceMember.delete({
+          where: { workspaceId_userId: { workspaceId: workspace.id, userId: admin.id } },
+        });
+        return updateWorkspace(...args);
+      });
+    try {
+      const response = await patchWorkspace(workspace.slug, admin.id, {
+        name: 'Must not be saved',
+      });
+      expect(pendingUpdate).toHaveBeenCalledOnce();
+      expect(response.status).toBe(404);
+      expect(
+        await stand.prisma.workspace.findUniqueOrThrow({ where: { id: workspace.id } }),
+      ).toMatchObject({ name: workspace.name });
+    } finally {
+      pendingUpdate.mockRestore();
+    }
+  });
 });
