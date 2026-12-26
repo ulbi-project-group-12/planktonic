@@ -38,7 +38,7 @@
 Prisma этого не выражает. Делается raw SQL в файле миграции, в схеме колонка помечается `Unsupported(...)`, а индекс — комментарием рядом с моделью:
 
 - `UNIQUE (lower(email))` на `users`;
-- частичный `UNIQUE (channel_id, seq) WHERE seq IS NOT NULL` на `messages` (ответы в ветке без `seq`);
+- частичный `UNIQUE (channel_id, seq) WHERE seq IS NOT NULL` на `messages` (ответы в ветке без `seq`); с UL-576 объявлен и в схеме (`@@unique(…, where: …)`, preview `partialIndexes`), а SQL остаётся в миграции;
 - частичный `UNIQUE (workspace_id, lower(name)) WHERE type IN ('PUBLIC', 'PRIVATE')` на `channels` — если решение 7 подтвердят;
 - `tsvector` (`GENERATED … STORED`) + GIN и GIN по `pg_trgm` на `body_text`;
 - `vector(1024)` + HNSW на `ai_chunks`: колонка — UL-387, индекс — UL-396;
