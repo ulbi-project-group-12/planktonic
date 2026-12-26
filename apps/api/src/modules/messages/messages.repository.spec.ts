@@ -917,15 +917,13 @@ describe('the AI search index (UL-389)', () => {
 describe('findPullRequests (UL-330)', () => {
   it('leaves out a message that is not in the notification channel any more', async () => {
     const of = (id: string, notifyChannelId: string | null) => ({
-      number: 12,
-      projectRepoId: 'repo',
       message: { id, channelId: CHANNEL },
-      projectRepo: { notifyChannelId },
+      pullRequest: { number: 12, projectRepoId: 'repo', projectRepo: { notifyChannelId } },
     });
     const findMany = vi
       .fn()
       .mockResolvedValue([of('current', CHANNEL), of('former', KEY), of('no channel', null)]);
-    const prisma = { pullRequest: { findMany } } as unknown as PrismaService;
+    const prisma = { pullRequestMessage: { findMany } } as unknown as PrismaService;
     const repository = new MessagesRepository(prisma, outbox as unknown as OutboxService);
     const found = await repository.findPullRequests(['current', 'former', 'no channel']);
     expect([...found]).toEqual([['current', { number: 12, projectRepoId: 'repo' }]]);

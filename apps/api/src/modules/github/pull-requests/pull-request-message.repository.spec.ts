@@ -22,7 +22,7 @@ const record = {
   ciState: null,
   reviewState: null,
   _count: { reviewRequests: 0 },
-  message: null as { id: string; channelId: string; deletedAt: Date | null } | null,
+  messages: [] as { message: { id: string; channelId: string; deletedAt: Date | null } }[],
 };
 
 interface World {
@@ -31,6 +31,8 @@ interface World {
   author?: string | null;
   /** The channel is active and of the same project. */
   active?: boolean;
+  /** Somebody deletes the message in the former channel before its row is locked. */
+  deletedMeanwhile?: boolean;
   /** How many attempts Postgres ends as the victim of a deadlock. */
   deadlocks?: number;
 }
@@ -55,19 +57,29 @@ async function post(world: World = {}) {
     if (text.includes('FROM workspace_members')) {
       return answer('author', world.author === null ? [] : [{ id: world.author ?? 'admin' }]);
     }
-    expect(text).toContain('UPDATE channels');
+    if (text.includes('FROM messages')) {
+      expect(text).toContain('FOR SHARE');
+      const [asked] = values as [string[]];
+      const deletedAt = world.deletedMeanwhile ? new Date() : null;
+      return answer(
+        'former messages',
+        asked.map(() => ({ deletedAt })),
+      );
+    }
+    expect(text).toContain('FROM channels');
+    expect(text).toContain('FOR NO KEY UPDATE');
     // Only an active channel of the repository's own project.
     expect(text).toMatch(/id = \?::uuid AND project_id = \?::uuid AND archived_at IS NULL/);
     expect(values).toEqual([CHANNEL, target.projectId]);
-    return answer('channel', world.active === false ? [] : [{ lastSeq: 7n }]);
+    return answer('channel', world.active === false ? [] : [{ id: CHANNEL }]);
   });
   const create = vi.fn(({ data }: { data: object }) => {
     steps.push('message');
     return Promise.resolve({ id: 'message', ...data });
   });
   const update = vi.fn(() => {
-    steps.push('link');
-    return Promise.resolve({ id: 'pr' });
+    steps.push('sequence');
+    return Promise.resolve({ lastSeq: 7n });
   });
   const tx = {
     $queryRaw,
@@ -75,8 +87,8 @@ async function post(world: World = {}) {
     pullRequest: {
       findUnique: () =>
         Promise.resolve(world.record === null ? null : { ...record, ...world.record }),
-      update,
     },
+    channel: { update },
   };
   let deadlocks = world.deadlocks ?? 0;
   const $transaction = vi.fn(async (write: (client: typeof tx) => unknown) => {
@@ -94,9 +106,17 @@ async function post(world: World = {}) {
 }
 
 describe('PullRequestMessageRepository.post', () => {
-  it('locks the connection, the pull request and the channel, in this order', async () => {
-    const { result, steps, create, update } = await post();
-    expect(steps).toEqual(['repo', 'pull request', 'author', 'channel', 'message', 'link']);
+  it('locks the connection, the pull request, the channel and the messages, in this order', async () => {
+    const { result, steps, create } = await post();
+    expect(steps).toEqual([
+      'repo',
+      'pull request',
+      'author',
+      'channel',
+      'former messages',
+      'sequence',
+      'message',
+    ]);
     expect(create).toHaveBeenCalledExactlyOnceWith({
       data: {
         channelId: CHANNEL,
@@ -106,30 +126,36 @@ describe('PullRequestMessageRepository.post', () => {
         bodyText: 'PR #12 Fix the login · octocat',
         seq: 7n,
         kind: 'GITHUB',
+        pullRequest: { create: { pullRequestId: 'pr' } },
       },
     });
-    expect(update).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: 'pr' }, data: { messageId: 'message' } }),
-    );
     expect(result).toMatchObject({ status: 'posted', pullRequest: { number: 12, state: 'OPEN' } });
   });
 
-  const message = { id: 'old', channelId: CHANNEL, deletedAt: null };
+  const live = { message: { id: 'old', channelId: CHANNEL, deletedAt: null } };
+  const former = { message: { id: 'former', channelId: 'former', deletedAt: null } };
+  const deleted = { message: { ...former.message, deletedAt: new Date() } };
   it.each<[string, World, string]>([
     ['the repository is disconnected', { target: null }, 'none'],
     ['there is no notification channel', { target: { ...target, channelId: null } }, 'none'],
     ['the record is gone', { record: null }, 'none'],
     ['it is closed', { record: { state: 'CLOSED' } }, 'none'],
     ['it is merged', { record: { state: 'MERGED' } }, 'none'],
-    ['the channel has the message', { record: { message } }, 'exists'],
+    ['the channel has the message', { record: { messages: [live] } }, 'exists'],
+    ['the channel had it before another one', { record: { messages: [live, former] } }, 'exists'],
     [
       'it is closed and the channel has the message',
-      { record: { message, state: 'CLOSED' } },
+      { record: { messages: [live], state: 'CLOSED' } },
       'exists',
     ],
     [
-      'its message was deleted, in this channel or in a former one',
-      { record: { message: { ...message, channelId: 'former', deletedAt: new Date() } } },
+      'any of its messages was deleted',
+      { record: { messages: [deleted, { message: { ...former.message, id: 'later' } }] } },
+      'none',
+    ],
+    [
+      'its former message is deleted before the lock',
+      { record: { messages: [former] }, deletedMeanwhile: true },
       'none',
     ],
     ['nobody can be the author', { author: null }, 'no_author'],
@@ -149,7 +175,7 @@ describe('PullRequestMessageRepository.post', () => {
 
   it('writes a new one when the message is in a former channel', async () => {
     const { result, create } = await post({
-      record: { draft: true, message: { ...message, channelId: 'former' } },
+      record: { draft: true, messages: [former] },
     });
     expect(result).toMatchObject({ status: 'posted', pullRequest: { state: 'DRAFT' } });
     expect(create).toHaveBeenCalledTimes(1);

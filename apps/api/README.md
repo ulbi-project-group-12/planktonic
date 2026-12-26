@@ -616,18 +616,21 @@ since it undoes that move.
   cannot hold the task in Review.
 
 **The message in the notification channel** (UL-330, `pull-request-message*.ts`). An open pull request (a
-draft too) has one message in the channel the connection names: `messages.kind = GITHUB`, linked from
-`pull_requests.message_id`. It is written in a transaction of its own after the one of the event. Locks:
-the `project_repos` row, the pull request's row, then the channel (its `last_seq`). The first one lets
+draft too) has one message in the channel the connection names: `messages.kind = GITHUB`, linked through
+`pull_request_messages`. It is written in a transaction of its own after the one of the event. Locks:
+the `project_repos` row, the pull request's row, the channel (its `last_seq`), then the messages it has in
+former channels, in the order in which a deletion takes a channel and its message. The first one lets
 the deliveries of a repository through one at a time, so two of them never both find the message missing.
 
 - The state decides, not the action: any event of an open pull request without a message posts it, so
   `edited` before `opened`, a reopening and the next event after a missed one all do. One first seen
   closed gets none.
 - No channel, or an archived one: no message, and the delivery is `DONE`. After a change of the channel
-  the next event posts a message in the new one, and the old message stays where it is. A repository that
+  the next event posts a message in the new one, and the old message stays where it is; when the first
+  channel is chosen again, its message is the current one again. A repository that
   is disconnected and connected again announces its open pull requests anew, as their records are new.
-- A message somebody deleted is never posted again. Later events do not change the text (UL-331).
+- Once somebody has deleted a message of a pull request, in whichever channel, no other is posted. A
+  message that is live in the current channel stays. Later events do not change the text (UL-331).
 - `author_id` needs a person, so it names a stand-in: who connected the repository, else a project admin,
   else a workspace owner; active members only. With none of them there is no message and a warning is
   logged. Nobody can edit the message (403); the stand-in and the moderators of the channel can delete
@@ -644,8 +647,15 @@ the deliveries of a repository through one at a time, so two of them never both 
   messages. A copy that a person forwarded is that person's message.
 - Full-text search finds the message; the AI index leaves it out (it takes people's messages only).
 
-**Rollback.** An api from before UL-330 cannot read a channel that has such a message: its Prisma client
-throws on the unknown kind `GITHUB`. Do not roll the api back below UL-330 once one exists.
+**Switching the App on, and rollback.** An api from before UL-330 cannot read a page of a channel that has
+such a message: its Prisma client throws on the unknown kind `GITHUB`. So set the `GITHUB_APP_*`
+variables on a stack only when both the running version **and the one a rollback would return to**
+contain UL-330. No such message can exist before that: without the variables the webhook route answers
+503 and queues nothing, and no repository can be connected. The worker does not look at the variables
+itself, so taking them away does not stop deliveries that are queued already. Once a message exists, do
+not roll back below UL-330. Before a rollback to such a version **stop the worker first**, since a deploy
+replaces the api before it, then make sure that
+`SELECT count(*) FROM messages WHERE kind = 'GITHUB'` gives 0.
 
 **Reviews, review requests and checks** (UL-323, `pull-request-status.ts`). Three streams without a
 common order write one record, so their rules give the same result in any order and when an event is

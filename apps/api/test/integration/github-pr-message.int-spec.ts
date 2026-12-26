@@ -198,8 +198,10 @@ describe('the message of a pull request (UL-330)', () => {
       body: '[PR #2](https://github.com/Codertocat/Hello-World/pull/2) Login page · Codertocat',
       bodyText: 'PR #2 Login page · Codertocat',
     });
-    const record = await stand.prisma.pullRequest.findFirstOrThrow();
-    expect(record.messageId).toBe(message!.id);
+    const { id: pullRequestId } = await stand.prisma.pullRequest.findFirstOrThrow();
+    await expect(stand.prisma.pullRequestMessage.findMany()).resolves.toEqual([
+      { messageId: message!.id, pullRequestId },
+    ]);
     const pullRequest = {
       number: 2,
       title: 'Login page',
@@ -351,6 +353,29 @@ describe('the notification channel (UL-330)', () => {
     const [fresh] = await history(next, await as('reader'));
     expect(fresh).toHaveProperty('pullRequest');
     expect((await history(prs, await as('reader')))[0]).not.toHaveProperty('pullRequest');
+
+    // Back again: the first message is the current one, and no third is posted.
+    await setRepo({ notifyChannelId: prs });
+    await deliver('synchronize', { at: 3, ...LOGIN });
+    expect(await posted()).toHaveLength(2);
+    expect((await history(prs, await as('reader')))[0]).toHaveProperty('pullRequest');
+  });
+
+  it('counts a deletion in a former channel, also when the first one is chosen again', async () => {
+    await open();
+    const [first] = await posted();
+    await setRepo({ notifyChannelId: await channel() });
+    await deliver('synchronize', { at: 2, ...LOGIN });
+    const response = await deleteMessage(stand.apps[0]!, prs, first!.id, ids.moderator);
+    expect(response.ok).toBe(true);
+    for (const [at, next] of [
+      [3, prs],
+      [4, await channel()],
+    ] as const) {
+      await setRepo({ notifyChannelId: next });
+      await expect(deliver('synchronize', { at, ...LOGIN })).resolves.toBe('DONE');
+    }
+    expect(await posted()).toHaveLength(2);
   });
 
   it('is of no use to a disconnected repository; connected again it announces anew', async () => {
@@ -479,6 +504,7 @@ describe('who gets the message of a private repository (UL-330)', () => {
       await stand.prisma.channelMember.deleteMany({ where: { userId: ids.reader } });
       expect((await api(`/channels/${hidden}/messages`, await as('reader'))).status).toBe(404);
     },
+    caseTimeout(2),
   );
 
   it('nobody live once the channel is not the notification channel any more', async () => {
@@ -489,47 +515,51 @@ describe('who gets the message of a private repository (UL-330)', () => {
     expect(reader.events).toEqual([]);
   });
 
-  it('a support session learns that it is there, never what it says', async () => {
-    const header = await impersonate(stand, ids.reader);
-    const support = await listen('reader', 0, header.replace('Bearer ', ''));
-    const own = await listen('reader', 0);
-    await open();
-    await relay(own);
-    expect(own.events).toHaveLength(1);
-    expect(support.events).toEqual([]);
+  it(
+    'a support session learns that it is there, never what it says',
+    async () => {
+      const header = await impersonate(stand, ids.reader);
+      const support = await listen('reader', 0, header.replace('Bearer ', ''));
+      const own = await listen('reader', 0);
+      await open();
+      await relay(own);
+      expect(own.events).toHaveLength(1);
+      expect(support.events).toEqual([]);
 
-    const [message] = await posted();
-    const reader = await as('reader');
-    const pin = await api(`/channels/${prs}/pins/${message!.id}`, reader, 'PUT');
-    expect(pin.ok).toBe(true);
-    const task = await api(`/workspaces/${slug}/projects/WEB/tasks`, reader, 'POST', {
-      title: 'Look at it',
-      sourceMessageId: message!.id,
-    });
-    expect(task.status).toBe(201);
+      const [message] = await posted();
+      const reader = await as('reader');
+      const pin = await api(`/channels/${prs}/pins/${message!.id}`, reader, 'PUT');
+      expect(pin.ok).toBe(true);
+      const task = await api(`/workspaces/${slug}/projects/WEB/tasks`, reader, 'POST', {
+        title: 'Look at it',
+        sourceMessageId: message!.id,
+      });
+      expect(task.status).toBe(201);
 
-    const reads = [
-      `/channels/${prs}/messages`,
-      `/channels/${prs}/messages?aroundSeq=1`,
-      `/channels/${prs}/messages/${message!.id}/replies`,
-      `/channels/${prs}/pins`,
-      `/workspaces/${slug}/projects/WEB/tasks/WEB-1`,
-    ];
-    for (const path of reads) {
-      const [seen, shown] = await Promise.all(
-        [header, reader].map(async (auth) => {
-          const response = await api(path, auth);
-          expect([path, response.status]).toEqual([path, 200]);
-          return response.text();
-        }),
-      );
-      // The person sees the title at the same address.
-      expect(shown).toContain('Login page');
-      expect(seen).toContain(NOTICE);
-      expect(seen).not.toContain('Login page');
-      expect(seen).not.toContain('pullRequest');
-    }
-  });
+      const reads = [
+        `/channels/${prs}/messages`,
+        `/channels/${prs}/messages?aroundSeq=1`,
+        `/channels/${prs}/messages/${message!.id}/replies`,
+        `/channels/${prs}/pins`,
+        `/workspaces/${slug}/projects/WEB/tasks/WEB-1`,
+      ];
+      for (const path of reads) {
+        const [seen, shown] = await Promise.all(
+          [header, reader].map(async (auth) => {
+            const response = await api(path, auth);
+            expect([path, response.status]).toEqual([path, 200]);
+            return response.text();
+          }),
+        );
+        // The person sees the title at the same address.
+        expect(shown).toContain('Login page');
+        expect(seen).toContain(NOTICE);
+        expect(seen).not.toContain('Login page');
+        expect(seen).not.toContain('pullRequest');
+      }
+    },
+    caseTimeout(2),
+  );
 
   it('is found in the search by who reads the channel, and by no support session', async () => {
     await open();
@@ -671,6 +701,28 @@ describe('at the same moment (UL-330)', () => {
     },
     caseTimeout(2),
   );
+
+  it('no message when the one in the former channel is deleted meanwhile', async () => {
+    await open();
+    const [former] = await posted();
+    const next = await channel();
+    await setRepo({ notifyChannelId: next });
+    const result = await overtaken(
+      (tx) =>
+        tx.message.update({
+          where: { id: former!.id },
+          data: { deletedAt: new Date(), body: '', bodyText: '' },
+        }),
+      await store('synchronize', { at: 2, ...LOGIN }),
+    );
+    expect(result).toBe('DONE');
+    expect(await posted()).toHaveLength(1);
+    // No number of the channel is lost.
+    await expect(
+      stand.prisma.channel.findUniqueOrThrow({ where: { id: next } }),
+    ).resolves.toMatchObject({ lastSeq: 0n });
+    expect(messageTransactions()).toBe(2);
+  });
 
   it('no message in a channel that is archived meanwhile', async () => {
     const result = await overtaken(

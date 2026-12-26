@@ -415,20 +415,22 @@ export class MessagesRepository {
   async findPullRequests(
     messageIds: readonly string[],
   ): Promise<Map<string, PullRequestSummaryRow & { projectRepoId: string }>> {
-    const rows = await this.prisma.pullRequest.findMany({
+    const rows = await this.prisma.pullRequestMessage.findMany({
       where: { messageId: { in: [...messageIds] } },
       select: {
-        ...PULL_REQUEST_SUMMARY,
-        projectRepoId: true,
         message: { select: { id: true, channelId: true } },
-        projectRepo: { select: { notifyChannelId: true } },
+        pullRequest: {
+          select: {
+            ...PULL_REQUEST_SUMMARY,
+            projectRepoId: true,
+            projectRepo: { select: { notifyChannelId: true } },
+          },
+        },
       },
     });
     return new Map(
-      rows.flatMap(({ message, projectRepo, ...row }) =>
-        message !== null && message.channelId === projectRepo.notifyChannelId
-          ? [[message.id, row] as const]
-          : [],
+      rows.flatMap(({ message, pullRequest: { projectRepo, ...row } }) =>
+        message.channelId === projectRepo.notifyChannelId ? [[message.id, row] as const] : [],
       ),
     );
   }
