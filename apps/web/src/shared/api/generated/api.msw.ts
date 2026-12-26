@@ -2542,15 +2542,22 @@ export const getAuthTwoFactorLoginResponseMock401 = (
   ...overrideResponse,
 });
 
-export const getAuthTwoFactorLoginResponseMock429 = (
-  overrideResponse: Partial<Extract<AuthTwoFactorLogin429, object>> = {},
-): AuthTwoFactorLogin429 => ({
-  statusCode: faker.helpers.arrayElement([429] as const),
-  code: faker.helpers.arrayElement(['auth.too_many_login_attempts'] as const),
-  message: faker.helpers.arrayElement(['Too many login attempts'] as const),
-  retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
-  ...overrideResponse,
-});
+export const getAuthTwoFactorLoginResponseMock429 = (): AuthTwoFactorLogin429 =>
+  faker.helpers.arrayElement([
+    {
+      statusCode: faker.helpers.arrayElement([429] as const),
+      code: faker.helpers.arrayElement(['auth.too_many_login_attempts'] as const),
+      message: faker.helpers.arrayElement(['Too many login attempts'] as const),
+      retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+    },
+    {
+      statusCode: faker.helpers.arrayElement([429] as const),
+      code: faker.helpers.arrayElement(['auth.too_many_two_factor_attempts'] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      retryAfterSeconds: faker.number.int({ min: 1, max: 9007199254740991 }),
+    },
+  ]);
 
 export const getAuthReauthStatusResponseMock = (
   overrideResponse: Partial<Extract<AuthReauthStatus200, object>> = {},

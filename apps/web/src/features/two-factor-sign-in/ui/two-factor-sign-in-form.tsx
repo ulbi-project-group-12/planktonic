@@ -3,7 +3,7 @@
 import { useMutation } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type SyntheticEvent } from 'react';
 import { useTranslations } from 'next-intl';
-import { LoginRateLimitResponseSchema } from '@app/contracts';
+import { LoginRateLimitResponseSchema, TwoFactorRateLimitResponseSchema } from '@app/contracts';
 import { completeTwoFactorSignIn, hasApiStatus, isApiError, useApiErrorText } from '@/shared/api';
 import { Alert, Button, Field, Input } from '@/shared/ui';
 import { TwoFactorRecoveryRequest } from './two-factor-recovery-request';
@@ -35,6 +35,10 @@ export function TwoFactorSignInForm({
   const [busy, setBusy] = useState(false);
   const [retryNotice, setRetryNotice] = useState<{ seconds: number }>();
   const [isRateLimited, setIsRateLimited] = useState(false);
+  // Seconds until authenticator codes are accepted again: up to a day. It does not lock the form,
+  // because a recovery code still signs in.
+  const [codesLimitedFor, setCodesLimitedFor] = useState<number>();
+  const codesLimitedMinutes = Math.ceil((codesLimitedFor ?? 0) / 60);
   const editsRef = useRef(0);
 
   useEffect(() => {
@@ -64,6 +68,7 @@ export function TwoFactorSignInForm({
     event.preventDefault();
     if (busy || isRateLimited || !code.trim()) return;
     setRetryNotice(undefined);
+    setCodesLimitedFor(undefined);
     setSubmitError(undefined);
     setBusy(true);
     const editsAtSubmit = editsRef.current;
@@ -78,6 +83,11 @@ export function TwoFactorSignInForm({
         return;
       }
       if (isApiError(error) && error.status === 429) {
+        const daily = TwoFactorRateLimitResponseSchema.safeParse(error.body);
+        if (daily.success) {
+          setCodesLimitedFor(daily.data.retryAfterSeconds);
+          return;
+        }
         const limit = LoginRateLimitResponseSchema.safeParse(error.body);
         setIsRateLimited(true);
         setRetryNotice({
@@ -99,6 +109,16 @@ export function TwoFactorSignInForm({
           title={isRateLimited ? t('login.form.rateLimited') : t('login.form.canRetry')}
           description={
             isRateLimited ? t('login.form.retryIn', { seconds: retryNotice.seconds }) : undefined
+          }
+        />
+      ) : codesLimitedFor !== undefined ? (
+        <Alert
+          palette="warning"
+          title={t('login.twoFactor.limited')}
+          description={
+            codesLimitedMinutes < 120
+              ? t('login.twoFactor.limitedMinutes', { minutes: codesLimitedMinutes })
+              : t('login.twoFactor.limitedHours', { hours: Math.ceil(codesLimitedMinutes / 60) })
           }
         />
       ) : submitError ? (

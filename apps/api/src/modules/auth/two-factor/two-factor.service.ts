@@ -75,6 +75,16 @@ const MANAGE_ATTEMPT_LIMITS = [
   { limit: 20, windowMs: DAY_MS },
 ] as const;
 
+/**
+ * Wrong authenticator codes at sign-in, per account and day (UL-924): the short limit of the
+ * login attempts store starts over every 15 minutes, this one does not. Only a sign-in whose first
+ * factor was right reaches it, whatever that factor was.
+ */
+const SIGN_IN_FAILURE_LIMITS = [{ limit: 20, windowMs: DAY_MS }] as const;
+
+/** An authenticator code; every other value of TwoFactorCodeSchema is a recovery code. */
+const AUTHENTICATOR_CODE = /^\d{6}$/u;
+
 function attemptBuckets(
   scope: string,
   userId: string,
@@ -482,7 +492,7 @@ export class TwoFactorService {
     let outcome: AttemptOutcome = 'cancelled';
     try {
       const row = await this.requireEnabledUser(challenge.userId);
-      const valid = await this.verifySecondFactor(row, code);
+      const valid = await this.verifySignInFactor(row, code);
       if (!valid) {
         outcome = 'failure';
         throw apiError(401, 'auth.two_factor_invalid');
@@ -527,6 +537,45 @@ export class TwoFactorService {
     }
   }
 
+  /**
+   * The second factor of a sign-in under its daily limit of failures. The attempt is counted
+   * before the check, atomically, so parallel guesses on two replicas cannot slip past the limit;
+   * anything but a wrong code gives it back. Once the limit is spent the code is not looked at,
+   * so the refusal says nothing about it.
+   *
+   * Recovery codes neither count nor are refused: the owner keeps a way in when the limit is
+   * spent. Forty random bits do not need a daily limit; the short one is enough for them.
+   */
+  private async verifySignInFactor(row: TwoFactorUser, code: string): Promise<boolean> {
+    if (!AUTHENTICATOR_CODE.test(code)) return this.verifySecondFactor(row, code);
+    const decision = await this.limiter.consumeAttempt(
+      attemptBuckets('two-factor:login:user', row.id, SIGN_IN_FAILURE_LIMITS),
+    );
+    if (!decision.allowed) {
+      // One line per window, not one per refused attempt; the mark expires with the window.
+      const firstRefusal = await this.limiter.consume([
+        {
+          scope: 'two-factor:login:limit-logged:user',
+          subject: row.id,
+          limit: 1,
+          windowMs: decision.retryAfterMs,
+        },
+      ]);
+      if (firstRefusal.allowed) {
+        this.logger.warn(`Daily limit of sign-in codes reached user=${row.id}`);
+      }
+      throw tooManyTwoFactorAttempts(decision.retryAfterMs);
+    }
+    let wrong = false;
+    try {
+      const valid = await this.verifySecondFactor(row, code);
+      wrong = !valid;
+      return valid;
+    } finally {
+      if (!wrong) await this.limiter.release(decision.receipt);
+    }
+  }
+
   private requireAudit(): AuditService {
     // Fail closed: 2FA does not turn on unjournaled.
     if (!this.audit) throw apiError(503, 'service.unavailable');
@@ -563,7 +612,7 @@ export class TwoFactorService {
 
   private async verifySecondFactor(row: TwoFactorUser, code: string): Promise<boolean> {
     const keyRing = this.keyRing();
-    if (/^\d{6}$/u.test(code)) {
+    if (AUTHENTICATOR_CODE.test(code)) {
       if (!row.totpSecretEncrypted) return false;
       const step = matchTotpStep(decryptTotpSecret(row.totpSecretEncrypted, keyRing), code);
       return step !== null && this.repository.acceptTotpStep(row.id, step);
