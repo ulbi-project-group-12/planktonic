@@ -9352,6 +9352,23 @@ export const getGithubGetConnectionResponseMock = (
     faker.helpers.arrayElement(['PROJECT', 'CHANNEL'] as const),
     undefined,
   ]),
+  rules: faker.helpers.arrayElement([
+    { prOpenedToReview: faker.datatype.boolean(), prMergedToDone: faker.datatype.boolean() },
+    undefined,
+  ]),
+  ruleTargets: faker.helpers.arrayElement([
+    {
+      review: faker.helpers.arrayElement([
+        { name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+        null,
+      ]),
+      done: faker.helpers.arrayElement([
+        { name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+        null,
+      ]),
+    },
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -9395,6 +9412,23 @@ export const getGithubGetConnectionResponseMock200 = (
   ]),
   visibility: faker.helpers.arrayElement([
     faker.helpers.arrayElement(['PROJECT', 'CHANNEL'] as const),
+    undefined,
+  ]),
+  rules: faker.helpers.arrayElement([
+    { prOpenedToReview: faker.datatype.boolean(), prMergedToDone: faker.datatype.boolean() },
+    undefined,
+  ]),
+  ruleTargets: faker.helpers.arrayElement([
+    {
+      review: faker.helpers.arrayElement([
+        { name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+        null,
+      ]),
+      done: faker.helpers.arrayElement([
+        { name: faker.string.alpha({ length: { min: 10, max: 20 } }) },
+        null,
+      ]),
+    },
     undefined,
   ]),
   ...overrideResponse,

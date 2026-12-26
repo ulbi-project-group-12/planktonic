@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { RepoRuleTargets, UpdateRepoRules } from '@app/contracts';
 import type { ChannelAccessFacts } from '../../core/access/access.service.js';
 import { withDeadlockRetry } from '../../core/prisma/deadlock.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
@@ -8,6 +9,7 @@ import type {
   Prisma,
   RepoVisibility,
 } from '../../generated/prisma/client.js';
+import { firstColumnOfCategory } from '../tasks/task-status.repository.js';
 import type { GithubRepository } from './github-app.service.js';
 import {
   type CanManage,
@@ -34,6 +36,8 @@ export interface NewProjectRepo extends GithubRepository {
 export interface ConnectionChanges {
   notifyChannelId?: string | undefined;
   visibility?: RepoVisibility | undefined;
+  /** Only the switches named here change. */
+  rules?: UpdateRepoRules | undefined;
   /** The repository they were chosen for: refused when another one is connected by now. */
   repoId?: string | undefined;
 }
@@ -56,6 +60,7 @@ export class ProjectReposRepository {
         fullName: true,
         isPrivate: true,
         visibility: true,
+        rules: true,
         notifyChannel: {
           select: {
             id: true,
@@ -68,6 +73,16 @@ export class ProjectReposRepository {
         },
       },
     });
+  }
+
+  /** The columns the automatic moves go to, by the same rule as the moves themselves. */
+  async findRuleTargets(projectId: string): Promise<RepoRuleTargets> {
+    const target = async (category: 'REVIEW' | 'DONE') => {
+      const column = await firstColumnOfCategory(this.prisma, projectId, category);
+      return column && { name: column.name };
+    };
+    const [review, done] = await Promise.all([target('REVIEW'), target('DONE')]);
+    return { review, done };
   }
 
   connect(
@@ -109,13 +124,14 @@ export class ProjectReposRepository {
 
   update(
     scope: ManagerScope,
-    { notifyChannelId, visibility, repoId }: ConnectionChanges,
+    { notifyChannelId, visibility, rules, repoId }: ConnectionChanges,
     guards: RepoGuards,
   ): Promise<'done' | ManageRefusal | 'not_connected' | 'repo_changed' | 'channel_invalid'> {
     const { projectId } = scope;
     return this.manage(scope, guards.canManage, async (tx, roles) => {
-      const [repo] = await tx.$queryRaw<{ id: string; repoId: bigint }[]>`
-        SELECT id, repo_id AS "repoId" FROM project_repos WHERE project_id = ${projectId}::uuid FOR NO KEY UPDATE`;
+      const [repo] = await tx.$queryRaw<{ id: string; repoId: bigint; rules: Prisma.JsonObject }[]>`
+        SELECT id, repo_id AS "repoId", rules FROM project_repos
+        WHERE project_id = ${projectId}::uuid FOR NO KEY UPDATE`;
       if (!repo) return 'not_connected';
       if (repoId !== undefined && repo.repoId !== BigInt(repoId)) return 'repo_changed';
       if (
@@ -126,7 +142,13 @@ export class ProjectReposRepository {
       }
       await tx.projectRepo.update({
         where: { id: repo.id },
-        data: { notifyChannelId, visibility },
+        data: {
+          notifyChannelId,
+          visibility,
+          // Over what is stored, as read under the row lock: two admins who turn different
+          // switches both win, and a key this version does not know stays.
+          ...(rules ? { rules: { ...repo.rules, ...rules } } : {}),
+        },
       });
       return 'done';
     });
