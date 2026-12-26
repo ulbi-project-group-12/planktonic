@@ -304,6 +304,17 @@ describe('WorkspaceService.update', () => {
     expect(updateWorkspace).not.toHaveBeenCalled();
   });
 
+  it('returns 404 when the actor is removed between the read and the update check', async () => {
+    const { service, findBySlug, can, updateWorkspace } = setup();
+    findBySlug.mockResolvedValue(workspace);
+    can.mockResolvedValue(false).mockResolvedValueOnce(true);
+
+    await expect(service.update(input.slug, patch, userId)).rejects.toThrow(
+      apiError(404, 'workspace.not_found'),
+    );
+    expect(updateWorkspace).not.toHaveBeenCalled();
+  });
+
   it('returns 403 when the actor lost the right between the check and the write', async () => {
     const { service, findBySlug, can, updateWorkspace } = setup();
     findBySlug.mockResolvedValue(workspace);

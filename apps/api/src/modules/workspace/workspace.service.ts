@@ -133,6 +133,10 @@ export class WorkspaceService {
       throw apiError(404, 'workspace.not_found');
     }
     if (!(await this.access.can(user, 'workspace.update', { workspaceId: workspace.id }))) {
+      // Removed since the read check above: the workspace is hidden from them now.
+      if (!(await this.access.can(user, 'workspace.read', { workspaceId: workspace.id }))) {
+        throw apiError(404, 'workspace.not_found');
+      }
       throw apiError(403, 'workspace.update_forbidden');
     }
     const updated = await this.repository.updateWorkspace(workspace.id, userId, input, (role) =>
