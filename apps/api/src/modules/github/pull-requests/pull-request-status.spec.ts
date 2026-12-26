@@ -82,6 +82,31 @@ describe('the verdict of the reviewers', () => {
     }
   });
 
+  it('never says APPROVED at the limit, also when a request for changes was cut', () => {
+    const crowd = (state: Review['state'], second: number) =>
+      Array.from({ length: MAX_REVIEWERS }, (_, index) =>
+        review(state, second, { user: 100 + index, id: second * 1000 + index }),
+      );
+    // Person 7 asked for changes first, and a hundred others did later.
+    const cut = reviewed([review('changes_requested', 1), ...crowd('changes_requested', 2)]);
+    expect(cut['7']).toBeUndefined();
+    expect(reviewStateOf(crowd('approved', 3).reduce(mergeReview, cut))).toBeNull();
+    expect(reviewStateOf(reviewed(crowd('approved', 3).slice(1)))).toBe('APPROVED');
+  });
+
+  it('keeps a dismissed review at the limit, so its late event does not bring it back', () => {
+    const approvals = Array.from({ length: MAX_REVIEWERS }, (_, index) =>
+      review('approved', 2, { user: 100 + index }),
+    );
+    const reviews = reviewed([
+      review('dismissed', 1),
+      ...approvals,
+      review('changes_requested', 1),
+    ]);
+    expect(reviews['7']?.verdict?.state).toBe('DISMISSED');
+    expect(reviewStateOf(reviews)).toBeNull();
+  });
+
   it('keeps a bounded number of reviewers, those that decide the state first', () => {
     const crowd = Array.from({ length: MAX_REVIEWERS + 20 }, (_, index) =>
       review('commented', 10 + index, { user: 100 + index }),
@@ -258,9 +283,14 @@ describe('the state of the checks', () => {
     expect(Object.keys(suites).sort()).toEqual([HEAD, 'b2', 'b3', 'b4']);
   });
 
-  it.each(['failure', 'cancelled', 'success'])(
-    'keeps a bounded number of suites without a change of the state: %s',
-    (conclusion) => {
+  it.each([
+    ['failure', 'FAILURE'],
+    ['cancelled', 'NEUTRAL'],
+    // One could have been cut.
+    ['success', 'NEUTRAL'],
+  ])(
+    'keeps a bounded number of suites, the worst first, and is never SUCCESS there: %s',
+    (conclusion, state) => {
       const quiet = Array.from({ length: MAX_SUITES + 5 }, (_, index): Result => [
         'skipped',
         2,
@@ -268,7 +298,17 @@ describe('the state of the checks', () => {
       ]);
       const suites = finished([[conclusion, 1], ...quiet]);
       expect(Object.keys(suites[HEAD]!)).toHaveLength(MAX_SUITES);
-      expect(ciStateOf(suites, HEAD)).toBe(ciStateOf(finished([[conclusion, 1]]), HEAD));
+      expect(suites[HEAD]!['1']?.conclusion).toBe(conclusion);
+      expect(ciStateOf(suites, HEAD)).toBe(state);
     },
   );
+
+  it('does not turn SUCCESS after a cancelled suite was cut and the others passed again', () => {
+    const all = (conclusion: string, second: number) =>
+      Array.from({ length: MAX_SUITES }, (_, index): Result => [conclusion, second, 10 + index]);
+    const suites = finished([['cancelled', 1], ...all('failure', 2), ...all('success', 3)]);
+    expect(suites[HEAD]!['1']).toBeUndefined();
+    expect(ciStateOf(suites, HEAD)).toBe('NEUTRAL');
+    expect(ciStateOf(finished(all('success', 3).slice(1)), HEAD)).toBe('SUCCESS');
+  });
 });

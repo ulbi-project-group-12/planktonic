@@ -493,7 +493,17 @@ newer api is back. After a full rollback, jobs a newer api queued stay in the qu
 with their steps runs again. An older worker that handles an edit itself updates the record without
 the newer steps and settles it; that is not repeated later. So a step should work from the whole
 event, not from what changed, wherever it can: then the next applied event of the pull request sets
-it right, as with the links to tasks.
+it right, as with the links to tasks. Reviews and check suites carry one fact each, so no later event
+does that for them: settled by a worker from before UL-323 (`DONE` or `IGNORED`, `applied_at` empty),
+they are lost, and an approval dismissed meanwhile still shows. After the newer version is back, set
+them to `FAILED` and redeliver them in the App's settings on GitHub, which keeps deliveries for three
+days. Their order does not matter:
+
+```sql
+UPDATE github_deliveries SET status = 'FAILED'
+WHERE event IN ('pull_request_review', 'check_suite') AND status IN ('DONE', 'IGNORED')
+  AND applied_at IS NULL AND received_at > '<start of the rollback>';
+```
 
 **Pull requests** (UL-322, `pull-requests/`). Every `pull_request` event carries the whole pull
 request, so each one brings the record in `pull_requests` (one row per repository and number) up to
@@ -523,27 +533,33 @@ the same order.
 
 **Reviews, review requests and checks** (UL-323, `pull-request-status.ts`). Three streams without a
 common order write one record, so their rules give the same result in any order and when an event is
-applied twice.
+applied twice, as long as the pull request has a record. Exceptions are named below.
 
 - _Verdicts_ (`pull_request_review`): the last approval or request for changes of each person; of one
   second, the review with the higher id. A comment changes no verdict. A dismissed review is kept as
   dismissed, so its own late `submitted` does not bring it back. One request for changes outweighs
-  every approval (`review_state`).
+  every approval (`review_state`). It is for display only: on a public repository anybody's approval
+  counts, so no automation and no access may be built on it.
 - _Checks_ (`check_suite`, `completed`): a result is kept under its own commit, also when that is not
-  the head yet, for the head and three more commits. `ci_state` follows from the suites of `head_sha`
+  the head yet, for the head and three more commits; not so for a fork (below). `ci_state` follows from the suites of `head_sha`
   alone and is worked out again with every applied event. The worst suite decides: a failure, then a
   cancelled or unknown result (`NEUTRAL`), then a pass. A suite names its pull requests; those of a
   fork are found by the commit.
 - _Requests_ (`pull_request_review_requests`): the list of the newest `pull_request` event, without
   those who have reviewed since. Lists of one second are joined, because asking several people at once
-  makes several events. Teams are not stored.
+  makes several events; if one of them takes a request back and an older one arrives after it, the
+  request shows until the next event. Teams are not stored.
+
+At most 100 reviewers per pull request and 100 suites per commit are kept, requests for changes and
+failures first. A record at the limit may have lost one, so it never says `APPROVED` or `SUCCESS`.
 
 A review or a result of a pull request without a record is dropped (`DONE`): neither event can make
-the record, and nothing is asked from GitHub's REST API. So what happened before the first
-`pull_request` event is not known, and `SUCCESS` means that no finished suite we heard of failed, not
-that all have finished. The locks are the same: `project_repos`, then the pull requests by id. An
-older worker that handles a push itself moves `head_sha` and leaves `ci_state` as it was, until the
-pull request's next event.
+the record, and nothing is asked from GitHub's REST API. A fork's suite names no pull request, so its
+result is dropped too when it comes before the push it is for. Until UL-1033 closes both gaps,
+`SUCCESS` can show while GitHub shows a failure; it also says nothing about suites still running. The
+locks are the same: `project_repos`, then the pull requests by id. A worker from before UL-323 that
+handles a push, after a rollback or while a deploy runs both, moves `head_sha` and leaves `ci_state` as
+it was, until the pull request's next event.
 
 ### Webhooks locally
 

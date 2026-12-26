@@ -7,7 +7,10 @@
 import { z } from 'zod';
 import type { PrCiState, PrReviewState } from '../../../generated/prisma/client.js';
 
-/** On a public repository anybody can review. */
+/**
+ * On a public repository anybody can review. A record at a limit can have lost an entry, so from
+ * there on it never says APPROVED or SUCCESS.
+ */
 export const MAX_REVIEWERS = 100;
 /** GitHub itself allows 15. */
 export const MAX_REVIEW_REQUESTS = 50;
@@ -61,9 +64,12 @@ function laterVerdict(stored: Verdict | null, incoming: Verdict): Verdict {
   return order < 0 ? incoming : stored;
 }
 
-/** Those that decide `reviewStateOf` come first, so the limit cannot change it. */
+/**
+ * What stays at the limit: requests for changes, then the dismissed, whose own `submitted` can still
+ * come. Approvals no longer count there.
+ */
 const verdictRank = (verdict: Verdict | null) =>
-  ['CHANGES_REQUESTED', 'APPROVED', 'DISMISSED', undefined].indexOf(verdict?.state);
+  ['CHANGES_REQUESTED', 'DISMISSED', 'APPROVED', undefined].indexOf(verdict?.state);
 
 /**
  * The reviews with one more. A comment leaves the person's verdict as it is. A dismissed review
@@ -94,10 +100,12 @@ export function mergeReview(reviews: Reviews, review: Review): Reviews {
   return Object.fromEntries(entries.slice(0, MAX_REVIEWERS));
 }
 
+/** For display only: on a public repository the approval of a stranger counts too. */
 export function reviewStateOf(reviews: Reviews): PrReviewState | null {
   const states = new Set(Object.values(reviews).map(({ verdict }) => verdict?.state));
   if (states.has('CHANGES_REQUESTED')) return 'CHANGES_REQUESTED';
-  return states.has('APPROVED') ? 'APPROVED' : null;
+  const complete = Object.keys(reviews).length < MAX_REVIEWERS;
+  return complete && states.has('APPROVED') ? 'APPROVED' : null;
 }
 
 /** A person asked for a review. */
@@ -179,13 +187,15 @@ function severity({ conclusion }: Suite): number {
 
 /**
  * The state of the checks of one commit. Only finished suites are known: the App receives
- * `check_suite.completed` alone, so this can be SUCCESS while another suite still runs.
+ * `check_suite.completed` alone, so this can be SUCCESS while another suite still runs, or when a
+ * failure came before the pull request's record or, from a fork, before its push (UL-1033).
  */
 export function ciStateOf(suites: CiSuites, headSha: string): PrCiState | null {
   const found = Object.values(suites[headSha] ?? {}).map(severity);
   if (found.length === 0) return null;
   const worst = Math.max(...found);
-  return worst === 3 ? 'FAILURE' : worst === 1 ? 'SUCCESS' : 'NEUTRAL';
+  if (worst === 3) return 'FAILURE';
+  return worst === 1 && found.length < MAX_SUITES ? 'SUCCESS' : 'NEUTRAL';
 }
 
 /**
@@ -201,7 +211,7 @@ export function mergeSuite(suites: CiSuites, headSha: string, suite: FinishedSui
     ? newestFirst(incoming.updatedAt, stored.updatedAt) || severity(stored) - severity(incoming)
     : -1;
   const kept = Object.entries({ ...ofCommit, [id]: order < 0 || !stored ? incoming : stored })
-    // The worst first, so the limit cannot change the state.
+    // The worst stay at the limit.
     .sort(([, a], [, b]) => severity(b) - severity(a) || newestFirst(a.updatedAt, b.updatedAt))
     .slice(0, MAX_SUITES);
   const commits = Object.entries({ ...suites, [suite.headSha]: Object.fromEntries(kept) });

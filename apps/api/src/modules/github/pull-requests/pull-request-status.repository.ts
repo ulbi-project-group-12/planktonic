@@ -54,8 +54,9 @@ export async function syncReviewRequests(
  * the `project_repos` row, then the pull requests by id. Neither event can make a record: it does
  * not carry the whole pull request, whose own next event does.
  *
- * The rules in `pull-request-status.ts` do not depend on the order, so a retry after the commit
- * changes nothing and the mark of the delivery is not read here.
+ * The mark of the delivery is set and not read. The rules in `pull-request-status.ts` do not depend
+ * on the order, so a retry after the commit writes the same again; and a record that was made, or
+ * whose head came to the commit, between the attempts gets a fact it would otherwise never have.
  */
 @Injectable()
 export class PullRequestStatusRepository {
@@ -133,7 +134,8 @@ export class PullRequestStatusRepository {
         const repo = await lockConnection(tx, event);
         if (!repo) return null;
         const pullRequestIds = await write(tx, repo.id);
-        await markApplied(tx, event.deliveryId);
+        // Without a record nothing was applied: such a delivery can be told by its missing mark.
+        if (pullRequestIds.length > 0) await markApplied(tx, event.deliveryId);
         return { projectId: repo.projectId, pullRequestIds };
       }),
     );

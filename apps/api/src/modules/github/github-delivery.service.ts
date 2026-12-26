@@ -83,7 +83,7 @@ export class GithubDeliveryService {
     // A manual redelivery of a delivery the worker gave up on: process it again rather than drop
     // it as a duplicate. The guarded update keeps two concurrent redeliveries to one reset.
     if (status === 'FAILED' && (await this.repository.reopenFailed(deliveryId))) {
-      await this.removeFailedJob(deliveryId);
+      await this.removeEndedJob(deliveryId);
       await this.enqueue(delivery);
       return 'queued';
     }
@@ -117,9 +117,12 @@ export class GithubDeliveryService {
     }
   }
 
-  /** A job the worker gave up on keeps its id in Redis for 14 days and would block a new one. */
-  private async removeFailedJob(deliveryId: string): Promise<void> {
+  /**
+   * A job that has ended keeps its id in Redis, a failed one for 14 days, and would block a new one.
+   * A completed one is there when the row was set to FAILED by hand (README, "Deploys").
+   */
+  private async removeEndedJob(deliveryId: string): Promise<void> {
     const job = await this.queue.getJob(githubWebhookJobId(deliveryId));
-    if (job && (await job.isFailed())) await job.remove();
+    if (job && ((await job.isFailed()) || (await job.isCompleted()))) await job.remove();
   }
 }

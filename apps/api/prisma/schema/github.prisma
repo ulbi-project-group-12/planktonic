@@ -140,7 +140,7 @@ model PullRequest {
   /// Each reviewer's last verdict and last review, by GitHub user id (UL-323). Read through
   /// `ReviewsSchema` only.
   reviews         Json           @default("{}")
-  /// Follows from `reviews`.
+  /// Follows from `reviews`. For display only: on a public repository a stranger's approval counts.
   reviewState     PrReviewState? @map("review_state")
   /// Finished check suites by commit, a few commits only (UL-323). Read through `CiSuitesSchema`
   /// only.

@@ -31,7 +31,7 @@ interface FakeJob {
   name: string;
   data: GithubWebhookJob;
   opts: Record<string, unknown>;
-  state: 'waiting' | 'failed';
+  state: 'waiting' | 'failed' | 'completed';
 }
 
 class FakeTable {
@@ -86,6 +86,7 @@ class FakeQueue {
     if (!job) return Promise.resolve(undefined);
     return Promise.resolve({
       isFailed: () => Promise.resolve(job.state === 'failed'),
+      isCompleted: () => Promise.resolve(job.state === 'completed'),
       remove: () => {
         this.jobs.delete(id);
         return Promise.resolve();
@@ -174,6 +175,15 @@ describe('GithubDeliveryService.receive (UL-318)', () => {
 
     await expect(deliver()).resolves.toBe('queued');
     expect(table.rows.get(DELIVERY_ID)?.status).toBe('PENDING');
+    expect(queue.jobs.get(githubWebhookJobId(DELIVERY_ID))?.state).toBe('waiting');
+  });
+
+  it('queues a delivery set to FAILED by hand although its completed job is still there', async () => {
+    await deliver();
+    table.rows.get(DELIVERY_ID)!.status = 'FAILED';
+    queue.jobs.get(githubWebhookJobId(DELIVERY_ID))!.state = 'completed';
+
+    expect(await deliver()).toBe('queued');
     expect(queue.jobs.get(githubWebhookJobId(DELIVERY_ID))?.state).toBe('waiting');
   });
 

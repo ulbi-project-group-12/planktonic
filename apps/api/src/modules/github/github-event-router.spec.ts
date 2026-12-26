@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import { describe, expect, it } from 'vitest';
 import { GithubEventRouter } from './github-event-router.js';
 import {
+  GITHUB_EVENT_STEPS,
   type GithubEventHandler,
   HandlesGithubEvent,
   isHandledGithubEvent,
@@ -68,6 +69,12 @@ describe('GithubEventRouter (UL-319)', () => {
     ['an action', UnlistedAction, 'labeled'],
   ])('refuses to start with a handler of %s §8 does not list', async (_label, handler, name) => {
     await expect(routerWith(handler)).rejects.toThrow(name);
+  });
+});
+
+describe('GITHUB_EVENT_STEPS', () => {
+  it('is the number of the newest step: change it here with every new handler or step', () => {
+    expect(GITHUB_EVENT_STEPS).toBe(3);
   });
 });
 

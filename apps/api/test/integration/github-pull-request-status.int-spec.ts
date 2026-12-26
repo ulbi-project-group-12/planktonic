@@ -271,6 +271,27 @@ describe('whose reviews and checks they are (UL-323)', () => {
     await expect(review('approved')).resolves.toBe('DONE');
     await expect(finish('a1', 'success')).resolves.toBe('DONE');
     await expect(stand.prisma.pullRequest.count()).resolves.toBe(0);
+    // Not marked as applied: that tells the dropped ones.
+    await expect(
+      stand.prisma.githubDelivery.count({ where: { appliedAt: { not: null } } }),
+    ).resolves.toBe(0);
+  });
+
+  it('writes a dropped review or result with its retry when the record has come meanwhile', async () => {
+    const ids = [await storeReview('changes_requested'), await storeSuite('a1', 'failure')];
+    for (const id of ids) {
+      failOnceBeforeDone();
+      await expect(run(id)).rejects.toThrow('unreachable');
+    }
+    await deliver('opened', { at: 2, pr: pr('a1') });
+    for (const id of ids) await expect(run(id, 2)).resolves.toBe('DONE');
+    expect(await status()).toMatchObject({
+      ciState: 'FAILURE',
+      reviewState: 'CHANGES_REQUESTED',
+    });
+    await expect(
+      stand.prisma.githubDelivery.count({ where: { appliedAt: { not: null } } }),
+    ).resolves.toBe(3);
   });
 
   it('ignores a repository that is not connected', async () => {
