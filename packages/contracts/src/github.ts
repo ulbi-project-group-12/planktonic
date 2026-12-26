@@ -71,11 +71,19 @@ export type ConnectGithubRepositoryRequest = z.infer<typeof ConnectGithubReposit
  */
 const storedRule = (fallback: boolean) => z.boolean().default(fallback).catch(fallback);
 
-/** What a pull request does to its task; a stored connection without a key uses the default. */
-export const RepoRulesSchema = z.object({
-  prOpenedToReview: storedRule(true),
-  prMergedToDone: storedRule(true),
-});
+/**
+ * What a pull request does to its task; a stored connection without a key uses the default, and so
+ * does one whose whole value is not an object. `prOpenedToReview` also switches off the way back,
+ * from Review to In progress when the pull request is closed without a merge: it undoes that move.
+ */
+// Not `.catch()` on the object: that would put a default into the OpenAPI document.
+export const RepoRulesSchema = z.preprocess(
+  (stored) => (typeof stored === 'object' && stored && !Array.isArray(stored) ? stored : {}),
+  z.object({
+    prOpenedToReview: storedRule(true),
+    prMergedToDone: storedRule(true),
+  }),
+);
 
 export type RepoRules = z.infer<typeof RepoRulesSchema>;
 

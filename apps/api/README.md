@@ -427,7 +427,10 @@ of the automatic moves below (`prOpenedToReview`, `prMergedToDone`, both on unle
 it names are written over the stored ones under the row lock. A `PATCH` with `visibility` or `rules`
 names the repository they were chosen for (`repoId`) and gets 409 when another one is connected by
 then. `GET` gives those who manage the connection `rules` and `ruleTargets`, the column each move
-goes to, or null when the project has none. The connection outlives its channel and the
+goes to, or null when the project has none. An api from before UL-316 drops `rules` from a `PATCH`
+(204 when it carries another field), so read the rules back after a deploy. It neither shows nor
+changes stored rules, while its worker may follow them: reset them before a rollback below UL-316,
+with `UPDATE project_repos SET rules = '{}';` (every rule on again). The connection outlives its channel and the
 person who made it.
 
 Lock order of every transaction that touches `project_repos`: the caller's memberships, the project

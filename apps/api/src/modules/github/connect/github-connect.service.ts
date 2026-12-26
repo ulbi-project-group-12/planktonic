@@ -125,10 +125,15 @@ export class GithubConnectService {
   /** Ids only in the log: the stored value is not ours to repeat. */
   private readRules(connectionId: string, stored: unknown): RepoRules {
     const rules = RepoRulesSchema.parse(stored);
-    const entries = stored as Partial<Record<string, unknown>>;
-    const broken = Object.entries(rules).some(
-      ([key, value]) => entries[key] !== undefined && entries[key] !== value,
-    );
+    const entries =
+      typeof stored === 'object' && !Array.isArray(stored)
+        ? (stored as Partial<Record<string, unknown>> | null)
+        : null;
+    const broken =
+      !entries ||
+      Object.entries(rules).some(
+        ([key, value]) => entries[key] !== undefined && entries[key] !== value,
+      );
     if (broken && !this.brokenRules.has(connectionId)) {
       this.brokenRules.add(connectionId);
       this.logger.warn(`Broken move rules read as defaults: connection ${connectionId}`);

@@ -619,6 +619,18 @@ describe('GithubConnectService (UL-313)', () => {
       warn.mockRestore();
     });
 
+    it.each([null, 'off', []])(
+      'reads stored rules of %j as the defaults (UL-316)',
+      async (rules) => {
+        const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+        test.repo.connected = { ...connected, rules, notifyChannel: channel };
+        const seen = await test.service.getConnection('acme', 'WEB', 'bob');
+        expect(seen.rules).toEqual({ prOpenedToReview: true, prMergedToDone: true });
+        expect(warn).toHaveBeenCalledOnce();
+        warn.mockRestore();
+      },
+    );
+
     it('gives a manager the stored switches and the column of each move (UL-316)', async () => {
       const rules = { prMergedToDone: false, later: 'kept' };
       test.repo.connected = { ...connected, rules, notifyChannel: channel };

@@ -44,6 +44,12 @@ describe('GitHub connection contracts (UL-313)', () => {
     expect(RepoRulesSchema.parse({})).toEqual({ prOpenedToReview: true, prMergedToDone: true });
     const off = { prOpenedToReview: false, prMergedToDone: false };
     expect(RepoRulesSchema.parse(off)).toEqual(off);
+    for (const stored of [null, 'off', 1, []]) {
+      expect(RepoRulesSchema.parse(stored)).toEqual({
+        prOpenedToReview: true,
+        prMergedToDone: true,
+      });
+    }
     // A broken stored value reads as the default, and leaves the other key alone (UL-316).
     expect(RepoRulesSchema.parse({ prOpenedToReview: false, prMergedToDone: 'false' })).toEqual({
       prOpenedToReview: false,
