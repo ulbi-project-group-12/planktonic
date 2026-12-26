@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   getProjectGetByKeyQueryKey,
   getProjectListMembersQueryKey,
+  hasApiStatus,
+  keepRefusedDataOut,
   sessionStore,
   type ProjectGetByKey200,
 } from '@/shared/api';
@@ -387,7 +389,7 @@ describe('ProjectMembersSection role, remove and leave', () => {
     // The message lands in a block that was there before, so the table does not move.
     const slot = screen.getByRole('alert');
     expect(slot).toBeEmptyDOMElement();
-    expect(slot).toHaveClass('min-h-10');
+    expect(slot).toHaveClass('min-h-15', 'desktop-s:min-h-10');
     fail = true;
     await user.click(screen.getByRole('button', { name: 'Role: Admin, Bob Member' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Member' }));
@@ -594,6 +596,12 @@ describe('ProjectMembersSection role, remove and leave', () => {
         <ProjectMembersSection workspaceSlug={SLUG} projectKey={KEY} />,
       );
 
+      // As in the app, where refused data does not stay in the cache.
+      keepRefusedDataOut(queryClient, {
+        covers: () => true,
+        refuses: (error) => hasApiStatus(error, 404),
+      });
+
       await user.click(await screen.findByRole('button', { name: 'Leave project' }));
       const dialog = screen.getByRole('dialog', { name: 'Leave this project?' });
       await user.click(within(dialog).getByRole('button', { name: 'Leave project' }));
@@ -605,7 +613,8 @@ describe('ProjectMembersSection role, remove and leave', () => {
       });
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
       expect(routerReplaceMock).toHaveBeenCalledWith(routes.workspace(SLUG));
-      expect(screen.queryByText('No access to project members')).not.toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByRole('status', { name: 'Loading project members' })).toBeInTheDocument();
     },
   );
 

@@ -91,7 +91,10 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
   // Set before the dialog closes: a removed row may vanish after close's focus step (slow refetch).
   const removedCloseRef = useRef(false);
 
-  if (project.isPending || members.isPending) {
+  // Refused data leaves the cache (`keepRefusedDataOut`), so after leaving there is nothing to
+  // show, and nothing failed: wait for the redirect.
+  const isLeaving = hasLeft && (project.data === undefined || members.data === undefined);
+  if (project.isPending || members.isPending || isLeaving) {
     return (
       <main className="mx-auto flex min-h-full w-full max-w-3xl flex-col gap-6 p-6 desktop-s:p-8">
         <Link
@@ -300,7 +303,7 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
           {t('subtitle')}
         </Typography>
         {/* Always here: a refused role change must not move the rows under a finger (UL-836). */}
-        <p role="alert" className="min-h-10 text-body-s leading-5 text-danger">
+        <p role="alert" className="min-h-15 desktop-s:min-h-10 text-body-s leading-5 text-danger">
           {roleError ? `${t('changeRoleFailed')}. ${roleError}` : null}
         </p>
       </div>
