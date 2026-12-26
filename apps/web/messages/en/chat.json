@@ -311,6 +311,10 @@
     "submit": "Forward",
     "failed": "Couldn’t forward the message",
     "done": "Message forwarded",
+    "unclearTitle": "The message may have been forwarded",
+    "unclear": "No clear answer. While this window stays open, trying again with the same channel and note makes no second copy. If you close it, check that channel before you forward again.",
+    "unclearClosed": "No clear answer. Check the channel before you forward it again.",
+    "unclearOther": "An earlier try may have gone through. Forwarding now may make a second copy.",
     "openCopy": "Open",
     "groupFallback": "Group conversation"
   },

@@ -2,13 +2,20 @@
 
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { type ChannelType, MESSAGE_BODY_MAX_LENGTH, type MessageResponse } from '@app/contracts';
-import { getSessionStamp, isApiError, useApiErrorText, useMessagesForward } from '@/shared/api';
+import {
+  getApiErrorCode,
+  getSessionStamp,
+  isApiError,
+  useApiErrorText,
+  useMessagesForward,
+} from '@/shared/api';
 import { routes } from '@/shared/config';
 import { uuidv7 } from '@/shared/lib';
 import { Alert, Button, Field, Modal, Select, Textarea } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
+import { doubtAfter, outcomeOf, pairOf } from '../model/forward-attempts';
 import { useForwardTargets } from '../model/forward-targets';
 
 interface ForwardMessageDialogProps {
@@ -23,7 +30,10 @@ interface ForwardMessageDialogProps {
 /**
  * «Forward» (UL-200): one target and an optional note. The copy carries a snapshot of the text and
  * a link to the original; the reader stays where they are and gets a toast with a link to the copy.
- * One `clientMsgId` per opening, so a double submit or a retry after a lost answer is one copy.
+ *
+ * One `clientMsgId` for each target and note while the dialog is open (UL-1036), so going back to
+ * a pair whose answer was lost sends its own key again and gets the stored copy. The keys go with
+ * the dialog; the warning of a lost answer says so.
  */
 export function ForwardMessageDialog({
   workspaceSlug,
@@ -36,26 +46,44 @@ export function ForwardMessageDialog({
   const tCommon = useTranslations('common');
   const errorText = useApiErrorText();
   const router = useRouter();
-  const forward = useMessagesForward();
+  // `always`: offline, the default would queue the request and send it later, also after the
+  // dialog is closed.
+  const forward = useMessagesForward({ mutation: { networkMode: 'always' } });
   const { targets, isPending } = useForwardTargets(workspaceSlug, source, {
     groupFallback: t('groupFallback'),
   });
   const [targetId, setTargetId] = useState<string>();
   const [note, setNote] = useState('');
-  const [clientMsgId, setClientMsgId] = useState(() => uuidv7());
+  const keysRef = useRef(new Map<string, string>());
+  // The pairs that got no clear answer: their copy may exist.
+  const [doubtful, setDoubtful] = useState<ReadonlySet<string>>(() => new Set());
   const [error, setError] = useState<string>();
+  // Goes up when the dialog is closed or removed: an answer to an earlier visit has no dialog.
+  const visitRef = useRef(0);
+  useEffect(
+    () => () => {
+      visitRef.current += 1;
+    },
+    [],
+  );
 
   const available = targets.filter((target) => target.unavailable === undefined);
   const hidesPublic = targets.some((target) => target.unavailable === 'closedToPublic');
   const tooLong = note.length > MESSAGE_BODY_MAX_LENGTH;
   // The copy shows the original's text, never the note of a copy that was forwarded on.
   const preview = message.forwarded?.body ?? message.body;
+  const pair = targetId ? pairOf(targetId, note) : undefined;
+  const isUnclear = pair !== undefined && doubtful.has(pair);
+  // Another pair got no answer: its copy may exist whatever is sent now.
+  const isOtherUnclear = pair !== undefined && !isUnclear && doubtful.size > 0;
 
   const close = () => {
+    visitRef.current += 1;
     setTargetId(undefined);
     setNote('');
     setError(undefined);
-    setClientMsgId(uuidv7());
+    keysRef.current.clear();
+    setDoubtful(new Set());
     onClose();
   };
 
@@ -63,6 +91,15 @@ export function ForwardMessageDialog({
     event.preventDefault();
     if (!targetId || tooLong || forward.isPending) return;
     setError(undefined);
+    // Nothing leaves the browser, so nothing new is in doubt.
+    if (!navigator.onLine) {
+      setError(tCommon('errors.network'));
+      return;
+    }
+    const sent = pairOf(targetId, note);
+    const clientMsgId = keysRef.current.get(sent) ?? uuidv7();
+    keysRef.current.set(sent, clientMsgId);
+    const openVisit = visitRef.current;
     const session = getSessionStamp();
     try {
       const copy = await forward.mutateAsync({
@@ -80,9 +117,27 @@ export function ForwardMessageDialog({
           },
         },
       });
-      close();
+      // A dialog closed meanwhile may have been followed by another one, which must stay.
+      if (openVisit === visitRef.current) close();
     } catch (failure) {
-      setError(isApiError(failure) ? errorText(failure) : tCommon('errors.network'));
+      if (session !== getSessionStamp()) return;
+      const outcome = outcomeOf(failure);
+      const inDoubt = outcome === 'lost' || (outcome === 'refused' && doubtful.has(sent));
+      const text = isApiError(failure) ? errorText(failure) : tCommon('errors.network');
+      if (openVisit !== visitRef.current) {
+        toast(
+          inDoubt
+            ? { palette: 'warning', title: t('unclearTitle'), description: t('unclearClosed') }
+            : { palette: 'danger', title: t('failed'), description: text },
+        );
+        return;
+      }
+      if (getApiErrorCode(failure)?.code === 'message.client_msg_id_reused') {
+        keysRef.current.delete(sent);
+      }
+      setDoubtful((current) => doubtAfter(current, sent, outcome));
+      // The warning tells a lost answer; a refusal has a reason of its own.
+      if (outcome !== 'lost') setError(text);
     }
   };
 
@@ -90,6 +145,14 @@ export function ForwardMessageDialog({
     <Modal isShown={isShown} onClose={close} title={t('title')} size="m">
       {error ? (
         <Alert palette="danger" title={t('failed')} description={error} className="mb-4" />
+      ) : null}
+      {isUnclear ? (
+        <Alert
+          palette="warning"
+          title={t('unclearTitle')}
+          description={t('unclear')}
+          className="mb-4"
+        />
       ) : null}
       <form onSubmit={(event) => void submit(event)} noValidate className="flex flex-col gap-5">
         <blockquote className="line-clamp-4 border-l-2 border-line pl-3 text-body-s text-fg-secondary wrap-anywhere">
@@ -103,14 +166,14 @@ export function ForwardMessageDialog({
             options={available.map((target) => ({ value: target.channelId, label: target.label }))}
             value={targetId ? [targetId] : []}
             onValueChange={(value) => {
+              // A list opened before the request can still be picked from.
+              if (forward.isPending) return;
               setTargetId(value[0]);
               setError(undefined);
-              // A new target is a new copy: a key spent on the previous target (a lost answer)
-              // would be refused there with 409.
-              if (value[0] !== targetId) setClientMsgId(uuidv7());
             }}
             placeholder={isPending ? t('loadingTargets') : t('targetPlaceholder')}
-            disabled={isPending && available.length === 0}
+            // Locked like the note: what the request carries is what stays on screen.
+            disabled={forward.isPending || (isPending && available.length === 0)}
           />
         </Field>
         <Field
@@ -121,11 +184,17 @@ export function ForwardMessageDialog({
             placeholder={t('notePlaceholder')}
             rows={3}
             value={note}
+            // A successful answer closes the dialog: text typed meanwhile would be lost.
+            readOnly={forward.isPending}
+            className="read-only:bg-sunken read-only:text-fg-muted"
             onChange={(event) => {
               setNote(event.target.value);
             }}
           />
         </Field>
+        {isOtherUnclear ? (
+          <Alert palette="warning" role="status" title={t('unclearOther')} />
+        ) : null}
         <div className="flex justify-end gap-3 pt-1">
           <Button type="button" variant="secondary" onClick={close}>
             {tCommon('actions.cancel')}
