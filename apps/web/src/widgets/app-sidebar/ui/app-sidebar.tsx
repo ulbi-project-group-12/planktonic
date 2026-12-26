@@ -132,7 +132,6 @@ export function AppSidebar({
               {t('channels')}
             </NavItem>
             <DirectMessages workspaceSlug={workspaceSlug} />
-            <WorkspaceSettingsNavItem workspaceSlug={workspaceSlug} />
           </>
         ) : (
           <>
@@ -153,6 +152,8 @@ export function AppSidebar({
           </>
         )}
       </nav>
+
+      {workspaceSlug ? <WorkspaceSettingsNavItem workspaceSlug={workspaceSlug} /> : null}
 
       <div
         role="separator"
@@ -176,8 +177,8 @@ export function AppSidebar({
 
 /**
  * The settings link, shown only to OWNER and ADMIN (UL-747): members never see it, and the api
- * still checks `workspace.update` on its own. It renders last in the nav, so appearing once the
- * workspace details resolve moves nothing (UL-836).
+ * still checks `workspace.update` on its own. A footer outside the scrolling nav: the lists that
+ * load there do not move it, and it moves none of them when the role arrives (UL-836).
  */
 function WorkspaceSettingsNavItem({ workspaceSlug }: { workspaceSlug: string }) {
   const t = useTranslations('layout.sidebar');
@@ -187,12 +188,12 @@ function WorkspaceSettingsNavItem({ workspaceSlug }: { workspaceSlug: string }) 
   if (role !== 'OWNER' && role !== 'ADMIN') return null;
   const href = routes.workspaceSettings(workspaceSlug);
   return (
-    <>
+    <div className="shrink-0">
       <Separator className="my-2" />
       <NavItem href={href} active={pathname === href}>
         <Settings className="size-4" />
         {t('workspaceSettings')}
       </NavItem>
-    </>
+    </div>
   );
 }

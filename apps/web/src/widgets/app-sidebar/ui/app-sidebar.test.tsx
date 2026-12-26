@@ -752,6 +752,10 @@ describe('settings link (UL-747)', () => {
     const link = await screen.findByRole('link', { name: 'Настройки пространства' });
     expect(link).toHaveAttribute('href', '/workspaces/settings-team/settings');
     expect(link).toHaveAttribute('aria-current', 'page');
+    // Outside the scrolling nav: the lists that load there must not move it (UL-836).
+    expect(
+      screen.getByRole('navigation', { name: 'Навигация по пространству' }),
+    ).not.toContainElement(link);
   });
 
   it('hides the settings link from a member', async () => {
