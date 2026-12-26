@@ -11818,7 +11818,7 @@ export const getGithubConnectRepositoryUrl = (slug: string, key: string) => {
 };
 
 /**
- * One of the `candidates` of the connection. A project has one repository, and a repository one project: disconnect first to choose another. `visibility` says who sees it from the start.
+ * One of the `candidates` of the connection. A project has one repository, and a repository one project: disconnect first to choose another. `visibility` says who sees it from the start: without it, only the readers of the notification channel (`CHANNEL`).
  * @summary Connect a repository to a project
  */
 export const githubConnectRepository = async (
@@ -11922,7 +11922,7 @@ export type GithubConnectRepositoryMutationVariables = {
 };
 
 /**
- * One of the `candidates` of the connection. A project has one repository, and a repository one project: disconnect first to choose another. `visibility` says who sees it from the start.
+ * One of the `candidates` of the connection. A project has one repository, and a repository one project: disconnect first to choose another. `visibility` says who sees it from the start: without it, only the readers of the notification channel (`CHANNEL`).
  * @summary Connect a repository to a project
  */
 export const useGithubConnectRepository = <

@@ -235,14 +235,14 @@ describe('the repository of a project on the stand (UL-314)', () => {
         url: 'https://github.com/acme/renamed',
       },
       notifyChannel: { id: prs.id, name: prs.name, isArchived: false },
-      visibility: 'PROJECT',
+      visibility: 'CHANNEL',
     });
     await expect(read(at, member.id)).resolves.toMatchObject({
       status: 'connected',
       canManage: false,
     });
     const row = await stand.prisma.projectRepo.findUniqueOrThrow({ where: { projectId: web.id } });
-    expect(row).toMatchObject({ visibility: 'PROJECT', rules: {}, connectedById: admin.id });
+    expect(row).toMatchObject({ visibility: 'CHANNEL', rules: {}, connectedById: admin.id });
     expect(Object.values(row).map(String).join()).not.toContain('ghs_');
 
     const other = await at.channel();
@@ -392,7 +392,7 @@ describe('the repository of a project on the stand (UL-314)', () => {
     for (const write of [
       () => connect(at, at.admin.id, at.prs.id),
       () => change(at, at.admin.id, at.prs.id),
-      () => showTo(at, at.admin.id, 'CHANNEL'),
+      () => showTo(at, at.admin.id, 'PROJECT'),
       () => disconnect(at, at.admin.id),
     ]) {
       const response = await overtaken(setRole('MEMBER'), write);
@@ -406,11 +406,11 @@ describe('the repository of a project on the stand (UL-314)', () => {
     expect(await errorOf(removed)).toEqual([404, 'project.not_found']);
     await expect(stand.prisma.projectRepo.findFirst()).resolves.toMatchObject({
       repoId: 2n,
-      visibility: 'PROJECT',
+      visibility: 'CHANNEL',
     });
   });
 
-  it('a member who cannot read the channel never sees it connected (UL-315)', async () => {
+  it('starts with the readers of the channel, unless the admin opens it (UL-315)', async () => {
     const at = await fixture();
     const { admin, member } = at;
     const closed = await at.channel({
@@ -419,14 +419,21 @@ describe('the repository of a project on the stand (UL-314)', () => {
     });
     const none = { status: 'disconnected', canManage: false };
     await expect(read(at, member.id)).resolves.toEqual(none);
-    const body = { repoId: '1', notifyChannelId: closed.id, visibility: 'CHANNEL' };
-    expect((await send('PUT', at, admin.id, '/repository', body)).status).toBe(204);
-    // No second request: the row was inserted narrow.
-    await expect(read(at, member.id)).resolves.toEqual(none);
-    await expect(read(at, admin.id)).resolves.toMatchObject({
-      status: 'connected',
-      visibility: 'CHANNEL',
-    });
+    for (const [chosen, visibility] of [
+      [{}, 'CHANNEL'],
+      [{ visibility: 'CHANNEL' }, 'CHANNEL'],
+      [{ visibility: 'PROJECT' }, 'PROJECT'],
+    ] as const) {
+      await offer(at.web.id, admin.id);
+      const body = { repoId: '1', notifyChannelId: closed.id, ...chosen };
+      expect((await send('PUT', at, admin.id, '/repository', body)).status).toBe(204);
+      // No second request: the row was inserted this way.
+      const seen = await read(at, member.id);
+      if (visibility === 'CHANNEL') expect(seen).toEqual(none);
+      else expect(seen).toMatchObject({ status: 'connected', notifyChannel: null });
+      await expect(read(at, admin.id)).resolves.toMatchObject({ status: 'connected', visibility });
+      expect((await disconnect(at, admin.id)).status).toBe(204);
+    }
   });
 
   it('changes who sees it alone or with the channel, and all or nothing (UL-315)', async () => {
@@ -439,11 +446,10 @@ describe('the repository of a project on the stand (UL-314)', () => {
       'github.not_connected',
     ]);
     expect((await connect(at, admin.id, prs.id)).status).toBe(204);
-    expect((await showTo(at, admin.id, 'CHANNEL')).status).toBe(204);
-    await expect(stored()).resolves.toMatchObject({
-      visibility: 'CHANNEL',
-      notifyChannelId: prs.id,
-    });
+    for (const visibility of ['PROJECT', 'CHANNEL'] as const) {
+      expect((await showTo(at, admin.id, visibility)).status).toBe(204);
+      await expect(stored()).resolves.toMatchObject({ visibility, notifyChannelId: prs.id });
+    }
     const next = await at.channel();
     expect((await change(at, admin.id, next.id)).status).toBe(204);
     await expect(stored()).resolves.toMatchObject({

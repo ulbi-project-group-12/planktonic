@@ -85,12 +85,17 @@ async function fixture() {
     });
   // API never gets a repository: what WEB must look like to those who may not see its own.
   const [web, api] = [await project('WEB'), await project('API')];
-  const channel = async (type: ChannelType, projectId: string, archivedAt: Date | null = null) => {
-    const members =
-      type === 'PUBLIC' ? [] : (['reader', 'removed', 'gone', 'deactivated'] as const);
+  const channel = async (
+    type: ChannelType,
+    projectId: string,
+    archivedAt: Date | null = null,
+    readers: Person[] = ['reader', 'removed', 'gone', 'deactivated'],
+    workspaceId = workspace.id,
+  ) => {
+    const members = type === 'PUBLIC' ? [] : readers;
     const { id } = await prisma.channel.create({
       data: {
-        workspaceId: workspace.id,
+        workspaceId,
         projectId,
         type,
         name: `c-${randomUUID().slice(0, 8)}`,
@@ -152,6 +157,10 @@ describe('who sees the repository of a project (UL-315)', () => {
     const closed = await at.channel('PRIVATE', at.web.id);
     const open = await at.channel('PUBLIC', at.web.id);
     const now = new Date();
+    // The api stores neither this nor a channel of another project; the rule does not rely on that.
+    const slug = `it-${randomUUID().slice(0, 8)}`;
+    const elsewhere = await stand.prisma.workspace.create({ data: { name: slug, slug } });
+    const foreign = await at.channel('PUBLIC', at.web.id, null, [], elsewhere.id);
     const table: [string, RepoVisibility, string | null, Person[]][] = [
       ['project, private channel', 'PROJECT', closed, inProject],
       ['project, no channel', 'PROJECT', null, inProject],
@@ -171,6 +180,7 @@ describe('who sees the repository of a project (UL-315)', () => {
         inProject,
       ],
       ['channel of another project', 'CHANNEL', await at.channel('PUBLIC', at.api.id), []],
+      ['channel of another workspace', 'CHANNEL', foreign, []],
     ];
     for (const [name, visibility, channelId, expected] of table) {
       const connection = await at.connect(visibility, channelId);
@@ -211,6 +221,36 @@ describe('who sees the repository of a project (UL-315)', () => {
       const access = app.get(AccessService);
       await expect(access.canSeeRepo({ id: userId }, connection)).resolves.toBe(false);
     }
+  });
+
+  it('follows a replaced channel, and closes when the channel is deleted', async () => {
+    const at = await fixture();
+    // The project has private channels only, and its admin reads the second one.
+    const first = await at.channel('PRIVATE', at.web.id);
+    const second = await at.channel('PRIVATE', at.web.id, null, ['member', 'admin']);
+    await at.connect('CHANNEL', first);
+    const seen = () =>
+      Promise.all((['reader', 'member', 'insider'] as const).map((who) => statusFor(at, who)));
+    const change = (body: object) => request(at, 'admin', 'PATCH', '/WEB/github', body);
+    // `insider` is a workspace admin: they see the connection because they manage it.
+    await expect(seen()).resolves.toEqual(['connected', 'disconnected', 'connected']);
+    expect((await change({ notifyChannelId: second })).status).toBe(204);
+    await expect(seen()).resolves.toEqual(['disconnected', 'connected', 'connected']);
+
+    await stand.prisma.channel.delete({ where: { id: second } });
+    await expect(seen()).resolves.toEqual(['disconnected', 'disconnected', 'connected']);
+    const { body } = await request(at, 'admin', 'GET', '/WEB/github');
+    expect(JSON.parse(body)).toMatchObject({
+      status: 'connected',
+      canManage: true,
+      visibility: 'CHANNEL',
+      notifyChannel: null,
+    });
+    const next = await at.channel('PRIVATE', at.web.id, null, ['reader', 'admin']);
+    expect((await change({ notifyChannelId: next })).status).toBe(204);
+    await expect(seen()).resolves.toEqual(['connected', 'disconnected', 'connected']);
+    expect((await change({ visibility: 'PROJECT', repoId: '7' })).status).toBe(204);
+    await expect(seen()).resolves.toEqual(['connected', 'connected', 'connected']);
   });
 
   it('a project admin narrows it, and it closes for the others at once', async () => {

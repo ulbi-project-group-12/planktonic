@@ -1,23 +1,28 @@
 # ADR-0011: Who sees the data of a connected repository
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-26
-- **Participants:** UL-315 implementation (decision draft for lead review)
+- **Participants:** UL-315 implementation (draft); the default was chosen in the lead's main session, to which the lead left it
 - **Ticket:** UL-315
 - **Related:** [ADR-0002](0002-permission-model.md) §3 (`project.repo.manage`, `project.repo.read`) and §4 (reading a channel), [ADR-0007](0007-platform-admin.md) §7 (support sessions). This ADR narrows `project.repo.read`; the rest of ADR-0002 stays as it is.
 
-## Summary for the decision
+## Summary
 
-The members of a project see its connected repository, or, when the project's admin chooses so, only
-those members who can read its notification channel. Workspace owners and admins outside the project
-manage the connection but see no pull request data, and the readers' own rights on GitHub are not
-checked.
+By default only the project members who can read the notification channel see the project's connected
+repository. A manager of the connection can open it to the whole project. Workspace owners and admins
+outside the project manage the connection but see no pull request data, and the readers' own rights
+on GitHub are not checked.
 
-**This differs from the reference architecture** (`.planning/research/STACK.md` §8, "Private repos"),
-which asks for all of it at once: reading the project, reading the notification channel and passing
-`visibility`. Under it a project member outside a private notification channel never sees pull
-request data. Here they do under `PROJECT`, the default, and do not under `CHANNEL`. Accepting this
-ADR replaces that line; keeping the line means that only the `CHANNEL` rule remains.
+**Why this default.** A repository may be private, and the notification channel is where its pull
+requests are announced, so its readers are the circle the admin has already chosen. It is also what
+the reference architecture asks for (`.planning/research/STACK.md` §8, "Private repos"). `PROJECT`
+goes beyond that text, so it takes a manager's explicit choice.
+
+**What the other default would have meant.** With `PROJECT` first, connecting a repository with a
+private channel would show its pull requests to every project member until someone narrowed it, and
+what was seen by then cannot be taken back. The price of the default chosen here is the opposite
+mistake: a member outside the channel sees no repository until a manager opens it or the member joins
+the channel.
 
 ## Context
 
@@ -43,8 +48,8 @@ installed on. So the rule is ours, and it has to be one rule for every place tha
 
    | `project_repos.visibility` | Who                                                                                      |
    | -------------------------- | ---------------------------------------------------------------------------------------- |
-   | `PROJECT` (default)        | every member of the project                                                              |
-   | `CHANNEL`                  | those of them who can read the notification channel (`notify_channel_id`) by ADR-0002 §4 |
+   | `CHANNEL` (default)        | those members who can read the notification channel (`notify_channel_id`) by ADR-0002 §4 |
+   | `PROJECT`                  | every member of the project                                                              |
 
 3. the session is not a support session (ADR-0007 §7), whoever it acts as.
 
@@ -59,6 +64,18 @@ installed on. So the rule is ours, and it has to be one rule for every place tha
 | gone (`NULL`)      | nobody                  | The circle was defined by a channel that no longer exists. Falling back to the project would widen access without anyone deciding it. An admin chooses a new channel or `PROJECT`.                           |
 | archived           | its readers, as before  | Archiving keeps reading (ADR-0002 §5), and nobody can be invited to an archived `PRIVATE` channel while its members can still leave or be removed. Denying would hide nothing: they read the messages there. |
 | of another project | nobody                  | The API never stores one; the rule does not rely on that.                                                                                                                                                    |
+
+When it is unclear who the circle is, the answer is nobody. Those who hold `project.repo.manage` see
+the connection and can change both settings in every one of these cases, so none of them is a dead
+end:
+
+- **No channel chosen.** Connecting requires one, so a connection has none only after its channel is
+  gone (the row above).
+- **Replaced channel.** The circle moves at once: the readers of the new channel see the
+  repository, those who read only the former one do not. Replacing a `PRIVATE`
+  channel with a `PUBLIC` one opens the repository to the project.
+- **Only private channels in the project.** The members of the chosen one see the repository. A
+  manager can choose only a channel they read; one who reads none creates a channel first.
 
 Every reader of the **current** notification channel therefore passes the rule under both values in
 an ordinary session, so a pull request message in that channel needs no filter per person. Two cases
@@ -76,12 +93,12 @@ request. The check makes no call to GitHub.
 
 ### 4. Changing the setting
 
-`PUT …/github/repository` takes an optional `visibility` (`PROJECT` when absent) and stores it in the
-same insert, so a repository connected as `CHANNEL` is never visible to the whole project in
-between. `PATCH …/github` changes it later and must name the repository it was chosen for (`repoId`):
-if another one has been connected since, the answer is `409` and nothing changes. Both are under
-`project.repo.manage`, checked before the transaction and again inside it under the locks of UL-314.
-A project member without that right gets `403`, a person outside the project `404`.
+`PUT …/github/repository` takes an optional `visibility` (`CHANNEL` when absent) and stores it in the
+same insert, so a new repository is never visible to the whole project in between. `PATCH …/github`
+changes it later and must name the repository it was chosen for (`repoId`): if another one has been
+connected since, the answer is `409` and nothing changes. Both are under `project.repo.manage`,
+checked before the transaction and again inside it under the locks of UL-314. A project member
+without that right gets `403`, a person outside the project `404`.
 
 ### 5. What a person who does not pass is told
 
@@ -108,7 +125,13 @@ time.
   messages stay in the channels they were posted to.
 - Moving the notification channel under `CHANNEL` moves the circle with it.
 - The setting belongs to the connection. Disconnecting deletes it, and a new connection starts at
-  `PROJECT` unless the request that connects says otherwise.
+  `CHANNEL` unless the request that connects says otherwise.
+- A task that a pull request moved says "GitHub" in its history, and everyone who reads the task sees
+  that. The entry and the socket events carry the task and its columns only: no repository, pull
+  request or delivery (UL-326, UL-327). So a member who does not pass can infer that a repository is
+  connected and when its events moved a task, but not which repository or pull request it was.
+- The migration that sets the default also narrows existing connections: their `PROJECT` was the old
+  default, not a choice.
 - Accepted risk: the reader's own rights on GitHub are not checked. Whoever connects a repository
   administers it on GitHub (UL-313) and thereby decides that the project may see it. The connection
   also outlives that person's GitHub rights; what keeps it alive is the App's installation.
@@ -122,6 +145,7 @@ time.
 - **Treat a missing notification channel as `PROJECT`.** Deleting a channel would widen access.
 - **Workspace admins pass without project membership.** Contradicts ADR-0002 §3: they manage the
   project without reading its content.
+- **`PROJECT` as the default.** See the summary.
 
 ## Deferred / open questions
 

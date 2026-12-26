@@ -26,7 +26,7 @@ export interface NewProjectRepo extends GithubRepository {
   installationId: string;
   repoId: string;
   notifyChannelId: string;
-  /** `PROJECT` (the column's default) when absent. */
+  /** `CHANNEL` (the column's default) when absent. */
   visibility?: RepoVisibility | undefined;
 }
 

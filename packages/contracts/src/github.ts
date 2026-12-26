@@ -48,7 +48,7 @@ export type GithubRepositoryCandidate = z.infer<typeof GithubRepositoryCandidate
 
 /**
  * Who sees the data of the connected repository: every project member, or only those of them who
- * read the notification channel.
+ * read the notification channel (the default).
  */
 export const RepoVisibilitySchema = z.enum(['PROJECT', 'CHANNEL']);
 
@@ -59,7 +59,7 @@ export const ConnectGithubRepositoryRequestSchema = z.object({
   repoId: GithubIdSchema,
   /** An active PUBLIC or PRIVATE channel of this project that the caller reads. */
   notifyChannelId: z.uuid(),
-  /** `PROJECT` when absent. */
+  /** `CHANNEL` when absent. */
   visibility: RepoVisibilitySchema.optional(),
 });
 

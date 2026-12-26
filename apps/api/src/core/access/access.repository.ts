@@ -337,7 +337,8 @@ export class AccessRepository {
       WHERE r.id = ${projectRepoId}::uuid
         AND (r.visibility = 'PROJECT' OR (r.visibility = 'CHANNEL' AND EXISTS (
           SELECT 1 FROM channels c
-          WHERE c.id = r.notify_channel_id AND c.project_id = p.id
+          WHERE c.id = r.notify_channel_id
+            AND c.project_id = p.id AND c.workspace_id = p.workspace_id
             AND ${this.readableBy(Prisma.raw('viewer.user_id'))}
         )))
     `;

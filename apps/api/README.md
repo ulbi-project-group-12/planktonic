@@ -421,7 +421,7 @@ repositories and a channel for the notifications. The installation is asked, wit
 repository alone, whether it still has it; the token is not stored. A project has one repository
 and a repository one project (`project_repos`, two unique indexes). `PATCH …/github` changes the
 channel, `DELETE …/github/repository` disconnects. Both `PUT` and `PATCH` take `visibility`, who sees
-the repository: `PROJECT` (default) or `CHANNEL`, the readers of the notification channel
+the repository: `CHANNEL` (default), the readers of the notification channel, or `PROJECT`
 ([ADR-0011](../../docs/adr/0011-repository-visibility.md)). A `PATCH` with it names the repository it
 was chosen for (`repoId`) and gets 409 when another one is connected by then. The connection outlives its channel and the
 person who made it.
