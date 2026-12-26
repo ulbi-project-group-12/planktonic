@@ -605,6 +605,20 @@ describe('GithubConnectService (UL-313)', () => {
       });
     });
 
+    it('reads a broken switch as its default and reports it once, without it (UL-316)', async () => {
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const rules = { prOpenedToReview: false, prMergedToDone: 'secret' };
+      test.repo.connected = { ...connected, rules, notifyChannel: channel };
+      for (let read = 0; read < 2; read += 1) {
+        const seen = await test.service.getConnection('acme', 'WEB', 'bob');
+        expect(seen.rules).toEqual({ prOpenedToReview: false, prMergedToDone: true });
+      }
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        'Broken move rules read as defaults: connection connection',
+      );
+      warn.mockRestore();
+    });
+
     it('gives a manager the stored switches and the column of each move (UL-316)', async () => {
       const rules = { prMergedToDone: false, later: 'kept' };
       test.repo.connected = { ...connected, rules, notifyChannel: channel };

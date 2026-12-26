@@ -238,6 +238,9 @@ describe('the repository of a project on the stand (UL-314)', () => {
       },
       notifyChannel: { id: prs.id, name: prs.name, isArchived: false },
       visibility: 'CHANNEL',
+      rules: { prOpenedToReview: true, prMergedToDone: true },
+      // The fixture's projects are made without a board.
+      ruleTargets: { review: null, done: null },
     });
     await expect(read(at, member.id)).resolves.toMatchObject({
       status: 'connected',
@@ -549,6 +552,34 @@ describe('the repository of a project on the stand (UL-314)', () => {
     expect(seen.status).toBe('connected');
     expect(seen).not.toHaveProperty('rules');
     expect(seen).not.toHaveProperty('ruleTargets');
+  });
+
+  it('takes rules with the other fields, all or nothing, for the connected repository only (UL-316)', async () => {
+    const at = await fixture();
+    const { admin, prs } = at;
+    expect((await connect(at, admin.id, prs.id)).status).toBe(204);
+    const patch = (body: object) => send('PATCH', at, admin.id, '', body);
+    const stored = () =>
+      stand.prisma.projectRepo.findUniqueOrThrow({ where: { projectId: at.web.id } });
+    const off = { prMergedToDone: false };
+    const next = await at.channel();
+
+    expect(await errorOf(await patch({ rules: off, repoId: '2', visibility: 'PROJECT' }))).toEqual([
+      409,
+      'github.repo_changed',
+    ]);
+    await expectInvalidChannel(
+      await patch({ rules: off, repoId: '1', notifyChannelId: randomUUID() }),
+    );
+    await expect(stored()).resolves.toMatchObject({ rules: {}, visibility: 'CHANNEL' });
+
+    const body = { rules: off, repoId: '1', visibility: 'PROJECT', notifyChannelId: next.id };
+    expect((await patch(body)).status).toBe(204);
+    await expect(stored()).resolves.toMatchObject({
+      rules: off,
+      visibility: 'PROJECT',
+      notifyChannelId: next.id,
+    });
   });
 
   it('two admins who turn different switches at once both win (UL-316)', async () => {

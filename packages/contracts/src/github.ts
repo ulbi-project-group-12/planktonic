@@ -65,10 +65,16 @@ export const ConnectGithubRepositoryRequestSchema = z.object({
 
 export type ConnectGithubRepositoryRequest = z.infer<typeof ConnectGithubRepositoryRequestSchema>;
 
+/**
+ * A stored switch: its default when the key is missing, and also when the value is not a boolean,
+ * so that one broken key stops neither the settings nor the worker.
+ */
+const storedRule = (fallback: boolean) => z.boolean().default(fallback).catch(fallback);
+
 /** What a pull request does to its task; a stored connection without a key uses the default. */
 export const RepoRulesSchema = z.object({
-  prOpenedToReview: z.boolean().default(true),
-  prMergedToDone: z.boolean().default(true),
+  prOpenedToReview: storedRule(true),
+  prMergedToDone: storedRule(true),
 });
 
 export type RepoRules = z.infer<typeof RepoRulesSchema>;
