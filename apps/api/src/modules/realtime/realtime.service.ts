@@ -7,7 +7,7 @@ import type { Env } from '../../core/config/env.js';
 import { INSTANCE_ID } from '../../core/instance/instance-id.provider.js';
 import type { LocalRealtimeEmitter } from '../../core/realtime/local-realtime-emitter.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
-import type { TaskReadersScope } from '../../core/realtime/relay-message.js';
+import type { PeopleScope, TaskReadersScope } from '../../core/realtime/relay-message.js';
 import { sessionRoom, userRoom } from '../../core/realtime/rooms.js';
 import { SessionSockets } from '../../core/realtime/session-sockets.js';
 import type { AppSocket } from './realtime.gateway.js';
@@ -221,6 +221,39 @@ export class RealtimeService
     } catch (error) {
       this.logger.error(
         `Dropped ${event} for channel ${channelId}: could not read its readers`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      return [];
+    }
+  }
+
+  async publishToPeople<E extends keyof ServerToClientEvents>(
+    scope: PeopleScope,
+    event: E,
+    ...args: Parameters<ServerToClientEvents[E]>
+  ): Promise<void> {
+    const sessions = await this.peopleSessions(scope, event);
+    if (sessions.length === 0) return;
+    this.emit(sessions.map(sessionRoom), event, { local: false }, ...args);
+  }
+
+  async emitLocalToPeople(
+    scope: PeopleScope,
+    event: keyof ServerToClientEvents,
+    payload: unknown,
+  ): Promise<void> {
+    const sessions = await this.peopleSessions(scope, event);
+    if (sessions.length === 0) return;
+    this.emit(sessions.map(sessionRoom), event, { local: true }, ...relayedArgs(payload));
+  }
+
+  /** The sessions of the scope's people; none (logged) if they cannot be read. */
+  private async peopleSessions(scope: PeopleScope, event: string): Promise<string[]> {
+    try {
+      return await this.access.listPeopleSessionIds(scope);
+    } catch (error) {
+      this.logger.error(
+        `Dropped ${event} for the people of channel ${scope.channelId}: could not read them`,
         error instanceof Error ? error.stack : String(error),
       );
       return [];

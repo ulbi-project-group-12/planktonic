@@ -729,6 +729,19 @@ export class AccessService {
     return rows.map(({ id }) => id);
   }
 
+  /**
+   * `listReaderSessionIds` without the support sessions (UL-330). With `projectRepoId`, nobody once
+   * the channel is not that repository's notification channel: its readers are project members, so
+   * they pass `canSeeRepoFacts` under both visibilities. One query, one snapshot.
+   */
+  async listPeopleSessionIds(scope: {
+    channelId: string;
+    projectRepoId?: string;
+  }): Promise<string[]> {
+    const rows = await this.repository.listPeopleSessionIds(scope);
+    return rows.map(({ id }) => id);
+  }
+
   /** The ids among `sessionIds` that are still live, for the socket check of ADR-0006 (UL-810). */
   async listLiveSessionIds(sessionIds: string[]): Promise<string[]> {
     const rows = await this.repository.listLiveSessionIds(sessionIds);
