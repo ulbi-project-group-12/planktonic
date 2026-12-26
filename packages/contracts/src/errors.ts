@@ -281,11 +281,13 @@ export const ERROR_MESSAGES = {
 
   // The AI assistant (UL-383). `ai.queue_timeout`, `ai.generation_failed` and `ai.provider_*` end
   // a request in ERROR (`AiRequest.error`); the others are answers of the `/ai/requests` routes.
+  // `ai.disabled` (the admin's switch `ai.enabled`, UL-868) is both.
   'ai.request_not_found': 'AI request not found',
   'ai.request_already_finished': 'The AI request has already finished',
   // The shared daily quota of the server (body: `AiQuotaExhaustedResponse`), not the per-user
   // limit `request.rate_limited`: clients show the two with different texts.
   'ai.quota_exhausted': 'The daily AI limit is reached',
+  'ai.disabled': 'The AI assistant is switched off',
   'ai.queue_timeout': 'The AI request waited too long in the queue',
   'ai.generation_failed': 'The AI could not prepare an answer',
   // The workspace's own provider (UL-537).

@@ -18,6 +18,7 @@ import { MetricsService } from '../../src/core/metrics/metrics.service.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
 import type { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
+import { SettingsService } from '../../src/core/settings/settings.service.js';
 import { AiCancelBus } from '../../src/modules/ai/ai-cancel.bus.js';
 import { AiGenerateProcessor } from '../../src/modules/ai/ai-generate.processor.js';
 import type { AiModelBreaker } from '../../src/modules/ai/ai-model-breaker.js';
@@ -128,6 +129,7 @@ function worker({ onAcquire }: { onAcquire?: () => Promise<unknown> } = {}): AiG
     [new TaskDraftsHandler(new AiSourcesRepository(prisma), chain)],
     gate,
     new MetricsService(),
+    app.get(SettingsService),
   );
 }
 

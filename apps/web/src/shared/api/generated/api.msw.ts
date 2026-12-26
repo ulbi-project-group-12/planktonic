@@ -93,6 +93,7 @@ import type {
   AiRequestCreate401,
   AiRequestCreate403,
   AiRequestCreate404,
+  AiRequestCreate503,
   AiRequestCreateBody,
   AiRequestGet400,
   AiRequestGet401,
@@ -18934,6 +18935,7 @@ export const getAiRequestCreateResponseMock = (
   error: faker.helpers.arrayElement([
     {
       code: faker.helpers.arrayElement([
+        'ai.disabled',
         'ai.queue_timeout',
         'ai.generation_failed',
         'ai.provider_unauthorized',
@@ -19056,6 +19058,7 @@ export const getAiRequestCreateResponseMock201 = (
   error: faker.helpers.arrayElement([
     {
       code: faker.helpers.arrayElement([
+        'ai.disabled',
         'ai.queue_timeout',
         'ai.generation_failed',
         'ai.provider_unauthorized',
@@ -19173,6 +19176,27 @@ export const getAiRequestCreateResponseMock429 = ():
     },
   ]);
 
+export const getAiRequestCreateResponseMock503 = (
+  overrideResponse: Partial<Extract<AiRequestCreate503, object>> = {},
+): AiRequestCreate503 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
 export const getAiRequestGetResponseMock = (
   overrideResponse: Partial<Extract<AiRequest, object>> = {},
 ): AiRequest => ({
@@ -19276,6 +19300,7 @@ export const getAiRequestGetResponseMock = (
   error: faker.helpers.arrayElement([
     {
       code: faker.helpers.arrayElement([
+        'ai.disabled',
         'ai.queue_timeout',
         'ai.generation_failed',
         'ai.provider_unauthorized',
@@ -19398,6 +19423,7 @@ export const getAiRequestGetResponseMock200 = (
   error: faker.helpers.arrayElement([
     {
       code: faker.helpers.arrayElement([
+        'ai.disabled',
         'ai.queue_timeout',
         'ai.generation_failed',
         'ai.provider_unauthorized',
@@ -19577,6 +19603,7 @@ export const getAiRequestCancelResponseMock = (
   error: faker.helpers.arrayElement([
     {
       code: faker.helpers.arrayElement([
+        'ai.disabled',
         'ai.queue_timeout',
         'ai.generation_failed',
         'ai.provider_unauthorized',
@@ -19699,6 +19726,7 @@ export const getAiRequestCancelResponseMock200 = (
   error: faker.helpers.arrayElement([
     {
       code: faker.helpers.arrayElement([
+        'ai.disabled',
         'ai.queue_timeout',
         'ai.generation_failed',
         'ai.provider_unauthorized',
@@ -44436,6 +44464,30 @@ export const getAiRequestCreateMockHandler429 = (
             : overrideResponse
           : getAiRequestCreateResponseMock429(),
         { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getAiRequestCreateMockHandler503 = (
+  overrideResponse?:
+    | AiRequestCreate503
+    | ((
+        info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0],
+      ) => Promise<AiRequestCreate503> | AiRequestCreate503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<PathParams, AiRequestCreateBody>(
+    '*/api/ai/requests',
+    async (info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getAiRequestCreateResponseMock503(),
+        { status: 503 },
       );
     },
     options,

@@ -38,7 +38,15 @@ const MIN_WAIT_MS = 1_000;
 /** How long to wait for the job that is trying the only model left: its call may take minutes. */
 const PROBE_WAIT_MS = 10_000;
 
-export type AiChainRequest<T> = Omit<AiChatRequest<T>, 'model' | 'fallback' | 'timeoutMs'> & {
+export type AiChainRequest<T> = Omit<
+  AiChatRequest<T>,
+  'model' | 'fallback' | 'timeoutMs' | 'beforeSend'
+> & {
+  /**
+   * Required: the last check of access and of the switch `ai.enabled` before each model is asked. A
+   * handler passes its `confirmAccess`.
+   */
+  beforeSend: () => Promise<void>;
   /** When the user asked (`AiRequest.createdAt`): bounds the wait for overloaded models. */
   askedAt: Date;
   /** When the run ends (`AiHandlerContext.deadlineAt`): bounds each call. */

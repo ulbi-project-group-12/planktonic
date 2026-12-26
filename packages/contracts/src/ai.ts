@@ -218,6 +218,7 @@ export type AiResult = z.infer<typeof AiResult>;
  * shows its text from the same `errors.api` dictionary as any api error.
  */
 export const AI_REQUEST_ERROR_CODES = [
+  'ai.disabled',
   'ai.queue_timeout',
   'ai.generation_failed',
   'ai.provider_unauthorized',

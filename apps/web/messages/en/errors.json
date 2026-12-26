@@ -312,6 +312,7 @@
       "request_not_found": "This AI request was not found.",
       "request_already_finished": "This AI request has already finished.",
       "quota_exhausted": "The AI limit for today is reached.",
+      "disabled": "The AI assistant is switched off by the platform administrator.",
       "queue_timeout": "The assistant was too busy and did not get to this request. Try again.",
       "generation_failed": "The assistant could not prepare an answer. Try again.",
       "provider_unauthorized": "The AI provider of this workspace rejected its access key.",

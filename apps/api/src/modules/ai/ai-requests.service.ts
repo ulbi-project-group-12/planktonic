@@ -59,6 +59,9 @@ export class AiRequestsService {
     let earlier = await this.repository.findByClientRequestId(userId, body.clientRequestId);
     const priority = AI_KIND_PRIORITY[body.kind];
     if (!earlier) {
+      // Before both limits: a refused request spends neither. This process may know the switch late
+      // or not at all yet; the worker asks again before every call (AiGenerateProcessor).
+      if (!this.settings.get('ai.enabled')) throw apiError(503, 'ai.disabled');
       assertKindAcceptsScope(body.kind, scope);
       // The spent day first: a request it refuses must not count against the user's own limit.
       const refusal = await this.spentDayRefusal(priority);
