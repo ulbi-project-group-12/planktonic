@@ -206,6 +206,15 @@ describe('AccessService', () => {
     ]);
   });
 
+  it('decides a workspace update from the given role alone, for the check under the row lock', () => {
+    expect([OWNER, ADMIN, MEMBER, null].map((role) => service.canUpdateWorkspace(role))).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
+
   it('decides invite creation from the given roles alone, for the check under the row lock', () => {
     const allowed = [OWNER, ADMIN, MEMBER, null].flatMap((role) =>
       [OWNER, ADMIN, MEMBER, undefined]

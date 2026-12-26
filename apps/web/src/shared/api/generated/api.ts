@@ -953,6 +953,12 @@ import type {
   WorkspaceTransferOwnership403,
   WorkspaceTransferOwnership404,
   WorkspaceTransferOwnership409,
+  WorkspaceUpdate200,
+  WorkspaceUpdate400,
+  WorkspaceUpdate401,
+  WorkspaceUpdate403,
+  WorkspaceUpdate404,
+  WorkspaceUpdateBody,
 } from './models';
 
 import { apiFetch } from '../http-client';
@@ -22204,6 +22210,120 @@ export function useWorkspaceGetBySlug<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getWorkspaceUpdateUrl = (slug: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}`;
+};
+
+/**
+ * @summary Update a workspace
+ */
+export const workspaceUpdate = async (
+  slug: string,
+  workspaceUpdateBody: WorkspaceUpdateBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<WorkspaceUpdate200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<WorkspaceUpdate200>(getWorkspaceUpdateUrl(slug), {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(workspaceUpdateBody),
+  });
+};
+
+export const getWorkspaceUpdateMutationKey = () => ['workspaceUpdate'] as const;
+
+export const getWorkspaceUpdateMutationOptions = <
+  TError = ErrorType<
+    WorkspaceUpdate400 | WorkspaceUpdate401 | WorkspaceUpdate403 | WorkspaceUpdate404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof workspaceUpdate>>,
+    TError,
+    WorkspaceUpdateMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof workspaceUpdate>>,
+  TError,
+  WorkspaceUpdateMutationVariables,
+  TContext
+> => {
+  const mutationKey = getWorkspaceUpdateMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof workspaceUpdate>>,
+    WorkspaceUpdateMutationVariables
+  > = (props) => {
+    const { slug, data } = props ?? {};
+
+    return workspaceUpdate(slug, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WorkspaceUpdateMutationResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceUpdate>>
+>;
+export type WorkspaceUpdateMutationBody = WorkspaceUpdateBody;
+export type WorkspaceUpdateMutationError = ErrorType<
+  WorkspaceUpdate400 | WorkspaceUpdate401 | WorkspaceUpdate403 | WorkspaceUpdate404
+>;
+export type WorkspaceUpdateMutationVariables = { slug: string; data: WorkspaceUpdateBody };
+
+/** @summary Update a workspace */
+export const useWorkspaceUpdate = <
+  TError = ErrorType<
+    WorkspaceUpdate400 | WorkspaceUpdate401 | WorkspaceUpdate403 | WorkspaceUpdate404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof workspaceUpdate>>,
+      TError,
+      WorkspaceUpdateMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof workspaceUpdate>>,
+  TError,
+  WorkspaceUpdateMutationVariables,
+  TContext
+> => {
+  return useMutation(getWorkspaceUpdateMutationOptions(options), queryClient);
+};
 
 export const getWorkspaceListMembersUrl = (slug: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/members`;

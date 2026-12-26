@@ -929,6 +929,12 @@ import type {
   WorkspaceTransferOwnership403,
   WorkspaceTransferOwnership404,
   WorkspaceTransferOwnership409,
+  WorkspaceUpdate200,
+  WorkspaceUpdate400,
+  WorkspaceUpdate401,
+  WorkspaceUpdate403,
+  WorkspaceUpdate404,
+  WorkspaceUpdateBody,
 } from './models';
 
 export const getConfigMobileResponseMock = (
@@ -20969,6 +20975,102 @@ export const getWorkspaceGetBySlugResponseMock401 = (
 export const getWorkspaceGetBySlugResponseMock404 = (
   overrideResponse: Partial<Extract<WorkspaceGetBySlug404, object>> = {},
 ): WorkspaceGetBySlug404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceUpdateResponseMock = (
+  overrideResponse: Partial<Extract<WorkspaceUpdate200, object>> = {},
+): WorkspaceUpdate200 => ({
+  id: faker.string.uuid(),
+  name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  slug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+  ...overrideResponse,
+});
+
+export const getWorkspaceUpdateResponseMock200 = (
+  overrideResponse: Partial<Extract<WorkspaceUpdate200, object>> = {},
+): WorkspaceUpdate200 => ({
+  id: faker.string.uuid(),
+  name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  slug: faker.helpers.fromRegExp('^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$'),
+  ...overrideResponse,
+});
+
+export const getWorkspaceUpdateResponseMock400 = (
+  overrideResponse: Partial<Extract<WorkspaceUpdate400, object>> = {},
+): WorkspaceUpdate400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getWorkspaceUpdateResponseMock401 = (
+  overrideResponse: Partial<Extract<WorkspaceUpdate401, object>> = {},
+): WorkspaceUpdate401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceUpdateResponseMock403 = (
+  overrideResponse: Partial<Extract<WorkspaceUpdate403, object>> = {},
+): WorkspaceUpdate403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getWorkspaceUpdateResponseMock404 = (
+  overrideResponse: Partial<Extract<WorkspaceUpdate404, object>> = {},
+): WorkspaceUpdate404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -47425,6 +47527,150 @@ export const getWorkspaceGetBySlugMockHandler404 = (
   );
 };
 
+export const getWorkspaceUpdateMockHandler = (
+  overrideResponse?:
+    | WorkspaceUpdate200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceUpdateBody>>[0],
+      ) => Promise<WorkspaceUpdate200> | WorkspaceUpdate200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string }, WorkspaceUpdateBody>(
+    '*/api/workspaces/:slug',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceUpdateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceUpdateResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceUpdateMockHandler200 = (
+  overrideResponse?:
+    | WorkspaceUpdate200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceUpdateBody>>[0],
+      ) => Promise<WorkspaceUpdate200> | WorkspaceUpdate200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string }, WorkspaceUpdateBody>(
+    '*/api/workspaces/:slug',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceUpdateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceUpdateResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceUpdateMockHandler400 = (
+  overrideResponse?:
+    | WorkspaceUpdate400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceUpdateBody>>[0],
+      ) => Promise<WorkspaceUpdate400> | WorkspaceUpdate400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string }, WorkspaceUpdateBody>(
+    '*/api/workspaces/:slug',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceUpdateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceUpdateResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceUpdateMockHandler401 = (
+  overrideResponse?:
+    | WorkspaceUpdate401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceUpdateBody>>[0],
+      ) => Promise<WorkspaceUpdate401> | WorkspaceUpdate401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string }, WorkspaceUpdateBody>(
+    '*/api/workspaces/:slug',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceUpdateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceUpdateResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceUpdateMockHandler403 = (
+  overrideResponse?:
+    | WorkspaceUpdate403
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceUpdateBody>>[0],
+      ) => Promise<WorkspaceUpdate403> | WorkspaceUpdate403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string }, WorkspaceUpdateBody>(
+    '*/api/workspaces/:slug',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceUpdateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceUpdateResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getWorkspaceUpdateMockHandler404 = (
+  overrideResponse?:
+    | WorkspaceUpdate404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceUpdateBody>>[0],
+      ) => Promise<WorkspaceUpdate404> | WorkspaceUpdate404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string }, WorkspaceUpdateBody>(
+    '*/api/workspaces/:slug',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }, WorkspaceUpdateBody>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getWorkspaceUpdateResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
 export const getWorkspaceListMembersMockHandler = (
   overrideResponse?:
     | WorkspaceListMembers200Item[]
@@ -50711,6 +50957,7 @@ export const getApiMock = () => [
   getWorkspaceListMockHandler(),
   getWorkspaceCreateMockHandler(),
   getWorkspaceGetBySlugMockHandler(),
+  getWorkspaceUpdateMockHandler(),
   getWorkspaceListMembersMockHandler(),
   getWorkspaceGetPresenceMockHandler(),
   getWorkspaceRemoveMemberMockHandler(),

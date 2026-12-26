@@ -38,6 +38,7 @@ import {
   type ProjectDetailsResponse,
   ProjectDetailsResponseSchema,
   type UpdateProjectRequest,
+  type UpdateWorkspaceRequest,
   type WorkspaceDetailsResponse,
   WorkspaceDetailsResponseSchema,
   type WorkspaceMember,
@@ -116,6 +117,34 @@ export class WorkspaceService {
       throw new ConflictException(response);
     }
     return WorkspaceResponseSchema.parse(workspace);
+  }
+
+  async update(
+    slug: string,
+    input: UpdateWorkspaceRequest,
+    userId: string,
+  ): Promise<WorkspaceResponse> {
+    const workspace = await this.repository.findBySlug(slug);
+    const user = { id: userId };
+    if (
+      !workspace ||
+      !(await this.access.can(user, 'workspace.read', { workspaceId: workspace.id }))
+    ) {
+      throw apiError(404, 'workspace.not_found');
+    }
+    if (!(await this.access.can(user, 'workspace.update', { workspaceId: workspace.id }))) {
+      // Removed since the read check above: the workspace is hidden from them now.
+      if (!(await this.access.can(user, 'workspace.read', { workspaceId: workspace.id }))) {
+        throw apiError(404, 'workspace.not_found');
+      }
+      throw apiError(403, 'workspace.update_forbidden');
+    }
+    const updated = await this.repository.updateWorkspace(workspace.id, userId, input, (role) =>
+      this.access.canUpdateWorkspace(role),
+    );
+    if (updated === 'forbidden') throw apiError(403, 'workspace.update_forbidden');
+    if (!updated) throw apiError(404, 'workspace.not_found');
+    return WorkspaceResponseSchema.parse(updated);
   }
 
   async listMembers(slug: string, userId: string): Promise<ListWorkspaceMembersResponse> {
