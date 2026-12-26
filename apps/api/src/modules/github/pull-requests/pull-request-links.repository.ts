@@ -2,7 +2,9 @@ import type { Prisma } from '../../../generated/prisma/client.js';
 import { parsePullRequestTaskLinks, type PullRequestLinkInput } from '../../tasks/pr-task-links.js';
 import {
   limitTaskLinks,
+  MAX_TASK_KEYS,
   planTaskLinks,
+  rankTaskKeys,
   type TaskLink,
   type TaskLinkChanges,
 } from './pull-request-links.js';
@@ -32,23 +34,36 @@ export async function syncTaskLinks(
     where: { id: projectId },
     select: { key: true },
   });
-  const named = parsePullRequestTaskLinks({ ...text, projectKey });
-  const kept = limitTaskLinks(named);
-  const numbers = kept.map(({ number }) => number);
-  // The locked rows themselves: a task deleted while this waited is not among them.
-  const tasks = await tx.$queryRaw<{ id: string; number: number }[]>`
-    SELECT id, number FROM tasks
-    WHERE project_id = ${projectId}::uuid AND (
-      number = ANY(${numbers}::int[])
-      OR id IN (SELECT task_id FROM task_pull_requests WHERE pull_request_id = ${pullRequestId}::uuid)
-    )
-    ORDER BY id
-    FOR UPDATE`;
-  const taskIds = new Map(tasks.map(({ id, number }) => [number, id]));
-  const wanted = kept.flatMap(({ number, source, drives }): TaskLink[] => {
+  const named = rankTaskKeys(parsePullRequestTaskLinks({ ...text, projectKey }));
+  const linked = await tx.taskPullRequest.findMany({
+    where: { pullRequestId },
+    select: { taskId: true, manual: true },
+  });
+  const linkedIds = linked.map(({ taskId }) => taskId);
+  // Without a lock: this only decides which tasks to lock, so that a key without a task does not
+  // take the place of one that has it.
+  const numbers = named.slice(0, MAX_TASK_KEYS).map(({ number }) => number);
+  const found = await tx.task.findMany({
+    where: { projectId, OR: [{ number: { in: numbers } }, { id: { in: linkedIds } }] },
+    select: { id: true, number: true },
+  });
+  const taskIds = new Map(found.map(({ id, number }) => [number, id]));
+  const existing = named.flatMap(({ number, source, drives }): TaskLink[] => {
     const taskId = taskIds.get(number);
     return taskId === undefined ? [] : [{ taskId, source, drives }];
   });
+  const manual = new Set(linked.filter((link) => link.manual).map(({ taskId }) => taskId));
+  const kept = limitTaskLinks(existing, manual);
+  const unread = named.slice(MAX_TASK_KEYS).filter(({ number }) => !taskIds.has(number)).length;
+
+  // The locked rows themselves: a task deleted since the lookup is not among them.
+  const lockIds = [...new Set([...linkedIds, ...kept.map(({ taskId }) => taskId)])];
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM tasks WHERE id = ANY(${lockIds}::uuid[])
+    ORDER BY id
+    FOR UPDATE`;
+  const locked = new Set(rows.map(({ id }) => id));
+  const wanted = kept.filter(({ taskId }) => locked.has(taskId));
   // After the locks: the links of a task deleted meanwhile are gone too.
   const stored = await tx.taskPullRequest.findMany({
     where: { pullRequestId },
@@ -74,6 +89,6 @@ export async function syncTaskLinks(
     driving: wanted.filter(({ drives }) => drives).map(({ taskId }) => taskId),
     newlyDriving: firstSight ? [] : newlyDriving,
     changed: [...create, ...update].map(({ taskId }) => taskId).concat(remove),
-    dropped: named.length - kept.length,
+    dropped: existing.length - kept.length + unread,
   };
 }

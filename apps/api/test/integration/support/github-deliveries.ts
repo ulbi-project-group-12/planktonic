@@ -20,7 +20,7 @@ import {
 import { fixtureBody } from '../../fixtures/github-webhooks/send.js';
 import { waitingOn } from './locks.js';
 import type { Stand } from './stand.js';
-import { LOCK_HOLD_TIMEOUT_MS, waitFor } from './wait.js';
+import { LOCK_HOLD_TIMEOUT_MS, WAIT, waitFor } from './wait.js';
 
 // The ids of the fixtures.
 const REPO = 186853002;
@@ -152,7 +152,7 @@ export function useGithubDeliveries(stand: Stand) {
   async function overtaken(
     write: (tx: Prisma.TransactionClient) => Promise<unknown>,
     deliveryId: string,
-    whileWaiting: (deliveryPid: number) => Promise<void> = () => Promise.resolve(),
+    whileWaiting?: (deliveryPid: number) => Promise<void>,
   ): Promise<GithubDeliveryResult> {
     const { result } = await stand.prisma.$transaction(
       async (tx) => {
@@ -165,10 +165,11 @@ export function useGithubDeliveries(stand: Stand) {
           if (waiting === null) throw new Error('The delivery does not wait for the held row yet');
           return waiting;
         });
-        await whileWaiting(pid);
+        await whileWaiting?.(pid);
         return { result: pending };
       },
-      { timeout: LOCK_HOLD_TIMEOUT_MS },
+      // `whileWaiting` can hold a second wait: such a test takes `caseTimeout(2)`.
+      { timeout: LOCK_HOLD_TIMEOUT_MS + (whileWaiting ? WAIT.timeout : 0) },
     );
     return result;
   }

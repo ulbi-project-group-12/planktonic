@@ -12,7 +12,7 @@ import {
 } from './support/github-deliveries.js';
 import { waitingOn } from './support/locks.js';
 import { useStand } from './support/stand.js';
-import { waitFor } from './support/wait.js';
+import { caseTimeout, waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
 const { store, run, deliver, overtaken, failOnceBeforeDone, transactions, lastApplied } =
@@ -106,6 +106,32 @@ describe('the links of a pull request on the stand (UL-325)', () => {
     // APP-2 exists, in a project this repository is not connected to.
     await deliver('opened', { pr: titled('WEB-99 APP-2 WEB-1') });
     expect(await links()).toEqual([link('WEB-1')]);
+  });
+
+  it('does not count keys without a task towards the limit', async () => {
+    const { columnId } = await stand.prisma.task.findUniqueOrThrow({ where: { id: web[0]! } });
+    await stand.prisma.task.create({
+      data: {
+        projectId: projects[0]!,
+        number: 200,
+        title: 'Task 200',
+        authorId: DEFAULT_AUTHOR_ID,
+        columnId,
+        position: 'a5',
+      },
+    });
+    const missing = Array.from({ length: 60 }, (_, index) => `WEB-${String(index + 10)}`);
+    await deliver('opened', { pr: { body: `${missing.join(' ')} WEB-200` } });
+    expect(await links()).toEqual([link('WEB-200', 'BODY', false)]);
+    expect(lastApplied()?.links?.dropped).toBe(0);
+  });
+
+  it('looks up a bounded number of keys, a key in the title first', async () => {
+    const missing = Array.from({ length: 1100 }, (_, index) => `WEB-${String(index + 10)}`);
+    await deliver('opened', { pr: { title: 'WEB-3', body: `WEB-1 ${missing.join(' ')}` } });
+    expect(await links()).toEqual([link('WEB-1', 'BODY', false), link('WEB-3')]);
+    // 1102 keys, of which 1000 were looked up.
+    expect(lastApplied()?.links?.dropped).toBe(102);
   });
 
   it.each([
@@ -224,50 +250,58 @@ describe('the links of a pull request on the stand (UL-325)', () => {
     expect(transactions()).toBe(2);
   });
 
-  it('runs two events of one repository one after another, without a deadlock', async () => {
-    await deliver('opened', { number: 1 });
-    await deliver('opened', { number: 2 });
-    const first = await store('edited', { at: 2, number: 1, pr: titled('WEB-1') });
-    const second = await store('edited', { at: 2, number: 2, pr: titled('WEB-1') });
-    const before = transactions();
-    let other: Promise<unknown> | undefined;
-    // Both records are held, so the first event stops with the connection's row locked. The second
-    // must wait for that row: were the lock shared, both would hold it and then both write it.
-    const result = await overtaken(
-      (tx) => tx.$queryRaw`SELECT id FROM pull_requests FOR UPDATE`,
-      first,
-      async (firstPid) => {
-        other = run(second);
-        other.catch(() => undefined);
-        await waitFor(async () => {
-          if ((await waitingOn(stand.prisma, firstPid)) === null) {
-            throw new Error('The second event does not wait for the first one yet');
-          }
-        });
-      },
-    );
-    expect(result).toBe('DONE');
-    await expect(other).resolves.toBe('DONE');
-    // A deadlock would be retried and pass unseen.
-    expect(transactions() - before).toBe(2);
-  });
+  it(
+    'runs two events of one repository one after another, without a deadlock',
+    async () => {
+      await deliver('opened', { number: 1 });
+      await deliver('opened', { number: 2 });
+      const first = await store('edited', { at: 2, number: 1, pr: titled('WEB-1') });
+      const second = await store('edited', { at: 2, number: 2, pr: titled('WEB-1') });
+      const before = transactions();
+      let other: Promise<unknown> | undefined;
+      // Both records are held, so the first event stops with the connection's row locked. The second
+      // must wait for that row: were the lock shared, both would hold it and then both write it.
+      const result = await overtaken(
+        (tx) => tx.$queryRaw`SELECT id FROM pull_requests FOR UPDATE`,
+        first,
+        async (firstPid) => {
+          other = run(second);
+          other.catch(() => undefined);
+          await waitFor(async () => {
+            if ((await waitingOn(stand.prisma, firstPid)) === null) {
+              throw new Error('The second event does not wait for the first one yet');
+            }
+          });
+        },
+      );
+      expect(result).toBe('DONE');
+      await expect(other).resolves.toBe('DONE');
+      // A deadlock would be retried and pass unseen.
+      expect(transactions() - before).toBe(2);
+    },
+    caseTimeout(2),
+  );
 
-  it('locks the tasks by id before it writes a link', async () => {
-    const [high, , low] = web as [string, string, string];
-    const id = await store('opened', { pr: titled('WEB-1 WEB-3') });
-    // An edit of the task: writing a link alone would not wait for it.
-    const result = await overtaken(
-      (tx) => tx.task.update({ where: { id: low }, data: { version: { increment: 1 } } }),
-      id,
-      async () => {
-        const free = await stand.prisma.$queryRaw<unknown[]>`
+  it(
+    'locks the tasks by id before it writes a link',
+    async () => {
+      const [high, , low] = web as [string, string, string];
+      const id = await store('opened', { pr: titled('WEB-1 WEB-3') });
+      // An edit of the task: writing a link alone would not wait for it.
+      const result = await overtaken(
+        (tx) => tx.task.update({ where: { id: low }, data: { version: { increment: 1 } } }),
+        id,
+        async () => {
+          const free = await stand.prisma.$queryRaw<unknown[]>`
           SELECT id FROM tasks WHERE id = ${high}::uuid FOR UPDATE SKIP LOCKED`;
-        expect(free).toHaveLength(1);
-      },
-    );
-    expect(result).toBe('DONE');
-    expect(await links()).toEqual([link('WEB-1'), link('WEB-3')]);
-  });
+          expect(free).toHaveLength(1);
+        },
+      );
+      expect(result).toBe('DONE');
+      expect(await links()).toEqual([link('WEB-1'), link('WEB-3')]);
+    },
+    caseTimeout(2),
+  );
 
   it('goes on without a task that is deleted while the event waits for it', async () => {
     await deliver('opened', { pr: titled('WEB-1') });

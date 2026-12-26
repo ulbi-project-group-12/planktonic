@@ -9,9 +9,9 @@ import { parsePullRequestPayload, snapshotOf } from './pull-request-payload.js';
 import { PullRequestsRepository } from './pull-requests.repository.js';
 
 /**
- * Keeps the record of a pull request (UL-322) and its links to tasks (UL-325) current. The route has checked the signature; the
- * event is ours when its repository and its installation are those of one connection. Safe to run
- * again for one delivery: the same event leaves the same record.
+ * Keeps the record of a pull request (UL-322) and its links to tasks (UL-325) current. The route
+ * has checked the signature; the event is ours when its repository and its installation are those
+ * of one connection. Safe to run again for one delivery: the same event leaves the same record.
  *
  * Only ids, the number and the action are logged. Title, body and branch can be private.
  */

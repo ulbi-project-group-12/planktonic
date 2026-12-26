@@ -7,6 +7,9 @@ import type { PullRequestTaskLink } from '../../tasks/pr-task-links.js';
 /** One pull request links at most this many tasks by its text: a description can list hundreds. */
 export const MAX_TASK_LINKS = 50;
 
+/** So many keys are looked up at most: a pasted text can hold thousands, most without a task. */
+export const MAX_TASK_KEYS = 1000;
+
 /** A row of `task_pull_requests` of one pull request. */
 export interface TaskLink {
   taskId: string;
@@ -29,17 +32,29 @@ export interface TaskLinkChanges {
   newlyDriving: string[];
   /** Linked, unlinked, or linked in another way than before. */
   changed: string[];
-  /** Keys over `MAX_TASK_LINKS`, left out. */
+  /** Named but left out: tasks over `MAX_TASK_LINKS` and keys over `MAX_TASK_KEYS`. */
   dropped: number;
 }
 
-/** The links to keep when the text names too many tasks: mere mentions go first, then high numbers. */
-export function limitTaskLinks(links: PullRequestTaskLink[]): PullRequestTaskLink[] {
+/**
+ * The keys in the order in which they are linked: mere mentions come last, and lower numbers go
+ * first within each group.
+ */
+export function rankTaskKeys(named: PullRequestTaskLink[]): PullRequestTaskLink[] {
   const mentioned = ({ source }: PullRequestTaskLink) => source === 'BODY';
-  return [
-    ...links.filter((link) => !mentioned(link)),
-    ...links.filter((link) => mentioned(link)),
-  ].slice(0, MAX_TASK_LINKS);
+  return [...named.filter((link) => !mentioned(link)), ...named.filter(mentioned)];
+}
+
+/**
+ * The links to keep of those whose task exists, in the order of `rankTaskKeys`. A link made by hand
+ * stays anyway, so it follows the text without using up the limit.
+ */
+export function limitTaskLinks(
+  existing: TaskLink[],
+  manual: ReadonlySet<string> = new Set(),
+): TaskLink[] {
+  const byText = existing.filter(({ taskId }) => !manual.has(taskId)).slice(0, MAX_TASK_LINKS);
+  return [...byText, ...existing.filter(({ taskId }) => manual.has(taskId))];
 }
 
 /**

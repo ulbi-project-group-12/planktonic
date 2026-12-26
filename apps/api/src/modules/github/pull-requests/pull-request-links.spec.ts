@@ -6,6 +6,7 @@ import {
   limitTaskLinks,
   MAX_TASK_LINKS,
   planTaskLinks,
+  rankTaskKeys,
   type StoredTaskLink,
 } from './pull-request-links.js';
 
@@ -30,6 +31,12 @@ describe('planTaskLinks', () => {
     [
       'lets a mention drive once the title has the key',
       [stored({ source: 'BODY', drives: false })],
+      [title],
+      { update: [title], newlyDriving: ['task'] },
+    ],
+    [
+      'lets the same source drive, as when a revert is renamed',
+      [stored({ drives: false })],
       [title],
       { update: [title], newlyDriving: ['task'] },
     ],
@@ -58,20 +65,33 @@ describe('planTaskLinks', () => {
   });
 });
 
-describe('limitTaskLinks', () => {
-  it('drops mere mentions first, the highest numbers of them', () => {
-    const keys = Array.from({ length: 60 }, (_, index) => `WEB-${String(index + 1)}`);
-    const links = parsePullRequestTaskLinks({
+describe('rankTaskKeys', () => {
+  it('puts mere mentions last, by number', () => {
+    const named = parsePullRequestTaskLinks({
       projectKey: 'WEB',
       title: 'WEB-900',
-      branch: 'main',
-      body: keys.join(' '),
+      branch: 'web-800',
+      body: 'WEB-3 WEB-2 closes WEB-700',
       isRevert: false,
       isFork: false,
       isBot: false,
     });
-    const kept = limitTaskLinks(links).map(({ number }) => number);
-    expect(kept).toHaveLength(MAX_TASK_LINKS);
-    expect(kept).toEqual([900, ...Array.from({ length: 49 }, (_, index) => index + 1)]);
+    expect(rankTaskKeys(named).map(({ number }) => number)).toEqual([700, 800, 900, 2, 3]);
+  });
+});
+
+describe('limitTaskLinks', () => {
+  const many = Array.from({ length: 60 }, (_, index) => ({ ...mention, taskId: String(index) }));
+
+  it('keeps the first ones', () => {
+    expect(limitTaskLinks(many)).toEqual(many.slice(0, MAX_TASK_LINKS));
+  });
+
+  it('keeps a manual link over the limit, without taking a place', () => {
+    expect(limitTaskLinks(many, new Set(['0', '59']))).toEqual([
+      ...many.slice(1, MAX_TASK_LINKS + 1),
+      many[0],
+      many[59],
+    ]);
   });
 });
