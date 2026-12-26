@@ -2,11 +2,14 @@
 // queue and database is test/integration/ai-provider-gate.int-spec.ts.
 import { Logger } from '@nestjs/common';
 import { DelayedError, type Job } from 'bullmq';
+import { APIError } from 'openai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import type { AiCancelBus } from './ai-cancel.bus.js';
 import { AiGenerateProcessor } from './ai-generate.processor.js';
+import { AiRunLostError } from './ai-errors.js';
+import { AiTokensSpentError } from './ai-failure.js';
 import type { AiHandler } from './ai-handler.js';
 import {
   AI_GENERATION_TIMEOUT_MS,
@@ -44,6 +47,7 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
     finish: vi.fn().mockResolvedValue(true),
     recordLateTokens: vi.fn().mockResolvedValue(undefined),
     putBack: vi.fn().mockResolvedValue(true),
+    requeue: vi.fn().mockResolvedValue(true),
     fail: vi.fn().mockResolvedValue(true),
     queuePosition: vi.fn().mockResolvedValue(3),
   };
@@ -197,7 +201,11 @@ describe('AiGenerateProcessor with a closed provider gate', () => {
     // The second attempt, the last one: waiting still ends nothing.
     await expect(processor.process(job(1), 'token')).rejects.toBeInstanceOf(DelayedError);
 
-    expect(repository.putBack).toHaveBeenCalledWith('request-1', null);
+    expect(repository.putBack).toHaveBeenCalledWith('request-1', null, {
+      model: null,
+      tokensIn: 0,
+      tokensOut: 0,
+    });
     expect(repository.fail).not.toHaveBeenCalled();
     expect(moveToDelayed).toHaveBeenCalledWith(NOW + 2000, 'token');
   });
@@ -318,6 +326,45 @@ describe('AiGenerateProcessor with a closed provider gate', () => {
   });
 });
 
+describe('AiGenerateProcessor: tokens spent before a run failed (UL-548)', () => {
+  const spent = { model: 'm', tokensIn: 10, tokensOut: 5 };
+  const failing = (cause: unknown) =>
+    setup(row(), () => Promise.reject(new AiTokensSpentError('m', 10, 5, { cause })));
+  const busy = new ProviderGateBusyError({ reason: 'cooldown', retryInMs: 2_000 });
+  const down = APIError.generate(503, { error: {} }, undefined, new Headers());
+
+  it('are stored as the request goes back to wait', async () => {
+    const { processor, repository, moveToDelayed, job } = failing(busy);
+
+    await expect(processor.process(job(1), 't')).rejects.toBeInstanceOf(DelayedError);
+
+    expect(repository.putBack).toHaveBeenCalledExactlyOnceWith('request-1', null, spent);
+    expect(repository.recordLateTokens).not.toHaveBeenCalled();
+    expect(moveToDelayed).toHaveBeenCalledWith(NOW + 2_000, 't');
+  });
+
+  it.each([
+    ['going back to wait', busy, 'putBack'],
+    ['going back for a retry', down, 'requeue'],
+  ] as const)('are added to a request cancelled just before %s', async (_name, cause, move) => {
+    const { processor, repository, job } = failing(cause);
+    repository[move].mockResolvedValue(false);
+
+    await expect(processor.process(job(), 't')).resolves.toBe('CANCELLED');
+
+    expect(repository.recordLateTokens).toHaveBeenCalledExactlyOnceWith('request-1', spent);
+  });
+
+  it('are added to a request that ended during its run, and nothing else is', async () => {
+    const { processor, repository, job } = failing(new AiRunLostError());
+
+    await expect(processor.process(job(), 't')).resolves.toBe('SKIPPED');
+
+    expect(repository.recordLateTokens).toHaveBeenCalledExactlyOnceWith('request-1', spent);
+    expect(repository.fail).not.toHaveBeenCalled();
+  });
+});
+
 describe('AiGenerateProcessor: the deadline and the last access check (UL-409)', () => {
   const output = {
     result: { text: 'late', sufficient: true, citations: [] },
@@ -358,6 +405,16 @@ describe('AiGenerateProcessor: the deadline and the last access check (UL-409)',
       'ai.provider_timeout',
       spent,
     );
+  });
+
+  it('tells the handler when that is', async () => {
+    const run = vi.fn<AiHandler['run']>().mockResolvedValue(output);
+    const { processor, job } = setup(row(), run);
+    const startedAt = performance.now();
+
+    await processor.process(job());
+
+    expect(run.mock.calls[0]![0].deadlineAt).toBe(startedAt + AI_GENERATION_TIMEOUT_MS);
   });
 
   it('counts the tokens of a run cancelled as it answered', async () => {

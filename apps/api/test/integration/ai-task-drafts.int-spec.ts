@@ -20,6 +20,9 @@ import { QUEUES } from '../../src/core/queue/queue-names.js';
 import type { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
 import { AiCancelBus } from '../../src/modules/ai/ai-cancel.bus.js';
 import { AiGenerateProcessor } from '../../src/modules/ai/ai-generate.processor.js';
+import type { AiModelBreaker } from '../../src/modules/ai/ai-model-breaker.js';
+import { AiModelChain } from '../../src/modules/ai/ai-model-chain.js';
+import { AiModelChainRepository } from '../../src/modules/ai/ai-model-chain.repository.js';
 import type { AiGenerateJob } from '../../src/modules/ai/ai-priority.js';
 import { AiProvider } from '../../src/modules/ai/ai-provider.js';
 import { AiRequestsRepository } from '../../src/modules/ai/ai-requests.repository.js';
@@ -109,6 +112,12 @@ function worker({ onAcquire }: { onAcquire?: () => Promise<unknown> } = {}): AiG
         } as unknown as ProviderGate)
       : gate,
   );
+  // No model is switched on here: the chain asks the env model alone, and its breaker nothing.
+  const chain = new AiModelChain(
+    provider,
+    new AiModelChainRepository(prisma, app.get(ConfigService)),
+    undefined as unknown as AiModelBreaker,
+  );
   const bus = new AiCancelBus(app.get(ConfigService));
   buses.push(bus);
   return new AiGenerateProcessor(
@@ -116,7 +125,7 @@ function worker({ onAcquire }: { onAcquire?: () => Promise<unknown> } = {}): AiG
     new AiScopeAccess(repository, app.get(AccessService)),
     { publish: () => undefined } as unknown as RealtimePublisher,
     bus,
-    [new TaskDraftsHandler(new AiSourcesRepository(prisma), provider)],
+    [new TaskDraftsHandler(new AiSourcesRepository(prisma), chain)],
     gate,
     new MetricsService(),
   );

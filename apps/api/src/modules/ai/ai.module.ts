@@ -12,6 +12,9 @@ import { AiCitationAccess } from './ai-citation-access.js';
 import { AiEmbedder, aiEmbedderConfigFromEnv } from './ai-embedder.js';
 import { AiGenerateProcessor } from './ai-generate.processor.js';
 import { AI_HANDLERS, type AiHandler } from './ai-handler.js';
+import { AiModelBreaker } from './ai-model-breaker.js';
+import { AiModelChain } from './ai-model-chain.js';
+import { AiModelChainRepository } from './ai-model-chain.repository.js';
 import { AiProvider, aiProviderConfigFromEnv } from './ai-provider.js';
 import { AiRequestsController } from './ai-requests.controller.js';
 import { AiRequestsRepository } from './ai-requests.repository.js';
@@ -107,6 +110,15 @@ export class AiModule {}
     AiScopeAccess,
     AiCancelBus,
     AiGenerateProcessor,
+    // The model chain (UL-548): what the handlers call.
+    {
+      provide: AiModelBreaker,
+      inject: [ConfigService, SettingsService],
+      useFactory: (config: ConfigService<WorkerEnv, true>, settings: SettingsService) =>
+        new AiModelBreaker(config.get('REDIS_URL', { infer: true }), settings),
+    },
+    AiModelChainRepository,
+    AiModelChain,
     // The search index (UL-387): a new source adds its handler to both places.
     AiChunkRepository,
     ChannelIndexHandler,
