@@ -92,9 +92,10 @@ loki.process "api" {
 		}
 	}
 
-	// Traefik's access log keeps the query string, and search text (`q`: message words, an email
-	// address) must not reach Loki. The whole query is cut from RequestPath before the line is
-	// sent; the api's own log still has the harmless params (scripts/alloy-redaction.test.mjs).
+	// Search text (`q`: message words, an email address) must not reach Loki. Traefik writes no
+	// query string (a flag in the compose files, UL-842); this stage is the second layer and cuts
+	// one from RequestPath before the line is sent. The api's own log still has the harmless
+	// params (scripts/alloy-redaction.test.mjs).
 	stage.match {
 		selector = "{service=\"traefik\"}"
 

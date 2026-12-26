@@ -1,9 +1,12 @@
-// The Traefik query-string redaction of infra/alloy/config.alloy (UL-564). Run: `pnpm test:root`.
+// Query strings stay out of Traefik's access logs: at the source, by a flag in every compose file
+// (UL-842), and on the way to Loki, by infra/alloy/config.alloy (UL-564). Run: `pnpm test:root`.
 // Docker-free: the RE2 expression of the stage uses nothing JavaScript reads differently, so it is
 // taken from the file and applied the way stage.replace does it (the captured group is removed).
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 const config = readFileSync(new URL('../infra/alloy/config.alloy', import.meta.url), 'utf8');
 
@@ -43,6 +46,112 @@ describe('Traefik lines on their way to Loki', () => {
   it('are otherwise sent as written', () => {
     for (const line of [accessLine('/api/health'), 'level=info msg="started ?q=x"']) {
       assert.equal(redact(line), line);
+    }
+  });
+});
+
+const root = fileURLToPath(new URL('..', import.meta.url));
+
+// Read line by line, not with a YAML parser: CI runs this file without `pnpm install` (the
+// `alerts` job). So it accepts one way of writing the flags and fails on every other one.
+const FLAG_LINE = /^\s*-\s+(['"]?)(--accesslog[^\s'"]*)\1\s*$/i;
+const STATIC_CONFIG =
+  /--configfile|\/traefik\.(ya?ml|toml)\b|(:|target:\s*)\/etc\/traefik\/?(:ro)?['"]?\s*$/i;
+
+/** Why the text of a compose file may let a query or a header into a Traefik access log. */
+function problems(text) {
+  const found = [];
+  /** Access log flags per service, lower case. */
+  const services = new Map();
+  let section = '';
+  let service = '';
+  for (const line of text.split('\n').map((raw) => raw.replace(/(^|\s)#.*$/, ''))) {
+    section = /^([\w-]+):/.exec(line)?.[1] ?? section;
+    service = /^ {2}([\w.-]+):/.exec(line)?.[1] ?? service;
+    if (/TRAEFIK_ACCESSLOG/i.test(line)) {
+      found.push(`${service}: set the access log by command flags, not by the environment`);
+    }
+    if (STATIC_CONFIG.test(line)) {
+      found.push(`${service}: set Traefik up by command flags, not by a static config file`);
+    }
+    if (!/--accesslog/i.test(line)) continue;
+    const flag = FLAG_LINE.exec(line)?.[2];
+    if (!flag || section !== 'services') {
+      found.push(`${service}: write each access log flag as its own "- --…" line of the service`);
+      continue;
+    }
+    services.set(service, [...(services.get(service) ?? []), flag.toLowerCase()]);
+  }
+  for (const [name, flags] of services) {
+    // Any access log option turns the log on, `--accesslog.format=json` alone too.
+    if (flags.every((flag) => flag === '--accesslog=false')) continue;
+    for (const field of ['queryparameters', 'headers']) {
+      const mode = `--accesslog.fields.${field}.defaultmode`;
+      const set = flags.filter((flag) => flag.startsWith(mode));
+      if (set.length === 0 || set.some((flag) => flag !== `${mode}=drop`)) {
+        found.push(`${name}: needs ${mode}=drop, and no other value of it`);
+      }
+    }
+    for (const flag of flags) {
+      if (flag.startsWith('--accesslog.fields.headers.names.') && !/=(drop|redact)$/.test(flag)) {
+        found.push(`${name}: ${flag} keeps a header`);
+      }
+    }
+  }
+  return found;
+}
+
+describe("Traefik's access log in the compose files", () => {
+  const files = execFileSync(
+    'git',
+    ['ls-files', '--cached', '--others', '--exclude-standard', '*compose*.yml', '*compose*.yaml'],
+    { cwd: root, encoding: 'utf8' },
+  )
+    .split('\n')
+    .filter(Boolean);
+  const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+
+  it('holds no query strings or headers', () => {
+    // The files known to log, so that a listing that finds nothing cannot pass.
+    for (const file of [
+      'compose.yaml',
+      'compose.edge.yml',
+      'compose.prod.yml',
+      'compose.prod.server.yml',
+      'tools/demo-walk/compose.demo.yaml',
+    ]) {
+      assert.ok(files.includes(file) && /--accesslog=true/.test(read(file)), file);
+    }
+    for (const file of files) assert.deepEqual(problems(read(file)), [], file);
+  });
+
+  it('is refused when written any other way', () => {
+    const drop = [
+      '--accesslog.fields.queryparameters.defaultmode=drop',
+      '--accesslog.fields.headers.defaultmode=drop',
+    ];
+    const compose = (...lines) => ['services:', '  traefik:', ...lines, ''].join('\n');
+    const command = (...flags) => compose('    command:', ...flags.map((f) => `      - ${f}`));
+    assert.deepEqual(problems(command('--accesslog=true', ...drop)), []);
+    assert.deepEqual(problems(command('--accesslog=false')), []);
+    for (const text of [
+      command('--accesslog=true'),
+      command('--accesslog.format=json'),
+      command('--accesslog=true', drop[0]),
+      command('--accesslog=true', ...drop, drop[0].replace('=drop', '=keep')),
+      command('--accesslog=true', ...drop, '--accesslog.fields.headers.defaultmode=redact'),
+      command('--accesslog=true', ...drop, '--accesslog.fields.headers.names.Referer=keep'),
+      // The pair of one service does not cover another.
+      `${command('--accesslog=true', ...drop)}  other:\n    command:\n      - --accesslog=true\n`,
+      compose('    command: ["--accesslog=true"]'),
+      compose('    command: --accesslog=true'),
+      compose('    environment:', '      TRAEFIK_ACCESSLOG: "true"'),
+      compose('    environment:', '      - TRAEFIK_ACCESSLOG=true'),
+      command('--configfile=/etc/traefik/static.yml'),
+      compose('    volumes:', '      - ./traefik.yml:/etc/traefik/traefik.yml:ro'),
+      compose('    volumes:', '      - ./infra/traefik:/etc/traefik:ro'),
+    ]) {
+      assert.notDeepEqual(problems(text), [], text);
     }
   });
 });
