@@ -6,7 +6,7 @@ import { UnrecoverableError } from 'bullmq';
 import { z } from 'zod';
 import type { PrState } from '../../../generated/prisma/client.js';
 import { isRevertPullRequest } from '../../tasks/pr-task-links.js';
-import type { Reviewer } from './pull-request-status.js';
+import type { FinishedSuite, Reviewer } from './pull-request-status.js';
 
 const id = z
   .int()
@@ -73,6 +73,7 @@ const CheckSuitePayloadSchema = z.object({
 });
 
 export type PullRequestPayload = z.output<typeof PullRequestPayloadSchema>;
+export type CheckSuitePayload = z.output<typeof CheckSuitePayloadSchema>;
 
 /** What `pull_requests` keeps of a pull request, besides its number and GitHub id. */
 export interface PullRequestSnapshot {
@@ -110,6 +111,16 @@ export const parseReviewPayload = (payload: unknown) =>
 
 export const parseCheckSuitePayload = (payload: unknown) =>
   parsePayload(CheckSuitePayloadSchema, 'check_suite', payload);
+
+/** A stored `check_suite` payload read again; undefined when it is of another shape. */
+export const readCheckSuitePayload = (payload: unknown): CheckSuitePayload | undefined =>
+  CheckSuitePayloadSchema.safeParse(payload).data;
+
+/** The result of the suite; null when GitHub gives none, so that there is nothing to keep. */
+export function finishedSuiteOf({ check_suite: suite }: CheckSuitePayload): FinishedSuite | null {
+  const { id, head_sha: headSha, conclusion, updated_at: updatedAt } = suite;
+  return conclusion === null ? null : { id, headSha, conclusion, updatedAt };
+}
 
 /** The people asked for a review; the teams are left out. */
 export function requestedReviewersOf({ pull_request: pr }: PullRequestPayload): Reviewer[] {

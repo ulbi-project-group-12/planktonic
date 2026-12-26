@@ -233,10 +233,10 @@ describe('the checks of a pull request on the stand (UL-323)', () => {
 
   it('does not take the number of another repository for one of its own', async () => {
     await deliver('opened', { pr: pr('a1') });
-    // Stored under its commit, it would show with the push.
+    // Stored under its commit, it would wait there for a push.
     await finish('b2', 'success', { baseRepoId: 99 });
-    await deliver('synchronize', { at: 2, pr: pr('b2') });
-    expect(await status()).toMatchObject({ ciState: null });
+    const { ciSuites } = await stand.prisma.pullRequest.findFirstOrThrow();
+    expect(ciSuites).toEqual({});
   });
 
   it(
@@ -307,7 +307,7 @@ describe('whose reviews and checks they are (UL-323)', () => {
     expect(await status()).toEqual({ ciState: null, reviewState: null, requested: [7] });
   });
 
-  it('starts anew after a disconnect, and the requests go with the record', async () => {
+  it('starts anew after a disconnect, but for the results of the commit', async () => {
     await deliver('opened', { pr: pr('a1', 7) });
     await review('approved', { user: 8 });
     await finish('a1', 'success');
@@ -315,7 +315,8 @@ describe('whose reviews and checks they are (UL-323)', () => {
     await expect(stand.prisma.pullRequestReviewRequest.count()).resolves.toBe(0);
     await connectRepository(stand.prisma, projects[1]!);
     await deliver('edited', { at: 2, pr: pr('a1') });
-    expect(await status()).toEqual({ ciState: null, reviewState: null, requested: [] });
+    // The results are read from the stored deliveries again (UL-1033); reviews are not.
+    expect(await status()).toEqual({ ciState: 'SUCCESS', reviewState: null, requested: [] });
   });
 
   it('ends the same in every order of a push, a review and a result', async () => {

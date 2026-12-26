@@ -187,8 +187,7 @@ function severity({ conclusion }: Suite): number {
 
 /**
  * The state of the checks of one commit. Only finished suites are known: the App receives
- * `check_suite.completed` alone, so this can be SUCCESS while another suite still runs, or when a
- * failure came before the pull request's record or, from a fork, before its push (UL-1033).
+ * `check_suite.completed` alone, so this can be SUCCESS while another suite still runs.
  */
 export function ciStateOf(suites: CiSuites, headSha: string): PrCiState | null {
   const found = Object.values(suites[headSha] ?? {}).map(severity);
@@ -198,23 +197,36 @@ export function ciStateOf(suites: CiSuites, headSha: string): PrCiState | null {
   return worst === 1 && found.length < MAX_SUITES ? 'SUCCESS' : 'NEUTRAL';
 }
 
+/** A re-run has the same id and a later time; of one second the worse result stays. */
+function laterSuite(stored: Suite | undefined, incoming: Suite): Suite {
+  if (!stored) return incoming;
+  const order =
+    newestFirst(incoming.updatedAt, stored.updatedAt) || severity(stored) - severity(incoming);
+  return order < 0 ? incoming : stored;
+}
+
+/** Whether the commit is at the limit, so that a suite of it may have been cut. */
+export const isFull = (suites: CiSuites, sha: string) =>
+  Object.keys(suites[sha] ?? {}).length >= MAX_SUITES;
+
 /**
- * The suites with one more result, kept under the commit it is for, also when that is not the head
- * (yet). A re-run has the same id and a later time; of one second the worse result stays.
+ * The suites with more results, each kept under the commit it is for, also when that is not the
+ * head (yet). Cut to the limits once, after the last result: a suite cut in between would come back
+ * with an older result that follows.
  */
-export function mergeSuite(suites: CiSuites, headSha: string, suite: FinishedSuite): CiSuites {
-  const id = String(suite.id);
-  const ofCommit = suites[suite.headSha] ?? {};
-  const stored = ofCommit[id];
-  const incoming = { conclusion: suite.conclusion, updatedAt: suite.updatedAt.toISOString() };
-  const order = stored
-    ? newestFirst(incoming.updatedAt, stored.updatedAt) || severity(stored) - severity(incoming)
-    : -1;
-  const kept = Object.entries({ ...ofCommit, [id]: order < 0 || !stored ? incoming : stored })
-    // The worst stay at the limit.
-    .sort(([, a], [, b]) => severity(b) - severity(a) || newestFirst(a.updatedAt, b.updatedAt))
-    .slice(0, MAX_SUITES);
-  const commits = Object.entries({ ...suites, [suite.headSha]: Object.fromEntries(kept) });
+export function mergeSuites(suites: CiSuites, headSha: string, results: FinishedSuite[]): CiSuites {
+  const merged = { ...suites };
+  for (const { id, headSha: sha, conclusion, updatedAt } of results) {
+    const incoming = { conclusion, updatedAt: updatedAt.toISOString() };
+    merged[sha] = { ...merged[sha], [id]: laterSuite(merged[sha]?.[String(id)], incoming) };
+  }
+  const commits = Object.entries(merged).map(([sha, ofOne]): [string, CiSuites[string]] => {
+    const kept = Object.entries(ofOne)
+      // The worst stay at the limit.
+      .sort(([, a], [, b]) => severity(b) - severity(a) || newestFirst(a.updatedAt, b.updatedAt))
+      .slice(0, MAX_SUITES);
+    return [sha, Object.fromEntries(kept)];
+  });
   const newest = (ofOne: CiSuites[string]) =>
     Object.values(ofOne).reduce((max, { updatedAt }) => (updatedAt > max ? updatedAt : max), '');
   const others = commits
