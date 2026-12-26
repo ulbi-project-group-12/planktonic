@@ -1,7 +1,7 @@
 // The results of a commit's checks read again from the stored deliveries (UL-1033).
 import { describe, expect, it } from 'vitest';
-import { type CiSuites, ciStateOf, MAX_SUITES } from './pull-request-status.js';
-import { MAX_STORED_RESULTS, mergeStoredResults, type StoredResult } from './stored-results.js';
+import { type CiSuites, ciStateOf, MAX_SUITES, mergeSuites } from './pull-request-status.js';
+import { MAX_STORED_RESULTS, storedSuites, type StoredResult } from './stored-results.js';
 
 const HEAD = 'a1';
 const at = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second));
@@ -21,7 +21,7 @@ const result = (conclusion: unknown, second: number, id = 1): StoredResult => ({
   receivedAt: at(second),
 });
 const merge = (results: StoredResult[], suites: CiSuites = {}) =>
-  mergeStoredResults(suites, HEAD, results);
+  mergeSuites(suites, HEAD, storedSuites(HEAD, results));
 const stateOf = (results: StoredResult[], suites?: CiSuites) =>
   ciStateOf(merge(results, suites), HEAD);
 const repeat = (count: number, make: (index: number) => StoredResult) =>
@@ -76,5 +76,20 @@ describe('the stored results of a commit', () => {
   it('does not bring back the failure of a suite whose re-run passed when it was cut', () => {
     const others = repeat(MAX_SUITES, (index) => result('success', 9, index + 2));
     expect(stateOf([...others, result('success', 2), result('failure', 1)])).toBe('NEUTRAL');
+  });
+
+  it('gives the same when a suite cut at the limit is read again with its late older failure', () => {
+    // Newest first: B, the late failure of A, the pass of A, and 99 others.
+    const others = repeat(MAX_SUITES - 1, (index) => result('success', 10, index + 3));
+    const results = [
+      result('success', 11, 2),
+      result('failure', 1),
+      result('success', 2),
+      ...others,
+    ];
+    const once = merge(results);
+    expect(once[HEAD]).not.toHaveProperty('1');
+    expect(merge(results, once)).toEqual(once);
+    expect(ciStateOf(once, HEAD)).toBe('NEUTRAL');
   });
 });

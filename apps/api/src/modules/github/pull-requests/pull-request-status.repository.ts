@@ -4,19 +4,19 @@ import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import { Prisma } from '../../../generated/prisma/client.js';
 import { type EventSource, lockConnection, markApplied } from './event-transaction.repository.js';
 import {
-  type CiSuites,
   CiSuitesSchema,
   ciStateOf,
   type FinishedSuite,
   mergeReview,
-  mergeSuite,
+  isFull,
+  mergeSuites,
   nextReviewRequests,
   type Review,
   type ReviewRequestsEvent,
   ReviewsSchema,
   reviewStateOf,
 } from './pull-request-status.js';
-import { MAX_STORED_RESULTS, mergeStoredResults, type StoredResult } from './stored-results.js';
+import { MAX_STORED_RESULTS, type StoredResult, storedSuites } from './stored-results.js';
 
 /** One commit can be the head of many pull requests; so many of them take a result at most. */
 export const MAX_PULL_REQUESTS_PER_SUITE = 100;
@@ -75,17 +75,15 @@ export const storedResultsQuery = (
   LIMIT ${MAX_STORED_RESULTS}`;
 
 /**
- * The suites of a pull request with every stored result of its head. Call it while holding the
- * `project_repos` row: a delivery stored too late to be read here finds the record afterwards.
+ * Every stored result of one commit. Call it while holding the `project_repos` row: a delivery
+ * stored too late to be read here finds the record afterwards.
  */
-export async function withStoredResults(
+export async function readStoredSuites(
   tx: Prisma.TransactionClient,
   source: EventSource,
-  headSha: string,
-  suites: CiSuites,
-): Promise<CiSuites> {
-  const results = await tx.$queryRaw<StoredResult[]>(storedResultsQuery(source, headSha));
-  return mergeStoredResults(suites, headSha, results);
+  sha: string,
+): Promise<FinishedSuite[]> {
+  return storedSuites(sha, await tx.$queryRaw<StoredResult[]>(storedResultsQuery(source, sha)));
 }
 
 /**
@@ -152,8 +150,13 @@ export class PullRequestStatusRepository {
         where: { id: { in: ids } },
         select: { id: true, headSha: true, ciSuites: true },
       });
-      for (const { id, headSha, ciSuites: stored } of rows) {
-        const ciSuites = mergeSuite(CiSuitesSchema.parse(stored), headSha, suite);
+      const known = rows.map((row) => ({ ...row, ciSuites: CiSuitesSchema.parse(row.ciSuites) }));
+      // At the limit this suite may have been cut with a later result, which only its delivery has.
+      const results = known.some(({ ciSuites }) => isFull(ciSuites, suite.headSha))
+        ? [...(await readStoredSuites(tx, event, suite.headSha)), suite]
+        : [suite];
+      for (const { id, headSha, ciSuites: stored } of known) {
+        const ciSuites = mergeSuites(stored, headSha, results);
         await tx.pullRequest.update({
           where: { id },
           data: { ciSuites, ciState: ciStateOf(ciSuites, headSha) },

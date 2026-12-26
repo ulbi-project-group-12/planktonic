@@ -589,17 +589,21 @@ reads the stored `check_suite` deliveries of the head commit, of the same reposi
 and in any status, and merges them by the rules above, under the lock of `project_repos`. So a check
 that failed before the pull request was opened counts, as does a fork's result from before its push
 and those of a commit that was forgotten (beyond the head and three more) and is the head again. The
-partial index `github_deliveries_check_suite_commit_idx` finds them.
+partial index `github_deliveries_check_suite_commit_idx` finds them. A result that comes for a commit
+at its 100 suites reads them too, since its suite may have been cut with a later result.
 
 - The newest 200 deliveries of the commit are read. At that limit, or when a stored result cannot be
   parsed, the commit gets a suite `0` with the conclusion `unread`, and `ci_state` is never `SUCCESS`.
+  That suite stays: a later version that can parse the result still shows `NEUTRAL` until the head
+  is a new commit.
 - Only what is stored counts. Nothing deletes deliveries today; once UL-1024 does, a result whose
   delivery is gone is not found again, and `SUCCESS` can show although it was a failure. The same for
   a delivery that never reached us, and for one that came through an earlier installation.
 
-`SUCCESS` also says nothing about suites still running. The locks are the same: `project_repos`, then the pull requests by id. A worker from before UL-323 that
-handles a push, after a rollback or while a deploy runs both, moves `head_sha` and leaves `ci_state` as
-it was, until the pull request's next event.
+`SUCCESS` also says nothing about suites still running. The locks are the same: `project_repos`,
+then the pull requests by id. A worker from before UL-323 that handles a push, after a rollback or
+while a deploy runs both, moves `head_sha` and leaves `ci_state` as it was, until the pull request's
+next event.
 
 ### Webhooks locally
 

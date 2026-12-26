@@ -9,7 +9,7 @@ import {
   MAX_REVIEWERS,
   MAX_SUITES,
   mergeReview,
-  mergeSuite,
+  mergeSuites,
   nextReviewRequests,
   type Review,
   type ReviewRequestsEvent,
@@ -185,7 +185,7 @@ type Result = [conclusion: string, second: number, id?: number, sha?: string];
 const finished = (results: Result[], headSha = HEAD) =>
   results.reduce<CiSuites>(
     (suites, [conclusion, second, id = 1, sha = HEAD]) =>
-      mergeSuite(suites, headSha, { id, headSha: sha, conclusion, updatedAt: at(second) }),
+      mergeSuites(suites, headSha, [{ id, headSha: sha, conclusion, updatedAt: at(second) }]),
     {},
   );
 

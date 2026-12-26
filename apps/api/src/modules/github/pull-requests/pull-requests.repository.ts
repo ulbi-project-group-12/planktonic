@@ -8,8 +8,14 @@ import { nextSnapshot, type PullRequestSnapshot } from './pull-request-payload.j
 import type { TaskLinkChanges } from './pull-request-links.js';
 import { syncTaskLinks } from './pull-request-links.repository.js';
 import { automaticMove } from './pull-request-rules.js';
-import { CiSuitesSchema, ciStateOf, type Reviewer, ReviewsSchema } from './pull-request-status.js';
-import { syncReviewRequests, withStoredResults } from './pull-request-status.repository.js';
+import {
+  CiSuitesSchema,
+  ciStateOf,
+  mergeSuites,
+  type Reviewer,
+  ReviewsSchema,
+} from './pull-request-status.js';
+import { readStoredSuites, syncReviewRequests } from './pull-request-status.repository.js';
 
 export interface PullRequestEvent {
   deliveryId: string;
@@ -135,11 +141,10 @@ export class PullRequestsRepository {
         }
         // The checks of the commit it has now; they can have finished before this event came, or
         // before the record. With every applied event, so that one makes up for an older worker.
-        const ciSuites = await withStoredResults(
-          tx,
-          event,
-          next.headSha,
+        const ciSuites = mergeSuites(
           CiSuitesSchema.parse(knownSuites),
+          next.headSha,
+          await readStoredSuites(tx, event, next.headSha),
         );
         await tx.pullRequest.update({
           where,
