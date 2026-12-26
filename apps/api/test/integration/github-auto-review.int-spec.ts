@@ -193,12 +193,21 @@ describe('a pull request older than what is known of it (UL-326)', () => {
     expect(await status()).toEqual(['IN_PROGRESS', 1]);
     expect((await task()).events[0]).toMatchObject({ actorType: 'GITHUB', pullRequestId: null });
     await connectRepository(stand.prisma, projectId);
-    await deliver('synchronize', { at: 2, ...titled('WEB-1', NEW) });
+    // A push from after the new connection, to a pull request from before it.
+    await deliver('synchronize', { at: 30, ...titled('WEB-1', NEW) });
     expect(await status()).toEqual(['IN_PROGRESS', 1]);
   });
 
+  it('leaves alone the task of a connection made while the opening waited', async () => {
+    const id = await store('opened', titled('WEB-1', NEW));
+    await stand.prisma.projectRepo.deleteMany();
+    await connectRepository(stand.prisma, projectId);
+    await expect(run(id)).resolves.toBe('DONE');
+    expect(await stand.prisma.taskPullRequest.count()).toBe(1);
+    expect(await status()).toEqual(['TODO', 0]);
+  });
+
   it('moves it once when a push overtakes the opening of a new pull request', async () => {
-    await connectedLongAgo();
     await deliver('synchronize', { at: 2, ...titled('WEB-1', NEW) });
     expect(await status()).toEqual(['REVIEW', 1]);
     await takeBack();
@@ -207,7 +216,6 @@ describe('a pull request older than what is known of it (UL-326)', () => {
   });
 
   it('does not pull the task when the opening was lost and a person decided since', async () => {
-    await connectedLongAgo();
     await takeBack();
     await deliver('synchronize', titled('WEB-1', NEW));
     expect(await status()).toEqual(['IN_PROGRESS', 0]);
@@ -215,7 +223,6 @@ describe('a pull request older than what is known of it (UL-326)', () => {
 
   it('does not move a task to review when the merge came first', async () => {
     await stand.prisma.projectRepo.updateMany({ data: { rules: { prMergedToDone: false } } });
-    await connectedLongAgo();
     await deliver('closed', { at: 2, ...titled('WEB-1', { ...MERGED, ...NEW }) });
     await deliver('opened', { at: 1, ...titled('WEB-1', NEW) });
     expect(await status()).toEqual(['TODO', 0]);
@@ -275,6 +282,8 @@ describe('a person and the repeats of a delivery (UL-326)', () => {
     await place('IN_PROGRESS');
     await stand.prisma.projectRepo.deleteMany();
     await connectRepository(stand.prisma, projectId);
+    // Nor its age: only the mark does.
+    await connectedLongAgo();
     await expect(run(id, 2)).resolves.toBe('DONE');
     expect(await stand.prisma.pullRequest.count()).toBe(1);
     expect(await status()).toEqual(['IN_PROGRESS', 1]);

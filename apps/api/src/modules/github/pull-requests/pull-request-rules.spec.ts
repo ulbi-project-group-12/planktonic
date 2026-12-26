@@ -146,7 +146,7 @@ describe('automaticMove to done (UL-327)', () => {
     ['of an open one', {}],
     ['of a draft', { prev: DRAFT }],
     ['of a closed one, its reopening lost', { prev: CLOSED }],
-    ['on first sight, whatever its age', { prev: null }],
+    ['on first sight', { prev: null }],
     // An older worker may have written the record: the driven tasks are those of this event.
     ['with links that may be behind', { linksCurrent: false }],
   ])('asks for it with a merge %s', (_, fields) => {
@@ -154,7 +154,7 @@ describe('automaticMove to done (UL-327)', () => {
       taskIds: ['driven'],
       from: ['TODO', 'IN_PROGRESS', 'REVIEW'],
       to: 'DONE',
-      since: RECEIVED,
+      since: at(4),
       onlyIf: isFinished,
     });
   });
@@ -209,9 +209,37 @@ describe('automaticMove to done (UL-327)', () => {
     expect(automaticMove(merge({ ...edit, mergedAt: null }), RULES)?.since).toEqual(at(1));
   });
 
-  it('counts from the merge when its event came late', () => {
-    const receivedAt = new Date(at(5).getTime() + 61_000);
-    expect(automaticMove(merge({ receivedAt }), RULES)?.since).toEqual(at(5));
+  it('counts from its event when that does not say when it merged', () => {
+    expect(automaticMove(merge({ mergedAt: null }), RULES)?.since).toEqual(RECEIVED);
+    const late = new Date(at(5).getTime() + 61_000);
+    expect(automaticMove(merge({ mergedAt: null, receivedAt: late }), RULES)?.since).toEqual(at(5));
+  });
+});
+
+describe('a change from before the connection', () => {
+  const connectedAt = at(6);
+  const added = { driving: ['a'], newlyDriving: ['a'] };
+
+  it.each([
+    ['opened, first sight', { action: 'opened', prev: null }],
+    ['reopened, first sight', { action: 'reopened', prev: null }],
+    ['ready_for_review, after its waiting opened', { action: 'ready_for_review', prev: DRAFT }],
+    ['a key added', { action: 'edited', links: added }],
+    ['merged, first sight', { action: 'closed', prev: null, next: MERGED, mergedAt: at(5) }],
+    ['merged, after its waiting opened', { action: 'closed', next: MERGED, mergedAt: at(5) }],
+    ['merged, the time not given', { action: 'closed', next: MERGED }],
+    ['closed', { action: 'closed', next: CLOSED }],
+    [
+      'merged, shown by an edit since',
+      {
+        action: 'edited',
+        next: record({ state: 'MERGED', githubUpdatedAt: at(7) }),
+        mergedAt: at(5),
+      },
+    ],
+  ] satisfies [string, Partial<PullRequestChange>][])('moves nothing: %s', (_, fields) => {
+    expect(automaticMove(change({ ...fields, connectedAt }), RULES)).toBeNull();
+    expect(automaticMove(change({ ...fields, connectedAt: at(5) }), RULES)).not.toBeNull();
   });
 });
 

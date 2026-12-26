@@ -59,10 +59,17 @@ function changedAt({ receivedAt, next }: PullRequestChange): Date {
  * On first sight nothing is known to have changed: the pull request can be older than the
  * connection, and its task placed by a person. Then the event must be the change itself, or the
  * change newer than the connection.
+ *
+ * Nothing from before the connection moves a task: a delivery can wait while the repository is
+ * disconnected and connected to another project. GitHub's times are whole seconds of its own clock, so
+ * a change in the very second of the connection can be taken for an earlier one.
  */
 export function automaticMove(change: PullRequestChange, rules: RepoRules): AutomaticMove | null {
+  const { next, mergedAt, connectedAt } = change;
+  // Also of one that a later event shows first.
+  if (next.githubUpdatedAt < connectedAt || (mergedAt && mergedAt < connectedAt)) return null;
   const move =
-    change.next.state === 'OPEN'
+    next.state === 'OPEN'
       ? rules.prOpenedToReview && moveToReview(change)
       : rules.prMergedToDone && moveToDone(change);
   return move && move.taskIds.length > 0 ? move : null;
@@ -104,13 +111,16 @@ function moveToDone(change: PullRequestChange): AutomaticMove | null {
   );
 }
 
-/** The `since` of a merge; null when this event does not bring one. */
+/**
+ * The `since` of a merge; null when this event does not bring one. GitHub says when it merged, so a
+ * person who took the task out of Done between that and the arrival of the event keeps it. The two
+ * clocks can differ: a step that close to the merge may count for the wrong side of it.
+ */
 function mergedSince(change: PullRequestChange): Date | null {
-  const { action, prev, mergedAt, connectedAt } = change;
+  const { action, prev, mergedAt } = change;
   if (prev?.state === 'MERGED') return null;
-  if (action === 'closed') return changedAt(change);
-  if (prev) return mergedAt ?? prev.githubUpdatedAt;
-  return mergedAt && mergedAt >= connectedAt ? mergedAt : null;
+  if (mergedAt) return mergedAt;
+  return action === 'closed' ? changedAt(change) : (prev?.githubUpdatedAt ?? null);
 }
 
 /**

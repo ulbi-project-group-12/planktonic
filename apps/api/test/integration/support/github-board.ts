@@ -19,7 +19,10 @@ export const WEB_1 = titled('WEB-1');
 export const CLOSED = { state: 'closed', merged: false };
 export const MERGED = { state: 'closed', merged: true };
 
-/** Call it after `useGithubDeliveries`: before each test WEB-1, WEB-2 and WEB-3 stand in To do. */
+/**
+ * Call it after `useGithubDeliveries`: before each test WEB-1, WEB-2 and WEB-3 stand in To do,
+ * and the repository has been connected since 2025.
+ */
 export function useGithubBoard(stand: Stand, github: ReturnType<typeof useGithubDeliveries>) {
   let projectId: string;
   let slug: string;
@@ -55,6 +58,7 @@ export function useGithubBoard(stand: Stand, github: ReturnType<typeof useGithub
       });
     }
     await connectRepository(stand.prisma, projectId);
+    await connectedLongAgo();
   });
 
   const column = (category: ColumnCategory) =>
@@ -110,13 +114,13 @@ export function useGithubBoard(stand: Stand, github: ReturnType<typeof useGithub
     return [at.category, events.filter(({ actorType }) => actorType === 'GITHUB').length];
   }
 
-  /** Every pull request of these tests is younger than the connection then. */
+  /** Every event is then younger than the connection, and so is a pull request of `created`. */
   const connectedLongAgo = () =>
     stand.prisma.projectRepo.updateMany({ data: { createdAt: new Date('2025-01-01T00:00:00Z') } });
 
   return {
     project: () => ({ id: projectId, slug }),
-    /** For a pull request created just now, so after a connection of `connectedLongAgo`. */
+    /** For a pull request created just now, so after the connection. */
     created: () => ({ created_at: github.second(0) }),
     column,
     task,

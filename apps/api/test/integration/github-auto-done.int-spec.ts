@@ -11,10 +11,7 @@ const stand = useStand({ instances: ['test-api-1'], realtime: false });
 const github = useGithubDeliveries(stand);
 const { store, run, deliver, review, finish, overtaken, failOnceBeforeDone } = github;
 const { transactions, published, lastApplied } = github;
-const { project, column, task, place, drag, status, connectedLongAgo } = useGithubBoard(
-  stand,
-  github,
-);
+const { project, column, task, place, drag, status } = useGithubBoard(stand, github);
 
 const open = (number = 2, at = 1, title = 'WEB-1') =>
   deliver('opened', { number, at, ...titled(title) });
@@ -184,13 +181,26 @@ describe('a merged pull request and its task on the stand (UL-327)', () => {
 
 describe('a merge out of order (UL-327)', () => {
   it('leaves alone the task of one merged before the connection, when it is edited', async () => {
+    await stand.prisma.projectRepo.updateMany({
+      data: { createdAt: new Date(Date.parse(github.second(1)) + 500) },
+    });
     await deliver('edited', { at: 2, ...merged(1) });
     expect(await stand.prisma.taskPullRequest.count()).toBe(1);
     expect(await status()).toEqual(['TODO', 0]);
   });
 
+  it('leaves alone the task of a connection made while the merge waited', async () => {
+    const ids = [await store('opened', { number: 2, ...titled('WEB-1') }), await storeMerge(2)];
+    // Its opening never came.
+    ids.push(await storeMerge(3));
+    await stand.prisma.projectRepo.deleteMany();
+    await connectRepository(stand.prisma, project().id);
+    for (const id of ids) await expect(run(id)).resolves.toBe('DONE');
+    expect(await stand.prisma.taskPullRequest.count()).toBe(2);
+    expect(await status()).toEqual(['TODO', 0]);
+  });
+
   it('moves once when an edit overtakes the merge', async () => {
-    await connectedLongAgo();
     await deliver('edited', { at: 3, ...merged(2) });
     expect(await status()).toEqual(['DONE', 1]);
     await place('IN_PROGRESS');
@@ -223,7 +233,8 @@ describe('a merge out of order (UL-327)', () => {
     await open(3);
     await stand.prisma.projectRepo.deleteMany();
     await connectRepository(stand.prisma, project().id);
-    await merge(2);
+    // After the new connection.
+    await merge(2, 30);
     expect(await status()).toEqual(['DONE', 2]);
   });
 });
@@ -237,8 +248,14 @@ describe('a person and a merge (UL-327)', () => {
 
   it('finishes a task that was taken out of Done before the merge', async () => {
     await reopen();
-    await merge();
+    await merge(2, 30);
     expect(await status()).toEqual(['DONE', 1]);
+  });
+
+  it('gives way to a person who took it out between the merge and the arrival', async () => {
+    await reopen();
+    await merge(2, 2);
+    expect(await status()).toEqual(['IN_PROGRESS', 0]);
   });
 
   it('gives way to a person who took it out of Done while the delivery waited', async () => {
@@ -270,7 +287,8 @@ describe('a person and a merge (UL-327)', () => {
     await close(3, 6);
     expect(await status()).toEqual(['REVIEW', 3]);
     await open(4, 7);
-    await merge(4, 8);
+    // Later than the step of the person.
+    await merge(4, 30);
     expect(await status()).toEqual(['DONE', 4]);
   });
 
