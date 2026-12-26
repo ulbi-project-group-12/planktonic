@@ -44,7 +44,11 @@ describe('GitHub connection contracts (UL-313)', () => {
     expect(RepoRulesSchema.parse({})).toEqual({ prOpenedToReview: true, prMergedToDone: true });
     const off = { prOpenedToReview: false, prMergedToDone: false };
     expect(RepoRulesSchema.parse(off)).toEqual(off);
-    expect(RepoRulesSchema.safeParse({ prMergedToDone: 'false' }).success).toBe(false);
+    // A broken stored value reads as the default, and leaves the other key alone (UL-316).
+    expect(RepoRulesSchema.parse({ prOpenedToReview: false, prMergedToDone: 'false' })).toEqual({
+      prOpenedToReview: false,
+      prMergedToDone: true,
+    });
   });
 
   it('takes a repository id and a channel id to connect, and a channel id to change (UL-314)', () => {
@@ -89,5 +93,21 @@ describe('GitHub connection contracts (UL-313)', () => {
       expect(parse({ visibility, repoId }).success).toBe(false);
     }
     expect(parse({ notifyChannelId, repoId, visibility: 'SELECTED' }).success).toBe(false);
+  });
+
+  it('changes the switches it names and no other, for the repository they were chosen for (UL-316)', () => {
+    const parse = (body: object) => UpdateGithubConnectionRequestSchema.safeParse(body);
+    const repoId = '7';
+    const one = { rules: { prMergedToDone: false }, repoId };
+    // No default may fill in the other switch: it would turn it on.
+    expect(parse(one).data).toStrictEqual(one);
+    expect(parse({ rules: { prOpenedToReview: true, later: 1 }, repoId }).data).toStrictEqual({
+      rules: { prOpenedToReview: true },
+      repoId,
+    });
+    expect(parse({ rules: { prMergedToDone: false } }).error?.issues[0]?.path).toEqual(['repoId']);
+    for (const rules of [{}, { later: true }, { prMergedToDone: 'false' }, null]) {
+      expect(parse({ rules, repoId }).success).toBe(false);
+    }
   });
 });

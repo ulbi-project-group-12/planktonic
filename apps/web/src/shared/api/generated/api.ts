@@ -11395,8 +11395,8 @@ export const getGithubUpdateConnectionUrl = (slug: string, key: string) => {
 };
 
 /**
- * A channel, a visibility or both; `visibility` needs the `repoId` it was chosen for. Under `CHANNEL` only the readers of the notification channel see the repository, and nobody while it has no channel.
- * @summary Change the notification channel of the connected repository, or who sees it
+ * A channel, a visibility, rules or several; `visibility` and `rules` need the `repoId` they were chosen for. A rule that `rules` does not name stays as it is. Under `CHANNEL` only the readers of the notification channel see the repository, and nobody while it has no channel.
+ * @summary Change the channel, the visibility or the move rules of the connected repository
  */
 export const githubUpdateConnection = async (
   slug: string,
@@ -11493,8 +11493,8 @@ export type GithubUpdateConnectionMutationVariables = {
 };
 
 /**
- * A channel, a visibility or both; `visibility` needs the `repoId` it was chosen for. Under `CHANNEL` only the readers of the notification channel see the repository, and nobody while it has no channel.
- * @summary Change the notification channel of the connected repository, or who sees it
+ * A channel, a visibility, rules or several; `visibility` and `rules` need the `repoId` they were chosen for. A rule that `rules` does not name stays as it is. Under `CHANNEL` only the readers of the notification channel see the repository, and nobody while it has no channel.
+ * @summary Change the channel, the visibility or the move rules of the connected repository
  */
 export const useGithubUpdateConnection = <
   TError = ErrorType<

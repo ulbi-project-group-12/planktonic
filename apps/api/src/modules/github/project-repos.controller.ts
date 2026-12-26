@@ -66,9 +66,9 @@ export class ProjectReposController {
   @RequireAccess({ kind: 'authenticated' })
   @HttpCode(204)
   @ApiOperation({
-    summary: 'Change the notification channel of the connected repository, or who sees it',
+    summary: 'Change the channel, the visibility or the move rules of the connected repository',
     description:
-      'A channel, a visibility or both; `visibility` needs the `repoId` it was chosen for. Under `CHANNEL` only the readers of the notification channel see the repository, and nobody while it has no channel.',
+      'A channel, a visibility, rules or several; `visibility` and `rules` need the `repoId` they were chosen for. A rule that `rules` does not name stays as it is. Under `CHANNEL` only the readers of the notification channel see the repository, and nobody while it has no channel.',
     operationId: 'Github_updateConnection',
   })
   @ApiNoContentResponse({ description: 'The connection is changed' })

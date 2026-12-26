@@ -422,8 +422,12 @@ repository alone, whether it still has it; the token is not stored. A project ha
 and a repository one project (`project_repos`, two unique indexes). `PATCH …/github` changes the
 channel, `DELETE …/github/repository` disconnects. Both `PUT` and `PATCH` take `visibility`, who sees
 the repository: `CHANNEL` (default), the readers of the notification channel, or `PROJECT`
-([ADR-0011](../../docs/adr/0011-repository-visibility.md)). A `PATCH` with it names the repository it
-was chosen for (`repoId`) and gets 409 when another one is connected by then. The connection outlives its channel and the
+([ADR-0011](../../docs/adr/0011-repository-visibility.md)). `PATCH` also takes `rules`, the switches
+of the automatic moves below (`prOpenedToReview`, `prMergedToDone`, both on unless stored off): those
+it names are written over the stored ones under the row lock. A `PATCH` with `visibility` or `rules`
+names the repository they were chosen for (`repoId`) and gets 409 when another one is connected by
+then. `GET` gives those who manage the connection `rules` and `ruleTargets`, the column each move
+goes to, or null when the project has none. The connection outlives its channel and the
 person who made it.
 
 Lock order of every transaction that touches `project_repos`: the caller's memberships, the project
@@ -560,6 +564,9 @@ and the pull request, and after the commit the boards get `task:moved` and `task
 - `pull_requests.moves_at` tells whether an older worker wrote the record since the last decision. If
   so, a key that looks new may be an old one and moves nothing. The same for a record from before
   UL-326: a key added by its first event after the deploy does not move the task.
+- A switch counts as it is when the worker processes the event, not when GitHub sent it: an event
+  that waits in the queue follows a switch turned meanwhile. Turning a rule on moves nothing by
+  itself, and an event already processed with it off is not looked at again.
 - One delivery moves a task once (`task_events_task_delivery_key`). A retry after the commit moves
   nothing and sends the socket events again, with the card as it is by then.
 - Without a Review column nothing moves; a warning is logged.

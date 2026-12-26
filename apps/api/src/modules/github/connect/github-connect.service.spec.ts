@@ -64,6 +64,7 @@ function setup(env: Partial<Env> = {}) {
     GITHUB_APP_CLIENT_SECRET: CLIENT_SECRET,
     ...env,
   };
+  const findRuleTargets = vi.fn(() => Promise.resolve({ review: { name: 'Check' }, done: null }));
   const config = { get: (name: keyof Env) => values[name] } as unknown as ConfigService<Env, true>;
   const saved: UserInstallation[] = [];
   const consume = vi.fn(() => Promise.resolve({ allowed: true }));
@@ -100,9 +101,22 @@ function setup(env: Partial<Env> = {}) {
         } as unknown as GithubAppService),
     new GithubUserClient(config),
     { consume } as unknown as RateLimiter,
-    { findByProject: () => Promise.resolve(repo.connected) } as unknown as ProjectReposRepository,
+    {
+      findByProject: () => Promise.resolve(repo.connected),
+      findRuleTargets,
+    } as unknown as ProjectReposRepository,
   );
-  return { service, redis, github, projectRoles, saved, consume, repo, channelMembers };
+  return {
+    service,
+    redis,
+    github,
+    projectRoles,
+    saved,
+    consume,
+    repo,
+    channelMembers,
+    findRuleTargets,
+  };
 }
 
 type Setup = ReturnType<typeof setup>;
@@ -565,6 +579,12 @@ describe('GithubConnectService (UL-313)', () => {
       fullName: 'acme-org/web',
       isPrivate: true,
       visibility: 'PROJECT' as 'PROJECT' | 'CHANNEL',
+      rules: {},
+    };
+    const managed = {
+      visibility: 'PROJECT',
+      rules: { prOpenedToReview: true, prMergedToDone: true },
+      ruleTargets: { review: { name: 'Check' }, done: null },
     };
     const closed = { ...channel, type: 'PRIVATE' as const };
 
@@ -581,8 +601,32 @@ describe('GithubConnectService (UL-313)', () => {
           url: 'https://github.com/acme-org/web',
         },
         notifyChannel: { id: 'channel', name: 'prs', isArchived: false },
-        visibility: 'PROJECT',
+        ...managed,
       });
+    });
+
+    it('reads a broken switch as its default and reports it once, without it (UL-316)', async () => {
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      const rules = { prOpenedToReview: false, prMergedToDone: 'secret' };
+      test.repo.connected = { ...connected, rules, notifyChannel: channel };
+      for (let read = 0; read < 2; read += 1) {
+        const seen = await test.service.getConnection('acme', 'WEB', 'bob');
+        expect(seen.rules).toEqual({ prOpenedToReview: false, prMergedToDone: true });
+      }
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        'Broken move rules read as defaults: connection connection',
+      );
+      warn.mockRestore();
+    });
+
+    it('gives a manager the stored switches and the column of each move (UL-316)', async () => {
+      const rules = { prMergedToDone: false, later: 'kept' };
+      test.repo.connected = { ...connected, rules, notifyChannel: channel };
+      const seen = await test.service.getConnection('acme', 'WEB', 'bob');
+      // Only the switches this version knows go out.
+      expect(seen.rules).toStrictEqual({ prOpenedToReview: true, prMergedToDone: false });
+      expect(seen.ruleTargets).toEqual(managed.ruleTargets);
+      expect(test.findRuleTargets).toHaveBeenCalledExactlyOnceWith('web');
     });
 
     it('is shown to a member who may see it, without what only a manager needs (UL-315)', async () => {

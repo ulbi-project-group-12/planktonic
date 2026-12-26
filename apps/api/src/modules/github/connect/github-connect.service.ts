@@ -1,10 +1,12 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type {
-  CompleteGithubConnectResponse,
-  ErrorCode,
-  GithubConnectionResponse,
+import {
+  type CompleteGithubConnectResponse,
+  type ErrorCode,
+  type GithubConnectionResponse,
+  type RepoRules,
+  RepoRulesSchema,
 } from '@app/contracts';
 import { AccessService } from '../../../core/access/access.service.js';
 import { appPublicUrl, type Env } from '../../../core/config/env.js';
@@ -54,6 +56,8 @@ const cookieName = (state: string) => `github_connect_nonce_${state}`;
 @Injectable()
 export class GithubConnectService {
   private readonly logger = new Logger(GithubConnectService.name);
+  /** Connections whose broken rules this process has reported. */
+  private readonly brokenRules = new Set<string>();
 
   constructor(
     private readonly config: ConfigService<Env, true>,
@@ -86,7 +90,7 @@ export class GithubConnectService {
       canManage || (connected && (await this.access.canSeeRepo({ id: userId }, connected.id)));
     if (!visible) return { status: 'disconnected', canManage };
     if (connected) {
-      const { repoId, fullName, isPrivate, visibility, notifyChannel: channel } = connected;
+      const { repoId, fullName, isPrivate, notifyChannel: channel } = connected;
       // A workspace admin manages projects they are not in, and reads none of their channels.
       const known = channel && (await this.access.can({ id: userId }, 'channel.read', { channel }));
       return {
@@ -102,7 +106,13 @@ export class GithubConnectService {
           channel && known
             ? { id: channel.id, name: channel.name ?? '', isArchived: channel.archivedAt !== null }
             : null,
-        ...(canManage ? { visibility } : {}),
+        ...(canManage
+          ? {
+              visibility: connected.visibility,
+              rules: this.readRules(connected.id, connected.rules),
+              ruleTargets: await this.repos.findRuleTargets(project.projectId),
+            }
+          : {}),
       };
     }
     if (!this.enabled) return { status: 'unavailable', canManage };
@@ -110,6 +120,20 @@ export class GithubConnectService {
     return choice
       ? { status: 'choosing', canManage, ...choice }
       : { status: 'disconnected', canManage };
+  }
+
+  /** Ids only in the log: the stored value is not ours to repeat. */
+  private readRules(connectionId: string, stored: unknown): RepoRules {
+    const rules = RepoRulesSchema.parse(stored);
+    const entries = stored as Partial<Record<string, unknown>>;
+    const broken = Object.entries(rules).some(
+      ([key, value]) => entries[key] !== undefined && entries[key] !== value,
+    );
+    if (broken && !this.brokenRules.has(connectionId)) {
+      this.brokenRules.add(connectionId);
+      this.logger.warn(`Broken move rules read as defaults: connection ${connectionId}`);
+    }
+    return rules;
   }
 
   /** The repositories this person may connect to this project, while the list lives; else null. */

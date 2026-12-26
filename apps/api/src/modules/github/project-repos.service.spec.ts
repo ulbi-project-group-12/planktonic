@@ -145,6 +145,7 @@ describe('ProjectReposService (UL-314)', () => {
       service.connect('acme', 'WEB', userId, INPUT),
       service.update('acme', 'WEB', userId, { notifyChannelId: 'channel' }),
       service.update('acme', 'WEB', userId, { visibility: 'PROJECT', repoId: '7' }),
+      service.update('acme', 'WEB', userId, { rules: { prMergedToDone: false }, repoId: '7' }),
       service.disconnect('acme', 'WEB', userId),
     ]) {
       await expect(refusal(work)).resolves.toMatchObject(answer);
@@ -159,6 +160,8 @@ describe('ProjectReposService (UL-314)', () => {
       () => service.connect('acme', 'WEB', 'alice', INPUT),
       () => service.update('acme', 'WEB', 'alice', { notifyChannelId: 'channel' }),
       () => service.update('acme', 'WEB', 'alice', { visibility: 'PROJECT', repoId: '7' }),
+      () =>
+        service.update('acme', 'WEB', 'alice', { rules: { prMergedToDone: false }, repoId: '7' }),
       () => service.disconnect('acme', 'WEB', 'alice'),
     ];
     for (const write of writes) {

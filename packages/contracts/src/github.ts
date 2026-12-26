@@ -65,32 +65,68 @@ export const ConnectGithubRepositoryRequestSchema = z.object({
 
 export type ConnectGithubRepositoryRequest = z.infer<typeof ConnectGithubRepositoryRequestSchema>;
 
-/** `PATCH …/github`: a channel, a visibility or both; an absent one stays as it is. */
+/**
+ * A stored switch: its default when the key is missing, and also when the value is not a boolean,
+ * so that one broken key stops neither the settings nor the worker.
+ */
+const storedRule = (fallback: boolean) => z.boolean().default(fallback).catch(fallback);
+
+/** What a pull request does to its task; a stored connection without a key uses the default. */
+export const RepoRulesSchema = z.object({
+  prOpenedToReview: storedRule(true),
+  prMergedToDone: storedRule(true),
+});
+
+export type RepoRules = z.infer<typeof RepoRulesSchema>;
+
+/**
+ * The switches to change; an absent one stays as it is. Not `RepoRulesSchema.partial()`, whose
+ * defaults would turn an absent switch on.
+ */
+export const UpdateRepoRulesSchema = z
+  .object({
+    prOpenedToReview: z.boolean().optional(),
+    prMergedToDone: z.boolean().optional(),
+  })
+  .refine((rules) => Object.keys(rules).length > 0, {
+    message: 'At least one rule must be provided',
+  });
+
+export type UpdateRepoRules = z.infer<typeof UpdateRepoRulesSchema>;
+
+/** The column an automatic move goes to; null when the project has none of that category. */
+const RuleTargetSchema = z.object({ name: z.string() }).nullable();
+
+export const RepoRuleTargetsSchema = z.object({
+  /** For `prOpenedToReview`. */
+  review: RuleTargetSchema,
+  /** For `prMergedToDone`. */
+  done: RuleTargetSchema,
+});
+
+export type RepoRuleTargets = z.infer<typeof RepoRuleTargetsSchema>;
+
+/** `PATCH …/github`: a channel, a visibility, rules or several; an absent one stays as it is. */
 export const UpdateGithubConnectionRequestSchema = z
   .object({
     notifyChannelId: z.uuid().optional(),
     visibility: RepoVisibilitySchema.optional(),
-    /** The repository the change was chosen for; required with `visibility`. */
+    rules: UpdateRepoRulesSchema.optional(),
+    /** The repository the change was chosen for; required with `visibility` and `rules`. */
     repoId: GithubIdSchema.optional(),
   })
   .refine(
-    ({ notifyChannelId, visibility }) => notifyChannelId !== undefined || visibility !== undefined,
+    ({ notifyChannelId, visibility, rules }) =>
+      notifyChannelId !== undefined || visibility !== undefined || rules !== undefined,
     { message: 'At least one field must be provided' },
   )
-  .refine(({ visibility, repoId }) => visibility === undefined || repoId !== undefined, {
-    path: ['repoId'],
-    message: 'Required with visibility',
-  });
+  .refine(
+    ({ visibility, rules, repoId }) =>
+      (visibility === undefined && rules === undefined) || repoId !== undefined,
+    { path: ['repoId'], message: 'Required with visibility or rules' },
+  );
 
 export type UpdateGithubConnectionRequest = z.infer<typeof UpdateGithubConnectionRequestSchema>;
-
-/** What a pull request does to its task; a stored connection without a key uses the default. */
-export const RepoRulesSchema = z.object({
-  prOpenedToReview: z.boolean().default(true),
-  prMergedToDone: z.boolean().default(true),
-});
-
-export type RepoRules = z.infer<typeof RepoRulesSchema>;
 
 /** `GET …/github`: the GitHub connection of a project, as the caller may see it. */
 export const GithubConnectionResponseSchema = z.object({
@@ -115,6 +151,9 @@ export const GithubConnectionResponseSchema = z.object({
     .optional(),
   /** With `connected`, for those who can change it (`canManage`). */
   visibility: RepoVisibilitySchema.optional(),
+  /** With `connected`, for those who can change them (`canManage`). */
+  rules: RepoRulesSchema.optional(),
+  ruleTargets: RepoRuleTargetsSchema.optional(),
 });
 
 export type GithubConnectionResponse = z.infer<typeof GithubConnectionResponseSchema>;
