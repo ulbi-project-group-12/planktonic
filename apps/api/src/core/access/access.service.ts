@@ -449,9 +449,7 @@ export class AccessService {
 
   /** The `workspace.update` row of the matrix for a role already read under a row lock. */
   canUpdateWorkspace(role: WsRole | null): boolean {
-    return (
-      role !== null && workspaceRoles['workspace.update'].some((allowed) => allowed === role)
-    );
+    return role !== null && workspaceRoles['workspace.update'].some((allowed) => allowed === role);
   }
 
   /** The `workspace.member.role.change` row of the matrix for a role read under a row lock. */
