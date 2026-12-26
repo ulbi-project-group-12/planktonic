@@ -5,13 +5,13 @@
 #   scripts/clean-images.sh [tag-to-keep ...]     # run in /opt/app/<env> on the server
 #
 # Removes old tags of ${IMAGE_PREFIX}-web and ${IMAGE_PREFIX}-api, oldest first. Candidates: sha-*
-# (builds) and v<digit>* (releases), except the 2 newest of each kind in each repository (by
-# creation time). Always kept: any other tag, an image of any container (running or stopped, any
+# (builds) except the 2 newest of each repository by creation time, and v<digit>* (releases) except
+# the 2 highest versions of each. Always kept: any other tag, an image of any container (running or stopped, any
 # stack), the tags given as arguments, and of this stack and the stacks next to it APP_VERSION
 # (.env) and the tags deploy.sh records in .env.keep-tags (previous, being replaced, last failed
 # migration). No `--force`, no `prune`; volumes and other images are not touched.
 #
-# Next to a deploy of another stack, without a shared lock. The 2 newest protect little, so what
+# Next to a deploy of another stack, without a shared lock. The 2 kept of a kind protect little, so what
 # protects a deploy is what it writes: the tag it replaces into its .env.keep-tags and its new tag
 # into its .env, both before it pulls, and those files are read again before every removal. An
 # image that was not on the server when its repository was listed is not a candidate. What is
@@ -74,15 +74,39 @@ has_line() {
   return "$result"
 }
 
+# Release lines, each behind a key that plain `sort` orders by version: numbers as numbers, and
+# 1.2.3-rc.1 before 1.2.3. Not `sort -V`, which differs between systems. A release's creation time
+# says nothing: a cached build keeps an older one.
+by_version() {
+  awk '
+    function pad(s, out) {
+      while (match(s, /[0-9]+/)) {
+        out = out substr(s, 1, RSTART - 1) sprintf("%010d", substr(s, RSTART, RLENGTH))
+        s = substr(s, RSTART + RLENGTH)
+      }
+      return out s
+    }
+    {
+      tag = $0
+      sub(/.*:v/, "", tag)
+      dash = index(tag, "-")
+      print (dash ? pad(substr(tag, 1, dash - 1)) pad(substr(tag, dash)) : pad(tag) "~") " " $0
+    }'
+}
+
 status=0
 for repo in "${prefix}-web" "${prefix}-api"; do
   ((SECONDS < seconds)) || { log "time is up; the rest is left for the next run"; break; }
   list=$(dkr images --no-trunc --format '{{.CreatedAt}}|{{.ID}}|{{.Repository}}:{{.Tag}}' "$repo") ||
     { log "cannot list ${repo}" >&2; status=1; continue; }
-  # Of each kind: newest first, the 2 newest skipped. Then both kinds together, oldest first.
-  old=$(for kind in 'sha-' 'v[0-9]'; do
-    grep "|${repo}:${kind}" <<<"$list" | sort -r | tail -n +$((keep_newest + 1))
-  done | sort)
+  # Removal candidates of both kinds, then together oldest first. CreatedAt is local time, so for
+  # builds a tie or a clock change can at worst keep the wrong one of two close ones (used, current
+  # and previous images are kept by name).
+  old=$({
+    grep "|${repo}:sha-" <<<"$list" | sort -r | tail -n +$((keep_newest + 1))
+    grep "|${repo}:v[0-9]" <<<"$list" | by_version | LC_ALL=C sort -r |
+      tail -n +$((keep_newest + 1)) | cut -d' ' -f2-
+  } | sort)
   removed=0
   failed=0
   while IFS='|' read -r _ id ref; do

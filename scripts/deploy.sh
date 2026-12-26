@@ -88,8 +88,10 @@ set_version() {
   fi
 }
 restore() { [[ -n "$previous" ]] && set_version "$previous" && log "APP_VERSION back to ${previous}"; }
-# Tags every stack's cleanup keeps, beside .env (git-ignored by `.env*`, kept by the checkout).
-remember() { # $1 = PREVIOUS or FAILED, $2 = tag
+# Records beside .env (git-ignored by `.env*`, kept by the checkout). Every stack's cleanup keeps
+# the tags of PREVIOUS, REPLACING and FAILED; UNPASSED, a tag that went live and failed its check,
+# only stops it from becoming PREVIOUS.
+remember() { # $1 = PREVIOUS, REPLACING, FAILED or UNPASSED, $2 = tag
   local rest tmp=.env.keep-tags.tmp
   rest=$(grep -v "^$1=" .env.keep-tags 2>/dev/null || true)
   # Written beside and renamed, so a full disk never empties the file.
@@ -238,9 +240,13 @@ roll web 1
 # the way back is a deploy of the previous tag.
 previous_tag=$previous
 previous=
-# For the rollback; a redeploy of the same tag keeps the older record.
-[[ -z "$previous_tag" || "$previous_tag" == "$tag" ]] || remember PREVIOUS "$previous_tag"
+# For the rollback; a redeploy of the same tag, or replacing one that failed its check, keeps the
+# older record.
+unpassed=$(sed -n 's/^UNPASSED=//p' .env.keep-tags 2>/dev/null || true)
+[[ -z "$previous_tag" || "$previous_tag" == "$tag" || "$previous_tag" == "$unpassed" ]] ||
+  remember PREVIOUS "$previous_tag"
 failed_check() {
+  [[ "$previous_tag" == "$tag" ]] || remember UNPASSED "$tag"
   echo "deploy: $1" >&2
   echo "deploy: ${tag} is running but failed the check; to roll back, deploy ${previous_tag:-the previous tag}" >&2
   exit 1
@@ -272,6 +278,7 @@ for id in "${api_containers[@]}"; do
 done
 
 log "${project}: ${tag} is live on ${host}"
+[[ "$unpassed" != "$tag" ]] || remember UNPASSED ""
 
 # 6. Remove old images; the previous tag stays for a rollback
 clean_images "$tag" "$previous_tag"

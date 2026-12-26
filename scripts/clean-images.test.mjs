@@ -104,7 +104,7 @@ for (const path of process.argv.slice(3)) {
 }
 process.exit(status);
 `,
-    curl: '#!/bin/sh\necho 200\n',
+    curl: '#!/bin/sh\necho "${CURL_CODE:-200}"\n',
     grep: `#!/bin/sh
 case "$FAIL_GREP:$*" in used:*"-e sha256:"* | tags:*"-e sha-"*) exit 2 ;; esac
 exec /usr/bin/grep "$@"
@@ -196,18 +196,33 @@ describe('clean-images.sh', () => {
     ]);
   });
 
-  it('keeps the 2 newest releases by creation time and removes the older ones', () => {
-    // By version v0.10.0 is the newest; by creation time the hotfix v0.1.1 is.
-    const images = [
-      image('web', 'v0.1.0', 1),
-      image('web', 'v0.10.0', 3),
-      image('web', 'v0.2.0', 2),
-      image('web', 'v0.1.1', 4),
-      ...builds('web', 2),
+  /** The releases removed of these, given as [tag, day of creation]. */
+  const removedReleases = (releases) =>
+    setup({ images: releases.map(([tag, day]) => image('web', tag, day)) })
+      .run('clean-images.sh')
+      .removed.map((ref) => ref.split(':')[1])
+      .sort();
+
+  it('keeps the 2 highest release versions, whenever they were created', () => {
+    // The older line was built last.
+    const releases = [
+      ['v0.0.3-rc.2', 1],
+      ['v0.0.2-rc.1', 4],
+      ['v0.10.0', 2],
+      ['v0.9.0', 3],
     ];
-    const r = setup({ images }).run('clean-images.sh');
-    assert.deepEqual(r.removed, [`${PREFIX}-web:v0.1.0`, `${PREFIX}-web:v0.2.0`]);
-    assert.deepEqual(r.tags('web').sort(), ['sha-01', 'sha-02', 'v0.1.1', 'v0.10.0']);
+    assert.deepEqual(removedReleases(releases), ['v0.0.2-rc.1', 'v0.0.3-rc.2']);
+  });
+
+  it('orders release candidates by number and the final release after them', () => {
+    const rc = (n) => [`v0.0.6-rc.${n}`, 5];
+    // All with one creation time, as a cached build leaves them.
+    assert.deepEqual(removedReleases([rc(10), rc(9), rc(2), rc(1)]), [rc(1)[0], rc(2)[0]]);
+    assert.deepEqual(removedReleases([rc(3), ['v0.0.6', 5], rc(2), ['v0.0.5', 5]]), [
+      'v0.0.5',
+      'v0.0.6-rc.2',
+    ]);
+    assert.deepEqual(removedReleases([rc(2), rc(1), ['v0.0.7-rc.1', 5]]), [rc(1)[0]]);
   });
 
   it('keeps an old release that a container or a stack uses', () => {
@@ -457,6 +472,26 @@ describe('deploy.sh', () => {
     writeFileSync(join(s.app, '.env'), `IMAGE_PREFIX=${PREFIX}\n`);
     // Kept: sha-01 replaced, sha-02 failed, sha-03 previous, sha-05 and sha-06 newest.
     assert.deepEqual(s.run('clean-images.sh').removed, [`${PREFIX}-web:sha-04`]);
+  });
+
+  it('keeps the last version that passed as PREVIOUS, not one that failed its check', () => {
+    const s = setup({ images: builds('web', 6), env });
+    const deploy = (tag, CURL_CODE = '200') => s.run('deploy.sh', [tag], { CURL_CODE });
+    const previous = () =>
+      /^PREVIOUS=(.*)$/m.exec(readFileSync(join(s.app, '.env.keep-tags'), 'utf8'))[1];
+    assert.equal(deploy('sha-02', '503').status, 1);
+    assert.equal(deploy('sha-03', '503').status, 1);
+    const good = deploy('sha-04');
+    assert.equal(good.status, 0, good.output);
+    assert.equal(previous(), 'sha-01');
+    assert.ok(good.tags('web').includes('sha-01'), good.output);
+    deploy('sha-05');
+    assert.equal(previous(), 'sha-04');
+    // A redeploy that passes clears the mark.
+    deploy('sha-06', '503');
+    deploy('sha-06');
+    deploy('sha-04');
+    assert.equal(previous(), 'sha-06');
   });
 
   it('records PREVIOUS and FAILED without dropping each other', () => {
