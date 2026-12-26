@@ -268,7 +268,8 @@ a time and check `/api/health`.
 - The api never migrates on start, so two replicas cannot race.
 - **Rollback after a successful deploy** is the same steps with the previous tag. Migrations are
   expand/contract, so the previous api still works on the newer schema, and `migrate` from the
-  older image finds nothing to apply.
+  older image finds nothing to apply. The previous images are still on the server, so skip the
+  pull; an older version has to be pulled again ("Disk space and old images").
 - A bare `up -d` recreates both replicas at once. `scripts/deploy.sh` starts the new replicas
   next to the old ones and stops the old ones only when the new ones are healthy; this file
   guarantees that Traefik routes only to a replica that is healthy (`/api/health` every 5 s, and
@@ -326,7 +327,8 @@ Volumes, other images and the build cache are never touched.
 pulls it from the registry. The `release` (production) and `staging` workflows pass their job's
 token for `docker login`, and build the images of that commit again before they deploy. By hand
 over SSH, pipe a token with `read:packages` into `scripts/deploy.sh <tag>` if the packages are
-private: no registry login is stored on the server. Without the registry only a version that is
+private (how, without leaving it in the shell history: the README's Rollback section): no
+registry login is stored on the server. Without the registry only a version that is
 still on the server can be deployed, with `scripts/deploy.sh <tag> --no-pull`.
 
 A cleanup of one stack can run during a deploy of another. It reads those files again before

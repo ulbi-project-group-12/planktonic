@@ -637,8 +637,8 @@ older line would move it backwards, so deploys always name an explicit version (
 - **Rollback:** redeploy the previous known-good tag (the server layout is in
   [docs/server-setup.md](docs/server-setup.md#deploys)).
   1. **Through GitHub Actions (the usual way):** open **Actions → release**, pick the run of the
-     previous stable tag (e.g. `v0.1.0`) and click **Re-run all jobs**. `scripts/deploy.sh` pulls
-     the old images, skips migrations that are already applied, replaces the `api` and `web`
+     previous stable tag (e.g. `v0.1.0`) and click **Re-run all jobs**. It builds the images of
+     that commit again and pushes them; `scripts/deploy.sh` then pulls them, skips migrations that are already applied, replaces the `api` and `web`
      replicas one generation at a time and checks `/api/health` on every api replica.
   2. **By hand over SSH (when GitHub is down):**
 
@@ -646,8 +646,15 @@ older line would move it backwards, so deploys always name an explicit version (
      ssh deploy@<server-ip>
      cd /opt/app/prod
      git fetch --tags origin
-     DEPLOY_LOCKED=1 flock -w 900 ../.prod.deploy.lock sh -c 'set -e; git checkout -q --detach <previous-tag>; scripts/deploy.sh <previous-tag>'
+     DEPLOY_LOCKED=1 flock -w 900 ../.prod.deploy.lock sh -c 'set -e; git checkout -q --detach <previous-tag>; scripts/deploy.sh <previous-tag> --no-pull'
      ```
+
+     The previous version is still on the server, so `--no-pull` needs no registry. An older one
+     has been removed: use step 1, or pull it by hand with a token that has `read:packages`. Run
+     `read -rs TOKEN` alone and paste the token at its silent prompt (never type it into a
+     command), then run the command above without `--no-pull` and with `printf '%s' "$TOKEN" |`
+     in front of it, and `unset TOKEN`. `scripts/deploy.sh` reads it from stdin for one
+     `docker login` and does not store it.
 
   3. **The database (expand/contract):** `scripts/deploy.sh` runs the migrations as a gate before it
      touches the running replicas: if a migration fails, the deploy stops, `.env` keeps the old
