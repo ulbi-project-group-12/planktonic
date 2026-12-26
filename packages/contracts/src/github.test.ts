@@ -3,6 +3,7 @@ import {
   CompleteGithubConnectRequestSchema,
   GithubConnectionResponseSchema,
   GithubIdSchema,
+  RepoRulesSchema,
 } from './github.js';
 
 describe('GitHub connection contracts (UL-313)', () => {
@@ -33,6 +34,12 @@ describe('GitHub connection contracts (UL-313)', () => {
     expect(
       parse({ status: 'choosing', canManage: true, candidates: [candidate], truncated: false }),
     ).toBe(true);
-    expect(parse({ status: 'connected', canManage: true })).toBe(false);
+    expect(parse({ status: 'connected', canManage: true, notifyChannel: null })).toBe(true);
+    expect(parse({ status: 'other', canManage: true })).toBe(false);
+  });
+
+  it('reads stored rules without keys as both on (UL-314)', () => {
+    expect(RepoRulesSchema.parse({})).toEqual({ prOpenedToReview: true, prMergedToDone: true });
+    expect(RepoRulesSchema.parse({ prMergedToDone: false }).prMergedToDone).toBe(false);
   });
 });

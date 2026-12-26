@@ -11,9 +11,10 @@ import { appPublicUrl, type Env } from '../../../core/config/env.js';
 import { apiError } from '../../../core/errors/api-error.js';
 import { RateLimiter } from '../../../core/rate-limit/rate-limiter.js';
 import { GithubAppService } from '../github-app.service.js';
+import { ProjectReposRepository } from '../project-repos.repository.js';
 import { GithubConnectConnection } from './github-connect.connection.js';
 import { GithubConnectRepository } from './github-connect.repository.js';
-import { type ConnectState, STATE_TTL_MS } from './github-connect.store.js';
+import { type ConnectChoice, type ConnectState, STATE_TTL_MS } from './github-connect.store.js';
 import { GithubUserClient } from './github-user.client.js';
 
 /** What GitHub (or anyone) put into the query of a browser return, and the browser's cookies. */
@@ -62,6 +63,7 @@ export class GithubConnectService {
     private readonly app: GithubAppService,
     private readonly github: GithubUserClient,
     private readonly limiter: RateLimiter,
+    private readonly repos: ProjectReposRepository,
   ) {}
 
   async start(slug: string, key: string, userId: string, install: boolean): Promise<Step> {
@@ -78,11 +80,39 @@ export class GithubConnectService {
   ): Promise<GithubConnectionResponse> {
     const { project, canManage } = await this.requireReader(slug, key, userId);
     if (!canManage) return { status: 'disconnected', canManage };
+    const connected = await this.repos.findByProject(project.projectId);
+    if (connected) {
+      const { repoId, fullName, isPrivate, notifyChannel: channel } = connected;
+      // A workspace admin manages projects whose closed channels they may not even know of.
+      const known =
+        channel?.type === 'PUBLIC' ||
+        (channel && (await this.access.can({ id: userId }, 'channel.read', { channel })));
+      return {
+        status: 'connected',
+        canManage,
+        repository: {
+          repoId: String(repoId),
+          fullName,
+          isPrivate,
+          url: `https://github.com/${fullName}`,
+        },
+        notifyChannel:
+          channel && known
+            ? { id: channel.id, name: channel.name ?? '', isArchived: channel.archivedAt !== null }
+            : null,
+      };
+    }
     if (!this.enabled) return { status: 'unavailable', canManage };
-    const choice = await this.redis.run((store) => store.readChoice(project.projectId, userId));
+    const choice = await this.readChoice(project.projectId, userId);
     return choice
       ? { status: 'choosing', canManage, ...choice }
       : { status: 'disconnected', canManage };
+  }
+
+  /** The repositories this person may connect to this project, while the list lives; else null. */
+  async readChoice(projectId: string, userId: string): Promise<ConnectChoice | null> {
+    this.requireEnabled();
+    return this.redis.run((store) => store.readChoice(projectId, userId));
   }
 
   /**
@@ -194,7 +224,8 @@ export class GithubConnectService {
     return { project, canManage: await this.access.can(user, 'project.repo.manage', project) };
   }
 
-  private async requireManager(slug: string, key: string, userId: string) {
+  /** The project, for those who may manage its connection: 404 or 403 for the others. */
+  async requireManager(slug: string, key: string, userId: string) {
     const { project, canManage } = await this.requireReader(slug, key, userId);
     if (!canManage) throw apiError(403, 'github.manage_forbidden');
     return project;

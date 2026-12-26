@@ -98,6 +98,7 @@ model User {
   passkeys                  Passkey[]
   reactions                 Reaction[]
   updatedStandupConfigs     StandupConfig[]            @relation("StandupConfigUpdatedBy")
+  connectedRepos            ProjectRepo[]              @relation("ProjectRepoConnectedBy")
   standupAnswers            StandupAnswer[]
   pushSubscriptions         PushSubscription[]
   voiceAccessStates         VoiceAccessState[]

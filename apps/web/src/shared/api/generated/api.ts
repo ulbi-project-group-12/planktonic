@@ -496,6 +496,18 @@ import type {
   GithubCompleteConnect502,
   GithubCompleteConnect503,
   GithubCompleteConnectBody,
+  GithubConnectRepository400,
+  GithubConnectRepository401,
+  GithubConnectRepository403,
+  GithubConnectRepository404,
+  GithubConnectRepository409,
+  GithubConnectRepository502,
+  GithubConnectRepository503,
+  GithubConnectRepositoryBody,
+  GithubDisconnectRepository400,
+  GithubDisconnectRepository401,
+  GithubDisconnectRepository403,
+  GithubDisconnectRepository404,
   GithubGetConnection200,
   GithubGetConnection400,
   GithubGetConnection401,
@@ -509,6 +521,11 @@ import type {
   GithubStartConnect502,
   GithubStartConnect503,
   GithubStartConnectBody,
+  GithubUpdateConnection400,
+  GithubUpdateConnection401,
+  GithubUpdateConnection403,
+  GithubUpdateConnection404,
+  GithubUpdateConnectionBody,
   HealthLive200,
   HealthReady200,
   HealthReady503,
@@ -11352,6 +11369,134 @@ export function useGithubGetConnection<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getGithubUpdateConnectionUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/github`;
+};
+
+/**
+ * @summary Change the notification channel of the connected repository
+ */
+export const githubUpdateConnection = async (
+  slug: string,
+  key: string,
+  githubUpdateConnectionBody: GithubUpdateConnectionBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<void>(getGithubUpdateConnectionUrl(slug, key), {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(githubUpdateConnectionBody),
+  });
+};
+
+export const getGithubUpdateConnectionMutationKey = () => ['githubUpdateConnection'] as const;
+
+export const getGithubUpdateConnectionMutationOptions = <
+  TError = ErrorType<
+    | GithubUpdateConnection400
+    | GithubUpdateConnection401
+    | GithubUpdateConnection403
+    | GithubUpdateConnection404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof githubUpdateConnection>>,
+    TError,
+    GithubUpdateConnectionMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof githubUpdateConnection>>,
+  TError,
+  GithubUpdateConnectionMutationVariables,
+  TContext
+> => {
+  const mutationKey = getGithubUpdateConnectionMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof githubUpdateConnection>>,
+    GithubUpdateConnectionMutationVariables
+  > = (props) => {
+    const { slug, key, data } = props ?? {};
+
+    return githubUpdateConnection(slug, key, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type GithubUpdateConnectionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof githubUpdateConnection>>
+>;
+export type GithubUpdateConnectionMutationBody = GithubUpdateConnectionBody;
+export type GithubUpdateConnectionMutationError = ErrorType<
+  | GithubUpdateConnection400
+  | GithubUpdateConnection401
+  | GithubUpdateConnection403
+  | GithubUpdateConnection404
+>;
+export type GithubUpdateConnectionMutationVariables = {
+  slug: string;
+  key: string;
+  data: GithubUpdateConnectionBody;
+};
+
+/** @summary Change the notification channel of the connected repository */
+export const useGithubUpdateConnection = <
+  TError = ErrorType<
+    | GithubUpdateConnection400
+    | GithubUpdateConnection401
+    | GithubUpdateConnection403
+    | GithubUpdateConnection404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof githubUpdateConnection>>,
+      TError,
+      GithubUpdateConnectionMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof githubUpdateConnection>>,
+  TError,
+  GithubUpdateConnectionMutationVariables,
+  TContext
+> => {
+  return useMutation(getGithubUpdateConnectionMutationOptions(options), queryClient);
+};
+
 export const getGithubStartConnectUrl = (slug: string, key: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/github/connect`;
 };
@@ -11635,6 +11780,257 @@ export const useGithubCompleteConnect = <
   TContext
 > => {
   return useMutation(getGithubCompleteConnectMutationOptions(options), queryClient);
+};
+
+export const getGithubConnectRepositoryUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/github/repository`;
+};
+
+/**
+ * One of the `candidates` of the connection. A project has one repository, and a repository one project: disconnect first to choose another.
+ * @summary Connect a repository to a project
+ */
+export const githubConnectRepository = async (
+  slug: string,
+  key: string,
+  githubConnectRepositoryBody: GithubConnectRepositoryBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<void>(getGithubConnectRepositoryUrl(slug, key), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(githubConnectRepositoryBody),
+  });
+};
+
+export const getGithubConnectRepositoryMutationKey = () => ['githubConnectRepository'] as const;
+
+export const getGithubConnectRepositoryMutationOptions = <
+  TError = ErrorType<
+    | GithubConnectRepository400
+    | GithubConnectRepository401
+    | GithubConnectRepository403
+    | GithubConnectRepository404
+    | GithubConnectRepository409
+    | RateLimitedResponse
+    | GithubConnectRepository502
+    | GithubConnectRepository503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof githubConnectRepository>>,
+    TError,
+    GithubConnectRepositoryMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof githubConnectRepository>>,
+  TError,
+  GithubConnectRepositoryMutationVariables,
+  TContext
+> => {
+  const mutationKey = getGithubConnectRepositoryMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof githubConnectRepository>>,
+    GithubConnectRepositoryMutationVariables
+  > = (props) => {
+    const { slug, key, data } = props ?? {};
+
+    return githubConnectRepository(slug, key, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type GithubConnectRepositoryMutationResult = NonNullable<
+  Awaited<ReturnType<typeof githubConnectRepository>>
+>;
+export type GithubConnectRepositoryMutationBody = GithubConnectRepositoryBody;
+export type GithubConnectRepositoryMutationError = ErrorType<
+  | GithubConnectRepository400
+  | GithubConnectRepository401
+  | GithubConnectRepository403
+  | GithubConnectRepository404
+  | GithubConnectRepository409
+  | RateLimitedResponse
+  | GithubConnectRepository502
+  | GithubConnectRepository503
+>;
+export type GithubConnectRepositoryMutationVariables = {
+  slug: string;
+  key: string;
+  data: GithubConnectRepositoryBody;
+};
+
+/**
+ * One of the `candidates` of the connection. A project has one repository, and a repository one project: disconnect first to choose another.
+ * @summary Connect a repository to a project
+ */
+export const useGithubConnectRepository = <
+  TError = ErrorType<
+    | GithubConnectRepository400
+    | GithubConnectRepository401
+    | GithubConnectRepository403
+    | GithubConnectRepository404
+    | GithubConnectRepository409
+    | RateLimitedResponse
+    | GithubConnectRepository502
+    | GithubConnectRepository503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof githubConnectRepository>>,
+      TError,
+      GithubConnectRepositoryMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof githubConnectRepository>>,
+  TError,
+  GithubConnectRepositoryMutationVariables,
+  TContext
+> => {
+  return useMutation(getGithubConnectRepositoryMutationOptions(options), queryClient);
+};
+
+export const getGithubDisconnectRepositoryUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/github/repository`;
+};
+
+/**
+ * Does nothing when no repository is connected.
+ * @summary Disconnect the repository of a project
+ */
+export const githubDisconnectRepository = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getGithubDisconnectRepositoryUrl(slug, key), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getGithubDisconnectRepositoryMutationKey = () =>
+  ['githubDisconnectRepository'] as const;
+
+export const getGithubDisconnectRepositoryMutationOptions = <
+  TError = ErrorType<
+    | GithubDisconnectRepository400
+    | GithubDisconnectRepository401
+    | GithubDisconnectRepository403
+    | GithubDisconnectRepository404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof githubDisconnectRepository>>,
+    TError,
+    GithubDisconnectRepositoryMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof githubDisconnectRepository>>,
+  TError,
+  GithubDisconnectRepositoryMutationVariables,
+  TContext
+> => {
+  const mutationKey = getGithubDisconnectRepositoryMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof githubDisconnectRepository>>,
+    GithubDisconnectRepositoryMutationVariables
+  > = (props) => {
+    const { slug, key } = props ?? {};
+
+    return githubDisconnectRepository(slug, key, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type GithubDisconnectRepositoryMutationResult = NonNullable<
+  Awaited<ReturnType<typeof githubDisconnectRepository>>
+>;
+
+export type GithubDisconnectRepositoryMutationError = ErrorType<
+  | GithubDisconnectRepository400
+  | GithubDisconnectRepository401
+  | GithubDisconnectRepository403
+  | GithubDisconnectRepository404
+>;
+export type GithubDisconnectRepositoryMutationVariables = { slug: string; key: string };
+
+/**
+ * Does nothing when no repository is connected.
+ * @summary Disconnect the repository of a project
+ */
+export const useGithubDisconnectRepository = <
+  TError = ErrorType<
+    | GithubDisconnectRepository400
+    | GithubDisconnectRepository401
+    | GithubDisconnectRepository403
+    | GithubDisconnectRepository404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof githubDisconnectRepository>>,
+      TError,
+      GithubDisconnectRepositoryMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof githubDisconnectRepository>>,
+  TError,
+  GithubDisconnectRepositoryMutationVariables,
+  TContext
+> => {
+  return useMutation(getGithubDisconnectRepositoryMutationOptions(options), queryClient);
 };
 
 export const getHealthLiveUrl = () => {

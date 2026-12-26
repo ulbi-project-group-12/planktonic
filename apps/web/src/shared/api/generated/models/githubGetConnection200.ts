@@ -5,6 +5,8 @@
  * OpenAPI spec version: 1.0.0
  */
 import type { GithubGetConnection200CandidatesItem } from './githubGetConnection200CandidatesItem';
+import type { GithubGetConnection200NotifyChannel } from './githubGetConnection200NotifyChannel';
+import type { GithubGetConnection200Repository } from './githubGetConnection200Repository';
 import type { GithubGetConnection200Status } from './githubGetConnection200Status';
 
 export type GithubGetConnection200 = {
@@ -12,4 +14,7 @@ export type GithubGetConnection200 = {
   canManage: boolean;
   candidates?: GithubGetConnection200CandidatesItem[];
   truncated?: boolean;
+  repository?: GithubGetConnection200Repository;
+  /** @nullable */
+  notifyChannel?: GithubGetConnection200NotifyChannel;
 };

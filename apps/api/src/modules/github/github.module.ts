@@ -12,6 +12,9 @@ import { GithubDeliveryRepository } from './github-delivery.repository.js';
 import { GithubDeliveryService } from './github-delivery.service.js';
 import { GithubAppService } from './github-app.service.js';
 import { GithubWebhookController } from './github-webhook.controller.js';
+import { ProjectReposController } from './project-repos.controller.js';
+import { ProjectReposRepository } from './project-repos.repository.js';
+import { ProjectReposService } from './project-repos.service.js';
 
 /**
  * The GitHub integration (phase 10, architecture §8): the App client, the webhook entry point
@@ -19,7 +22,7 @@ import { GithubWebhookController } from './github-webhook.controller.js';
  */
 @Module({
   imports: [AccessModule, QueueModule.forFeature(QUEUES.githubWebhook), RateLimitModule],
-  controllers: [GithubWebhookController, GithubConnectController],
+  controllers: [GithubWebhookController, GithubConnectController, ProjectReposController],
   providers: [
     GithubAppService,
     GithubConnectConnection,
@@ -28,6 +31,8 @@ import { GithubWebhookController } from './github-webhook.controller.js';
     GithubDeliveryRepository,
     GithubDeliveryService,
     GithubUserClient,
+    ProjectReposRepository,
+    ProjectReposService,
   ],
   exports: [GithubAppService],
 })

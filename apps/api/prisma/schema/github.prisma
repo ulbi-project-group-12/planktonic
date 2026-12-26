@@ -30,7 +30,51 @@ model GithubInstallation {
   suspendedAt  DateTime? @map("suspended_at") @db.Timestamptz(3)
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
+  repos ProjectRepo[]
+
   @@map("github_installations")
+}
+
+/// Who among the project's members sees its pull requests (UL-315).
+enum RepoVisibility {
+  /// Every project member.
+  PROJECT
+  /// Those who can read the notification channel.
+  CHANNEL
+
+  @@map("repo_visibility")
+}
+
+/// The one repository connected to a project (UL-314). GitHub's ids and the public facts of the
+/// repository only: no token and no address with credentials. Both unique columns are the rule
+/// itself: one repository per project, and one project per repository in the whole installation.
+model ProjectRepo {
+  id              String         @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  projectId       String         @unique @map("project_id") @db.Uuid
+  installationId  BigInt         @map("installation_id")
+  /// GitHub's repository id: it survives a rename and a transfer.
+  repoId          BigInt         @unique @map("repo_id")
+  /// `owner/name` as GitHub last gave it.
+  fullName        String         @map("full_name") @db.VarChar(200)
+  isPrivate       Boolean        @map("is_private")
+  /// Where pull request messages go; null when that channel is gone: the connection stays.
+  notifyChannelId String?        @map("notify_channel_id") @db.Uuid
+  visibility      RepoVisibility @default(PROJECT)
+  /// Read through `RepoRulesSchema` only: a missing key means its default.
+  rules           Json           @default("{}")
+  /// Null when that account is gone: the connection belongs to the project.
+  connectedById   String?        @map("connected_by_id") @db.Uuid
+  createdAt       DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  project       Project            @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  /// Restrict: whoever removes an installation must first decide what happens to its projects.
+  installation  GithubInstallation @relation(fields: [installationId], references: [id], onDelete: Restrict)
+  notifyChannel Channel?           @relation(fields: [notifyChannelId], references: [id], onDelete: SetNull)
+  connectedBy   User?              @relation("ProjectRepoConnectedBy", fields: [connectedById], references: [id], onDelete: SetNull)
+
+  @@index([installationId])
+  @@index([notifyChannelId])
+  @@map("project_repos")
 }
 
 model GithubDelivery {

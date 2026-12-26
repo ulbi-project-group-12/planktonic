@@ -1108,4 +1108,10 @@ export {
   type GithubRepositoryCandidate,
   GithubConnectionResponseSchema,
   type GithubConnectionResponse,
+  ConnectGithubRepositoryRequestSchema,
+  type ConnectGithubRepositoryRequest,
+  UpdateGithubConnectionRequestSchema,
+  type UpdateGithubConnectionRequest,
+  RepoRulesSchema,
+  type RepoRules,
 } from './github.js';
