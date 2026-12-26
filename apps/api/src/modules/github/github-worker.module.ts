@@ -5,6 +5,7 @@ import { QUEUES } from '../../core/queue/queue-names.js';
 import { GithubDeliveryRepository } from './github-delivery.repository.js';
 import { GithubEventRouter } from './github-event-router.js';
 import { GithubWebhookProcessor } from './github-webhook.processor.js';
+import { AutomaticMovesRepository } from './pull-requests/automatic-moves.repository.js';
 import { CheckSuiteHandler } from './pull-requests/check-suite.handler.js';
 import { PullRequestEventsHandler } from './pull-requests/pull-request-events.handler.js';
 import { PullRequestReviewHandler } from './pull-requests/pull-request-review.handler.js';
@@ -19,6 +20,7 @@ import { PullRequestsRepository } from './pull-requests/pull-requests.repository
 @Module({
   imports: [DiscoveryModule, QueueModule.forFeature(QUEUES.githubWebhook)],
   providers: [
+    AutomaticMovesRepository,
     CheckSuiteHandler,
     GithubDeliveryRepository,
     GithubEventRouter,

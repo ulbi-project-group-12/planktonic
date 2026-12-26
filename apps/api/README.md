@@ -493,7 +493,9 @@ newer api is back. After a full rollback, jobs a newer api queued stay in the qu
 with their steps runs again. An older worker that handles an edit itself updates the record without
 the newer steps and settles it; that is not repeated later. So a step should work from the whole
 event, not from what changed, wherever it can: then the next applied event of the pull request sets
-it right, as with the links to tasks. Reviews and check suites carry one fact each, so no later event
+it right, as with the links to tasks. An automatic move is the exception: one that an older worker
+did not make is never made up for, since a person may have placed the card meanwhile; move it by hand.
+Reviews and check suites carry one fact each, so no later event
 does that for them: settled by a worker from before UL-323 (`DONE` or `IGNORED`, `applied_at` empty),
 they are lost, and an approval dismissed meanwhile still shows. After the newer version is back, set
 them to `FAILED` and redeliver them in the App's settings on GitHub, which keeps deliveries for three
@@ -517,7 +519,7 @@ by what cannot have happened (`nextSnapshot`): nothing precedes `opened`, a merg
 unless the record is older than the event (made anew after a reconnect). The repository's name and
 privacy follow the newest event in the same transaction (`project_repos.github_updated_at`). Locks:
 the `project_repos` row, so the events of one repository go one after another, then the pull
-request's row, then the tasks it is linked to.
+request's row, then the tasks it is linked to, then the column they move to.
 
 **Links to tasks** (UL-325, `task_pull_requests`). In the same transaction the pull request is linked
 to the tasks its title, branch and description name now (`pr-task-links.ts` says which keys count and
@@ -531,6 +533,26 @@ event (an `IGNORED` one, such as `labeled`, links nothing). A link with `manual`
 writer of these links: `project_repos`, the pull request, all its tasks in one statement by id
 (`FOR UPDATE`), then the links. Nothing deletes a project or a task today; code that does must take
 the same order.
+
+**The move to review** (UL-326, `pull-request-rules.ts`, `automatic-moves.repository.ts`). When a pull
+request becomes ready (open and not a draft), the tasks it drives go from a To do or In progress
+column to the end of the first Review column, unless `rules.prOpenedToReview` is off. So does a task
+whose key is added to a ready pull request. It happens in the transaction of the event, which holds
+the tasks; the column is locked after them. The history gets one event by `GITHUB` with the delivery
+and the pull request, and after the commit the boards get `task:moved` and `task:updated`.
+
+- The move follows from what changed in the record, not from the action, so an event that overtakes
+  `ready_for_review` moves the task and later pushes do not.
+- A pull request seen for the first time moves its tasks only if the event is its opening, or if it
+  was created after the repository was connected.
+- A person has the last word: a task taken back out of Review or Done after the event reached us
+  stays, however long the delivery waited. An event that only reveals an earlier change gives way to
+  every such step since the record's last event (on first sight, since the pull request was created).
+- `pull_requests.moves_at` tells whether an older worker wrote the record since the last decision. If
+  so, a key that looks new may be an old one and moves nothing.
+- One delivery moves a task once (`task_events_task_delivery_key`). A retry after the commit moves
+  nothing and sends the socket events again, with the card as it is by then.
+- Without a Review column nothing moves; a warning is logged.
 
 **Reviews, review requests and checks** (UL-323, `pull-request-status.ts`). Three streams without a
 common order write one record, so their rules give the same result in any order and when an event is

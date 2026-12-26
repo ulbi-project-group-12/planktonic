@@ -13,6 +13,8 @@ import {
   type GithubDeliveryResult,
   GithubWebhookProcessor,
 } from '../../../src/modules/github/github-webhook.processor.js';
+import type { RealtimePublisher } from '../../../src/core/realtime/realtime-publisher.js';
+import { AutomaticMovesRepository } from '../../../src/modules/github/pull-requests/automatic-moves.repository.js';
 import { CheckSuiteHandler } from '../../../src/modules/github/pull-requests/check-suite.handler.js';
 import { PullRequestEventsHandler } from '../../../src/modules/github/pull-requests/pull-request-events.handler.js';
 import { PullRequestReviewHandler } from '../../../src/modules/github/pull-requests/pull-request-review.handler.js';
@@ -106,17 +108,28 @@ export function connectRepository(
   });
 }
 
+/** An event sent to the readers of a project's tasks. */
+export interface Published {
+  projectId: string;
+  event: string;
+  payload: unknown;
+  /** The moves by GitHub that another connection saw at that moment. */
+  committed: number;
+}
+
 /** Call it after `useStand`: it builds the processor anew before each test. */
 export function useGithubDeliveries(stand: Stand) {
   let deliveries: GithubDeliveryRepository;
   let processor: GithubWebhookProcessor;
   let transactions: number;
   const applied: (AppliedPullRequestEvent | null)[] = [];
+  const published: Published[] = [];
 
   beforeEach(() => {
     const prisma = stand.apps[0]!.get(PrismaService);
     transactions = 0;
     applied.length = 0;
+    published.length = 0;
     const counting = {
       $transaction: (write: (tx: Prisma.TransactionClient) => Promise<unknown>) => {
         transactions += 1;
@@ -131,8 +144,22 @@ export function useGithubDeliveries(stand: Stand) {
       return result;
     };
     const statuses = new PullRequestStatusRepository(counting);
+    const realtime = {
+      publishToTaskReaders: async (
+        { projectId }: { projectId: string },
+        event: string,
+        payload: unknown,
+      ) => {
+        const committed = await stand.prisma.taskEvent.count({ where: { actorType: 'GITHUB' } });
+        published.push({ projectId, event, payload, committed });
+      },
+    } as unknown as RealtimePublisher;
     const handlers: Record<string, GithubEventHandler> = {
-      pull_request: new PullRequestEventsHandler(repository),
+      pull_request: new PullRequestEventsHandler(
+        repository,
+        new AutomaticMovesRepository(prisma),
+        realtime,
+      ),
       pull_request_review: new PullRequestReviewHandler(statuses),
       check_suite: new CheckSuiteHandler(statuses),
     };
@@ -273,6 +300,8 @@ export function useGithubDeliveries(stand: Stand) {
     },
     /** Transactions the events of this test took so far: a deadlock adds one, for its retry. */
     transactions: () => transactions,
+    /** What was sent to the readers of the tasks in this test so far. */
+    published: () => published,
     /** What the last event did. */
     lastApplied: () => applied.at(-1) ?? null,
   };
