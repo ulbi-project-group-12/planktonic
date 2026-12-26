@@ -489,7 +489,11 @@ Workers from before UL-322 do not know the rule. **On a stack that has no GitHub
 every api and worker replica to a version with UL-322, and only then set the `GITHUB_APP_*`
 variables.** An api rolled back to a version from before UL-322 refuses webhook bodies above its
 100 kB with 413 and stores nothing: redeliver those by hand in the App's settings on GitHub once the
-newer api is back.
+newer api is back. After a full rollback, jobs a newer api queued stay in the queue until a worker
+with their steps runs again. An older worker that handles an edit itself updates the record without
+the newer steps and settles it; that is not repeated later. So a step should work from the whole
+event, not from what changed, wherever it can: then the next applied event of the pull request sets
+it right, as with the links to tasks.
 
 **Pull requests** (UL-322, `pull-requests/`). Every `pull_request` event carries the whole pull
 request, so each one brings the record in `pull_requests` (one row per repository and number) up to
@@ -502,7 +506,20 @@ by what cannot have happened (`nextSnapshot`): nothing precedes `opened`, a merg
 unless the record is older than the event (made anew after a reconnect). The repository's name and
 privacy follow the newest event in the same transaction (`project_repos.github_updated_at`). Locks:
 the `project_repos` row, so the events of one repository go one after another, then the pull
-request's row.
+request's row, then the tasks it is linked to.
+
+**Links to tasks** (UL-325, `task_pull_requests`). In the same transaction the pull request is linked
+to the tasks its title, branch and description name now (`pr-task-links.ts` says which keys count and
+which let it move the task); a key that is gone from the text takes its link with it. Only tasks of
+the project the repository is connected to are looked up. This runs with every event that is applied,
+not only `edited`: a push that overtakes an edit carries the edited text, and the edit itself is then
+too old to be applied. The description is read from the event and not kept in `pull_requests`; the
+delivery's stored payload has it, as before. At most 50 existing tasks are linked by the text, mere
+mentions being dropped first. A task created after the pull request is linked by its next applied
+event (an `IGNORED` one, such as `labeled`, links nothing). A link with `manual` set is never removed. Lock order for every
+writer of these links: `project_repos`, the pull request, all its tasks in one statement by id
+(`FOR UPDATE`), then the links. Nothing deletes a project or a task today; code that does must take
+the same order.
 
 ### Webhooks locally
 

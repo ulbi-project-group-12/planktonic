@@ -17,6 +17,8 @@ const PullRequestPayloadSchema = z.object({
     id,
     number: z.int().positive(),
     title: z.string(),
+    // Read for the task keys in it, then dropped: it can be private and is not in the snapshot.
+    body: z.string().nullish(),
     html_url: z.string().startsWith('https://').max(500),
     state: z.enum(['open', 'closed']),
     draft: z.boolean().nullish(),

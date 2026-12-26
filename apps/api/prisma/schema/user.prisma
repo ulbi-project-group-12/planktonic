@@ -99,6 +99,7 @@ model User {
   reactions                 Reaction[]
   updatedStandupConfigs     StandupConfig[]            @relation("StandupConfigUpdatedBy")
   connectedRepos            ProjectRepo[]              @relation("ProjectRepoConnectedBy")
+  linkedPullRequests        TaskPullRequest[]          @relation("TaskPullRequestLinkedBy")
   standupAnswers            StandupAnswer[]
   pushSubscriptions         PushSubscription[]
   voiceAccessStates         VoiceAccessState[]
