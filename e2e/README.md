@@ -194,6 +194,12 @@ Before calling it stable, run it ten times in a row:
 pnpm e2e:multi -- --repeat-each=10 demo-1
 ```
 
+`tests/demo-2.multi.spec.ts` (UL-335) goes on from a chat message to the board: the owner writes
+about a bug in a new public channel of the seed project, creates a task from the message and
+assigns the member, whose board, open on the other replica, shows the card without a reload. The
+board does not listen to `task:created`; the card arrives with the `task:updated` of the
+assignment.
+
 `tests/board-live.multi.spec.ts` (UL-299): the owner drags a card on the project board, and it moves
 on the board the member has open on the other replica.
 
