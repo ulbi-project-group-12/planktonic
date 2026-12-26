@@ -484,22 +484,22 @@ message of an error is logged and stored in `last_error`: throw one that does no
 **Deploys.** A deploy replaces the api before the worker, and an old worker would settle a delivery
 `DONE` without the steps it does not know. So a job carries the api's `GITHUB_EVENT_STEPS`, and a
 worker with a lower number puts it back every 15 seconds until a newer worker takes it, also after
-the worker alone is rolled back. A newer worker that begins an older job raises the job's number. Every change that adds a handler or a step raises the number by one.
-Workers from before UL-322 do not know the rule. **On a stack that has no GitHub App yet, first bring
-every api and worker replica to a version with UL-322, and only then set the `GITHUB_APP_*`
-variables.** An api rolled back to a version from before UL-322 refuses webhook bodies above its
-100 kB with 413 and stores nothing: redeliver those by hand in the App's settings on GitHub once the
-newer api is back. After a full rollback, jobs a newer api queued stay in the queue until a worker
-with their steps runs again. An older worker that handles an edit itself updates the record without
-the newer steps and settles it; that is not repeated later. So a step should work from the whole
-event, not from what changed, wherever it can: then the next applied event of the pull request sets
-it right, as with the links to tasks. An automatic move is the exception: one that an older worker
-did not make is never made up for, since a person may have placed the card meanwhile; move it by hand.
-Reviews and check suites carry one fact each, so no later event
-does that for them: settled by a worker from before UL-323 (`DONE` or `IGNORED`, `applied_at` empty),
-they are lost, and an approval dismissed meanwhile still shows. After the newer version is back, set
-them to `FAILED` and redeliver them in the App's settings on GitHub, which keeps deliveries for three
-days. Their order does not matter:
+the worker alone is rolled back. A newer worker that begins an older job raises the job's number.
+Every change that adds a handler or a step raises the number by one. Workers from before UL-322 do
+not know the rule. **On a stack that has no GitHub App yet, first bring every api and worker replica
+to a version with UL-322, and only then set the `GITHUB_APP_*` variables.** An api rolled back to a
+version from before UL-322 refuses webhook bodies above its 100 kB with 413 and stores nothing:
+redeliver those by hand in the App's settings on GitHub once the newer api is back. After a full
+rollback, jobs a newer api queued stay in the queue until a worker with their steps runs again. An
+older worker that handles an edit itself updates the record without the newer steps and settles it;
+that is not repeated later. So a step should work from the whole event, not from what changed,
+wherever it can: then the next applied event of the pull request sets it right, as with the links to
+tasks. An automatic move is the exception: one that an older worker did not make is never made up
+for, since a person may have placed the card meanwhile; move it by hand. Reviews and check suites
+carry one fact each, so no later event does that for them: settled by a worker from before UL-323
+(`DONE` or `IGNORED`, `applied_at` empty), they are lost, and an approval dismissed meanwhile still
+shows. After the newer version is back, set them to `FAILED` and redeliver them in the App's
+settings on GitHub, which keeps deliveries for three days. Their order does not matter:
 
 ```sql
 UPDATE github_deliveries SET status = 'FAILED'
