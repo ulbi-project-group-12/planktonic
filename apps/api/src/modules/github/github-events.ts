@@ -32,9 +32,9 @@ export const HANDLED_GITHUB_EVENTS: Readonly<Record<string, readonly string[]>> 
  * adds a handler or gives one a new step.** 1: the pull request record (UL-322).
  * 2: its links to tasks (UL-325). 3: reviews, requested reviewers and checks (UL-323).
  * 4: the automatic move to review (UL-326). 5: the check results stored before (UL-1033).
- * 6: the automatic move to done (UL-327).
+ * 6: the automatic move to done (UL-327). 7: the way back from review (UL-328).
  */
-export const GITHUB_EVENT_STEPS = 6;
+export const GITHUB_EVENT_STEPS = 7;
 
 /** Whether §8 lists this event and action. */
 export function isHandledGithubEvent(event: string, action: string | null): boolean {

@@ -489,7 +489,9 @@ message of an error is logged and stored in `last_error`: throw one that does no
 **Deploys.** A deploy replaces the api before the worker, and an old worker would settle a delivery
 `DONE` without the steps it does not know. So a job carries the api's `GITHUB_EVENT_STEPS`, and a
 worker with a lower number puts it back every 15 seconds until a newer worker takes it, also after
-the worker alone is rolled back. A newer worker that begins an older job raises the job's number.
+the worker alone is rolled back. A newer worker that begins an older job raises the job's number, and a
+redelivery that replaces an ended job keeps the greater one. An api from before UL-328 does not: after
+a rollback to one, redeliver `FAILED` deliveries only once the newer version is back.
 Every change that adds a handler or a step raises the number by one. Workers from before UL-322 do
 not know the rule. **On a stack that has no GitHub App yet, first bring every api and worker replica
 to a version with UL-322, and only then set the `GITHUB_APP_*` variables.** An api rolled back to a
@@ -552,7 +554,7 @@ and the pull request, and after the commit the boards get `task:moved` and `task
 - A pull request seen for the first time moves its tasks only if the event is its opening, or if it
   was created after the repository was connected.
 - Nothing from before the connection moves a task (`updated_at`, `merged_at`): a delivery can wait
-  while the repository is disconnected and connected to another project.
+  while the repository is disconnected and connected again, to this or another project.
 - A person has the last word: a task taken back out of Review or Done after the event reached us
   stays, however long the delivery waited. An event that reached us more than a minute after its
   `updated_at` (GitHub does not send a lost one again by itself) counts from `updated_at`. An event that only reveals an earlier change gives way to
@@ -572,17 +574,39 @@ column, if no pull request that drives the task is open (a draft is) and at leas
 - The other pull requests are read after the task is locked, and the record of this one is written
   before that. So of two merges at once the later one sees both, and the task moves once.
 - Only a merge or a close asks for the move. Checks, reviews, a key added to a merged pull request and
-  a key taken out of the last open one do not: such a task is moved by hand.
+  a key taken out of the last open one do not: such a task is moved by hand. A key counts as added
+  after the merge or the close when another event than `closed` brings both at once.
 - A pull request first seen after its merge moves its tasks if it was merged after the repository was
   connected (`merged_at`).
 - A task a person took out of Done after the merge (`merged_at`, not the arrival of the event) stays;
   the next merge moves it. A step from Review to In progress does not count; the merge still finishes
-  the task. GitHub's clock and ours can differ, so a step within that difference of the merge can count
-  for the wrong side. A close without a merge never moves a task that a person has ever taken out of
+  the task. GitHub's clock and ours can differ, and its times are whole seconds, so a step within that
+  difference of the merge can count for the wrong side. A close without a merge never moves a task that a person has ever taken out of
   Done: it only ends the work that followed.
 - A pull request we have no record of, such as one from before the connection without an event since,
   cannot hold the task back. Nor can one that was reopened before the merge while its `reopened` comes
   after it: the task is done then and stays there, since no automatic move takes a task out of Done.
+
+**The way back** (UL-328, the same files and the same path) is the only automatic move backwards. When
+the last open pull request that drives a task is closed without a merge and none is merged, the task
+goes from Review to the end of the first In progress column. `rules.prOpenedToReview` switches it off,
+since it undoes that move.
+
+- It undoes GitHub's own step only: the latest `STATUS` event of the task must be by GitHub. A task a
+  person has put in Review, before or after GitHub did, stays there.
+- That event must still name its pull request. After a disconnect it does not, and pull requests we
+  have no record of any more may be open: the task stays and is moved by hand.
+- The other pull requests are read after the task is locked, as for the move to done, so of two closes
+  at once the later one moves the task, once.
+- A pull request first seen closed, a key taken out of the last open one and a close that an older
+  worker recorded move nothing, nor does a key added after the close, even if that edit comes first. A
+  revert only links its task, so it moves nothing either.
+- `reopened` is the move to review again. When another pull request was reopened before this close and
+  its `reopened` comes after it, the task goes back and returns to Review with that event. When a close
+  and a reopening of one second come swapped, it returns with the first event of that pull request from
+  a later second. In both cases it stays in progress if the pull request is a draft by then.
+- A pull request we have no record of, such as one from before the connection without an event since,
+  cannot hold the task in Review.
 
 **Reviews, review requests and checks** (UL-323, `pull-request-status.ts`). Three streams without a
 common order write one record, so their rules give the same result in any order and when an event is

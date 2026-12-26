@@ -1,10 +1,15 @@
-// UL-326, UL-327: which event asks for which move. The move on real rows, with the category it starts from:
-// test/integration/github-auto-review.int-spec.ts and github-auto-done.int-spec.ts.
+// UL-326, UL-327, UL-328: which event asks for which move. The move on real rows, with the category it
+// starts from: test/integration/github-auto-{review,done,back}.int-spec.ts.
 import { RepoRulesSchema } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
 import type { PrState } from '../../../generated/prisma/client.js';
 import type { PullRequestSnapshot } from './pull-request-payload.js';
-import { automaticMove, isFinished, type PullRequestChange } from './pull-request-rules.js';
+import {
+  automaticMoves,
+  isFinished,
+  isGivenUp,
+  type PullRequestChange,
+} from './pull-request-rules.js';
 
 const at = (second: number) => new Date(`2026-01-01T00:00:0${String(second)}Z`);
 const RECEIVED = new Date('2026-01-01T00:01:00Z');
@@ -46,7 +51,7 @@ const change = (fields: Partial<PullRequestChange> = {}): PullRequestChange => (
   ...fields,
 });
 
-describe('automaticMove', () => {
+describe('automaticMoves', () => {
   it.each([
     ['opened, first sight', { action: 'opened', prev: null }],
     ['reopened, first sight', { action: 'reopened', prev: null }],
@@ -54,12 +59,9 @@ describe('automaticMove', () => {
     ['ready_for_review', { action: 'ready_for_review', prev: DRAFT }],
     ['reopened', { action: 'reopened', prev: CLOSED }],
   ])('moves the driven tasks to review: %s', (_, fields) => {
-    expect(automaticMove(change(fields), RULES)).toEqual({
-      taskIds: ['driven'],
-      from: ['TODO', 'IN_PROGRESS'],
-      to: 'REVIEW',
-      since: RECEIVED,
-    });
+    expect(automaticMoves(change(fields), RULES)).toEqual([
+      { taskIds: ['driven'], from: ['TODO', 'IN_PROGRESS'], to: 'REVIEW', since: RECEIVED },
+    ]);
   });
 
   it.each([
@@ -75,15 +77,15 @@ describe('automaticMove', () => {
     ['a key added to a draft', { next: DRAFT, links: { driving: ['a'], newlyDriving: ['a'] } }],
     ['no driven task', { action: 'opened', prev: null, links: { driving: [], newlyDriving: [] } }],
   ] satisfies [string, Partial<PullRequestChange>][])('moves nothing: %s', (_, fields) => {
-    expect(automaticMove(change(fields), RULES)).toBeNull();
+    expect(automaticMoves(change(fields), RULES)).toEqual([]);
   });
 
   it.each([
     ['opened', { action: 'opened', prev: null }],
     ['a key added', { action: 'edited', links: { driving: ['a'], newlyDriving: ['a'] } }],
   ])('moves nothing with the rule off: %s', (_, fields) => {
-    expect(automaticMove(change(fields), { ...RULES, prOpenedToReview: false })).toBeNull();
-    expect(automaticMove(change(fields), { ...RULES, prMergedToDone: false })).not.toBeNull();
+    expect(automaticMoves(change(fields), { ...RULES, prOpenedToReview: false })).toEqual([]);
+    expect(automaticMoves(change(fields), { ...RULES, prMergedToDone: false })).not.toEqual([]);
   });
 
   it.each([
@@ -91,14 +93,14 @@ describe('automaticMove', () => {
     [at(3), ['driven']],
     [at(4), ['driven']],
   ])('on first sight of a push, looks at the age: created at %j', (createdAt, moved) => {
-    const move = automaticMove(change({ prev: null, createdAt }), RULES);
+    const [move] = automaticMoves(change({ prev: null, createdAt }), RULES);
     expect(move?.taskIds ?? null).toEqual(moved);
     // How long ago it opened is not known, only that it was after its creation.
     if (move) expect(move.since).toEqual(createdAt);
   });
 
   it('lets a push that overtook ready_for_review move, unless a person decided since', () => {
-    const move = automaticMove(change({ prev: DRAFT, next: record({ headSha: 'b1' }) }), RULES);
+    const [move] = automaticMoves(change({ prev: DRAFT, next: record({ headSha: 'b1' }) }), RULES);
     expect(move).toMatchObject({ taskIds: ['driven'], since: DRAFT.githubUpdatedAt });
   });
 
@@ -111,7 +113,7 @@ describe('automaticMove', () => {
       { action: 'reopened', prev: CLOSED },
       { action: 'edited', links: { driving: ['a'], newlyDriving: ['a'] } },
     ]) {
-      expect(automaticMove(change({ ...fields, receivedAt }), RULES)?.since).toEqual(since);
+      expect(automaticMoves(change({ ...fields, receivedAt }), RULES)[0]?.since).toEqual(since);
     }
   });
 
@@ -119,20 +121,20 @@ describe('automaticMove', () => {
     const links = { driving: ['old', 'added'], newlyDriving: ['added'] };
 
     it('moves its task only', () => {
-      const edit = automaticMove(change({ action: 'edited', links }), RULES);
+      const [edit] = automaticMoves(change({ action: 'edited', links }), RULES);
       expect(edit).toMatchObject({ taskIds: ['added'], to: 'REVIEW', since: RECEIVED });
     });
 
     it('moves it with the push that overtook the edit', () => {
-      const push = automaticMove(change({ links }), RULES);
+      const [push] = automaticMoves(change({ links }), RULES);
       expect(push).toMatchObject({ taskIds: ['added'], since: OPEN.githubUpdatedAt });
     });
 
     it('moves nothing when an older worker may have left the key unlinked', () => {
-      expect(automaticMove(change({ links, linksCurrent: false }), RULES)).toBeNull();
+      expect(automaticMoves(change({ links, linksCurrent: false }), RULES)).toEqual([]);
       // Getting ready does not depend on what was linked before.
       const ready = change({ prev: DRAFT, links, linksCurrent: false });
-      expect(automaticMove(ready, RULES)?.taskIds).toEqual(['old', 'added']);
+      expect(automaticMoves(ready, RULES)[0]?.taskIds).toEqual(['old', 'added']);
     });
   });
 });
@@ -141,7 +143,14 @@ describe('automaticMove', () => {
 const merge = (fields: Partial<PullRequestChange> = {}) =>
   change({ action: 'closed', next: MERGED, mergedAt: at(4), ...fields });
 
-describe('automaticMove to done (UL-327)', () => {
+const DONE = {
+  taskIds: ['driven'],
+  from: ['TODO', 'IN_PROGRESS', 'REVIEW'],
+  to: 'DONE',
+  onlyIf: isFinished,
+};
+
+describe('automaticMoves to done (UL-327)', () => {
   it.each([
     ['of an open one', {}],
     ['of a draft', { prev: DRAFT }],
@@ -150,24 +159,13 @@ describe('automaticMove to done (UL-327)', () => {
     // An older worker may have written the record: the driven tasks are those of this event.
     ['with links that may be behind', { linksCurrent: false }],
   ])('asks for it with a merge %s', (_, fields) => {
-    expect(automaticMove(merge(fields), RULES)).toEqual({
-      taskIds: ['driven'],
-      from: ['TODO', 'IN_PROGRESS', 'REVIEW'],
-      to: 'DONE',
-      since: at(4),
-      onlyIf: isFinished,
-    });
+    expect(automaticMoves(merge(fields), RULES)).toEqual([{ ...DONE, since: at(4) }]);
   });
 
   it('asks for it when an open one is given up, but never against a person', () => {
     for (const prev of [OPEN, DRAFT]) {
-      expect(automaticMove(change({ action: 'closed', prev, next: CLOSED }), RULES)).toEqual({
-        taskIds: ['driven'],
-        from: ['TODO', 'IN_PROGRESS', 'REVIEW'],
-        to: 'DONE',
-        since: new Date(0),
-        onlyIf: isFinished,
-      });
+      const closed = change({ action: 'closed', prev, next: CLOSED });
+      expect(automaticMoves(closed, RULES)).toContainEqual({ ...DONE, since: new Date(0) });
     }
   });
 
@@ -182,14 +180,16 @@ describe('automaticMove to done (UL-327)', () => {
     ['a key added to a closed one', { action: 'edited', prev: CLOSED, next: CLOSED, links: added }],
     ['a merge without a driven task', { next: MERGED, links: { driving: [], newlyDriving: [] } }],
   ] satisfies [string, Partial<PullRequestChange>][])('moves nothing: %s', (_, fields) => {
-    expect(automaticMove(change(fields), RULES)).toBeNull();
+    expect(automaticMoves(change(fields), RULES)).toEqual([]);
   });
 
   it('has its own switch', () => {
     const closed = change({ action: 'closed', next: CLOSED });
     for (const event of [merge(), closed]) {
-      expect(automaticMove(event, { ...RULES, prMergedToDone: false })).toBeNull();
-      expect(automaticMove(event, { ...RULES, prOpenedToReview: false })).not.toBeNull();
+      const to = (rules: Partial<typeof RULES>) =>
+        automaticMoves(event, { ...RULES, ...rules }).map((move) => move.to);
+      expect(to({ prMergedToDone: false })).not.toContain('DONE');
+      expect(to({ prOpenedToReview: false })).toEqual(['DONE']);
     }
   });
 
@@ -200,19 +200,79 @@ describe('automaticMove to done (UL-327)', () => {
     [null, null],
   ])('on first sight of an edit, looks at the merge: merged at %j', (mergedAt, since) => {
     const edit = merge({ action: 'edited', prev: null, mergedAt });
-    expect(automaticMove(edit, RULES)?.since ?? null).toEqual(since);
+    expect(automaticMoves(edit, RULES)[0]?.since ?? null).toEqual(since);
   });
 
   it('counts from the merge when an edit overtook its event', () => {
     const edit = { action: 'edited', prev: record({ githubUpdatedAt: at(1) }) };
-    expect(automaticMove(merge(edit), RULES)?.since).toEqual(at(4));
-    expect(automaticMove(merge({ ...edit, mergedAt: null }), RULES)?.since).toEqual(at(1));
+    expect(automaticMoves(merge(edit), RULES)[0]?.since).toEqual(at(4));
+    expect(automaticMoves(merge({ ...edit, mergedAt: null }), RULES)[0]?.since).toEqual(at(1));
   });
 
   it('counts from its event when that does not say when it merged', () => {
-    expect(automaticMove(merge({ mergedAt: null }), RULES)?.since).toEqual(RECEIVED);
+    expect(automaticMoves(merge({ mergedAt: null }), RULES)[0]?.since).toEqual(RECEIVED);
     const late = new Date(at(5).getTime() + 61_000);
-    expect(automaticMove(merge({ mergedAt: null, receivedAt: late }), RULES)?.since).toEqual(at(5));
+    expect(automaticMoves(merge({ mergedAt: null, receivedAt: late }), RULES)[0]?.since).toEqual(
+      at(5),
+    );
+  });
+});
+
+describe('automaticMoves back to in progress (UL-328)', () => {
+  const BACK = {
+    taskIds: ['driven'],
+    from: ['REVIEW'],
+    to: 'IN_PROGRESS',
+    since: null,
+    onlyIf: isGivenUp,
+  };
+  const closed = (fields: Partial<PullRequestChange> = {}) =>
+    change({ action: 'closed', next: CLOSED, ...fields });
+  const back = (event: PullRequestChange, rules = RULES) =>
+    automaticMoves(event, rules).filter(({ to }) => to === 'IN_PROGRESS');
+
+  it.each([
+    ['closed', {}],
+    ['a draft closed', { prev: DRAFT, next: record({ state: 'CLOSED', draft: true }) }],
+    ['an edit that overtook the close', { action: 'edited' }],
+    // Its late delivery: what a person did since is seen in the history of the task.
+    ['closed long ago', { receivedAt: new Date('2026-01-09T00:00:00Z') }],
+  ])('asks for it: %s', (_, fields) => {
+    expect(back(closed(fields))).toEqual([BACK]);
+  });
+
+  it.each([
+    ['merged', { next: MERGED, mergedAt: at(4) }],
+    ['closed, first sight', { prev: null }],
+    ['an edit of a closed one', { action: 'edited', prev: CLOSED }],
+    ['closed, a merge that is final in the record', { prev: MERGED, next: MERGED }],
+    ['converted_to_draft', { action: 'converted_to_draft', next: DRAFT }],
+    ['a push', { action: 'synchronize', next: OPEN }],
+    ['reopened', { action: 'reopened', prev: CLOSED, next: OPEN }],
+    ['closed, it only links the task', { links: { driving: [], newlyDriving: [] } }],
+    ['closed before the connection', { connectedAt: at(6) }],
+  ] satisfies [string, Partial<PullRequestChange>][])('never asks for it: %s', (_, fields) => {
+    expect(back(closed(fields))).toEqual([]);
+  });
+
+  it('has the switch of the move it undoes', () => {
+    expect(back(closed(), { ...RULES, prOpenedToReview: false })).toEqual([]);
+    expect(back(closed(), { ...RULES, prMergedToDone: false })).toEqual([BACK]);
+  });
+});
+
+describe('a key added after the end, by an edit that comes before `closed`', () => {
+  const links = { driving: ['old', 'added'], newlyDriving: ['added'] };
+
+  it.each([
+    ['merged', { next: MERGED, mergedAt: at(4) }],
+    ['closed', { next: CLOSED }],
+  ])('moves only the tasks it drove before: %s', (_, fields) => {
+    const tasks = (action: string) =>
+      automaticMoves(change({ ...fields, action, links }), RULES).map(({ taskIds }) => taskIds);
+    expect(new Set(tasks('edited').flat())).toEqual(new Set(['old']));
+    // `closed` carries the text as it was at the end.
+    expect(new Set(tasks('closed').flat())).toEqual(new Set(['old', 'added']));
   });
 });
 
@@ -238,8 +298,8 @@ describe('a change from before the connection', () => {
       },
     ],
   ] satisfies [string, Partial<PullRequestChange>][])('moves nothing: %s', (_, fields) => {
-    expect(automaticMove(change({ ...fields, connectedAt }), RULES)).toBeNull();
-    expect(automaticMove(change({ ...fields, connectedAt: at(5) }), RULES)).not.toBeNull();
+    expect(automaticMoves(change({ ...fields, connectedAt }), RULES)).toEqual([]);
+    expect(automaticMoves(change({ ...fields, connectedAt: at(5) }), RULES)).not.toEqual([]);
   });
 });
 
@@ -255,5 +315,20 @@ describe('isFinished', () => {
     [[], false],
   ] satisfies [PrState[], boolean][])('%j: %s', (states, finished) => {
     expect(isFinished(states)).toBe(finished);
+  });
+});
+
+describe('isGivenUp', () => {
+  it.each([
+    [['CLOSED'], true],
+    [['CLOSED', 'CLOSED'], true],
+    [['CLOSED', 'OPEN'], false],
+    [['CLOSED', 'MERGED'], false],
+    [['OPEN'], false],
+    // Not even the one that was closed: then something is wrong, and the task stays.
+    [[], false],
+  ] satisfies [PrState[], boolean][])('%j: %s', (states, givenUp) => {
+    expect(isGivenUp(states)).toBe(givenUp);
+    expect(givenUp && isFinished(states)).toBe(false);
   });
 });
