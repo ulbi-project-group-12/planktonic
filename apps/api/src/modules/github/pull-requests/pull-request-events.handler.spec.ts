@@ -1,7 +1,10 @@
 // UL-322: what the handler ignores, and that nothing private reaches a log line or an error.
+// UL-326: what it tells the open boards.
 import { Logger } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureBody } from '../../../../test/fixtures/github-webhooks/send.js';
+import type { RealtimePublisher } from '../../../core/realtime/realtime-publisher.js';
+import type { AutomaticMovesRepository } from './automatic-moves.repository.js';
 import { type GithubDelivery, GithubDeliveryIgnored } from '../github-events.js';
 import { PullRequestEventsHandler } from './pull-request-events.handler.js';
 import type { PullRequestsRepository } from './pull-requests.repository.js';
@@ -9,13 +12,43 @@ import type { PullRequestsRepository } from './pull-requests.repository.js';
 const TITLE = 'Update the README';
 const BODY = 'This is a pretty simple change that we need to pull into master.';
 
-function setup(applied: boolean | null = true, dropped = 0) {
+const MOVED = {
+  id: 'task-1',
+  number: 7,
+  title: 'Login',
+  version: 3,
+  position: 'a4',
+  projectId: 'project-1',
+  project: { key: 'WEB', workspace: { slug: 'acme' } },
+  column: { id: 'review', name: 'Review', category: 'REVIEW' },
+};
+
+function setup(applied: boolean | null = true, dropped = 0, noColumn = false) {
   const links = { driving: [], newlyDriving: [], changed: ['task'], dropped };
   const applyEvent = vi.fn(() =>
-    Promise.resolve(applied === null ? null : { applied, projectRepoId: 'connection', links }),
+    Promise.resolve(
+      applied === null
+        ? null
+        : {
+            applied,
+            projectRepoId: 'connection',
+            projectId: 'project-1',
+            links,
+            moves: { moved: ['task-1'], noColumn },
+          },
+    ),
   );
   const repository = { applyEvent } as unknown as PullRequestsRepository;
-  return { handler: new PullRequestEventsHandler(repository), applyEvent };
+  const findMovedTasks = vi.fn(() => Promise.resolve([MOVED]));
+  const moves = { findMovedTasks } as unknown as AutomaticMovesRepository;
+  const publish = vi.fn(() => Promise.resolve());
+  const realtime = { publishToTaskReaders: publish } as unknown as RealtimePublisher;
+  return {
+    handler: new PullRequestEventsHandler(repository, moves, realtime),
+    applyEvent,
+    findMovedTasks,
+    publish,
+  };
 }
 
 function delivery(installationId: bigint | null = 1n): GithubDelivery {
@@ -44,6 +77,7 @@ describe('PullRequestEventsHandler', () => {
         installationId: 1n,
         repository: { fullName: 'Codertocat/Hello-World', isPrivate: false },
         number: 2,
+        createdAt: new Date('2019-05-15T15:20:33Z'),
         body: BODY,
         requestedReviewers: [{ githubUserId: 5346n, login: 'octocat' }],
         unrequested: null,
@@ -60,6 +94,17 @@ describe('PullRequestEventsHandler', () => {
     expect(applyEvent).toHaveBeenLastCalledWith(expect.objectContaining({ unrequested: null }));
     await handler.handle({ ...delivery(), action: 'review_request_removed', payload });
     expect(applyEvent).toHaveBeenLastCalledWith(expect.objectContaining({ unrequested: 5346n }));
+  });
+
+  it('hands over when the pull request was created, not when it changed', async () => {
+    const { handler, applyEvent } = setup();
+    const event = delivery();
+    const { pull_request: pr } = event.payload as { pull_request: Record<string, unknown> };
+    pr.created_at = '2019-05-01T00:00:00Z';
+    await handler.handle(event);
+    expect(applyEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ createdAt: new Date('2019-05-01T00:00:00Z') }),
+    );
   });
 
   it('ignores an event without an installation or of a repository nobody connected', async () => {
@@ -90,12 +135,54 @@ describe('PullRequestEventsHandler', () => {
         lines.push(String(line));
       });
     }
-    await setup(true, 7).handler.handle(delivery());
+    await setup(true, 7, true).handler.handle(delivery());
     expect(lines).toEqual([
       'GitHub delivery delivery-1: pull request 2 of repository 186853002, opened, applied, ' +
-        'task links changed: 1',
+        'task links changed: 1, tasks moved: 1',
+      'GitHub delivery delivery-1: project project-1 has no column to move the tasks to',
       'GitHub delivery delivery-1: pull request 2 of repository 186853002 names too many tasks, ' +
         '7 not linked',
+    ]);
+  });
+
+  it.each([
+    ['the event is applied', true],
+    ['a retry finds it applied', false],
+    ['the repository was disconnected since', null],
+  ])('tells the open boards of the tasks the delivery moved when %s', async (_, applied) => {
+    const { handler, applyEvent, findMovedTasks, publish } = setup(applied);
+    await handler.handle(delivery()).catch((error: unknown) => {
+      expect(error).toBeInstanceOf(GithubDeliveryIgnored);
+    });
+    expect(findMovedTasks).toHaveBeenCalledExactlyOnceWith('delivery-1');
+    // After the commit.
+    expect(findMovedTasks.mock.invocationCallOrder[0]).toBeGreaterThan(
+      applyEvent.mock.invocationCallOrder[0]!,
+    );
+    const readers = { projectId: 'project-1' };
+    expect(publish.mock.calls).toEqual([
+      [
+        readers,
+        'task:moved',
+        {
+          workspaceSlug: 'acme',
+          projectKey: 'WEB',
+          taskId: 'task-1',
+          taskKey: 'WEB-7',
+          columnId: 'review',
+          position: 'a4',
+          version: 3,
+        },
+      ],
+      [
+        readers,
+        'task:updated',
+        {
+          workspaceSlug: 'acme',
+          task: { key: 'WEB-7', projectKey: 'WEB', title: 'Login', status: 'REVIEW' },
+          version: 3,
+        },
+      ],
     ]);
   });
 });

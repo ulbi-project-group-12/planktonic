@@ -147,11 +147,15 @@ model PullRequest {
   ciSuites        Json           @default("{}") @map("ci_suites")
   /// Follows from the suites of `head_sha`: a result of another commit never counts.
   ciState         PrCiState?     @map("ci_state")
+  /// `github_updated_at` of the last event the automatic moves were decided on (UL-326). Not equal
+  /// to `github_updated_at`: an older worker wrote the record since, and its links may be behind.
+  movesAt         DateTime?      @map("moves_at") @db.Timestamptz(3)
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   projectRepo    ProjectRepo                @relation(fields: [projectRepoId], references: [id], onDelete: Cascade)
   taskLinks      TaskPullRequest[]
   reviewRequests PullRequestReviewRequest[]
+  taskEvents     TaskEvent[]
 
   @@unique([projectRepoId, number])
   // The checks of a fork's commit name no pull request: they are found by the commit.

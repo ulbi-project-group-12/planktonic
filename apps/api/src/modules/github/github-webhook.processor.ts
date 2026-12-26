@@ -58,6 +58,11 @@ export class GithubWebhookProcessor extends QueueProcessor {
       this.logger.warn(`GitHub delivery ${deliveryId}: ${delivery?.status ?? 'missing'}, skipped`);
       return 'SKIPPED';
     }
+    // From here on the job needs a worker with these steps: an older one that took its next attempt
+    // would settle the delivery without what this attempt had left to do.
+    if (steps < GITHUB_EVENT_STEPS) {
+      await job.updateData({ ...job.data, steps: GITHUB_EVENT_STEPS });
+    }
     await this.deliveries.countAttempt(deliveryId);
 
     if (!isHandledGithubEvent(delivery.event, delivery.action)) {

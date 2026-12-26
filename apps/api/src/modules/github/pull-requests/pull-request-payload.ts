@@ -27,6 +27,7 @@ const PullRequestPayloadSchema = z.object({
     state: z.enum(['open', 'closed']),
     draft: z.boolean().nullish(),
     merged: z.boolean().nullish(),
+    created_at: time,
     updated_at: time,
     // Null for an account GitHub no longer has.
     user: z.object({ id, login: z.string().max(100), type: z.string() }).nullable(),

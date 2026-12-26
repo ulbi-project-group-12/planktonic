@@ -32,8 +32,9 @@ export type TaskEventActorType = z.infer<typeof TaskEventActorTypeSchema>;
  * - `before` / `after` are the values as text for display, saved when the change was made — not
  *   ids to look up again: the assignee or the column could have been renamed or deleted since.
  *   `null` means "no value" (an unset due date or assignee).
- * - `actor` is the person for `USER` events and `null` otherwise; `deliveryId` is the GitHub
- *   webhook delivery that caused a `GITHUB` event.
+ * - `actor` is the person for `USER` events and `null` otherwise.
+ * - `deliveryId` is always `null`: the GitHub delivery behind a `GITHUB` event is for the server
+ *   only. The field stays, because installed apps require it.
  */
 export const TaskEventResponseSchema = z.object({
   id: TaskEventIdSchema,
