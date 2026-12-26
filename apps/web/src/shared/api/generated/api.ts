@@ -10795,6 +10795,7 @@ export const getFilesCreateUploadUrlMutationOptions = <
     | FilesCreateUploadUrl404
     | FilesCreateUploadUrl413
     | FilesCreateUploadUrl415
+    | RateLimitedResponse
   >,
   TContext = unknown,
 >(options?: {
@@ -10840,6 +10841,7 @@ export type FilesCreateUploadUrlMutationError = ErrorType<
   | FilesCreateUploadUrl404
   | FilesCreateUploadUrl413
   | FilesCreateUploadUrl415
+  | RateLimitedResponse
 >;
 export type FilesCreateUploadUrlMutationVariables = { data: FilesCreateUploadUrlBody };
 
@@ -10850,6 +10852,7 @@ export const useFilesCreateUploadUrl = <
     | FilesCreateUploadUrl404
     | FilesCreateUploadUrl413
     | FilesCreateUploadUrl415
+    | RateLimitedResponse
   >,
   TContext = unknown,
 >(

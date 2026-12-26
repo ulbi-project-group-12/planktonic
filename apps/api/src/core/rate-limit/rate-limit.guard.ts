@@ -18,12 +18,13 @@ interface LimitedRequest {
 }
 
 /**
- * REST side of the per-user limits, for a route where every request counts (UL-418: upload URLs,
- * AI): counts the signed-in caller against `policy` before the handler runs. Over the limit the
+ * REST side of the per-user limits, for a route where every request counts (UL-418: upload URLs):
+ * counts the signed-in caller against `policy` before the handler runs. Over the limit the
  * route answers `429` with the contracts' `RateLimitedResponse`; ApiExceptionFilter adds
  * `Retry-After` in whole seconds (RFC 9110 §10.2.3). Route guards run after the global AuthGuard,
  * so the caller is known. Message sends count in MessagesService instead, after the idempotent
- * retry lookup, so a retry of a stored message is never refused.
+ * retry lookup, so a retry of a stored message is never refused; AI requests count in
+ * AiRequestsService through RateLimiter for the same reason.
  *
  *   @Post() @RateLimit('upload') createUploadUrl(...) {}
  */

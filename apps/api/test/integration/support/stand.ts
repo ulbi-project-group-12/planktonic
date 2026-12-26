@@ -67,6 +67,7 @@ const UNREACHABLE = [{ limit: 1_000_000, windowMs: 60_000 }] as const;
 export const NO_RATE_LIMITS: RateLimitPolicies = {
   'message.send': UNREACHABLE,
   typing: UNREACHABLE,
+  upload: UNREACHABLE,
   'github.connect': UNREACHABLE,
 };
 
