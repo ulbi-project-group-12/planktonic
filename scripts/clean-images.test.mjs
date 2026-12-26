@@ -5,10 +5,12 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
+  closeSync,
   copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   writeFileSync,
 } from 'node:fs';
@@ -21,7 +23,7 @@ const tagOf = (n) => `sha-${String(n).padStart(2, '0')}`;
 
 // State in FAKE_STATE (JSON): images [{ref, id, created}], containers [{id, image, ref}],
 // free (GB), freeContainerd (GB), freePerImage (GB), failRm [refs], failInspect, failPs,
-// failImages [repository], rmStatus, failMigrate, migrateError, failDf (path suffix), rmDelay (ms), onRm {path, text},
+// failImages [repository], rmStatus, failMigrate, migrateError, migrateSeenIn, failDf (path suffix), rmDelay (ms), onRm {path, text},
 // calls [argv].
 const FAKE_DOCKER = `#!/usr/bin/env node
 const fs = require('fs');
@@ -57,6 +59,13 @@ if (a[0] === 'image' && a[1] === 'rm') {
   done();
 }
 if (a[0] === 'compose') {
+  // A migration that ends well only once its own line has reached the file of the deploy's stderr.
+  if (s.migrateSeenIn && a.includes('run')) {
+    fs.writeSync(1, 'long migration\\n');
+    const seen = () => fs.readFileSync(s.migrateSeenIn, 'utf8').includes('long migration');
+    for (let i = 0; i < 200 && !seen(); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    done('', seen() ? 0 : 1);
+  }
   if (s.failMigrate && a.includes('run')) done(s.migrateError, 1);
   if (a.includes('ps')) {
     const svc = a[a.length - 1];
@@ -140,10 +149,11 @@ exec /usr/bin/grep "$@"
       ...state,
     }),
   );
-  const run = (script, args = [], extraEnv = {}) => {
+  const run = (script, args = [], extraEnv = {}, stderr = 'pipe') => {
     const result = spawnSync('bash', [join(app, 'scripts', script), ...args], {
       encoding: 'utf8',
       input: '',
+      stdio: ['pipe', 'pipe', stderr],
       env: {
         PATH: `${bin}:${process.env.PATH}`,
         FAKE_STATE: stateFile,
@@ -155,7 +165,7 @@ exec /usr/bin/grep "$@"
     const after = JSON.parse(readFileSync(stateFile, 'utf8'));
     return {
       status: result.status,
-      output: result.stdout + result.stderr,
+      output: result.stdout + (result.stderr ?? ''),
       calls: after.calls,
       /** [seconds, docker command] of each call that had a time limit. */
       limits: () =>
@@ -512,6 +522,20 @@ describe('deploy.sh', () => {
     const s = setup({ env: { API_REPLICAS: '1' } });
     const r = s.run('deploy.sh', ['sha-02'], { CURL_CODE: '503' });
     assert.match(r.output, /to roll back, deploy the previous tag$/m);
+  });
+
+  it('shows the migrate output while the migration still runs, and only once', () => {
+    const s = setup({ env });
+    const log = join(s.root, 'stderr.log');
+    const file = join(s.root, 'state.json');
+    const state = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...state, migrateSeenIn: log }));
+    const fd = openSync(log, 'a');
+    const r = s.run('deploy.sh', ['sha-02'], {}, fd);
+    closeSync(fd);
+    const output = r.output + readFileSync(log, 'utf8');
+    assert.equal(r.status, 0, output);
+    assert.equal(output.split('long migration').length, 2, output);
   });
 
   it('keeps FAILED on the migration that failed until a migration passes', () => {

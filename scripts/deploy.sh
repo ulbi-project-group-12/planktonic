@@ -165,8 +165,8 @@ dc up -d --no-deps s3-init >/dev/null
 # 3. Migration gate
 log "migrating"
 migrated=true
-migrate_output=$(dc run --rm --no-deps migrate 2>&1) || migrated=false
-printf '%s\n' "$migrate_output"
+# Shown as it comes (a long or stuck migration, a cancelled job) and kept for the code below.
+migrate_output=$(dc run --rm --no-deps migrate 2>&1 | tee >(cat >&2)) || migrated=false
 failed_recorded() { grep -q '^FAILED=.' .env.keep-tags 2>/dev/null; }
 if ! $migrated; then
   echo "deploy: migration failed; the running replicas were not touched" >&2
