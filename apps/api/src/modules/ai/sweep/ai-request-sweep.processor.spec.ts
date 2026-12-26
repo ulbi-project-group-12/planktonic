@@ -25,11 +25,11 @@ const row = (id: string): OpenAiRequest => ({
   startedAt: new Date(NOW - 3_000_000),
 });
 
-/** One old request `r` in `status`, its job in `state`; `data` null: Redis has no job data. */
+/** One old request `r` in `status`, its job in `state`, or no job at all in Redis. */
 function setup(
   status: 'QUEUED' | 'RUNNING',
   state: string,
-  data: Partial<AiGenerateJob> | null = {},
+  { repairs = 0, inRedis = true }: { repairs?: number; inRedis?: boolean } = {},
 ) {
   const repository = {
     listOpenBefore: vi.fn<AiRequestsRepository['listOpenBefore']>((wanted) =>
@@ -39,14 +39,16 @@ function setup(
     failSeen: vi.fn().mockResolvedValue(true),
   };
   const job = {
-    data: { requestId: 'r', ...data },
+    data: { requestId: 'r' },
+    progress: repairs,
     updateData: vi.fn().mockResolvedValue(undefined),
+    updateProgress: vi.fn().mockResolvedValue(undefined),
     retry: vi.fn().mockResolvedValue(undefined),
     remove: vi.fn(),
   };
   const jobs = {
     getJobState: vi.fn().mockResolvedValue(state),
-    getJob: vi.fn().mockResolvedValue(data === null ? undefined : job),
+    getJob: vi.fn().mockResolvedValue(inRedis ? job : undefined),
     add: vi.fn().mockResolvedValue(undefined),
     remove: vi.fn(),
   };
@@ -61,7 +63,8 @@ function setup(
     { upsertJobScheduler } as unknown as Queue,
   );
   const expectUntouched = () => {
-    for (const change of [jobs.add, jobs.remove, job.updateData, job.retry, job.remove]) {
+    const { updateData, updateProgress, retry, remove } = job;
+    for (const change of [jobs.add, jobs.remove, updateData, updateProgress, retry, remove]) {
       expect(change).not.toHaveBeenCalled();
     }
     expect(repository.failSeen).not.toHaveBeenCalled();
@@ -118,13 +121,15 @@ describe('AiRequestSweepProcessor', () => {
 
     await expect(processor.process()).resolves.toEqual({ ...NOTHING, requeued: 1 });
 
-    expect(job.updateData).toHaveBeenCalledExactlyOnceWith({ requestId: 'r', repairs: 2 });
+    expect(job.updateProgress).toHaveBeenCalledExactlyOnceWith(2);
+    // The job may run already, and its data is its own by then.
+    expect(job.updateData).not.toHaveBeenCalled();
     expect(job.retry).toHaveBeenCalledExactlyOnceWith(state, {
       resetAttemptsMade: true,
       resetAttemptsStarted: true,
     });
     expect(job.retry.mock.invocationCallOrder[0]).toBeLessThan(
-      job.updateData.mock.invocationCallOrder[0]!,
+      job.updateProgress.mock.invocationCallOrder[0]!,
     );
     expect(jobs.add).not.toHaveBeenCalled();
     expect(publish).not.toHaveBeenCalled();
@@ -132,7 +137,7 @@ describe('AiRequestSweepProcessor', () => {
   });
 
   it('adds a vanished job under the same id with the stored priority', async () => {
-    const { processor, jobs } = setup('QUEUED', 'unknown', null);
+    const { processor, jobs } = setup('QUEUED', 'unknown', { inRedis: false });
     await expect(processor.process()).resolves.toEqual({ ...NOTHING, requeued: 1 });
     expect(jobs.add).toHaveBeenCalledExactlyOnceWith(
       'generate',
@@ -181,11 +186,11 @@ describe('AiRequestSweepProcessor', () => {
   it('counts a repair whose job was gone before its number was written', async () => {
     const gone = Object.assign(new Error('Missing key'), { code: ErrorCode.JobNotExist });
     const { processor, repository, job } = setup('QUEUED', 'failed');
-    job.updateData.mockRejectedValue(gone);
+    job.updateProgress.mockRejectedValue(gone);
     await expect(processor.process()).resolves.toEqual({ ...NOTHING, requeued: 1 });
     expect(repository.failSeen).not.toHaveBeenCalled();
 
-    job.updateData.mockRejectedValue(new Error('redis is away'));
+    job.updateProgress.mockRejectedValue(new Error('redis is away'));
     await expect(processor.process()).rejects.toThrow('redis is away');
   });
 
@@ -226,7 +231,7 @@ describe('AiRequestSweepProcessor', () => {
       const { processor, repository, job, jobs } = setup('QUEUED', 'failed');
       job.retry.mockRejectedValue(Object.assign(new Error('moved'), { code }));
       await expect(processor.process()).resolves.toEqual(NOTHING);
-      expect(job.updateData).not.toHaveBeenCalled();
+      expect(job.updateProgress).not.toHaveBeenCalled();
       expect(job.remove).not.toHaveBeenCalled();
       expect(jobs.remove).not.toHaveBeenCalled();
       expect(jobs.add).not.toHaveBeenCalled();
@@ -240,7 +245,7 @@ describe('AiRequestSweepProcessor', () => {
     for (const { jobs } of cases) jobs.getJobState.mockRejectedValue(down);
     const retry = setup('QUEUED', 'failed');
     retry.job.retry.mockRejectedValue(down);
-    const add = setup('QUEUED', 'unknown', null);
+    const add = setup('QUEUED', 'unknown', { inRedis: false });
     add.jobs.add.mockRejectedValue(down);
 
     for (const { processor, repository, publish } of [...cases, retry, add]) {
@@ -251,7 +256,7 @@ describe('AiRequestSweepProcessor', () => {
   });
 
   it('reads every page, so a lost request behind many delayed ones is reached', async () => {
-    const { processor, repository, jobs } = setup('QUEUED', 'delayed', null);
+    const { processor, repository, jobs } = setup('QUEUED', 'delayed', { inRedis: false });
     const rows = Array.from({ length: AI_REQUEST_SWEEP_PAGE + 1 }, (_, i) => row(`r${String(i)}`));
     repository.listOpenBefore.mockImplementation((status, _before, take, after) => {
       const from = after ? rows.findIndex(({ id }) => id === after.id) + 1 : 0;
@@ -282,7 +287,7 @@ describe('AiRequestSweepProcessor', () => {
   });
 
   it('goes on after its cap in the next tick, then starts from the oldest again', async () => {
-    const { processor, repository, jobs } = setup('QUEUED', 'delayed', null);
+    const { processor, repository, jobs } = setup('QUEUED', 'delayed', { inRedis: false });
     const rows = Array.from({ length: AI_REQUEST_SWEEP_MAX_ROWS + 1 }, (_, i) =>
       row(`r${String(i)}`),
     );

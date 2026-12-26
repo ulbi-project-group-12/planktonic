@@ -235,6 +235,72 @@ describe('GithubAppService', () => {
     expectAppJwt(tokenRequests[0]?.authorization ?? null);
   });
 
+  describe('findInstallationRepository (UL-314)', () => {
+    const find = (repoId = 1, signal = AbortSignal.timeout(5_000)) =>
+      configuredService().findInstallationRepository(INSTALLATION_ID, repoId, signal);
+    const repository = { id: 1, full_name: 'unit/web', private: true };
+    const listing = (repositories: unknown[]) => (request: SeenRequest) =>
+      request.url.endsWith('/installation/repositories') ? json(200, { repositories }) : undefined;
+
+    it('asks with a token of this installation for this repository alone', async () => {
+      const seen = stubGithub(listing([repository]));
+      await expect(find()).resolves.toEqual({ fullName: 'unit/web', isPrivate: true });
+      const [issue, list] = seen;
+      expect(issue?.url).toBe(
+        `https://api.github.com/app/installations/${String(INSTALLATION_ID)}/access_tokens`,
+      );
+      expectAppJwt(issue?.authorization ?? null);
+      const [input, init] = vi.mocked(fetch).mock.calls[0]!;
+      await expect(new Request(input, init).json()).resolves.toEqual({
+        repository_ids: [1],
+        permissions: { metadata: 'read' },
+      });
+      expect(list?.authorization).toBe(`Bearer ${INSTALLATION_TOKEN}`);
+      expect(seen).toHaveLength(2);
+    });
+
+    it('does not find a repository the installation does not list', async () => {
+      stubGithub(listing([{ ...repository, id: 2 }]));
+      await expect(find()).resolves.toBeNull();
+    });
+
+    it.each([
+      [404, 'Not Found'],
+      [422, 'There is at least one repository that does not exist or is not accessible'],
+      [403, 'This installation has been suspended'],
+    ])('does not find a repository when the token is refused with %d', async (status, message) => {
+      stubGithub(() => json(status, { message }));
+      await expect(find()).resolves.toBeNull();
+    });
+
+    it.each([401, 403, 500])('answers 502 to %d, quoting nothing', async (status) => {
+      for (const path of ['/access_tokens', '/installation/repositories']) {
+        stubGithub(({ url }) => (url.endsWith(path) ? json(status, { message: 'No' }) : undefined));
+        const error: unknown = await find().catch((reason: unknown) => reason);
+        expect(error).toMatchObject({ status: 502 });
+        expect(JSON.stringify(error) + String((error as Error).cause)).not.toContain('ghs_');
+      }
+    });
+
+    it.each(['/access_tokens', '/installation/repositories'])(
+      'gives up at the deadline when %s never answers',
+      async (path) => {
+        stubGithub(listing([repository]));
+        const answer = globalThis.fetch;
+        vi.stubGlobal('fetch', (input: string | URL | Request, init?: RequestInit) => {
+          const { url, signal } = new Request(input, init);
+          if (!url.endsWith(path)) return answer(input, init);
+          return new Promise((_, reject) => {
+            signal.addEventListener('abort', () => {
+              reject(signal.reason as Error);
+            });
+          });
+        });
+        await expect(find(1, AbortSignal.timeout(50))).rejects.toMatchObject({ status: 502 });
+      },
+    );
+  });
+
   it('answers 503 without the GITHUB_APP_* variables and calls nobody', async () => {
     const seen = stubGithub();
     const service = serviceFor({});

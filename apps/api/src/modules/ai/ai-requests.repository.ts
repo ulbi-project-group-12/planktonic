@@ -189,10 +189,11 @@ export class AiRequestsRepository {
 
   /**
    * RUNNING → QUEUED when the provider gate refused the call. `startedAt` goes back to what it was,
-   * so a request that never reached the model still counts as waiting for its first start.
+   * so a request that never reached the model still counts as waiting for its first start. `tokens`:
+   * what the run spent before the refusal.
    */
-  async putBack(id: string, startedAt: Date | null): Promise<boolean> {
-    return this.move(id, 'RUNNING', { status: 'QUEUED', startedAt });
+  async putBack(id: string, startedAt: Date | null, tokens: AiTokens): Promise<boolean> {
+    return this.move(id, 'RUNNING', { status: 'QUEUED', startedAt, ...this.spent(tokens) });
   }
 
   async finish(id: string, result: Prisma.InputJsonValue, tokens: AiTokens): Promise<boolean> {

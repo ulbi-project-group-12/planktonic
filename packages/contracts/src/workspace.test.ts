@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CreateWorkspaceRequestSchema,
   ListWorkspacesResponseSchema,
+  UpdateWorkspaceRequestSchema,
   WORKSPACE_NAME_MAX_LENGTH,
   WorkspaceResponseSchema,
   WorkspaceSlug,
@@ -61,6 +62,30 @@ describe('CreateWorkspaceRequestSchema', () => {
     expect(
       CreateWorkspaceRequestSchema.safeParse({ name: workspace.name, slug: 'create' }).success,
     ).toBe(false);
+  });
+});
+
+describe('UpdateWorkspaceRequestSchema', () => {
+  it('trims the name before validating it', () => {
+    expect(UpdateWorkspaceRequestSchema.parse({ name: '  My team  ' })).toEqual({
+      name: workspace.name,
+    });
+  });
+
+  it.each(['   ', 'a'.repeat(WORKSPACE_NAME_MAX_LENGTH + 1), 'My\0team'])(
+    'reports invalid name %j on the name field',
+    (name) => {
+      const result = UpdateWorkspaceRequestSchema.safeParse({ name });
+      expect(result.error?.issues).toEqual([expect.objectContaining({ path: ['name'] })]);
+    },
+  );
+
+  it('rejects a slug and any other extra field', () => {
+    for (const extra of [{ slug: 'new-slug' }, { id: workspace.id }]) {
+      expect(
+        UpdateWorkspaceRequestSchema.safeParse({ name: workspace.name, ...extra }).success,
+      ).toBe(false);
+    }
   });
 });
 

@@ -148,7 +148,8 @@ describe('GET …/tasks/:taskKey/events (UL-282)', () => {
         kind: 'STATUS',
         actorType: 'GITHUB',
         actor: null,
-        deliveryId: 'delivery-1',
+        // Only the server knows the delivery.
+        deliveryId: null,
         before: 'Review',
         after: 'Done',
       }),

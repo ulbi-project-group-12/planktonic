@@ -1,0 +1,187 @@
+import { Injectable } from '@nestjs/common';
+import type { ChannelAccessFacts } from '../../core/access/access.service.js';
+import { withDeadlockRetry } from '../../core/prisma/deadlock.js';
+import { PrismaService } from '../../core/prisma/prisma.service.js';
+import type {
+  ChannelRole,
+  ChannelType,
+  Prisma,
+  RepoVisibility,
+} from '../../generated/prisma/client.js';
+import type { GithubRepository } from './github-app.service.js';
+import {
+  type CanManage,
+  lockManager,
+  type ManageRefusal,
+  type ManagerRoles,
+  type ManagerScope,
+} from './project-manager.repository.js';
+
+export interface RepoGuards {
+  canManage: CanManage;
+  canReadChannel: (facts: ChannelAccessFacts) => boolean;
+}
+
+export interface NewProjectRepo extends GithubRepository {
+  installationId: string;
+  repoId: string;
+  notifyChannelId: string;
+  /** `CHANNEL` (the column's default) when absent. */
+  visibility?: RepoVisibility | undefined;
+}
+
+/** An absent field stays as it is. */
+export interface ConnectionChanges {
+  notifyChannelId?: string | undefined;
+  visibility?: RepoVisibility | undefined;
+  /** The repository they were chosen for: refused when another one is connected by now. */
+  repoId?: string | undefined;
+}
+
+/**
+ * The repository connected to a project (UL-314). Every writer of `project_repos` takes its locks
+ * in one order: the caller's memberships, the project (only when connecting, as there is no
+ * connection row to lock yet), the `project_repos` row, and the notification channel last.
+ */
+@Injectable()
+export class ProjectReposRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  findByProject(projectId: string) {
+    return this.prisma.projectRepo.findUnique({
+      where: { projectId },
+      select: {
+        id: true,
+        repoId: true,
+        fullName: true,
+        isPrivate: true,
+        visibility: true,
+        notifyChannel: {
+          select: {
+            id: true,
+            name: true,
+            type: true,
+            workspaceId: true,
+            projectId: true,
+            archivedAt: true,
+          },
+        },
+      },
+    });
+  }
+
+  connect(
+    scope: ManagerScope,
+    repo: NewProjectRepo,
+    guards: RepoGuards,
+  ): Promise<'done' | ManageRefusal | 'project_connected' | 'repo_connected' | 'channel_invalid'> {
+    const { projectId, userId } = scope;
+    return this.manage(scope, guards.canManage, async (tx, roles) => {
+      // Two admins of one project at once: the second waits here, then sees the first one's row.
+      await tx.$queryRaw`SELECT id FROM projects WHERE id = ${projectId}::uuid FOR NO KEY UPDATE`;
+      if (await tx.projectRepo.findUnique({ where: { projectId }, select: { id: true } })) {
+        return 'project_connected';
+      }
+      if (!(await lockChannel(tx, scope, roles, repo.notifyChannelId, guards))) {
+        return 'channel_invalid';
+      }
+      const { fullName, isPrivate, notifyChannelId, visibility } = repo;
+      const installationId = BigInt(repo.installationId);
+      const repoId = BigInt(repo.repoId);
+      // The project is free and locked, so the only row to collide with holds the same repository,
+      // also one that another transaction is inserting: the insert waits for its outcome.
+      const { count } = await tx.projectRepo.createMany({
+        data: {
+          projectId,
+          installationId,
+          repoId,
+          fullName,
+          isPrivate,
+          notifyChannelId,
+          visibility,
+          connectedById: userId,
+        },
+        skipDuplicates: true,
+      });
+      return count === 1 ? 'done' : 'repo_connected';
+    });
+  }
+
+  update(
+    scope: ManagerScope,
+    { notifyChannelId, visibility, repoId }: ConnectionChanges,
+    guards: RepoGuards,
+  ): Promise<'done' | ManageRefusal | 'not_connected' | 'repo_changed' | 'channel_invalid'> {
+    const { projectId } = scope;
+    return this.manage(scope, guards.canManage, async (tx, roles) => {
+      const [repo] = await tx.$queryRaw<{ id: string; repoId: bigint }[]>`
+        SELECT id, repo_id AS "repoId" FROM project_repos WHERE project_id = ${projectId}::uuid FOR NO KEY UPDATE`;
+      if (!repo) return 'not_connected';
+      if (repoId !== undefined && repo.repoId !== BigInt(repoId)) return 'repo_changed';
+      if (
+        notifyChannelId !== undefined &&
+        !(await lockChannel(tx, scope, roles, notifyChannelId, guards))
+      ) {
+        return 'channel_invalid';
+      }
+      await tx.projectRepo.update({
+        where: { id: repo.id },
+        data: { notifyChannelId, visibility },
+      });
+      return 'done';
+    });
+  }
+
+  /** Nothing connected is not an error: the caller wanted exactly that. */
+  disconnect(scope: ManagerScope, canManage: CanManage): Promise<'done' | ManageRefusal> {
+    return this.manage(scope, canManage, async (tx) => {
+      await tx.projectRepo.deleteMany({ where: { projectId: scope.projectId } });
+      return 'done' as const;
+    });
+  }
+
+  private manage<T>(
+    scope: ManagerScope,
+    canManage: CanManage,
+    write: (tx: Prisma.TransactionClient, roles: ManagerRoles) => Promise<T>,
+  ): Promise<T | ManageRefusal> {
+    return withDeadlockRetry(() =>
+      this.prisma.$transaction(async (tx) => {
+        const roles = await lockManager(tx, scope, canManage);
+        return typeof roles === 'string' ? roles : write(tx, roles);
+      }),
+    );
+  }
+}
+
+/**
+ * Locks the channel, so it cannot be archived before the commit, and says whether it is an active
+ * channel of this very project that the caller reads. A DM or a group belongs to no project.
+ */
+async function lockChannel(
+  tx: Prisma.TransactionClient,
+  { projectId, userId }: ManagerScope,
+  roles: ManagerRoles,
+  channelId: string,
+  { canReadChannel }: RepoGuards,
+): Promise<boolean> {
+  const [channel] = await tx.$queryRaw<
+    { workspaceId: string; projectId: string | null; type: ChannelType; archivedAt: Date | null }[]
+  >`
+    SELECT workspace_id AS "workspaceId", project_id AS "projectId", type,
+      archived_at AS "archivedAt"
+    FROM channels WHERE id = ${channelId}::uuid
+    FOR SHARE
+  `;
+  if (channel?.projectId !== projectId || channel.archivedAt !== null) return false;
+  const [member] = await tx.$queryRaw<{ role: ChannelRole }[]>`
+    SELECT role FROM channel_members
+    WHERE channel_id = ${channelId}::uuid AND user_id = ${userId}::uuid
+    FOR SHARE
+  `;
+  return canReadChannel({
+    channel: { id: channelId, ...channel },
+    ...roles,
+    channelRole: member?.role ?? null,
+  });
+}

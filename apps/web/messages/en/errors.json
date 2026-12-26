@@ -162,7 +162,8 @@
       "member_remove_forbidden": "You cannot remove this member.",
       "role_change_forbidden": "You cannot change this member’s role.",
       "member_changed": "The member has just been changed by someone else. Refresh and try again.",
-      "transfer_forbidden": "Only the owner can transfer the workspace, and you are not the owner now."
+      "transfer_forbidden": "Only the owner can transfer the workspace, and you are not the owner now.",
+      "update_forbidden": "You cannot change this workspace."
     },
     "project": {
       "not_found": "Project not found.",
@@ -180,6 +181,21 @@
     },
     "ticket": {
       "key_invalid": "Expected a ticket key like UL-12."
+    },
+    "github": {
+      "manage_forbidden": "Only project and workspace admins can connect GitHub.",
+      "state_invalid": "This attempt to connect GitHub expired or was already used. Start again.",
+      "authorization_cancelled": "GitHub authorization was cancelled.",
+      "installation_requested": "The request was sent. An organization owner must approve the app on GitHub, then connect again.",
+      "installation_missing": "The app is not installed on any GitHub account you can access. Install it and try again.",
+      "installation_suspended": "The app is suspended on your GitHub account or organization. Resume it in the GitHub settings, or install it on another account.",
+      "upstream_failed": "GitHub did not answer as expected. Try again in a moment.",
+      "repo_not_accessible": "The app no longer has access to this repository, or it is not in your list. Start again.",
+      "project_already_connected": "This project already has a repository. Disconnect it first.",
+      "repo_already_connected": "This repository is already connected to another project.",
+      "repo_changed": "Another repository has been connected to this project. Reload the page and check the settings.",
+      "not_connected": "No repository is connected to this project.",
+      "notify_channel_invalid": "Pick an active channel of this project that you can read."
     },
     "standup": {
       "manage_forbidden": "Only project and workspace admins can change the standup settings.",
@@ -217,6 +233,9 @@
       "forward_forbidden": "A message from a private channel or a conversation cannot be forwarded to a public channel.",
       "react_forbidden": "You cannot react to messages in this channel."
     },
+    "notification": {
+      "not_found": "Notification not found."
+    },
     "scheduled_message": {
       "not_found": "Scheduled message not found: it may have been sent or deleted already.",
       "send_at_invalid": "Pick a time in the future, at most a year ahead.",
@@ -242,7 +261,8 @@
       "forbidden": "You cannot pin or unpin messages in this channel."
     },
     "admin": {
-      "user_not_found": "There is no such user."
+      "user_not_found": "There is no such user.",
+      "workspace_not_found": "There is no such workspace."
     },
     "platform": {
       "two_factor_required": "Turn on two-factor authentication to open the platform admin.",
@@ -308,6 +328,7 @@
       "request_not_found": "This AI request was not found.",
       "request_already_finished": "This AI request has already finished.",
       "quota_exhausted": "The AI limit for today is reached.",
+      "disabled": "The AI assistant is switched off by the platform administrator.",
       "queue_timeout": "The assistant was too busy and did not get to this request. Try again.",
       "generation_failed": "The assistant could not prepare an answer. Try again.",
       "provider_unauthorized": "The AI provider of this workspace rejected its access key.",

@@ -37,7 +37,9 @@ Commits inside your branch can be as small and informal as you like; they disapp
   its comments before asking a teammate to review. To ask it something, mention the bot in a PR
   comment. Its review never replaces the required human approval.
 - CI must be green. The required checks are `lint`, `typecheck`, `test`, `build`, `name-guard`,
-  `steiger`, `storybook`, `integration`, `e2e-changes`, `e2e` and `e2e-multi`. The browser jobs
+  `steiger`, `storybook`, `integration`, `e2e-changes`, `e2e` and `e2e-multi`. `integration` is
+  skipped, which counts as passed, when the PR changes neither the api nor what it is built from
+  (`scripts/integration-changed.mjs`). The browser jobs
   `e2e` and `e2e-multi` are skipped, which counts as passed, when the PR changes nothing they
   cover ([e2e/README.md](e2e/README.md)).
 

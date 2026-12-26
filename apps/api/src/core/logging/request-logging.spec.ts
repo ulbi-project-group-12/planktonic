@@ -50,6 +50,9 @@ describe('stripSensitiveQueryParams', () => {
     ).toBe('/api/workspaces/acme/search/messages?from=me');
     // The nested forms a query parser would read into `q`.
     expect(stripSensitiveQueryParams('/x?q[0]=a&q%5Ba%5D=b&Q[]=c&seq=1')).toBe('/x?seq=1');
+    expect(stripSensitiveQueryParams('/api/admin/workspaces?q=acme&cursor=1')).toBe(
+      '/api/admin/workspaces?cursor=1',
+    );
     expect(stripSensitiveQueryParams('/x?seq=1&q_marker=2')).toBe('/x?seq=1&q_marker=2');
   });
 
@@ -103,6 +106,21 @@ describe('stripSensitiveQueryParams', () => {
     // Ordinary return addresses are not credentials and stay in the log for debugging.
     expect(stripSensitiveQueryParams('/api/auth/github?next=%2Fworkspaces')).toBe(
       '/api/auth/github?next=%2Fworkspaces',
+    );
+  });
+
+  it('drops the whole query of the GitHub connect returns (UL-313)', () => {
+    const query = 'code=c313&state=s313&installation_id=7&setup_action=install';
+    for (const path of ['callback', 'installed', 'Callback/']) {
+      expect(stripSensitiveQueryParams(`/api/github/connect/${path}?${query}`)).toBe(
+        `/api/github/connect/${path}`,
+      );
+    }
+    expect(loggableUrl(`https://app.example/api/github/connect/callback?${query}`)).toBe(
+      '/api/github/connect/callback',
+    );
+    expect(stripSensitiveQueryParams('/api/github/connections?page=2')).toBe(
+      '/api/github/connections?page=2',
     );
   });
 });

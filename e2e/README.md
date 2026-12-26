@@ -36,7 +36,10 @@ install and the run.
 
 If a default port is taken, set `E2E_WEB_PORT` / `E2E_API_PORT`; the run fails fast instead of
 testing whatever already listens there. `E2E_REUSE_SERVERS=true` reuses api and web servers you
-started yourself on those ports (faster iterations while writing a test).
+started yourself on those ports (faster iterations while writing a test). Start that api with a
+`GOOGLE_OAUTH_WEB_CLIENT_ID` (any value) and without Apple: `tests/login-press.spec.ts` needs one
+sign-in provider on and one off. Start the web server with `API_PORT` set to that api's port (`3101`
+by default), or it calls the api on `3001`.
 
 Repeat runs must pass: the harness never drops or truncates the database, and tests generate
 unique data. Override the `E2E_*` connection variables only for a deliberate custom stand, never
@@ -110,6 +113,10 @@ toast, name or language behind, and the owner who signs in there sees nothing of
 (UL-897): the stored copy of the reply goes with its author, and the owner, who then signs in in the
 same tab and opens the same thread, does not get the answer that comes only then.
 
+`tests/session-refresh-outage.spec.ts` covers two tabs of one account whose access tokens ran out
+while the refresh answers 503 (UL-940): pages and typed text stay, a message goes out once, when the
+person presses Retry, and both tabs go on with the same session, also after they reload at once.
+
 `tests/long-sidebar.spec.ts` covers a sidebar longer than the screen with unread channels in it, at 1024
 and 1280 px: it scrolls inside itself and does not stretch the page (found with UL-851).
 
@@ -117,6 +124,17 @@ and 1280 px: it scrolls inside itself and does not stretch the page (found with 
 the day open, a colleague answers in a browser of their own, and the owner's counter and lists change
 without a reload. The day is opened by `apps/api/prisma/open-standup-day.ts` through `runApiScript`,
 because the worker opens it only at the scheduled time.
+
+`tests/standup-settings-answer.spec.ts` covers the standup settings form (UL-738): the owner saves a
+configuration that survives a reload, and a colleague's answer is read from the day in the history.
+
+`tests/platform-admin.spec.ts` covers the platform admin's door (UL-741): an ordinary user gets the
+not-found page at `/admin`; an admin sees only the code form until a fresh TOTP code opens Admin
+Mode; a setting they change shows up in the audit journal. No seed user is a platform admin: the
+role is granted only from the server's command line to a separate account with a confirmed email,
+2FA and no workspace, so the test creates such an account and runs `apps/api/dist/cli.js
+platform-admin grant` (`support/platform-admin.ts`). It changes `announcement.text` and empties it
+again.
 
 `tests/auth.setup.ts` signs in as the seeded member once and saves `playwright/.auth/user.json`.
 The `chromium` project reuses that state for normal tests. Ordinary authenticated tests import
@@ -139,7 +157,7 @@ pnpm e2e:multi -- --headed                                # Playwright arguments
 pnpm e2e:multi down                                       # stop it, delete its volumes and images
 ```
 
-`scripts/e2e-multi.mjs` runs `docker compose --profile realtime up --build --wait api web traefik`
+`scripts/e2e-multi.mjs` runs `docker compose --profile realtime up --build --wait api worker web traefik`
 under the compose project `app-e2e-multi`, so the stand has its own containers, volumes and
 database and never touches your `app` stack or the `pnpm e2e` database. It publishes Traefik on
 `127.0.0.1:58491` (Postgres `55291`, Redis `56291`, Mailpit `51291`/`58591`); override with
@@ -175,6 +193,12 @@ Before calling it stable, run it ten times in a row:
 ```bash
 pnpm e2e:multi -- --repeat-each=10 demo-1
 ```
+
+`tests/demo-2.multi.spec.ts` (UL-335) goes on from a chat message to the board: the owner writes
+about a bug in a new public channel of the seed project, creates a task from the message and
+assigns the member, whose board, open on the other replica, shows the card without a reload. The
+board does not listen to `task:created`; the card arrives with the `task:updated` of the
+assignment.
 
 `tests/board-live.multi.spec.ts` (UL-299): the owner drags a card on the project board, and it moves
 on the board the member has open on the other replica.
@@ -234,8 +258,9 @@ opened with:
 pnpm --filter @app/e2e exec playwright show-trace test-results/<test-dir>/trace.zip
 ```
 
-In CI the `e2e` job uploads the report and test results as the `playwright-e2e-artifacts`
-artifact when the job fails. Download that artifact first; do not debug only by retrying the job.
+In CI each `e2e-shard` job uploads its report and test results when it fails, as
+`playwright-e2e-artifacts-1` or `-2`. Download that artifact first; do not debug only by retrying
+the job.
 `e2e-changes`, `e2e` and `e2e-multi` are required merge checks: a red browser test blocks the
 merge. Playwright has no retries, so fix a flaky test instead of running the job again until it
 passes.

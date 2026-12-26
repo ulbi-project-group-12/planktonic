@@ -236,6 +236,8 @@ function follow(token: string | undefined, previous: string | undefined): void {
     open();
   }
   // Otherwise the token was refreshed. The socket stays up; the next handshake sends the new one.
+  // One that waits to try again (an outage of the refresh, UL-940) has no reason to wait longer.
+  else if (retryTimer !== undefined) retryIn(0);
 }
 
 let unfollow: (() => void) | undefined;
