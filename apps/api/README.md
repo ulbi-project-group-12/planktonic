@@ -173,6 +173,8 @@ variable and the rule, never the value, and the process exits 1.
 | `GITHUB_APP_ID`                                                               | numeric App ID ([GitHub App](#github-app-for-development))                                                                                                                                                                          | all three or none; none: GitHub answers 503               |
 | `GITHUB_APP_PRIVATE_KEY`                                                      | the App's PEM RSA key, multi-line or one line with `\n`                                                                                                                                                                             | all three or none                                         |
 | `GITHUB_APP_WEBHOOK_SECRET`                                                   | at least 32 characters: `openssl rand -hex 32`                                                                                                                                                                                      | all three or none                                         |
+| `GITHUB_APP_CLIENT_ID`                                                        | the App's Client ID: connecting a repository (UL-313)                                                                                                                                                                               | both or none; none: connecting answers 503                |
+| `GITHUB_APP_CLIENT_SECRET`                                                    | a client secret of the App                                                                                                                                                                                                          | both or none                                              |
 | `FILE_DOWNLOAD_URL_TTL_SECONDS`                                               | Lifetime of a file download link, 1–300 s (the e2e stand uses 5)                                                                                                                                                                    | `120`                                                     |
 | `REALTIME_DEBUG`                                                              | `true` or `false`: diagnostic room and ping endpoint                                                                                                                                                                                | `false`                                                   |
 | `QUEUE_DEBUG`                                                                 | `true` or `false`: `POST /api/debug/queue/ping` (worker check)                                                                                                                                                                      | `false`                                                   |
@@ -344,14 +346,17 @@ delivered to every App without a checkbox; the integration uses them to disconne
 2. GitHub → **Settings → Developer settings → GitHub Apps → New GitHub App**:
    - **GitHub App name**: unique on GitHub, e.g. `<your-login>-dev-app`;
    - **Homepage URL**: this repository's GitHub page;
-   - **Callback URL**: empty; **Request user authorization (OAuth) during installation**: off;
-   - **Setup URL**: empty for now (the install return flow comes with UL-313);
+   - **Callback URL**: `<APP_PUBLIC_URL>/api/github/connect/callback` (locally
+     `http://localhost:3000/api/github/connect/callback`); **Request user authorization (OAuth)
+     during installation**: off, since GitHub then returns without our `state`;
+   - **Setup URL**: `<APP_PUBLIC_URL>/api/github/connect/installed`, with **Redirect on update** on;
    - **Webhook → Active**: on, with a [smee.io](https://smee.io) channel URL as **Webhook URL**
      (see [Webhook](#webhook) for forwarding it to your local api);
    - **Webhook secret**: `openssl rand -hex 32`, and keep the value for `.env`;
    - **Permissions** and **Subscribe to events**: exactly the tables above;
    - **Where can this GitHub App be installed?**: Only on this account.
-3. **Create GitHub App**. On its page note the **App ID** (a number; not the Client ID).
+3. **Create GitHub App**. On its page note the **App ID** (a number) and the **Client ID**, and
+   press **Generate a new client secret**.
 4. **Private keys → Generate a private key**: GitHub downloads a `.pem` file once. Keep it out of
    the repository (e.g. `~/.config/github-app/dev.pem`).
 5. **Install App** → your account → **Only select repositories** → the empty repository. The
@@ -365,6 +370,8 @@ In the repo-root `.env` (git-ignored; `.env.example` lists the names with empty 
 ```dotenv
 GITHUB_APP_ID=123456
 GITHUB_APP_WEBHOOK_SECRET=<the value from step 2>
+GITHUB_APP_CLIENT_ID=<the Client ID from step 3>
+GITHUB_APP_CLIENT_SECRET=<the client secret from step 3>
 GITHUB_APP_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----
 ...
 -----END RSA PRIVATE KEY-----"
@@ -377,11 +384,31 @@ env file usually carries it:
 printf 'GITHUB_APP_PRIVATE_KEY="%s"\n' "$(awk '{printf "%s\\n", $0}' ~/.config/github-app/dev.pem)" >> .env
 ```
 
-The api normalizes both forms. All three variables or none: a partial set, a value that is not an
+The api normalizes both forms. The first three variables or none (the client id and secret are
+optional, both or none, and need the three): a partial set, a value that is not an
 RSA private key, a non-numeric App ID or a webhook secret under 32 characters stop the api at
 startup with the variable's name, never its value. With none set the integration is off and its
 endpoints answer 503. The key is never logged: pino redacts `privateKey` and `secret` fields
 ([Logs](#logs)), and error reports cut any PEM block ([Errors](#errors)).
+
+### Connecting a project
+
+`modules/github/connect` (UL-313) lets a project admin prove which installations they can reach.
+The `installation_id` GitHub puts into its return addresses can be written by anyone, so it is
+never read; GitHub is asked with the person's own token instead.
+
+1. `POST …/projects/:key/github/connect` (`project.repo.manage`) stores a one-time `state` in Redis,
+   sets a nonce cookie and returns the GitHub address (PKCE).
+2. `GET /api/github/connect/callback` is a browser navigation without a session (access tokens are
+   bearer tokens). It checks the state and the cookie, keeps the code in Redis and returns the
+   browser to the project page with a one-time ticket in the fragment.
+3. `POST …/github/connect/complete` spends the ticket: same person, same project, still allowed to
+   manage it. Only then is the code exchanged. The user token is dropped after the two lists are
+   read; ids and names of the repositories they administer stay in Redis for 15 minutes.
+4. No installation yet: step 3 answers with the App's installation page. GitHub then calls the Setup
+   URL (`GET /api/github/connect/installed`), which starts step 2 again, once.
+
+`GET …/projects/:key/github` shows those repositories to that admin only.
 
 ### Webhook
 

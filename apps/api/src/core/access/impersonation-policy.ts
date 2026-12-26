@@ -83,6 +83,10 @@ export const FORBIDDEN_GET: readonly string[] = [
   'GET /api/auth/linked-accounts',
   'GET /api/auth/github',
   'GET /api/auth/github/*',
+  // Connecting GitHub (UL-313): the repositories an admin may connect are read with that person's
+  // own GitHub rights, and the browser redirects belong to their flow.
+  'GET /api/github/*',
+  'GET /api/workspaces/{slug}/projects/{key}/github',
   // The linked Telegram chat (UL-354): a notification channel of the user's own.
   'GET /api/users/me/telegram',
   // The user's own notification settings: do-not-disturb and working hours (UL-351, UL-352).
