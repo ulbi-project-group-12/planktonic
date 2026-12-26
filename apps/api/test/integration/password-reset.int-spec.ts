@@ -302,7 +302,7 @@ it('rejects malformed bodies by the contract', async () => {
 it(
   'replaces the password, verifies no already-verified address again, revokes every session and notifies without secrets',
   async () => {
-    const userId = await createUser();
+    const userId = await createUser({ locale: 'en' });
     const before = await stand.prisma.user.findUniqueOrThrow({ where: { id: userId } });
     await stand.prisma.passkey.create({
       data: {
@@ -343,7 +343,10 @@ it(
     );
     const confirmed = await confirmToken(token, NEW_PASSWORD, { instance: 0 });
     expect(confirmed.status).toBe(200);
-    expect(await confirmed.json()).toEqual({ status: 'password_reset' });
+    expect(await confirmed.json()).toEqual({
+      status: 'password_reset',
+      remaining: { passkeys: 1, linked: ['github'] },
+    });
 
     // The password is replaced; the already verified address keeps its first timestamp.
     const after = await stand.prisma.user.findUniqueOrThrow({ where: { id: userId } });
@@ -392,9 +395,27 @@ it(
     expect(noticeLetter.text).not.toContain(token);
     expect(noticeLetter.text).not.toContain(NEW_PASSWORD);
     expect(noticeLetter.text).not.toContain(INITIAL_PASSWORD);
+    expect(noticeLetter.text).toContain(
+      'These ways into the account were not changed: 1 passkey; GitHub (ada).',
+    );
   },
   caseTimeout(4),
 );
+
+it('adds nothing to the notice of an account with no passkey or linked account', async () => {
+  await createUser({ locale: 'en' });
+  const token = tokenOf(await requestResetLetter());
+  const confirmed = await confirmToken(token, NEW_PASSWORD);
+  expect(await confirmed.json()).toEqual({
+    status: 'password_reset',
+    remaining: { passkeys: 0, linked: [] },
+  });
+  const notice = await mailbox.waitForLetter(
+    (letter) => letter.idempotencyKey?.startsWith('password-changed/') === true,
+    'the password-changed notice',
+  );
+  expect(notice.text).not.toContain('ways into the account');
+});
 
 it('lets a passwordless unverified account set a password and verifies its address', async () => {
   const userId = await createUser({ password: null, verified: false });
@@ -439,7 +460,10 @@ it(
     });
 
     const letter = await requestResetLetter();
-    expect((await confirmToken(tokenOf(letter), NEW_PASSWORD)).status).toBe(200);
+    const confirmed = await confirmToken(tokenOf(letter), NEW_PASSWORD);
+    expect(confirmed.status).toBe(200);
+    // Read after the sweep: the planted passkey is not reported as a way in.
+    expect(await confirmed.json()).toMatchObject({ remaining: { passkeys: 0 } });
 
     const after = await stand.prisma.user.findUniqueOrThrow({ where: { id: userId } });
     expect(after.emailVerifiedAt).not.toBeNull();

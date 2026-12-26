@@ -236,7 +236,11 @@ export class PasswordResetService {
     void this.sendNotice(outcome, context).catch(() => {
       this.logger.warn(`Password-changed notice of user=${outcome.userId} could not be sent`);
     });
-    return { status: 'password_reset' };
+    const { passkeys, linked } = outcome.remaining;
+    return {
+      status: 'password_reset',
+      remaining: { passkeys, linked: linked.map(({ provider }) => provider) },
+    };
   }
 
   private async sendNotice(
@@ -253,6 +257,7 @@ export class PasswordResetService {
       device: deviceParts.length > 0 ? deviceParts.join(', ') : null,
       // Turning 2FA off leaves its recovery pending: then "it stays on" would be wrong.
       recoveryCancelled: outcome.cancelledRecoveryIds.length > 0 && outcome.twoFactorEnabled,
+      remaining: outcome.remaining,
       securityUrl: `${origin}/settings/security`,
       logoUrl: `${origin}/brand/logo-light-640.png`,
       productName: await settingsProductName(this.settings),

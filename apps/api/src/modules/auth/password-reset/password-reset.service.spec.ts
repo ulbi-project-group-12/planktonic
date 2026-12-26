@@ -44,6 +44,7 @@ const resetOutcome: PasswordResetConsumeOutcome = {
   revokedSessionIds: ['session-1', 'session-2'],
   cancelledRecoveryIds: [],
   twoFactorEnabled: true,
+  remaining: { passkeys: 0, linked: [] },
 };
 
 async function setup({ sockets = true }: { sockets?: boolean } = {}) {
@@ -215,6 +216,7 @@ describe('PasswordResetService.confirm', () => {
     passwordPolicy.validate.mockResolvedValue(undefined);
     await expect(service.confirm(validConfirm, context)).resolves.toEqual({
       status: 'password_reset',
+      remaining: { passkeys: 0, linked: [] },
     });
     expect(passwordPolicy.validate).toHaveBeenCalledWith(validConfirm.password);
     const [tokenHash, passwordHash] = repository.consume.mock.calls[0]!;
@@ -239,6 +241,7 @@ describe('PasswordResetService.confirm', () => {
     const { service, disconnectSession, mail } = await setup();
     await expect(service.confirm(validConfirm, context)).resolves.toEqual({
       status: 'password_reset',
+      remaining: { passkeys: 0, linked: [] },
     });
     for (const sessionId of resetOutcome.revokedSessionIds) {
       expect(disconnectSession).toHaveBeenCalledWith(sessionId);
@@ -265,6 +268,7 @@ describe('PasswordResetService.confirm', () => {
 
     await expect(service.confirm(validConfirm, context)).resolves.toEqual({
       status: 'password_reset',
+      remaining: { passkeys: 0, linked: [] },
     });
 
     expect(recovery.recordCancelled).toHaveBeenCalledWith(tx, row, context, 'password_reset');
@@ -296,10 +300,31 @@ describe('PasswordResetService.confirm', () => {
     expect(notice.text).not.toContain('two-factor authentication stays on');
   });
 
+  it('answers and mails what still opens the account, without a login in the answer', async () => {
+    const { service, repository, mail } = await setup();
+    repository.consume.mockResolvedValue({
+      ...resetOutcome,
+      remaining: { passkeys: 2, linked: [{ provider: 'github', login: 'ada-hub' }] },
+    });
+
+    await expect(service.confirm(validConfirm, context)).resolves.toEqual({
+      status: 'password_reset',
+      remaining: { passkeys: 2, linked: ['github'] },
+    });
+
+    await vi.waitFor(() => {
+      expect(mail.send).toHaveBeenCalledWith('password-changed', expect.anything());
+    });
+    const notice = mail.send.mock.calls.find(([kind]) => kind === 'password-changed')![1];
+    expect(notice.text).toContain('2 passkeys; GitHub (ada-hub).');
+    expect(notice.subject).not.toContain('ada-hub');
+  });
+
   it('resets without a sockets provider and still sends the notice', async () => {
     const { service, mail } = await setup({ sockets: false });
     await expect(service.confirm(validConfirm, context)).resolves.toEqual({
       status: 'password_reset',
+      remaining: { passkeys: 0, linked: [] },
     });
     await vi.waitFor(() => {
       expect(mail.send).toHaveBeenCalledWith('password-changed', expect.anything());

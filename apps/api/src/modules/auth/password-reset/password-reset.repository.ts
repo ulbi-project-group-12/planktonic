@@ -23,6 +23,12 @@ export interface NewPasswordResetToken {
   expiresAt: Date;
 }
 
+/** The ways into the account, besides the password, that are there after a reset (UL-918). */
+export interface RemainingAccess {
+  passkeys: number;
+  linked: { provider: string; login: string }[];
+}
+
 export type PasswordResetConsumeOutcome =
   | {
       outcome: 'reset';
@@ -35,6 +41,7 @@ export type PasswordResetConsumeOutcome =
       cancelledRecoveryIds: string[];
       /** Whether two-factor authentication is on after the reset. */
       twoFactorEnabled: boolean;
+      remaining: RemainingAccess;
     }
   | { outcome: 'invalid' };
 
@@ -175,6 +182,13 @@ export class PasswordResetRepository {
         data: { passwordHash },
         select: { totpEnabledAt: true },
       });
+      // After the claim, which may have removed passkeys.
+      const passkeys = await tx.passkey.count({ where: { userId: row.userId } });
+      const linked = await tx.externalAccount.findMany({
+        where: { userId: row.userId },
+        select: { provider: true, providerLogin: true },
+        orderBy: { provider: 'asc' },
+      });
 
       return {
         outcome: 'reset',
@@ -186,6 +200,10 @@ export class PasswordResetRepository {
         revokedSessionIds: revoked.map(({ id }) => id),
         cancelledRecoveryIds,
         twoFactorEnabled: totpEnabledAt !== null,
+        remaining: {
+          passkeys,
+          linked: linked.map(({ provider, providerLogin }) => ({ provider, login: providerLogin })),
+        },
       };
     });
   }

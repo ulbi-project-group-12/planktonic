@@ -47,7 +47,11 @@ function setupTransaction() {
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     twoFactorBackupCode: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
-    passkey: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+    passkey: {
+      deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+      count: vi.fn().mockResolvedValue(0),
+    },
+    externalAccount: { findMany: vi.fn().mockResolvedValue([]) },
     twoFactorLoginChallenge: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
     twoFactorRecovery: { update: vi.fn() },
   };
@@ -164,6 +168,8 @@ describe('PasswordResetRepository.consume', () => {
     );
     expect(tx.$queryRaw).not.toHaveBeenCalled();
     expect(tx.session.updateManyAndReturn).not.toHaveBeenCalled();
+    expect(tx.passkey.count).not.toHaveBeenCalled();
+    expect(tx.externalAccount.findMany).not.toHaveBeenCalled();
   });
 
   it('returns invalid for an already used token before locking', async () => {
@@ -244,6 +250,7 @@ describe('PasswordResetRepository.consume', () => {
         revokedSessionIds: ['session-1', 'session-2'],
         cancelledRecoveryIds: [],
         twoFactorEnabled: false,
+        remaining: { passkeys: 0, linked: [] },
       },
     );
 
@@ -317,6 +324,27 @@ describe('PasswordResetRepository.consume', () => {
     }
   });
 
+  it('reads what still opens the account inside the reset transaction', async () => {
+    const { repository, tx } = consumeTransaction(liveRow);
+    tx.$queryRaw
+      .mockResolvedValueOnce([{ id: USER_ID }]) // user lock
+      .mockResolvedValueOnce([{ id: TOKEN_ID }]); // conditional UPDATE won
+    tx.passkey.count.mockResolvedValue(2);
+    tx.externalAccount.findMany.mockResolvedValue([{ provider: 'github', providerLogin: 'ada' }]);
+
+    await expect(
+      repository.consume('f'.repeat(64), '$argon2id$hash', noRecovery),
+    ).resolves.toMatchObject({
+      remaining: { passkeys: 2, linked: [{ provider: 'github', login: 'ada' }] },
+    });
+    expect(tx.passkey.count).toHaveBeenCalledWith({ where: { userId: USER_ID } });
+    expect(tx.externalAccount.findMany).toHaveBeenCalledWith({
+      where: { userId: USER_ID },
+      select: { provider: true, providerLogin: true },
+      orderBy: { provider: 'asc' },
+    });
+  });
+
   it('sweeps planted access of a never-verified account before writing the new password', async () => {
     const { repository, tx } = consumeTransaction(liveRow);
     tx.$queryRaw
@@ -338,5 +366,7 @@ describe('PasswordResetRepository.consume', () => {
       mock.mock.invocationCallOrder[0]!;
     expect(order(tx.session.updateManyAndReturn)).toBeLessThan(order(tx.user.updateMany));
     expect(order(tx.user.updateMany)).toBeLessThan(order(tx.user.update));
+    // What remains is read after the sweep, so a removed passkey is not reported.
+    expect(order(tx.passkey.deleteMany)).toBeLessThan(order(tx.passkey.count));
   });
 });

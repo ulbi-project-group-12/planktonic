@@ -1244,6 +1244,7 @@ export * from './passkeyRequestOptionsAllowCredentialsItem';
 export * from './passkeyRequestOptionsExtensions';
 export * from './passkeyRequestOptionsUserVerification';
 export * from './passwordResetConfirmResponse';
+export * from './passwordResetConfirmResponseRemaining';
 export * from './passwordResetConfirmResponseStatus';
 export * from './pinsList200';
 export * from './pinsList200PinsItem';
