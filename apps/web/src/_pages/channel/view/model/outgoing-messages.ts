@@ -1,5 +1,5 @@
 import type { MessageResponse } from '@app/contracts';
-import { ApiError } from '@/shared/api';
+import { ApiError, SessionRefreshError } from '@/shared/api';
 
 /** Why a send did not go through, as shown on its row. */
 export type OutgoingFailureReason =
@@ -317,6 +317,8 @@ export class OfflineError extends Error {
  */
 export function classifySendError(error: unknown): OutgoingMessageFailure {
   if (error instanceof OfflineError) return { retryable: true, reason: 'offline' };
+  // Not sent for sure: the api refused the old token before it read the message.
+  if (error instanceof SessionRefreshError) return { retryable: true, reason: 'unavailable' };
   if (error instanceof ApiError) return apiFailure(error);
   if (error instanceof TypeError)
     return { retryable: true, reason: 'network', outcomeUnknown: true };

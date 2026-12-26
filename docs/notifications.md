@@ -17,16 +17,40 @@ jobs, the Idempotency column) and §11 (Notifications and the Telegram bot).
 2. The handler works out the recipients, drops the actor (rule A1) and calls
    `NotificationService.notify()` once per recipient with the `type`, `entityType`/`entityId`, the
    `payload`, the `dedupeKey` and, for a digest, the `groupKey`.
-3. `notify()` applies the channel level (rule A4) and inserts the row. `UNIQUE(user_id,
+3. `notify()` applies the level of the channel or its project (rule A4) and inserts the row. `UNIQUE(user_id,
 dedupe_key)` makes a repeat a silent no-op: `createMany({ skipDuplicates: true })` or a caught
    `P2002`, never "find, then create".
 4. The row is the in-app notification. It always exists, whatever happens to external delivery
    (Linear and Zulip work the same way). External delivery (Telegram, later web push) is a
    separate `notify.deliver` step per channel that decides on its own and later (rules A5–A7).
+5. Once the rows are committed, the handler passes the ones it created to
+   `NotificationEventsService.publishNew()`, which sends `notification:new` with the same item
+   `GET /notifications` returns to the recipient's `user:{id}` room only. Never inside the
+   transaction, and nothing for a duplicate. The event is best effort (at most once): an open
+   client adds the item to its list and rereads the unread count, and a client that missed it reads
+   both again when it reconnects.
 
 **Immediate** means the row is written as soon as the source event is processed and external
 delivery is enqueued at once (it may still wait for Do not disturb or working hours, rule A6).
 **Digest** means events are collected for a fixed window and become one row per recipient.
+
+## Reading
+
+`PATCH /notifications/:id/read` is one atomic `UPDATE ... WHERE id = $1 AND user_id = $2 AND
+read_at IS NULL`. The first writer commits `readAt`; a repeat answers the same body with that first
+`readAt` and writes nothing. An id the user does not own answers `404`, because the user may not
+see it. `PATCH /notifications/read-all` is one statement for rows with `createdAt <= upTo`; it
+writes `readAt = upTo` and reports how many rows this request changed. `upTo` is the server's time
+when it handles the request, not the moment of the click: a notification created after `upTo` stays
+unread. So does one created at or before `upTo` whose transaction commits after that statement.
+
+After a commit that changed rows, the api publishes `notification:read` to the recipient's
+`user:{id}` room: `{id, readAt}` for one row or `{all: true, upTo}` for the cutoff. A repeat or a
+read-all that changed nothing publishes nothing. The event is best effort (at most once), so the
+client invalidates the list and the unread count on reconnect, and the tab that clicked passes the
+answer of its `PATCH` to the same handler. Applying one read twice is safe: the loaded rows change
+at once, and the badge is never counted by hand but reread from the server. After a read-all the
+list is reread too, because `createdAt <= upTo` alone does not prove that a row was read.
 
 ## The table
 
@@ -65,6 +89,20 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
   it shows the latest edit and nothing for a deleted message (rule A5).
 - `entityType = MESSAGE`, `entityId = messageId`.
 
+### All three `task_*` types
+
+- An event can wait in its queue while the task changes, so the handler reads the task and the person
+  again right before `notify()`. It writes nothing when the task is gone, when the recipient is no
+  longer its assignee, or when they may not read it now (`project.task.read`; a deactivated account
+  never may). A skip is final: it is logged with ids and keys, and not retried.
+- A database error is not a skip: the job fails and runs again, three attempts with a growing pause
+  like `mention.created`, and the dedupe key keeps it to one row.
+- The stored payload is empty, but for the deadline of `task_due_soon`: `entityId` names the task, and
+  a row outlives the person's access. The center resolves the key, the title and the link when the list
+  is read (`NotificationItem.task`), so a renamed task shows its current title. For a task that is
+  gone or that the reader may not read now, `task` and the actor are `null` and the payload is empty.
+  The row keeps its place in the list and in the unread count, as for a hidden message.
+
 ### `task_assigned`
 
 - `<eventId>` is the id of the `outbox` row that carried the assignment. It is stable across relay
@@ -74,16 +112,17 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
   gives one. The answer to the UL-345 question is "two, and that is intended".
 - Assigning a task to yourself notifies nobody (rule A1). The previous assignee is not notified
   in phase 11.
-- `entityType = TASK`. `payload`: `taskId`, `projectId`, the task key and title, the previous
-  assignee, the actor.
+- `entityType = TASK`, `entityId = taskId`. `payload`: empty.
 
 ### `task_blocked`
 
 - Blocked, unblocked and blocked again (with the same or another reason) is two notifications:
   each block is its own outbox event. Unblocking writes no event (UL-305) and no notification.
 - The assignee who blocked their own task gets nothing (rule A1).
-- `entityType = TASK`. `payload`: `taskId`, `projectId`, the key and title, the reason, the
-  actor.
+- Skipped when the task is not blocked any more by the time the event is handled.
+- `entityType = TASK`, `entityId = taskId`. `payload`: empty. The reason is in neither the event nor the
+  notification, on purpose: a copy would outlive the person's access to the project. It is read on
+  the task's card.
 
 ### `task_due_soon`
 
@@ -95,7 +134,11 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
   deadline. Moved within the same UTC day: no second notice.
 - Reassigned after the notice: the new assignee gets their own (the key is per user by the unique
   index). The actor rule does not apply: the actor is the scheduler.
-- `entityType = TASK`. `payload`: `taskId`, `projectId`, the key and title, `dueAt`.
+- Skipped when, by the time the event is handled, the task is in a `DONE`-category column, has
+  no deadline or one on another UTC date, or the deadline has passed: an overdue task is not "due
+  soon". A deadline moved within the same UTC day is told as it is now: the scan announces a day once.
+- `entityType = TASK`, `entityId = taskId`. `payload`: `dueAt` (the deadline the task had when the
+  notification was made).
 
 ### `review_requested`
 
@@ -146,7 +189,7 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
   told of by the digest.
 - Both jobs are tried 8 times over about 10 minutes. A window whose job is lost anyway is made up
   for by the next digest of the thread, if that opens within the hour; otherwise its replies are in
-  no digest. For the same reason someone who turns the channel's level back to `ALL` can be told
+  no digest. For the same reason someone whose level goes back to `ALL`, the channel's or its project's, can be told
   of replies up to an hour older.
 - A standup answer (UL-373) is a thread reply too, but it opens no window, is not counted and does
   not make its author a recipient: a standup day would otherwise notify the whole team.
@@ -192,7 +235,7 @@ A digest is absorbed by BullMQ deduplication first and the unique index second.
 **A3. The row is created even when nothing is sent outside.** Do not disturb, working hours, an
 unlinked Telegram or a closed tab change only the external delivery, never the row.
 
-**A4. Channel levels (UL-348, UL-349) apply to channel-scoped types only**, at `notify()` time:
+**A4. Channel and project levels (UL-348, UL-349) apply to channel-scoped types only**, at `notify()` time:
 
 | Effective level of the channel | `mention` | `thread_replies` |
 | ------------------------------ | --------- | ---------------- |
@@ -200,16 +243,32 @@ unlinked Telegram or a closed tab change only the external delivery, never the r
 | `MENTIONS`                     | yes       | no               |
 | `NONE`                         | no        | no               |
 
+The effective level is the first one the person has set, in this order (`effectiveLevel`, the only
+place that knows it):
+
+| Channel's own level | Project's level | Effective level   |
+| ------------------- | --------------- | ----------------- |
+| set                 | any or none     | the channel's     |
+| none                | set             | the project's     |
+| none                | none            | `ALL`, by default |
+
+- "The channel wins" also when it is louder: `ALL` on a channel lets it through a project at `NONE`.
+  So `ALL` is not the same as no level, and a level is removed with `DELETE`, not by choosing `ALL`.
+- A direct message and a group belong to no project: only their own level or the default applies.
+- There is no level of a workspace.
+- The level is chosen here and only here; which delivery channels carry a notification (Telegram,
+  push) is a separate setting.
+
 `ALL` does not mean a notification for every message in the channel; unread counters cover that.
 `task_*`, `review_requested` and `standup_reminder` are addressed to the person directly and are
-not muted by a channel or project level. A level change does not touch rows that already exist.
+not muted by a channel or project level: a project at `NONE` still tells of an assigned task. A level change does not touch rows that already exist.
 
 A level governs notifications only: a muted mention is still stored, so the channel's mention badge
 and unread counter do not change. The level is read when the notification is made, so a retried
-job follows the level of that moment. A caller that notifies many people reads their levels in one
-query (`NotificationService.channelLevels`). The level is kept in `NotificationPref` rather than on
-`ChannelMember`, because a public channel can be read without a member row and projects get the
-same setting (UL-349). The row of a channel the user lost access to is kept, and applies again when
+job follows the level of that moment. A caller that notifies many people reads their levels
+together (`NotificationService.channelLevels`). The level is kept in `NotificationPref` rather than on
+`ChannelMember`, because a public channel can be read without a member row and projects have the
+same setting. The row of a channel or project the user lost access to is kept, and applies again when
 they get the access back.
 
 **A5. The worker decides at the last moment.** Right before an external send (and before writing

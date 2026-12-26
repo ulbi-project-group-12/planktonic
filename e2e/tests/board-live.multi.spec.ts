@@ -4,31 +4,13 @@ import { openOnDistinctInstances, type BoundBrowser } from '../support/instances
 import { loginAsSeedUser } from '../support/login.js';
 import { t } from '../support/messages.js';
 import { seedUsers, seedWorkspace } from '../support/seed-users.js';
+import { socketConnected } from '../support/socket.js';
 
 // UL-299 on the two-api stand (`pnpm e2e:multi`): the owner drags a card to another column, and it
 // moves on the board the member has open in a browser bound to the other api replica. UL-297: the
 // place between two cards is kept.
 
 const PROJECT_PATH = `/workspaces/${seedWorkspace.slug}/projects/DEV`;
-
-/**
- * Resolves once the page's socket is accepted: an event sent before that is not for this page. The
- * server's «connect» packet of Socket.IO comes over the transport in use at that moment.
- */
-async function socketConnected(page: Page): Promise<void> {
-  const isConnect = (packet: string) => packet.includes('40{"sid"');
-  await Promise.any([
-    page.waitForResponse(
-      async (response) =>
-        response.url().includes('/socket.io/') && isConnect(await response.text().catch(() => '')),
-    ),
-    page.waitForEvent('websocket').then((socket) =>
-      socket.waitForEvent('framereceived', {
-        predicate: ({ payload }) => isConnect(payload.toString()),
-      }),
-    ),
-  ]);
-}
 
 /** From the task list: a new task lands at the end of «To do». */
 async function createTask(page: Page, title: string): Promise<void> {
@@ -101,6 +83,8 @@ test.describe('the live board on two api instances', () => {
     const shown = page.getByRole('region', { name: todo, exact: true }).getByRole('link', {
       name: `Order ${run}`,
     });
+    // Tall enough for the whole «To do» column: the drags below must not scroll it.
+    await page.setViewportSize({ width: 1280, height: 4000 });
     await page.goto(`${PROJECT_PATH}/board`);
     await expect(shown).toContainText(titles);
 
@@ -122,5 +106,19 @@ test.describe('the live board on two api instances', () => {
 
     await page.reload();
     await expect(shown).toContainText([first, third, second]);
+
+    // In the gap under the column header: the start of the column, above every older card.
+    const todoCards = page.getByRole('region', { name: todo, exact: true }).getByRole('link');
+    const toStart = page.waitForResponse((response) => response.url().endsWith('/move'));
+    await cardIn(page, todo, second).hover();
+    await page.mouse.down();
+    const top = await todoCards.first().boundingBox();
+    if (!top) throw new Error('the first card is not on the screen');
+    await page.mouse.move(top.x + 20, top.y - 10, { steps: 5 });
+    await page.mouse.move(top.x + 24, top.y - 10);
+    await expect(page.locator('[data-drop-edge="top"]')).toBeVisible();
+    await page.mouse.up();
+    expect((await toStart).ok()).toBe(true);
+    await expect(todoCards.first()).toContainText(second);
   });
 });

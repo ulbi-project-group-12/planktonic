@@ -2,15 +2,19 @@ import { describe, expect, it } from 'vitest';
 import {
   AI_QUESTION_MAX_LENGTH,
   AI_REQUEST_ERROR_CODES,
+  AI_TASK_DRAFTS_MAX,
   AiCitation,
   AiQuotaExhaustedResponse,
   AiRequest,
+  AiResult,
   AiScope,
   AiStatus,
+  AiTaskDraftSchema,
   CreateAiRequestSchema,
   isAiTerminalStatus,
 } from './ai.js';
 import { ERROR_MESSAGES } from './errors.js';
+import { TASK_DESCRIPTION_MAX_LENGTH, TASK_TITLE_MAX_LENGTH } from './task.js';
 import { AI_DELTA_EVENT, AI_STATUS_EVENT, SERVER_TO_CLIENT_EVENT_SCHEMAS } from './realtime.js';
 
 const REQUEST_ID = '00000000-0000-7000-8000-000000000001';
@@ -102,6 +106,35 @@ describe('AiCitation', () => {
   });
 });
 
+describe('AiResult task drafts (UL-409)', () => {
+  const draft = { title: 'Move the launch', description: '', assigneeId: SOURCE_ID };
+  const result = { text: 'Launch plan.', sufficient: true, citations: [] };
+
+  it('stays valid without drafts, as every other kind stores it', () => {
+    expect(AiResult.parse(result)).toEqual(result);
+    expect(AiResult.parse({ ...result, taskDrafts: [] }).taskDrafts).toEqual([]);
+  });
+
+  it(`accepts up to ${String(AI_TASK_DRAFTS_MAX)} drafts`, () => {
+    const drafts = (length: number) => ({
+      ...result,
+      taskDrafts: Array.from({ length }, () => draft),
+    });
+    expect(AiResult.safeParse(drafts(AI_TASK_DRAFTS_MAX)).success).toBe(true);
+    expect(AiResult.safeParse(drafts(AI_TASK_DRAFTS_MAX + 1)).success).toBe(false);
+  });
+
+  it('holds a draft to the rules of a task', () => {
+    const valid = (change: object) => AiTaskDraftSchema.safeParse({ ...draft, ...change }).success;
+    expect(valid({ assigneeId: null })).toBe(true);
+    expect(valid({ assigneeId: undefined })).toBe(false);
+    expect(valid({ assigneeId: 'Anna' })).toBe(false);
+    expect(valid({ title: ' ' })).toBe(false);
+    expect(valid({ title: 'x'.repeat(TASK_TITLE_MAX_LENGTH + 1) })).toBe(false);
+    expect(valid({ description: 'x'.repeat(TASK_DESCRIPTION_MAX_LENGTH + 1) })).toBe(false);
+  });
+});
+
 describe('AiRequest', () => {
   const queued = {
     id: REQUEST_ID,
@@ -136,6 +169,19 @@ describe('AiRequest', () => {
       error: { code: 'ai.queue_timeout', message: ERROR_MESSAGES['ai.queue_timeout'] },
     };
     expect(AiRequest.safeParse(error).success).toBe(true);
+  });
+
+  it('accepts a request that ended because AI is switched off', () => {
+    const error = { code: 'ai.disabled', message: ERROR_MESSAGES['ai.disabled'] };
+    const request = {
+      ...queued,
+      status: 'ERROR',
+      position: null,
+      etaMs: undefined,
+      finishedAt: '2026-12-09T10:00:05.000Z',
+      error,
+    };
+    expect(AiRequest.parse(request)).toMatchObject({ status: 'ERROR', error });
   });
 
   it('refuses a position below 1 and an error code that is not an AI error', () => {

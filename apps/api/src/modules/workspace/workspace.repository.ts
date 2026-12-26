@@ -4,6 +4,7 @@ import type {
   CreateWorkspaceRequest,
   InviteRole,
   UpdateProjectRequest,
+  UpdateWorkspaceRequest,
 } from '@app/contracts';
 import { apiError } from '../../core/errors/api-error.js';
 import { BASE_BOARD_COLUMNS } from '../../core/prisma/base-board-columns.js';
@@ -100,6 +101,36 @@ export class WorkspaceRepository {
     });
   }
 
+  /**
+   * Renames the workspace after re-reading the actor's role under the membership row lock
+   * (UL-747): the `workspace.update` right the service checked may be gone — the member was
+   * demoted or removed in between.
+   */
+  updateWorkspace(
+    workspaceId: string,
+    userId: string,
+    { name }: UpdateWorkspaceRequest,
+    canUpdate: (role: WsRole | null) => boolean,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      // Match the lock order of workspace member removal.
+      const [membership] = await tx.$queryRaw<{ role: WsRole }[]>`
+        SELECT wm.role FROM workspace_members wm
+        JOIN users u ON u.id = wm.user_id
+        WHERE wm.workspace_id = ${workspaceId}::uuid AND wm.user_id = ${userId}::uuid
+          AND u.deactivated_at IS NULL
+        FOR UPDATE OF wm
+      `;
+      if (!membership) return undefined;
+      if (!canUpdate(membership.role)) return 'forbidden' as const;
+      return tx.workspace.update({
+        where: { id: workspaceId },
+        data: { name },
+        select: { id: true, name: true, slug: true },
+      });
+    });
+  }
+
   listMembers(workspaceId: string) {
     return this.prisma.workspaceMember.findMany({
       where: { workspaceId, user: { deactivatedAt: null } },
@@ -113,7 +144,10 @@ export class WorkspaceRepository {
    * project and PRIVATE channel memberships, the channel invitations, their unused invite links and
    * the assignee of their tasks in every project (UL-771). Lock order, the same as
    * `removeProjectMember`: PRIVATE channels, workspace_members, project_members, channel_members,
-   * tasks (by id).
+   * tasks (by id), and last, in `afterRemoved`, voice_access_states (by channel id, ADR-0010 §4).
+   *
+   * `lostProjectKeys` are the projects whose reading ended with it (UL-300): every one of the
+   * workspace when `readScope` of the role under the lock is `all`, else those they were a member of.
    */
   removeMember(
     workspaceId: string,
@@ -121,8 +155,15 @@ export class WorkspaceRepository {
     currentRole: WsRole,
     actorId: string,
     canRemove: (actorRole: WsRole | null) => boolean,
+    readScope: (targetRole: WsRole) => 'all' | 'member' | null,
+    afterRemoved?: (tx: Prisma.TransactionClient, channelIds: readonly string[]) => Promise<void>,
   ): Promise<
-    | { handedOver: { channelId: string; userId: string }[]; affectedTasks: UnassignedTask[] }
+    | {
+        handedOver: { channelId: string; userId: string }[];
+        affectedTasks: UnassignedTask[];
+        lostProjectKeys: string[];
+        removedAt: Date;
+      }
     | 'forbidden'
     | 'conflict'
   > {
@@ -169,7 +210,18 @@ export class WorkspaceRepository {
       // creator waited on nothing then) is caught now. Re-locking the early ones is a no-op.
       const adminChannels = await lockAdminChannels();
 
+      // Adding somebody to a project share-locks their workspace membership, so with it locked here
+      // no membership can appear between this read and the deletion.
+      const lostProjects = await tx.project.findMany({
+        where: {
+          workspaceId,
+          ...(readScope(currentRole) === 'all' ? {} : { members: { some: { userId } } }),
+        },
+        select: { key: true },
+        orderBy: { key: 'asc' },
+      });
       await tx.projectMember.deleteMany({ where: { userId, project: { workspaceId } } });
+      const removedAt = await databaseNow(tx);
       await tx.channelMember.deleteMany({
         where: { userId, channel: { workspaceId, type: 'PRIVATE' } },
       });
@@ -190,22 +242,73 @@ export class WorkspaceRepository {
         data: { revokedAt: new Date() },
       });
       const affectedTasks = await unassignMemberTasks(tx, { workspaceId }, userId, actorIdLower);
-      return { handedOver, affectedTasks };
+      // Every channel the member may have read loses readability: all PUBLIC and PRIVATE ones (their
+      // project and channel memberships are already deleted above, so they are not narrowed), and
+      // their own DM/GROUP, whose `channel_members` rows survive. A voice state also makes a DM/GROUP
+      // their own: a GROUP they left through a pre-UL-767 api has no membership row and no revocation,
+      // so its call may still run. Other people's DM/GROUP have neither row. Voice revocations are written in this transaction
+      // (UL-767); voice states lock last, in ascending channel id order.
+      const voiceChannels = await tx.channel.findMany({
+        where: {
+          workspaceId,
+          OR: [
+            { type: { in: [ChannelType.PUBLIC, ChannelType.PRIVATE] } },
+            { members: { some: { userId } } },
+            { voiceAccessStates: { some: { userId } } },
+          ],
+        },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      });
+      await afterRemoved?.(
+        tx,
+        voiceChannels.map(({ id }) => id),
+      );
+      return {
+        handedOver,
+        affectedTasks,
+        lostProjectKeys: lostProjects.map(({ key }) => key),
+        removedAt,
+      };
     });
   }
 
-  async changeMemberRole(
+  /**
+   * `undefined` when the member's role is not `currentRole` any more, `forbidden` when the actor's
+   * role, re-read under a row lock, no longer allows the change (they transferred the workspace
+   * since the check). Both memberships are locked in user id order, as in the transfer (UL-877).
+   */
+  changeMemberRole(
     workspaceId: string,
     userId: string,
     currentRole: WsRole,
     newRole: WsRole,
+    actorId: string,
+    canChange: (actorRole: WsRole | null) => boolean,
   ) {
-    const [updated] = await this.prisma.workspaceMember.updateManyAndReturn({
-      where: { workspaceId, userId, role: currentRole, user: { deactivatedAt: null } },
-      data: { role: newRole },
-      select: { userId: true, role: true, user: { select: { name: true } } },
+    return this.prisma.$transaction(async (tx) => {
+      const actorIdLower = actorId.toLowerCase();
+      const targetIdLower = userId.toLowerCase();
+      let actorRole: WsRole | null = null;
+      for (const id of [...new Set([actorIdLower, targetIdLower])].sort()) {
+        const [membership] = await tx.$queryRaw<{ role: WsRole }[]>`
+          SELECT wm.role FROM workspace_members wm
+          JOIN users u ON u.id = wm.user_id
+          WHERE wm.workspace_id = ${workspaceId}::uuid AND wm.user_id = ${id}::uuid
+            AND u.deactivated_at IS NULL
+          ${id === targetIdLower ? Prisma.sql`FOR NO KEY UPDATE OF wm` : Prisma.sql`FOR SHARE OF wm`}
+        `;
+        if (id === actorIdLower) actorRole = membership?.role ?? null;
+      }
+      if (!canChange(actorRole)) return 'forbidden' as const;
+
+      const [updated] = await tx.workspaceMember.updateManyAndReturn({
+        where: { workspaceId, userId, role: currentRole, user: { deactivatedAt: null } },
+        data: { role: newRole },
+        select: { userId: true, role: true, user: { select: { name: true } } },
+      });
+      return updated;
     });
-    return updated;
   }
 
   async createProjectWithAdmin(
@@ -217,9 +320,11 @@ export class WorkspaceRepository {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const [membership] = await tx.$queryRaw<{ role: WsRole }[]>`
-          SELECT role FROM workspace_members
-          WHERE workspace_id = ${workspaceId}::uuid AND user_id = ${userId}::uuid
-          FOR UPDATE
+          SELECT wm.role FROM workspace_members wm
+          JOIN users u ON u.id = wm.user_id
+          WHERE wm.workspace_id = ${workspaceId}::uuid AND wm.user_id = ${userId}::uuid
+            AND u.deactivated_at IS NULL
+          FOR UPDATE OF wm
         `;
         if (!membership) return undefined;
         // The role is re-read under the lock: the creator may have been demoted, or removed and
@@ -291,9 +396,11 @@ export class WorkspaceRepository {
     return this.prisma.$transaction(async (tx) => {
       // Match the lock order of workspace member removal.
       const [workspaceMember] = await tx.$queryRaw<{ role: WsRole }[]>`
-        SELECT role FROM workspace_members
-        WHERE workspace_id = ${workspaceId}::uuid AND user_id = ${userId}::uuid
-        FOR UPDATE
+        SELECT wm.role FROM workspace_members wm
+        JOIN users u ON u.id = wm.user_id
+        WHERE wm.workspace_id = ${workspaceId}::uuid AND wm.user_id = ${userId}::uuid
+          AND u.deactivated_at IS NULL
+        FOR UPDATE OF wm
       `;
       if (!workspaceMember) return undefined;
       const [projectMember] = await tx.$queryRaw<{ role: ProjectRole }[]>`
@@ -355,6 +462,7 @@ export class WorkspaceRepository {
     actorId: string,
     targetUserId: string,
     canAdd: (workspaceRole: WsRole, projectRole: ProjectRole | null) => boolean,
+    afterGranted?: (tx: Prisma.TransactionClient, channelIds: readonly string[]) => Promise<void>,
   ): Promise<
     | { userId: string; name: string; addedAt: Date }
     | 'not_found'
@@ -419,6 +527,18 @@ export class WorkspaceRepository {
         skipDuplicates: true,
       });
       if (created.count === 0) return 'already_member';
+
+      // New project access grants PUBLIC channel read: rotate voice generations of the project's
+      // PUBLIC channels in this transaction (UL-767).
+      const publicChannels = await tx.channel.findMany({
+        where: { projectId, type: ChannelType.PUBLIC },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      });
+      await afterGranted?.(
+        tx,
+        publicChannels.map(({ id }) => id),
+      );
 
       const targetUser = users.find(({ id }) => id === targetUserIdLower);
       return {
@@ -530,9 +650,9 @@ export class WorkspaceRepository {
     targetUserId: string,
     mode: 'admin_remove' | 'self_leave',
     canAct: (actorWorkspaceRole: WsRole, actorProjectRole: ProjectRole | null) => boolean,
+    afterRemoved?: (tx: Prisma.TransactionClient, channelIds: readonly string[]) => Promise<void>,
   ): Promise<
     | {
-        channelIds: string[];
         /** The project channels the target could read when the removal committed. */
         readableChannelIds: string[];
         handedOver: { channelId: string; userId: string }[];
@@ -685,16 +805,20 @@ export class WorkspaceRepository {
         actorIdLower,
       );
 
-      // Return every channel of the project for post-commit voice-room cleanup; the caller forms
-      // `channel:removed` from the channels the target could actually read before removal.
-      const channelIds = await tx.channel.findMany({
+      // Every channel of the project loses readability (PUBLIC and PRIVATE): record their durable
+      // voice revocations in this transaction (UL-767). `channel:removed` is formed by the caller
+      // from `readableChannelIds` (the channels the target could actually read before removal).
+      const allProjectChannels = await tx.channel.findMany({
         where: { projectId },
         select: { id: true },
         orderBy: { id: 'asc' },
       });
+      await afterRemoved?.(
+        tx,
+        allProjectChannels.map(({ id }) => id),
+      );
 
       return {
-        channelIds: channelIds.map(({ id }) => id),
         readableChannelIds: readableChannels.map(({ id }) => id),
         handedOver,
         affectedTasks,
@@ -718,9 +842,11 @@ export class WorkspaceRepository {
       // FOR SHARE conflicts with the FOR UPDATE of removeMember and with a role change, so a
       // removal either sees this link (and revokes it) or commits first and no link is written.
       const [membership] = await tx.$queryRaw<{ role: WsRole }[]>`
-        SELECT role FROM workspace_members
-        WHERE workspace_id = ${data.workspaceId}::uuid AND user_id = ${data.createdById}::uuid
-        FOR SHARE
+        SELECT wm.role FROM workspace_members wm
+        JOIN users u ON u.id = wm.user_id
+        WHERE wm.workspace_id = ${data.workspaceId}::uuid AND wm.user_id = ${data.createdById}::uuid
+          AND u.deactivated_at IS NULL
+        FOR SHARE OF wm
       `;
       if (!canCreate(membership?.role ?? null)) return false;
       await tx.invite.create({ data, select: { id: true } });
@@ -732,14 +858,13 @@ export class WorkspaceRepository {
     return this.prisma.invite.findUnique({ where: { tokenHash }, select: inviteSelect });
   }
 
-  listActiveInvites(workspaceId: string, roles?: readonly InviteRole[]) {
+  listActiveInvites(workspaceId: string) {
     return this.prisma.invite.findMany({
       where: {
         workspaceId,
         expiresAt: { gt: new Date() },
         revokedAt: null,
         consumedAt: null,
-        ...(roles ? { role: { in: [...roles] } } : {}),
       },
       select: {
         id: true,
@@ -759,15 +884,35 @@ export class WorkspaceRepository {
     });
   }
 
-  revokeInvite(inviteId: string) {
-    return this.prisma.invite.updateMany({
-      // A link somebody already joined through stays "used": revoking it changes nothing.
-      where: { id: inviteId, revokedAt: null, consumedAt: null },
-      data: { revokedAt: new Date() },
+  /** `false` when the actor's role, re-read under a row lock, no longer allows the revocation. */
+  revokeInvite(
+    { id, workspaceId }: { id: string; workspaceId: string },
+    actorId: string,
+    canRevoke: (role: WsRole | null) => boolean,
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const [membership] = await tx.$queryRaw<{ role: WsRole }[]>`
+        SELECT wm.role FROM workspace_members wm
+        JOIN users u ON u.id = wm.user_id
+        WHERE wm.workspace_id = ${workspaceId}::uuid AND wm.user_id = ${actorId}::uuid
+          AND u.deactivated_at IS NULL
+        FOR SHARE OF wm
+      `;
+      if (!canRevoke(membership?.role ?? null)) return false;
+      await tx.invite.updateMany({
+        // A link somebody already joined through stays "used": revoking it changes nothing.
+        where: { id, revokedAt: null, consumedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      return true;
     });
   }
 
-  acceptInvite(tokenHash: string, userId: string) {
+  acceptInvite(
+    tokenHash: string,
+    userId: string,
+    afterJoined?: (tx: Prisma.TransactionClient, channelIds: readonly string[]) => Promise<void>,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       await lockUserWithoutPlatformRole(tx, userId);
       const invite = requireActiveInvite(
@@ -794,6 +939,24 @@ export class WorkspaceRepository {
         );
         throw new Error('Active invite could not be consumed');
       }
+
+      // Rejoining a workspace restores the user's surviving DM/GROUP `channel_members` rows
+      // (ADR-0002 §4): rotate their voice generations AFTER invite update (which row-locks the
+      // invite) so voice states remain the last row locks taken in this transaction (UL-767).
+      const conversations = await tx.channel.findMany({
+        where: {
+          workspaceId,
+          type: { in: [ChannelType.DM, ChannelType.GROUP] },
+          members: { some: { userId } },
+        },
+        select: { id: true },
+        orderBy: { id: 'asc' },
+      });
+      await afterJoined?.(
+        tx,
+        conversations.map(({ id }) => id),
+      );
+
       return { workspaceId, workspaceSlug, outcome: 'joined' } as const;
     });
   }

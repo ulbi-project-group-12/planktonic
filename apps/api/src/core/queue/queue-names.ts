@@ -18,6 +18,12 @@ export const QUEUES = {
   filesSweep: 'files.sweep',
   /** A task got a new assignee (UL-292): the notification of UL-345 starts here. */
   taskAssigned: 'task.assigned',
+  /** A task became blocked (UL-305): the notification of UL-345 starts here. */
+  taskBlocked: 'task.blocked',
+  /** Hourly scan for deadlines within the next 24 hours (UL-309): writes `task.due_soon` events. */
+  tasksDeadline: 'tasks.deadline',
+  /** A task's deadline is near (UL-309): the notification of UL-345 starts here. */
+  taskDueSoon: 'task.due_soon',
   /** Mention notifications (UL-341): a `mention.created` outbox event → `notify()` per person. */
   notifyMention: 'notify.mention',
   /** Thread digests (UL-347): a reply opens a 10-minute window, its delayed job notifies. */
@@ -32,8 +38,14 @@ export const QUEUES = {
   expiredLinksSweep: 'auth.expired-links-sweep',
   /** Every chat call to the model (UL-384): one job per AI request, its id the request id. */
   aiGenerate: 'ai.generate',
+  /** The AI search index (UL-387): windows of channel messages → `ai_chunks`. */
+  aiIndex: 'ai.index',
   /** Every 6 h: the free models of the provider's catalog → `ai_models` (UL-547). */
   aiCatalogSync: 'ai.catalog_sync',
+  /** Every minute: AI requests whose `ai.generate` job is lost (UL-847). */
+  aiRequestSweep: 'ai.request_sweep',
+  /** Durable LiveKit voice access revocations and their recovery sweep (UL-767, ADR-0010). */
+  voiceAccess: 'voice.access',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

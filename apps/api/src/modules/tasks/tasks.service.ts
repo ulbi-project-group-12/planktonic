@@ -4,8 +4,6 @@ import {
   type BoardResponse,
   BoardResponseSchema,
   type CreateTaskRequest,
-  type MessageTask,
-  type TaskStatus,
   TASK_CREATED_EVENT,
   TASK_MOVED_EVENT,
   TASK_UPDATED_EVENT,
@@ -37,6 +35,7 @@ import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { ChecklistRepository } from './checklist.repository.js';
 import { TaskFilesRepository } from './task-files.repository.js';
 import { toTaskFile } from './task-files.service.js';
+import { taskMovedPayload, taskUpdatedPayload, toPlaque } from './task-realtime-payloads.js';
 import { TasksRepository, type TaskRow } from './tasks.repository.js';
 
 const POSTGRES_INT4_MAX = 2_147_483_647;
@@ -59,21 +58,7 @@ function toResponse(task: TaskRow): TaskResponse {
     createdAt: task.createdAt.toISOString(),
     priority: task.priority,
     dueAt: task.dueAt?.toISOString() ?? null,
-  };
-}
-
-/** What a message plaque shows of a task (UL-284): the payload of the task events (UL-285). */
-export function toPlaque(task: {
-  projectKey: string;
-  number: number;
-  title: string;
-  column: { category: TaskStatus };
-}): MessageTask {
-  return {
-    key: `${task.projectKey}-${String(task.number)}`,
-    projectKey: task.projectKey,
-    title: task.title,
-    status: task.column.category,
+    blockedReason: task.blockedReason,
   };
 }
 
@@ -442,16 +427,11 @@ export class TasksService {
       // boards and "My work" read the task again (UL-817). An unchanged PATCH committed nothing,
       // so it sends nothing, and neither does a change of the description alone, even when the
       // PATCH also carried other fields at their current values.
-      await this.realtime.publishToTaskReaders({ projectId: project.id }, TASK_UPDATED_EVENT, {
-        workspaceSlug: slug,
-        task: toPlaque({
-          projectKey: result.task.project.key,
-          number: result.task.number,
-          title: result.task.title,
-          column: result.task.column,
-        }),
-        version: result.task.version,
-      });
+      await this.realtime.publishToTaskReaders(
+        { projectId: project.id },
+        TASK_UPDATED_EVENT,
+        taskUpdatedPayload(slug, result.task),
+      );
     }
     return TaskResponseSchema.parse(await this.toDetailedResponse(result.task, user));
   }
@@ -521,26 +501,17 @@ export class TasksService {
 
     // After the commit (the repository transaction has returned), for every move: a refused one has
     // thrown above.
-    await this.realtime.publishToTaskReaders({ projectId: project.id }, TASK_MOVED_EVENT, {
-      workspaceSlug: slug,
-      projectKey: ProjectKey.parse(result.task.project.key),
-      taskId: result.task.id,
-      taskKey: `${result.task.project.key}-${String(result.task.number)}`,
-      columnId: result.task.column.id,
-      position: result.task.position,
-      version: result.task.version,
-    });
+    await this.realtime.publishToTaskReaders(
+      { projectId: project.id },
+      TASK_MOVED_EVENT,
+      taskMovedPayload(slug, result.task),
+    );
     if (result.columnChanged) {
-      await this.realtime.publishToTaskReaders({ projectId: project.id }, TASK_UPDATED_EVENT, {
-        workspaceSlug: slug,
-        task: toPlaque({
-          projectKey: result.task.project.key,
-          number: result.task.number,
-          title: result.task.title,
-          column: result.task.column,
-        }),
-        version: result.task.version,
-      });
+      await this.realtime.publishToTaskReaders(
+        { projectId: project.id },
+        TASK_UPDATED_EVENT,
+        taskUpdatedPayload(slug, result.task),
+      );
     }
     const task = TaskResponseSchema.parse(await this.toDetailedResponse(result.task, user));
     return { ...task, position: result.task.position };

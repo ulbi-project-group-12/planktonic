@@ -1,8 +1,9 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import type { SearchMessagesResponse } from '@app/contracts';
+import { applyChannelRemoved } from '@/entities/channel';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { SearchResults } from './search-results';
@@ -58,6 +59,14 @@ describe('SearchResults', () => {
       'href',
       '/workspaces/acme/channels/0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b00',
     );
+  });
+
+  it('shows a mentioned name with markup characters literally (UL-846)', async () => {
+    const text = '@<b>*Ann*</b> deploy';
+    server.use(http.get(URL_PATTERN, () => HttpResponse.json(page({ items: [hit(1, text)] }))));
+    const { container } = renderWithApi(<SearchResults workspaceSlug={SLUG} q="deploy" />);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(container.querySelector('b')).toBeNull();
   });
 
   it('highlights the matched words in <mark>, keeping markup in the text as text (UL-365)', async () => {
@@ -154,5 +163,99 @@ describe('SearchResults', () => {
     expect(screen.getByText('deploy note 1')).toBeInTheDocument();
     expect(cursors).toEqual([null, 'next-1']);
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+
+  describe('after the channel of every row is lost (UL-854)', () => {
+    /** The list with one row, then the event; the read that follows waits for its answer. */
+    async function loseChannel() {
+      server.use(http.get(URL_PATTERN, () => HttpResponse.json(page({ items: [hit(1)] }))));
+      const { queryClient } = renderWithApi(<SearchResults workspaceSlug={SLUG} q="deploy" />);
+      expect(await screen.findByText('deploy note 1')).toBeInTheDocument();
+      const read = Promise.withResolvers<Response>();
+      server.use(http.get(URL_PATTERN, () => read.promise));
+      let applied = Promise.resolve();
+      act(() => {
+        applied = applyChannelRemoved(queryClient, { channelIds: [hit(1).channel.id] });
+      });
+      await waitFor(() => {
+        expect(screen.queryByText('deploy note 1')).not.toBeInTheDocument();
+      });
+      const answer = async (response: Response) => {
+        read.resolve(response);
+        await act(() => applied);
+      };
+      return { queryClient, answer };
+    }
+
+    it('says that there is nothing only once the server has', async () => {
+      const { answer } = await loseChannel();
+      // The text keeps its place, unseen, so that nothing moves when it appears.
+      expect(screen.getByText(/Nothing found for/)).toHaveClass('invisible');
+
+      await answer(HttpResponse.json(page({})));
+
+      await waitFor(() => {
+        expect(screen.getByText(/Nothing found for/)).not.toHaveClass('invisible');
+      });
+    });
+
+    it('offers a retry instead when the read fails', async () => {
+      const { answer } = await loseChannel();
+      await answer(HttpResponse.json(null, { status: 500 }));
+
+      expect(await screen.findByText('Search failed.')).toBeInTheDocument();
+      expect(screen.queryByText(/Nothing found for/)).not.toBeInTheDocument();
+      expect(screen.queryByText('deploy note 1')).not.toBeInTheDocument();
+
+      server.use(http.get(URL_PATTERN, () => HttpResponse.json(page({}))));
+      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await waitFor(() => {
+        expect(screen.getByText(/Nothing found for/)).not.toHaveClass('invisible');
+      });
+      expect(screen.queryByText('Search failed.')).not.toBeInTheDocument();
+    });
+
+    it('keeps the text of an empty list while the focus of the window reads it again', async () => {
+      const { queryClient, answer } = await loseChannel();
+      await answer(HttpResponse.json(page({})));
+      await waitFor(() => {
+        expect(screen.getByText(/Nothing found for/)).not.toHaveClass('invisible');
+      });
+
+      const read = Promise.withResolvers<Response>();
+      const asked = Promise.withResolvers<undefined>();
+      server.use(
+        http.get(URL_PATTERN, () => {
+          asked.resolve(undefined);
+          return read.promise;
+        }),
+      );
+      let refetched: Promise<unknown> = Promise.resolve();
+      act(() => {
+        refetched = queryClient.refetchQueries();
+      });
+      await act(() => asked.promise);
+      expect(screen.getByText(/Nothing found for/)).not.toHaveClass('invisible');
+      read.resolve(HttpResponse.json(page({})));
+      await act(() => refetched);
+      expect(screen.getByText(/Nothing found for/)).not.toHaveClass('invisible');
+    });
+  });
+
+  it('keeps the hits and offers a retry under them when only a refresh fails (UL-854)', async () => {
+    server.use(http.get(URL_PATTERN, () => HttpResponse.json(page({ items: [hit(1)] }))));
+    const { queryClient } = renderWithApi(<SearchResults workspaceSlug={SLUG} q="deploy" />);
+    expect(await screen.findByText('deploy note 1')).toBeInTheDocument();
+
+    server.use(http.get(URL_PATTERN, () => HttpResponse.json(null, { status: 500 })));
+    await act(() => queryClient.refetchQueries());
+
+    expect(await screen.findByText('Search failed.')).toBeInTheDocument();
+    expect(screen.getByText('deploy note 1')).toBeInTheDocument();
+    server.use(http.get(URL_PATTERN, () => HttpResponse.json(page({ items: [hit(1)] }))));
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => {
+      expect(screen.queryByText('Search failed.')).not.toBeInTheDocument();
+    });
   });
 });

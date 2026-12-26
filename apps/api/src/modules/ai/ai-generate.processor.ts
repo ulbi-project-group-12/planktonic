@@ -7,8 +7,16 @@ import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueProcessor } from '../../core/queue/queue-processor.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
+import { SettingsService } from '../../core/settings/settings.service.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
-import { type AiFailure, classifyAiFailure, spentTokens } from './ai-failure.js';
+import { AiAccessLostError, AiRunLostError } from './ai-errors.js';
+import {
+  type AiFailure,
+  AiTokensSpentError,
+  classifyAiFailure,
+  rootOf,
+  spentTokens,
+} from './ai-failure.js';
 import { AI_HANDLERS, type AiHandler } from './ai-handler.js';
 import {
   AI_GENERATION_TIMEOUT_MS,
@@ -24,6 +32,7 @@ import {
   type AiTokens,
 } from './ai-requests.repository.js';
 import { AiScopeAccess } from './ai-scope-access.js';
+import { AiDisabledError, aiSwitchNow, aiSwitchState, AiSwitchUnknownError } from './ai-switch.js';
 import {
   AI_CHAT_GATE_KEY,
   ProviderGate,
@@ -40,6 +49,18 @@ export const AI_DELTA_INTERVAL_MS = 150;
 /** Spreads the jobs that wake for the same window. */
 const DELAY_JITTER_MS = 250;
 
+/** How long a job waits for a worker that cannot tell what the settings say now. */
+const SETTINGS_WAIT_MS = 5_000;
+
+/**
+ * The longest a delayed job sleeps at once. A longer wait (the daily reset) is slept in steps, so
+ * that a request does not say "queued" for hours after the switch `ai.enabled` went off.
+ */
+export const AI_MAX_SLEEP_MS = 10 * 60_000;
+
+/** Never retried: nobody knows when the admin turns the switch on again. */
+const SWITCHED_OFF: AiFailure = { code: 'ai.disabled', retryable: false };
+
 const CANCELLED = 'cancelled';
 const TIMED_OUT = 'timed_out';
 
@@ -51,15 +72,23 @@ const TIMED_OUT = 'timed_out';
  *   starts a second generation.
  * - A RUNNING row at the start of a job means an earlier attempt died mid-generation (a crash, a
  *   lost lock): its outcome is unknown, so the request ends `ai.generation_failed` rather than
- *   billing the model a second time.
+ *   billing the model a second time. The earlier run may still be alive (it only lost its lock):
+ *   right before the model call it checks that the row is still its own, and sends nothing if not.
  * - Before the claim the author's access to the scope is checked again: the job may have waited
- *   while they left the channel.
+ *   while they left the channel. The handler asks once more right before the model call.
  * - A retryable failure (5xx, timeout of the call, lost connection) puts the row back to QUEUED and
  *   throws, so BullMQ's second attempt claims it again; any other failure, or the last attempt,
  *   stores ERROR with a contract code, never the provider's text.
  * - While the provider gate is closed (UL-539) the request stays QUEUED and the job moves to the
  *   delayed set: waiting spends no attempt. When that move fails, the attempt fails as any other
  *   does, and the last one stores ERROR: a QUEUED row without a job would wait for ever.
+ * - While the admin's switch `ai.enabled` is off (UL-868) no text leaves the worker: a queued
+ *   request ends `ai.disabled`, and a running one does right before its next call, whichever model
+ *   that is, without a retry. A call already on its way is not aborted.
+ * - A worker whose settings are not read yet, or are older than ADR-0007 allows, does not guess. It
+ *   reads them again at the start of a job, where the wait for them harms nothing. Right before a
+ *   call it only looks at what it has, as the text is already read: too old, and the request goes
+ *   back to QUEUED and its job waits in the delayed set. Neither spends an attempt.
  * - A cancel aborts the run through `ai:cancel`; finishing moves only a RUNNING row, so a run
  *   whose cancel message was lost stores nothing but its tokens.
  *
@@ -78,6 +107,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     @Inject(AI_HANDLERS) handlers: readonly AiHandler[],
     private readonly gate: ProviderGate,
     private readonly metrics: MetricsService,
+    private readonly settings: SettingsService,
   ) {
     super();
     this.handlers = new Map(handlers.map((handler) => [handler.kind, handler]));
@@ -96,12 +126,31 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       return 'SKIPPED';
     }
     if (request?.status !== 'QUEUED') return 'SKIPPED';
+    const aiSwitch = await aiSwitchState(this.settings);
+    if (aiSwitch === 'off') {
+      await this.fail(request, 'QUEUED', 'ai.disabled');
+      return 'ERROR';
+    }
+    // A step of a longer wait. The gate is not asked: a wait for overloaded models is not in it, and
+    // it would let the job through to spend a slot on them.
+    const { notBefore } = job.data;
+    if (notBefore !== undefined && notBefore > Date.now()) {
+      return this.sleep(job, token, request, notBefore);
+    }
 
     const handler = this.handlers.get(request.kind);
     const refusal = await this.refusal(request, handler);
     if (refusal !== null || !handler) {
       await this.fail(request, 'QUEUED', refusal ?? 'ai.generation_failed');
       return 'ERROR';
+    }
+    if (aiSwitch === 'unknown') {
+      // As for the gate below: a request that has started once may not keep waiting past the limit.
+      if (isPastQueueLimit(request)) {
+        await this.fail(request, 'QUEUED', 'ai.queue_timeout');
+        return 'ERROR';
+      }
+      return this.sleep(job, token, request, Date.now() + SETTINGS_WAIT_MS);
     }
     // Asked before the claim, so a job that cannot run now never leaves QUEUED.
     let gate;
@@ -122,9 +171,10 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       }
       return this.delay(job, token, request, gate);
     }
-    if (!(await this.repository.claim(request.id))) return 'SKIPPED';
+    const claimedAt = new Date();
+    if (!(await this.repository.claim(request.id, claimedAt))) return 'SKIPPED';
     publishAiStatus(this.publisher, request.userId, request.id, 'RUNNING');
-    return this.generate(job, token, request, handler);
+    return this.generate(job, token, request, handler, claimedAt);
   }
 
   /**
@@ -145,8 +195,18 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     if (request.priority === AI_PRIORITY.INTERACTIVE) {
       wakeAt = Math.min(wakeAt, request.createdAt.getTime() + AI_QUEUE_MAX_WAIT_MS + 1);
     }
-    // Told while this job still holds the lock: once it is delayed, another slot may run it, and
-    // its RUNNING must not be followed by this QUEUED.
+    await this.tellPlace(request);
+    return this.sleep(job, token, request, wakeAt, () => {
+      this.metrics.aiGateDelayed.inc({ key: AI_CHAT_GATE_KEY, reason });
+    });
+  }
+
+  /**
+   * Tells the author where a request that goes back to sleep stands. Called while its job still
+   * holds the lock: once it is delayed, another slot may run it, and its RUNNING must not be
+   * followed by this QUEUED.
+   */
+  private async tellPlace(request: AiRequestRow): Promise<void> {
     try {
       const place = await queuePlace(this.repository, this.gate, request);
       // Null: cancelled meanwhile, and the author has heard it.
@@ -157,7 +217,25 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       const why = error instanceof Error ? error.message : String(error);
       this.logger.warn(`AI request ${request.id}: its queue place was not sent (${why})`);
     }
+  }
+
+  /**
+   * Moves the job of a QUEUED request to the delayed set until `until`, at most
+   * {@link AI_MAX_SLEEP_MS} at once, and throws BullMQ's `DelayedError`. When the move of the last
+   * attempt fails, the request ends instead.
+   */
+  private async sleep(
+    job: Job<AiGenerateJob>,
+    token: string | undefined,
+    request: AiRequestRow,
+    until: number,
+    onDelayed?: () => void,
+  ): Promise<AiGenerateResult> {
     try {
+      const wakeAt = Math.min(until, Date.now() + AI_MAX_SLEEP_MS);
+      if (wakeAt < until && job.data.notBefore !== until) {
+        await job.updateData({ ...job.data, notBefore: until });
+      }
       await job.moveToDelayed(wakeAt, token);
     } catch (error) {
       // BullMQ retries the job, except after the last attempt. If the move did happen and only its
@@ -168,7 +246,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       await this.fail(request, 'QUEUED', 'ai.generation_failed');
       return 'ERROR';
     }
-    this.metrics.aiGateDelayed.inc({ key: AI_CHAT_GATE_KEY, reason });
+    onDelayed?.();
     throw new DelayedError();
   }
 
@@ -199,15 +277,19 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     token: string | undefined,
     request: AiRequestRow,
     handler: AiHandler,
+    claimedAt: Date,
   ): Promise<AiGenerateResult> {
     // Observed once: a run the gate refuses has not started, and comes back here.
     const waitedMs = request.startedAt === null ? Date.now() - request.createdAt.getTime() : null;
     let refused = false;
+    // Remembered here: the model chain may wrap the error, which then says nothing by its class.
+    let stopped = null as 'off' | 'unknown' | null;
     const controller = new AbortController();
     this.running.set(request.id, controller);
     const timer = setTimeout(() => {
       controller.abort(TIMED_OUT);
     }, AI_GENERATION_TIMEOUT_MS);
+    const deadlineAt = performance.now() + AI_GENERATION_TIMEOUT_MS;
     const deltas = new DeltaBatcher((index, text) => {
       this.publisher.publish(userRoom(request.userId), AI_DELTA_EVENT, {
         requestId: request.id,
@@ -219,30 +301,70 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       const output = await handler.run({
         request,
         signal: controller.signal,
+        deadlineAt,
+        confirmAccess: async () => {
+          if (!(await this.scopeAccess.canStillRead(request.userId, request))) {
+            throw new AiAccessLostError();
+          }
+          // The last query, so that as little time as possible passes between it and the call.
+          if (!(await this.repository.isRunning(request.id, claimedAt))) {
+            throw new AiRunLostError();
+          }
+          // After the queries, as the switch may have gone off during them, and from memory only: the
+          // handler has read the text, which must not wait here for the settings.
+          const now = aiSwitchNow(this.settings);
+          if (now === 'on') return;
+          stopped = now;
+          throw now === 'off' ? new AiDisabledError() : new AiSwitchUnknownError();
+        },
         emitDelta: (text) => {
           deltas.push(text);
         },
       });
-      deltas.flush();
       const tokens = {
         model: output.model,
         tokensIn: output.tokensIn,
         tokensOut: output.tokensOut,
       };
-      if (await this.repository.finish(request.id, output.result, tokens)) {
-        publishAiStatus(this.publisher, request.userId, request.id, 'DONE');
-        return 'DONE';
+      // The answer came after the deadline or a cancel: it is never stored as DONE.
+      if (controller.signal.aborted) {
+        return await this.failed(job, request, controller.signal, classifyAiFailure(null), tokens);
       }
-      await this.repository.recordCancelledTokens(request.id, tokens);
-      return 'CANCELLED';
+      deltas.flush();
+      const finished = this.repository.finish(request.id, output.result, tokens);
+      if (!(await this.moved(request, tokens, finished))) return 'CANCELLED';
+      publishAiStatus(this.publisher, request.userId, request.id, 'DONE');
+      return 'DONE';
     } catch (error) {
+      const cause = rootOf(error);
+      const tokens = spentTokens(error);
       // Another job took the last slot, or the provider said 429.
-      if (error instanceof ProviderGateBusyError && !controller.signal.aborted) {
+      if (cause instanceof ProviderGateBusyError && !controller.signal.aborted) {
         refused = true;
-        if (!(await this.repository.putBack(request.id, request.startedAt))) return 'CANCELLED';
-        return await this.delay(job, token, request, error);
+        const back = this.repository.putBack(request.id, request.startedAt, tokens);
+        if (!(await this.moved(request, tokens, back))) return 'CANCELLED';
+        return await this.delay(job, token, request, cause);
       }
-      return await this.failed(job, request, controller.signal, error);
+      if (cause instanceof AiRunLostError) {
+        // An earlier model of the chain may have answered before the row was lost.
+        await this.moved(request, tokens, Promise.resolve(false));
+        this.logger.warn(`AI request ${request.id}: it ended during its run, no more was sent`);
+        return 'SKIPPED';
+      }
+      const paid = error instanceof AiTokensSpentError;
+      if (stopped === 'unknown' && !paid && !controller.signal.aborted) {
+        refused = true;
+        const back = this.repository.putBack(request.id, request.startedAt, tokens);
+        if (!(await this.moved(request, tokens, back))) return 'CANCELLED';
+        await this.tellPlace(request);
+        return await this.sleep(job, token, request, Date.now() + SETTINGS_WAIT_MS);
+      }
+      let failure = classifyAiFailure(error);
+      if (stopped === 'off') failure = SWITCHED_OFF;
+      // Something was paid for in this run: going back for free could pay for it without end. The
+      // attempt is spent, and a bad answer is not bought twice, as after any other failure.
+      else if (stopped === 'unknown') failure = { ...failure, retryable: paid && !error.final };
+      return await this.failed(job, request, controller.signal, failure, tokens);
     } finally {
       clearTimeout(timer);
       // Another slot may already run this job again, with a controller of its own.
@@ -257,28 +379,39 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     job: Job<AiGenerateJob>,
     request: AiRequestRow,
     signal: AbortSignal,
-    error: unknown,
+    cause: AiFailure,
+    tokens: AiTokens,
   ): Promise<AiGenerateResult> {
-    const tokens = spentTokens(error);
     if (signal.reason === CANCELLED) {
-      await this.repository.recordCancelledTokens(request.id, tokens);
+      await this.moved(request, tokens, Promise.resolve(false));
       return 'CANCELLED';
     }
     const failure: AiFailure =
-      signal.reason === TIMED_OUT
-        ? { code: 'ai.provider_timeout', retryable: false }
-        : classifyAiFailure(error);
+      signal.reason === TIMED_OUT ? { code: 'ai.provider_timeout', retryable: false } : cause;
     if (failure.retryable && !isLastAttempt(job)) {
-      if (!(await this.repository.requeue(request.id, tokens))) return 'CANCELLED';
+      const back = this.repository.requeue(request.id, tokens);
+      if (!(await this.moved(request, tokens, back))) return 'CANCELLED';
       publishAiStatus(this.publisher, request.userId, request.id, 'QUEUED');
       // A fresh error: the provider's message may echo the prompt, and BullMQ stores the reason.
       throw new Error(`AI request ${request.id} failed (${failure.code}), retrying`);
     }
     this.logger.warn(`AI request ${request.id} failed: ${failure.code}`);
-    if (!(await this.fail(request, 'RUNNING', failure.code, tokens))) {
-      await this.repository.recordCancelledTokens(request.id, tokens);
-    }
+    await this.moved(request, tokens, this.fail(request, 'RUNNING', failure.code, tokens));
     return 'ERROR';
+  }
+
+  /**
+   * How `move`, which stores the run's tokens with the new status, went. When a cancel or the sweep
+   * ended the row first, they are added to the ended row: every way out of a run comes through here.
+   */
+  private async moved(
+    { id }: AiRequestRow,
+    tokens: AiTokens,
+    move: Promise<boolean>,
+  ): Promise<boolean> {
+    if (await move) return true;
+    if (tokens.tokensIn + tokens.tokensOut > 0) await this.repository.recordLateTokens(id, tokens);
+    return false;
   }
 
   private async fail(

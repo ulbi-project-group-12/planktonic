@@ -43,6 +43,16 @@ const requestSelect = {
 
 export type AiRequestRow = Prisma.AiRequestGetPayload<{ select: typeof requestSelect }>;
 
+const openSelect = {
+  id: true,
+  userId: true,
+  createdAt: true,
+  startedAt: true,
+} as const satisfies Prisma.AiRequestSelect;
+
+/** An unfinished request as the sweep of lost jobs lists it (UL-847). */
+export type OpenAiRequest = Prisma.AiRequestGetPayload<{ select: typeof openSelect }>;
+
 /**
  * Prisma access for AI requests (UL-384). Every status change is one guarded `updateMany` on the
  * expected status, so concurrent movers (a retried job, a cancel, a finishing run) cannot both
@@ -128,9 +138,48 @@ export class AiRequestsRepository {
     return queued === 0 ? null : ahead + 1;
   }
 
-  /** QUEUED → RUNNING: the only way a generation starts, so a repeated job never starts a second. */
-  async claim(id: string): Promise<boolean> {
-    return this.move(id, 'QUEUED', { status: 'RUNNING', startedAt: new Date() });
+  /**
+   * Requests stored (QUEUED) or started (RUNNING) before `before`, oldest first, after the row
+   * `after`. No index serves it: it runs once a minute, and `queuePosition` scans by status too.
+   */
+  listOpenBefore(
+    status: 'QUEUED' | 'RUNNING',
+    before: Date,
+    take: number,
+    after?: Pick<OpenAiRequest, 'id' | 'createdAt'>,
+  ): Promise<OpenAiRequest[]> {
+    return this.prisma.aiRequest.findMany({
+      where: {
+        status,
+        ...(status === 'QUEUED' ? { createdAt: { lt: before } } : { startedAt: { lt: before } }),
+        ...(after
+          ? {
+              OR: [
+                { createdAt: { gt: after.createdAt } },
+                { createdAt: after.createdAt, id: { gt: after.id } },
+              ],
+            }
+          : {}),
+      },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      take,
+      select: openSelect,
+    });
+  }
+
+  /**
+   * QUEUED → RUNNING: the only way a generation starts, so a repeated job never starts a second.
+   * `startedAt` then names the run for {@link isRunning}.
+   */
+  async claim(id: string, startedAt: Date): Promise<boolean> {
+    return this.move(id, 'QUEUED', { status: 'RUNNING', startedAt });
+  }
+
+  /** Whether the request is still RUNNING in the run that claimed it at `startedAt`. */
+  async isRunning(id: string, startedAt: Date): Promise<boolean> {
+    return (
+      (await this.prisma.aiRequest.count({ where: { id, status: 'RUNNING', startedAt } })) === 1
+    );
   }
 
   /** RUNNING → QUEUED after a retryable failure, so the job's next attempt may claim it again. */
@@ -140,10 +189,11 @@ export class AiRequestsRepository {
 
   /**
    * RUNNING → QUEUED when the provider gate refused the call. `startedAt` goes back to what it was,
-   * so a request that never reached the model still counts as waiting for its first start.
+   * so a request that never reached the model still counts as waiting for its first start. `tokens`:
+   * what the run spent before the refusal.
    */
-  async putBack(id: string, startedAt: Date | null): Promise<boolean> {
-    return this.move(id, 'RUNNING', { status: 'QUEUED', startedAt });
+  async putBack(id: string, startedAt: Date | null, tokens: AiTokens): Promise<boolean> {
+    return this.move(id, 'RUNNING', { status: 'QUEUED', startedAt, ...this.spent(tokens) });
   }
 
   async finish(id: string, result: Prisma.InputJsonValue, tokens: AiTokens): Promise<boolean> {
@@ -187,10 +237,29 @@ export class AiRequestsRepository {
     return rows[0]?.status ?? null;
   }
 
-  /** Tokens a cancelled generation spent anyway (the budget counts them, UL-386). */
-  async recordCancelledTokens(id: string, tokens: AiTokens): Promise<void> {
+  /**
+   * Ends the request with an error as the sweep saw it (UL-847): a run claimed since then has
+   * another `startedAt`, and its row stays as it is.
+   */
+  async failSeen(
+    { id, startedAt }: Pick<OpenAiRequest, 'id' | 'startedAt'>,
+    from: 'QUEUED' | 'RUNNING',
+    errorCode: string,
+  ): Promise<boolean> {
+    const { count } = await this.prisma.aiRequest.updateMany({
+      where: { id, status: from, startedAt },
+      data: { status: 'ERROR', errorCode, finishedAt: new Date() },
+    });
+    return count === 1;
+  }
+
+  /**
+   * Tokens of a run whose request was ended by someone else, by a cancel or with an error: they
+   * were spent anyway (the budget counts them, UL-386). Nothing else of the row changes.
+   */
+  async recordLateTokens(id: string, tokens: AiTokens): Promise<void> {
     await this.prisma.aiRequest.updateMany({
-      where: { id, status: 'CANCELLED' },
+      where: { id, status: { in: ['CANCELLED', 'ERROR'] } },
       data: this.spent(tokens),
     });
   }

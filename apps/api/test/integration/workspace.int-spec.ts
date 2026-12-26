@@ -1669,3 +1669,152 @@ describe('GET /api/workspaces/:slug', () => {
     });
   });
 });
+
+describe('PATCH /api/workspaces/:slug', () => {
+  async function patchWorkspace(slug: string, userId: string | null, body: unknown) {
+    const app = stand.apps[0]!;
+    return fetch(`${await app.getUrl()}/api/workspaces/${slug}`, {
+      method: 'PATCH',
+      headers: {
+        'content-type': 'application/json',
+        ...(userId ? { authorization: await authorization(app, userId) } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async function setupWorkspace() {
+    const workspace = WorkspaceResponseSchema.parse(await (await createWorkspace(request)).json());
+    const makeUser = async (name: string, role: WsRole | null) => {
+      const user = await stand.prisma.user.create({
+        data: {
+          emailVerifiedAt: new Date(),
+          name,
+          email: `${name.toLowerCase()}@users.invalid`,
+          passwordHash: '!',
+        },
+      });
+      if (role) {
+        await stand.prisma.workspaceMember.create({
+          data: { workspaceId: workspace.id, userId: user.id, role },
+        });
+      }
+      return user;
+    };
+    return { workspace, makeUser };
+  }
+
+  it('lets the owner and an admin rename the workspace', async () => {
+    const { workspace, makeUser } = await setupWorkspace();
+    const admin = await makeUser('Renamer-Admin', WsRole.ADMIN);
+
+    const byOwner = await patchWorkspace(workspace.slug, DEFAULT_AUTHOR_ID, {
+      name: '  Renamed team  ',
+    });
+    expect(byOwner.status).toBe(200);
+    expect(WorkspaceResponseSchema.parse(await byOwner.json())).toEqual({
+      ...workspace,
+      name: 'Renamed team',
+    });
+
+    const byAdmin = await patchWorkspace(workspace.slug, admin.id, { name: 'Admin team' });
+    expect(byAdmin.status).toBe(200);
+    expect(
+      await stand.prisma.workspace.findUniqueOrThrow({ where: { id: workspace.id } }),
+    ).toMatchObject({ name: 'Admin team', slug: workspace.slug });
+  });
+
+  it('answers 403 to a member and 404 to an outsider without changing the name', async () => {
+    const { workspace, makeUser } = await setupWorkspace();
+    const member = await makeUser('Ws-Member', WsRole.MEMBER);
+    const outsider = await makeUser('Ws-Outsider', null);
+
+    const body = { name: 'New name' };
+    expect((await patchWorkspace(workspace.slug, member.id, body)).status).toBe(403);
+
+    const foreign = await patchWorkspace(workspace.slug, outsider.id, body);
+    const missing = await patchWorkspace('missing-workspace', outsider.id, body);
+    expect(foreign.status).toBe(404);
+    expect(await foreign.json()).toEqual(await missing.json());
+
+    expect(
+      await stand.prisma.workspace.findUniqueOrThrow({ where: { id: workspace.id } }),
+    ).toMatchObject({ name: workspace.name });
+  });
+
+  it('rejects invalid names and a slug field with 400, and an anonymous call with 401', async () => {
+    const { workspace } = await setupWorkspace();
+    for (const body of [
+      { name: '   ' },
+      { name: 'x'.repeat(81) },
+      { name: 'No\0way' },
+      { name: 'New name', slug: 'other-slug' },
+      {},
+    ]) {
+      const response = await patchWorkspace(workspace.slug, DEFAULT_AUTHOR_ID, body);
+      expect(response.status).toBe(400);
+      expect(ValidationErrorResponse.safeParse(await response.json()).success).toBe(true);
+    }
+    expect((await patchWorkspace(workspace.slug, null, { name: 'New' })).status).toBe(401);
+    expect(
+      await stand.prisma.workspace.findUniqueOrThrow({ where: { id: workspace.id } }),
+    ).toMatchObject({ name: workspace.name });
+  });
+
+  it('blocks the rename when the admin is demoted after the permission check', async () => {
+    const { workspace, makeUser } = await setupWorkspace();
+    const admin = await makeUser('Demoted-Renamer', WsRole.ADMIN);
+    const app = stand.apps[0]!;
+    const repository = app.get(WorkspaceRepository);
+    const updateWorkspace = repository.updateWorkspace.bind(repository);
+    const pendingUpdate = vi
+      .spyOn(repository, 'updateWorkspace')
+      .mockImplementationOnce(async (...args) => {
+        await stand.prisma.workspaceMember.update({
+          where: { workspaceId_userId: { workspaceId: workspace.id, userId: admin.id } },
+          data: { role: WsRole.MEMBER },
+        });
+        return updateWorkspace(...args);
+      });
+    try {
+      const response = await patchWorkspace(workspace.slug, admin.id, {
+        name: 'Must not be saved',
+      });
+      expect(pendingUpdate).toHaveBeenCalledOnce();
+      expect(response.status).toBe(403);
+      expect(
+        await stand.prisma.workspace.findUniqueOrThrow({ where: { id: workspace.id } }),
+      ).toMatchObject({ name: workspace.name });
+    } finally {
+      pendingUpdate.mockRestore();
+    }
+  });
+
+  it('answers 404 to the rename when the admin is removed after the permission check', async () => {
+    const { workspace, makeUser } = await setupWorkspace();
+    const admin = await makeUser('Removed-Renamer', WsRole.ADMIN);
+    const app = stand.apps[0]!;
+    const repository = app.get(WorkspaceRepository);
+    const updateWorkspace = repository.updateWorkspace.bind(repository);
+    const pendingUpdate = vi
+      .spyOn(repository, 'updateWorkspace')
+      .mockImplementationOnce(async (...args) => {
+        await stand.prisma.workspaceMember.delete({
+          where: { workspaceId_userId: { workspaceId: workspace.id, userId: admin.id } },
+        });
+        return updateWorkspace(...args);
+      });
+    try {
+      const response = await patchWorkspace(workspace.slug, admin.id, {
+        name: 'Must not be saved',
+      });
+      expect(pendingUpdate).toHaveBeenCalledOnce();
+      expect(response.status).toBe(404);
+      expect(
+        await stand.prisma.workspace.findUniqueOrThrow({ where: { id: workspace.id } }),
+      ).toMatchObject({ name: workspace.name });
+    } finally {
+      pendingUpdate.mockRestore();
+    }
+  });
+});

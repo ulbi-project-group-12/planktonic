@@ -73,6 +73,9 @@ function isSensitiveParam(rawParam: string): boolean {
   // code useless without the server-side verifier, but a credential is still a credential: it
   // never reaches the log. No route uses a harmless query param of that name, so it is global.
   if (key === 'code') return true;
+  // `q` is search text a user typed: words of their messages (message search) or a person's
+  // address (the admin users list, UL-564). Private content, so it is global like `code`.
+  if (key === 'q' || key.startsWith('q[')) return true;
   // `next` is usually an innocent in-app path, but the OAuth start carries it in the query,
   // and for an invited guest that path *is* the invite credential (`/invite/<token>` or
   // `/channel-invite/…/<inviteId>`). A logged `next` of that shape redeems the invitation,
@@ -124,6 +127,7 @@ const SENSITIVE_LOG_KEYS = [
   'secret',
   // The GitHub App's PEM key (UL-312), should an options object ever reach a log call.
   'privateKey',
+  'clientSecret',
   'apiKey',
   'auth',
   'authorization',
@@ -173,11 +177,16 @@ export function redactSecretPathSegments(path: string): string {
   );
 }
 
-/** The request URL with every credential-bearing query param removed; all others kept as sent. */
+// The browser returns of the GitHub connect flow (UL-313) carry `code` and `state`, and nothing in
+// their query is worth a log line, so the whole query is dropped.
+const SECRET_QUERY_PATHS = /^(?:\/api)?\/github\/connect(?:\/|$)/i;
+
+/** The request URL without credential and search-text query params; all others kept as sent. */
 export function stripSensitiveQueryParams(url: string): string {
   const queryStart = url.indexOf('?');
   if (queryStart === -1) return url;
   const path = url.slice(0, queryStart);
+  if (SECRET_QUERY_PATHS.test(path)) return path;
   // A trailing fragment should not occur in a server-side request target, but cutting it
   // costs nothing and keeps a pasted absolute URL from leaking a param past the filter.
   const query = url.slice(queryStart + 1).split('#')[0] ?? '';

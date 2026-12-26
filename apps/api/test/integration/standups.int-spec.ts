@@ -257,12 +257,15 @@ describe('standup settings (UL-370)', () => {
     const archivedAt = new Date('2026-12-10T12:00:00.000Z');
     await stand.prisma.channel.update({ where: { id: channels.daily.id }, data: { archivedAt } });
 
-    const read = StandupSettingsResponseSchema.parse(
-      await (await getSettings(slug, people.projectAdmin.id)).json(),
-    );
-    expect(read.channels).toEqual([
-      { id: channels.daily.id, name: channels.daily.name, archivedAt: archivedAt.toISOString() },
-    ]);
+    for (const reader of [people.projectAdmin, people.projectMember, people.workspaceAdmin]) {
+      const read = StandupSettingsResponseSchema.parse(
+        await (await getSettings(slug, reader.id)).json(),
+      );
+      expect(read.config?.channelId).toBe(channels.daily.id);
+      expect(read.channels).toEqual([
+        { id: channels.daily.id, name: channels.daily.name, archivedAt: archivedAt.toISOString() },
+      ]);
+    }
   });
 
   it('serializes two first saves of a project into one configuration', async () => {

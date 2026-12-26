@@ -146,6 +146,8 @@ export const ERROR_MESSAGES = {
     'A platform admin account cannot create or join workspaces',
   'platform.admin_mode_required':
     'Confirm with your authentication code to open the platform admin',
+  'admin.user_not_found': 'User not found',
+  'admin.workspace_not_found': 'Workspace not found',
   'settings.unknown_key': 'Unknown setting',
   'settings.env_only': 'This setting is set only in the environment',
   'settings.locked_by_env': 'This setting is set in the environment and cannot be changed here',
@@ -172,6 +174,8 @@ export const ERROR_MESSAGES = {
   'workspace.member_remove_forbidden': 'Member removal forbidden',
   'workspace.role_change_forbidden': 'Role change forbidden',
   'workspace.member_changed': 'Workspace member changed concurrently',
+  'workspace.update_forbidden': 'Workspace update forbidden',
+  'workspace.transfer_forbidden': 'Only the owner can transfer the workspace to another member',
 
   'project.not_found': 'Project not found',
   'project.key_invalid': 'Expected a project key like WEB',
@@ -210,6 +214,20 @@ export const ERROR_MESSAGES = {
 
   'ticket.key_invalid': 'Expected a ticket key like UL-12',
 
+  'github.manage_forbidden': 'Only project and workspace admins can connect GitHub',
+  'github.state_invalid': 'This GitHub connection attempt is invalid or has expired',
+  'github.authorization_cancelled': 'GitHub authorization was cancelled',
+  'github.installation_requested': 'An organization owner must approve the app on GitHub first',
+  'github.installation_missing': 'The app is not installed on any GitHub account you can access',
+  'github.installation_suspended': 'The app is suspended on every GitHub account you can access',
+  'github.upstream_failed': 'GitHub did not answer as expected',
+  'github.repo_not_accessible': 'This repository cannot be connected',
+  'github.project_already_connected': 'This project already has a repository',
+  'github.repo_already_connected': 'This repository is already connected to another project',
+  'github.repo_changed': 'Another repository is connected to this project now',
+  'github.not_connected': 'No repository is connected to this project',
+  'github.notify_channel_invalid': 'Pick an active channel of this project that you can read',
+
   'standup.manage_forbidden': 'Standup settings change forbidden',
   'standup.channel_invalid': 'Pick an active public channel of this project',
   'standup.local_time_invalid': 'Expected a time like 09:30',
@@ -236,6 +254,7 @@ export const ERROR_MESSAGES = {
   'message.client_msg_id_reused': 'clientMsgId was already used in another channel',
   'message.send_forbidden': 'Message sending forbidden',
   'message.not_found': 'Message not found',
+  'notification.not_found': 'Notification not found',
   'message.edit_forbidden': 'Message editing forbidden',
   'message.delete_forbidden': 'Message deletion forbidden',
   'message.version_conflict': 'The message has been edited by someone else',
@@ -277,11 +296,13 @@ export const ERROR_MESSAGES = {
 
   // The AI assistant (UL-383). `ai.queue_timeout`, `ai.generation_failed` and `ai.provider_*` end
   // a request in ERROR (`AiRequest.error`); the others are answers of the `/ai/requests` routes.
+  // `ai.disabled` (the admin's switch `ai.enabled`, UL-868) is both.
   'ai.request_not_found': 'AI request not found',
   'ai.request_already_finished': 'The AI request has already finished',
   // The shared daily quota of the server (body: `AiQuotaExhaustedResponse`), not the per-user
   // limit `request.rate_limited`: clients show the two with different texts.
   'ai.quota_exhausted': 'The daily AI limit is reached',
+  'ai.disabled': 'The AI assistant is switched off',
   'ai.queue_timeout': 'The AI request waited too long in the queue',
   'ai.generation_failed': 'The AI could not prepare an answer',
   // The workspace's own provider (UL-537).

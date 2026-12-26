@@ -1,10 +1,18 @@
 import { Logger } from '@nestjs/common';
-import OpenAI, { APIError } from 'openai';
+import OpenAI, { APIConnectionError, APIConnectionTimeoutError, APIError } from 'openai';
 import type { ChatCompletionCreateParamsNonStreaming } from 'openai/resources/chat/completions';
 import { z } from 'zod';
 import type { AiEnv } from '../../core/config/worker-env.js';
 import { AiNotConfiguredError, AiResponseInvalidError } from './ai-errors.js';
-import { asProviderThrottle } from './ai-failure.js';
+import {
+  AiModelUnavailableError,
+  AiTokensSpentError,
+  asProviderThrottle,
+  failureInBody,
+  field,
+  firstChoice,
+  isUpstreamThrottle,
+} from './ai-failure.js';
 import type { AiPriority } from './ai-priority.js';
 import { AI_CHAT_GATE_KEY, type ProviderGate, ProviderGateBusyError } from './provider-gate.js';
 
@@ -14,7 +22,10 @@ import { AI_CHAT_GATE_KEY, type ProviderGate, ProviderGateBusyError } from './pr
  */
 export const AI_DEFAULT_MAX_OUTPUT_TOKENS = 3000;
 
-/** One request's ceiling. The SDK default is 10 minutes, far past any interactive wait. */
+/**
+ * One request's ceiling, its body included. The SDK default is 10 minutes, far past any interactive
+ * wait.
+ */
 export const AI_CHAT_TIMEOUT_MS = 180_000;
 
 export type AiReasoningEffort = 'minimal' | 'low' | 'medium' | 'high';
@@ -32,11 +43,20 @@ export interface AiChatRequest<T> {
   schemaName: string;
   /** The priority of the job that asks: background work gets a smaller share of the limits. */
   priority: AiPriority;
-  /** The model of this call; AI_CHAT_MODEL when omitted (the admin's chain picks it, UL-548). */
+  /** The model of this call; AI_CHAT_MODEL when omitted. `AiModelChain` picks it (UL-548). */
   model?: string;
+  /**
+   * The caller can ask another model: a 429 of this model's upstream is thrown as
+   * `AiModelUnavailableError` and does not pause the key. Without it every 429 pauses the key.
+   */
+  fallback?: boolean;
+  /** This call's limit, its body included; AI_CHAT_TIMEOUT_MS when omitted. */
+  timeoutMs?: number;
   maxOutputTokens?: number;
   /** Sent as `reasoning: { effort }` (OpenRouter); omitted when unset. */
   reasoningEffort?: AiReasoningEffort;
+  /** Runs once a slot is taken, right before the request goes out; a throw stops it unsent. */
+  beforeSend?: () => Promise<void>;
   /** Cancels the request (a cancelled AiRequest, UL-384). */
   signal?: AbortSignal;
 }
@@ -53,6 +73,8 @@ export interface AiProviderConfig {
   baseURL: string;
   apiKey: string;
   defaultModel: string;
+  /** Tests only: a lower ceiling than AI_CHAT_TIMEOUT_MS. */
+  timeoutMs?: number;
 }
 
 export function aiProviderConfigFromEnv(env: AiEnv): AiProviderConfig | null {
@@ -64,8 +86,9 @@ export function aiProviderConfigFromEnv(env: AiEnv): AiProviderConfig | null {
 }
 
 /**
- * The only way the code calls a chat model (UL-382, architecture §7.1). The provider is whatever
- * OpenAI-compatible endpoint OPENAI_BASE_URL names; nothing here knows which one it is.
+ * One call to one chat model (UL-382, architecture §7.1); handlers ask `AiModelChain` instead.
+ * The provider is whatever OpenAI-compatible endpoint OPENAI_BASE_URL names; nothing here knows
+ * which one it is.
  *
  * Every call takes a slot from the {@link ProviderGate} first (UL-539): over the limit, or on the
  * provider's 429, `chat` throws {@link ProviderGateBusyError} and the job waits.
@@ -78,6 +101,7 @@ export class AiProvider {
   private readonly logger = new Logger(AiProvider.name);
   private readonly client: OpenAI | null;
   private readonly defaultModel: string | null;
+  private readonly timeoutMs: number;
 
   constructor(
     config: AiProviderConfig | null,
@@ -85,6 +109,7 @@ export class AiProvider {
     readonly gateKey: string = AI_CHAT_GATE_KEY,
   ) {
     this.defaultModel = config?.defaultModel ?? null;
+    this.timeoutMs = config?.timeoutMs ?? AI_CHAT_TIMEOUT_MS;
     this.client =
       config === null
         ? null
@@ -119,7 +144,8 @@ export class AiProvider {
       max_tokens: request.maxOutputTokens ?? AI_DEFAULT_MAX_OUTPUT_TOKENS,
       response_format: {
         type: 'json_schema',
-        json_schema: { name: request.schemaName, schema: jsonSchema },
+        // Strict wants every field in `required`: an optional one is `.nullable()`, never `.optional()`.
+        json_schema: { name: request.schemaName, schema: jsonSchema, strict: true },
       },
       // Not in the SDK's types: OpenRouter's switch for reasoning models, passed through as is.
       ...(request.reasoningEffort === undefined
@@ -127,43 +153,81 @@ export class AiProvider {
         : { reasoning: { effort: request.reasoningEffort } }),
     } as ChatCompletionCreateParamsNonStreaming;
 
-    const slot = await this.gate.acquire(this.gateKey, request.priority);
+    // The cost of any call without one; named, so that the slot says which day it was taken from.
+    const slot = await this.gate.acquire(this.gateKey, request.priority, { cost: 1 });
     if (!slot.allowed) throw new ProviderGateBusyError(slot);
-
-    let completion: OpenAI.Chat.Completions.ChatCompletion;
     try {
-      completion = await this.client.chat.completions.create(params, { signal: request.signal });
+      await request.beforeSend?.();
     } catch (error) {
+      // Nothing was sent, so the call goes back to the day. The minute frees itself.
+      await this.gate.settle(this.gateKey, request.priority, -1, slot.day);
+      throw error;
+    }
+
+    // One limit for the whole call: the SDK's own does not cover the body of an error.
+    const deadline = new AbortController();
+    const limitMs = Math.min(request.timeoutMs ?? this.timeoutMs, this.timeoutMs);
+    const timer = setTimeout(
+      () => {
+        deadline.abort();
+      },
+      Math.max(0, limitMs - (performance.now() - startedAt)),
+    );
+    // Its shape is the server's word only: an empty body is undefined here.
+    let completion: OpenAI.Chat.Completions.ChatCompletion | undefined;
+    let failedIn200 = false;
+    try {
+      completion = await this.client.chat.completions.create(params, {
+        signal: request.signal
+          ? AbortSignal.any([request.signal, deadline.signal])
+          : deadline.signal,
+      });
+      const failure = failureInBody(completion);
+      failedIn200 = failure !== null;
+      if (failure) throw failure;
+    } catch (caught) {
+      const error = failureOf(caught, request.signal, deadline.signal);
+      const { tokensIn, tokensOut } = tokensOf(completion);
+      const withTokens = (cause: unknown) =>
+        tokensIn + tokensOut === 0
+          ? cause
+          : new AiTokensSpentError(model, tokensIn, tokensOut, { cause });
       const status = error instanceof APIError ? String(error.status ?? 'none') : 'none';
       const kind = error instanceof Error ? error.constructor.name : 'unknown';
       this.logger.warn(
-        `chat failed model=${model} status=${status} error=${kind} durationMs=${durationSince(startedAt)}`,
+        `chat failed model=${model} status=${status} error=${kind} tokensIn=${String(tokensIn)} tokensOut=${String(tokensOut)} durationMs=${durationSince(startedAt)}`,
       );
       const throttle = asProviderThrottle(error);
-      if (throttle === null) throw error;
+      if (throttle === null) throw withTokens(error);
+      // After a 200 it can only be the upstream's: our key was let through.
+      if (request.fallback === true && (failedIn200 || isUpstreamThrottle(error))) {
+        throw withTokens(new AiModelUnavailableError(model, throttle.retryAfterMs));
+      }
       const retryInMs = await this.gate.throttled(this.gateKey, throttle.retryAfterMs);
-      throw new ProviderGateBusyError({ reason: 'cooldown', retryInMs });
+      throw withTokens(new ProviderGateBusyError({ reason: 'cooldown', retryInMs }));
+    } finally {
+      clearTimeout(timer);
     }
     await this.gate.succeeded(this.gateKey);
 
-    const tokensIn = completion.usage?.prompt_tokens ?? 0;
-    const tokensOut = completion.usage?.completion_tokens ?? 0;
-    const choice = completion.choices[0];
+    const { tokensIn, tokensOut } = tokensOf(completion);
+    const choice = firstChoice(completion);
+    const cutOff = field(choice, 'finish_reason') === 'length';
     const usage = `model=${model} tokensIn=${String(tokensIn)} tokensOut=${String(tokensOut)} durationMs=${durationSince(startedAt)}`;
     const reject = (problem: AiResponseInvalidError['problem'], issues: string[] = []) => {
       this.logger.warn(`chat rejected problem=${problem} ${usage}`);
       return new AiResponseInvalidError(problem, model, tokensIn, tokensOut, issues);
     };
 
-    const content = choice?.message.content;
-    if (content === undefined || content === null || content.trim() === '') {
-      throw reject(choice?.finish_reason === 'length' ? 'truncated' : 'empty');
+    const content = textOf(field(field(choice, 'message'), 'content'));
+    if (content.trim() === '') {
+      throw reject(cutOff ? 'truncated' : 'empty');
     }
     let json: unknown;
     try {
       json = JSON.parse(withoutCodeFence(content));
     } catch {
-      throw reject(choice?.finish_reason === 'length' ? 'truncated' : 'not_json');
+      throw reject(cutOff ? 'truncated' : 'not_json');
     }
     // The provider may ignore the schema (not every one supports json_schema): zod decides.
     const parsed = request.schema.safeParse(json);
@@ -176,6 +240,42 @@ export class AiProvider {
     this.logger.log(`chat ok ${usage}`);
     return { data: parsed.data, model, tokensIn, tokensOut };
   }
+}
+
+/** What `create` threw, by its real cause: the SDK names neither our limit nor a broken body. */
+function failureOf(
+  caught: unknown,
+  signal: AbortSignal | undefined,
+  deadline: AbortSignal,
+): unknown {
+  if (signal?.aborted) return caught;
+  // The status came before the limit; only the body of the error did not.
+  if (caught instanceof APIError && typeof caught.status === 'number') return caught;
+  if (deadline.aborted) return new APIConnectionTimeoutError();
+  // A connection lost in the body, or a body cut short. No cause: it may quote the answer.
+  return caught instanceof APIError ? caught : new APIConnectionError({});
+}
+
+/**
+ * The text of an answer. The SDK knows a string only, but OpenRouter's schema also allows a list of
+ * parts: their texts joined. Anything else is no text, so an empty answer.
+ */
+function textOf(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return (content as unknown[])
+    .map((part) => field(part, 'text'))
+    .filter((text) => typeof text === 'string')
+    .join('');
+}
+
+function tokensOf(completion: unknown): { tokensIn: number; tokensOut: number } {
+  const usage = field(completion, 'usage');
+  const count = (name: string) => {
+    const value = field(usage, name);
+    return typeof value === 'number' ? value : 0;
+  };
+  return { tokensIn: count('prompt_tokens'), tokensOut: count('completion_tokens') };
 }
 
 /** The zod schema as a JSON schema for `response_format`, without the `$schema` dialect key. */

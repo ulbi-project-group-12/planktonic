@@ -40,7 +40,11 @@ export class AiRequestsController {
     'Request queued, or the one already stored for this clientRequestId',
     AiRequest,
   )
-  @ApiZodResponse(400, 'Invalid kind, scope or question', ValidationErrorResponse)
+  @ApiZodResponse(
+    400,
+    'Invalid kind, scope or question, or a scope this kind does not take',
+    ValidationErrorResponse,
+  )
   @ApiZodResponse(401, 'Authentication required', Unauthorized)
   @ApiZodResponse(
     403,
@@ -52,6 +56,11 @@ export class AiRequestsController {
     429,
     'Over the per-user limit (`request.rate_limited`) or the shared daily quota (`ai.quota_exhausted`); `Retry-After` and `retryAfterMs` say when to retry',
     z.union([RateLimitedResponse, AiQuotaExhaustedResponse]),
+  )
+  @ApiZodResponse(
+    503,
+    'The platform admin has switched the assistant off (`ai.disabled`), or its queue is unavailable (`service.unavailable`); nothing says when to retry',
+    HttpErrorResponse,
   )
   createRequest(
     @Body({ schema: CreateAiRequestSchema }) body: CreateAiRequest,

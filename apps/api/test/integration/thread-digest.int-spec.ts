@@ -23,6 +23,7 @@ import { MentionCreatedPayloadSchema } from '../../src/core/outbox/outbox-events
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
 import { MentionNotificationProcessor } from '../../src/modules/notifications/mention-notification.processor.js';
+import type { NotificationEventsService } from '../../src/modules/notifications/notification-events.service.js';
 import { NotificationLevelRepository } from '../../src/modules/notifications/notification-level.repository.js';
 import { NotificationService } from '../../src/modules/notifications/notification.service.js';
 import { NotificationsRepository } from '../../src/modules/notifications/notifications.repository.js';
@@ -58,9 +59,17 @@ function processors(afterChoice?: () => Promise<void>) {
   }
   const repository = new NotificationsRepository(prisma);
   const service = new NotificationService(repository, new NotificationLevelRepository(prisma));
+  // Events are covered in notifications.int-spec; here the announce is a no-op.
+  const events = { publishNew: () => Promise.resolve() } as unknown as NotificationEventsService;
   return {
-    mention: new MentionNotificationProcessor(service, repository),
-    digest: new ThreadDigestProcessor(queue, service, digests, stand.apps[0]!.get(AccessService)),
+    mention: new MentionNotificationProcessor(service, repository, events),
+    digest: new ThreadDigestProcessor(
+      queue,
+      service,
+      digests,
+      stand.apps[0]!.get(AccessService),
+      events,
+    ),
   };
 }
 
@@ -106,7 +115,8 @@ async function team() {
   const sent = await postMessage(stand.apps[0]!, channel.id, 'root', undefined, root);
   expect(sent.status).toBe(201);
   const rootId = MessageResponse.parse(await sent.json()).id;
-  return { channelId: channel.id, rootId, root: root!, ann: ann!, bob: bob!, cat: cat! };
+  const projectId = workspace.projects[0]!.id;
+  return { channelId: channel.id, projectId, rootId, root: root!, ann: ann!, bob: bob!, cat: cat! };
 }
 
 type Team = Awaited<ReturnType<typeof team>>;
@@ -386,6 +396,27 @@ describe('thread digests (UL-347)', () => {
     await endWindow(t);
 
     expect(await stand.prisma.notification.count()).toBe(0);
+  });
+
+  it('obeys the level of the project where the channel has none (UL-349)', async () => {
+    const t = await team();
+    await reply(t, t.bob);
+    await reply(t, t.ann, `hi ${mentionToken(t.root)}`);
+    await stand.prisma.notificationPref.createMany({
+      data: [t.root, t.bob].map((userId) => ({
+        userId,
+        scopeType: 'PROJECT' as const,
+        scopeId: t.projectId,
+        level: 'MENTIONS' as const,
+      })),
+    });
+    await setLevel(t, t.bob, 'ALL');
+    await endWindow(t);
+
+    // The project keeps the digest back; Bob's channel level lets his through.
+    expect(await digests(t.root)).toEqual([]);
+    expect(await digests(t.bob)).toEqual([1]);
+    expect(await stand.prisma.notification.count({ where: { userId: t.root } })).toBe(1);
   });
 
   it('writes no event for a retried or a refused reply', async () => {

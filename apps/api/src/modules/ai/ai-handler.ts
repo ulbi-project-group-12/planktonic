@@ -4,13 +4,26 @@ import type { AiRequestRow } from './ai-requests.repository.js';
 /** What a handler gets for one run of one request. */
 export interface AiHandlerContext {
   request: AiRequestRow;
-  /** Aborted on timeout or cancel: pass it to `AiProvider.chat`. */
+  /** Aborted on timeout or cancel: pass it to `AiModelChain.chat`. */
   signal: AbortSignal;
+  /**
+   * When the run is aborted, on the clock of `performance.now()`: pass it to `AiModelChain.chat`, so
+   * that a call's own limit leaves room for what the handler did before it.
+   */
+  deadlineAt: number;
+  /**
+   * Asks again whether the author may read the request's scope, whether the request is still this
+   * run's and, last, whether the switch `ai.enabled` is on; throws when not. Pass it to
+   * `AiModelChain.chat` as `beforeSend`, so that nothing reaches the model after access is lost, the
+   * request has ended or AI was switched off. Let its error through.
+   */
+  confirmAccess: () => Promise<void>;
   /** The next piece of answer text, a preview for the author (`ai:delta`); never stored. */
   emitDelta(text: string): void;
 }
 
 export interface AiHandlerOutput {
+  /** Its citations are stored as `NO_ACCESS` pointers; `AiCitationAccess` fills them on a read. */
   result: AiResult;
   model: string;
   tokensIn: number;
@@ -29,7 +42,7 @@ export interface AiHandler {
 }
 
 /**
- * The handlers the worker knows, provided by `AiWorkerModule`. Empty until the scenarios land
- * (UL-397 and later): a request of a kind without a handler ends `ai.generation_failed`.
+ * The handlers the worker knows, provided by `AiWorkerModule`: a request of a kind without a
+ * handler ends `ai.generation_failed`.
  */
 export const AI_HANDLERS = Symbol('AI_HANDLERS');

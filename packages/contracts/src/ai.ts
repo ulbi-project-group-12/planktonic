@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ChannelId } from './channel.js';
 import { type ErrorCode } from './errors.js';
 import { ProjectKey } from './project.js';
+import { TaskDescriptionSchema, TaskTitleSchema } from './task.js';
 import { WorkspaceSlug } from './workspace.js';
 
 /**
@@ -57,7 +58,8 @@ export function isAiTerminalStatus(status: AiStatus): boolean {
 /**
  * The data a request reads. The api checks that the author may read the whole scope when the
  * request is created, and the retrieval itself only ever sees what the author may read (STACK
- * §7.3). Which kinds accept which scope types is a rule of the api service, not of this schema.
+ * §7.3). Which kinds accept which scope types is a rule of the api service, not of this schema:
+ * `TASKS` takes only a `THREAD` of a project's channel (UL-409).
  */
 export const AiScope = z
   .discriminatedUnion('type', [
@@ -172,16 +174,40 @@ export type AiCitation = z.infer<typeof AiCitation>;
 
 export type AiCitationState = AiCitation['state'];
 
+/** How many tasks one draft may hold; the server drops the rest of the model's answer. */
+export const AI_TASK_DRAFTS_MAX = 10;
+
+/**
+ * One task the assistant proposes (UL-409), under the rules of a real task's fields so that it can
+ * be created as it is. A draft creates nothing: the user edits it and sends the tasks they keep
+ * through the ordinary task API. `assigneeId` was a project member when the draft was made, or
+ * `null` for "not assigned"; creating the task checks it again.
+ */
+export const AiTaskDraftSchema = z
+  .object({
+    title: TaskTitleSchema,
+    description: TaskDescriptionSchema,
+    assigneeId: z.uuid().nullable(),
+  })
+  .meta({ id: 'AiTaskDraft' });
+
+export type AiTaskDraft = z.infer<typeof AiTaskDraftSchema>;
+
+export const AiTaskDraftsSchema = z.array(AiTaskDraftSchema).max(AI_TASK_DRAFTS_MAX);
+
 /**
  * The outcome of a `DONE` request. `text` is Markdown (rendered with HTML off) that refers to
  * `citations` by their `n`. `sufficient: false` means the data the author may read was not enough
  * for an answer; `text` then says so instead of guessing (STACK §7.4).
+ *
+ * `taskDrafts` is there for a `TASKS` request only, and may be empty: the thread holds no work.
  */
 export const AiResult = z
   .object({
     text: z.string(),
     sufficient: z.boolean(),
     citations: z.array(AiCitation),
+    taskDrafts: AiTaskDraftsSchema.optional(),
   })
   .meta({ id: 'AiResult' });
 
@@ -192,6 +218,7 @@ export type AiResult = z.infer<typeof AiResult>;
  * shows its text from the same `errors.api` dictionary as any api error.
  */
 export const AI_REQUEST_ERROR_CODES = [
+  'ai.disabled',
   'ai.queue_timeout',
   'ai.generation_failed',
   'ai.provider_unauthorized',
@@ -225,7 +252,8 @@ export const AiEtaMs = z.int().nonnegative();
  *   is `null` in every other status.
  * - `etaMs` is an estimate while `QUEUED` or `RUNNING` and may be absent at any time, e.g. while
  *   the provider asked to slow down and gave no exact wait.
- * - `result` is set only when `DONE`; `error` only when `ERROR`.
+ * - `result` is set only when `DONE`; `error` only when `ERROR`. A `DONE` request has `result: null`
+ *   while its author cannot read its scope (they left the project, the thread was deleted).
  * - `finishedAt` is set once the request reaches a terminal status.
  */
 export const AiRequest = z

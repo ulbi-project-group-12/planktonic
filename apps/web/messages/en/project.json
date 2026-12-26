@@ -40,8 +40,21 @@
     "noDescription": "No description",
     "edit": "Edit",
     "tasks": "Tasks",
+    "members": "Members",
     "standups": "Standup",
-    "decisions": "Decisions"
+    "decisions": "Decisions",
+    "notificationLevel": {
+      "title": "Notifications from the project’s channels",
+      "trigger": "Notifications from the project’s channels: {level}",
+      "default": "All (default)",
+      "all": "All",
+      "mentions": "Mentions only",
+      "none": "Nothing",
+      "hint": "For messages in channels without a setting of their own. Does not affect notifications about tasks, reviews and standups.",
+      "loadFailed": "Couldn’t load",
+      "retry": "Retry",
+      "saveFailed": "Couldn’t save the notification setting of project “{project}”"
+    }
   },
   "standups": {
     "loading": "Loading the standup settings",
@@ -58,6 +71,9 @@
     "noChannels": "The project has no public channels yet: create one first.",
     "channelArchived": "# {name} (archived)",
     "channelArchivedHint": "The standup channel is archived: the standup will not start until another channel is chosen.",
+    "channelHidden": "Hidden from you",
+    "channelHiddenHint": "The standup channel is hidden from you. Choose another channel to change the settings.",
+    "channelGoneHint": "The channel you chose is no longer available. Choose another channel.",
     "days": "Days of the week",
     "weekdays": {
       "1": "Mon",
@@ -144,6 +160,30 @@
         "bodyRequired": "Describe the context and reasons",
         "bodyTooLong": "The description must be {max} characters or fewer"
       }
+    },
+    "replace": {
+      "action": "Replace",
+      "actionFor": "Replace the decision “{title}”",
+      "title": "Replace the decision",
+      "intro": "“{title}” stays in the history, marked as replaced.",
+      "reason": "Why the decision changed",
+      "reasonPlaceholder": "The licence changed, and we need a free database.",
+      "submit": "Replace decision",
+      "failed": "Couldn’t replace the decision",
+      "saved": "Decision replaced",
+      "conflictHint": "Somebody else may have done it, or your earlier attempt went through: check the list of decisions. Your text is still here: copy it before you close this window.",
+      "validation": {
+        "reasonRequired": "Explain why the decision changed",
+        "reasonTooLong": "The explanation must be {max} characters or fewer"
+      }
+    },
+    "chain": {
+      "title": "Earlier decisions",
+      "replaced": "Replaced",
+      "reason": "Why it was replaced: {reason}",
+      "replacedBy": "Replaced by “{title}”",
+      "replaces": "Replaces “{title}”",
+      "showBody": "Show the decision text"
     }
   },
   "standupDay": {

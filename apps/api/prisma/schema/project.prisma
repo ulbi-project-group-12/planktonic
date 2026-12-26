@@ -22,6 +22,8 @@ model Project {
   tasks        Task[]
   standupConfig StandupConfig?
   decisions    Decision[]
+  aiChunks     AiChunk[]
+  repo         ProjectRepo?
 
   @@unique([workspaceId, key])
   @@map("projects")

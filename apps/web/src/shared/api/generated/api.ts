@@ -59,6 +59,10 @@ import type {
   AdminStartImpersonation404,
   AdminStartImpersonation409,
   AdminStartImpersonationBody,
+  AdminStats200,
+  AdminStats401,
+  AdminStats403,
+  AdminStats404,
   AdminStopImpersonation200,
   AdminStopImpersonation401,
   AdminStopImpersonation403,
@@ -70,6 +74,28 @@ import type {
   AdminUpdateSetting404,
   AdminUpdateSetting409,
   AdminUpdateSettingBody,
+  AdminUser200,
+  AdminUser400,
+  AdminUser401,
+  AdminUser403,
+  AdminUser404,
+  AdminUsers200,
+  AdminUsers400,
+  AdminUsers401,
+  AdminUsers403,
+  AdminUsers404,
+  AdminUsersParams,
+  AdminWorkspace200,
+  AdminWorkspace400,
+  AdminWorkspace401,
+  AdminWorkspace403,
+  AdminWorkspace404,
+  AdminWorkspaces200,
+  AdminWorkspaces400,
+  AdminWorkspaces401,
+  AdminWorkspaces403,
+  AdminWorkspaces404,
+  AdminWorkspacesParams,
   AiQuotaExhaustedResponse,
   AiRequest,
   AiRequestCancel400,
@@ -80,6 +106,7 @@ import type {
   AiRequestCreate401,
   AiRequestCreate403,
   AiRequestCreate404,
+  AiRequestCreate503,
   AiRequestCreateBody,
   AiRequestGet400,
   AiRequestGet401,
@@ -460,6 +487,47 @@ import type {
   FilesSign200,
   FilesSign400,
   FilesSignBody,
+  GithubCompleteConnect200,
+  GithubCompleteConnect400,
+  GithubCompleteConnect401,
+  GithubCompleteConnect403,
+  GithubCompleteConnect404,
+  GithubCompleteConnect409,
+  GithubCompleteConnect502,
+  GithubCompleteConnect503,
+  GithubCompleteConnectBody,
+  GithubConnectRepository400,
+  GithubConnectRepository401,
+  GithubConnectRepository403,
+  GithubConnectRepository404,
+  GithubConnectRepository409,
+  GithubConnectRepository502,
+  GithubConnectRepository503,
+  GithubConnectRepositoryBody,
+  GithubDisconnectRepository400,
+  GithubDisconnectRepository401,
+  GithubDisconnectRepository403,
+  GithubDisconnectRepository404,
+  GithubGetConnection200,
+  GithubGetConnection400,
+  GithubGetConnection401,
+  GithubGetConnection404,
+  GithubGetConnection503,
+  GithubStartConnect200,
+  GithubStartConnect400,
+  GithubStartConnect401,
+  GithubStartConnect403,
+  GithubStartConnect404,
+  GithubStartConnect409,
+  GithubStartConnect502,
+  GithubStartConnect503,
+  GithubStartConnectBody,
+  GithubUpdateConnection400,
+  GithubUpdateConnection401,
+  GithubUpdateConnection403,
+  GithubUpdateConnection404,
+  GithubUpdateConnection409,
+  GithubUpdateConnectionBody,
   HealthLive200,
   HealthReady200,
   HealthReady503,
@@ -524,9 +592,14 @@ import type {
   MessagesUpdateBody,
   MobileConfigResponse,
   NativeTokenPair,
+  NotificationGetUnreadCount200,
+  NotificationGetUnreadCount401,
   NotificationLevelGet400,
   NotificationLevelGet401,
   NotificationLevelGet404,
+  NotificationLevelReset400,
+  NotificationLevelReset401,
+  NotificationLevelReset404,
   NotificationLevelResponse,
   NotificationLevelSet400,
   NotificationLevelSet401,
@@ -535,6 +608,12 @@ import type {
   NotificationList400,
   NotificationList401,
   NotificationListParams,
+  NotificationMarkAllRead200,
+  NotificationMarkAllRead401,
+  NotificationMarkRead200,
+  NotificationMarkRead400,
+  NotificationMarkRead401,
+  NotificationMarkRead404,
   Passkey,
   PasswordResetConfirmResponse,
   PinsList200,
@@ -589,6 +668,15 @@ import type {
   ProjectListMembers401,
   ProjectListMembers403,
   ProjectListMembers404,
+  ProjectNotificationLevelGet400,
+  ProjectNotificationLevelGet401,
+  ProjectNotificationLevelGet404,
+  ProjectNotificationLevelReset400,
+  ProjectNotificationLevelReset401,
+  ProjectNotificationLevelReset404,
+  ProjectNotificationLevelSet400,
+  ProjectNotificationLevelSet401,
+  ProjectNotificationLevelSet404,
   ProjectRemoveMember400,
   ProjectRemoveMember401,
   ProjectRemoveMember403,
@@ -820,6 +908,7 @@ import type {
   VoiceCreateToken404,
   VoiceCreateToken503,
   VoiceTokenResponse,
+  WebSignInProvidersResponse,
   WorkHoursGet200,
   WorkHoursGet401,
   WorkHoursSet200,
@@ -859,6 +948,18 @@ import type {
   WorkspaceRemoveMember403,
   WorkspaceRemoveMember404,
   WorkspaceRemoveMember409,
+  WorkspaceTransferOwnership200,
+  WorkspaceTransferOwnership400,
+  WorkspaceTransferOwnership401,
+  WorkspaceTransferOwnership403,
+  WorkspaceTransferOwnership404,
+  WorkspaceTransferOwnership409,
+  WorkspaceUpdate200,
+  WorkspaceUpdate400,
+  WorkspaceUpdate401,
+  WorkspaceUpdate403,
+  WorkspaceUpdate404,
+  WorkspaceUpdateBody,
 } from './models';
 
 import { apiFetch } from '../http-client';
@@ -6179,6 +6280,119 @@ export const useAuthAppleAndroidComplete = <
   return useMutation(getAuthAppleAndroidCompleteMutationOptions(options), queryClient);
 };
 
+export const getAuthWebProvidersUrl = () => {
+  return `/api/auth/web-providers`;
+};
+
+/**
+ * @summary Web sign-in providers config
+ */
+export const authWebProviders = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<WebSignInProvidersResponse> => {
+  return apiFetch<WebSignInProvidersResponse>(getAuthWebProvidersUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAuthWebProvidersQueryKey = () => {
+  return [`/api/auth/web-providers`] as const;
+};
+
+export const getAuthWebProvidersQueryOptions = <
+  TData = Awaited<ReturnType<typeof authWebProviders>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authWebProviders>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAuthWebProvidersQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof authWebProviders>>> = ({ signal }) =>
+    authWebProviders({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof authWebProviders>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AuthWebProvidersQueryResult = NonNullable<Awaited<ReturnType<typeof authWebProviders>>>;
+export type AuthWebProvidersQueryError = ErrorType<unknown>;
+
+/** @summary Web sign-in providers config */
+export function useAuthWebProviders<
+  TData = Awaited<ReturnType<typeof authWebProviders>>,
+  TError = ErrorType<unknown>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof authWebProviders>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authWebProviders>>,
+          TError,
+          Awaited<ReturnType<typeof authWebProviders>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Web sign-in providers config */
+export function useAuthWebProviders<
+  TData = Awaited<ReturnType<typeof authWebProviders>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authWebProviders>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof authWebProviders>>,
+          TError,
+          Awaited<ReturnType<typeof authWebProviders>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Web sign-in providers config */
+export function useAuthWebProviders<
+  TData = Awaited<ReturnType<typeof authWebProviders>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authWebProviders>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Web sign-in providers config */
+export function useAuthWebProviders<
+  TData = Awaited<ReturnType<typeof authWebProviders>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof authWebProviders>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAuthWebProvidersQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getAuthListLinkedAccountsUrl = () => {
   return `/api/auth/linked-accounts`;
 };
@@ -6658,6 +6872,651 @@ export const useAdminExitMode = <
 ): UseMutationResult<Awaited<ReturnType<typeof adminExitMode>>, TError, void, TContext> => {
   return useMutation(getAdminExitModeMutationOptions(options), queryClient);
 };
+
+export const getAdminStatsUrl = () => {
+  return `/api/admin/stats`;
+};
+
+/**
+ * @summary Platform counters
+ */
+export const adminStats = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminStats200> => {
+  return apiFetch<AdminStats200>(getAdminStatsUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAdminStatsQueryKey = () => {
+  return [`/api/admin/stats`] as const;
+};
+
+export const getAdminStatsQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminStats>>,
+  TError = ErrorType<AdminStats401 | AdminStats403 | AdminStats404>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminStats>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAdminStatsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminStats>>> = ({ signal }) =>
+    adminStats({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminStats>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminStatsQueryResult = NonNullable<Awaited<ReturnType<typeof adminStats>>>;
+export type AdminStatsQueryError = ErrorType<AdminStats401 | AdminStats403 | AdminStats404>;
+
+/** @summary Platform counters */
+export function useAdminStats<
+  TData = Awaited<ReturnType<typeof adminStats>>,
+  TError = ErrorType<AdminStats401 | AdminStats403 | AdminStats404>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminStats>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminStats>>,
+          TError,
+          Awaited<ReturnType<typeof adminStats>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Platform counters */
+export function useAdminStats<
+  TData = Awaited<ReturnType<typeof adminStats>>,
+  TError = ErrorType<AdminStats401 | AdminStats403 | AdminStats404>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminStats>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminStats>>,
+          TError,
+          Awaited<ReturnType<typeof adminStats>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Platform counters */
+export function useAdminStats<
+  TData = Awaited<ReturnType<typeof adminStats>>,
+  TError = ErrorType<AdminStats401 | AdminStats403 | AdminStats404>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminStats>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Platform counters */
+export function useAdminStats<
+  TData = Awaited<ReturnType<typeof adminStats>>,
+  TError = ErrorType<AdminStats401 | AdminStats403 | AdminStats404>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminStats>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAdminStatsQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAdminUsersUrl = (params?: AdminUsersParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/admin/users?${stringifiedParams}`
+    : `/api/admin/users`;
+};
+
+/**
+ * @summary List and search users (journaled)
+ */
+export const adminUsers = async (
+  params?: AdminUsersParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminUsers200> => {
+  return apiFetch<AdminUsers200>(getAdminUsersUrl(params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAdminUsersQueryKey = (params?: AdminUsersParams) => {
+  return [`/api/admin/users`, ...(params ? [params] : [])] as const;
+};
+
+export const getAdminUsersQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminUsers>>,
+  TError = ErrorType<AdminUsers400 | AdminUsers401 | AdminUsers403 | AdminUsers404>,
+>(
+  params?: AdminUsersParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminUsers>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAdminUsersQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminUsers>>> = ({ signal }) =>
+    adminUsers(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminUsers>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminUsersQueryResult = NonNullable<Awaited<ReturnType<typeof adminUsers>>>;
+export type AdminUsersQueryError = ErrorType<
+  AdminUsers400 | AdminUsers401 | AdminUsers403 | AdminUsers404
+>;
+
+/** @summary List and search users (journaled) */
+export function useAdminUsers<
+  TData = Awaited<ReturnType<typeof adminUsers>>,
+  TError = ErrorType<AdminUsers400 | AdminUsers401 | AdminUsers403 | AdminUsers404>,
+>(
+  params: undefined | AdminUsersParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminUsers>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminUsers>>,
+          TError,
+          Awaited<ReturnType<typeof adminUsers>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List and search users (journaled) */
+export function useAdminUsers<
+  TData = Awaited<ReturnType<typeof adminUsers>>,
+  TError = ErrorType<AdminUsers400 | AdminUsers401 | AdminUsers403 | AdminUsers404>,
+>(
+  params?: AdminUsersParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminUsers>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminUsers>>,
+          TError,
+          Awaited<ReturnType<typeof adminUsers>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List and search users (journaled) */
+export function useAdminUsers<
+  TData = Awaited<ReturnType<typeof adminUsers>>,
+  TError = ErrorType<AdminUsers400 | AdminUsers401 | AdminUsers403 | AdminUsers404>,
+>(
+  params?: AdminUsersParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminUsers>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List and search users (journaled) */
+export function useAdminUsers<
+  TData = Awaited<ReturnType<typeof adminUsers>>,
+  TError = ErrorType<AdminUsers400 | AdminUsers401 | AdminUsers403 | AdminUsers404>,
+>(
+  params?: AdminUsersParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminUsers>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAdminUsersQueryOptions(params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAdminUserUrl = (userId: string) => {
+  return `/api/admin/users/${encodeURIComponent(String(userId))}`;
+};
+
+/**
+ * @summary One user's card (journaled)
+ */
+export const adminUser = async (
+  userId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminUser200> => {
+  return apiFetch<AdminUser200>(getAdminUserUrl(userId), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAdminUserQueryKey = (userId: string) => {
+  return [`/api/admin/users/${userId}`] as const;
+};
+
+export const getAdminUserQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminUser>>,
+  TError = ErrorType<AdminUser400 | AdminUser401 | AdminUser403 | AdminUser404>,
+>(
+  userId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminUser>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAdminUserQueryKey(userId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminUser>>> = ({ signal }) =>
+    adminUser(userId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: userId !== null && userId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof adminUser>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type AdminUserQueryResult = NonNullable<Awaited<ReturnType<typeof adminUser>>>;
+export type AdminUserQueryError = ErrorType<
+  AdminUser400 | AdminUser401 | AdminUser403 | AdminUser404
+>;
+
+/** @summary One user's card (journaled) */
+export function useAdminUser<
+  TData = Awaited<ReturnType<typeof adminUser>>,
+  TError = ErrorType<AdminUser400 | AdminUser401 | AdminUser403 | AdminUser404>,
+>(
+  userId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminUser>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminUser>>,
+          TError,
+          Awaited<ReturnType<typeof adminUser>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary One user's card (journaled) */
+export function useAdminUser<
+  TData = Awaited<ReturnType<typeof adminUser>>,
+  TError = ErrorType<AdminUser400 | AdminUser401 | AdminUser403 | AdminUser404>,
+>(
+  userId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminUser>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminUser>>,
+          TError,
+          Awaited<ReturnType<typeof adminUser>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary One user's card (journaled) */
+export function useAdminUser<
+  TData = Awaited<ReturnType<typeof adminUser>>,
+  TError = ErrorType<AdminUser400 | AdminUser401 | AdminUser403 | AdminUser404>,
+>(
+  userId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminUser>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary One user's card (journaled) */
+export function useAdminUser<
+  TData = Awaited<ReturnType<typeof adminUser>>,
+  TError = ErrorType<AdminUser400 | AdminUser401 | AdminUser403 | AdminUser404>,
+>(
+  userId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminUser>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAdminUserQueryOptions(userId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAdminWorkspacesUrl = (params?: AdminWorkspacesParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/admin/workspaces?${stringifiedParams}`
+    : `/api/admin/workspaces`;
+};
+
+/**
+ * @summary List and search workspaces (journaled)
+ */
+export const adminWorkspaces = async (
+  params?: AdminWorkspacesParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminWorkspaces200> => {
+  return apiFetch<AdminWorkspaces200>(getAdminWorkspacesUrl(params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAdminWorkspacesQueryKey = (params?: AdminWorkspacesParams) => {
+  return [`/api/admin/workspaces`, ...(params ? [params] : [])] as const;
+};
+
+export const getAdminWorkspacesQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminWorkspaces>>,
+  TError = ErrorType<
+    AdminWorkspaces400 | AdminWorkspaces401 | AdminWorkspaces403 | AdminWorkspaces404
+  >,
+>(
+  params?: AdminWorkspacesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminWorkspaces>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAdminWorkspacesQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminWorkspaces>>> = ({ signal }) =>
+    adminWorkspaces(params, { signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof adminWorkspaces>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type AdminWorkspacesQueryResult = NonNullable<Awaited<ReturnType<typeof adminWorkspaces>>>;
+export type AdminWorkspacesQueryError = ErrorType<
+  AdminWorkspaces400 | AdminWorkspaces401 | AdminWorkspaces403 | AdminWorkspaces404
+>;
+
+/** @summary List and search workspaces (journaled) */
+export function useAdminWorkspaces<
+  TData = Awaited<ReturnType<typeof adminWorkspaces>>,
+  TError = ErrorType<
+    AdminWorkspaces400 | AdminWorkspaces401 | AdminWorkspaces403 | AdminWorkspaces404
+  >,
+>(
+  params: undefined | AdminWorkspacesParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminWorkspaces>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminWorkspaces>>,
+          TError,
+          Awaited<ReturnType<typeof adminWorkspaces>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List and search workspaces (journaled) */
+export function useAdminWorkspaces<
+  TData = Awaited<ReturnType<typeof adminWorkspaces>>,
+  TError = ErrorType<
+    AdminWorkspaces400 | AdminWorkspaces401 | AdminWorkspaces403 | AdminWorkspaces404
+  >,
+>(
+  params?: AdminWorkspacesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminWorkspaces>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminWorkspaces>>,
+          TError,
+          Awaited<ReturnType<typeof adminWorkspaces>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List and search workspaces (journaled) */
+export function useAdminWorkspaces<
+  TData = Awaited<ReturnType<typeof adminWorkspaces>>,
+  TError = ErrorType<
+    AdminWorkspaces400 | AdminWorkspaces401 | AdminWorkspaces403 | AdminWorkspaces404
+  >,
+>(
+  params?: AdminWorkspacesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminWorkspaces>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary List and search workspaces (journaled) */
+export function useAdminWorkspaces<
+  TData = Awaited<ReturnType<typeof adminWorkspaces>>,
+  TError = ErrorType<
+    AdminWorkspaces400 | AdminWorkspaces401 | AdminWorkspaces403 | AdminWorkspaces404
+  >,
+>(
+  params?: AdminWorkspacesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminWorkspaces>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAdminWorkspacesQueryOptions(params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getAdminWorkspaceUrl = (workspaceId: string) => {
+  return `/api/admin/workspaces/${encodeURIComponent(String(workspaceId))}`;
+};
+
+/**
+ * @summary One workspace's card (journaled)
+ */
+export const adminWorkspace = async (
+  workspaceId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<AdminWorkspace200> => {
+  return apiFetch<AdminWorkspace200>(getAdminWorkspaceUrl(workspaceId), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getAdminWorkspaceQueryKey = (workspaceId: string) => {
+  return [`/api/admin/workspaces/${workspaceId}`] as const;
+};
+
+export const getAdminWorkspaceQueryOptions = <
+  TData = Awaited<ReturnType<typeof adminWorkspace>>,
+  TError = ErrorType<AdminWorkspace400 | AdminWorkspace401 | AdminWorkspace403 | AdminWorkspace404>,
+>(
+  workspaceId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminWorkspace>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getAdminWorkspaceQueryKey(workspaceId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof adminWorkspace>>> = ({ signal }) =>
+    adminWorkspace(workspaceId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: workspaceId !== null && workspaceId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof adminWorkspace>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type AdminWorkspaceQueryResult = NonNullable<Awaited<ReturnType<typeof adminWorkspace>>>;
+export type AdminWorkspaceQueryError = ErrorType<
+  AdminWorkspace400 | AdminWorkspace401 | AdminWorkspace403 | AdminWorkspace404
+>;
+
+/** @summary One workspace's card (journaled) */
+export function useAdminWorkspace<
+  TData = Awaited<ReturnType<typeof adminWorkspace>>,
+  TError = ErrorType<AdminWorkspace400 | AdminWorkspace401 | AdminWorkspace403 | AdminWorkspace404>,
+>(
+  workspaceId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminWorkspace>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminWorkspace>>,
+          TError,
+          Awaited<ReturnType<typeof adminWorkspace>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary One workspace's card (journaled) */
+export function useAdminWorkspace<
+  TData = Awaited<ReturnType<typeof adminWorkspace>>,
+  TError = ErrorType<AdminWorkspace400 | AdminWorkspace401 | AdminWorkspace403 | AdminWorkspace404>,
+>(
+  workspaceId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminWorkspace>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof adminWorkspace>>,
+          TError,
+          Awaited<ReturnType<typeof adminWorkspace>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary One workspace's card (journaled) */
+export function useAdminWorkspace<
+  TData = Awaited<ReturnType<typeof adminWorkspace>>,
+  TError = ErrorType<AdminWorkspace400 | AdminWorkspace401 | AdminWorkspace403 | AdminWorkspace404>,
+>(
+  workspaceId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminWorkspace>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary One workspace's card (journaled) */
+export function useAdminWorkspace<
+  TData = Awaited<ReturnType<typeof adminWorkspace>>,
+  TError = ErrorType<AdminWorkspace400 | AdminWorkspace401 | AdminWorkspace403 | AdminWorkspace404>,
+>(
+  workspaceId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof adminWorkspace>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getAdminWorkspaceQueryOptions(workspaceId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getAdminAuditUrl = (params?: AdminAuditParams) => {
   const normalizedParams = new URLSearchParams();
@@ -10347,6 +11206,862 @@ export const useFilesSign = <TError = ErrorType<FilesSign400>, TContext = unknow
   TContext
 > => {
   return useMutation(getFilesSignMutationOptions(options), queryClient);
+};
+
+export const getGithubGetConnectionUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/github`;
+};
+
+/**
+ * `disconnected` also when the caller may not see the connected repository. Those who manage the connection always see it.
+ * @summary Get the GitHub connection of a project
+ */
+export const githubGetConnection = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<GithubGetConnection200> => {
+  return apiFetch<GithubGetConnection200>(getGithubGetConnectionUrl(slug, key), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getGithubGetConnectionQueryKey = (slug: string, key: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/github`] as const;
+};
+
+export const getGithubGetConnectionQueryOptions = <
+  TData = Awaited<ReturnType<typeof githubGetConnection>>,
+  TError = ErrorType<
+    | GithubGetConnection400
+    | GithubGetConnection401
+    | GithubGetConnection404
+    | GithubGetConnection503
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof githubGetConnection>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGithubGetConnectionQueryKey(slug, key);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof githubGetConnection>>> = ({ signal }) =>
+    githubGetConnection(slug, key, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof githubGetConnection>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type GithubGetConnectionQueryResult = NonNullable<
+  Awaited<ReturnType<typeof githubGetConnection>>
+>;
+export type GithubGetConnectionQueryError = ErrorType<
+  GithubGetConnection400 | GithubGetConnection401 | GithubGetConnection404 | GithubGetConnection503
+>;
+
+/**
+ * `disconnected` also when the caller may not see the connected repository. Those who manage the connection always see it.
+ * @summary Get the GitHub connection of a project
+ */
+export function useGithubGetConnection<
+  TData = Awaited<ReturnType<typeof githubGetConnection>>,
+  TError = ErrorType<
+    | GithubGetConnection400
+    | GithubGetConnection401
+    | GithubGetConnection404
+    | GithubGetConnection503
+  >,
+>(
+  slug: string,
+  key: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof githubGetConnection>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof githubGetConnection>>,
+          TError,
+          Awaited<ReturnType<typeof githubGetConnection>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * `disconnected` also when the caller may not see the connected repository. Those who manage the connection always see it.
+ * @summary Get the GitHub connection of a project
+ */
+export function useGithubGetConnection<
+  TData = Awaited<ReturnType<typeof githubGetConnection>>,
+  TError = ErrorType<
+    | GithubGetConnection400
+    | GithubGetConnection401
+    | GithubGetConnection404
+    | GithubGetConnection503
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof githubGetConnection>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof githubGetConnection>>,
+          TError,
+          Awaited<ReturnType<typeof githubGetConnection>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * `disconnected` also when the caller may not see the connected repository. Those who manage the connection always see it.
+ * @summary Get the GitHub connection of a project
+ */
+export function useGithubGetConnection<
+  TData = Awaited<ReturnType<typeof githubGetConnection>>,
+  TError = ErrorType<
+    | GithubGetConnection400
+    | GithubGetConnection401
+    | GithubGetConnection404
+    | GithubGetConnection503
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof githubGetConnection>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/**
+ * `disconnected` also when the caller may not see the connected repository. Those who manage the connection always see it.
+ * @summary Get the GitHub connection of a project
+ */
+export function useGithubGetConnection<
+  TData = Awaited<ReturnType<typeof githubGetConnection>>,
+  TError = ErrorType<
+    | GithubGetConnection400
+    | GithubGetConnection401
+    | GithubGetConnection404
+    | GithubGetConnection503
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof githubGetConnection>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getGithubGetConnectionQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getGithubUpdateConnectionUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/github`;
+};
+
+/**
+ * A channel, a visibility or both; `visibility` needs the `repoId` it was chosen for. Under `CHANNEL` only the readers of the notification channel see the repository, and nobody while it has no channel.
+ * @summary Change the notification channel of the connected repository, or who sees it
+ */
+export const githubUpdateConnection = async (
+  slug: string,
+  key: string,
+  githubUpdateConnectionBody: GithubUpdateConnectionBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<void>(getGithubUpdateConnectionUrl(slug, key), {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(githubUpdateConnectionBody),
+  });
+};
+
+export const getGithubUpdateConnectionMutationKey = () => ['githubUpdateConnection'] as const;
+
+export const getGithubUpdateConnectionMutationOptions = <
+  TError = ErrorType<
+    | GithubUpdateConnection400
+    | GithubUpdateConnection401
+    | GithubUpdateConnection403
+    | GithubUpdateConnection404
+    | GithubUpdateConnection409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof githubUpdateConnection>>,
+    TError,
+    GithubUpdateConnectionMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof githubUpdateConnection>>,
+  TError,
+  GithubUpdateConnectionMutationVariables,
+  TContext
+> => {
+  const mutationKey = getGithubUpdateConnectionMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof githubUpdateConnection>>,
+    GithubUpdateConnectionMutationVariables
+  > = (props) => {
+    const { slug, key, data } = props ?? {};
+
+    return githubUpdateConnection(slug, key, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type GithubUpdateConnectionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof githubUpdateConnection>>
+>;
+export type GithubUpdateConnectionMutationBody = GithubUpdateConnectionBody;
+export type GithubUpdateConnectionMutationError = ErrorType<
+  | GithubUpdateConnection400
+  | GithubUpdateConnection401
+  | GithubUpdateConnection403
+  | GithubUpdateConnection404
+  | GithubUpdateConnection409
+>;
+export type GithubUpdateConnectionMutationVariables = {
+  slug: string;
+  key: string;
+  data: GithubUpdateConnectionBody;
+};
+
+/**
+ * A channel, a visibility or both; `visibility` needs the `repoId` it was chosen for. Under `CHANNEL` only the readers of the notification channel see the repository, and nobody while it has no channel.
+ * @summary Change the notification channel of the connected repository, or who sees it
+ */
+export const useGithubUpdateConnection = <
+  TError = ErrorType<
+    | GithubUpdateConnection400
+    | GithubUpdateConnection401
+    | GithubUpdateConnection403
+    | GithubUpdateConnection404
+    | GithubUpdateConnection409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof githubUpdateConnection>>,
+      TError,
+      GithubUpdateConnectionMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof githubUpdateConnection>>,
+  TError,
+  GithubUpdateConnectionMutationVariables,
+  TContext
+> => {
+  return useMutation(getGithubUpdateConnectionMutationOptions(options), queryClient);
+};
+
+export const getGithubStartConnectUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/github/connect`;
+};
+
+/**
+ * Send the browser to `url`. GitHub returns it to the project page with `#github_ticket=…` or `#github_error=<code>`.
+ * @summary Start connecting GitHub to a project
+ */
+export const githubStartConnect = async (
+  slug: string,
+  key: string,
+  githubStartConnectBody: GithubStartConnectBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<GithubStartConnect200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<GithubStartConnect200>(getGithubStartConnectUrl(slug, key), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(githubStartConnectBody),
+  });
+};
+
+export const getGithubStartConnectMutationKey = () => ['githubStartConnect'] as const;
+
+export const getGithubStartConnectMutationOptions = <
+  TError = ErrorType<
+    | GithubStartConnect400
+    | GithubStartConnect401
+    | GithubStartConnect403
+    | GithubStartConnect404
+    | GithubStartConnect409
+    | RateLimitedResponse
+    | GithubStartConnect502
+    | GithubStartConnect503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof githubStartConnect>>,
+    TError,
+    GithubStartConnectMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof githubStartConnect>>,
+  TError,
+  GithubStartConnectMutationVariables,
+  TContext
+> => {
+  const mutationKey = getGithubStartConnectMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof githubStartConnect>>,
+    GithubStartConnectMutationVariables
+  > = (props) => {
+    const { slug, key, data } = props ?? {};
+
+    return githubStartConnect(slug, key, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type GithubStartConnectMutationResult = NonNullable<
+  Awaited<ReturnType<typeof githubStartConnect>>
+>;
+export type GithubStartConnectMutationBody = GithubStartConnectBody;
+export type GithubStartConnectMutationError = ErrorType<
+  | GithubStartConnect400
+  | GithubStartConnect401
+  | GithubStartConnect403
+  | GithubStartConnect404
+  | GithubStartConnect409
+  | RateLimitedResponse
+  | GithubStartConnect502
+  | GithubStartConnect503
+>;
+export type GithubStartConnectMutationVariables = {
+  slug: string;
+  key: string;
+  data: GithubStartConnectBody;
+};
+
+/**
+ * Send the browser to `url`. GitHub returns it to the project page with `#github_ticket=…` or `#github_error=<code>`.
+ * @summary Start connecting GitHub to a project
+ */
+export const useGithubStartConnect = <
+  TError = ErrorType<
+    | GithubStartConnect400
+    | GithubStartConnect401
+    | GithubStartConnect403
+    | GithubStartConnect404
+    | GithubStartConnect409
+    | RateLimitedResponse
+    | GithubStartConnect502
+    | GithubStartConnect503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof githubStartConnect>>,
+      TError,
+      GithubStartConnectMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof githubStartConnect>>,
+  TError,
+  GithubStartConnectMutationVariables,
+  TContext
+> => {
+  return useMutation(getGithubStartConnectMutationOptions(options), queryClient);
+};
+
+export const getGithubCompleteConnectUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/github/connect/complete`;
+};
+
+/**
+ * Spends the one-time ticket of the return address. `choosing`: read the repositories from the connection. `install`: send the browser to `url` to install the App first.
+ * @summary Finish connecting GitHub after the return
+ */
+export const githubCompleteConnect = async (
+  slug: string,
+  key: string,
+  githubCompleteConnectBody: GithubCompleteConnectBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<GithubCompleteConnect200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<GithubCompleteConnect200>(getGithubCompleteConnectUrl(slug, key), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(githubCompleteConnectBody),
+  });
+};
+
+export const getGithubCompleteConnectMutationKey = () => ['githubCompleteConnect'] as const;
+
+export const getGithubCompleteConnectMutationOptions = <
+  TError = ErrorType<
+    | GithubCompleteConnect400
+    | GithubCompleteConnect401
+    | GithubCompleteConnect403
+    | GithubCompleteConnect404
+    | GithubCompleteConnect409
+    | RateLimitedResponse
+    | GithubCompleteConnect502
+    | GithubCompleteConnect503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof githubCompleteConnect>>,
+    TError,
+    GithubCompleteConnectMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof githubCompleteConnect>>,
+  TError,
+  GithubCompleteConnectMutationVariables,
+  TContext
+> => {
+  const mutationKey = getGithubCompleteConnectMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof githubCompleteConnect>>,
+    GithubCompleteConnectMutationVariables
+  > = (props) => {
+    const { slug, key, data } = props ?? {};
+
+    return githubCompleteConnect(slug, key, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type GithubCompleteConnectMutationResult = NonNullable<
+  Awaited<ReturnType<typeof githubCompleteConnect>>
+>;
+export type GithubCompleteConnectMutationBody = GithubCompleteConnectBody;
+export type GithubCompleteConnectMutationError = ErrorType<
+  | GithubCompleteConnect400
+  | GithubCompleteConnect401
+  | GithubCompleteConnect403
+  | GithubCompleteConnect404
+  | GithubCompleteConnect409
+  | RateLimitedResponse
+  | GithubCompleteConnect502
+  | GithubCompleteConnect503
+>;
+export type GithubCompleteConnectMutationVariables = {
+  slug: string;
+  key: string;
+  data: GithubCompleteConnectBody;
+};
+
+/**
+ * Spends the one-time ticket of the return address. `choosing`: read the repositories from the connection. `install`: send the browser to `url` to install the App first.
+ * @summary Finish connecting GitHub after the return
+ */
+export const useGithubCompleteConnect = <
+  TError = ErrorType<
+    | GithubCompleteConnect400
+    | GithubCompleteConnect401
+    | GithubCompleteConnect403
+    | GithubCompleteConnect404
+    | GithubCompleteConnect409
+    | RateLimitedResponse
+    | GithubCompleteConnect502
+    | GithubCompleteConnect503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof githubCompleteConnect>>,
+      TError,
+      GithubCompleteConnectMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof githubCompleteConnect>>,
+  TError,
+  GithubCompleteConnectMutationVariables,
+  TContext
+> => {
+  return useMutation(getGithubCompleteConnectMutationOptions(options), queryClient);
+};
+
+export const getGithubConnectRepositoryUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/github/repository`;
+};
+
+/**
+ * One of the `candidates` of the connection. A project has one repository, and a repository one project: disconnect first to choose another. `visibility` says who sees it from the start: without it, only the readers of the notification channel (`CHANNEL`).
+ * @summary Connect a repository to a project
+ */
+export const githubConnectRepository = async (
+  slug: string,
+  key: string,
+  githubConnectRepositoryBody: GithubConnectRepositoryBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<void>(getGithubConnectRepositoryUrl(slug, key), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(githubConnectRepositoryBody),
+  });
+};
+
+export const getGithubConnectRepositoryMutationKey = () => ['githubConnectRepository'] as const;
+
+export const getGithubConnectRepositoryMutationOptions = <
+  TError = ErrorType<
+    | GithubConnectRepository400
+    | GithubConnectRepository401
+    | GithubConnectRepository403
+    | GithubConnectRepository404
+    | GithubConnectRepository409
+    | RateLimitedResponse
+    | GithubConnectRepository502
+    | GithubConnectRepository503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof githubConnectRepository>>,
+    TError,
+    GithubConnectRepositoryMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof githubConnectRepository>>,
+  TError,
+  GithubConnectRepositoryMutationVariables,
+  TContext
+> => {
+  const mutationKey = getGithubConnectRepositoryMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof githubConnectRepository>>,
+    GithubConnectRepositoryMutationVariables
+  > = (props) => {
+    const { slug, key, data } = props ?? {};
+
+    return githubConnectRepository(slug, key, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type GithubConnectRepositoryMutationResult = NonNullable<
+  Awaited<ReturnType<typeof githubConnectRepository>>
+>;
+export type GithubConnectRepositoryMutationBody = GithubConnectRepositoryBody;
+export type GithubConnectRepositoryMutationError = ErrorType<
+  | GithubConnectRepository400
+  | GithubConnectRepository401
+  | GithubConnectRepository403
+  | GithubConnectRepository404
+  | GithubConnectRepository409
+  | RateLimitedResponse
+  | GithubConnectRepository502
+  | GithubConnectRepository503
+>;
+export type GithubConnectRepositoryMutationVariables = {
+  slug: string;
+  key: string;
+  data: GithubConnectRepositoryBody;
+};
+
+/**
+ * One of the `candidates` of the connection. A project has one repository, and a repository one project: disconnect first to choose another. `visibility` says who sees it from the start: without it, only the readers of the notification channel (`CHANNEL`).
+ * @summary Connect a repository to a project
+ */
+export const useGithubConnectRepository = <
+  TError = ErrorType<
+    | GithubConnectRepository400
+    | GithubConnectRepository401
+    | GithubConnectRepository403
+    | GithubConnectRepository404
+    | GithubConnectRepository409
+    | RateLimitedResponse
+    | GithubConnectRepository502
+    | GithubConnectRepository503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof githubConnectRepository>>,
+      TError,
+      GithubConnectRepositoryMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof githubConnectRepository>>,
+  TError,
+  GithubConnectRepositoryMutationVariables,
+  TContext
+> => {
+  return useMutation(getGithubConnectRepositoryMutationOptions(options), queryClient);
+};
+
+export const getGithubDisconnectRepositoryUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/github/repository`;
+};
+
+/**
+ * Does nothing when no repository is connected.
+ * @summary Disconnect the repository of a project
+ */
+export const githubDisconnectRepository = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getGithubDisconnectRepositoryUrl(slug, key), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getGithubDisconnectRepositoryMutationKey = () =>
+  ['githubDisconnectRepository'] as const;
+
+export const getGithubDisconnectRepositoryMutationOptions = <
+  TError = ErrorType<
+    | GithubDisconnectRepository400
+    | GithubDisconnectRepository401
+    | GithubDisconnectRepository403
+    | GithubDisconnectRepository404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof githubDisconnectRepository>>,
+    TError,
+    GithubDisconnectRepositoryMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof githubDisconnectRepository>>,
+  TError,
+  GithubDisconnectRepositoryMutationVariables,
+  TContext
+> => {
+  const mutationKey = getGithubDisconnectRepositoryMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof githubDisconnectRepository>>,
+    GithubDisconnectRepositoryMutationVariables
+  > = (props) => {
+    const { slug, key } = props ?? {};
+
+    return githubDisconnectRepository(slug, key, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type GithubDisconnectRepositoryMutationResult = NonNullable<
+  Awaited<ReturnType<typeof githubDisconnectRepository>>
+>;
+
+export type GithubDisconnectRepositoryMutationError = ErrorType<
+  | GithubDisconnectRepository400
+  | GithubDisconnectRepository401
+  | GithubDisconnectRepository403
+  | GithubDisconnectRepository404
+>;
+export type GithubDisconnectRepositoryMutationVariables = { slug: string; key: string };
+
+/**
+ * Does nothing when no repository is connected.
+ * @summary Disconnect the repository of a project
+ */
+export const useGithubDisconnectRepository = <
+  TError = ErrorType<
+    | GithubDisconnectRepository400
+    | GithubDisconnectRepository401
+    | GithubDisconnectRepository403
+    | GithubDisconnectRepository404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof githubDisconnectRepository>>,
+      TError,
+      GithubDisconnectRepositoryMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof githubDisconnectRepository>>,
+  TError,
+  GithubDisconnectRepositoryMutationVariables,
+  TContext
+> => {
+  return useMutation(getGithubDisconnectRepositoryMutationOptions(options), queryClient);
 };
 
 export const getHealthLiveUrl = () => {
@@ -14467,7 +16182,7 @@ export const getNotificationListUrl = (params?: NotificationListParams) => {
 };
 
 /**
- * Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+ * Only the caller’s own notifications. `message` is null when its channel is no longer readable, `task` when the task is gone or no longer readable. Page with `nextCursor`.
  * @summary Your notifications, newest first
  */
 export const notificationList = async (
@@ -14512,7 +16227,7 @@ export type NotificationListQueryResult = NonNullable<Awaited<ReturnType<typeof 
 export type NotificationListQueryError = ErrorType<NotificationList400 | NotificationList401>;
 
 /**
- * Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+ * Only the caller’s own notifications. `message` is null when its channel is no longer readable, `task` when the task is gone or no longer readable. Page with `nextCursor`.
  * @summary Your notifications, newest first
  */
 export function useNotificationList<
@@ -14535,7 +16250,7 @@ export function useNotificationList<
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
- * Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+ * Only the caller’s own notifications. `message` is null when its channel is no longer readable, `task` when the task is gone or no longer readable. Page with `nextCursor`.
  * @summary Your notifications, newest first
  */
 export function useNotificationList<
@@ -14558,7 +16273,7 @@ export function useNotificationList<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
- * Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+ * Only the caller’s own notifications. `message` is null when its channel is no longer readable, `task` when the task is gone or no longer readable. Page with `nextCursor`.
  * @summary Your notifications, newest first
  */
 export function useNotificationList<
@@ -14573,7 +16288,7 @@ export function useNotificationList<
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 /**
- * Only the caller’s own notifications. `message` is null when its channel is no longer readable. Page with `nextCursor`.
+ * Only the caller’s own notifications. `message` is null when its channel is no longer readable, `task` when the task is gone or no longer readable. Page with `nextCursor`.
  * @summary Your notifications, newest first
  */
 export function useNotificationList<
@@ -14595,6 +16310,310 @@ export function useNotificationList<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getNotificationGetUnreadCountUrl = () => {
+  return `/api/notifications/unread-count`;
+};
+
+/**
+ * @summary How many unread notifications you have
+ */
+export const notificationGetUnreadCount = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<NotificationGetUnreadCount200> => {
+  return apiFetch<NotificationGetUnreadCount200>(getNotificationGetUnreadCountUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getNotificationGetUnreadCountQueryKey = () => {
+  return [`/api/notifications/unread-count`] as const;
+};
+
+export const getNotificationGetUnreadCountQueryOptions = <
+  TData = Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+  TError = ErrorType<NotificationGetUnreadCount401>,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<Awaited<ReturnType<typeof notificationGetUnreadCount>>, TError, TData>
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getNotificationGetUnreadCountQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof notificationGetUnreadCount>>> = ({
+    signal,
+  }) => notificationGetUnreadCount({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData, TError> };
+};
+
+export type NotificationGetUnreadCountQueryResult = NonNullable<
+  Awaited<ReturnType<typeof notificationGetUnreadCount>>
+>;
+export type NotificationGetUnreadCountQueryError = ErrorType<NotificationGetUnreadCount401>;
+
+/** @summary How many unread notifications you have */
+export function useNotificationGetUnreadCount<
+  TData = Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+  TError = ErrorType<NotificationGetUnreadCount401>,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof notificationGetUnreadCount>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+          TError,
+          Awaited<ReturnType<typeof notificationGetUnreadCount>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary How many unread notifications you have */
+export function useNotificationGetUnreadCount<
+  TData = Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+  TError = ErrorType<NotificationGetUnreadCount401>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof notificationGetUnreadCount>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+          TError,
+          Awaited<ReturnType<typeof notificationGetUnreadCount>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary How many unread notifications you have */
+export function useNotificationGetUnreadCount<
+  TData = Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+  TError = ErrorType<NotificationGetUnreadCount401>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof notificationGetUnreadCount>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary How many unread notifications you have */
+export function useNotificationGetUnreadCount<
+  TData = Awaited<ReturnType<typeof notificationGetUnreadCount>>,
+  TError = ErrorType<NotificationGetUnreadCount401>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof notificationGetUnreadCount>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getNotificationGetUnreadCountQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getNotificationMarkAllReadUrl = () => {
+  return `/api/notifications/read-all`;
+};
+
+/**
+ * Marks every unread notification created at or before this request read at that instant. A notification created after the click stays unread. Repeating the request is safe: it answers how many rows this request marked and emits no event when that is zero.
+ * @summary Read all your notifications
+ */
+export const notificationMarkAllRead = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<NotificationMarkAllRead200> => {
+  return apiFetch<NotificationMarkAllRead200>(getNotificationMarkAllReadUrl(), {
+    ...options,
+    method: 'PATCH',
+  });
+};
+
+export const getNotificationMarkAllReadMutationKey = () => ['notificationMarkAllRead'] as const;
+
+export const getNotificationMarkAllReadMutationOptions = <
+  TError = ErrorType<NotificationMarkAllRead401>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof notificationMarkAllRead>>,
+    TError,
+    void,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof notificationMarkAllRead>>,
+  TError,
+  void,
+  TContext
+> => {
+  const mutationKey = getNotificationMarkAllReadMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof notificationMarkAllRead>>,
+    void
+  > = () => {
+    return notificationMarkAllRead(requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type NotificationMarkAllReadMutationResult = NonNullable<
+  Awaited<ReturnType<typeof notificationMarkAllRead>>
+>;
+
+export type NotificationMarkAllReadMutationError = ErrorType<NotificationMarkAllRead401>;
+
+/**
+ * Marks every unread notification created at or before this request read at that instant. A notification created after the click stays unread. Repeating the request is safe: it answers how many rows this request marked and emits no event when that is zero.
+ * @summary Read all your notifications
+ */
+export const useNotificationMarkAllRead = <
+  TError = ErrorType<NotificationMarkAllRead401>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof notificationMarkAllRead>>,
+      TError,
+      void,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof notificationMarkAllRead>>,
+  TError,
+  void,
+  TContext
+> => {
+  return useMutation(getNotificationMarkAllReadMutationOptions(options), queryClient);
+};
+
+export const getNotificationMarkReadUrl = (id: string) => {
+  return `/api/notifications/${encodeURIComponent(String(id))}/read`;
+};
+
+/**
+ * Marks the caller’s own notification read. The same request repeated keeps the first readAt and emits no second event. Somebody else’s notification is indistinguishable from one that does not exist and answers 404.
+ * @summary Read one of your notifications
+ */
+export const notificationMarkRead = async (
+  id: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<NotificationMarkRead200> => {
+  return apiFetch<NotificationMarkRead200>(getNotificationMarkReadUrl(id), {
+    ...options,
+    method: 'PATCH',
+  });
+};
+
+export const getNotificationMarkReadMutationKey = () => ['notificationMarkRead'] as const;
+
+export const getNotificationMarkReadMutationOptions = <
+  TError = ErrorType<NotificationMarkRead400 | NotificationMarkRead401 | NotificationMarkRead404>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof notificationMarkRead>>,
+    TError,
+    NotificationMarkReadMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof notificationMarkRead>>,
+  TError,
+  NotificationMarkReadMutationVariables,
+  TContext
+> => {
+  const mutationKey = getNotificationMarkReadMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof notificationMarkRead>>,
+    NotificationMarkReadMutationVariables
+  > = (props) => {
+    const { id } = props ?? {};
+
+    return notificationMarkRead(id, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type NotificationMarkReadMutationResult = NonNullable<
+  Awaited<ReturnType<typeof notificationMarkRead>>
+>;
+
+export type NotificationMarkReadMutationError = ErrorType<
+  NotificationMarkRead400 | NotificationMarkRead401 | NotificationMarkRead404
+>;
+export type NotificationMarkReadMutationVariables = { id: string };
+
+/**
+ * Marks the caller’s own notification read. The same request repeated keeps the first readAt and emits no second event. Somebody else’s notification is indistinguishable from one that does not exist and answers 404.
+ * @summary Read one of your notifications
+ */
+export const useNotificationMarkRead = <
+  TError = ErrorType<NotificationMarkRead400 | NotificationMarkRead401 | NotificationMarkRead404>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof notificationMarkRead>>,
+      TError,
+      NotificationMarkReadMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof notificationMarkRead>>,
+  TError,
+  NotificationMarkReadMutationVariables,
+  TContext
+> => {
+  return useMutation(getNotificationMarkReadMutationOptions(options), queryClient);
+};
 
 export const getNotificationLevelGetUrl = (channelId: string) => {
   return `/api/channels/${encodeURIComponent(String(channelId))}/notification-level`;
@@ -14849,6 +16868,481 @@ export const useNotificationLevelSet = <
   TContext
 > => {
   return useMutation(getNotificationLevelSetMutationOptions(options), queryClient);
+};
+
+export const getNotificationLevelResetUrl = (channelId: string) => {
+  return `/api/channels/${encodeURIComponent(String(channelId))}/notification-level`;
+};
+
+/**
+ * The level of its project applies again, or the default.
+ * @summary Remove the channel’s own notification level for the current user
+ */
+export const notificationLevelReset = async (
+  channelId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getNotificationLevelResetUrl(channelId), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getNotificationLevelResetMutationKey = () => ['notificationLevelReset'] as const;
+
+export const getNotificationLevelResetMutationOptions = <
+  TError = ErrorType<
+    NotificationLevelReset400 | NotificationLevelReset401 | NotificationLevelReset404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof notificationLevelReset>>,
+    TError,
+    NotificationLevelResetMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof notificationLevelReset>>,
+  TError,
+  NotificationLevelResetMutationVariables,
+  TContext
+> => {
+  const mutationKey = getNotificationLevelResetMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof notificationLevelReset>>,
+    NotificationLevelResetMutationVariables
+  > = (props) => {
+    const { channelId } = props ?? {};
+
+    return notificationLevelReset(channelId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type NotificationLevelResetMutationResult = NonNullable<
+  Awaited<ReturnType<typeof notificationLevelReset>>
+>;
+
+export type NotificationLevelResetMutationError = ErrorType<
+  NotificationLevelReset400 | NotificationLevelReset401 | NotificationLevelReset404
+>;
+export type NotificationLevelResetMutationVariables = { channelId: string };
+
+/**
+ * The level of its project applies again, or the default.
+ * @summary Remove the channel’s own notification level for the current user
+ */
+export const useNotificationLevelReset = <
+  TError = ErrorType<
+    NotificationLevelReset400 | NotificationLevelReset401 | NotificationLevelReset404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof notificationLevelReset>>,
+      TError,
+      NotificationLevelResetMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof notificationLevelReset>>,
+  TError,
+  NotificationLevelResetMutationVariables,
+  TContext
+> => {
+  return useMutation(getNotificationLevelResetMutationOptions(options), queryClient);
+};
+
+export const getProjectNotificationLevelGetUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/notification-level`;
+};
+
+/**
+ * @summary Read the notification level of a project for the current user
+ */
+export const projectNotificationLevelGet = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<NotificationLevelResponse> => {
+  return apiFetch<NotificationLevelResponse>(getProjectNotificationLevelGetUrl(slug, key), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getProjectNotificationLevelGetQueryKey = (slug: string, key: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/notification-level`] as const;
+};
+
+export const getProjectNotificationLevelGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof projectNotificationLevelGet>>,
+  TError = ErrorType<
+    ProjectNotificationLevelGet400 | ProjectNotificationLevelGet401 | ProjectNotificationLevelGet404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectNotificationLevelGet>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getProjectNotificationLevelGetQueryKey(slug, key);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof projectNotificationLevelGet>>> = ({
+    signal,
+  }) => projectNotificationLevelGet(slug, key, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof projectNotificationLevelGet>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type ProjectNotificationLevelGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof projectNotificationLevelGet>>
+>;
+export type ProjectNotificationLevelGetQueryError = ErrorType<
+  ProjectNotificationLevelGet400 | ProjectNotificationLevelGet401 | ProjectNotificationLevelGet404
+>;
+
+/** @summary Read the notification level of a project for the current user */
+export function useProjectNotificationLevelGet<
+  TData = Awaited<ReturnType<typeof projectNotificationLevelGet>>,
+  TError = ErrorType<
+    ProjectNotificationLevelGet400 | ProjectNotificationLevelGet401 | ProjectNotificationLevelGet404
+  >,
+>(
+  slug: string,
+  key: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectNotificationLevelGet>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof projectNotificationLevelGet>>,
+          TError,
+          Awaited<ReturnType<typeof projectNotificationLevelGet>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Read the notification level of a project for the current user */
+export function useProjectNotificationLevelGet<
+  TData = Awaited<ReturnType<typeof projectNotificationLevelGet>>,
+  TError = ErrorType<
+    ProjectNotificationLevelGet400 | ProjectNotificationLevelGet401 | ProjectNotificationLevelGet404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectNotificationLevelGet>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof projectNotificationLevelGet>>,
+          TError,
+          Awaited<ReturnType<typeof projectNotificationLevelGet>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Read the notification level of a project for the current user */
+export function useProjectNotificationLevelGet<
+  TData = Awaited<ReturnType<typeof projectNotificationLevelGet>>,
+  TError = ErrorType<
+    ProjectNotificationLevelGet400 | ProjectNotificationLevelGet401 | ProjectNotificationLevelGet404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectNotificationLevelGet>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Read the notification level of a project for the current user */
+export function useProjectNotificationLevelGet<
+  TData = Awaited<ReturnType<typeof projectNotificationLevelGet>>,
+  TError = ErrorType<
+    ProjectNotificationLevelGet400 | ProjectNotificationLevelGet401 | ProjectNotificationLevelGet404
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof projectNotificationLevelGet>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getProjectNotificationLevelGetQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getProjectNotificationLevelSetUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/notification-level`;
+};
+
+/**
+ * Applies to the messages of the project channels that have no level of their own. Notifications addressed to the person (a task, a review, a standup) do not follow it.
+ * @summary Set the notification level of a project for the current user
+ */
+export const projectNotificationLevelSet = async (
+  slug: string,
+  key: string,
+  setNotificationLevelRequest: SetNotificationLevelRequest,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<NotificationLevelResponse> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<NotificationLevelResponse>(getProjectNotificationLevelSetUrl(slug, key), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(setNotificationLevelRequest),
+  });
+};
+
+export const getProjectNotificationLevelSetMutationKey = () =>
+  ['projectNotificationLevelSet'] as const;
+
+export const getProjectNotificationLevelSetMutationOptions = <
+  TError = ErrorType<
+    ProjectNotificationLevelSet400 | ProjectNotificationLevelSet401 | ProjectNotificationLevelSet404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof projectNotificationLevelSet>>,
+    TError,
+    ProjectNotificationLevelSetMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof projectNotificationLevelSet>>,
+  TError,
+  ProjectNotificationLevelSetMutationVariables,
+  TContext
+> => {
+  const mutationKey = getProjectNotificationLevelSetMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof projectNotificationLevelSet>>,
+    ProjectNotificationLevelSetMutationVariables
+  > = (props) => {
+    const { slug, key, data } = props ?? {};
+
+    return projectNotificationLevelSet(slug, key, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ProjectNotificationLevelSetMutationResult = NonNullable<
+  Awaited<ReturnType<typeof projectNotificationLevelSet>>
+>;
+export type ProjectNotificationLevelSetMutationBody = SetNotificationLevelRequest;
+export type ProjectNotificationLevelSetMutationError = ErrorType<
+  ProjectNotificationLevelSet400 | ProjectNotificationLevelSet401 | ProjectNotificationLevelSet404
+>;
+export type ProjectNotificationLevelSetMutationVariables = {
+  slug: string;
+  key: string;
+  data: SetNotificationLevelRequest;
+};
+
+/**
+ * Applies to the messages of the project channels that have no level of their own. Notifications addressed to the person (a task, a review, a standup) do not follow it.
+ * @summary Set the notification level of a project for the current user
+ */
+export const useProjectNotificationLevelSet = <
+  TError = ErrorType<
+    ProjectNotificationLevelSet400 | ProjectNotificationLevelSet401 | ProjectNotificationLevelSet404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof projectNotificationLevelSet>>,
+      TError,
+      ProjectNotificationLevelSetMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof projectNotificationLevelSet>>,
+  TError,
+  ProjectNotificationLevelSetMutationVariables,
+  TContext
+> => {
+  return useMutation(getProjectNotificationLevelSetMutationOptions(options), queryClient);
+};
+
+export const getProjectNotificationLevelResetUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/notification-level`;
+};
+
+/**
+ * @summary Remove the notification level of a project for the current user
+ */
+export const projectNotificationLevelReset = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getProjectNotificationLevelResetUrl(slug, key), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getProjectNotificationLevelResetMutationKey = () =>
+  ['projectNotificationLevelReset'] as const;
+
+export const getProjectNotificationLevelResetMutationOptions = <
+  TError = ErrorType<
+    | ProjectNotificationLevelReset400
+    | ProjectNotificationLevelReset401
+    | ProjectNotificationLevelReset404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof projectNotificationLevelReset>>,
+    TError,
+    ProjectNotificationLevelResetMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof projectNotificationLevelReset>>,
+  TError,
+  ProjectNotificationLevelResetMutationVariables,
+  TContext
+> => {
+  const mutationKey = getProjectNotificationLevelResetMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof projectNotificationLevelReset>>,
+    ProjectNotificationLevelResetMutationVariables
+  > = (props) => {
+    const { slug, key } = props ?? {};
+
+    return projectNotificationLevelReset(slug, key, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ProjectNotificationLevelResetMutationResult = NonNullable<
+  Awaited<ReturnType<typeof projectNotificationLevelReset>>
+>;
+
+export type ProjectNotificationLevelResetMutationError = ErrorType<
+  | ProjectNotificationLevelReset400
+  | ProjectNotificationLevelReset401
+  | ProjectNotificationLevelReset404
+>;
+export type ProjectNotificationLevelResetMutationVariables = { slug: string; key: string };
+
+/** @summary Remove the notification level of a project for the current user */
+export const useProjectNotificationLevelReset = <
+  TError = ErrorType<
+    | ProjectNotificationLevelReset400
+    | ProjectNotificationLevelReset401
+    | ProjectNotificationLevelReset404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof projectNotificationLevelReset>>,
+      TError,
+      ProjectNotificationLevelResetMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof projectNotificationLevelReset>>,
+  TError,
+  ProjectNotificationLevelResetMutationVariables,
+  TContext
+> => {
+  return useMutation(getProjectNotificationLevelResetMutationOptions(options), queryClient);
 };
 
 export const getPinsListUrl = (channelId: string) => {
@@ -18978,6 +21472,7 @@ export const getAiRequestCreateMutationOptions = <
     | AiRequestCreate404
     | RateLimitedResponse
     | AiQuotaExhaustedResponse
+    | AiRequestCreate503
   >,
   TContext = unknown,
 >(options?: {
@@ -19024,6 +21519,7 @@ export type AiRequestCreateMutationError = ErrorType<
   | AiRequestCreate404
   | RateLimitedResponse
   | AiQuotaExhaustedResponse
+  | AiRequestCreate503
 >;
 export type AiRequestCreateMutationVariables = { data: AiRequestCreateBody };
 
@@ -19036,6 +21532,7 @@ export const useAiRequestCreate = <
     | AiRequestCreate404
     | RateLimitedResponse
     | AiQuotaExhaustedResponse
+    | AiRequestCreate503
   >,
   TContext = unknown,
 >(
@@ -19734,6 +22231,120 @@ export function useWorkspaceGetBySlug<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getWorkspaceUpdateUrl = (slug: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}`;
+};
+
+/**
+ * @summary Update a workspace
+ */
+export const workspaceUpdate = async (
+  slug: string,
+  workspaceUpdateBody: WorkspaceUpdateBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<WorkspaceUpdate200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<WorkspaceUpdate200>(getWorkspaceUpdateUrl(slug), {
+    ...options,
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(workspaceUpdateBody),
+  });
+};
+
+export const getWorkspaceUpdateMutationKey = () => ['workspaceUpdate'] as const;
+
+export const getWorkspaceUpdateMutationOptions = <
+  TError = ErrorType<
+    WorkspaceUpdate400 | WorkspaceUpdate401 | WorkspaceUpdate403 | WorkspaceUpdate404
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof workspaceUpdate>>,
+    TError,
+    WorkspaceUpdateMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof workspaceUpdate>>,
+  TError,
+  WorkspaceUpdateMutationVariables,
+  TContext
+> => {
+  const mutationKey = getWorkspaceUpdateMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof workspaceUpdate>>,
+    WorkspaceUpdateMutationVariables
+  > = (props) => {
+    const { slug, data } = props ?? {};
+
+    return workspaceUpdate(slug, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WorkspaceUpdateMutationResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceUpdate>>
+>;
+export type WorkspaceUpdateMutationBody = WorkspaceUpdateBody;
+export type WorkspaceUpdateMutationError = ErrorType<
+  WorkspaceUpdate400 | WorkspaceUpdate401 | WorkspaceUpdate403 | WorkspaceUpdate404
+>;
+export type WorkspaceUpdateMutationVariables = { slug: string; data: WorkspaceUpdateBody };
+
+/** @summary Update a workspace */
+export const useWorkspaceUpdate = <
+  TError = ErrorType<
+    WorkspaceUpdate400 | WorkspaceUpdate401 | WorkspaceUpdate403 | WorkspaceUpdate404
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof workspaceUpdate>>,
+      TError,
+      WorkspaceUpdateMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof workspaceUpdate>>,
+  TError,
+  WorkspaceUpdateMutationVariables,
+  TContext
+> => {
+  return useMutation(getWorkspaceUpdateMutationOptions(options), queryClient);
+};
 
 export const getWorkspaceListMembersUrl = (slug: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/members`;
@@ -21767,6 +24378,112 @@ export const useInviteCreate = <
   TContext
 > => {
   return useMutation(getInviteCreateMutationOptions(options), queryClient);
+};
+
+export const getWorkspaceTransferOwnershipUrl = (slug: string, userId: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/members/${encodeURIComponent(String(userId))}/ownership`;
+};
+
+/**
+ * @summary Transfer the workspace to a member; the former owner becomes an admin
+ */
+export const workspaceTransferOwnership = async (
+  slug: string,
+  userId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<WorkspaceTransferOwnership200> => {
+  return apiFetch<WorkspaceTransferOwnership200>(getWorkspaceTransferOwnershipUrl(slug, userId), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getWorkspaceTransferOwnershipMutationKey = () =>
+  ['workspaceTransferOwnership'] as const;
+
+export const getWorkspaceTransferOwnershipMutationOptions = <
+  TError = ErrorType<
+    | WorkspaceTransferOwnership400
+    | WorkspaceTransferOwnership401
+    | WorkspaceTransferOwnership403
+    | WorkspaceTransferOwnership404
+    | WorkspaceTransferOwnership409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof workspaceTransferOwnership>>,
+    TError,
+    WorkspaceTransferOwnershipMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof workspaceTransferOwnership>>,
+  TError,
+  WorkspaceTransferOwnershipMutationVariables,
+  TContext
+> => {
+  const mutationKey = getWorkspaceTransferOwnershipMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof workspaceTransferOwnership>>,
+    WorkspaceTransferOwnershipMutationVariables
+  > = (props) => {
+    const { slug, userId } = props ?? {};
+
+    return workspaceTransferOwnership(slug, userId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type WorkspaceTransferOwnershipMutationResult = NonNullable<
+  Awaited<ReturnType<typeof workspaceTransferOwnership>>
+>;
+
+export type WorkspaceTransferOwnershipMutationError = ErrorType<
+  | WorkspaceTransferOwnership400
+  | WorkspaceTransferOwnership401
+  | WorkspaceTransferOwnership403
+  | WorkspaceTransferOwnership404
+  | WorkspaceTransferOwnership409
+>;
+export type WorkspaceTransferOwnershipMutationVariables = { slug: string; userId: string };
+
+/** @summary Transfer the workspace to a member; the former owner becomes an admin */
+export const useWorkspaceTransferOwnership = <
+  TError = ErrorType<
+    | WorkspaceTransferOwnership400
+    | WorkspaceTransferOwnership401
+    | WorkspaceTransferOwnership403
+    | WorkspaceTransferOwnership404
+    | WorkspaceTransferOwnership409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof workspaceTransferOwnership>>,
+      TError,
+      WorkspaceTransferOwnershipMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof workspaceTransferOwnership>>,
+  TError,
+  WorkspaceTransferOwnershipMutationVariables,
+  TContext
+> => {
+  return useMutation(getWorkspaceTransferOwnershipMutationOptions(options), queryClient);
 };
 
 export const getInvitePreviewUrl = () => {

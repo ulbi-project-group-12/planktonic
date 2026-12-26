@@ -3,10 +3,25 @@
 import { Logger } from '@nestjs/common';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { APIConnectionError, APIConnectionTimeoutError, APIUserAbortError } from 'openai';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
+import {
+  FakeChat,
+  type FakeReply,
+  fails,
+  failsIn200,
+  says,
+} from '../../../test/fixtures/fake-chat.js';
 import { validateWorkerEnv } from '../../core/config/worker-env.js';
 import { AiNotConfiguredError, AiResponseInvalidError } from './ai-errors.js';
+import {
+  AiModelUnavailableError,
+  classifyAiFailure,
+  classifyModelFailure,
+  rootOf,
+  spentTokens,
+} from './ai-failure.js';
 import {
   AI_DEFAULT_MAX_OUTPUT_TOKENS,
   AiProvider,
@@ -116,7 +131,10 @@ const gate = {
   acquire: vi.fn<ProviderGate['acquire']>(),
   throttled: vi.fn<ProviderGate['throttled']>(),
   succeeded: vi.fn<ProviderGate['succeeded']>(),
+  settle: vi.fn<ProviderGate['settle']>(),
 };
+/** The day the gate counted the call in. */
+const DAY = 20_812;
 const gateStub = gate as unknown as ProviderGate;
 
 /** The provider exactly as the worker builds it: from the validated environment. */
@@ -163,7 +181,8 @@ afterAll(async () => {
 
 // Every test captures the Nest logger: the log tests read it, the rest stay quiet.
 beforeEach(() => {
-  gate.acquire.mockReset().mockResolvedValue({ allowed: true });
+  gate.acquire.mockReset().mockResolvedValue({ allowed: true, day: DAY });
+  gate.settle.mockReset().mockResolvedValue(undefined);
   gate.throttled.mockReset().mockImplementation((_key, ms) => Promise.resolve(ms ?? 1000));
   gate.succeeded.mockReset().mockResolvedValue(undefined);
   for (const method of ['log', 'warn', 'error', 'debug', 'verbose'] as const) {
@@ -222,6 +241,7 @@ describe('AiProvider.chat against two OpenAI-compatible servers', () => {
           type: 'json_schema',
           json_schema: {
             name: 'channel_summary',
+            strict: true,
             schema: {
               type: 'object',
               properties: { summary: { type: 'string' }, points: { type: 'array' } },
@@ -236,6 +256,21 @@ describe('AiProvider.chat against two OpenAI-compatible servers', () => {
       expect(other.requests).toHaveLength(0);
     },
   );
+
+  it('runs beforeSend after the slot is taken, and sends nothing when it throws', async () => {
+    const provider = providerFor({ OPENAI_BASE_URL: openaiUrl, AI_CHAT_MODEL: 'm' });
+    const lost = new Error('lost');
+    const beforeSend = vi.fn(() => {
+      expect(gate.acquire).toHaveBeenCalledTimes(1);
+      expect(openai.requests).toHaveLength(0);
+      return Promise.reject(lost);
+    });
+
+    await expect(ask(provider, { beforeSend })).rejects.toBe(lost);
+
+    expect(beforeSend).toHaveBeenCalledTimes(1);
+    expect(openai.requests).toHaveLength(0);
+  });
 
   it('takes the model, the output cap and the reasoning effort from the call', async () => {
     const provider = providerFor({
@@ -329,6 +364,187 @@ describe('AiProvider.chat rejects a malformed answer', () => {
   });
 });
 
+describe('AiProvider.chat on a 429 of the model’s upstream (UL-548)', () => {
+  const upstream429 = () => ({
+    status: 429,
+    json: {
+      error: { message: PROMPT, code: 429, metadata: { provider_name: 'Upstream', raw: PROMPT } },
+    },
+  });
+  const provider = () => providerFor({ OPENAI_BASE_URL: openaiUrl, AI_CHAT_MODEL: 'env-model' });
+
+  it('names the model and leaves the key alone when the caller has another model', async () => {
+    openai.reply = upstream429;
+
+    const error = await ask(provider(), { model: 'one', fallback: true }).catch(
+      (caught: unknown) => caught,
+    );
+
+    expect(error).toBeInstanceOf(AiModelUnavailableError);
+    expect(error).toMatchObject({ model: 'one', status: 429 });
+    expect((error as Error).cause).toBeUndefined();
+    expect(gate.throttled).not.toHaveBeenCalled();
+    expect((error as Error).message).not.toContain(PROMPT);
+    expect(loggedText()).not.toContain(PROMPT);
+  });
+
+  it('pauses the key as before when the caller has none', async () => {
+    openai.reply = upstream429;
+
+    await expect(ask(provider())).rejects.toBeInstanceOf(ProviderGateBusyError);
+    expect(gate.throttled).toHaveBeenCalledTimes(1);
+  });
+
+  it('pauses the key on its own limit, another model or not', async () => {
+    openai.reply = () => ({ status: 429, json: { error: { message: 'rate limited' } } });
+
+    await expect(ask(provider(), { fallback: true })).rejects.toBeInstanceOf(ProviderGateBusyError);
+    expect(gate.throttled).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AiProvider.chat on a failure after the headers (UL-548)', () => {
+  const fake = new FakeChat(says('{}'));
+  const provider = () => providerFor({ OPENAI_BASE_URL: fake.baseURL, AI_CHAT_MODEL: 'm' });
+  const failure = (reply: FakeReply, extra: Parameters<typeof ask>[1] = {}) => {
+    fake.script('m', reply);
+    return ask(provider(), extra).catch((caught: unknown) => caught);
+  };
+  const usage = { prompt_tokens: 40, completion_tokens: 2 };
+
+  beforeAll(() => fake.start());
+  afterAll(() => fake.stop());
+
+  it('ends the call at its limit when its body stalls', async () => {
+    const error = await failure({ ...says(ANSWER), ends: 'stalls' }, { timeoutMs: 150 });
+
+    expect(error).toBeInstanceOf(APIConnectionTimeoutError);
+    expect(classifyModelFailure(error)).toBe('timeout');
+    expect(loggedText()).toContain('error=APIConnectionTimeoutError');
+  });
+
+  it.each([
+    [503, 'unavailable'],
+    [404, 'gone'],
+  ])('keeps the status %i of an error whose body stalls', async (status, kind) => {
+    const error = await failure({ ...fails(status), ends: 'stalls' }, { timeoutMs: 150 });
+
+    expect(classifyModelFailure(error)).toBe(kind);
+  });
+
+  it('pauses the key for a 429 whose body stalls', async () => {
+    const headers = { 'retry-after': '9' };
+    const error = await failure({ ...fails(429), headers, ends: 'stalls' }, { timeoutMs: 150 });
+
+    expect(error).toBeInstanceOf(ProviderGateBusyError);
+    expect(gate.throttled).toHaveBeenCalledWith(expect.anything(), 9000);
+  });
+
+  it('is still a cancel when the caller stops a stalled body', async () => {
+    const controller = new AbortController();
+    setTimeout(() => {
+      controller.abort();
+    }, 50);
+
+    const error = await failure({ ...says(ANSWER), ends: 'stalls' }, { signal: controller.signal });
+
+    expect(error).toBeInstanceOf(APIUserAbortError);
+  });
+
+  it('takes a body cut off half-way for a lost connection, without its text', async () => {
+    const error = await failure({ ...says(ANSWER), ends: 'cut' });
+
+    expect(error).toBeInstanceOf(APIConnectionError);
+    expect(classifyModelFailure(error)).toBe('unavailable');
+    expect((error as Error).cause).toBeUndefined();
+    expect((error as Error).message).not.toContain(ANSWER);
+  });
+
+  it.each([
+    [502, 'unavailable', true],
+    [408, 'unavailable', true],
+    [404, 'gone', false],
+    [403, 'other', false],
+    ['odd', 'unavailable', true],
+  ])('reads code %s of an error in a 200 like that status', async (code, kind, retryable) => {
+    const error = await failure({
+      status: 200,
+      body: { id: 'gen', error: { code, message: PROMPT } },
+    });
+
+    expect(classifyModelFailure(error)).toBe(kind);
+    expect(classifyAiFailure(error).retryable).toBe(retryable);
+    expect(gate.succeeded).not.toHaveBeenCalled();
+    expect(loggedText()).not.toContain(PROMPT);
+  });
+
+  it.each([
+    ['with an error of its own', { error: { code: 502, message: PROMPT } }],
+    ['without one', {}],
+  ])('refuses an answer the provider broke off, %s, and keeps its tokens', async (_name, more) => {
+    const message = { role: 'assistant', content: '{"summary":"s","points":[]}' };
+    const choices = [{ index: 0, message, finish_reason: 'error', ...more }];
+
+    const error = await failure({ status: 200, body: { choices, usage } });
+
+    expect(classifyModelFailure(error)).toBe('unavailable');
+    expect(spentTokens(error)).toEqual({ model: 'm', tokensIn: 40, tokensOut: 2 });
+  });
+
+  it('takes a 429 in a 200 for the upstream’s: our key was let through', async () => {
+    const error = await failure(failsIn200(429), { fallback: true });
+    expect(error).toBeInstanceOf(AiModelUnavailableError);
+    expect(gate.throttled).not.toHaveBeenCalled();
+
+    expect(await failure(failsIn200(429))).toBeInstanceOf(ProviderGateBusyError);
+    const paid = await failure({ status: 200, body: { error: { code: 429 }, usage } });
+    expect(rootOf(paid)).toBeInstanceOf(ProviderGateBusyError);
+    expect(spentTokens(paid)).toEqual({ model: 'm', tokensIn: 40, tokensOut: 2 });
+  });
+
+  const good = '{"summary":"s","points":[]}';
+
+  it.each(['', false, null, 0])('ignores an `error` that says nothing: %j', async (error) => {
+    const message = { role: 'assistant', content: good };
+    fake.script('m', {
+      status: 200,
+      body: { error, choices: [{ message, finish_reason: 'stop', error }], usage },
+    });
+
+    expect((await ask(provider())).data).toEqual({ summary: 's', points: [] });
+  });
+
+  it('takes a plain text in `error` for a failure', async () => {
+    const error = await failure({ status: 200, body: { error: PROMPT } });
+
+    expect(classifyModelFailure(error)).toBe('unavailable');
+  });
+
+  it.each([
+    ['an empty choice', [{}]],
+    ['no choice at all', [null]],
+    ['choices that are no list', { 0: {} }],
+    ['content of another type', [{ message: { content: 42 } }]],
+    ['parts without text', [{ message: { content: [{ type: 'image_url' }, null] } }]],
+  ])('refuses %s as an empty answer, with its tokens', async (_name, choices) => {
+    const error = await failure({ status: 200, body: { choices, usage } });
+
+    expect(error).toMatchObject({ problem: 'empty', tokensIn: 40, tokensOut: 2 });
+    expect(classifyModelFailure(error)).toBe('bad_answer');
+  });
+
+  it('joins an answer that comes as text parts', async () => {
+    const content = [good.slice(0, 9), good.slice(9)].map((text) => ({ type: 'text', text }));
+    fake.script('m', { status: 200, body: { choices: [{ message: { content } }], usage } });
+
+    expect((await ask(provider())).data).toEqual({ summary: 's', points: [] });
+  });
+
+  it('takes a 200 without a body for an empty answer', async () => {
+    expect(await failure({ status: 200, body: undefined })).toMatchObject({ problem: 'empty' });
+  });
+});
+
 describe('AiProvider and the provider gate', () => {
   const provider = () =>
     providerFor({ OPENAI_BASE_URL: openaiUrl, AI_CHAT_MODEL: 'gpt-unit-mini' });
@@ -336,8 +552,27 @@ describe('AiProvider and the provider gate', () => {
   it('takes a slot with the priority of the job before it sends', async () => {
     await ask(provider(), { priority: 10 });
 
-    expect(gate.acquire).toHaveBeenCalledWith('chat:shared', 10);
+    expect(gate.acquire).toHaveBeenCalledWith('chat:shared', 10, { cost: 1 });
     expect(gate.succeeded).toHaveBeenCalledWith('chat:shared');
+  });
+
+  it('gives the place back once when the last check stops the call', async () => {
+    const stopped = new Error('switched off');
+
+    const call = ask(provider(), { priority: 10, beforeSend: () => Promise.reject(stopped) });
+
+    await expect(call).rejects.toBe(stopped);
+    expect(openai.requests).toHaveLength(0);
+    expect(gate.settle).toHaveBeenCalledExactlyOnceWith('chat:shared', 10, -1, DAY);
+  });
+
+  it.each([200, 400, 503])('keeps the place of a call that was sent and got %i', async (status) => {
+    if (status !== 200) openai.reply = () => ({ status, json: { error: { message: 'down' } } });
+
+    await ask(provider(), { beforeSend: () => Promise.resolve() }).catch(() => undefined);
+
+    expect(openai.requests).toHaveLength(1);
+    expect(gate.settle).not.toHaveBeenCalled();
   });
 
   it('sends nothing when the gate refuses', async () => {

@@ -1,5 +1,5 @@
 import { InjectQueue } from '@nestjs/bullmq';
-import { HttpException, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, HttpException, Injectable, Logger } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import {
   AI_QUOTA_EXHAUSTED_CODE,
@@ -7,6 +7,8 @@ import {
   type AiRequest,
   type CreateAiRequest,
   errorMessage,
+  fieldConflictIssue,
+  type ValidationErrorResponse,
 } from '@app/contracts';
 import { apiError, statusText } from '../../core/errors/api-error.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
@@ -15,6 +17,7 @@ import { rateLimitedException } from '../../core/rate-limit/user-rate-limits.js'
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
+import { AiCitationAccess } from './ai-citation-access.js';
 import {
   AI_GENERATE_JOB,
   AI_KIND_PRIORITY,
@@ -25,8 +28,8 @@ import {
   type AiPriority,
 } from './ai-priority.js';
 import { publishAiStatus, queuePlace, toAiRequest } from './ai-request-view.js';
-import { AiRequestsRepository } from './ai-requests.repository.js';
-import { AiScopeAccess } from './ai-scope-access.js';
+import { type AiRequestRow, AiRequestsRepository } from './ai-requests.repository.js';
+import { AiScopeAccess, type ResolvedAiScope } from './ai-scope-access.js';
 import { AI_CHAT_GATE_KEY, ProviderGate } from './provider-gate.js';
 
 /**
@@ -46,6 +49,7 @@ export class AiRequestsService {
     private readonly settings: SettingsService,
     @InjectQueue(QUEUES.aiGenerate) private readonly queue: Queue<AiGenerateJob>,
     private readonly gate: ProviderGate,
+    private readonly citations: AiCitationAccess,
   ) {}
 
   async createRequest(body: CreateAiRequest, userId: string): Promise<AiRequest> {
@@ -55,6 +59,10 @@ export class AiRequestsService {
     let earlier = await this.repository.findByClientRequestId(userId, body.clientRequestId);
     const priority = AI_KIND_PRIORITY[body.kind];
     if (!earlier) {
+      // Before both limits: a refused request spends neither. This process may know the switch late
+      // or not at all yet; the worker asks again before every call (AiGenerateProcessor).
+      if (!this.settings.get('ai.enabled')) throw apiError(503, 'ai.disabled');
+      assertKindAcceptsScope(body.kind, scope);
       // The spent day first: a request it refuses must not count against the user's own limit.
       const refusal = await this.spentDayRefusal(priority);
       if (refusal) {
@@ -83,13 +91,13 @@ export class AiRequestsService {
       if (!created) await this.removeFailedJob(row.id);
       await this.enqueue(row.id, row.priority as AiPriority);
     }
-    return toAiRequest(row);
+    return this.view(row);
   }
 
   async getRequest(requestId: string, userId: string): Promise<AiRequest> {
     const row = await this.repository.findOwn(requestId, userId);
     if (!row) throw apiError(404, 'ai.request_not_found');
-    if (row.status !== 'QUEUED') return toAiRequest(row);
+    if (row.status !== 'QUEUED') return this.view(row);
     return toAiRequest(row, await queuePlace(this.repository, this.gate, row));
   }
 
@@ -109,6 +117,21 @@ export class AiRequestsService {
     }
     publishAiStatus(this.publisher, userId, requestId, 'CANCELLED');
     return toAiRequest(row);
+  }
+
+  /**
+   * The request as its author may read it now. The answer is a copy of what its scope says, so it
+   * goes with the right to read the scope (lead's decision 2026-12-22): without it the request
+   * stays `DONE` with no `result`. Nothing is erased, so regained access shows it again.
+   */
+  private async view(row: AiRequestRow): Promise<AiRequest> {
+    const request = toAiRequest(row);
+    if (request.result === null) return request;
+    if (!(await this.scopeAccess.canStillRead(row.userId, row))) {
+      return { ...request, result: null };
+    }
+    const citations = await this.citations.forReader(row.userId, request.result.citations);
+    return { ...request, result: { ...request.result, citations } };
   }
 
   /**
@@ -178,4 +201,19 @@ export class AiRequestsService {
       throw apiError(503, 'service.unavailable', { message: 'AI queue is unavailable' });
     }
   }
+}
+
+/**
+ * Which scope a kind takes. Task drafts read one thread, and only of a project's channel: a direct
+ * message has no project whose members could take the tasks.
+ */
+function assertKindAcceptsScope(kind: CreateAiRequest['kind'], scope: ResolvedAiScope): void {
+  if (kind !== 'TASKS' || (scope.rootMessageId !== null && scope.projectId !== null)) return;
+  const response: ValidationErrorResponse = {
+    statusCode: 400,
+    code: 'validation.failed',
+    message: errorMessage('validation.failed'),
+    issues: [fieldConflictIssue('scope', 'validation.invalid_value')],
+  };
+  throw new BadRequestException(response);
 }

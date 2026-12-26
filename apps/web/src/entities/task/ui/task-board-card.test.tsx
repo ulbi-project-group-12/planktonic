@@ -14,6 +14,7 @@ function task(extra: Partial<BoardTask> = {}): BoardTask {
     priority: 'HIGH',
     assignee: { id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec3', name: 'Ann Lee' },
     dueAt: null,
+    blockedReason: null,
     version: 1,
     ...extra,
   };
@@ -77,5 +78,23 @@ describe('TaskBoardCard', () => {
     const link = screen.getByRole('link');
     expect(link).toHaveAccessibleName(expect.stringContaining('Ann Lee'));
     expect(link).not.toHaveAccessibleName(expect.stringContaining('AL'));
+  });
+
+  it('marks a blocked task with a word and reads the reason, not by color alone (UL-304)', () => {
+    renderWithIntl(<Card task={task({ blockedReason: 'Ждём API' })} />, { locale: 'ru' });
+
+    expect(screen.getByRole('link')).toHaveAccessibleName(
+      expect.stringContaining('Заблокирована: Ждём API'),
+    );
+    const mark = screen.getByTitle('Ждём API');
+    expect(mark).toHaveTextContent('Заблокирована');
+    // The hidden text is absolutely positioned: without this it widens the whole page.
+    expect(mark).toHaveClass('relative');
+  });
+
+  it('has no blocked mark without a reason', () => {
+    renderWithIntl(<Card />, { locale: 'ru' });
+
+    expect(screen.queryByText('Заблокирована')).not.toBeInTheDocument();
   });
 });

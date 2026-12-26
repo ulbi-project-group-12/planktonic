@@ -268,11 +268,29 @@ a time and check `/api/health`.
 - The api never migrates on start, so two replicas cannot race.
 - **Rollback after a successful deploy** is the same steps with the previous tag. Migrations are
   expand/contract, so the previous api still works on the newer schema, and `migrate` from the
-  older image finds nothing to apply.
+  older image finds nothing to apply. The previous images are normally still on the server, so skip
+  the pull; an older version has to be pulled again ("Disk space and old images").
 - A bare `up -d` recreates both replicas at once. `scripts/deploy.sh` starts the new replicas
   next to the old ones and stops the old ones only when the new ones are healthy; this file
   guarantees that Traefik routes only to a replica that is healthy (`/api/health` every 5 s, and
   a new container gets traffic after its first healthy probe).
+
+### Switching AI off around a deploy
+
+A worker older than UL-868 ignores the admin's switch `ai.enabled` for chat requests: it sends the ones
+it finds in the queue, those that were waiting included.
+
+- **The first deploy with UL-868:** switch AI off after `scripts/deploy.sh` has exited with 0. The api is
+  replaced first, so it may already refuse new requests while the old worker still sends queued ones.
+  Old and new worker run side by side until the new one is healthy (at most `HEALTH_TIMEOUT`, 180 s);
+  the old one then has 30 s to stop, and a job it has started may still make its calls. If the new
+  worker does not become healthy, the old one stays and the switch does not work.
+- **A rollback below UL-868:** the switch does not work there. To keep AI off, empty `OPENAI_BASE_URL`,
+  `OPENAI_API_KEY` and `AI_CHAT_MODEL` in the stack's `.env` (all three: the worker does not start with
+  only some of them) **before** the deploy of the old tag. If the old worker already runs, recreate it
+  after the change with `docker compose up -d --no-deps worker`; a `restart` does not read `.env`.
+  Queued requests then end `ai.generation_failed` and nothing is sent. Fill the three in again, and
+  recreate the worker, once a version with UL-868 runs.
 
 ### When a migration fails
 
@@ -300,6 +318,60 @@ previous api is still running (`scripts/deploy.sh` stopped before touching it); 
 3. Fix the migration in a new release if it was rolled back, then deploy again.
 
 Take a database backup before a release that carries a risky migration.
+
+### Disk space and old images
+
+Staging and production share the server's disk, and every deploy leaves its web and api images.
+`scripts/deploy.sh` (UL-1031):
+
+- **Before a pull** it needs 5 GB free (`MIN_FREE_GB`) on Docker's disk and on the disk of
+  `/var/lib/containerd`. With less it first removes old images; if that is not enough, it stops
+  before anything changes. If a disk cannot be measured and no measured one is short, it logs a `WARNING` and deploys without that check:
+  a broken `df` must not block an urgent release, and the disk alert watches independently.
+- **After a successful deploy** it runs `scripts/clean-images.sh`, which removes at most 20 old
+  images (10 of web, 10 of api) within about two minutes. A failure is logged and does not fail
+  the deploy.
+
+Removed, oldest first: tags `sha-*` (builds) and `v<digit>*` (releases) of `${IMAGE_PREFIX}-web`
+and `-api`, except, in each repository, the 2 newest builds by creation time and the 2 highest
+release versions (`v0.0.6` is above `v0.0.6-rc.3`). Also kept: any
+other tag, images of any container (running or stopped), the deployed tag, and for every stack in
+`/opt/app` its `APP_VERSION` and the tags in `.env.keep-tags`: `PREVIOUS` (the version
+replaced last that had not failed the deploy's health check), `REPLACING` (what the last started
+deploy replaced) and `FAILED` (the tag whose migration failed, for `migrate resolve`, until a migration passes).
+`scripts/deploy.sh` writes that file; do not edit it. Volumes, other images and the build cache are never touched.
+
+**A rollback to an older version** than the server keeps is a normal deploy of that tag, which
+pulls it from the registry. The `release` (production) and `staging` workflows pass their job's
+token for `docker login`, and build the images of that commit again before they deploy (GitHub
+allows a re-run only within 30 days). By hand
+over SSH, pipe a token with `read:packages` into `scripts/deploy.sh <tag>` if the packages are
+private (how, without leaving it in the shell history: the README's Rollback section): no
+registry login is stored on the server. Without the registry only a version that is
+still on the server can be deployed, with `scripts/deploy.sh <tag> --no-pull`.
+
+A cleanup of one stack can run during a deploy of another. It reads those files again before
+every removal, but an older tag that is still on the server and is written between the read and the
+removal can still go: Compose then pulls it again, and that deploy fails only if the registry
+cannot be reached or needs a login it was not given.
+
+**By hand**, when the disk is filling up (alert "Root disk above 85% full") or a deploy stopped
+for lack of space:
+
+```bash
+df -h /
+docker system df                                    # what takes the space
+cd /opt/app/staging && scripts/clean-images.sh      # repeat until "removed 0"
+df -h /
+```
+
+If that is not enough, look at what else grew (`sudo du -xh --max-depth=2 /var | sort -h | tail`).
+Do not run `docker system prune` or remove volumes: the data of both stacks is in them.
+
+**The alert** is evaluated by production's Grafana, which reads the rule files of its own
+checkout. It works only after a release has brought them to production and Grafana has been
+restarted by hand (`cd /opt/app/prod && docker compose restart grafana`): a deploy replaces only
+api, worker and web.
 
 ## Metrics
 
@@ -418,7 +490,8 @@ so the commands of "Metrics" start them, and `scripts/check-logs.sh` checks them
 - **Structured metadata**, not labels: `requestId` and `userId` of the api's request record
   (`req.requestId`, `req.userId`). They are stored with each line, are not indexed, and are
   filtered after the selector. Never make them labels: every value would be a new stream.
-- **The line is kept as written,** so LogQL's `| json` reaches every field (`msg`,
+- **The line is kept as written** (except Traefik's `RequestPath`, which loses its query string;
+  `docker compose logs traefik` on the server still shows it), so LogQL's `| json` reaches every field (`msg`,
   `res_statusCode`, `responseTime`, `req_url`, ...).
 - **Retention:** 14 days (`limits_config.retention_period`); the compactor deletes older chunks
   every 10 minutes, with a 2-hour delay. Loki keeps logs forever without it. There is no size
@@ -476,6 +549,52 @@ discovers running containers every 15 s, so a migration that finishes between tw
 never collected (nor is the exited `migrate` of a first `up`). Its output is the output of
 `scripts/deploy.sh` (or of `docker compose ... run --rm migrate`); keep that, not Loki, as the
 migration record.
+
+### Applying a change of the Alloy config
+
+A deploy does not do this: `scripts/deploy.sh` checks out the new `infra/alloy/config.alloy` but
+never recreates `alloy`, so the running container keeps the old one (the file is mounted by
+itself, and a checkout puts a new file in its place: a reload or a restart is not enough). On the
+server, for each stack that runs the observability overlay, after the deploy that brought the
+change:
+
+```bash
+cd /opt/app/prod                              # its .env lists the overlays in COMPOSE_FILE
+docker compose config --services | grep -x alloy   # prints "alloy"; else fix COMPOSE_FILE first
+docker compose up -d --no-deps --force-recreate --wait alloy
+```
+
+A stack started by hand, without `COMPOSE_FILE`, takes its `-f` files and `--env-file` on both
+commands (see "Metrics").
+
+**The redaction of query strings** (`RequestPath` of Traefik's lines, UL-564) must be checked
+this way **before an admin uses the user search** of the platform admin: until Alloy is
+recreated, the searched names and email addresses reach Loki. Send a request with a marker in
+its path and a made-up address in its query (it is refused without a sign-in, and Traefik logs
+it all the same), wait half a minute and ask the Loki of the same stack:
+
+```bash
+# The stack being checked. For staging: DOMAIN=staging.<domain>, P=app-staging-prometheus-1.
+DOMAIN=app.<domain>
+P=app-prod-prometheus-1
+loki() { docker exec "$P" wget -q -O - "http://loki.:3100/loki/api/v1/$1"; }
+
+ID=$(date +%s)
+curl -sS -o /dev/null -w '%{http_code}\n' \
+  "https://$DOMAIN/api/admin/users/path-check-$ID?q=mail-$ID%40example.invalid"   # prints 401
+sleep 30
+# This request's line, with no query string after the path:
+# {service="traefik"} |= `"RequestPath":"/api/admin/users/path-check-<ID>"`
+loki "query_range?query=%7Bservice%3D%22traefik%22%7D%20%7C%3D%20%60%22RequestPath%22%3A%22%2Fapi%2Fadmin%2Fusers%2Fpath-check-$ID%22%60&since=5m&limit=20"
+# No line of any service has the address: {service=~".+"} |= "mail-<ID>"
+loki "query_range?query=%7Bservice%3D~%22.%2B%22%7D%20%7C%3D%20%22mail-$ID%22&since=5m&limit=20"
+```
+
+The redaction works when `curl` prints `401`, the first answer has one line and the second an
+empty `result`. Any other status, or a `curl` error, means the request did not reach the stack.
+An empty first answer proves nothing: check that `alloy` is healthy and recreated, and run the
+block again. Lines sent before the recreation stay in Loki until retention removes them
+(14 days).
 
 ### The logs check
 
@@ -611,6 +730,7 @@ on every start; a rule, the contact point or the policy cannot be edited in the 
 | `api-5xx-share`        | over 2 % of api responses are 5xx (5-minute window) for 5 min                                                            | OK       |
 | `queue-stuck`          | a queue has waiting jobs and none active for 10 min, or a backlog that does not shrink for about 20 min (paused for now) | Alerting |
 | `api-ws-zero-instance` | an api instance holds no WebSocket while the others hold 10 or more, for 10 min                                          | OK       |
+| `root-disk-usage`      | the server's root disk is over 85 % full for 15 min ("Disk space and old images")                                        | Alerting |
 
 - **5xx share.** From the counter of the api's request histogram, all replicas together:
   `5xx / all` over `rate(http_request_duration_seconds_count[5m])`. The liveness probes
@@ -741,7 +861,7 @@ docker exec app-prod-grafana-1 sh -c 'P=$(cat /run/secrets/grafana_admin_passwor
   curl -s -u "admin:$P" http://127.0.0.1:3000/api/prometheus/grafana/api/v1/rules | grep -o "\"state\":\"[a-z]*\""'
 ```
 
-Expect the three uids, the name and `"state":"inactive"` (Normal) for every rule; a paused rule
+Expect the four uids, the name and `"state":"inactive"` (Normal) for every rule; a paused rule
 (`queue-stuck` until the worker runs) is listed with `"isPaused":true`. Before a change reaches the server,
 `pnpm check:alerts` checks the rule files' conventions and runs the promtool unit tests in
 `infra/grafana/alerting-tests/` (one file per rule uid), and `scripts/check-alerts-grafana.sh`
@@ -825,11 +945,211 @@ only room and participant state and the token revocation list there, so `livekit
 without persistence, on loopback, with its own password.
 
 **Token revocation.** `infra/livekit/livekit.yaml` turns on LiveKit's token revocation list
-(v1.14.0+). When someone loses access to a channel, the api removes them from its room with a
-cutoff (UL-442), and the server then refuses their join tokens signed before it, so they cannot
-rejoin with a token issued earlier. The list is kept in `livekit-redis` for 11m10s, longer than
-a join token lives (10 minutes). A restart of `livekit-redis` forgets it; that reopens the
-window only for tokens issued less than 10 minutes before a removal.
+(v1.14.0+). When someone loses access to a channel, the server refuses their join tokens signed
+before the revocation cutoff, so they cannot rejoin with a token issued earlier. The list is kept
+in `livekit-redis` for 11m10s, longer than a join token lives (10 minutes). A restart of
+`livekit-redis` forgets it, so a LiveKit pause (below) must follow.
+
+**Durable revocations and `VOICE_ACCESS_PROTOCOL` (UL-767, ADR-0010).** Since UL-767, removing or
+losing membership (channel remove/leave, project remove/leave, workspace removal) writes a
+`voice_access_revocations` row and a `voice.access_revoke_requested` outbox row in the **same
+transaction** as the membership change. At most **one pending** row exists per `(channel_id,
+user_id, generation)` (partial unique index `... WHERE completed_at IS NULL`): narrower removals
+followed by wider ones _while the first revocation is still pending_ (e.g. PRIVATE remove then
+project/workspace remove without an intervening re-add) share the pending row under
+`voice_access_states` `FOR UPDATE` and never hit `P2002`. Once a row is **completed** it no longer
+deduplicates: a later removal after a re-grant that did not rotate generation (old API on stage 1)
+inserts a fresh revocation row and fresh outbox row with the same generation number. The api never
+calls LiveKit on these paths; the worker (`voice.access` queue, `VoiceRevocationProcessor`,
+concurrency 3) executes `removeParticipant` with `revokeTokenTs` and sets `completed_at` (inside
+the locked bare transaction, under the same state `FOR UPDATE` lock as `record`) only after LiveKit
+confirms (404 `not_found` counts). `outbox.processed_at`
+only means enqueued. BullMQ jobs have 5 attempts with exponential backoff (2 s base); after attempts
+are exhausted (or when a job was lost with app Redis), a Job Scheduler `voice-access-revocation-recovery`
+(every 30 s, re-registered every 5 min) re-queues or retries unfinished rows older than 60 s from
+Postgres with no terminal repair cap. Each attempt takes a fresh database-clock cutoff (`revokeTokenTs`
+older than ~60 s is refused by LiveKit). The api signs tokens under `FOR SHARE` membership locks
+re-checked with `AccessService.canReadChannelFacts` and signs JWT before releasing locks, so a token
+cannot slip in after a removal without being covered by its cutoff.
+
+`VOICE_ACCESS_PROTOCOL` (`legacy` default, or `generation`) is set for **both** api and worker via
+the shared `api-environment` anchor in `compose.prod.yml`:
+
+**Hard invariant of locks and cutoff hold:** `FOR UPDATE`/`FOR SHARE` row locks and the post-RPC
+`pg_sleep` cutoff hold serialize **only UL-767 lock-aware writers**. Pre-UL-767 API code changes
+memberships and signs bare JWTs without touching `voice_access_states`. Therefore **never run a
+UL-767 voice worker concurrently with pre-UL-767 API replicas** — neither during rollout nor during
+rollback. Conversely, pre-UL-767 workers never touch voice revocations at all: their `OUTBOX_EVENTS`
+does not contain `voice.access_revoke_requested` (so their outbox relay leaves those rows
+`processed_at IS NULL` in Postgres) and they have no `QUEUES.voiceAccess` queue or `@Processor`
+consumer for `voice.access` (so they never read that Redis queue).
+
+**Commands used below.** Run them in `/opt/app/prod` (staging: `/opt/app/staging`), where `COMPOSE_FILE` in
+`.env` picks the files; without it add `-f compose.prod.yml -f compose.prod.server.yml`.
+
+- _Open revocations_ (0 = none):
+
+  ```bash
+  docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc \
+    "SELECT count(*) FROM voice_access_revocations WHERE completed_at IS NULL"'
+  ```
+
+  The `voice.access` queue is no measure: the `recover` scheduler job and finished jobs stay in it, and a
+  `revoke` job whose row is completed does nothing.
+
+- _LiveKit pause_, in `/opt/app/livekit`: `docker compose -f compose.livekit.yml stop livekit`, wait at least
+  **12 minutes** after the command has returned, `docker compose -f compose.livekit.yml start livekit`. It ends
+  the calls of every environment on this LiveKit server. Neither a restart nor an empty room list replaces it:
+  a running LiveKit gives every connected client a new 10-minute token every 5 minutes, and a client can come
+  back with it. A stopped one renews nothing, so 12 minutes outlast every token: 10 minutes
+  (`VOICE_TOKEN_TTL_SECONDS`, and LiveKit's own renewals), 1 minute of clock tolerance in LiveKit, 1 spare.
+
+  **A stack whose api replicas all run UL-767 stays as it is:** its removals are recorded and executed after the
+  start. So bring every stack on this LiveKit server through rollout steps 1–4 first; then one pause serves
+  them all and nothing has to be switched off.
+
+  Only if a stack still runs a pre-UL-767 api during the pause: that api could sign a token, lose the removal
+  while LiveKit is down, and the user would join after the start and stay. Do _voice off_ there before the stop
+  and _voice on_ after the start.
+
+- _Hold deploys_ of a stack: production, publish no release and no pre-release (both deploy production); staging,
+  which deploys on every green push to `main`,
+  `gh workflow disable staging.yml` (afterwards `gh workflow enable staging.yml`). Check that no deploy is
+  running or waiting already.
+- _A deploy that was killed_ (reboot, lost SSH, the job's time limit) cleans nothing up: old and new api may both
+  serve, and `.env` may name either tag. First see which image each container runs: `docker compose ps -a api worker`.
+  If the images are mixed or not those of the tag you were deploying, run `scripts/deploy.sh <that tag>` again, tag
+  and commit named explicitly, until it exits with 0; if a UL-767 tag cannot get there, do the code rollback. A
+  killed _voice on_ starts again from its step 2; after any other killed deploy that only changed `.env`, run the same
+  deploy again until it exits with 0 (the images do not show that mix). The failure branches below are only for a script that ended by itself.
+- _Voice off_. Hold deploys. Comment out all four `LIVEKIT_*` in `.env` (some but not all fail at start) and run
+  `scripts/deploy.sh <running tag> --no-pull` with that tag's commit checked out, until it exits with 0. While it
+  replaces replicas, one with voice can sign a token and one without drops the removal, so a LiveKit pause must
+  always follow, and its stop comes only **after** this deploy has ended.
+- _Voice on_ (the first time too). Never replace replicas one by one here: no pause follows that would repair a
+  removal dropped by a replica without voice. The api is down for about a minute, until new replicas are healthy.
+  1. Hold deploys. LiveKit must run. Check out the running tag's commit.
+  2. `docker compose rm -sf api`, then `docker compose ps -a -q api` must print nothing. A container that is only
+     stopped would be started again by `scripts/deploy.sh`, with its old environment.
+  3. Set all four `LIVEKIT_*` in `.env`.
+  4. `scripts/deploy.sh <running tag> --no-pull`. With no old api container it starts only new ones, waits until
+     they are healthy and checks `/api/health` through the edge and on each replica. Exit code 0 = done.
+
+  If it fails before it has printed `worker: starting`, the api is down: read the log lines it printed, correct
+  `.env` and repeat from step 2. If that takes too long, comment out `LIVEKIT_*` again and do steps 2 and 4: the site
+  is back without voice. Then make a LiveKit pause, because a replica with voice may have served for a moment.
+  If it fails later, every api replica has voice: repeat step 4 until it exits with 0.
+
+  Never let any other deploy pick up a changed `LIVEKIT_*`: a normal release would mix both kinds.
+
+**Mandatory 6-step rollout (stage 1 → stage 2).** Set `VOICE_ACCESS_PROTOCOL=legacy` in `.env`. One
+`scripts/deploy.sh <first UL-767 tag>` does steps 1–4 in this order: it migrates, replaces every api replica, and
+only then the worker. Go on to steps 5 and 6, by hand, only if it exited with 0; otherwise see "After a failed
+first rollout".
+
+1. **Migrate first.** Run `20261225075102_voice_access_revocation` (`prisma migrate deploy`) before
+   new containers: creates `voice_access_states` and `voice_access_revocations` (new tables only, no
+   `ACCESS EXCLUSIVE` on existing tables) and backfills generation 1 for currently allowed pairs.
+   Writes to `channels` and `users`, message sends included, wait until it commits (ADR-0010 §2).
+   Measure backfill duration and query plan on staging volume before production.
+2. **Roll ALL api replicas to UL-767 with `VOICE_ACCESS_PROTOCOL=legacy` (stage 1), keeping old
+   pre-UL-767 workers and starting NO new UL-767 workers yet.** New UL-767 apis already write durable
+   `protocol_version = 1` revocations and voice outbox rows and sign bare user-id tokens under locks.
+   Old workers ignore the unknown voice outbox type (rows stay `processed_at IS NULL`) and do not
+   listen on `voice.access`. Revocations accumulate safely in Postgres as pending (`completed_at IS
+NULL`) while old pre-UL-767 API replicas or their in-process `removeFromRooms` retries still exist.
+3. **Wait until every pre-UL-767 api replica/pod has fully terminated** and all its in-process
+   `removeFromRooms` retry chains (2 s/10 s/30 s delays inside those processes) are gone with them.
+   Old workers still running meanwhile process only old outbox/job types, never voice rows.
+4. **Only now replace the old pre-UL-767 workers with NEW UL-767 workers, with
+   `VOICE_ACCESS_PROTOCOL=legacy`.** `scripts/deploy.sh` starts the new worker first and stops the old one
+   when the new one is healthy. The short overlap is fine: the old worker never touches voice rows or
+   `voice.access`; only an old api beside the new worker is forbidden. Every api writer is now lock-aware UL-767 and the only voice
+   worker executing RPCs is UL-767. New workers relay accumulated voice outbox rows (recovery also
+   re-enqueues lost jobs after grace) and drain accumulated v1 operations (v1 skip decisions are made
+   only under locked `voice_access_states` `FOR UPDATE`: skip bare only if
+   `canReadChannelFacts` is true on the facts read under it).
+5. **Make a LiveKit pause, always.** An old api whose last LiveKit attempt was lost left no record, so a
+   removed user may still be in a call or hold a valid token. Nothing in Postgres shows it.
+6. **Stage 2, only after open revocations have reached 0 with LiveKit running.** Not a "usual" level: a row
+   from the transition can carry the generation of a user whom an old api let in again, and would end their
+   new `generation` call. If the count does not reach 0, stay on `legacy` and find out why (worker logs).
+   Then **set `VOICE_ACCESS_PROTOCOL=generation` in `.env` and recreate all api replicas and the worker** with
+   `scripts/deploy.sh <the running UL-767 tag> --no-pull`. New tokens use identity
+   `v2:<lowerUserId>:<generation>` (stable within one membership, rotated on re-grant), new
+   revocations use `protocol_version = 2`. A revocation of either protocol always removes the recorded generation
+   identity `v2:<lowerUserId>:N`. It removes legacy bare `<lowerUserId>` **only under the locked
+   access gate**: worker locks only `voice_access_states` `FOR UPDATE` (never the channel or
+   membership rows, so nobody else in the channel waits for LiveKit), reads the access facts, computes fresh DB cutoff `floor(clock)+1` inside
+   the transaction and checks `AccessService.canReadChannelFacts`. If user still has no read access,
+   bare `removeParticipant` runs **while that lock is held**, then worker holds it until DB clock is
+   `>= cutoff + 0.1` s via `pg_sleep` (≤ ~1.1 s, 100 ms margin for NTP-synced clock skew) and only then
+   writes `completed_at` in the same transaction and commits. Every old token has `nbf < cutoff`
+   (revoked), while every token signed after lock release has whole-second `nbf >= cutoff` and is NOT
+   revoked (requires NTP clock sync between API and DB hosts, as LiveKit already assumes). If user
+   has re-added and regained access, bare RPC (and cutoff wait) is skipped so a permitted bare call
+   is never disconnected (trade-off: an old pre-v2 bare session of a re-added user is left connected
+   too). Leftover v1 rows follow the locked v1 rules regardless of current worker protocol setting.
+
+**After a failed first rollout** (`scripts/deploy.sh` did not exit with 0). New replicas may have recorded
+removals that the old worker never runs, so do this whatever the number of open revocations is. If it stopped
+before the line `api: starting`, no new replica has served and nothing is needed. Otherwise:
+
+- _It failed at the api:_ only old replicas run again, and removals recorded by the new ones are not executed. Do
+  _voice off_, a LiveKit pause and _voice on_ in this stack now: that ends the calls of these users. Start the
+  rollout again when the cause is fixed.
+- _It failed later (worker, web or the final check):_ UL-767 apis serve, possibly with the old worker, which runs
+  no voice removal. Never leave it so. Run `scripts/deploy.sh <UL-767 tag>` again until it exits with 0 (name
+  the tag: `.env` may hold the old one again), or do the code rollback below.
+
+**Rollback:**
+
+- **Supported config-only rollback (recommended):** change ONLY `VOICE_ACCESS_PROTOCOL`
+  (`generation` → `legacy`) on **new UL-767 api replicas and new UL-767 workers** (UL-767 images).
+  Both modes execute every row the same way (`v2:<user>:N`, then bare under the lock), so a removal
+  after the flip still ends a call that was started with a v2 token. No worker pause is needed. Set `VOICE_ACCESS_PROTOCOL=legacy` in
+  `.env`, then run `scripts/deploy.sh <running tag> --no-pull`; the running tag is `APP_VERSION` in `.env`.
+- **Code rollback to pre-UL-767 API version (only if unavoidable, never overlapping a new voice
+  worker with old API writers):**
+  - There is one sequence. The site stays up until the short stop in step 4; voice is off from step 2 to
+    step 4, in every environment on this LiveKit server. LiveKit is always stopped: the old api cannot end a call with a v2 identity, and the old
+    worker does not run open revocations.
+  - Hold deploys until the last step. Enable `staging.yml` only when `main` is fixed or reverted, otherwise the
+    next green push rolls forward by itself; that deploy is a rollout, so do steps 5 and 6 after it.
+  1. **Remove the UL-767 worker** with `docker compose rm -sf worker`. Remove, not stop: `scripts/deploy.sh`
+     counts stopped containers too (`ps -a`) and would start it again beside the old api. Notifications, push
+     and AI jobs wait until step 3 has started the old worker.
+  2. In the stack's `.env` comment out all four `LIVEKIT_*`, so that step 3 starts the old api with voice off, and
+     set `VOICE_ACCESS_PROTOCOL=legacy` for the next UL-767 deploy. Then **stop LiveKit**, in `/opt/app/livekit`:
+     `docker compose -f compose.livekit.yml stop livekit`. Do not start it before step 4. Other stacks
+     that run a pre-UL-767 api need _voice off_ before this stop.
+  3. Check out the pre-UL-767 commit and run `scripts/deploy.sh <pre-UL-767 tag>`
+     ([by hand](server-setup.md#deploys)): it replaces the api, then starts the old worker.
+     - If it fails at the api, the UL-767 api stays but no worker runs: check out the UL-767 commit and run
+       `scripts/deploy.sh <UL-767 tag>` until it exits with 0, then go to step 4. Before `generation` is
+       switched on again, open revocations must have reached 0, as in rollout step 6.
+     - If it fails later, the old api already serves: repeat the deploy of the old tag until it exits with 0.
+  4. **Start LiveKit** no sooner than 12 minutes after the last deploy of step 3 has ended:
+     `docker compose -f compose.livekit.yml start livekit`. By then no call and no valid token of the time
+     before is left, so no open revocation is needed to keep a removed user out. Then do _voice on_ (the
+     api is down for about a minute), in the other stacks you switched off too.
+
+  Open voice outbox rows and revocations stay in Postgres; the old worker ignores them. The old api removes
+  users with its old best-effort in-process `removeFromRooms`, as before UL-767. To roll forward again, do the whole rollout
+  above, steps 1–6; the new worker then executes every row that is still open.
+
+- Never drop the new tables or outbox rows on rollback.
+
+**Switching voice off** (empty `LIVEKIT_*`). Removals then record no revocation, and rows that are
+still open wait without attempts or log lines; the recovery sweep finishes them once voice is on
+again. A call that is already running is not ended by a removal made while voice is off, so do
+_voice off_ and then a LiveKit pause. To switch it on, now or for the first time, do _voice on_ (ADR-0010 §10).
+
+Losing **app Redis** (`REDIS_URL`, BullMQ jobs and Job Schedulers) is fully recoverable from Postgres
+by the recovery sweep (and unprocessed outbox rows by the relay). Losing **LiveKit Redis**
+(`livekit-redis`) is separate: its token revocation list is not persisted, and completed revocations do not run
+again. A removed user whose token is still valid could rejoin and stay, because LiveKit renews it. So after
+`livekit-redis` was restarted (a server reboot too) or lost, always make a LiveKit pause.
 
 **How clients reach it.** Three paths, each with its own rule:
 
@@ -897,7 +1217,7 @@ Not done in the repository: these steps need the server, DNS and the firewall.
    at the release that has `compose.livekit.yml`.
 3. **Secrets.** In `/opt/app/livekit`: `umask 077 && cp .env.livekit.example .env`, then fill
    `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` and `LIVEKIT_REDIS_PASSWORD` with the commands in the
-   file. Production and staging api stacks get the key pair later (UL-441).
+   file. Production and staging api stacks get the key pair later (UL-441), by _voice on_ above.
 4. **Firewall** (`ufw` sees host-network ports, unlike published ones):
    ```bash
    sudo ufw allow 7881/tcp comment 'livekit ICE/TCP'
@@ -971,7 +1291,10 @@ Not done in the repository: these steps need the server, DNS and the firewall.
 - The S3 CORS rule (`-s3.allowedOrigins`) allows every method for the app's origin, not only
   `PUT` and `GET`; each still needs a signed URL.
 - Traefik's access log records request paths with their query strings (headers and cookies are
-  dropped). Never put a token in a query string.
+  dropped). Never put a token in a query string. Alloy cuts the whole query string from
+  `RequestPath` before a line reaches Loki (`infra/alloy/config.alloy`), so search text (`q`:
+  message words, an email address) is not there. It stays in Docker's own copy of the log on the
+  server (the stack's Traefik and the edge's, 5 × 10 MB each) and in what Cloudflare sees.
 - No TLS, rate limit or security headers at the edge yet: UL-163 and later tickets.
 - The phase 7 worker is a commented placeholder in `compose.prod.yml`.
 - LiveKit's media paths (UDP 50000-60000, TCP 7881) go to the server IP, not through

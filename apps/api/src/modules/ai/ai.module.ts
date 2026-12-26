@@ -8,14 +8,28 @@ import { QueueModule } from '../../core/queue/queue.module.js';
 import { RateLimitModule } from '../../core/rate-limit/rate-limit.module.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
+import { AiCitationAccess } from './ai-citation-access.js';
+import { AiEmbedder, aiEmbedderConfigFromEnv } from './ai-embedder.js';
 import { AiGenerateProcessor } from './ai-generate.processor.js';
 import { AI_HANDLERS, type AiHandler } from './ai-handler.js';
+import { AiModelBreaker } from './ai-model-breaker.js';
+import { AiModelChain } from './ai-model-chain.js';
+import { AiModelChainRepository } from './ai-model-chain.repository.js';
 import { AiProvider, aiProviderConfigFromEnv } from './ai-provider.js';
 import { AiRequestsController } from './ai-requests.controller.js';
 import { AiRequestsRepository } from './ai-requests.repository.js';
 import { AiRequestsService } from './ai-requests.service.js';
 import { AiScopeAccess } from './ai-scope-access.js';
+import { AiSourcesRepository } from './ai-sources.repository.js';
+import { TaskDraftsHandler } from './handlers/task-drafts.handler.js';
+import { AiChunkRepository } from './index/ai-chunk.repository.js';
+import { AI_INDEX_JOBS, type AiIndexJobHandler } from './index/ai-index-job.js';
+import { AiIndexProcessor } from './index/ai-index.processor.js';
+import { ChannelIndexHandler } from './index/channel-index.handler.js';
+import { ChannelWindowsHandler } from './index/channel-windows.handler.js';
 import { ProviderGate } from './provider-gate.js';
+import { AiRetrievalRepository } from './retrieval/ai-retrieval.repository.js';
+import { AiRetrievalService } from './retrieval/ai-retrieval.service.js';
 
 /** The api reads the gate (quota, queue estimate), the worker also takes its slots. */
 const providerGate = {
@@ -32,15 +46,24 @@ const providerGate = {
 @Module({
   imports: [AccessModule, QueueModule.forFeature(QUEUES.aiGenerate), RateLimitModule],
   controllers: [AiRequestsController],
-  providers: [AiRequestsService, AiRequestsRepository, AiScopeAccess, AiCancelBus, providerGate],
+  providers: [
+    AiRequestsService,
+    AiRequestsRepository,
+    AiScopeAccess,
+    AiSourcesRepository,
+    AiCitationAccess,
+    AiCancelBus,
+    providerGate,
+  ],
 })
 export class AiModule {}
 
 /**
  * Worker side: the `ai.generate` processor (UL-384) and the chat client built from
- * OPENAI_BASE_URL, OPENAI_API_KEY and AI_CHAT_MODEL (UL-382). Imported by WorkerModule only: the
- * api never holds the LLM key, and its env schema does not even read these variables
- * (core/config/worker-env.ts). Scenario handlers join `AI_HANDLERS` as they land.
+ * OPENAI_BASE_URL, OPENAI_API_KEY and AI_CHAT_MODEL (UL-382), and the embedding client built from
+ * the EMBED_* ones (UL-387). Imported by WorkerModule only: the api never holds a provider key, and
+ * its env schema does not even read these variables (core/config/worker-env.ts). Scenario handlers
+ * join `AI_HANDLERS` as they land.
  */
 @Module({
   imports: [AccessModule, MetricsModule, QueueModule.forFeature(QUEUES.aiGenerate)],
@@ -59,12 +82,57 @@ export class AiModule {}
           gate,
         ),
     },
-    { provide: AI_HANDLERS, useValue: [] satisfies AiHandler[] },
+    {
+      provide: AiEmbedder,
+      inject: [ConfigService, ProviderGate],
+      useFactory: (config: ConfigService<WorkerEnv, true>, gate: ProviderGate) =>
+        new AiEmbedder(
+          aiEmbedderConfigFromEnv({
+            EMBED_BASE_URL: config.get('EMBED_BASE_URL', { infer: true }),
+            EMBED_API_KEY: config.get('EMBED_API_KEY', { infer: true }),
+            AI_EMBED_MODEL: config.get('AI_EMBED_MODEL', { infer: true }),
+            EMBED_DIM: config.get('EMBED_DIM', { infer: true }),
+            AI_EMBED_BATCH_SIZE: config.get('AI_EMBED_BATCH_SIZE', { infer: true }),
+            AI_SHARED_EMBED_TPD: config.get('AI_SHARED_EMBED_TPD', { infer: true }),
+            AI_SHARED_EMBED_RPM: config.get('AI_SHARED_EMBED_RPM', { infer: true }),
+          }),
+          gate,
+        ),
+    },
+    AiSourcesRepository,
+    TaskDraftsHandler,
+    {
+      provide: AI_HANDLERS,
+      inject: [TaskDraftsHandler],
+      useFactory: (...handlers: AiHandler[]) => handlers,
+    },
     AiRequestsRepository,
     AiScopeAccess,
     AiCancelBus,
     AiGenerateProcessor,
+    // The model chain (UL-548): what the handlers call.
+    {
+      provide: AiModelBreaker,
+      inject: [ConfigService, SettingsService],
+      useFactory: (config: ConfigService<WorkerEnv, true>, settings: SettingsService) =>
+        new AiModelBreaker(config.get('REDIS_URL', { infer: true }), settings),
+    },
+    AiModelChainRepository,
+    AiModelChain,
+    // The search index (UL-387): a new source adds its handler to both places.
+    AiChunkRepository,
+    ChannelIndexHandler,
+    ChannelWindowsHandler,
+    {
+      provide: AI_INDEX_JOBS,
+      inject: [ChannelIndexHandler, ChannelWindowsHandler],
+      useFactory: (...handlers: AiIndexJobHandler[]) => handlers,
+    },
+    AiIndexProcessor,
+    // The search over ai_chunks (UL-393), for the handlers of this module only.
+    AiRetrievalRepository,
+    AiRetrievalService,
   ],
-  exports: [AiProvider],
+  exports: [AiProvider, AiEmbedder],
 })
 export class AiWorkerModule {}

@@ -1,13 +1,24 @@
 import {
   AdminModeResponseSchema,
+  AdminStatsResponseSchema,
+  AdminUserDetailsResponseSchema,
+  AdminUsersResponseSchema,
+  AdminWorkspaceDetailsResponseSchema,
+  AdminWorkspacesResponseSchema,
   AuditLogExportResponseSchema,
   AuditLogPageResponseSchema,
   SystemSettingSchema,
   SystemSettingsResponseSchema,
+  type AuditLogEntry,
   type SystemSetting,
 } from '@app/contracts';
 import { expect, it } from 'vitest';
-import { createAdminHandlers, MOCK_ADMIN_CODE, MOCK_ADMIN_RATE_LIMITED_CODE } from '.';
+import {
+  createAdminHandlers,
+  MOCK_ADMIN_CODE,
+  MOCK_ADMIN_RATE_LIMITED_CODE,
+  mockAdminUser,
+} from '.';
 import { server } from '../api-mocks-node';
 
 const API = 'http://api.example.invalid';
@@ -300,4 +311,116 @@ it('filters the journal by target and exports it as CSV, journaled itself', asyn
     filters: { action: 'settings.*', targetType: 'setting' },
     count: 1,
   });
+});
+
+const users = async (query: string) =>
+  AdminUsersResponseSchema.parse(await (await adminFetch(`/admin/users${query}`)).json());
+const workspaces = async (query: string) =>
+  AdminWorkspacesResponseSchema.parse(await (await adminFetch(`/admin/workspaces${query}`)).json());
+
+it('serves the users, workspaces and counters in the shapes of the contract', async () => {
+  server.use(...createAdminHandlers({ role: 'platform_admin' }));
+  await enterMode();
+
+  AdminStatsResponseSchema.parse(await (await adminFetch('/admin/stats')).json());
+  const [first] = (await users('?sort=name')).items;
+  AdminUserDetailsResponseSchema.parse(
+    await (await adminFetch(`/admin/users/${first!.id}`)).json(),
+  );
+  const [workspace] = (await workspaces('')).items;
+  AdminWorkspaceDetailsResponseSchema.parse(
+    await (await adminFetch(`/admin/workspaces/${workspace!.id}`)).json(),
+  );
+});
+
+it('filters, sorts and pages the users as the api does', async () => {
+  server.use(...createAdminHandlers({ role: 'platform_admin' }));
+  await enterMode();
+
+  expect((await users('?q=ANNA')).items.map((user) => user.name)).toEqual(['Anna Petrova']);
+  expect((await users('?status=deactivated')).total).toBe(1);
+  expect((await users('?emailVerified=false')).total).toBe(1);
+  expect((await users('?twoFactor=true')).total).toBe(1);
+  const page = await users('?sort=name&offset=1&limit=1');
+  expect(page.total).toBe(3);
+  expect(page.items.map((user) => user.name)).toEqual(['Boris Unverified']);
+  expect((await adminFetch('/admin/users?q=a')).status).toBe(400);
+});
+
+it('pages the workspaces by a cursor that holds a place, as the api does', async () => {
+  server.use(...createAdminHandlers({ role: 'platform_admin' }));
+  await enterMode();
+
+  for (const sort of ['newest', 'name', 'members', 'storage']) {
+    const all = (await workspaces(`?sort=${sort}`)).items.map((item) => item.name);
+    const first = await workspaces(`?sort=${sort}&limit=1`);
+    expect(first.nextCursor).toMatch(/^[A-Za-z0-9_-]+$/);
+    const second = await workspaces(`?sort=${sort}&limit=1&cursor=${first.nextCursor!}`);
+    expect([first.items[0]!.name, second.items[0]!.name]).toEqual(all);
+    expect(second.nextCursor).toBeNull();
+  }
+
+  const members = (await workspaces('?sort=members&limit=1')).nextCursor!;
+  for (const query of [`sort=name&cursor=${members}`, 'cursor=AAAA']) {
+    const refused = await adminFetch(`/admin/workspaces?${query}`);
+    expect(refused.status).toBe(400);
+    await expect(refused.json()).resolves.toMatchObject({ issues: [{ path: 'cursor' }] });
+  }
+});
+
+it('writes the reads to the journal as the api does, and none for a refused one', async () => {
+  server.use(...createAdminHandlers({ role: 'platform_admin' }));
+  await enterMode();
+
+  const [workspace] = (await workspaces('?q=acme')).items;
+  await adminFetch(`/admin/workspaces/${workspace!.id}`);
+  await adminFetch('/admin/users?q=nobody-at-all');
+  await adminFetch('/admin/users/nobody');
+  await adminFetch('/admin/workspaces/nobody');
+  await adminFetch('/admin/workspaces?cursor=AAAA');
+
+  const journal = await adminFetch('/admin/audit');
+  const { entries } = (await journal.json()) as { entries: AuditLogEntry[] };
+  expect(entries.map((entry) => entry.action).sort()).toEqual([
+    'admin.user.list',
+    'admin.workspace.list',
+    'admin.workspace.view',
+    'admin_mode.enter',
+  ]);
+  expect(JSON.stringify(entries)).not.toMatch(/acme|nobody-at-all/i);
+});
+
+it('orders users by name in any case, and ties of last activity by id', async () => {
+  server.use(
+    ...createAdminHandlers({
+      role: 'platform_admin',
+      users: [
+        mockAdminUser(1, { name: 'bob', lastActiveAt: null }),
+        mockAdminUser(2, { name: 'Anna', lastActiveAt: null }),
+        mockAdminUser(3, { name: 'anna', lastActiveAt: null }),
+      ],
+    }),
+  );
+  await enterMode();
+  const names = async (sort: string) => {
+    const response = await adminFetch(`/admin/users?sort=${sort}`);
+    return ((await response.json()) as { items: { name: string }[] }).items.map((u) => u.name);
+  };
+
+  expect(await names('name')).toEqual(['Anna', 'anna', 'bob']);
+  expect(await names('lastActive')).toEqual(['anna', 'Anna', 'bob']);
+});
+
+it('answers 404 with its code for a record that does not exist', async () => {
+  server.use(...createAdminHandlers({ role: 'platform_admin' }));
+  await enterMode();
+
+  for (const [path, code] of [
+    ['users', 'admin.user_not_found'],
+    ['workspaces', 'admin.workspace_not_found'],
+  ] as const) {
+    const response = await adminFetch(`/admin/${path}/019a8f00-0000-7000-8000-00000000ffff`);
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toMatchObject({ code });
+  }
 });

@@ -4,7 +4,6 @@ import { useLocale, useTranslations } from 'next-intl';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isApiError, signInWithApple, useApiErrorText } from '@/shared/api';
 import {
-  cn,
   type FetchedNonce,
   type RenderTwoFactorStep,
   SIGN_IN_NONCE_MAX_AGE_MS,
@@ -26,6 +25,8 @@ interface Ready {
 }
 
 const NAME_PART_MAX_LENGTH = 100;
+const PREP_BOX_CLASS =
+  'flex h-10 w-full items-center gap-2 rounded-button border border-danger bg-danger-subtle px-2 text-danger desktop-s:h-11';
 
 /**
  * Apple answers the popup by `postMessage` from the return URL's origin: on any other origin
@@ -80,10 +81,9 @@ function sharedName(user: AppleSignInSuccess['user']) {
  * the second-factor challenge (inside a `TwoFactorStepScope` the code form replaces the card body).
  *
  * The nonce and the script are ready before the click, so the popup opens in the click itself
- * and is not blocked. A closed popup spends nothing; a completed one spends the nonce. Without
- * Sign in with Apple on the server (503, no Services ID) or with the script blocked, the block
- * turns invisible but keeps its place, so that nothing around it moves (UL-836): the other ways to
- * sign in stay. A page that knows the server has no Sign in with Apple does not render it at all.
+ * and is not blocked. A closed popup spends nothing; a completed one spends the nonce. Only a
+ * server-offered provider on this origin mounts (UL-749); nonce or script failures keep the
+ * button slot and show an error with Retry instead of turning invisible.
  */
 export function AppleSignIn({
   next,
@@ -101,13 +101,13 @@ export function AppleSignIn({
   const apiErrorText = useApiErrorText();
   const finishSignIn = useFinishSignIn(next);
   const scopeTwoFactorStep = useTwoFactorStep();
+  const blockRef = useRef<HTMLDivElement>(null);
   const busyRef = useRef(false);
   const [attempt, setAttempt] = useState(0);
   const [ready, setReady] = useState<Ready>();
-  const [available, setAvailable] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
-  const [nonceFailed, setNonceFailed] = useState(false);
+  const [prepError, setPrepError] = useState<string>();
   const [localTicket, setLocalTicket] = useState<string>();
 
   const errorText = useCallback(
@@ -126,29 +126,29 @@ export function AppleSignIn({
         nonce = await getAppleNonce();
       } catch (caught) {
         if (effect.signal.aborted) return;
-        if (isApiError(caught) && caught.status === 503) {
-          setAvailable(false);
-        } else {
-          setError(errorText(caught, 'auth.external_unavailable'));
-          setNonceFailed(true);
-        }
+        // The server offers Apple (UL-749), so its failure here is temporary, not "unavailable".
+        setPrepError(
+          isApiError(caught) && caught.status >= 500
+            ? t('apple.scriptFailed')
+            : errorText(caught, 'auth.external_unavailable'),
+        );
         return;
       }
       if (!nonce.webClientId || !nonce.webRedirectUri || !sameOrigin(nonce.webRedirectUri)) {
-        if (!effect.signal.aborted) setAvailable(false);
+        spendAppleNonce(nonce.nonce);
+        if (!effect.signal.aborted) setPrepError(tCommon('errors.network'));
         return;
       }
       let auth;
       try {
         auth = await loadAppleAuth(locale);
       } catch {
-        // Blocked or offline: the other sign-in methods are there.
-        if (!effect.signal.aborted) setAvailable(false);
+        if (!effect.signal.aborted) setPrepError(t('apple.scriptFailed'));
         return;
       }
       if (effect.signal.aborted) return;
       setReady({ auth, nonce });
-      setNonceFailed(false);
+      setPrepError(undefined);
       // Swap the nonce before the api forgets it, so a click after a long pause still works.
       expiry = setTimeout(
         () => {
@@ -162,7 +162,7 @@ export function AppleSignIn({
       effect.abort();
       clearTimeout(expiry);
     };
-  }, [attempt, errorText, locale, localTicket]);
+  }, [attempt, errorText, locale, localTicket, t, tCommon]);
 
   const signIn = async () => {
     if (!ready || busyRef.current) return;
@@ -224,6 +224,13 @@ export function AppleSignIn({
       setBusy(false);
     }
   };
+  const retryPreparation = () => {
+    // Retry unmounts under the focus: keep the keyboard's place in this block.
+    blockRef.current?.focus({ preventScroll: true });
+    setPrepError(undefined);
+    setReady(undefined);
+    setAttempt((value) => value + 1);
+  };
 
   if (localTicket) {
     // Without a scope or `renderTwoFactor` there is no code form to show: a page bug.
@@ -239,24 +246,15 @@ export function AppleSignIn({
     );
   }
   return (
-    <div
-      className={cn('flex w-full flex-col gap-3', !available && 'invisible')}
-      aria-hidden={available ? undefined : true}
-    >
+    <div ref={blockRef} tabIndex={-1} className="flex w-full flex-col gap-3 outline-none">
       {error ? <Alert palette="danger" title={t('apple.failed')} description={error} /> : null}
-      {nonceFailed ? (
-        <Button
-          variant="secondary"
-          size="l"
-          fullWidth
-          onClick={() => {
-            setError(undefined);
-            setReady(undefined);
-            setAttempt((value) => value + 1);
-          }}
-        >
-          {tCommon('actions.retry')}
-        </Button>
+      {prepError ? (
+        <div role="alert" className={PREP_BOX_CLASS}>
+          <span className="min-w-0 flex-1 line-clamp-2 text-caption leading-4">{prepError}</span>
+          <Button variant="secondary" size="s" className="px-3" onClick={retryPreparation}>
+            {tCommon('actions.retry')}
+          </Button>
+        </div>
       ) : (
         <Button
           variant="secondary"
