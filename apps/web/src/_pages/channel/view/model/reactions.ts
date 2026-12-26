@@ -23,6 +23,7 @@ import {
   reactionsAdd,
   reactionsRemove,
 } from '@/shared/api';
+import { noteReactionChange } from './message-copies';
 import { messagesQueryKey, refetchMessages } from './messages';
 import { unreadWindowsKey } from './unread-window';
 
@@ -211,6 +212,15 @@ export function useToggleReaction(
       updateMessageReactions(queryClient, channelId, messageId, () => summary.reactions);
       if (changedWhileTogglingOf(queryClient).delete(`${channelId}:${messageId}`)) {
         reconcile(queryClient, channelId);
+      } else {
+        // A read that began after the click can have missed it, and its event can be lost.
+        // The clicks before it in the queue have noted nothing: the summary has the marks of all.
+        const { reactions } = summary;
+        const mine = new Map([
+          [emoji, false],
+          ...reactions.map((chip) => [chip.emoji, chip.mine] as const),
+        ]);
+        noteReactionChange(queryClient, channelId, { messageId, mine, reactions });
       }
     },
     onError: (error, { messageId, emoji }, context) => {
@@ -272,7 +282,10 @@ function pendingEmojis(
  *   when the actor is this reader (a put from another tab of theirs).
  * - A chip this reader is toggling right now keeps its optimistic state: the toggle's own answer
  *   writes the truth for it (`useToggleReaction`).
- * - A malformed payload, another channel's event or a message outside the loaded pages is ignored.
+ * - A page on its way was perhaps read before the change: it takes it as it lands, whether the
+ *   message is loaded already or comes with that page (`noteReactionChange`). The read is neither
+ *   cancelled nor repeated, so a busy channel does not keep an older page from loading.
+ * - A malformed payload or another channel's event is ignored.
  */
 export function applyReactionChangedEvent(
   queryClient: QueryClient,
@@ -290,11 +303,11 @@ export function applyReactionChangedEvent(
   const own = currentUserId?.toLowerCase() === event.actorId.toLowerCase();
   const pending = pendingEmojis(queryClient, channelId, event.messageId);
   if (pending.size > 0) changedWhileTogglingOf(queryClient).add(`${channelId}:${event.messageId}`);
-  const loaded =
-    queryClient
-      .getQueryData<ChannelMessagesData>(messagesQueryKey(channelId))
-      ?.pages.some((page) => page.messages.some((message) => message.id === event.messageId)) ??
-    false;
+  noteReactionChange(queryClient, channelId, {
+    messageId: event.messageId,
+    mine: own ? new Map([[event.emoji, event.actorReacted]]) : undefined,
+    reactions: event.reactions,
+  });
   updateMessageReactions(queryClient, channelId, event.messageId, (chips) => {
     const local = new Map(chips.map((chip) => [chip.emoji, chip]));
     const next: MessageReaction[] = [];
@@ -314,10 +327,6 @@ export function applyReactionChangedEvent(
     }
     return next;
   });
-  // A feed read already in flight started before this change and would land without it.
-  if (loaded && queryClient.isFetching({ queryKey: messagesQueryKey(channelId) }) > 0) {
-    refetchMessages(queryClient, channelId);
-  }
 }
 
 /**

@@ -7,7 +7,7 @@ import {
   messagesList,
   type MessagesList200,
 } from '@/shared/api';
-import { type FollowedChanges, followMessageChanges } from './message-copies';
+import { type FollowedChanges, followMessageChanges, reactionMoment } from './message-copies';
 import { UNREAD_WINDOW_LIMIT } from './unread-window';
 
 /** The window around the message of a link: the answer to `aroundMessageId`, and the row's `seq`. */
@@ -16,6 +16,8 @@ export interface LinkedMessage {
   page: MessagesList200;
   /** The session the answer belongs to: a sign-out in another tab can come before it is used. */
   sessionStamp: ReturnType<typeof getSessionStamp>;
+  /** When it was asked for, for `withReactions`. */
+  since: number;
 }
 
 function unfollow(followed: { current: FollowedChanges | null }): void {
@@ -34,6 +36,7 @@ async function fetchLinkedMessage(
   signal: AbortSignal,
 ): Promise<LinkedMessage> {
   const sessionStamp = getSessionStamp();
+  const since = reactionMoment();
   const page = await messagesList(
     channelId,
     { aroundMessageId: messageId, limit: String(UNREAD_WINDOW_LIMIT) },
@@ -42,7 +45,7 @@ async function fetchLinkedMessage(
   const row = page.messages.find((message) => message.id === messageId);
   // An api older than the parameter drops it and answers with the newest page: not "not found".
   if (!row) throw new Error('The answer does not hold the linked message');
-  return { seq: row.seq, page, sessionStamp };
+  return { seq: row.seq, page, sessionStamp, since };
 }
 
 interface LinkState {
@@ -169,6 +172,12 @@ export function useLinkedMessage({
     found: open && !refused ? query.data : undefined,
     /** What was edited or deleted since `found` was asked for: it may be from before that. */
     changes: useCallback(() => followedRef.current?.changes() ?? [], []),
+    /** The rows of `found` with the reactions heard since then. */
+    withReactions: useCallback(
+      ({ page, since }: LinkedMessage) =>
+        followedRef.current?.withReactions(page.messages, since) ?? page.messages,
+      [],
+    ),
     /** Where the window for this link was opened, `null` before that. */
     seq: current.seq,
     /** The link has led somewhere, or the reader is done with it: the live feed leaves it alone. */
