@@ -7,7 +7,10 @@ import { PrismaService } from '../../../src/core/prisma/prisma.service.js';
 import type { Prisma, PrismaClient } from '../../../src/generated/prisma/client.js';
 import { GithubDeliveryRepository } from '../../../src/modules/github/github-delivery.repository.js';
 import type { GithubWebhookJob } from '../../../src/modules/github/github-delivery.service.js';
-import type { GithubEventHandler } from '../../../src/modules/github/github-events.js';
+import {
+  GITHUB_EVENT_STEPS,
+  type GithubEventHandler,
+} from '../../../src/modules/github/github-events.js';
 import type { GithubEventRouter } from '../../../src/modules/github/github-event-router.js';
 import {
   type GithubDeliveryResult,
@@ -32,7 +35,7 @@ import { LOCK_HOLD_TIMEOUT_MS, WAIT, waitFor } from './wait.js';
 const REPO = 186853002;
 const INSTALLATION = 1;
 
-const second = (at: number) => `2026-01-01T00:00:0${String(at)}Z`;
+const DEFAULT_START = Date.UTC(2026, 0, 1);
 
 export interface Change {
   /** The second of `updated_at`. */
@@ -122,12 +125,15 @@ export function useGithubDeliveries(stand: Stand) {
   let deliveries: GithubDeliveryRepository;
   let processor: GithubWebhookProcessor;
   let transactions: number;
+  let start = DEFAULT_START;
+  const second = (at: number) => new Date(start + at * 1000).toISOString().replace('.000Z', 'Z');
   const applied: (AppliedPullRequestEvent | null)[] = [];
   const published: Published[] = [];
 
   beforeEach(() => {
     const prisma = stand.apps[0]!.get(PrismaService);
     transactions = 0;
+    start = DEFAULT_START;
     applied.length = 0;
     published.length = 0;
     const counting = {
@@ -250,7 +256,7 @@ export function useGithubDeliveries(stand: Stand) {
 
   function run(deliveryId: string, attempt = 1): Promise<GithubDeliveryResult> {
     return processor.process({
-      data: { deliveryId, event: 'pull_request' },
+      data: { deliveryId, event: 'pull_request', steps: GITHUB_EVENT_STEPS },
       attemptsMade: attempt - 1,
       opts: { attempts: 5 },
     } as unknown as Job<GithubWebhookJob>);
@@ -287,6 +293,12 @@ export function useGithubDeliveries(stand: Stand) {
 
   return {
     store,
+    /** GitHub's time of the second `at` in this test, as an event carries it. */
+    second,
+    /** Moves second 0 of the events; it is the start of 2026 otherwise. */
+    startAt(time: number): void {
+      start = Math.floor(time / 1000) * 1000;
+    },
     storeReview,
     storeSuite,
     run,

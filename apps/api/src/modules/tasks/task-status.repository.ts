@@ -76,7 +76,8 @@ export async function endOfColumnTaskPosition(
 /**
  * Writes the one `TaskEvent` of a status change. Every path that moves a task between columns
  * records it here — the card's `PATCH` (UL-280), the board move (UL-295) and the automatic moves
- * (UL-326) — so the history has one shape whatever the client was. Call it inside the transaction that changed the column.
+ * (UL-326) — so the history has one shape whatever the client was. Call it inside the transaction
+ * that changed the column.
  */
 export async function recordTaskStatusChange(
   tx: Prisma.TransactionClient,
@@ -100,6 +101,9 @@ export async function recordTaskStatusChange(
       after: snapshot(change.to),
       deliveryId: change.deliveryId ?? null,
       pullRequestId: change.pullRequestId ?? null,
+      // Now, under the lock of the task: an automatic move gives way to a later step of a person,
+      // and the start of a transaction that waited for a column would look too early.
+      createdAt: new Date(),
     },
   });
 }

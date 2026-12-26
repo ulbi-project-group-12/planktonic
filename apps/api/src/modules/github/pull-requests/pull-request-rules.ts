@@ -34,6 +34,9 @@ export interface AutomaticMove {
   since: Date;
 }
 
+/** A delivery later than this was held up; below it, the two clocks may just differ. */
+const LATE_MS = 60_000;
+
 const OPENING = ['opened', 'reopened', 'ready_for_review'];
 
 const isReady = ({ state, draft }: PullRequestSnapshot) => state === 'OPEN' && !draft;
@@ -56,12 +59,15 @@ export function automaticMove(change: PullRequestChange, rules: RepoRules): Auto
   const added = prev && linksCurrent ? links.newlyDriving : [];
   const taskIds = becameReady ? links.driving : added;
   if (taskIds.length === 0) return null;
+  // GitHub's own time counts when the delivery came late: sent again by hand, it can be days old.
+  const late = receivedAt.getTime() - next.githubUpdatedAt.getTime() > LATE_MS;
+  const changedAt = late ? next.githubUpdatedAt : receivedAt;
   // An event that only reveals the change came at an unknown time after it.
   const isTheChange = becameReady ? opening : action === 'edited';
   return {
     taskIds,
     from: ['TODO', 'IN_PROGRESS'],
     to: 'REVIEW',
-    since: isTheChange ? receivedAt : (prev?.githubUpdatedAt ?? createdAt),
+    since: isTheChange ? changedAt : (prev?.githubUpdatedAt ?? createdAt),
   };
 }

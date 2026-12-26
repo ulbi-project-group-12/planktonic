@@ -102,6 +102,19 @@ describe('automaticMove', () => {
     expect(move).toMatchObject({ taskIds: ['driven'], since: DRAFT.githubUpdatedAt });
   });
 
+  it.each([
+    ['on time', 60, new Date('2026-01-01T00:01:05Z')],
+    ['late', 61, at(5)],
+  ])('counts from the change itself when the delivery is %s', (_, seconds, since) => {
+    const receivedAt = new Date(at(5).getTime() + seconds * 1000);
+    for (const fields of [
+      { action: 'reopened', prev: CLOSED },
+      { action: 'edited', links: { driving: ['a'], newlyDriving: ['a'] } },
+    ]) {
+      expect(automaticMove(change({ ...fields, receivedAt }), RULES)?.since).toEqual(since);
+    }
+  });
+
   describe('a key added to a pull request that is open already', () => {
     const links = { driving: ['old', 'added'], newlyDriving: ['added'] };
 

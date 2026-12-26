@@ -16,7 +16,9 @@ function toResponse(event: TaskEventRow): TaskEventResponse {
     actorType: event.actorType,
     // Only a person is shown as a person: a GitHub or system event never borrows a user's name.
     actor: event.actorType === 'USER' ? event.actor : null,
-    deliveryId: event.deliveryId,
+    // Not for readers of the task: they need not be among those who may see the repository, and one
+    // delivery can move several tasks. The field stays for the installed apps.
+    deliveryId: null,
     before: taskEventDisplayValue(event.before),
     after: taskEventDisplayValue(event.after),
     createdAt: event.createdAt.toISOString(),

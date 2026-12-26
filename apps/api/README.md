@@ -484,7 +484,7 @@ message of an error is logged and stored in `last_error`: throw one that does no
 **Deploys.** A deploy replaces the api before the worker, and an old worker would settle a delivery
 `DONE` without the steps it does not know. So a job carries the api's `GITHUB_EVENT_STEPS`, and a
 worker with a lower number puts it back every 15 seconds until a newer worker takes it, also after
-the worker alone is rolled back. Every change that adds a handler or a step raises the number by one.
+the worker alone is rolled back. A newer worker that begins an older job raises the job's number. Every change that adds a handler or a step raises the number by one.
 Workers from before UL-322 do not know the rule. **On a stack that has no GitHub App yet, first bring
 every api and worker replica to a version with UL-322, and only then set the `GITHUB_APP_*`
 variables.** An api rolled back to a version from before UL-322 refuses webhook bodies above its
@@ -546,10 +546,12 @@ and the pull request, and after the commit the boards get `task:moved` and `task
 - A pull request seen for the first time moves its tasks only if the event is its opening, or if it
   was created after the repository was connected.
 - A person has the last word: a task taken back out of Review or Done after the event reached us
-  stays, however long the delivery waited. An event that only reveals an earlier change gives way to
+  stays, however long the delivery waited. An event that reached us more than a minute after its
+  `updated_at` (GitHub does not send a lost one again by itself) counts from `updated_at`. An event that only reveals an earlier change gives way to
   every such step since the record's last event (on first sight, since the pull request was created).
 - `pull_requests.moves_at` tells whether an older worker wrote the record since the last decision. If
-  so, a key that looks new may be an old one and moves nothing.
+  so, a key that looks new may be an old one and moves nothing. The same for a record from before
+  UL-326: a key added by its first event after the deploy does not move the task.
 - One delivery moves a task once (`task_events_task_delivery_key`). A retry after the commit moves
   nothing and sends the socket events again, with the card as it is by then.
 - Without a Review column nothing moves; a warning is logged.

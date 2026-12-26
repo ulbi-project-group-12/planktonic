@@ -35,6 +35,7 @@ export async function moveTasks(
     select: { id: true, column: { select: { id: true, name: true, category: true } } },
     orderBy: { id: 'asc' },
   });
+  // Written while the task was locked, so its time is that of the step, not of its transaction.
   const takenBack = await tx.taskEvent.findMany({
     where: {
       taskId: { in: tasks.map(({ id }) => id) },

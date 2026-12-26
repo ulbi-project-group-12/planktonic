@@ -19,7 +19,10 @@ import { GITHUB_EVENT_STEPS } from './github-events.js';
 export interface GithubWebhookJob {
   deliveryId: string;
   event: string;
-  /** `GITHUB_EVENT_STEPS` of the api that queued it; absent in jobs from before UL-322. */
+  /**
+   * `GITHUB_EVENT_STEPS` of the api that queued it, or of a newer worker that has begun it; absent in
+   * jobs from before UL-322.
+   */
   steps?: number;
 }
 

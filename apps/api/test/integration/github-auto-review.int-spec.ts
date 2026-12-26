@@ -12,17 +12,25 @@ import {
   useGithubDeliveries,
 } from './support/github-deliveries.js';
 import { authorization } from './support/http.js';
+import { waitingOn } from './support/locks.js';
 import { useStand } from './support/stand.js';
+import { caseTimeout, LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
+const github = useGithubDeliveries(stand);
 const { store, run, deliver, overtaken, failOnceBeforeDone, transactions, published, lastApplied } =
-  useGithubDeliveries(stand);
+  github;
 
 let projectId: string;
 let slug: string;
+/** Created just now, so after a connection of `connectedLongAgo`. */
+let NEW: { created_at: string };
 
 /** WEB-1, WEB-2 and WEB-3 stand in To do; the default user is a member of the project. */
 beforeEach(async () => {
+  // The events are on time: a late delivery counts from GitHub's time (`LATE_MS`).
+  github.startAt(Date.now() - 10_000);
+  NEW = { created_at: github.second(0) };
   [projectId] = (await createGithubProjects(stand.prisma)) as [string];
   const { workspace } = await stand.prisma.project.update({
     where: { id: projectId },
@@ -113,7 +121,6 @@ const MERGED = { state: 'closed', merged: true };
 /** Every pull request of these tests is younger than the connection then. */
 const connectedLongAgo = () =>
   stand.prisma.projectRepo.updateMany({ data: { createdAt: new Date('2025-01-01T00:00:00Z') } });
-const NEW = { created_at: '2026-01-01T00:00:00Z' };
 
 describe('a ready pull request and its task on the stand (UL-326)', () => {
   it.each(['TODO', 'IN_PROGRESS'] as const)('moves a task from %s to Review', async (from) => {
@@ -313,7 +320,7 @@ describe('a pull request older than what is known of it (UL-326)', () => {
     await deliver('opened', titled('No key'));
     // What a worker from before the links does with an edit: the record alone.
     await stand.prisma.pullRequest.updateMany({
-      data: { title: 'WEB-1', githubUpdatedAt: new Date('2026-01-01T00:00:02Z') },
+      data: { title: 'WEB-1', githubUpdatedAt: new Date(github.second(2)) },
     });
     await deliver('synchronize', { at: 3, ...WEB_1 });
     expect(await stand.prisma.taskPullRequest.count()).toBe(1);
@@ -384,6 +391,41 @@ describe('a person and the repeats of a delivery (UL-326)', () => {
     await expect(run(id)).resolves.toBe('DONE');
     expect(await status()).toEqual(['IN_PROGRESS', 0]);
   });
+
+  it('gives way to a person also when GitHub sends a lost event again much later', async () => {
+    github.startAt(Date.now() - 3_600_000);
+    await takeBack();
+    await deliver('opened', WEB_1);
+    expect(await status()).toEqual(['IN_PROGRESS', 0]);
+  });
+
+  it(
+    'gives way to a person whose step began before the delivery came and ended after it',
+    async () => {
+      await place('REVIEW');
+      const { id: columnId } = await column('IN_PROGRESS');
+      const { dragged, id } = await stand.prisma.$transaction(
+        async (tx) => {
+          const [holder] = await tx.$queryRaw<{ pid: number }[]>`
+            SELECT pg_backend_pid() AS pid FROM board_columns WHERE id = ${columnId}::uuid
+            FOR NO KEY UPDATE`;
+          const pending = drag('IN_PROGRESS');
+          pending.catch(() => undefined);
+          await waitFor(async () => {
+            if ((await waitingOn(stand.prisma, holder!.pid)) === null) {
+              throw new Error('The person does not wait for the column yet');
+            }
+          });
+          return { dragged: pending, id: await store('opened', WEB_1) };
+        },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
+      );
+      await expect(run(id)).resolves.toBe('DONE');
+      await expect(dragged).resolves.toBe(200);
+      expect(await status()).toEqual(['IN_PROGRESS', 0]);
+    },
+    caseTimeout(1),
+  );
 
   it('still moves a task a person only started meanwhile', async () => {
     const id = await store('opened', WEB_1);

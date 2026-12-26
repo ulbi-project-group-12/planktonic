@@ -105,6 +105,10 @@ function job(attempt = 1, attempts = 5): Job<GithubWebhookJob> {
     data: { deliveryId: DELIVERY_ID, event: 'pull_request' },
     attemptsMade: attempt - 1,
     opts: { attempts },
+    updateData(this: { data: GithubWebhookJob }, data: GithubWebhookJob) {
+      this.data = data;
+      return Promise.resolve();
+    },
   } as unknown as Job<GithubWebhookJob>;
 }
 
@@ -146,6 +150,19 @@ describe('GithubWebhookProcessor (UL-319)', () => {
 
     newer.data = { ...newer.data, steps: GITHUB_EVENT_STEPS };
     await expect(processor.process(newer, 'token')).resolves.toBe('DONE');
+  });
+
+  it('keeps a job of an older version for workers of this one once it has begun', async () => {
+    deliveries.add('pull_request', 'opened');
+    handler.failWith = new Error('unreachable');
+    const older = job();
+    older.data = { ...older.data, steps: GITHUB_EVENT_STEPS - 1 };
+    await expect(processor.process(older)).rejects.toThrow('unreachable');
+    expect(older.data).toEqual({
+      deliveryId: DELIVERY_ID,
+      event: 'pull_request',
+      steps: GITHUB_EVENT_STEPS,
+    });
   });
 
   it('marks a listed event without a handler yet DONE', async () => {
