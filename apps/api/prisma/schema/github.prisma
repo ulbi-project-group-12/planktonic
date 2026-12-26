@@ -91,6 +91,25 @@ enum PrState {
   @@map("pr_state")
 }
 
+/// What the reviewers of a pull request decided; null when nobody has, or it was dismissed.
+enum PrReviewState {
+  APPROVED
+  /// Someone's last verdict asks for changes, whatever the others say.
+  CHANGES_REQUESTED
+
+  @@map("pr_review_state")
+}
+
+/// The checks of a pull request's latest commit; null when none has finished.
+enum PrCiState {
+  SUCCESS
+  FAILURE
+  /// Finished, but neither passed nor failed: cancelled, or everything was skipped.
+  NEUTRAL
+
+  @@map("pr_ci_state")
+}
+
 /// The current state of one pull request of a connected repository (UL-322), written only from
 /// webhook events. It goes with the connection. Title and branches can be a private repository's
 /// text: never logged.
@@ -118,13 +137,41 @@ model PullRequest {
   isBot           Boolean  @map("is_bot")
   /// The payload's `updated_at` (whole seconds) of the event this row was last written from.
   githubUpdatedAt DateTime @map("github_updated_at") @db.Timestamptz(3)
+  /// Each reviewer's last verdict and last review, by GitHub user id (UL-323). Read through
+  /// `ReviewsSchema` only.
+  reviews         Json           @default("{}")
+  /// Follows from `reviews`.
+  reviewState     PrReviewState? @map("review_state")
+  /// Finished check suites by commit, a few commits only (UL-323). Read through `CiSuitesSchema`
+  /// only.
+  ciSuites        Json           @default("{}") @map("ci_suites")
+  /// Follows from the suites of `head_sha`: a result of another commit never counts.
+  ciState         PrCiState?     @map("ci_state")
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  projectRepo ProjectRepo       @relation(fields: [projectRepoId], references: [id], onDelete: Cascade)
-  taskLinks   TaskPullRequest[]
+  projectRepo    ProjectRepo                @relation(fields: [projectRepoId], references: [id], onDelete: Cascade)
+  taskLinks      TaskPullRequest[]
+  reviewRequests PullRequestReviewRequest[]
 
   @@unique([projectRepoId, number])
+  // The checks of a fork's commit name no pull request: they are found by the commit.
+  @@index([projectRepoId, headSha])
   @@map("pull_requests")
+}
+
+/// A person whose review is asked for now (UL-323); a requested team is not stored. The rows follow
+/// the newest event of the pull request and stay when it is closed. Written under its row lock.
+model PullRequestReviewRequest {
+  pullRequestId String @map("pull_request_id") @db.Uuid
+  /// GitHub's user id: it survives a change of the login.
+  githubUserId  BigInt @map("github_user_id")
+  login         String @db.VarChar(100)
+
+  pullRequest PullRequest @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+
+  @@id([pullRequestId, githubUserId])
+  @@index([githubUserId])
+  @@map("pull_request_review_requests")
 }
 
 /// Where a pull request names a task (`pr-task-links.ts`), or that only a person linked the two.

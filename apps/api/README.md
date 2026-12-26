@@ -521,6 +521,30 @@ writer of these links: `project_repos`, the pull request, all its tasks in one s
 (`FOR UPDATE`), then the links. Nothing deletes a project or a task today; code that does must take
 the same order.
 
+**Reviews, review requests and checks** (UL-323, `pull-request-status.ts`). Three streams without a
+common order write one record, so their rules give the same result in any order and when an event is
+applied twice.
+
+- _Verdicts_ (`pull_request_review`): the last approval or request for changes of each person; of one
+  second, the review with the higher id. A comment changes no verdict. A dismissed review is kept as
+  dismissed, so its own late `submitted` does not bring it back. One request for changes outweighs
+  every approval (`review_state`).
+- _Checks_ (`check_suite`, `completed`): a result is kept under its own commit, also when that is not
+  the head yet, for the head and three more commits. `ci_state` follows from the suites of `head_sha`
+  alone and is worked out again with every applied event. The worst suite decides: a failure, then a
+  cancelled or unknown result (`NEUTRAL`), then a pass. A suite names its pull requests; those of a
+  fork are found by the commit.
+- _Requests_ (`pull_request_review_requests`): the list of the newest `pull_request` event, without
+  those who have reviewed since. Lists of one second are joined, because asking several people at once
+  makes several events. Teams are not stored.
+
+A review or a result of a pull request without a record is dropped (`DONE`): neither event can make
+the record, and nothing is asked from GitHub's REST API. So what happened before the first
+`pull_request` event is not known, and `SUCCESS` means that no finished suite we heard of failed, not
+that all have finished. The locks are the same: `project_repos`, then the pull requests by id. An
+older worker that handles a push itself moves `head_sha` and leaves `ci_state` as it was, until the
+pull request's next event.
+
 ### Webhooks locally
 
 Three ways to get deliveries into a local api (`pnpm dev`, port `API_PORT`):

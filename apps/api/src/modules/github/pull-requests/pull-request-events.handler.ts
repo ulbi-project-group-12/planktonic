@@ -5,13 +5,19 @@ import {
   type GithubEventHandler,
   HandlesGithubEvent,
 } from '../github-events.js';
-import { parsePullRequestPayload, snapshotOf } from './pull-request-payload.js';
+import {
+  parsePullRequestPayload,
+  requestedReviewersOf,
+  snapshotOf,
+} from './pull-request-payload.js';
 import { PullRequestsRepository } from './pull-requests.repository.js';
+import { withoutValues } from './without-values.js';
 
 /**
- * Keeps the record of a pull request (UL-322) and its links to tasks (UL-325) current. The route
- * has checked the signature; the event is ours when its repository and its installation are those
- * of one connection. Safe to run again for one delivery: the same event leaves the same record.
+ * Keeps the record of a pull request (UL-322), its links to tasks (UL-325) and the people asked for
+ * a review (UL-323) current. The route has checked the signature; the event is ours when its
+ * repository and its installation are those of one connection. Safe to run again for one delivery:
+ * the same event leaves the same record.
  *
  * Only ids, the number and the action are logged. Title, body and branch can be private.
  */
@@ -27,7 +33,7 @@ export class PullRequestEventsHandler implements GithubEventHandler {
     const { repository, pull_request: pr } = event;
     if (installationId === null) throw new GithubDeliveryIgnored('no installation');
 
-    const result = await this.withoutValues(() =>
+    const result = await withoutValues(() =>
       this.pullRequests.applyEvent({
         deliveryId,
         repoId: repository.id,
@@ -38,6 +44,9 @@ export class PullRequestEventsHandler implements GithubEventHandler {
         action,
         snapshot: snapshotOf(event),
         body: pr.body ?? null,
+        requestedReviewers: requestedReviewersOf(event),
+        unrequested:
+          action === 'review_request_removed' ? (event.requested_reviewer?.id ?? null) : null,
       }),
     );
     if (!result) {
@@ -52,21 +61,6 @@ export class PullRequestEventsHandler implements GithubEventHandler {
       this.logger.warn(
         `GitHub delivery ${deliveryId}: pull request ${String(pr.number)} of repository ` +
           `${String(repository.id)} names too many tasks, ${String(result.links.dropped)} not linked`,
-      );
-    }
-  }
-
-  /** Prisma's messages can print the values of a query, and this error is logged and stored. */
-  private async withoutValues<T>(query: () => Promise<T>): Promise<T> {
-    try {
-      return await query();
-    } catch (error) {
-      const name = error instanceof Error ? error.name : typeof error;
-      const code = (error as { code?: unknown } | null)?.code;
-      // No `cause`: whoever prints this error would print that one's values with it.
-      // eslint-disable-next-line preserve-caught-error
-      throw new Error(
-        `Pull request event not saved: ${name}${typeof code === 'string' ? ` ${code}` : ''}`,
       );
     }
   }
