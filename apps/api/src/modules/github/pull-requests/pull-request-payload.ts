@@ -1,15 +1,19 @@
-// A `pull_request` event as the integration reads it (UL-322): the used fields only, and the
-// snapshot they make. Nothing here comes from the event's `action`: every event carries the whole
-// pull request, so any of them alone gives the right record.
+// The GitHub events about a pull request as the integration reads them: the used fields only.
+// A `pull_request` event (UL-322) gives a snapshot, and nothing in that comes from the `action`:
+// every event carries the whole pull request, so any of them alone gives the right record. A
+// `pull_request_review` or `check_suite` event (UL-323) adds one fact to it.
 import { UnrecoverableError } from 'bullmq';
 import { z } from 'zod';
 import type { PrState } from '../../../generated/prisma/client.js';
 import { isRevertPullRequest } from '../../tasks/pr-task-links.js';
+import type { Reviewer } from './pull-request-status.js';
 
 const id = z
   .int()
   .positive()
   .transform((value) => BigInt(value));
+
+const time = z.iso.datetime({ offset: true }).transform((value) => new Date(value));
 
 const PullRequestPayloadSchema = z.object({
   repository: z.object({ id, full_name: z.string().min(1).max(200), private: z.boolean() }),
@@ -23,7 +27,7 @@ const PullRequestPayloadSchema = z.object({
     state: z.enum(['open', 'closed']),
     draft: z.boolean().nullish(),
     merged: z.boolean().nullish(),
-    updated_at: z.iso.datetime({ offset: true }).transform((value) => new Date(value)),
+    updated_at: time,
     // Null for an account GitHub no longer has.
     user: z.object({ id, login: z.string().max(100), type: z.string() }).nullable(),
     // `repo` is null for a fork that was deleted.
@@ -33,6 +37,37 @@ const PullRequestPayloadSchema = z.object({
       repo: z.object({ id }).nullable(),
     }),
     base: z.object({ ref: z.string(), repo: z.object({ id }) }),
+    // GitHub's schema allows a team in this list; it has no login and is left out.
+    requested_reviewers: z.array(z.object({ id, login: z.string().max(100).optional() })),
+  }),
+  // Whom `review_requested` and `review_request_removed` are about; absent for a team.
+  requested_reviewer: z.object({ id }).nullish(),
+});
+
+const ReviewPayloadSchema = z.object({
+  repository: z.object({ id }),
+  pull_request: z.object({ number: z.int().positive() }),
+  review: z.object({
+    id: z.int().positive(),
+    // Null for an account GitHub no longer has.
+    user: z.object({ id }).nullable(),
+    state: z.enum(['approved', 'changes_requested', 'commented', 'dismissed']),
+    // Null only while the review is not submitted.
+    submitted_at: time.nullable(),
+  }),
+});
+
+const CheckSuitePayloadSchema = z.object({
+  repository: z.object({ id }),
+  check_suite: z.object({
+    id: z.int().positive(),
+    head_sha: z.hex().min(1).max(64),
+    conclusion: z.string().max(50).nullable(),
+    updated_at: time,
+    // Empty for a commit of a fork; can name pull requests of other repositories.
+    pull_requests: z.array(
+      z.object({ number: z.int().positive(), base: z.object({ repo: z.object({ id }) }) }),
+    ),
   }),
 });
 
@@ -59,11 +94,27 @@ export interface PullRequestSnapshot {
  * The event, checked. A retry cannot mend a payload of another shape, so it fails the delivery at
  * once; the error names the fields and never their values, which can be a private repository's.
  */
-export function parsePullRequestPayload(payload: unknown): PullRequestPayload {
-  const result = PullRequestPayloadSchema.safeParse(payload);
+function parsePayload<T>(schema: z.ZodType<T>, event: string, payload: unknown): T {
+  const result = schema.safeParse(payload);
   if (result.success) return result.data;
   const fields = new Set(result.error.issues.map(({ path }) => path.join('.')));
-  throw new UnrecoverableError(`Not a pull_request payload: ${[...fields].join(', ')}`);
+  throw new UnrecoverableError(`Not a ${event} payload: ${[...fields].join(', ')}`);
+}
+
+export const parsePullRequestPayload = (payload: unknown): PullRequestPayload =>
+  parsePayload(PullRequestPayloadSchema, 'pull_request', payload);
+
+export const parseReviewPayload = (payload: unknown) =>
+  parsePayload(ReviewPayloadSchema, 'pull_request_review', payload);
+
+export const parseCheckSuitePayload = (payload: unknown) =>
+  parsePayload(CheckSuitePayloadSchema, 'check_suite', payload);
+
+/** The people asked for a review; the teams are left out. */
+export function requestedReviewersOf({ pull_request: pr }: PullRequestPayload): Reviewer[] {
+  return pr.requested_reviewers.flatMap(({ id: githubUserId, login }) =>
+    login === undefined ? [] : [{ githubUserId, login }],
+  );
 }
 
 export function snapshotOf({ pull_request: pr }: PullRequestPayload): PullRequestSnapshot {

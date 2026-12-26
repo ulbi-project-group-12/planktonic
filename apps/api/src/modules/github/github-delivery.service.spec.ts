@@ -31,7 +31,7 @@ interface FakeJob {
   name: string;
   data: GithubWebhookJob;
   opts: Record<string, unknown>;
-  state: 'waiting' | 'failed';
+  state: 'waiting' | 'active' | 'delayed' | 'failed' | 'completed';
 }
 
 class FakeTable {
@@ -86,7 +86,9 @@ class FakeQueue {
     if (!job) return Promise.resolve(undefined);
     return Promise.resolve({
       isFailed: () => Promise.resolve(job.state === 'failed'),
+      isCompleted: () => Promise.resolve(job.state === 'completed'),
       remove: () => {
+        if (this.down) return Promise.reject(new Error('Connection is closed.'));
         this.jobs.delete(id);
         return Promise.resolve();
       },
@@ -176,6 +178,43 @@ describe('GithubDeliveryService.receive (UL-318)', () => {
     expect(table.rows.get(DELIVERY_ID)?.status).toBe('PENDING');
     expect(queue.jobs.get(githubWebhookJobId(DELIVERY_ID))?.state).toBe('waiting');
   });
+
+  it('queues a delivery set to FAILED by hand although its completed job is still there', async () => {
+    await deliver();
+    table.rows.get(DELIVERY_ID)!.status = 'FAILED';
+    queue.jobs.get(githubWebhookJobId(DELIVERY_ID))!.state = 'completed';
+
+    expect(await deliver()).toBe('queued');
+    expect(queue.jobs.get(githubWebhookJobId(DELIVERY_ID))?.state).toBe('waiting');
+  });
+
+  it.each(['completed', 'failed'] as const)(
+    'queues it with the next redelivery when Redis failed before the %s job was removed',
+    async (state) => {
+      await deliver();
+      table.rows.get(DELIVERY_ID)!.status = 'FAILED';
+      queue.jobs.get(githubWebhookJobId(DELIVERY_ID))!.state = state;
+      queue.down = true;
+      await expect(deliver()).rejects.toMatchObject({ status: 503 });
+      expect(table.rows.get(DELIVERY_ID)?.status).toBe('PENDING');
+
+      queue.down = false;
+      await deliver();
+      expect(queue.jobs.get(githubWebhookJobId(DELIVERY_ID))?.state).toBe('waiting');
+    },
+  );
+
+  it.each(['waiting', 'active', 'delayed'] as const)(
+    'leaves a %s job alone on a redelivery',
+    async (state) => {
+      await deliver();
+      const job = queue.jobs.get(githubWebhookJobId(DELIVERY_ID))!;
+      job.state = state;
+      await expect(deliver()).resolves.toBe('duplicate');
+      expect(queue.jobs.get(githubWebhookJobId(DELIVERY_ID))).toBe(job);
+      expect(job.state).toBe(state);
+    },
+  );
 
   it('answers 503 when the queue is down and queues the delivery on its redelivery', async () => {
     queue.down = true;

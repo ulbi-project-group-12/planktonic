@@ -16,9 +16,10 @@ export const HANDLED_GITHUB_EVENTS: Readonly<Record<string, readonly string[]>> 
     'converted_to_draft',
     'synchronize',
     'review_requested',
+    'review_request_removed',
     'closed',
   ],
-  pull_request_review: ['submitted'],
+  pull_request_review: ['submitted', 'dismissed'],
   check_suite: ['completed'],
   installation: ['created', 'deleted', 'suspend', 'unsuspend'],
   installation_repositories: ['added', 'removed'],
@@ -29,9 +30,9 @@ export const HANDLED_GITHUB_EVENTS: Readonly<Record<string, readonly string[]>> 
  * job, and a worker of an older version leaves such a job to a newer one instead of settling it
  * without the new steps (a deploy replaces the api first). **Raise it by one in every change that
  * adds a handler or gives one a new step.** 1: the pull request record (UL-322).
- * 2: its links to tasks (UL-325).
+ * 2: its links to tasks (UL-325). 3: reviews, requested reviewers and checks (UL-323).
  */
-export const GITHUB_EVENT_STEPS = 2;
+export const GITHUB_EVENT_STEPS = 3;
 
 /** Whether §8 lists this event and action. */
 export function isHandledGithubEvent(event: string, action: string | null): boolean {
