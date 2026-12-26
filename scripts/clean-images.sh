@@ -8,7 +8,7 @@
 # (builds) except the 2 newest of each repository by creation time, and v<digit>* (releases) except
 # the 2 highest versions of each. Always kept: any other tag, an image of any container (running or stopped, any
 # stack), the tags given as arguments, and of this stack and the stacks next to it APP_VERSION
-# (.env) and the tags deploy.sh records in .env.keep-tags (previous, being replaced, last failed
+# (.env) and the tags deploy.sh records in .env.keep-tags (previous, being replaced, failed
 # migration). No `--force`, no `prune`; volumes and other images are not touched.
 #
 # Next to a deploy of another stack, without a shared lock. The 2 kept of a kind protect little, so what

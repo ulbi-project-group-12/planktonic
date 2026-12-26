@@ -21,7 +21,7 @@ const tagOf = (n) => `sha-${String(n).padStart(2, '0')}`;
 
 // State in FAKE_STATE (JSON): images [{ref, id, created}], containers [{id, image, ref}],
 // free (GB), freeContainerd (GB), freePerImage (GB), failRm [refs], failInspect, failPs,
-// failImages [repository], rmStatus, failMigrate, failDf (path suffix), rmDelay (ms), onRm {path, text},
+// failImages [repository], rmStatus, failMigrate, migrateError, failDf (path suffix), rmDelay (ms), onRm {path, text},
 // calls [argv].
 const FAKE_DOCKER = `#!/usr/bin/env node
 const fs = require('fs');
@@ -57,7 +57,7 @@ if (a[0] === 'image' && a[1] === 'rm') {
   done();
 }
 if (a[0] === 'compose') {
-  if (s.failMigrate && a.includes('run')) done('', 1);
+  if (s.failMigrate && a.includes('run')) done(s.migrateError, 1);
   if (a.includes('ps')) {
     const svc = a[a.length - 1];
     done(s.containers.filter((c) => c.svc === svc).map((c) => c.id).join('\\n'));
@@ -494,6 +494,49 @@ describe('deploy.sh', () => {
     assert.equal(previous(), 'sha-06');
   });
 
+  it('names the recorded PREVIOUS after a failed check, also of a redeploy', () => {
+    const s = setup({ images: builds('web', 6), env });
+    const deploy = (tag) => s.run('deploy.sh', [tag], { CURL_CODE: '503' }).output;
+    assert.match(deploy('sha-02'), /to roll back, deploy sha-01$/m);
+    assert.match(deploy('sha-03'), /to roll back, deploy sha-01$/m);
+    assert.match(deploy('sha-01'), /to roll back, deploy the previous tag$/m, 'never itself');
+    // A redeploy that fails its check does not take the place of the recorded one.
+    writeFileSync(join(s.app, '.env.keep-tags'), 'PREVIOUS=sha-05\nUNPASSED=sha-01\n');
+    assert.match(deploy('sha-03'), /to roll back, deploy sha-05$/m);
+    s.run('deploy.sh', ['sha-04']);
+    assert.match(readFileSync(join(s.app, '.env.keep-tags'), 'utf8'), /^PREVIOUS=sha-05$/m);
+    assert.match(deploy('sha-05'), /to roll back, deploy sha-04$/m);
+  });
+
+  it('names no tag after a failed check without a record', () => {
+    const s = setup({ env: { API_REPLICAS: '1' } });
+    const r = s.run('deploy.sh', ['sha-02'], { CURL_CODE: '503' });
+    assert.match(r.output, /to roll back, deploy the previous tag$/m);
+  });
+
+  it('keeps FAILED on the migration that failed until a migration passes', () => {
+    const s = setup({ env });
+    const failed = () =>
+      /^FAILED=(.*)$/m.exec(readFileSync(join(s.app, '.env.keep-tags'), 'utf8'))[1];
+    const deploy = (tag, migrateError) => {
+      const file = join(s.root, 'state.json');
+      const state = JSON.parse(readFileSync(file, 'utf8'));
+      const failMigrate = migrateError !== undefined;
+      writeFileSync(file, JSON.stringify({ ...state, failMigrate, migrateError }));
+      return s.run('deploy.sh', [tag]);
+    };
+    deploy('sha-02', 'P1001 cannot reach the database');
+    assert.equal(failed(), 'sha-02');
+    assert.match(deploy('sha-03', 'Error: P3018 failed to apply').output, /P3018 failed to apply/);
+    assert.equal(failed(), 'sha-03');
+    deploy('sha-04', 'Error: P3009 found failed migrations');
+    assert.equal(failed(), 'sha-03');
+    deploy('sha-05');
+    assert.equal(failed(), '');
+    deploy('sha-06', 'Error: P3009 found failed migrations');
+    assert.equal(failed(), 'sha-06');
+  });
+
   it('records PREVIOUS and FAILED without dropping each other', () => {
     const s = setup({ images: builds('web', 14), env });
     const keep = () =>
@@ -510,7 +553,7 @@ describe('deploy.sh', () => {
     deploy('sha-02', true);
     assert.deepEqual(keep(), ['FAILED=sha-02', 'PREVIOUS=sha-01', 'REPLACING=sha-12']);
     deploy('sha-13', false);
-    assert.deepEqual(keep(), ['FAILED=sha-02', 'PREVIOUS=sha-12', 'REPLACING=sha-12']);
+    assert.deepEqual(keep(), ['FAILED=', 'PREVIOUS=sha-12', 'REPLACING=sha-12']);
   });
 
   it('leaves the record whole when it cannot be written, and keeps a quoted previous tag', () => {

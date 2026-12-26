@@ -164,11 +164,18 @@ dc up -d --no-deps s3-init >/dev/null
 
 # 3. Migration gate
 log "migrating"
-if ! dc run --rm --no-deps migrate; then
+migrated=true
+migrate_output=$(dc run --rm --no-deps migrate 2>&1) || migrated=false
+printf '%s\n' "$migrate_output"
+failed_recorded() { grep -q '^FAILED=.' .env.keep-tags 2>/dev/null; }
+if ! $migrated; then
   echo "deploy: migration failed; the running replicas were not touched" >&2
-  remember FAILED "$tag" # `migrate resolve` runs from this image
+  # FAILED is the image `migrate resolve` runs from: the one whose migration failed (P3018). A later
+  # deploy that only stops on it (P3009), or fails for another reason, does not take its place.
+  if [[ "$migrate_output" == *P3018* ]] || ! failed_recorded; then remember FAILED "$tag"; fi
   exit 1
 fi
+! failed_recorded || remember FAILED "" # nothing is left to resolve
 
 # 4. Rolling replacement
 health() { docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$1" 2>/dev/null || echo gone; }
@@ -246,9 +253,12 @@ unpassed=$(sed -n 's/^UNPASSED=//p' .env.keep-tags 2>/dev/null || true)
 [[ -z "$previous_tag" || "$previous_tag" == "$tag" || "$previous_tag" == "$unpassed" ]] ||
   remember PREVIOUS "$previous_tag"
 failed_check() {
-  [[ "$previous_tag" == "$tag" ]] || remember UNPASSED "$tag"
+  local back
+  remember UNPASSED "$tag"
+  back=$(sed -n 's/^PREVIOUS=//p' .env.keep-tags 2>/dev/null || true)
+  [[ "$back" != "$tag" ]] || back=""
   echo "deploy: $1" >&2
-  echo "deploy: ${tag} is running but failed the check; to roll back, deploy ${previous_tag:-the previous tag}" >&2
+  echo "deploy: ${tag} is running but failed the check; to roll back, deploy ${back:-the previous tag}" >&2
   exit 1
 }
 
