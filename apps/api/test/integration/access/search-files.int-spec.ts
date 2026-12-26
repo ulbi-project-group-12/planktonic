@@ -609,4 +609,35 @@ describe('files', () => {
     expect((await api(reader, `/files/${draft.id}/download`)).status).toBe(200);
     expect((await api(thief, `/files/${draft.id}/download`)).status).toBe(403);
   });
+
+  it("attaching another member's upload is refused in the very place it was made for", async () => {
+    const w = await createWorld();
+    const { workspaceId } = w;
+    const taskId = await createTask(w);
+    // The place is right and open to both people: the uploader is the only reason to refuse.
+    const doors = [
+      {
+        file: await storedFile({ workspaceId, channelId: w.publicChannelId }),
+        code: 'message.attachment_invalid',
+        path: `/channels/${w.publicChannelId}/messages`,
+        body: (id: string) => ({ clientMsgId: randomUUIDv7(), body: 'mine', attachmentIds: [id] }),
+      },
+      {
+        file: await storedFile({ workspaceId, taskId }),
+        code: 'task.attachment_invalid',
+        path: `/workspaces/${w.slug}/projects/IT/tasks/IT-1/files`,
+        body: (id: string) => ({ fileId: id }),
+      },
+    ];
+    const other = await signIn(w.insider);
+    const uploader = await signIn();
+    for (const { file, code, path, body } of doors) {
+      const refused = await api(other, path, { body: body(file.id) });
+      expect(refused).toMatchObject({ status: 400, code });
+      expectNoneOf(refused.text, [file.name, file.storageKey]);
+      expect(await stand.prisma.attachment.count({ where: { fileId: file.id } })).toBe(0);
+
+      expect((await api(uploader, path, { body: body(file.id) })).status).toBe(201);
+    }
+  });
 });
