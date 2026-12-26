@@ -136,6 +136,9 @@ if $pull; then
     log "WARNING: could not read the free space of every image disk; deploying without that check"
   fi
 fi
+# Recorded before .env stops naming it: a cleanup next door keeps it while the containers of the
+# old tag are replaced, before PREVIOUS is written (UL-1032).
+[[ -z "$previous" ]] || remember REPLACING "$previous"
 trap 'status=$?; ((status == 0)) || restore' EXIT
 set_version "$tag"
 
