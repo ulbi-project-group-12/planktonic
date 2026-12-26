@@ -78,7 +78,13 @@ function setup({
   const { signal } = controller;
   const confirmAccess = vi.fn().mockResolvedValue(undefined);
   const run = (row = request) =>
-    handler.run({ request: row, signal, confirmAccess, emitDelta: () => undefined });
+    handler.run({
+      request: row,
+      signal,
+      deadlineAt: 190_000,
+      confirmAccess,
+      emitDelta: () => undefined,
+    });
   const prompt = () => chat.mock.calls[0]![0].messages[1]!.content;
   return { run, chat, sources, signal, controller, confirmAccess, prompt };
 }
@@ -93,6 +99,7 @@ describe('TaskDraftsHandler: the prompt', () => {
 
     expect(chat.mock.calls[0]![0]).toMatchObject({ priority: 5 });
     expect(chat.mock.calls[0]![0].signal).toBe(signal);
+    expect(chat.mock.calls[0]![0].deadlineAt).toBe(190_000);
     expect(prompt().split('\n')).toEqual([
       '<members>',
       JSON.stringify(ANNA),

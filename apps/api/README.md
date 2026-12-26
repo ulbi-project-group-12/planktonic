@@ -533,8 +533,11 @@ handler that makes several model calls must keep what it already has.
 
 **The model chain (UL-548).** Handlers call `AiModelChain.chat`, not `AiProvider`. It asks the
 `ai_models` that are switched on, free and able to return structured output, by `priority`, at most
-3 per job; `AiRequest.model` is the one that answered, the tokens are those of all tries. With no
-such model, the call goes to `AI_CHAT_MODEL` alone and nothing below applies. What a failure does:
+3 in one run: a job that runs again counts anew, and may reach models the first run did not.
+`AiRequest.model` is the one that answered, the tokens are those of all tries, also of a run that
+went back to the queue. With no such model, or when `OPENAI_BASE_URL` is not OpenRouter's, whose
+catalog `ai_models` holds, the call goes to `AI_CHAT_MODEL` alone and nothing below applies. What a
+failure does:
 
 | Failure                                                                                          | What happens                                            |
 | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
@@ -549,9 +552,15 @@ such model, the call goes to `AI_CHAT_MODEL` alone and nothing below applies. Wh
 The breaker of a model (`ai:breaker:<provider>:<model id>:*` in Redis, shared by all workers) opens
 after `ai.breaker.failureThreshold` failures within 5 minutes, for `cooldownSeconds`, or for the
 `Retry-After` of an upstream 429. Then one job may try the model: a success closes the breaker, a
-failure opens it for twice as long, up to 15 minutes (30 after an upstream 429). When every model
-is held back, the first one is tried anyway (one that answered 404 only when all did); without Redis
-the models are asked in order.
+failure opens it for twice as long. No time passes 15 minutes, or 30 after an upstream 429, the first
+one and a longer `Retry-After` included; only a longer `cooldownSeconds` does. A call that began
+before the breaker opened changes nothing in it when it ends. When every model is held back, the
+first open one is tried anyway (one that answered 404 only when all did). One that another job is
+trying is never asked: when no other is left, the job waits.
+
+When the breaker cannot be read, the models are asked in order. This helps only while the gate still
+answers: it uses the same `REDIS_URL` and is asked before every run, so without Redis no model is
+called at all.
 
 A failure counts the same wherever it comes: in the status, in the body of a 200 (`error`, or
 `finish_reason: "error"`, where a 429 is always the upstream's), or as a body that breaks off. A bad
@@ -559,9 +568,11 @@ answer is final after its second try, because another attempt would pay for the 
 
 When upstream 429s are all a job got, it waits for the first breaker to end as it does for our key's
 limit: until 30 minutes after the request was made (10 for an interactive one), then it fails. Each
-call may take 180 s, or what the run has left less 10 s, so that a model that hangs is counted and
-the job keeps its second attempt. No further model is asked when less than 60 s of the run are left,
-or when the gate has no slot after a failure of another kind: that failure then ends the call.
+call may take 180 s, or what the run has left less 10 s (what the handler did before counts), so that
+a model that hangs is counted and the job keeps its second attempt. No further model is asked when
+less than 60 s of the run are left, or when the gate has no slot after a failure of another kind: that
+failure then ends the call. A pause of our key makes the job wait after such a failure too, except
+after a bad answer.
 
 A provider with a gate key of its own (a workspace's, UL-537) gets one call and never falls back.
 

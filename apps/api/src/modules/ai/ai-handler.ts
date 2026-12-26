@@ -7,6 +7,11 @@ export interface AiHandlerContext {
   /** Aborted on timeout or cancel: pass it to `AiModelChain.chat`. */
   signal: AbortSignal;
   /**
+   * When the run is aborted, on the clock of `performance.now()`: pass it to `AiModelChain.chat`, so
+   * that a call's own limit leaves room for what the handler did before it.
+   */
+  deadlineAt: number;
+  /**
    * Asks again whether the author may read the request's scope and whether the request is still
    * this run's, and throws when not: pass it to `AiModelChain.chat` as `beforeSend`, so that nothing
    * reaches the model after access is lost or the request has ended. Let its error through.

@@ -9,7 +9,7 @@ import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import { AiCancelBus } from './ai-cancel.bus.js';
 import { AiAccessLostError, AiRunLostError } from './ai-errors.js';
-import { type AiFailure, classifyAiFailure, spentTokens } from './ai-failure.js';
+import { type AiFailure, classifyAiFailure, rootOf, spentTokens } from './ai-failure.js';
 import { AI_HANDLERS, type AiHandler } from './ai-handler.js';
 import {
   AI_GENERATION_TIMEOUT_MS,
@@ -212,6 +212,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     const timer = setTimeout(() => {
       controller.abort(TIMED_OUT);
     }, AI_GENERATION_TIMEOUT_MS);
+    const deadlineAt = performance.now() + AI_GENERATION_TIMEOUT_MS;
     const deltas = new DeltaBatcher((index, text) => {
       this.publisher.publish(userRoom(request.userId), AI_DELTA_EVENT, {
         requestId: request.id,
@@ -223,6 +224,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       const output = await handler.run({
         request,
         signal: controller.signal,
+        deadlineAt,
         confirmAccess: async () => {
           if (!(await this.scopeAccess.canStillRead(request.userId, request))) {
             throw new AiAccessLostError();
@@ -246,24 +248,27 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
         return await this.failed(job, request, controller.signal, null, tokens);
       }
       deltas.flush();
-      if (await this.repository.finish(request.id, output.result, tokens)) {
-        publishAiStatus(this.publisher, request.userId, request.id, 'DONE');
-        return 'DONE';
-      }
-      await this.repository.recordLateTokens(request.id, tokens);
-      return 'CANCELLED';
+      const finished = this.repository.finish(request.id, output.result, tokens);
+      if (!(await this.moved(request, tokens, finished))) return 'CANCELLED';
+      publishAiStatus(this.publisher, request.userId, request.id, 'DONE');
+      return 'DONE';
     } catch (error) {
+      const cause = rootOf(error);
+      const tokens = spentTokens(error);
       // Another job took the last slot, or the provider said 429.
-      if (error instanceof ProviderGateBusyError && !controller.signal.aborted) {
+      if (cause instanceof ProviderGateBusyError && !controller.signal.aborted) {
         refused = true;
-        if (!(await this.repository.putBack(request.id, request.startedAt))) return 'CANCELLED';
-        return await this.delay(job, token, request, error);
+        const back = this.repository.putBack(request.id, request.startedAt, tokens);
+        if (!(await this.moved(request, tokens, back))) return 'CANCELLED';
+        return await this.delay(job, token, request, cause);
       }
-      if (error instanceof AiRunLostError) {
-        this.logger.warn(`AI request ${request.id}: it ended during its run, nothing was sent`);
+      if (cause instanceof AiRunLostError) {
+        // An earlier model of the chain may have answered before the row was lost.
+        await this.moved(request, tokens, Promise.resolve(false));
+        this.logger.warn(`AI request ${request.id}: it ended during its run, no more was sent`);
         return 'SKIPPED';
       }
-      return await this.failed(job, request, controller.signal, error);
+      return await this.failed(job, request, controller.signal, error, tokens);
     } finally {
       clearTimeout(timer);
       // Another slot may already run this job again, with a controller of its own.
@@ -279,10 +284,10 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     request: AiRequestRow,
     signal: AbortSignal,
     error: unknown,
-    tokens: AiTokens = spentTokens(error),
+    tokens: AiTokens,
   ): Promise<AiGenerateResult> {
     if (signal.reason === CANCELLED) {
-      await this.repository.recordLateTokens(request.id, tokens);
+      await this.moved(request, tokens, Promise.resolve(false));
       return 'CANCELLED';
     }
     const failure: AiFailure =
@@ -290,16 +295,29 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
         ? { code: 'ai.provider_timeout', retryable: false }
         : classifyAiFailure(error);
     if (failure.retryable && !isLastAttempt(job)) {
-      if (!(await this.repository.requeue(request.id, tokens))) return 'CANCELLED';
+      const back = this.repository.requeue(request.id, tokens);
+      if (!(await this.moved(request, tokens, back))) return 'CANCELLED';
       publishAiStatus(this.publisher, request.userId, request.id, 'QUEUED');
       // A fresh error: the provider's message may echo the prompt, and BullMQ stores the reason.
       throw new Error(`AI request ${request.id} failed (${failure.code}), retrying`);
     }
     this.logger.warn(`AI request ${request.id} failed: ${failure.code}`);
-    if (!(await this.fail(request, 'RUNNING', failure.code, tokens))) {
-      await this.repository.recordLateTokens(request.id, tokens);
-    }
+    await this.moved(request, tokens, this.fail(request, 'RUNNING', failure.code, tokens));
     return 'ERROR';
+  }
+
+  /**
+   * How `move`, which stores the run's tokens with the new status, went. When a cancel or the sweep
+   * ended the row first, they are added to the ended row: every way out of a run comes through here.
+   */
+  private async moved(
+    { id }: AiRequestRow,
+    tokens: AiTokens,
+    move: Promise<boolean>,
+  ): Promise<boolean> {
+    if (await move) return true;
+    if (tokens.tokensIn + tokens.tokensOut > 0) await this.repository.recordLateTokens(id, tokens);
+    return false;
   }
 
   private async fail(
