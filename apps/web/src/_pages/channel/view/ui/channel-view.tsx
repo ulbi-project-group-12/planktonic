@@ -34,6 +34,8 @@ interface ChannelViewProps {
   targetMessageId?: string;
   /** A message to open the channel on, highlighted (`?aroundSeq=`, UL-366). */
   jumpToSeq?: string | null;
+  /** Whether the deployment offers the AI assistant (`AI_PANEL_ENABLED`). */
+  aiAssistant?: boolean;
 }
 
 const columnClass = 'mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center gap-4 p-8';
@@ -60,6 +62,7 @@ export function ChannelView({
   channelId,
   targetMessageId,
   jumpToSeq = null,
+  aiAssistant = false,
 }: ChannelViewProps) {
   const t = useTranslations('channel.view');
   const tCommon = useTranslations('common.actions');
@@ -383,6 +386,7 @@ export function ChannelView({
           canModerate={canModerate}
           targetReplyId={threadLink?.rootId === openRootId ? threadLink.replyId : null}
           mentionSource={mentionSource}
+          suggestTasksIn={aiAssistant ? channel.data.projectKey : null}
           editing={replyEdits[openRootId] ?? null}
           onEditChange={(change) => {
             setReplyEdits((all) => ({ ...all, [openRootId]: change(all[openRootId] ?? null) }));

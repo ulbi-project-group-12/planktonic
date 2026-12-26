@@ -161,13 +161,15 @@ export function useCreateTaskInProject(slug: string) {
   const queryClient = useQueryClient();
   return useTaskCreate({
     mutation: {
-      onSuccess: async (_task, variables) => {
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: getTaskListQueryKey(slug, variables.key) }),
-          queryClient.invalidateQueries({ queryKey: getBoardGetQueryKey(slug, variables.key) }),
-          // A key mentioned before the task existed is cached as "no task" (UL-291).
-          queryClient.invalidateQueries({ queryKey: taskMentionKeys.all }),
-        ]);
+      // Offline the request must fail and say so, not wait in silence and leave later.
+      networkMode: 'always',
+      // Not awaited: the task exists, and a refetch that waits for the network would keep the
+      // caller from hearing it.
+      onSuccess: (_task, variables) => {
+        void queryClient.invalidateQueries({ queryKey: getTaskListQueryKey(slug, variables.key) });
+        void queryClient.invalidateQueries({ queryKey: getBoardGetQueryKey(slug, variables.key) });
+        // A key mentioned before the task existed is cached as "no task" (UL-291).
+        void queryClient.invalidateQueries({ queryKey: taskMentionKeys.all });
       },
     },
   });
