@@ -13,11 +13,14 @@ import type { Queue } from 'bullmq';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { GithubDeliveryRepository } from './github-delivery.repository.js';
+import { GITHUB_EVENT_STEPS } from './github-events.js';
 
 /** What the worker needs to find the delivery: the payload stays in `github_deliveries`. */
 export interface GithubWebhookJob {
   deliveryId: string;
   event: string;
+  /** `GITHUB_EVENT_STEPS` of the api that queued it; absent in jobs from before UL-322. */
+  steps?: number;
 }
 
 export const GITHUB_WEBHOOK_JOB = 'delivery';
@@ -94,7 +97,7 @@ export class GithubDeliveryService {
     try {
       await this.queue.add(
         GITHUB_WEBHOOK_JOB,
-        { deliveryId, event },
+        { deliveryId, event, steps: GITHUB_EVENT_STEPS },
         {
           jobId: githubWebhookJobId(deliveryId),
           attempts: 5,

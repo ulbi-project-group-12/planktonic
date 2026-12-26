@@ -5,6 +5,8 @@ import { QUEUES } from '../../core/queue/queue-names.js';
 import { GithubDeliveryRepository } from './github-delivery.repository.js';
 import { GithubEventRouter } from './github-event-router.js';
 import { GithubWebhookProcessor } from './github-webhook.processor.js';
+import { PullRequestEventsHandler } from './pull-requests/pull-request-events.handler.js';
+import { PullRequestsRepository } from './pull-requests/pull-requests.repository.js';
 
 /**
  * The GitHub integration's worker side (UL-319): imported by `WorkerModule` only, never by the
@@ -13,6 +15,12 @@ import { GithubWebhookProcessor } from './github-webhook.processor.js';
  */
 @Module({
   imports: [DiscoveryModule, QueueModule.forFeature(QUEUES.githubWebhook)],
-  providers: [GithubDeliveryRepository, GithubEventRouter, GithubWebhookProcessor],
+  providers: [
+    GithubDeliveryRepository,
+    GithubEventRouter,
+    GithubWebhookProcessor,
+    PullRequestEventsHandler,
+    PullRequestsRepository,
+  ],
 })
 export class GithubWorkerModule {}

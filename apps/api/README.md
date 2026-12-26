@@ -432,17 +432,26 @@ signature: `X-Hub-Signature-256` is the HMAC-SHA256 of the raw request body unde
 `GITHUB_APP_WEBHOOK_SECRET`, compared in constant time (`webhook-signature.ts`). The api is
 created with `rawBody: true` (main.ts) for that, so the check runs over the bytes GitHub signed,
 never a re-serialized JSON; the legacy SHA-1 `X-Hub-Signature` is ignored. A missing, malformed or
-wrong signature, or a body changed in transit, gets 401 before anything is read or stored; a
+wrong signature, or a body changed in transit, gets 401 before anything is parsed or stored; a
 signed request without `X-GitHub-Event`, `X-GitHub-Delivery` or a JSON object body gets 400. The
 signature header is redacted from logs ([Logs](#logs)). Without the `GITHUB_APP_*` variables the
 route answers 503.
+
+This route alone takes a body of up to 2 MB (UL-322): a pull request with a long description is
+larger than the 100 kB of every other route, and GitHub does not send a refused event again. The
+memory for it is bounded (`webhook-body.ts`, which has the sums). Refused before the body is read:
+no App on this stack (503), no well-formed signature header (401), not `application/json` or
+compressed (415), a `Content-Length` above the limit (413; a body without one stops at the limit).
+At most 32 bodies are held at a time per process, each sent within 10 seconds; one more gets 503 and
+a warning in the log, and has to be redelivered by hand. The body is read as bytes and parsed only
+once its signature is right.
 
 A genuine delivery is recorded and queued, and the route does nothing else, so GitHub gets its
 answer well inside its 10-second limit (UL-318, `GithubDeliveryService`):
 
 - the row goes into `github_deliveries` with `INSERT … ON CONFLICT DO NOTHING` on the delivery id
   (`X-GitHub-Delivery`, the same on every redelivery), status `PENDING`, payload included;
-- the job goes to the `github.webhook` queue as `{ deliveryId, event }` with job id
+- the job goes to the `github.webhook` queue as `{ deliveryId, event, steps }` with job id
   `gh-<deliveryId>` (BullMQ 6 refuses a custom id with one `:`, so not `gh:` as architecture §10
   writes), 5 attempts with exponential backoff; the worker reads the payload from the row
   (UL-319);
@@ -457,7 +466,8 @@ The worker settles each delivery (UL-319, `GithubWebhookProcessor` in `GithubWor
 imported by `WorkerModule` only):
 
 - **`IGNORED`**: the event or action is not in architecture §8 "Events"
-  (`HANDLED_GITHUB_EVENTS` in `github-events.ts`);
+  (`HANDLED_GITHUB_EVENTS` in `github-events.ts`), or a handler threw `GithubDeliveryIgnored`: the
+  repository is not connected to a project;
 - **`DONE`**: every handler of the event and action succeeded (a listed event with no handler
   yet is `DONE` too);
 - **`FAILED`**: the job's last attempt failed (5 attempts, exponential pauses), or a handler threw
@@ -468,7 +478,31 @@ A handler of an event is a provider marked `@HandlesGithubEvent('pull_request', 
 (actions optional) that implements `GithubEventHandler.handle(delivery)`; list it in
 `GithubWorkerModule` (or a module imported there) and `GithubEventRouter` finds it, without a
 change to the processor. A handler of an event or action §8 does not list stops the worker at
-startup. A retry runs every handler of the delivery again, so handlers must be idempotent.
+startup. A retry runs every handler of the delivery again, so handlers must be idempotent. The
+message of an error is logged and stored in `last_error`: throw one that does not quote the payload.
+
+**Deploys.** A deploy replaces the api before the worker, and an old worker would settle a delivery
+`DONE` without the steps it does not know. So a job carries the api's `GITHUB_EVENT_STEPS`, and a
+worker with a lower number puts it back every 15 seconds until a newer worker takes it, also after
+the worker alone is rolled back. Every change that adds a handler or a step raises the number by one.
+Workers from before UL-322 do not know the rule. **On a stack that has no GitHub App yet, first bring
+every api and worker replica to a version with UL-322, and only then set the `GITHUB_APP_*`
+variables.** An api rolled back to a version from before UL-322 refuses webhook bodies above its
+100 kB with 413 and stores nothing: redeliver those by hand in the App's settings on GitHub once the
+newer api is back.
+
+**Pull requests** (UL-322, `pull-requests/`). Every `pull_request` event carries the whole pull
+request, so each one brings the record in `pull_requests` (one row per repository and number) up to
+date by itself. An event belongs to the project whose `project_repos` row has both its
+`repository.id` and its `installation.id`. GitHub promises no order: an event older than the record
+(`updated_at`) changes nothing. That time has whole seconds, so events of one second are told apart
+by what cannot have happened (`nextSnapshot`): nothing precedes `opened`, a merge is final, only
+`reopened` opens a closed pull request. Otherwise the later arrival wins. A delivery is marked
+(`applied_at`) in the transaction that applied it, so its retry only finishes the steps after that,
+unless the record is older than the event (made anew after a reconnect). The repository's name and
+privacy follow the newest event in the same transaction (`project_repos.github_updated_at`). Locks:
+the `project_repos` row, so the events of one repository go one after another, then the pull
+request's row.
 
 ### Webhooks locally
 
@@ -1058,7 +1092,9 @@ e.g. `pnpm --filter @app/api start | pnpm dlx pino-pretty`.
   `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`.
 - `GET /api/health` writes no completion line: Docker and Traefik probe it every few seconds.
 - A request the body parser rejects (malformed JSON, a body over the size limit) is answered
-  before the logging middleware runs: it gets no `x-request-id` and no log line.
+  before the logging middleware runs: it gets no `x-request-id` and no log line. The GitHub webhook
+  is the exception: every refusal has the id, and a 413, a 415 or a 503 for too many bodies writes a warning
+  with the delivery id.
 - A failure before the logger exists (an invalid environment) is printed by Nest's text logger.
 
 ## Errors

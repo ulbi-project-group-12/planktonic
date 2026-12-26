@@ -6,6 +6,7 @@ import { HttpException } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { PrismaService } from '../../core/prisma/prisma.service.js';
+import { GITHUB_EVENT_STEPS } from './github-events.js';
 import { GithubDeliveryRepository } from './github-delivery.repository.js';
 import {
   GITHUB_WEBHOOK_JOB,
@@ -131,7 +132,7 @@ describe('GithubDeliveryService.receive (UL-318)', () => {
     expect(jobId).toBe(`gh-${DELIVERY_ID}`);
     expect(queue.jobs.get(jobId)).toMatchObject({
       name: GITHUB_WEBHOOK_JOB,
-      data: { deliveryId: DELIVERY_ID, event: 'pull_request' },
+      data: { deliveryId: DELIVERY_ID, event: 'pull_request', steps: GITHUB_EVENT_STEPS },
       opts: { jobId, attempts: 5 },
     });
   });
