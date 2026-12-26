@@ -235,9 +235,8 @@ describe('the checks of a pull request on the stand (UL-323)', () => {
     await deliver('opened', { pr: pr('a1') });
     // Stored under its commit, it would wait there for a push.
     await finish('b2', 'success', { baseRepoId: 99 });
-    await expect(stand.prisma.pullRequest.findFirstOrThrow()).resolves.toMatchObject({
-      ciSuites: {},
-    });
+    const { ciSuites } = await stand.prisma.pullRequest.findFirstOrThrow();
+    expect(ciSuites).toEqual({});
   });
 
   it(

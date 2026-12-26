@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Prisma } from '../../src/generated/prisma/client.js';
 import { storedResultsQuery } from '../../src/modules/github/pull-requests/pull-request-status.repository.js';
+import { MAX_SUITES } from '../../src/modules/github/pull-requests/pull-request-status.js';
 import { MAX_STORED_RESULTS } from '../../src/modules/github/pull-requests/stored-results.js';
 import {
   connectRepository,
@@ -174,6 +175,21 @@ describe('which stored deliveries count (UL-1033)', () => {
     expect(await ciState(3)).toBe('NEUTRAL');
   });
 
+  it('the later result of a suite that was cut at the limit, when its older failure comes late', async () => {
+    await deliver('opened', { pr: head('a1') });
+    await finish('a1', 'success', { at: 2 });
+    // The record as a hundred later suites leave it: suite 1 is cut.
+    const passed = { conclusion: 'success', updatedAt: '2026-01-01T00:00:10Z' };
+    const others = Object.fromEntries(
+      Array.from({ length: MAX_SUITES }, (_, index) => [String(index + 2), passed]),
+    );
+    await stand.prisma.pullRequest.updateMany({
+      data: { ciSuites: { a1: others }, ciState: 'NEUTRAL' },
+    });
+    await finish('a1', 'failure', { at: 1 });
+    expect(await ciState()).toBe('NEUTRAL');
+  });
+
   it('are found through their index', async () => {
     const query = storedResultsQuery({ repoId: BigInt(REPO), installationId: 1n }, 'a1');
     const plan = await stand.prisma.$transaction(async (tx) => {
@@ -181,6 +197,9 @@ describe('which stored deliveries count (UL-1033)', () => {
       await tx.$executeRaw`SET LOCAL enable_seqscan = off`;
       return tx.$queryRaw(Prisma.sql`EXPLAIN ${query}`);
     });
-    expect(JSON.stringify(plan)).toContain('github_deliveries_check_suite_commit_idx');
+    const text = JSON.stringify(plan);
+    expect(text).toContain('github_deliveries_check_suite_commit_idx');
+    // By the commit, and not a walk through the whole index.
+    expect(text).toMatch(/Index Cond: [^"]*head_sha/);
   });
 });
