@@ -64,6 +64,35 @@ function expectInvalidated(queryClient: ReturnType<typeof createQueryClient>) {
   }
 }
 
+const ids = { slug: SLUG, key: KEY };
+
+function useAdd() {
+  const { mutateAsync } = useAddProjectMember(SLUG, KEY);
+  return () => mutateAsync({ ...ids, data: { userId: USER_ID } });
+}
+
+function useRole() {
+  const { mutateAsync } = useChangeProjectMemberRole(SLUG, KEY);
+  return () => mutateAsync({ ...ids, userId: USER_ID, data: { role: 'ADMIN' } });
+}
+
+function useRemove() {
+  const { mutateAsync } = useRemoveProjectMember(SLUG, KEY);
+  return () => mutateAsync({ ...ids, userId: USER_ID });
+}
+
+function useLeave() {
+  const { mutateAsync } = useLeaveProject(SLUG, KEY);
+  return () => mutateAsync(ids);
+}
+
+const MUTATIONS: [string, () => () => Promise<unknown>][] = [
+  ['add', useAdd],
+  ['role change', useRole],
+  ['remove', useRemove],
+  ['leave', useLeave],
+];
+
 afterEach(() => {
   routerReplaceMock.mockReset();
   sessionStore.setState({ accessToken: undefined });
@@ -119,24 +148,12 @@ describe('project member mutations cache invalidation', () => {
     expectInvalidated(queryClient);
   });
 
-  it.each(['409', 'network'] as const)('invalidates on a %s failure', async (kind) => {
-    server.use(
-      http.post('*/api/workspaces/:slug/projects/:key/members', () =>
-        kind === 'network'
-          ? HttpResponse.error()
-          : HttpResponse.json(
-              { statusCode: 409, code: 'project.already_member', message: 'Already a member' },
-              { status: 409 },
-            ),
-      ),
-    );
+  it.each(MUTATIONS)('%s invalidates after a lost answer', async (_name, useSend) => {
+    server.use(http.all('*/api/workspaces/:slug/projects/:key/*', () => HttpResponse.error()));
     const { queryClient, wrapper } = setupClient();
-    const { result } = renderHook(() => useAddProjectMember(SLUG, KEY), { wrapper });
+    const { result } = renderHook(useSend, { wrapper });
 
-    result.current.mutate({ slug: SLUG, key: KEY, data: { userId: USER_ID } });
-    await waitFor(() => {
-      expect(result.current.isError).toBe(true);
-    });
+    await expect(result.current()).rejects.toThrow();
     await waitFor(() => {
       expectInvalidated(queryClient);
     });
@@ -144,15 +161,15 @@ describe('project member mutations cache invalidation', () => {
 });
 
 describe('project membership session safety and leave navigation', () => {
-  it('does no cache side effects or navigation after the session changed mid-request', async () => {
+  it.each(MUTATIONS)('%s touches nothing after the session changed', async (_name, useSend) => {
     startTestSession();
     window.history.replaceState(null, '', `/workspaces/${SLUG}/projects/${KEY}/members`);
     const held = holdAnswer(() => HttpResponse.json({}));
-    server.use(http.post('*/api/workspaces/:slug/projects/:key/leave', held.handler));
+    server.use(http.all('*/api/workspaces/:slug/projects/:key/*', held.handler));
     const { queryClient, wrapper } = setupClient();
-    const { result } = renderHook(() => useLeaveProject(SLUG, KEY), { wrapper });
+    const { result } = renderHook(useSend, { wrapper });
 
-    const pending = result.current.mutateAsync({ slug: SLUG, key: KEY });
+    const pending = result.current();
     await held.asked;
     sessionStore.setState({ accessToken: undefined });
     held.answer();

@@ -38,12 +38,13 @@ export function ProjectMemberRoleSelect({
       <DropdownTrigger>
         <button
           type="button"
-          disabled={disabled}
+          // Not `disabled`: the focus returns here from the menu and must not fall to the page.
+          aria-disabled={disabled || undefined}
           aria-label={tProject('roleButton', { role: t(`roles.${role}`), name: memberName })}
           className={cn(
             'inline-flex h-6 items-center gap-1 rounded-full bg-sunken px-2.5 text-micro font-bold',
             'text-fg-secondary transition-colors hover:text-fg-primary',
-            'disabled:pointer-events-none disabled:opacity-60',
+            'aria-disabled:cursor-default aria-disabled:opacity-60',
           )}
         >
           {t(`roles.${role}`)}

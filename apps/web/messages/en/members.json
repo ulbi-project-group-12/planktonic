@@ -79,7 +79,6 @@
     "noAccess": "No access to project members",
     "noAccessHint": "The member list is available to project members and workspace admins.",
     "loadFailed": "Couldn’t load project members",
-    "rosterHeading": "Members",
     "caption": "Project members",
     "empty": "No members yet",
     "columnMember": "Member",

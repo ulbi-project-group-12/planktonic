@@ -253,7 +253,7 @@ describe('ProjectMembersSection add dialog', () => {
     expect(await screen.findByText('Carol New')).toBeInTheDocument();
   });
 
-  it('shows the all-added hint with Add still enabled for empty candidates, and retries candidate errors', async () => {
+  it('shows the all-added hint with Add disabled for empty candidates, and retries candidate errors', async () => {
     mockProject({}, [ada, bob], []);
     let fail = true;
     server.use(
@@ -276,7 +276,7 @@ describe('ProjectMembersSection add dialog', () => {
     expect(
       await within(dialog).findByText('All active workspace members are already in the project'),
     ).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Add' })).toBeEnabled();
+    expect(within(dialog).getByRole('button', { name: 'Add' })).toBeDisabled();
   });
 
   it('keeps the dialog open on 409 with localized text, refreshes lists and does not auto-retry', async () => {
@@ -397,6 +397,25 @@ describe('ProjectMembersSection role, remove and leave', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Role: Admin, Bob Member' })).toBeInTheDocument();
     });
+  });
+
+  it('keeps the focus on the role button while the change is under way', async () => {
+    mockProject();
+    server.use(
+      http.patch(`${MEMBERS_URL}/:userId/role`, async () => {
+        await delay('infinite');
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<ProjectMembersSection workspaceSlug={SLUG} projectKey={KEY} />);
+
+    const trigger = await screen.findByRole('button', { name: 'Role: Member, Bob Member' });
+    await user.click(trigger);
+    await user.click(await screen.findByRole('menuitem', { name: 'Admin' }));
+
+    await waitFor(() => expect(trigger).toHaveAttribute('aria-disabled', 'true'));
+    await waitFor(() => expect(trigger).toHaveFocus());
   });
 
   it('removes only after confirmation, supports cancel, error retry and focus return', async () => {

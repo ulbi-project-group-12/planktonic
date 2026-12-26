@@ -99,7 +99,7 @@ export function AddProjectMemberDialog({
       size="s"
       primaryAction={{
         label: t('button'),
-        disabled: add.isPending,
+        disabled: !selected || add.isPending,
         onClick: submit,
       }}
       secondaryAction={{
