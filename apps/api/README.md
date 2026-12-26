@@ -553,6 +553,8 @@ applied twice, as long as the pull request has a record. Exceptions are named be
 
 At most 100 reviewers per pull request and 100 suites per commit are kept, requests for changes and
 failures first. A record at the limit may have lost one, so it never says `APPROVED` or `SUCCESS`.
+Commits beyond the head and three more are forgotten without a trace: if the head goes back to one,
+only its later results count (UL-1033 closes this too).
 
 A review or a result of a pull request without a record is dropped (`DONE`): neither event can make
 the record, and nothing is asked from GitHub's REST API. A fork's suite names no pull request, so its

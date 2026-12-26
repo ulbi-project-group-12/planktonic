@@ -83,18 +83,22 @@ export class GithubDeliveryService {
     // A manual redelivery of a delivery the worker gave up on: process it again rather than drop
     // it as a duplicate. The guarded update keeps two concurrent redeliveries to one reset.
     if (status === 'FAILED' && (await this.repository.reopenFailed(deliveryId))) {
-      await this.removeEndedJob(deliveryId);
-      await this.enqueue(delivery);
+      await this.enqueue(delivery, true);
       return 'queued';
     }
-    // PENDING: queued already, or the job was lost before it reached Redis. Adding it with the
-    // same id is a no-op in the first case and the repair in the second.
-    await this.enqueue(delivery);
+    // PENDING: queued already, or the job was lost before it reached Redis, or Redis failed after
+    // the reset above. Adding it with the same id is a no-op in the first case and the repair in
+    // the others, once a job that has ended is out of the way.
+    await this.enqueue(delivery, true);
     return 'duplicate';
   }
 
-  private async enqueue({ deliveryId, event }: IncomingDelivery): Promise<void> {
+  private async enqueue(
+    { deliveryId, event }: IncomingDelivery,
+    redelivered = false,
+  ): Promise<void> {
     try {
+      if (redelivered) await this.removeEndedJob(deliveryId);
       await this.queue.add(
         GITHUB_WEBHOOK_JOB,
         { deliveryId, event, steps: GITHUB_EVENT_STEPS },
@@ -120,6 +124,7 @@ export class GithubDeliveryService {
   /**
    * A job that has ended keeps its id in Redis, a failed one for 14 days, and would block a new one.
    * A completed one is there when the row was set to FAILED by hand (README, "Deploys").
+   * A job that waits or runs is left alone.
    */
   private async removeEndedJob(deliveryId: string): Promise<void> {
     const job = await this.queue.getJob(githubWebhookJobId(deliveryId));
