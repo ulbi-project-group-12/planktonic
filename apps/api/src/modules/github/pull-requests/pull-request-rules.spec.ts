@@ -62,6 +62,8 @@ describe('automaticMove', () => {
 
   it.each([
     ['a push', {}],
+    // Of the same second as the push that showed it first.
+    ['ready_for_review, known already', { action: 'ready_for_review' }],
     ['an edit without a new key', { action: 'edited' }],
     ['a request for a review', { action: 'review_requested' }],
     ['opened as a draft', { action: 'opened', prev: null, next: DRAFT }],

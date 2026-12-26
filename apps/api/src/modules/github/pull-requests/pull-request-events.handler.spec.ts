@@ -96,6 +96,17 @@ describe('PullRequestEventsHandler', () => {
     expect(applyEvent).toHaveBeenLastCalledWith(expect.objectContaining({ unrequested: 5346n }));
   });
 
+  it('hands over when the pull request was created, not when it changed', async () => {
+    const { handler, applyEvent } = setup();
+    const event = delivery();
+    const { pull_request: pr } = event.payload as { pull_request: Record<string, unknown> };
+    pr.created_at = '2019-05-01T00:00:00Z';
+    await handler.handle(event);
+    expect(applyEvent).toHaveBeenCalledWith(
+      expect.objectContaining({ createdAt: new Date('2019-05-01T00:00:00Z') }),
+    );
+  });
+
   it('ignores an event without an installation or of a repository nobody connected', async () => {
     const { handler, applyEvent } = setup();
     await expect(handler.handle(delivery(null))).rejects.toBeInstanceOf(GithubDeliveryIgnored);
