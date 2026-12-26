@@ -59,7 +59,14 @@ export class GithubConnectStore {
     return this.redis.set(stateKey(state), JSON.stringify(data), { PX: STATE_TTL_MS });
   }
 
-  async takeState(state: string): Promise<ConnectState | null> {
+  /**
+   * Spends the state only for the browser that holds its nonce: a state seen by somebody else
+   * cannot end the person's attempt. The record never changes, so the nonce read first is the
+   * nonce of what `GETDEL` then hands to a single caller.
+   */
+  async takeState(state: string, nonce: string): Promise<ConnectState | null> {
+    const found = parsed(await this.redis.get(stateKey(state)), ConnectStateSchema);
+    if (found?.nonce !== nonce) return null;
     return parsed(await this.redis.getDel(stateKey(state)), ConnectStateSchema);
   }
 

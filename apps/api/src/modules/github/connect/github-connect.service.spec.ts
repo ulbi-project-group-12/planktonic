@@ -58,8 +58,17 @@ function setup(env: Partial<Env> = {}) {
             ? { projectId: key.toLowerCase(), workspaceId: 'acme-id' }
             : null,
         ),
-      saveInstallations: (found: UserInstallation[]) => Promise.resolve(saved.push(...found)),
-    } as unknown as GithubConnectRepository,
+      // The roles as they are at the moment of the write, like the locked rows.
+      saveInstallations: (scope, found, canManage) => {
+        const role = projectRoles[`${scope.userId}:${scope.projectId}`] ?? null;
+        if (!canManage('MEMBER', role)) return Promise.resolve(role ? 'forbidden' : 'not_found');
+        saved.push(...found);
+        return Promise.resolve(null);
+      },
+    } satisfies Pick<
+      GithubConnectRepository,
+      'findProject' | 'saveInstallations'
+    > as unknown as GithubConnectRepository,
     {
       run: (operation: (store: GithubConnectStore) => unknown) =>
         operation(new GithubConnectStore(redis)),
@@ -203,6 +212,28 @@ describe('GithubConnectService (UL-313)', () => {
       expect([...test.redis.entries.keys()].filter((key) => key.includes(':ticket:'))).toEqual([]);
     });
 
+    it('leaves the attempt to the browser that started it when another one uses its state', async () => {
+      const start = await test.service.start('acme', 'WEB', 'alice', false);
+      const install = await test.service.start('acme', 'WEB', 'alice', true);
+      const wrong = `${cookieOf(start)?.split('=')[0] ?? ''}=${'n'.repeat(43)}`;
+      for (const cookies of ['', wrong]) {
+        await expect(comeBack(test, start, cookies)).resolves.toEqual(invalid);
+        const query = { ...from(stateOf(install), cookies), setupAction: 'install' };
+        await expect(test.service.handleInstalled(query)).resolves.toEqual({ url: `${APP}/` });
+      }
+      ticketOf(await comeBack(test, start));
+      const query = { ...from(stateOf(install), cookieOf(install)), setupAction: 'install' };
+      const { url } = await test.service.handleInstalled(query);
+      expect(url).toContain('/login/oauth/authorize?');
+    });
+
+    it('gives one ticket to two returns at once', async () => {
+      const start = await test.service.start('acme', 'WEB', 'alice', false);
+      const steps = await Promise.all([comeBack(test, start), comeBack(test, start)]);
+      expect(steps.filter(({ url }) => url.includes('#github_ticket='))).toHaveLength(1);
+      expect(steps).toContainEqual(invalid);
+    });
+
     it('says that the person cancelled, and issues no ticket', async () => {
       const start = await test.service.start('acme', 'WEB', 'alice', false);
       const query = from(stateOf(start), cookieOf(start));
@@ -313,6 +344,24 @@ describe('GithubConnectService (UL-313)', () => {
       ).resolves.toEqual(STATE_INVALID);
     });
   });
+
+  it.each([
+    ['MEMBER', { status: 403, code: 'github.manage_forbidden' }],
+    [undefined, { status: 404, code: 'project.not_found' }],
+  ] as const)(
+    'keeps nothing when the role becomes %s while GitHub answers',
+    async (role, answer) => {
+      const start = await test.service.start('acme', 'WEB', 'alice', false);
+      const ticket = ticketOf(await comeBack(test, start));
+      test.github.beforeAnswer = () => (test.projectRoles['alice:web'] = role);
+      await expect(refusal(test.service.complete('acme', 'WEB', 'alice', ticket))).resolves.toEqual(
+        answer,
+      );
+      expect(test.github.requests).not.toEqual([]);
+      expect(test.saved).toEqual([]);
+      expect([...test.redis.entries.keys()]).toEqual([]);
+    },
+  );
 
   describe('without an installation', () => {
     beforeEach(() => {

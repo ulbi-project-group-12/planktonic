@@ -108,16 +108,20 @@ describe('GithubUserClient (UL-313)', () => {
     },
   );
 
-  it.each([{ refuses: 401 }, { refuses: 500 }, { refuses: 503 }, { refuses: 403, limited: true }])(
-    'answers 502 when a repository list fails with %o',
-    async (failure) => {
-      github.installations = [
-        { id: 1, login: 'open', repositories: repositories(1) },
-        { id: 2, login: 'org', repositories: [], ...failure },
-      ];
-      await expect(read()).rejects.toMatchObject({ status: 502 });
-    },
-  );
+  it.each([
+    { refuses: 401 },
+    { refuses: 500 },
+    { refuses: 503 },
+    { refuses: 403, limited: 'primary' as const },
+    { refuses: 403, limited: 'retry-after' as const },
+    { refuses: 403, limited: 'secondary' as const },
+  ])('answers 502 when a repository list fails with %o', async (failure) => {
+    github.installations = [
+      { id: 1, login: 'open', repositories: repositories(1) },
+      { id: 2, login: 'org', repositories: [], ...failure },
+    ];
+    await expect(read()).rejects.toMatchObject({ status: 502 });
+  });
 
   it('stops at the candidate limit and at the page limit', async () => {
     github.installations = [{ id: 1, login: 'org', repositories: repositories(5000) }];

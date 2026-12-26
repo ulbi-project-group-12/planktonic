@@ -160,7 +160,14 @@ export class GithubConnectService {
       const step = await this.toInstall(next, signal);
       return { status: 'install', ...step };
     }
-    await this.repository.saveInstallations(found.installations);
+    // GitHub took its time to answer: the right is checked again, under the locks of the write.
+    const refusal = await this.repository.saveInstallations(
+      { ...project, userId },
+      found.installations,
+      (workspaceRole, projectRole) => this.access.canUpdateProject(workspaceRole, projectRole),
+    );
+    if (refusal === 'not_found') throw apiError(404, 'project.not_found');
+    if (refusal === 'forbidden') throw apiError(403, 'github.manage_forbidden');
     const { candidates, truncated } = found;
     await this.redis.run((store) =>
       store.saveChoice(project.projectId, userId, { candidates, truncated }),
@@ -219,14 +226,14 @@ export class GithubConnectService {
   /** Spends the state; null unless it is live and this browser holds its nonce. */
   private async takeState({ state, cookies }: BrowserReturn) {
     if (!this.enabled || !state || !SECRET_PATTERN.test(state)) return null;
-    const flow = await this.redis.run((store) => store.takeState(state));
     const nonce = cookies
       ?.split(';')
       .map((part) => part.trim())
       .find((part) => part.startsWith(`${cookieName(state)}=`))
       ?.slice(cookieName(state).length + 1);
-    if (!flow || flow.nonce !== nonce) return null;
-    return { flow, cookie: this.cookie(state, '', 0) };
+    if (!nonce) return null;
+    const flow = await this.redis.run((store) => store.takeState(state, nonce));
+    return flow && { flow, cookie: this.cookie(state, '', 0) };
   }
 
   /** A browser in the middle of a navigation always gets a redirect, never a JSON error. */

@@ -220,6 +220,7 @@ export class GithubUserClient {
 
   private async request<T>(url: string, schema: z.ZodType<T>, init: GithubRequest): Promise<T> {
     let response: Response;
+    let refusal: string;
     try {
       response = await fetch(url, {
         ...init,
@@ -228,13 +229,17 @@ export class GithubUserClient {
         redirect: 'error',
       });
       if (response.ok) return schema.parse(await response.json());
+      refusal = await response.text();
     } catch {
       // The cause may quote the request, so it goes nowhere.
       throw upstreamFailed();
     }
-    // GitHub also answers 403 when the person's request limit is spent: that is no refusal.
+    // GitHub also answers 403 when a request limit is spent: that is no refusal. The secondary
+    // limit may come without either header, and is then named only in the message of the body.
     const limited =
-      response.headers.get('x-ratelimit-remaining') === '0' || response.headers.has('retry-after');
+      response.headers.get('x-ratelimit-remaining') === '0' ||
+      response.headers.has('retry-after') ||
+      /secondary[ -]rate/i.test(refusal);
     throw new GithubRefusal([403, 404].includes(response.status) && !limited);
   }
 

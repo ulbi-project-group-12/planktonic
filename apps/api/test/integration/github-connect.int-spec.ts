@@ -10,7 +10,9 @@ import {
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeGithub } from '../../src/modules/github/connect/github-connect.testing.js';
 import { authorization } from './support/http.js';
+import { waitingOn } from './support/locks.js';
 import { useStand } from './support/stand.js';
+import { LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
 
 await vi.hoisted(async () => {
   const { generateKeyPairSync } = await import('node:crypto');
@@ -192,6 +194,33 @@ describe('connecting GitHub on the stand (UL-313)', () => {
     });
     const response = await call(slug, admin.id, '/connect/complete', { ticket });
     expect(await errorOf(response)).toEqual([403, 'github.manage_forbidden']);
+    await expect(stand.prisma.githubInstallation.count()).resolves.toBe(0);
+  });
+
+  it('a role removed while GitHub answers: the write waits for it and stores nothing', async () => {
+    const { slug, project, admin } = await fixture();
+    const ticket = await ticketFor(slug, admin.id);
+    const { response } = await stand.prisma.$transaction(
+      async (tx) => {
+        const [holder] = await tx.$queryRaw<{ pid: number }[]>`
+          SELECT pg_backend_pid() AS pid`;
+        await tx.projectMember.updateMany({
+          where: { projectId: project.id, userId: admin.id },
+          data: { role: 'MEMBER' },
+        });
+        // Not committed yet: the check before GitHub still sees an admin.
+        const pending = call(slug, admin.id, '/connect/complete', { ticket });
+        pending.catch(() => undefined);
+        await waitFor(async () => {
+          if ((await waitingOn(stand.prisma, holder!.pid)) === null) {
+            throw new Error('The write does not wait for the membership row yet');
+          }
+        });
+        return { response: pending };
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
+    expect(await errorOf(await response)).toEqual([403, 'github.manage_forbidden']);
     await expect(stand.prisma.githubInstallation.count()).resolves.toBe(0);
   });
 

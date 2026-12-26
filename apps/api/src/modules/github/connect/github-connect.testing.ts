@@ -35,8 +35,8 @@ export interface FakeInstallation {
   suspended?: boolean;
   /** Answers the repository list with this error status. */
   refuses?: number;
-  /** With `refuses`: the person's request limit is spent. */
-  limited?: boolean;
+  /** With `refuses`: a request limit is spent, as a header or only the message says. */
+  limited?: 'primary' | 'retry-after' | 'secondary';
   repositories: FakeRepository[];
 }
 
@@ -51,6 +51,8 @@ export const CLIENT_ID = 'Iv23unit313';
 export class FakeGithub {
   installations: FakeInstallation[] = [];
   readonly requests: string[] = [];
+  /** Runs before each answer: what happens elsewhere while GitHub is being asked. */
+  beforeAnswer: () => void = () => undefined;
   private readonly challenges = new Map<string, string>();
   private codes = 0;
 
@@ -66,6 +68,7 @@ export class FakeGithub {
     const request = new Request(input, init);
     this.requests.push(request.url);
     if (request.redirect !== 'error') throw new Error('GitHub must be asked without redirects');
+    this.beforeAnswer();
     return this.answer(request);
   };
 
@@ -98,8 +101,15 @@ export class FakeGithub {
     const installation = this.installations.find((one) => one.id === id);
     if (!installation) return Response.json({ message: 'Not Found' }, { status: 404 });
     if (installation.refuses) {
-      const headers = installation.limited ? { 'x-ratelimit-remaining': '0' } : undefined;
-      return Response.json({ message: 'No' }, { status: installation.refuses, headers });
+      const { refuses: status, limited } = installation;
+      const headers: Record<string, string> = { 'x-ratelimit-remaining': '4000' };
+      if (limited === 'primary') headers['x-ratelimit-remaining'] = '0';
+      if (limited === 'retry-after') headers['retry-after'] = '60';
+      const message =
+        limited === 'secondary'
+          ? 'You have exceeded a secondary rate limit. Please wait a few minutes.'
+          : 'Resource not accessible';
+      return Response.json({ message }, { status, headers });
     }
     return Response.json({
       repositories: installation.repositories.slice(...pageOf(url)).map((one) => ({

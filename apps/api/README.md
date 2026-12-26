@@ -400,11 +400,12 @@ never read; GitHub is asked with the person's own token instead.
 1. `POST …/projects/:key/github/connect` (`project.repo.manage`) stores a one-time `state` in Redis,
    sets a nonce cookie and returns the GitHub address (PKCE).
 2. `GET /api/github/connect/callback` is a browser navigation without a session (access tokens are
-   bearer tokens). It checks the state and the cookie, keeps the code in Redis and returns the
+   bearer tokens). It checks the cookie, then spends the state, keeps the code in Redis and returns the
    browser to the project page with a one-time ticket in the fragment.
 3. `POST …/github/connect/complete` spends the ticket: same person, same project, still allowed to
-   manage it. Only then is the code exchanged. The user token is dropped after the two lists are
-   read; ids and names of the repositories they administer stay in Redis for 15 minutes.
+   manage it. Only then is the code exchanged. The right to manage is checked again, under row
+   locks, in the transaction that saves the installations. The user token is dropped after the two
+   lists are read; ids and names of the repositories they administer stay in Redis for 15 minutes.
 4. No installation yet: step 3 answers with the App's installation page. GitHub then calls the Setup
    URL (`GET /api/github/connect/installed`), which starts step 2 again, once.
 
