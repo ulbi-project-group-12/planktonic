@@ -46,7 +46,7 @@ export function MobileNavDrawer({ open, onOpenChange }: MobileNavDrawerProps) {
           <div className="flex h-full flex-col">
             <div className="min-h-0 flex-1 overflow-auto">
               <AppSidebar
-                className="border-r-0 !w-full"
+                className="h-full border-r-0 !w-full"
                 onWorkspaceSelect={() => {
                   onOpenChange(false);
                 }}

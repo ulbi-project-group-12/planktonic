@@ -1,14 +1,14 @@
-import { PRODUCT_DISPLAY_NAME } from '@app/config/product';
-import { useTranslations } from 'next-intl';
-import { Typography } from '@/shared/ui/typography';
+import { ProjectKey } from '@app/contracts';
+import { notFound } from 'next/navigation';
+import { ProjectMembersSection } from './project-members-section';
 
-export function ProjectMembersPage() {
-  const t = useTranslations('members.project');
-  return (
-    <main className="mx-auto flex min-h-full max-w-2xl flex-col justify-center gap-4 p-8">
-      <Typography as="h1" size="h3">
-        {t('title', { product: PRODUCT_DISPLAY_NAME })}
-      </Typography>
-    </main>
-  );
+interface ProjectMembersPageProps {
+  params: Promise<{ workspaceSlug: string; projectKey: string }>;
+}
+
+/** Project members screen (UL-573); like the overview, a lowercase/invalid key is a 404. */
+export async function ProjectMembersPage({ params }: ProjectMembersPageProps) {
+  const { workspaceSlug, projectKey } = await params;
+  if (!ProjectKey.safeParse(projectKey).success) notFound();
+  return <ProjectMembersSection workspaceSlug={workspaceSlug} projectKey={projectKey} />;
 }

@@ -437,17 +437,26 @@ signature: `X-Hub-Signature-256` is the HMAC-SHA256 of the raw request body unde
 `GITHUB_APP_WEBHOOK_SECRET`, compared in constant time (`webhook-signature.ts`). The api is
 created with `rawBody: true` (main.ts) for that, so the check runs over the bytes GitHub signed,
 never a re-serialized JSON; the legacy SHA-1 `X-Hub-Signature` is ignored. A missing, malformed or
-wrong signature, or a body changed in transit, gets 401 before anything is read or stored; a
+wrong signature, or a body changed in transit, gets 401 before anything is parsed or stored; a
 signed request without `X-GitHub-Event`, `X-GitHub-Delivery` or a JSON object body gets 400. The
 signature header is redacted from logs ([Logs](#logs)). Without the `GITHUB_APP_*` variables the
 route answers 503.
+
+This route alone takes a body of up to 2 MB (UL-322): a pull request with a long description is
+larger than the 100 kB of every other route, and GitHub does not send a refused event again. The
+memory for it is bounded (`webhook-body.ts`, which has the sums). Refused before the body is read:
+no App on this stack (503), no well-formed signature header (401), not `application/json` or
+compressed (415), a `Content-Length` above the limit (413; a body without one stops at the limit).
+At most 32 bodies are held at a time per process, each sent within 10 seconds; one more gets 503 and
+a warning in the log, and has to be redelivered by hand. The body is read as bytes and parsed only
+once its signature is right.
 
 A genuine delivery is recorded and queued, and the route does nothing else, so GitHub gets its
 answer well inside its 10-second limit (UL-318, `GithubDeliveryService`):
 
 - the row goes into `github_deliveries` with `INSERT … ON CONFLICT DO NOTHING` on the delivery id
   (`X-GitHub-Delivery`, the same on every redelivery), status `PENDING`, payload included;
-- the job goes to the `github.webhook` queue as `{ deliveryId, event }` with job id
+- the job goes to the `github.webhook` queue as `{ deliveryId, event, steps }` with job id
   `gh-<deliveryId>` (BullMQ 6 refuses a custom id with one `:`, so not `gh:` as architecture §10
   writes), 5 attempts with exponential backoff; the worker reads the payload from the row
   (UL-319);
@@ -462,7 +471,8 @@ The worker settles each delivery (UL-319, `GithubWebhookProcessor` in `GithubWor
 imported by `WorkerModule` only):
 
 - **`IGNORED`**: the event or action is not in architecture §8 "Events"
-  (`HANDLED_GITHUB_EVENTS` in `github-events.ts`);
+  (`HANDLED_GITHUB_EVENTS` in `github-events.ts`), or a handler threw `GithubDeliveryIgnored`: the
+  repository is not connected to a project;
 - **`DONE`**: every handler of the event and action succeeded (a listed event with no handler
   yet is `DONE` too);
 - **`FAILED`**: the job's last attempt failed (5 attempts, exponential pauses), or a handler threw
@@ -473,7 +483,154 @@ A handler of an event is a provider marked `@HandlesGithubEvent('pull_request', 
 (actions optional) that implements `GithubEventHandler.handle(delivery)`; list it in
 `GithubWorkerModule` (or a module imported there) and `GithubEventRouter` finds it, without a
 change to the processor. A handler of an event or action §8 does not list stops the worker at
-startup. A retry runs every handler of the delivery again, so handlers must be idempotent.
+startup. A retry runs every handler of the delivery again, so handlers must be idempotent. The
+message of an error is logged and stored in `last_error`: throw one that does not quote the payload.
+
+**Deploys.** A deploy replaces the api before the worker, and an old worker would settle a delivery
+`DONE` without the steps it does not know. So a job carries the api's `GITHUB_EVENT_STEPS`, and a
+worker with a lower number puts it back every 15 seconds until a newer worker takes it, also after
+the worker alone is rolled back. A newer worker that begins an older job raises the job's number.
+Every change that adds a handler or a step raises the number by one. Workers from before UL-322 do
+not know the rule. **On a stack that has no GitHub App yet, first bring every api and worker replica
+to a version with UL-322, and only then set the `GITHUB_APP_*` variables.** An api rolled back to a
+version from before UL-322 refuses webhook bodies above its 100 kB with 413 and stores nothing:
+redeliver those by hand in the App's settings on GitHub once the newer api is back. After a full
+rollback, jobs a newer api queued stay in the queue until a worker with their steps runs again. An
+older worker that handles an edit itself updates the record without the newer steps and settles it;
+that is not repeated later. So a step should work from the whole event, not from what changed,
+wherever it can: then the next applied event of the pull request sets it right, as with the links to
+tasks. An automatic move is the exception: one that an older worker did not make is never made up
+for, since a person may have placed the card meanwhile; move it by hand. Check results
+that an older worker settled count with the next applied event of the pull request (UL-1033). A
+review carries one fact, so no later event does that for it: settled by a worker from before UL-323
+(`DONE` or `IGNORED`, `applied_at` empty), it is lost, and an approval dismissed meanwhile still
+shows. After the newer version is back, set them to `FAILED` and redeliver them in the App's
+settings on GitHub, which keeps deliveries for three days. Their order does not matter:
+
+```sql
+UPDATE github_deliveries SET status = 'FAILED'
+WHERE event IN ('pull_request_review', 'check_suite') AND status IN ('DONE', 'IGNORED')
+  AND applied_at IS NULL
+  AND received_at > '<start of the rollback>' AND received_at < '<newer version back>';
+```
+
+**Pull requests** (UL-322, `pull-requests/`). Every `pull_request` event carries the whole pull
+request, so each one brings the record in `pull_requests` (one row per repository and number) up to
+date by itself. An event belongs to the project whose `project_repos` row has both its
+`repository.id` and its `installation.id`. GitHub promises no order: an event older than the record
+(`updated_at`) changes nothing. That time has whole seconds, so events of one second are told apart
+by what cannot have happened (`nextSnapshot`): nothing precedes `opened`, a merge is final, only
+`reopened` opens a closed pull request. Otherwise the later arrival wins. A delivery is marked
+(`applied_at`) in the transaction that applied it, so its retry only finishes the steps after that,
+unless the record is older than the event (made anew after a reconnect). The repository's name and
+privacy follow the newest event in the same transaction (`project_repos.github_updated_at`). Locks:
+the `project_repos` row, so the events of one repository go one after another, then the pull
+request's row, then the tasks it is linked to, then the column they move to.
+
+**Links to tasks** (UL-325, `task_pull_requests`). In the same transaction the pull request is linked
+to the tasks its title, branch and description name now (`pr-task-links.ts` says which keys count and
+which let it move the task); a key that is gone from the text takes its link with it. Only tasks of
+the project the repository is connected to are looked up. This runs with every event that is applied,
+not only `edited`: a push that overtakes an edit carries the edited text, and the edit itself is then
+too old to be applied. The description is read from the event and not kept in `pull_requests`; the
+delivery's stored payload has it, as before. At most 50 existing tasks are linked by the text, mere
+mentions being dropped first. A task created after the pull request is linked by its next applied
+event (an `IGNORED` one, such as `labeled`, links nothing). A link with `manual` set is never removed. Lock order for every
+writer of these links: `project_repos`, the pull request, all its tasks in one statement by id
+(`FOR UPDATE`), then the links. Nothing deletes a project or a task today; code that does must take
+the same order.
+
+**The move to review** (UL-326, `pull-request-rules.ts`, `automatic-moves.repository.ts`). When a pull
+request becomes ready (open and not a draft), the tasks it drives go from a To do or In progress
+column to the end of the first Review column, unless `rules.prOpenedToReview` is off. So does a task
+whose key is added to a ready pull request. It happens in the transaction of the event, which holds
+the tasks; the column is locked after them. The history gets one event by `GITHUB` with the delivery
+and the pull request, and after the commit the boards get `task:moved` and `task:updated`.
+
+- The move follows from what changed in the record, not from the action, so an event that overtakes
+  `ready_for_review` moves the task and later pushes do not.
+- A pull request seen for the first time moves its tasks only if the event is its opening, or if it
+  was created after the repository was connected.
+- Nothing from before the connection moves a task (`updated_at`, `merged_at`): a delivery can wait
+  while the repository is disconnected and connected to another project.
+- A person has the last word: a task taken back out of Review or Done after the event reached us
+  stays, however long the delivery waited. An event that reached us more than a minute after its
+  `updated_at` (GitHub does not send a lost one again by itself) counts from `updated_at`. An event that only reveals an earlier change gives way to
+  every such step since the record's last event (on first sight, since the pull request was created).
+- `pull_requests.moves_at` tells whether an older worker wrote the record since the last decision. If
+  so, a key that looks new may be an old one and moves nothing. The same for a record from before
+  UL-326: a key added by its first event after the deploy does not move the task.
+- One delivery moves a task once (`task_events_task_delivery_key`). A retry after the commit moves
+  nothing and sends the socket events again, with the card as it is by then.
+- Without a Review column nothing moves; a warning is logged.
+
+**The move to done** (UL-327, the same files and the same path). When a pull request is merged, or
+closed without a merge, the tasks it drives go from any other column to the end of the first Done
+column, if no pull request that drives the task is open (a draft is) and at least one is merged.
+`rules.prMergedToDone` switches it off.
+
+- The other pull requests are read after the task is locked, and the record of this one is written
+  before that. So of two merges at once the later one sees both, and the task moves once.
+- Only a merge or a close asks for the move. Checks, reviews, a key added to a merged pull request and
+  a key taken out of the last open one do not: such a task is moved by hand.
+- A pull request first seen after its merge moves its tasks if it was merged after the repository was
+  connected (`merged_at`).
+- A task a person took out of Done after the merge (`merged_at`, not the arrival of the event) stays;
+  the next merge moves it. A step from Review to In progress does not count; the merge still finishes
+  the task. GitHub's clock and ours can differ, so a step within that difference of the merge can count
+  for the wrong side. A close without a merge never moves a task that a person has ever taken out of
+  Done: it only ends the work that followed.
+- A pull request we have no record of, such as one from before the connection without an event since,
+  cannot hold the task back. Nor can one that was reopened before the merge while its `reopened` comes
+  after it: the task is done then and stays there, since no automatic move takes a task out of Done.
+
+**Reviews, review requests and checks** (UL-323, `pull-request-status.ts`). Three streams without a
+common order write one record, so their rules give the same result in any order and when an event is
+applied twice, as long as the pull request has a record. Exceptions are named below.
+
+- _Verdicts_ (`pull_request_review`): the last approval or request for changes of each person; of one
+  second, the review with the higher id. A comment changes no verdict. A dismissed review is kept as
+  dismissed, so its own late `submitted` does not bring it back. One request for changes outweighs
+  every approval (`review_state`). It is for display only: on a public repository anybody's approval
+  counts, so no automation and no access may be built on it.
+- _Checks_ (`check_suite`, `completed`): a result is kept under its own commit, also when that is not
+  the head yet, for the head and three more commits; not so for a fork (below). `ci_state` follows from the suites of `head_sha`
+  alone and is worked out again with every applied event. The worst suite decides: a failure, then a
+  cancelled or unknown result (`NEUTRAL`), then a pass. A suite names its pull requests; those of a
+  fork are found by the commit.
+- _Requests_ (`pull_request_review_requests`): the list of the newest `pull_request` event, without
+  those who have reviewed since. Lists of one second are joined, because asking several people at once
+  makes several events; if one of them takes a request back and an older one arrives after it, the
+  request shows until the next event. Teams are not stored.
+
+At most 100 reviewers per pull request and 100 suites per commit are kept, requests for changes and
+failures first. A record at the limit may have lost one, so it never says `APPROVED` or `SUCCESS`.
+
+A review or a result of a pull request without a record is dropped (`DONE`): neither event can make
+the record, and nothing is asked from GitHub's REST API. A fork's suite names no pull request, so its
+result is dropped too when it comes before the push it is for. Reviews from before the record stay
+lost; results do not:
+
+_Results that came earlier_ (UL-1033, `stored-results.ts`). Every applied `pull_request` event also
+reads the stored `check_suite` deliveries of the head commit, of the same repository and installation
+and in any status, and merges them by the rules above, under the lock of `project_repos`. So a check
+that failed before the pull request was opened counts, as does a fork's result from before its push
+and those of a commit that was forgotten (beyond the head and three more) and is the head again. The
+partial index `github_deliveries_check_suite_commit_idx` finds them. A result that comes for a commit
+at its 100 suites reads them too, since its suite may have been cut with a later result.
+
+- The newest 200 deliveries of the commit are read. At that limit, or when a stored result cannot be
+  parsed, the commit gets a suite `0` with the conclusion `unread`, and `ci_state` is never `SUCCESS`.
+  That suite stays: a later version that can parse the result still shows `NEUTRAL` until the head
+  is a new commit.
+- Only what is stored counts. Nothing deletes deliveries today; once UL-1024 does, a result whose
+  delivery is gone is not found again, and `SUCCESS` can show although it was a failure. The same for
+  a delivery that never reached us, and for one that came through an earlier installation.
+
+`SUCCESS` also says nothing about suites still running. The locks are the same: `project_repos`,
+then the pull requests by id. A worker from before UL-323 that handles a push, after a rollback or
+while a deploy runs both, moves `head_sha` and leaves `ci_state` as it was, until the pull request's
+next event.
 
 ### Webhooks locally
 
@@ -1063,7 +1220,9 @@ e.g. `pnpm --filter @app/api start | pnpm dlx pino-pretty`.
   `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`.
 - `GET /api/health` writes no completion line: Docker and Traefik probe it every few seconds.
 - A request the body parser rejects (malformed JSON, a body over the size limit) is answered
-  before the logging middleware runs: it gets no `x-request-id` and no log line.
+  before the logging middleware runs: it gets no `x-request-id` and no log line. The GitHub webhook
+  is the exception: every refusal has the id, and a 413, a 415 or a 503 for too many bodies writes a warning
+  with the delivery id.
 - A failure before the logger exists (an invalid environment) is printed by Nest's text logger.
 
 ## Errors

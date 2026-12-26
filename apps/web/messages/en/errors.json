@@ -162,7 +162,8 @@
       "member_remove_forbidden": "You cannot remove this member.",
       "role_change_forbidden": "You cannot change this member’s role.",
       "member_changed": "The member has just been changed by someone else. Refresh and try again.",
-      "transfer_forbidden": "Only the owner can transfer the workspace, and you are not the owner now."
+      "transfer_forbidden": "Only the owner can transfer the workspace, and you are not the owner now.",
+      "update_forbidden": "You cannot change this workspace."
     },
     "project": {
       "not_found": "Project not found.",

@@ -5,6 +5,7 @@ import { Test } from '@nestjs/testing';
 import { describe, expect, it } from 'vitest';
 import { GithubEventRouter } from './github-event-router.js';
 import {
+  GITHUB_EVENT_STEPS,
   type GithubEventHandler,
   HandlesGithubEvent,
   isHandledGithubEvent,
@@ -71,12 +72,20 @@ describe('GithubEventRouter (UL-319)', () => {
   });
 });
 
+describe('GITHUB_EVENT_STEPS', () => {
+  it('is the number of the newest step: change it here with every new handler or step', () => {
+    expect(GITHUB_EVENT_STEPS).toBe(6);
+  });
+});
+
 describe('isHandledGithubEvent', () => {
   it.each([
     ['pull_request', 'opened', true],
     ['pull_request', 'closed', true],
     ['pull_request_review', 'submitted', true],
-    ['pull_request_review', 'dismissed', false],
+    ['pull_request_review', 'dismissed', true],
+    ['pull_request', 'review_request_removed', true],
+    ['pull_request_review', 'edited', false],
     ['check_suite', 'completed', true],
     ['check_suite', 'requested', false],
     ['installation', 'deleted', true],

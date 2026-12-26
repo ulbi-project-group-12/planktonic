@@ -174,6 +174,7 @@ export const ERROR_MESSAGES = {
   'workspace.member_remove_forbidden': 'Member removal forbidden',
   'workspace.role_change_forbidden': 'Role change forbidden',
   'workspace.member_changed': 'Workspace member changed concurrently',
+  'workspace.update_forbidden': 'Workspace update forbidden',
   'workspace.transfer_forbidden': 'Only the owner can transfer the workspace to another member',
 
   'project.not_found': 'Project not found',

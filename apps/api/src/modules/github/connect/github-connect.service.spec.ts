@@ -624,6 +624,14 @@ describe('GithubConnectService (UL-313)', () => {
       }
     });
 
+    it('answers a member who starts connecting 403, not that a repository is connected', async () => {
+      test.repo.connected = { ...connected, notifyChannel: channel };
+      await expect(refusal(test.service.start('acme', 'WEB', 'mia', false))).resolves.toEqual({
+        status: 403,
+        code: 'github.manage_forbidden',
+      });
+    });
+
     it('does not name even a public channel to a workspace admin outside the project', async () => {
       test.repo.connected = { ...connected, notifyChannel: channel };
       await expect(test.service.getConnection('acme', 'WEB', 'olga')).resolves.toMatchObject({

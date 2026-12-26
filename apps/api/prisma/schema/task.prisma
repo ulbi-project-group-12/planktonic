@@ -87,6 +87,7 @@ model Task {
   /// Files uploaded for this task (UL-286), attached or not.
   files         File[]
   dueReminders  TaskDueReminder[]
+  pullRequests  TaskPullRequest[]
 
   @@unique([projectId, number])
   @@unique([columnId, position])
@@ -112,13 +113,21 @@ model TaskEvent {
   kind       String
   before     Json?
   after      Json?
+  /// UL-326: the GitHub delivery that moved the task (`actorType` GITHUB).
   deliveryId String?   @map("delivery_id")
+  /// UL-326: the pull request that moved the task; null again when its repository is disconnected.
+  pullRequestId String? @map("pull_request_id") @db.Uuid
   createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
 
   task  Task  @relation(fields: [taskId], references: [id], onDelete: Cascade)
   actor User? @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  pullRequest PullRequest? @relation(fields: [pullRequestId], references: [id], onDelete: SetNull)
 
+  // Raw SQL only (not expressed here): the partial index task_events_task_delivery_key
+  // `UNIQUE (delivery_id, task_id) WHERE delivery_id IS NOT NULL`. One delivery moves a task once;
+  // the delivery goes first, because the moves of a delivery are read by it.
   @@index([taskId, id])
+  @@index([pullRequestId])
   @@map("task_events")
 }
 

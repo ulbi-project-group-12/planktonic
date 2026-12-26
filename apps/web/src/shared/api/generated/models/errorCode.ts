@@ -145,6 +145,7 @@ export const ErrorCode = {
   workspacemember_remove_forbidden: 'workspace.member_remove_forbidden',
   workspacerole_change_forbidden: 'workspace.role_change_forbidden',
   workspacemember_changed: 'workspace.member_changed',
+  workspaceupdate_forbidden: 'workspace.update_forbidden',
   workspacetransfer_forbidden: 'workspace.transfer_forbidden',
   projectnot_found: 'project.not_found',
   projectkey_invalid: 'project.key_invalid',
