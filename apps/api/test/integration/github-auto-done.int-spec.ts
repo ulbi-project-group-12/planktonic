@@ -96,7 +96,8 @@ describe('a merged pull request and its task on the stand (UL-327)', () => {
     await open(3);
     await close(2);
     await close(3);
-    expect(await status()).toEqual(['REVIEW', 1]);
+    // Back to In progress instead (UL-328).
+    expect(await status()).toEqual(['IN_PROGRESS', 2]);
   });
 
   it('takes no notice of a pull request that only links the task', async () => {
@@ -116,7 +117,7 @@ describe('a merged pull request and its task on the stand (UL-327)', () => {
     await open(2);
     await deliver('closed', { ...mention, pr: { ...mention.pr, ...MERGED } });
     await close(2);
-    expect(await status()).toEqual(['REVIEW', 1]);
+    expect(await status()).toEqual(['IN_PROGRESS', 2]);
   });
 
   it('judges each task of a pull request by its own pull requests', async () => {
