@@ -34,7 +34,7 @@ export class ProjectReposController {
   @ApiOperation({
     summary: 'Connect a repository to a project',
     description:
-      'One of the `candidates` of the connection. A project has one repository, and a repository one project: disconnect first to choose another.',
+      'One of the `candidates` of the connection. A project has one repository, and a repository one project: disconnect first to choose another. `visibility` says who sees it from the start: without it, only the readers of the notification channel (`CHANNEL`).',
     operationId: 'Github_connectRepository',
   })
   @ApiNoContentResponse({ description: 'The repository is connected' })
@@ -66,20 +66,23 @@ export class ProjectReposController {
   @RequireAccess({ kind: 'authenticated' })
   @HttpCode(204)
   @ApiOperation({
-    summary: 'Change the notification channel of the connected repository',
+    summary: 'Change the notification channel of the connected repository, or who sees it',
+    description:
+      'A channel, a visibility or both; `visibility` needs the `repoId` it was chosen for. Under `CHANNEL` only the readers of the notification channel see the repository, and nobody while it has no channel.',
     operationId: 'Github_updateConnection',
   })
-  @ApiNoContentResponse({ description: 'The channel is changed' })
+  @ApiNoContentResponse({ description: 'The connection is changed' })
   @ApiZodResponse(400, 'An invalid body or channel', ValidationErrorResponse)
   @ApiZodResponse(401, 'Authentication required', unauthorized)
   @ApiZodResponse(403, 'Connecting GitHub forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'Project not found, or nothing is connected', HttpErrorResponse)
+  @ApiZodResponse(409, 'Another repository is connected by now', HttpErrorResponse)
   update(
     @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
     @Body({ schema: UpdateGithubConnectionRequestSchema }) body: UpdateGithubConnectionRequest,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<void> {
-    return this.service.updateNotifyChannel(slug, key, user.id, body.notifyChannelId);
+    return this.service.update(slug, key, user.id, body);
   }
 
   @Delete('repository')

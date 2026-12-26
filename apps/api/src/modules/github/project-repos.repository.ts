@@ -2,7 +2,12 @@ import { Injectable } from '@nestjs/common';
 import type { ChannelAccessFacts } from '../../core/access/access.service.js';
 import { withDeadlockRetry } from '../../core/prisma/deadlock.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
-import type { ChannelRole, ChannelType, Prisma } from '../../generated/prisma/client.js';
+import type {
+  ChannelRole,
+  ChannelType,
+  Prisma,
+  RepoVisibility,
+} from '../../generated/prisma/client.js';
 import type { GithubRepository } from './github-app.service.js';
 import {
   type CanManage,
@@ -21,6 +26,16 @@ export interface NewProjectRepo extends GithubRepository {
   installationId: string;
   repoId: string;
   notifyChannelId: string;
+  /** `CHANNEL` (the column's default) when absent. */
+  visibility?: RepoVisibility | undefined;
+}
+
+/** An absent field stays as it is. */
+export interface ConnectionChanges {
+  notifyChannelId?: string | undefined;
+  visibility?: RepoVisibility | undefined;
+  /** The repository they were chosen for: refused when another one is connected by now. */
+  repoId?: string | undefined;
 }
 
 /**
@@ -36,9 +51,11 @@ export class ProjectReposRepository {
     return this.prisma.projectRepo.findUnique({
       where: { projectId },
       select: {
+        id: true,
         repoId: true,
         fullName: true,
         isPrivate: true,
+        visibility: true,
         notifyChannel: {
           select: {
             id: true,
@@ -68,7 +85,7 @@ export class ProjectReposRepository {
       if (!(await lockChannel(tx, scope, roles, repo.notifyChannelId, guards))) {
         return 'channel_invalid';
       }
-      const { fullName, isPrivate, notifyChannelId } = repo;
+      const { fullName, isPrivate, notifyChannelId, visibility } = repo;
       const installationId = BigInt(repo.installationId);
       const repoId = BigInt(repo.repoId);
       // The project is free and locked, so the only row to collide with holds the same repository,
@@ -81,6 +98,7 @@ export class ProjectReposRepository {
           fullName,
           isPrivate,
           notifyChannelId,
+          visibility,
           connectedById: userId,
         },
         skipDuplicates: true,
@@ -89,18 +107,27 @@ export class ProjectReposRepository {
     });
   }
 
-  updateNotifyChannel(
+  update(
     scope: ManagerScope,
-    notifyChannelId: string,
+    { notifyChannelId, visibility, repoId }: ConnectionChanges,
     guards: RepoGuards,
-  ): Promise<'done' | ManageRefusal | 'not_connected' | 'channel_invalid'> {
+  ): Promise<'done' | ManageRefusal | 'not_connected' | 'repo_changed' | 'channel_invalid'> {
     const { projectId } = scope;
     return this.manage(scope, guards.canManage, async (tx, roles) => {
-      const [repo] = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM project_repos WHERE project_id = ${projectId}::uuid FOR NO KEY UPDATE`;
+      const [repo] = await tx.$queryRaw<{ id: string; repoId: bigint }[]>`
+        SELECT id, repo_id AS "repoId" FROM project_repos WHERE project_id = ${projectId}::uuid FOR NO KEY UPDATE`;
       if (!repo) return 'not_connected';
-      if (!(await lockChannel(tx, scope, roles, notifyChannelId, guards))) return 'channel_invalid';
-      await tx.projectRepo.update({ where: { id: repo.id }, data: { notifyChannelId } });
+      if (repoId !== undefined && repo.repoId !== BigInt(repoId)) return 'repo_changed';
+      if (
+        notifyChannelId !== undefined &&
+        !(await lockChannel(tx, scope, roles, notifyChannelId, guards))
+      ) {
+        return 'channel_invalid';
+      }
+      await tx.projectRepo.update({
+        where: { id: repo.id },
+        data: { notifyChannelId, visibility },
+      });
       return 'done';
     });
   }

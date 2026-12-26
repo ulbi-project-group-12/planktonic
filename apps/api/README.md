@@ -412,13 +412,18 @@ never read; GitHub is asked with the person's own token instead.
 Everything one request asks GitHub shares a 20-second deadline. An installation that is closed to
 the person (403 or 404, e.g. an organization's IP allow list) is skipped and `truncated` is set.
 
-`GET …/projects/:key/github` shows those repositories to that admin only.
+`GET …/projects/:key/github` shows those repositories to that admin only. Once a repository is
+connected, it shows it to those who manage the connection and to the members who pass
+`AccessService.canSeeRepo`; every other member gets `disconnected`, as without a repository.
 
 **Choosing the repository** (UL-314, `project-repos.*`). `PUT …/github/repository` takes one of those
 repositories and a channel for the notifications. The installation is asked, with a token for that
 repository alone, whether it still has it; the token is not stored. A project has one repository
 and a repository one project (`project_repos`, two unique indexes). `PATCH …/github` changes the
-channel, `DELETE …/github/repository` disconnects. The connection outlives its channel and the
+channel, `DELETE …/github/repository` disconnects. Both `PUT` and `PATCH` take `visibility`, who sees
+the repository: `CHANNEL` (default), the readers of the notification channel, or `PROJECT`
+([ADR-0011](../../docs/adr/0011-repository-visibility.md)). A `PATCH` with it names the repository it
+was chosen for (`repoId`) and gets 409 when another one is connected by then. The connection outlives its channel and the
 person who made it.
 
 Lock order of every transaction that touches `project_repos`: the caller's memberships, the project

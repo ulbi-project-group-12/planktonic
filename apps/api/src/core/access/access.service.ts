@@ -3,6 +3,7 @@ import type {
   ChannelRole,
   ChannelType,
   ProjectRole,
+  RepoVisibility,
   WsRole,
 } from '../../generated/prisma/enums.js';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -66,6 +67,7 @@ export type Permission =
   | 'project.member.role.change'
   | 'project.leave'
   | 'project.repo.manage'
+  | 'project.repo.read'
   | 'project.standup.manage'
   | 'project.standup.answer'
   | 'project.task.read'
@@ -96,6 +98,11 @@ export interface ChannelAccessFacts {
   channelRole: ChannelRole | null;
 }
 
+/** What `canSeeRepoFacts` decides on: the connected repository and the person's three roles. */
+export interface RepoAccessFacts extends Omit<ChannelAccessFacts, 'channel'> {
+  repo: { projectId: string; visibility: RepoVisibility; notifyChannel: ChannelAccess | null };
+}
+
 export type MessageSendFacts = Omit<ChannelAccessFacts, 'channel'> & {
   channel: ChannelAccess & { archivedAt: Date | null };
   directMessagePeerActive?: boolean;
@@ -107,6 +114,8 @@ export interface AccessScope {
   channelId?: string;
   /** An already-loaded channel: `can` skips its own fetch when the caller has the row. */
   channel?: ChannelAccess;
+  /** The connection (`project_repos.id`), for `project.repo.read` only. */
+  projectRepoId?: string;
   targetRole?: WsRole;
   newRole?: WsRole;
   targetUserId?: string;
@@ -235,6 +244,8 @@ export class AccessService {
         const { workspaceId, projectId } = scope;
         return !!workspaceId && !!projectId && this.isProjectMember(user, workspaceId, projectId);
       }
+      case 'project.repo.read':
+        return scope.projectRepoId !== undefined && this.canSeeRepo(user, scope.projectRepoId);
     }
 
     if (permission === 'workspace.create') {
@@ -508,6 +519,51 @@ export class AccessService {
       return channel.projectId !== null && projectRole !== null && channelRole !== null;
     }
     return channelRole !== null;
+  }
+
+  /**
+   * Who sees the data of a project's connected repository (`project.repo.read`, ADR-0011), for
+   * facts already read: a member of its project who, under `CHANNEL`, also reads the notification
+   * channel. Without that channel `CHANNEL` admits nobody; an archived one keeps its readers. A
+   * support session never sees it, whoever it acts as.
+   */
+  canSeeRepoFacts({ repo, ...roles }: RepoAccessFacts): boolean {
+    if (ActorContext.isImpersonating()) return false;
+    if (roles.workspaceRole === null || roles.projectRole === null) return false;
+    // No default: a new value does not compile until it is decided here (and in listRepoViewerIds).
+    switch (repo.visibility) {
+      case 'PROJECT':
+        return true;
+      case 'CHANNEL': {
+        const channel = repo.notifyChannel;
+        return (
+          channel?.projectId === repo.projectId && this.canReadChannelFacts({ channel, ...roles })
+        );
+      }
+    }
+  }
+
+  /**
+   * The one question to ask before showing anything of a connected repository: its name, pull
+   * requests, checks, or that it is connected (ADR-0011). Never keep the answer: rights change
+   * between two requests. `projectRepoId` is `project_repos.id`, not GitHub's id.
+   */
+  async canSeeRepo(user: { id: string }, projectRepoId: string): Promise<boolean> {
+    const facts = await this.repository.findRepoFacts(user.id, projectRepoId);
+    return facts !== null && this.canSeeRepoFacts(facts);
+  }
+
+  /**
+   * Everyone for whom `canSeeRepo` is true right now, by the same rule. People, not sessions: their
+   * `user:{id}` rooms hold no support session (ADR-0007 §7.5), and whoever looks up the sessions of
+   * these people must leave those out. Pass the transaction's client to decide inside it.
+   */
+  async listRepoViewerIds(
+    projectRepoId: string,
+    client?: Prisma.TransactionClient,
+  ): Promise<string[]> {
+    const rows = await this.repository.listRepoViewerIds(projectRepoId, client);
+    return rows.map(({ id }) => id);
   }
 
   /** Sending requires an unarchived channel and, in a DM, an active peer. */

@@ -8,6 +8,7 @@ import type { GithubGetConnection200CandidatesItem } from './githubGetConnection
 import type { GithubGetConnection200NotifyChannel } from './githubGetConnection200NotifyChannel';
 import type { GithubGetConnection200Repository } from './githubGetConnection200Repository';
 import type { GithubGetConnection200Status } from './githubGetConnection200Status';
+import type { GithubGetConnection200Visibility } from './githubGetConnection200Visibility';
 
 export type GithubGetConnection200 = {
   status: GithubGetConnection200Status;
@@ -17,4 +18,5 @@ export type GithubGetConnection200 = {
   repository?: GithubGetConnection200Repository;
   /** @nullable */
   notifyChannel?: GithubGetConnection200NotifyChannel;
+  visibility?: GithubGetConnection200Visibility;
 };

@@ -55,9 +55,7 @@ function setup() {
   );
   const repository = {
     connect: vi.fn<ProjectReposRepository['connect']>(() => Promise.resolve('done')),
-    updateNotifyChannel: vi.fn<ProjectReposRepository['updateNotifyChannel']>(() =>
-      Promise.resolve('done'),
-    ),
+    update: vi.fn<ProjectReposRepository['update']>(() => Promise.resolve('done')),
     disconnect: vi.fn<ProjectReposRepository['disconnect']>(() => Promise.resolve('done')),
   };
   const find = vi.fn<GithubAppService['findInstallationRepository']>(() =>
@@ -145,7 +143,8 @@ describe('ProjectReposService (UL-314)', () => {
     const { service, repository } = test;
     for (const work of [
       service.connect('acme', 'WEB', userId, INPUT),
-      service.updateNotifyChannel('acme', 'WEB', userId, 'channel'),
+      service.update('acme', 'WEB', userId, { notifyChannelId: 'channel' }),
+      service.update('acme', 'WEB', userId, { visibility: 'PROJECT', repoId: '7' }),
       service.disconnect('acme', 'WEB', userId),
     ]) {
       await expect(refusal(work)).resolves.toMatchObject(answer);
@@ -158,7 +157,8 @@ describe('ProjectReposService (UL-314)', () => {
     const impersonation = { id: 'imp', adminUserId: 'support', parentSessionId: 'parent' };
     const writes = [
       () => service.connect('acme', 'WEB', 'alice', INPUT),
-      () => service.updateNotifyChannel('acme', 'WEB', 'alice', 'channel'),
+      () => service.update('acme', 'WEB', 'alice', { notifyChannelId: 'channel' }),
+      () => service.update('acme', 'WEB', 'alice', { visibility: 'PROJECT', repoId: '7' }),
       () => service.disconnect('acme', 'WEB', 'alice'),
     ];
     for (const write of writes) {
@@ -179,16 +179,37 @@ describe('ProjectReposService (UL-314)', () => {
     expect(answer).toMatchObject({ status, code });
   });
 
-  it('says on a channel change what is wrong: nothing connected, or the field', async () => {
-    const change = () => refusal(test.service.updateNotifyChannel('acme', 'WEB', 'alice', 'x'));
-    test.repository.updateNotifyChannel.mockResolvedValueOnce('not_connected');
+  it('says on a channel change what is wrong: nothing connected, another repository, or the field', async () => {
+    const change = () =>
+      refusal(test.service.update('acme', 'WEB', 'alice', { notifyChannelId: 'x' }));
+    test.repository.update.mockResolvedValueOnce('not_connected');
     await expect(change()).resolves.toMatchObject({ status: 404, code: 'github.not_connected' });
-    test.repository.updateNotifyChannel.mockResolvedValueOnce('channel_invalid');
+    test.repository.update.mockResolvedValueOnce('repo_changed');
+    await expect(change()).resolves.toMatchObject({ status: 409, code: 'github.repo_changed' });
+    test.repository.update.mockResolvedValueOnce('channel_invalid');
     await expect(change()).resolves.toMatchObject({
       status: 400,
       code: 'validation.failed',
       issues: [{ path: 'notifyChannelId', code: 'github.notify_channel_invalid' }],
     });
+  });
+
+  it('connects with the visibility the admin chose, in the same write (UL-315)', async () => {
+    await test.service.connect('acme', 'WEB', 'alice', { ...INPUT, visibility: 'CHANNEL' });
+    expect(test.repository.connect).toHaveBeenCalledOnce();
+    expect(test.repository.connect.mock.calls[0]![1]).toMatchObject({ visibility: 'CHANNEL' });
+    expect(test.repository.update).not.toHaveBeenCalled();
+  });
+
+  it('passes on who sees the repository, alone or with the channel (UL-315)', async () => {
+    const scope = { projectId: 'web', workspaceId: 'acme-id', userId: 'alice' };
+    for (const changes of [
+      { visibility: 'CHANNEL' as const, repoId: '7' },
+      { visibility: 'PROJECT' as const, repoId: '7', notifyChannelId: 'channel' },
+    ]) {
+      await test.service.update('acme', 'WEB', 'alice', changes);
+      expect(test.repository.update).toHaveBeenLastCalledWith(scope, changes, expect.anything());
+    }
   });
 
   it('hands the transaction the rules of AccessService', async () => {

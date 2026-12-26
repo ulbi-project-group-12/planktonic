@@ -62,7 +62,7 @@ model ProjectRepo {
   githubUpdatedAt DateTime       @default(dbgenerated("date_trunc('second'::text, now())")) @map("github_updated_at") @db.Timestamptz(3)
   /// Where pull request messages go; null when that channel is gone: the connection stays.
   notifyChannelId String?        @map("notify_channel_id") @db.Uuid
-  visibility      RepoVisibility @default(PROJECT)
+  visibility      RepoVisibility @default(CHANNEL)
   /// Read through `RepoRulesSchema` only: a missing key means its default.
   rules           Json           @default("{}")
   /// Null when that account is gone: the connection belongs to the project.

@@ -61,4 +61,33 @@ describe('GitHub connection contracts (UL-313)', () => {
       expect(change({ notifyChannelId: invalid })).toBe(false);
     }
   });
+
+  it('takes who sees the repository when connecting, or leaves it out (UL-315)', () => {
+    const body = { repoId: '7', notifyChannelId: '01936f5e-7b2a-7c3d-8e4f-5a6b7c8d9e0f' };
+    const parse = (value: object) => ConnectGithubRepositoryRequestSchema.safeParse(value);
+    expect(parse(body).data).toEqual(body);
+    const narrow = { ...body, visibility: 'CHANNEL' };
+    expect(parse(narrow).data).toEqual(narrow);
+    for (const visibility of ['SELECTED', null]) {
+      expect(parse({ ...body, visibility }).success).toBe(false);
+    }
+  });
+
+  it('changes who sees the repository alone or with the channel, but not nothing (UL-315)', () => {
+    const parse = (body: object) => UpdateGithubConnectionRequestSchema.safeParse(body);
+    const notifyChannelId = '01936f5e-7b2a-7c3d-8e4f-5a6b7c8d9e0f';
+    const repoId = '7';
+    for (const visibility of ['PROJECT', 'CHANNEL']) {
+      expect(parse({ visibility, repoId }).data).toEqual({ visibility, repoId });
+      const both = { visibility, repoId, notifyChannelId };
+      expect(parse(both).data).toEqual(both);
+      // It says which repository the choice was made for.
+      expect(parse({ visibility }).error?.issues[0]?.path).toEqual(['repoId']);
+      expect(parse({ visibility, notifyChannelId }).success).toBe(false);
+    }
+    for (const visibility of ['SELECTED', 'channel', null, undefined]) {
+      expect(parse({ visibility, repoId }).success).toBe(false);
+    }
+    expect(parse({ notifyChannelId, repoId, visibility: 'SELECTED' }).success).toBe(false);
+  });
 });

@@ -80,10 +80,13 @@ export class GithubConnectService {
     userId: string,
   ): Promise<GithubConnectionResponse> {
     const { project, canManage } = await this.requireReader(slug, key, userId);
-    if (!canManage) return { status: 'disconnected', canManage };
     const connected = await this.repos.findByProject(project.projectId);
+    // Who may not see the repository is told what they would be told without one (ADR-0011).
+    const visible =
+      canManage || (connected && (await this.access.canSeeRepo({ id: userId }, connected.id)));
+    if (!visible) return { status: 'disconnected', canManage };
     if (connected) {
-      const { repoId, fullName, isPrivate, notifyChannel: channel } = connected;
+      const { repoId, fullName, isPrivate, visibility, notifyChannel: channel } = connected;
       // A workspace admin manages projects they are not in, and reads none of their channels.
       const known = channel && (await this.access.can({ id: userId }, 'channel.read', { channel }));
       return {
@@ -99,6 +102,7 @@ export class GithubConnectService {
           channel && known
             ? { id: channel.id, name: channel.name ?? '', isArchived: channel.archivedAt !== null }
             : null,
+        ...(canManage ? { visibility } : {}),
       };
     }
     if (!this.enabled) return { status: 'unavailable', canManage };

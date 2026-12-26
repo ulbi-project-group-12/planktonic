@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import {
   type ConnectGithubRepositoryRequest,
   fieldConflictIssue,
+  type UpdateGithubConnectionRequest,
   type ValidationErrorResponse,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
@@ -15,7 +16,7 @@ const GITHUB_DEADLINE_MS = 10_000;
 
 type Outcome =
   | Awaited<ReturnType<ProjectReposRepository['connect']>>
-  | Awaited<ReturnType<ProjectReposRepository['updateNotifyChannel']>>;
+  | Awaited<ReturnType<ProjectReposRepository['update']>>;
 
 /** Choosing the project's repository and its notification channel, and undoing it (UL-314). */
 @Injectable()
@@ -45,7 +46,7 @@ export class ProjectReposService {
     slug: string,
     key: string,
     userId: string,
-    { repoId, notifyChannelId }: ConnectGithubRepositoryRequest,
+    { repoId, notifyChannelId, visibility }: ConnectGithubRepositoryRequest,
   ): Promise<void> {
     const project = await this.github.requireManager(slug, key, userId);
     const choice = await this.github.readChoice(project.projectId, userId);
@@ -60,20 +61,22 @@ export class ProjectReposService {
       ));
     if (!found) throw apiError(409, 'github.repo_not_accessible');
     const { installationId } = candidate;
-    const repo = { ...found, installationId, repoId, notifyChannelId };
+    const repo = { ...found, installationId, repoId, notifyChannelId, visibility };
     settle(await this.repository.connect({ ...project, userId }, repo, this.guards));
     this.log('connected', project.projectId, userId, repoId);
   }
 
-  async updateNotifyChannel(
+  /** The notification channel and who sees the repository (ADR-0011), one of them or both. */
+  async update(
     slug: string,
     key: string,
     userId: string,
-    notifyChannelId: string,
+    changes: UpdateGithubConnectionRequest,
   ): Promise<void> {
     const project = await this.github.requireManager(slug, key, userId);
     const scope = { ...project, userId };
-    settle(await this.repository.updateNotifyChannel(scope, notifyChannelId, this.guards));
+    settle(await this.repository.update(scope, changes, this.guards));
+    if (changes.visibility) this.log(`set to ${changes.visibility}`, project.projectId, userId);
   }
 
   async disconnect(slug: string, key: string, userId: string): Promise<void> {
@@ -98,6 +101,8 @@ function settle(outcome: Outcome): void {
       throw apiError(403, 'github.manage_forbidden');
     case 'not_connected':
       throw apiError(404, 'github.not_connected');
+    case 'repo_changed':
+      throw apiError(409, 'github.repo_changed');
     case 'project_connected':
       throw apiError(409, 'github.project_already_connected');
     case 'repo_connected':

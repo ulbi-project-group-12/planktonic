@@ -193,6 +193,7 @@
       "repo_not_accessible": "The app no longer has access to this repository, or it is not in your list. Start again.",
       "project_already_connected": "This project already has a repository. Disconnect it first.",
       "repo_already_connected": "This repository is already connected to another project.",
+      "repo_changed": "Another repository has been connected to this project. Reload the page and check the settings.",
       "not_connected": "No repository is connected to this project.",
       "notify_channel_invalid": "Pick an active channel of this project that you can read."
     },

@@ -180,6 +180,8 @@ const connect = (target: Target, userId: string, notifyChannelId: string, repoId
   send('PUT', target, userId, '/repository', { repoId, notifyChannelId });
 const change = (target: Target, userId: string, notifyChannelId: string) =>
   send('PATCH', target, userId, '', { notifyChannelId });
+const showTo = (target: Target, userId: string, visibility: 'PROJECT' | 'CHANNEL') =>
+  send('PATCH', target, userId, '', { visibility, repoId: '1' });
 const disconnect = (target: Target, userId: string) =>
   send('DELETE', target, userId, '/repository');
 const read = async (target: Target, userId: string) =>
@@ -233,13 +235,14 @@ describe('the repository of a project on the stand (UL-314)', () => {
         url: 'https://github.com/acme/renamed',
       },
       notifyChannel: { id: prs.id, name: prs.name, isArchived: false },
+      visibility: 'CHANNEL',
     });
-    await expect(read(at, member.id)).resolves.toEqual({
-      status: 'disconnected',
+    await expect(read(at, member.id)).resolves.toMatchObject({
+      status: 'connected',
       canManage: false,
     });
     const row = await stand.prisma.projectRepo.findUniqueOrThrow({ where: { projectId: web.id } });
-    expect(row).toMatchObject({ visibility: 'PROJECT', rules: {}, connectedById: admin.id });
+    expect(row).toMatchObject({ visibility: 'CHANNEL', rules: {}, connectedById: admin.id });
     expect(Object.values(row).map(String).join()).not.toContain('ghs_');
 
     const other = await at.channel();
@@ -389,6 +392,7 @@ describe('the repository of a project on the stand (UL-314)', () => {
     for (const write of [
       () => connect(at, at.admin.id, at.prs.id),
       () => change(at, at.admin.id, at.prs.id),
+      () => showTo(at, at.admin.id, 'PROJECT'),
       () => disconnect(at, at.admin.id),
     ]) {
       const response = await overtaken(setRole('MEMBER'), write);
@@ -400,7 +404,98 @@ describe('the repository of a project on the stand (UL-314)', () => {
       () => disconnect(at, at.admin.id),
     );
     expect(await errorOf(removed)).toEqual([404, 'project.not_found']);
-    await expect(stand.prisma.projectRepo.count()).resolves.toBe(1);
+    await expect(stand.prisma.projectRepo.findFirst()).resolves.toMatchObject({
+      repoId: 2n,
+      visibility: 'CHANNEL',
+    });
+  });
+
+  it('starts with the readers of the channel, unless the admin opens it (UL-315)', async () => {
+    const at = await fixture();
+    const { admin, member } = at;
+    const closed = await at.channel({
+      type: 'PRIVATE',
+      members: { create: { userId: admin.id, role: 'MEMBER' } },
+    });
+    const none = { status: 'disconnected', canManage: false };
+    await expect(read(at, member.id)).resolves.toEqual(none);
+    for (const [chosen, visibility] of [
+      [{}, 'CHANNEL'],
+      [{ visibility: 'CHANNEL' }, 'CHANNEL'],
+      [{ visibility: 'PROJECT' }, 'PROJECT'],
+    ] as const) {
+      await offer(at.web.id, admin.id);
+      const body = { repoId: '1', notifyChannelId: closed.id, ...chosen };
+      expect((await send('PUT', at, admin.id, '/repository', body)).status).toBe(204);
+      // No second request: the row was inserted this way.
+      const seen = await read(at, member.id);
+      if (visibility === 'CHANNEL') expect(seen).toEqual(none);
+      else expect(seen).toMatchObject({ status: 'connected', notifyChannel: null });
+      await expect(read(at, admin.id)).resolves.toMatchObject({ status: 'connected', visibility });
+      expect((await disconnect(at, admin.id)).status).toBe(204);
+    }
+  });
+
+  it('changes who sees it alone or with the channel, and all or nothing (UL-315)', async () => {
+    const at = await fixture();
+    const { admin, prs } = at;
+    const stored = () =>
+      stand.prisma.projectRepo.findUniqueOrThrow({ where: { projectId: at.web.id } });
+    expect(await errorOf(await showTo(at, admin.id, 'CHANNEL'))).toEqual([
+      404,
+      'github.not_connected',
+    ]);
+    expect((await connect(at, admin.id, prs.id)).status).toBe(204);
+    for (const visibility of ['PROJECT', 'CHANNEL'] as const) {
+      expect((await showTo(at, admin.id, visibility)).status).toBe(204);
+      await expect(stored()).resolves.toMatchObject({ visibility, notifyChannelId: prs.id });
+    }
+    const next = await at.channel();
+    expect((await change(at, admin.id, next.id)).status).toBe(204);
+    await expect(stored()).resolves.toMatchObject({
+      visibility: 'CHANNEL',
+      notifyChannelId: next.id,
+    });
+    const both = (notifyChannelId: string) =>
+      send('PATCH', at, admin.id, '', { visibility: 'PROJECT', repoId: '1', notifyChannelId });
+    await expectInvalidChannel(await both(randomUUID()));
+    await expect(stored()).resolves.toMatchObject({ visibility: 'CHANNEL' });
+    expect((await both(prs.id)).status).toBe(204);
+    await expect(stored()).resolves.toMatchObject({
+      visibility: 'PROJECT',
+      notifyChannelId: prs.id,
+    });
+    expect((await send('PATCH', at, admin.id, '', {})).status).toBe(400);
+  });
+
+  it('a late change does not reach a repository connected since (UL-315)', async () => {
+    const at = await fixture();
+    expect((await connect(at, at.admin.id, at.prs.id)).status).toBe(204);
+    // Another admin replaces it, and keeps the new one to the channel.
+    expect((await disconnect(at, at.second.id)).status).toBe(204);
+    const next = { repoId: '2', notifyChannelId: at.prs.id, visibility: 'CHANNEL' };
+    expect((await send('PUT', at, at.second.id, '/repository', next)).status).toBe(204);
+    const other = await at.channel();
+    const late = { repoId: '1', visibility: 'PROJECT', notifyChannelId: other.id };
+    expect(await errorOf(await send('PATCH', at, at.admin.id, '', late))).toEqual([
+      409,
+      'github.repo_changed',
+    ]);
+    await expect(stand.prisma.projectRepo.findFirst()).resolves.toMatchObject({
+      repoId: 2n,
+      visibility: 'CHANNEL',
+      notifyChannelId: at.prs.id,
+    });
+  });
+
+  it('a change of who sees it that a disconnect overtakes finds nothing (UL-315)', async () => {
+    const at = await fixture();
+    expect((await connect(at, at.admin.id, at.prs.id)).status).toBe(204);
+    const response = await overtaken(
+      (tx) => tx.projectRepo.deleteMany({ where: { projectId: at.web.id } }),
+      () => showTo(at, at.admin.id, 'CHANNEL'),
+    );
+    expect(await errorOf(response)).toEqual([404, 'github.not_connected']);
   });
 
   it('a project member gets 403 and a workspace member outside the project 404', async () => {
@@ -413,6 +508,7 @@ describe('the repository of a project on the stand (UL-314)', () => {
     ] as const) {
       expect(await errorOf(await connect(at, id, at.prs.id))).toEqual(answer);
       expect(await errorOf(await change(at, id, at.prs.id))).toEqual(answer);
+      expect(await errorOf(await showTo(at, id, 'PROJECT'))).toEqual(answer);
       expect(await errorOf(await disconnect(at, id))).toEqual(answer);
     }
   });

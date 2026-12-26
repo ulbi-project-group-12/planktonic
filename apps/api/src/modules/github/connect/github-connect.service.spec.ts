@@ -35,6 +35,9 @@ function setup(env: Partial<Env> = {}) {
     'mia:web': 'MEMBER',
   };
   const channelMembers = new Set<string>();
+  const repo: { connected: Awaited<ReturnType<ProjectReposRepository['findByProject']>> } = {
+    connected: null,
+  };
   const access = new AccessService({
     // `olga` owns the workspace and is in no project.
     findWorkspaceRole: (userId: string) => Promise.resolve(userId === 'olga' ? 'OWNER' : 'MEMBER'),
@@ -42,6 +45,17 @@ function setup(env: Partial<Env> = {}) {
       Promise.resolve(projectRoles[`${userId}:${projectId}`] ?? null),
     findChannelRole: (userId: string) =>
       Promise.resolve(channelMembers.has(userId) ? 'MEMBER' : null),
+    findRepoFacts: (userId: string, id: string) =>
+      Promise.resolve(
+        repo.connected?.id === id
+          ? {
+              repo: { ...repo.connected, projectId: 'web' },
+              workspaceRole: 'MEMBER',
+              projectRole: projectRoles[`${userId}:web`] ?? null,
+              channelRole: channelMembers.has(userId) ? 'MEMBER' : null,
+            }
+          : null,
+      ),
   } as unknown as AccessRepository);
   const values: Partial<Env> = {
     APP_PUBLIC_URL: APP,
@@ -52,9 +66,6 @@ function setup(env: Partial<Env> = {}) {
   };
   const config = { get: (name: keyof Env) => values[name] } as unknown as ConfigService<Env, true>;
   const saved: UserInstallation[] = [];
-  const repo: { connected: Awaited<ReturnType<ProjectReposRepository['findByProject']>> } = {
-    connected: null,
-  };
   const consume = vi.fn(() => Promise.resolve({ allowed: true }));
   const service = new GithubConnectService(
     config,
@@ -548,7 +559,14 @@ describe('GithubConnectService (UL-313)', () => {
       projectId: 'web',
       archivedAt: null,
     };
-    const connected = { repoId: 7n, fullName: 'acme-org/web', isPrivate: true };
+    const connected = {
+      id: 'connection',
+      repoId: 7n,
+      fullName: 'acme-org/web',
+      isPrivate: true,
+      visibility: 'PROJECT' as 'PROJECT' | 'CHANNEL',
+    };
+    const closed = { ...channel, type: 'PRIVATE' as const };
 
     it('is shown to a manager in place of the candidates, also with connecting switched off', async () => {
       const one = setup({ GITHUB_APP_CLIENT_ID: undefined });
@@ -563,15 +581,47 @@ describe('GithubConnectService (UL-313)', () => {
           url: 'https://github.com/acme-org/web',
         },
         notifyChannel: { id: 'channel', name: 'prs', isArchived: false },
+        visibility: 'PROJECT',
       });
     });
 
-    it('is not shown to a member who does not manage it', async () => {
-      test.repo.connected = { ...connected, notifyChannel: channel };
-      await expect(test.service.getConnection('acme', 'WEB', 'mia')).resolves.toEqual({
-        status: 'disconnected',
+    it('is shown to a member who may see it, without what only a manager needs (UL-315)', async () => {
+      const read = () => test.service.getConnection('acme', 'WEB', 'mia');
+      const shown = {
+        status: 'connected',
         canManage: false,
-      });
+        repository: {
+          repoId: '7',
+          fullName: 'acme-org/web',
+          isPrivate: true,
+          url: 'https://github.com/acme-org/web',
+        },
+      };
+      const named = { id: 'channel', name: 'prs', isArchived: false };
+      test.repo.connected = { ...connected, notifyChannel: channel };
+      await expect(read()).resolves.toEqual({ ...shown, notifyChannel: named });
+      // The project sees the repository, but a closed channel is named only to its readers.
+      test.repo.connected = { ...connected, notifyChannel: closed };
+      await expect(read()).resolves.toEqual({ ...shown, notifyChannel: null });
+      test.channelMembers.add('mia');
+      test.repo.connected = { ...connected, visibility: 'CHANNEL', notifyChannel: closed };
+      await expect(read()).resolves.toEqual({ ...shown, notifyChannel: named });
+    });
+
+    it('tells a member who may not see it the same as without a repository (UL-315)', async () => {
+      const read = () => test.service.getConnection('acme', 'WEB', 'mia');
+      const none = await read();
+      expect(none).toEqual({ status: 'disconnected', canManage: false });
+      for (const notifyChannel of [closed, null]) {
+        test.repo.connected = { ...connected, visibility: 'CHANNEL', notifyChannel };
+        await expect(read()).resolves.toEqual(none);
+        // A manager outside the channel still sees what they manage.
+        await expect(test.service.getConnection('acme', 'WEB', 'bob')).resolves.toMatchObject({
+          status: 'connected',
+          visibility: 'CHANNEL',
+          notifyChannel: null,
+        });
+      }
     });
 
     it('answers a member who starts connecting 403, not that a repository is connected', async () => {
@@ -615,7 +665,6 @@ describe('GithubConnectService (UL-313)', () => {
     });
 
     it('does not name a closed channel to a manager outside it, nor a channel that is gone', async () => {
-      const closed = { ...channel, type: 'PRIVATE' as const };
       for (const notifyChannel of [closed, null]) {
         test.repo.connected = { ...connected, notifyChannel };
         const { status, notifyChannel: shown } = await test.service.getConnection(

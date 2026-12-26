@@ -24,6 +24,7 @@ An ADR is a short record of one architectural decision: the context, what we cho
 | [0008](0008-native-refresh-tokens.md)         | Refresh tokens of the native apps                         | Proposed | UL-492 |
 | [0009](0009-unread-without-own-messages.md)   | Unread without own messages                               | Proposed | UL-787 |
 | [0010](0010-voice-access-revocation.md)       | Durable voice access revocation and generation identities | Proposed | UL-767 |
+| [0011](0011-repository-visibility.md)         | Who sees the data of a connected repository               | Accepted | UL-315 |
 
 The index lists every file in this folder and nothing else: no number is reserved without a file
 today. `Proposed` ADRs are written and merged but not yet accepted by the lead; until then the
