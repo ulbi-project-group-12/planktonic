@@ -1,9 +1,10 @@
-// UL-327: which of a pull request's tasks a move takes, by the other pull requests of each. The locks,
-// the guards in SQL and the races are in test/integration/github-auto-done.int-spec.ts.
+// UL-327, UL-328: which of a pull request's tasks a move takes, by the other pull requests of each and by
+// who moved it last. The locks, the guards in SQL and the races are in
+// test/integration/github-auto-done.int-spec.ts and github-auto-back.int-spec.ts.
 import { describe, expect, it, vi } from 'vitest';
 import type { Prisma, PrState } from '../../../generated/prisma/client.js';
 import { moveTasks } from './automatic-moves.repository.js';
-import { type AutomaticMove, isFinished } from './pull-request-rules.js';
+import { type AutomaticMove, isFinished, isGivenUp } from './pull-request-rules.js';
 
 const SOURCE = { projectId: 'project', pullRequestId: 'pull', deliveryId: 'delivery' };
 const REVIEW = { id: 'review', name: 'Review', category: 'REVIEW' };
@@ -17,14 +18,31 @@ const MOVE: AutomaticMove = {
   onlyIf: isFinished,
 };
 
-function setup(driving: Record<string, PrState[]>, takenBack: string[] = [], target = [DONE]) {
+/** The latest step of a task between columns. */
+interface Step {
+  actorType: 'USER' | 'GITHUB' | 'SYSTEM';
+  pullRequestId: string | null;
+}
+
+function setup(
+  driving: Record<string, PrState[]>,
+  takenBack: string[] = [],
+  target = [DONE],
+  steps: Record<string, Step> = {},
+) {
   const links = Object.entries(driving).flatMap(([taskId, states]) =>
     states.map((state) => ({ taskId, pullRequest: { state } })),
   );
   const readLinks = vi.fn(() => Promise.resolve(links));
+  const tasks = MOVE.taskIds.map((id) => ({
+    id,
+    column: REVIEW,
+    events: steps[id] ? [steps[id]] : [],
+  }));
+  const readTasks = vi.fn(() => Promise.resolve(tasks));
   const tx = {
     task: {
-      findMany: () => Promise.resolve(MOVE.taskIds.map((id) => ({ id, column: REVIEW }))),
+      findMany: readTasks,
       findFirst: () => Promise.resolve(null),
       updateMany: () => Promise.resolve({ count: 1 }),
     },
@@ -36,7 +54,7 @@ function setup(driving: Record<string, PrState[]>, takenBack: string[] = [], tar
     boardColumn: { findFirst: () => Promise.resolve(target[0] ?? null) },
     $queryRaw: () => Promise.resolve(target),
   } as unknown as Prisma.TransactionClient;
-  return { tx, readLinks };
+  return { tx, readLinks, readTasks };
 }
 
 describe('moveTasks with a condition on the pull requests of a task', () => {
@@ -67,5 +85,53 @@ describe('moveTasks with a condition on the pull requests of a task', () => {
     const { moved } = await moveTasks(tx, SOURCE, { taskIds, from, to, since });
     expect(moved).toEqual(['a', 'b', 'c']);
     expect(readLinks).not.toHaveBeenCalled();
+  });
+});
+
+describe('moveTasks for a move that undoes one (UL-328)', () => {
+  const IN_PROGRESS = { id: 'progress', name: 'In progress', category: 'IN_PROGRESS' };
+  const BACK: AutomaticMove = {
+    taskIds: ['a', 'b', 'c'],
+    from: ['REVIEW'],
+    to: 'IN_PROGRESS',
+    since: null,
+    onlyIf: isGivenUp,
+  };
+  const GITHUB: Step = { actorType: 'GITHUB', pullRequestId: 'pull' };
+  const given = (steps: Record<string, Step>, driving: Record<string, PrState[]> = {}) =>
+    setup({ a: ['CLOSED'], b: ['CLOSED'], c: ['CLOSED'], ...driving }, [], [IN_PROGRESS], steps);
+
+  it('takes the tasks GitHub has moved last, for this pull request or another', async () => {
+    const { tx, readTasks } = given({
+      a: GITHUB,
+      b: { actorType: 'USER', pullRequestId: null },
+      c: { actorType: 'GITHUB', pullRequestId: 'another' },
+    });
+    expect(await moveTasks(tx, SOURCE, BACK)).toEqual({ moved: ['a', 'c'], noColumn: false });
+    // The latest step, not the latest change of any kind.
+    const events: unknown = expect.objectContaining({
+      where: { kind: 'STATUS' },
+      orderBy: { id: 'desc' },
+      take: 1,
+    });
+    expect(readTasks).toHaveBeenLastCalledWith(
+      expect.objectContaining({ select: { id: true, events } }),
+    );
+  });
+
+  it('leaves a task that has no step, or one we cannot explain any more', async () => {
+    const { tx } = given({
+      b: { actorType: 'GITHUB', pullRequestId: null },
+      c: { actorType: 'SYSTEM', pullRequestId: null },
+    });
+    expect((await moveTasks(tx, SOURCE, BACK)).moved).toEqual([]);
+  });
+
+  it('leaves a task with another pull request that is open or merged', async () => {
+    const { tx } = given(
+      { a: GITHUB, b: GITHUB, c: GITHUB },
+      { a: ['CLOSED', 'OPEN'], b: ['CLOSED', 'MERGED'] },
+    );
+    expect((await moveTasks(tx, SOURCE, BACK)).moved).toEqual(['c']);
   });
 });
