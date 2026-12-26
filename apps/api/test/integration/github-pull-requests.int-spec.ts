@@ -2,134 +2,25 @@
 // timing of the deliveries, one row in the right state; and only for the project the repository is
 // connected to at that moment. Deliveries are stored as the route stores them and given to the
 // worker's processor directly, so each test decides the order.
-import { randomUUID } from 'node:crypto';
-import type { Job } from 'bullmq';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { PrismaService } from '../../src/core/prisma/prisma.service.js';
-import type { Prisma } from '../../src/generated/prisma/client.js';
-import { GithubDeliveryRepository } from '../../src/modules/github/github-delivery.repository.js';
-import type { GithubWebhookJob } from '../../src/modules/github/github-delivery.service.js';
-import type { GithubEventRouter } from '../../src/modules/github/github-event-router.js';
+import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  type GithubDeliveryResult,
-  GithubWebhookProcessor,
-} from '../../src/modules/github/github-webhook.processor.js';
-import { PullRequestEventsHandler } from '../../src/modules/github/pull-requests/pull-request-events.handler.js';
-import { PullRequestsRepository } from '../../src/modules/github/pull-requests/pull-requests.repository.js';
-import { fixtureBody } from '../fixtures/github-webhooks/send.js';
-import { waitingOn } from './support/locks.js';
+  type Change,
+  connectRepository,
+  createGithubProjects,
+  useGithubDeliveries,
+} from './support/github-deliveries.js';
 import { useStand } from './support/stand.js';
-import { LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
 
-// The ids of the fixtures.
-const REPO = 186853002;
-const INSTALLATION = 1;
-
-let deliveries: GithubDeliveryRepository;
-let processor: GithubWebhookProcessor;
+const { store, run, deliver, overtaken, failOnceBeforeDone } = useGithubDeliveries(stand);
 let projects: string[];
 
 beforeEach(async () => {
-  const prisma = stand.apps[0]!.get(PrismaService);
-  deliveries = new GithubDeliveryRepository(prisma);
-  const handler = new PullRequestEventsHandler(new PullRequestsRepository(prisma));
-  processor = new GithubWebhookProcessor(deliveries, {
-    handlersFor: () => [handler],
-  } as unknown as GithubEventRouter);
-
-  await stand.prisma.githubInstallation.createMany({
-    data: [INSTALLATION, 2].map((id) => ({
-      id,
-      accountId: 1000 + id,
-      accountLogin: `acme-${String(id)}`,
-      accountType: 'Organization',
-    })),
-  });
-  const slug = `it-${randomUUID().replaceAll('-', '').slice(0, 12)}`;
-  const workspace = await stand.prisma.workspace.create({ data: { name: slug, slug } });
-  projects = [];
-  for (const key of ['WEB', 'APP']) {
-    const { id } = await stand.prisma.project.create({
-      data: { workspaceId: workspace.id, key, name: key },
-    });
-    projects.push(id);
-  }
-  await connect(stand.prisma, projects[0]!);
+  projects = await createGithubProjects(stand.prisma);
+  await connectRepository(stand.prisma, projects[0]!);
 });
 
-/** The next attempt does all its work and then fails before the delivery is settled. */
-function failOnceBeforeDone(): void {
-  vi.spyOn(deliveries, 'settle').mockRejectedValueOnce(new Error('unreachable'));
-}
-
-function connect(
-  db: Prisma.TransactionClient,
-  projectId: string,
-  // Before the events of these tests.
-  time: { githubUpdatedAt?: Date } = { githubUpdatedAt: new Date('2025-01-01T00:00:00Z') },
-) {
-  return db.projectRepo.create({
-    data: {
-      projectId,
-      installationId: INSTALLATION,
-      repoId: REPO,
-      fullName: 'Codertocat/Hello-World',
-      isPrivate: false,
-      ...time,
-    },
-  });
-}
-
-interface Change {
-  /** The second of `updated_at`. */
-  at?: number;
-  number?: number;
-  repoId?: number;
-  installationId?: number;
-  fullName?: string;
-  /** Fields of `pull_request`. */
-  pr?: Record<string, unknown>;
-}
-
-/** Stores a delivery made from the `opened` fixture and returns its id. */
-async function store(action: string, change: Change = {}): Promise<string> {
-  const payload = JSON.parse(fixtureBody('pull-request-opened').toString('utf8')) as {
-    action: string;
-    repository: Record<string, unknown>;
-    pull_request: Record<string, unknown>;
-  };
-  payload.action = action;
-  payload.repository.id = change.repoId ?? REPO;
-  if (change.fullName) payload.repository.full_name = change.fullName;
-  Object.assign(payload.pull_request, {
-    number: change.number ?? 2,
-    updated_at: `2026-01-01T00:00:0${String(change.at ?? 1)}Z`,
-    ...change.pr,
-  });
-  const deliveryId = randomUUID();
-  await stand.prisma.githubDelivery.create({
-    data: {
-      deliveryId,
-      event: 'pull_request',
-      action,
-      installationId: change.installationId ?? INSTALLATION,
-      payload: payload as unknown as Prisma.InputJsonValue,
-    },
-  });
-  return deliveryId;
-}
-
-function run(deliveryId: string, attempt = 1): Promise<GithubDeliveryResult> {
-  return processor.process({
-    data: { deliveryId, event: 'pull_request' },
-    attemptsMade: attempt - 1,
-    opts: { attempts: 5 },
-  } as unknown as Job<GithubWebhookJob>);
-}
-
-const deliver = async (action: string, change?: Change) => run(await store(action, change));
 const rows = () => stand.prisma.pullRequest.findMany({ orderBy: { number: 'asc' } });
 
 async function onlyRow() {
@@ -140,29 +31,6 @@ async function onlyRow() {
 
 const MERGED = { state: 'closed', merged: true };
 const CLOSED = { state: 'closed', merged: false };
-
-/** Holds `write` uncommitted until the delivery waits for it, then commits. */
-async function overtaken(
-  write: (tx: Prisma.TransactionClient) => Promise<unknown>,
-  deliveryId: string,
-): Promise<GithubDeliveryResult> {
-  const { result } = await stand.prisma.$transaction(
-    async (tx) => {
-      const [holder] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
-      await write(tx);
-      const pending = run(deliveryId);
-      pending.catch(() => undefined);
-      await waitFor(async () => {
-        if ((await waitingOn(stand.prisma, holder!.pid)) === null) {
-          throw new Error('The delivery does not wait for the held row yet');
-        }
-      });
-      return { result: pending };
-    },
-    { timeout: LOCK_HOLD_TIMEOUT_MS },
-  );
-  return result;
-}
 
 describe('the record of a pull request on the stand (UL-322)', () => {
   it('follows the pull request from opened to merged in one row', async () => {
@@ -259,7 +127,7 @@ describe('the record of a pull request on the stand (UL-322)', () => {
     await expect(run(merged)).rejects.toThrow('unreachable');
     // The record goes with its connection, and an older event makes it anew.
     await stand.prisma.projectRepo.deleteMany();
-    await connect(stand.prisma, projects[0]!);
+    await connectRepository(stand.prisma, projects[0]!);
     await deliver('edited', { at: 2 });
     expect(await onlyRow()).toMatchObject({ state: 'OPEN' });
     await expect(run(merged, 2)).resolves.toBe('DONE');
@@ -309,7 +177,7 @@ describe('the record of a pull request on the stand (UL-322)', () => {
     const id = await store('opened');
     const result = await overtaken(async (tx) => {
       await tx.projectRepo.deleteMany();
-      await connect(tx, projects[1]!);
+      await connectRepository(tx, projects[1]!);
     }, id);
     expect(result).toBe('DONE');
     const { id: projectRepoId } = await stand.prisma.projectRepo.findFirstOrThrow();
@@ -320,7 +188,7 @@ describe('the record of a pull request on the stand (UL-322)', () => {
     await deliver('opened');
     const late = await store('edited', { at: 2, pr: { title: 'Edited' } });
     await stand.prisma.projectRepo.deleteMany();
-    const { id } = await connect(stand.prisma, projects[1]!);
+    const { id } = await connectRepository(stand.prisma, projects[1]!);
     await expect(run(late)).resolves.toBe('DONE');
     // The first project's record went with its connection.
     expect(await onlyRow()).toMatchObject({ projectRepoId: id, title: 'Edited' });
@@ -355,7 +223,7 @@ describe('the record of a pull request on the stand (UL-322)', () => {
   it('takes a rename from the second in which the repository was connected', async () => {
     await stand.prisma.projectRepo.deleteMany();
     // As the api connects one: the time comes from the column's default.
-    const { githubUpdatedAt } = await connect(stand.prisma, projects[0]!, {});
+    const { githubUpdatedAt } = await connectRepository(stand.prisma, projects[0]!, {});
     expect(githubUpdatedAt.getMilliseconds()).toBe(0);
     await deliver('edited', {
       fullName: 'acme/renamed',

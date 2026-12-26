@@ -3,6 +3,8 @@ import { withDeadlockRetry } from '../../../core/prisma/deadlock.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import { nextSnapshot, type PullRequestSnapshot } from './pull-request-payload.js';
+import type { TaskLinkChanges } from './pull-request-links.js';
+import { syncTaskLinks } from './pull-request-links.repository.js';
 
 export interface PullRequestEvent {
   deliveryId: string;
@@ -15,6 +17,8 @@ export interface PullRequestEvent {
   githubId: bigint;
   action: string | null;
   snapshot: PullRequestSnapshot;
+  /** The description: read for task keys, never stored. */
+  body: string | null;
 }
 
 export interface AppliedPullRequestEvent {
@@ -27,6 +31,8 @@ export interface AppliedPullRequestEvent {
   prev: PullRequestSnapshot | null;
   /** The record now. */
   next: PullRequestSnapshot;
+  /** What became of its links to tasks; null when the event was not applied. */
+  links: TaskLinkChanges | null;
 }
 
 const SNAPSHOT = {
@@ -65,7 +71,8 @@ export class PullRequestsRepository {
    * transaction, so a retry does not write its event over a newer one of the same second.
    *
    * Lock order (README "GitHub App for development"): the `project_repos` row, so that a
-   * disconnect waits for the event or the event finds the row gone; then the pull request's row.
+   * disconnect waits for the event or the event finds the row gone; then the pull request's row;
+   * then the tasks it is or becomes linked to, by id; the links last (`syncTaskLinks`).
    * Not a shared lock: the repository's name is written in here too, and two events that share the
    * lock would each wait for the other. So the events of one repository go one after another.
    */
@@ -108,12 +115,19 @@ export class PullRequestsRepository {
           });
         }
         const result = { projectRepoId, projectId: repo.projectId, pullRequestId };
-        if (count === 1) return { ...result, applied: true, prev: null, next: stored };
-
-        const next = nextSnapshot(stored, snapshot, event.action, marked > 0);
-        if (!next) return { ...result, applied: false, prev: stored, next: stored };
-        await tx.pullRequest.update({ where, data: next, select: { id: true } });
-        return { ...result, applied: true, prev: stored, next };
+        const prev = count === 1 ? null : stored;
+        const next = prev ? nextSnapshot(prev, snapshot, event.action, marked > 0) : stored;
+        if (!next) return { ...result, applied: false, prev, next: stored, links: null };
+        if (prev) await tx.pullRequest.update({ where, data: next, select: { id: true } });
+        // With every event that is applied, whatever its action: each carries the whole text, and
+        // an `edited` that a later push has overtaken is never applied itself.
+        const links = await syncTaskLinks(tx, {
+          projectId: repo.projectId,
+          pullRequestId,
+          text: { ...next, branch: next.headRef, body: event.body },
+          firstSight: prev === null,
+        });
+        return { ...result, applied: true, prev, next, links };
       }),
     );
   }

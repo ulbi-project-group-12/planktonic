@@ -502,7 +502,19 @@ by what cannot have happened (`nextSnapshot`): nothing precedes `opened`, a merg
 unless the record is older than the event (made anew after a reconnect). The repository's name and
 privacy follow the newest event in the same transaction (`project_repos.github_updated_at`). Locks:
 the `project_repos` row, so the events of one repository go one after another, then the pull
-request's row.
+request's row, then the tasks it is linked to.
+
+**Links to tasks** (UL-325, `task_pull_requests`). In the same transaction the pull request is linked
+to the tasks its title, branch and description name now (`pr-task-links.ts` says which keys count and
+which let it move the task); a key that is gone from the text takes its link with it. Only tasks of
+the project the repository is connected to are looked up. This runs with every event that is applied,
+not only `edited`: a push that overtakes an edit carries the edited text, and the edit itself is then
+too old to be applied. The description is read from the event and not kept in `pull_requests`. At
+most 50 tasks are linked by the text, mere mentions being dropped first. A task created after the pull
+request is linked by its next event. A link with `manual` set is never removed. Lock order for every
+writer of these links: `project_repos`, the pull request, all its tasks in one statement by id
+(`FOR UPDATE`), then the links. Nothing deletes a project or a task today; code that does must take
+the same order.
 
 ### Webhooks locally
 

@@ -120,10 +120,49 @@ model PullRequest {
   githubUpdatedAt DateTime @map("github_updated_at") @db.Timestamptz(3)
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  projectRepo ProjectRepo @relation(fields: [projectRepoId], references: [id], onDelete: Cascade)
+  projectRepo ProjectRepo       @relation(fields: [projectRepoId], references: [id], onDelete: Cascade)
+  taskLinks   TaskPullRequest[]
 
   @@unique([projectRepoId, number])
   @@map("pull_requests")
+}
+
+/// Where a pull request names a task (`pr-task-links.ts`), or that only a person linked the two.
+enum PrLinkSource {
+  /// In the description, right after a closing keyword.
+  BODY_CLOSES
+  TITLE
+  BRANCH
+  /// Elsewhere in the description.
+  BODY
+  /// The text does not name the task: the link is there because `manual` is set.
+  MANUAL
+
+  @@map("pr_link_source")
+}
+
+/// A pull request linked to a task of the project its repository is connected to (UL-325). The
+/// links follow the current text of the pull request, except that a manual one is never removed.
+/// Written under the row lock of the pull request.
+model TaskPullRequest {
+  taskId        String       @map("task_id") @db.Uuid
+  pullRequestId String       @map("pull_request_id") @db.Uuid
+  source        PrLinkSource
+  /// Whether the pull request may move the task, or only shows on it.
+  drives        Boolean
+  /// A person made the link: it stays when the text does not name the task.
+  manual        Boolean      @default(false)
+  /// Who made a manual link; null for one from the text, or when that account is gone.
+  linkedById    String?      @map("linked_by_id") @db.Uuid
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  task        Task        @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  pullRequest PullRequest @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  linkedBy    User?       @relation("TaskPullRequestLinkedBy", fields: [linkedById], references: [id], onDelete: SetNull)
+
+  @@id([taskId, pullRequestId])
+  @@index([pullRequestId])
+  @@map("task_pull_requests")
 }
 
 model GithubDelivery {

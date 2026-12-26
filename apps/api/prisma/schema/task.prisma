@@ -87,6 +87,7 @@ model Task {
   /// Files uploaded for this task (UL-286), attached or not.
   files         File[]
   dueReminders  TaskDueReminder[]
+  pullRequests  TaskPullRequest[]
 
   @@unique([projectId, number])
   @@unique([columnId, position])

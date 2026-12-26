@@ -7,10 +7,12 @@ import { PullRequestEventsHandler } from './pull-request-events.handler.js';
 import type { PullRequestsRepository } from './pull-requests.repository.js';
 
 const TITLE = 'Update the README';
+const BODY = 'This is a pretty simple change that we need to pull into master.';
 
-function setup(applied: boolean | null = true) {
+function setup(applied: boolean | null = true, dropped = 0) {
+  const links = { driving: [], newlyDriving: [], changed: ['task'], dropped };
   const applyEvent = vi.fn(() =>
-    Promise.resolve(applied === null ? null : { applied, projectRepoId: 'connection' }),
+    Promise.resolve(applied === null ? null : { applied, projectRepoId: 'connection', links }),
   );
   const repository = { applyEvent } as unknown as PullRequestsRepository;
   return { handler: new PullRequestEventsHandler(repository), applyEvent };
@@ -42,6 +44,7 @@ describe('PullRequestEventsHandler', () => {
         installationId: 1n,
         repository: { fullName: 'Codertocat/Hello-World', isPrivate: false },
         number: 2,
+        body: BODY,
       }),
     );
   });
@@ -69,12 +72,17 @@ describe('PullRequestEventsHandler', () => {
 
   it('logs ids, the number and the action only', async () => {
     const lines: string[] = [];
-    vi.spyOn(Logger.prototype, 'debug').mockImplementation((line: unknown) => {
-      lines.push(String(line));
-    });
-    await setup().handler.handle(delivery());
+    for (const level of ['debug', 'warn'] as const) {
+      vi.spyOn(Logger.prototype, level).mockImplementation((line: unknown) => {
+        lines.push(String(line));
+      });
+    }
+    await setup(true, 7).handler.handle(delivery());
     expect(lines).toEqual([
-      'GitHub delivery delivery-1: pull request 2 of repository 186853002, opened, applied',
+      'GitHub delivery delivery-1: pull request 2 of repository 186853002, opened, applied, ' +
+        'task links changed: 1',
+      'GitHub delivery delivery-1: pull request 2 of repository 186853002 names too many tasks, ' +
+        '7 not linked',
     ]);
   });
 });

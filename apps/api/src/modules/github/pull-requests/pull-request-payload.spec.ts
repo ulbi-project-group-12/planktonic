@@ -56,6 +56,11 @@ describe('parsePullRequestPayload', () => {
 });
 
 describe('snapshotOf', () => {
+  it('leaves out the description, which is read but never stored', () => {
+    expect(parsePullRequestPayload(raw()).pull_request.body).toMatch(/simple change/);
+    expect(JSON.stringify(Object.values(snapshot()).map(String))).not.toMatch(/simple change/);
+  });
+
   it('reads an open pull request', () => {
     expect(snapshot()).toEqual({
       title: 'Update the README with new information.',

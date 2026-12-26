@@ -9,7 +9,7 @@ import { parsePullRequestPayload, snapshotOf } from './pull-request-payload.js';
 import { PullRequestsRepository } from './pull-requests.repository.js';
 
 /**
- * Keeps the record of a pull request current (UL-322). The route has checked the signature; the
+ * Keeps the record of a pull request (UL-322) and its links to tasks (UL-325) current. The route has checked the signature; the
  * event is ours when its repository and its installation are those of one connection. Safe to run
  * again for one delivery: the same event leaves the same record.
  *
@@ -37,6 +37,7 @@ export class PullRequestEventsHandler implements GithubEventHandler {
         githubId: pr.id,
         action,
         snapshot: snapshotOf(event),
+        body: pr.body ?? null,
       }),
     );
     if (!result) {
@@ -44,8 +45,15 @@ export class PullRequestEventsHandler implements GithubEventHandler {
     }
     this.logger.debug(
       `GitHub delivery ${deliveryId}: pull request ${String(pr.number)} of repository ` +
-        `${String(repository.id)}, ${String(action)}, ${result.applied ? 'applied' : 'unchanged'}`,
+        `${String(repository.id)}, ${String(action)}, ${result.applied ? 'applied' : 'unchanged'}, ` +
+        `task links changed: ${String(result.links?.changed.length ?? 0)}`,
     );
+    if (result.links && result.links.dropped > 0) {
+      this.logger.warn(
+        `GitHub delivery ${deliveryId}: pull request ${String(pr.number)} of repository ` +
+          `${String(repository.id)} names too many tasks, ${String(result.links.dropped)} not linked`,
+      );
+    }
   }
 
   /** Prisma's messages can print the values of a query, and this error is logged and stored. */

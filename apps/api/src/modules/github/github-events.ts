@@ -29,8 +29,9 @@ export const HANDLED_GITHUB_EVENTS: Readonly<Record<string, readonly string[]>> 
  * job, and a worker of an older version leaves such a job to a newer one instead of settling it
  * without the new steps (a deploy replaces the api first). **Raise it by one in every change that
  * adds a handler or gives one a new step.** 1: the pull request record (UL-322).
+ * 2: its links to tasks (UL-325).
  */
-export const GITHUB_EVENT_STEPS = 1;
+export const GITHUB_EVENT_STEPS = 2;
 
 /** Whether §8 lists this event and action. */
 export function isHandledGithubEvent(event: string, action: string | null): boolean {
