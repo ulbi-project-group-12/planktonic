@@ -7,10 +7,14 @@ import { HttpException, Logger } from '@nestjs/common';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { guardWebhookBody, WEBHOOK_BODY_LIMIT } from './webhook-body.js';
 
+const DELIVERY = '72d3162e-cc78-11e3-81ab-4c9367dc0958';
+const REQUEST_ID = 'unit-request-1';
 const PATH = '/api/github/webhooks';
 const SIGNED = {
   'content-type': 'application/json',
   'x-hub-signature-256': `sha256=${'a'.repeat(64)}`,
+  'x-github-delivery': DELIVERY,
+  'x-request-id': REQUEST_ID,
 };
 
 let server: Server;
@@ -24,6 +28,12 @@ async function listen(options: { maxBodies?: number; timeoutMs?: number } = {}) 
   const guard = guardWebhookBody({ path: PATH, enabled: () => enabled, ...options });
   server = createServer((request, response) => {
     guard(request, response, (error) => {
+      // The parser behind the guard refuses some bodies itself.
+      const parserStatus = Number(request.headers['x-parser-status'] ?? 0);
+      if (parserStatus) {
+        response.writeHead(parserStatus).end();
+        return;
+      }
       if (error instanceof HttpException) {
         response.writeHead(error.getStatus()).end();
         return;
@@ -99,7 +109,9 @@ describe('guardWebhookBody', () => {
     await vi.waitFor(async () => {
       await expect(open({ ...SIGNED, 'content-length': 100 }).status).resolves.toBe(503);
     });
-    expect(warnings.at(-1)).toBe('GitHub webhook refused: 1 bodies are held already');
+    expect(warnings.at(-1)).toBe(
+      `GitHub webhook refused with 503, 1 bodies are held: delivery ${DELIVERY}, request ${REQUEST_ID}`,
+    );
 
     slow.client.destroy();
     await vi.waitFor(async () => {
@@ -110,6 +122,42 @@ describe('guardWebhookBody', () => {
     await vi.waitFor(async () => {
       await expect(open({ ...SIGNED, 'content-length': 100 }).status).resolves.toBe(503);
     });
+  });
+
+  it.each<[string, number, Record<string, string | number>]>([
+    ['a length above the limit', 413, { 'content-length': WEBHOOK_BODY_LIMIT + 1 }],
+    ['another content type', 415, { 'content-type': 'text/plain' }],
+    ['a body the parser stopped at the limit', 413, { 'x-parser-status': 413 }],
+    ['a compressed body', 415, { 'x-parser-status': 415 }],
+  ])('logs the delivery and the request of %s', async (_label, expected, headers) => {
+    await listen();
+    await expect(open({ 'content-length': 100, ...SIGNED, ...headers }).status).resolves.toBe(
+      expected,
+    );
+    await vi.waitFor(() => {
+      expect(warnings).toEqual([
+        `GitHub webhook refused with ${String(expected)}: delivery ${DELIVERY}, request ${REQUEST_ID}`,
+      ]);
+    });
+  });
+
+  it('does not log a delivery id of another shape', async () => {
+    await listen();
+    for (const id of ['not an id', 'a'.repeat(65)]) {
+      const headers = { ...SIGNED, 'x-github-delivery': id, 'content-type': 'text/plain' };
+      await expect(open(headers).status).resolves.toBe(415);
+    }
+    await vi.waitFor(() => {
+      expect(warnings).toHaveLength(2);
+    });
+    for (const line of warnings) expect(line).toContain('delivery unknown,');
+  });
+
+  it('writes no line for an unsigned request', async () => {
+    await listen();
+    await expect(open({ 'content-type': 'text/plain' }).status).resolves.toBe(401);
+    await expect(complete()).resolves.toBe(202);
+    expect(warnings).toEqual([]);
   });
 
   it('gives the place back after an answer', async () => {

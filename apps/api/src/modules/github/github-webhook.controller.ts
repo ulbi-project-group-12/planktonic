@@ -4,9 +4,8 @@ import { apiError } from '../../core/errors/api-error.js';
 import { Public } from '../auth/decorators/public.decorator.js';
 import { GithubAppService } from './github-app.service.js';
 import { GithubDeliveryService } from './github-delivery.service.js';
+import { DELIVERY_ID } from './webhook-body.js';
 
-// GitHub's delivery GUID: the same on a redelivery, so it is the dedup key (UL-318).
-const DELIVERY_ID = /^[0-9a-f-]{1,64}$/i;
 const EVENT_NAME = /^[a-z_]{1,64}$/;
 
 /** The JSON object in `bytes`, or null when there is none. */

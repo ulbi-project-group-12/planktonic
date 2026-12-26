@@ -8,9 +8,14 @@ import type { PullRequestsRepository } from './pull-requests.repository.js';
 
 const TITLE = 'Update the README';
 
-function setup(applied: boolean | null = true) {
+/** The `updated_at` of the fixture. */
+const EVENT_TIME = '2019-05-15T15:20:33Z';
+
+/** A repository that answers `applied`, with a record last written from an event of `recordTime`. */
+function setup(applied: boolean | null = true, recordTime = EVENT_TIME) {
+  const next = { githubUpdatedAt: new Date(recordTime) };
   const applyEvent = vi.fn(() =>
-    Promise.resolve(applied === null ? null : { applied, projectRepoId: 'connection' }),
+    Promise.resolve(applied === null ? null : { applied, projectRepoId: 'connection', next }),
   );
   const refreshRepository = vi.fn(() => Promise.resolve());
   const repository = { applyEvent, refreshRepository } as unknown as PullRequestsRepository;
@@ -46,9 +51,16 @@ describe('PullRequestEventsHandler', () => {
   });
 
   it('does not take the repository name from an outdated event', async () => {
-    const { handler, refreshRepository } = setup(false);
+    const { handler, refreshRepository } = setup(false, '2019-05-15T15:20:34Z');
     await handler.handle(delivery());
     expect(refreshRepository).not.toHaveBeenCalled();
+  });
+
+  it('takes it from a retry of the event the record was written from', async () => {
+    // `opened` is not applied twice, but its first attempt may have failed before the refresh.
+    const { handler, refreshRepository } = setup(false);
+    await handler.handle(delivery());
+    expect(refreshRepository).toHaveBeenCalledOnce();
   });
 
   it('ignores an event without an installation or of a repository nobody connected', async () => {

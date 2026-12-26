@@ -1078,7 +1078,9 @@ e.g. `pnpm --filter @app/api start | pnpm dlx pino-pretty`.
   `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`.
 - `GET /api/health` writes no completion line: Docker and Traefik probe it every few seconds.
 - A request the body parser rejects (malformed JSON, a body over the size limit) is answered
-  before the logging middleware runs: it gets no `x-request-id` and no log line.
+  before the logging middleware runs: it gets no `x-request-id` and no log line. The GitHub webhook
+  is the exception: every refusal has the id, and a 413, a 415 or a 503 for too many bodies writes a warning
+  with the delivery id.
 - A failure before the logger exists (an invalid environment) is printed by Nest's text logger.
 
 ## Errors

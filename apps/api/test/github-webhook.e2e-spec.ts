@@ -4,7 +4,7 @@
 // by a recorder here: this file runs without a database; the real store has its own specs. The App's variables are set before AppModule loads (ConfigModule
 // validates them then); the key is generated here, never a real one.
 import { createHmac, generateKeyPairSync } from 'node:crypto';
-import type { INestApplication } from '@nestjs/common';
+import { type INestApplication, Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -198,6 +198,34 @@ describe('POST /api/github/webhooks', () => {
         expect((await deliver(body, signed(body))).status).toBe(400);
       }
       expect(received).toEqual([]);
+    });
+
+    it('gives every refusal the request id, and one id to a request that passes', async () => {
+      const id = 'e2e-webhook-request';
+      const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+      try {
+        const big = sized(3 * MB);
+        const requests: [number, string, Record<string, string>][] = [
+          [401, BODY, {}],
+          [413, big, signed(big)],
+          [415, BODY, { ...signed(BODY), 'content-encoding': 'gzip' }],
+          [202, BODY, signed(BODY)],
+        ];
+        for (const [status, body, headers] of requests) {
+          const response = await deliver(body, { ...headers, 'x-request-id': id });
+          expect(response.status).toBe(status);
+          expect(response.headers.get('x-request-id')).toBe(id);
+        }
+        const generated = (await deliver(BODY)).headers.get('x-request-id');
+        expect(generated).toMatch(/^[0-9a-f-]{36}$/);
+        const refused = warn.mock.calls.map(([line]) => String(line));
+        expect(refused.filter((line) => line.startsWith('GitHub webhook refused'))).toEqual([
+          expect.stringContaining('with 413'),
+          expect.stringContaining('with 415'),
+        ]);
+      } finally {
+        warn.mockRestore();
+      }
     });
 
     it('leaves every other route its JSON parser and its 100 kB', async () => {

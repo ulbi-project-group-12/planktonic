@@ -218,11 +218,15 @@ describe('the record of a pull request on the stand (UL-322)', () => {
 
   it('applies once when an attempt fails after the record was written', async () => {
     vi.spyOn(repository, 'refreshRepository').mockRejectedValueOnce(new Error('Private title'));
-    const id = await store('opened');
+    const id = await store('opened', { fullName: 'acme/renamed' });
     await expect(run(id)).rejects.toThrow('Pull request event not saved: Error');
     const written = await onlyRow();
     await expect(run(id, 2)).resolves.toBe('DONE');
     expect(await onlyRow()).toEqual(written);
+    // What the first attempt did not get to is done by the second.
+    await expect(stand.prisma.projectRepo.findFirstOrThrow()).resolves.toMatchObject({
+      fullName: 'acme/renamed',
+    });
   });
 
   it('keeps one row when two deliveries of a new pull request run at once', async () => {

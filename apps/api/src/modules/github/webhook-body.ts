@@ -5,6 +5,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Logger } from '@nestjs/common';
 import { apiError } from '../../core/errors/api-error.js';
+import { generateRequestId, REQUEST_ID_HEADER } from '../../core/logging/request-logging.js';
 import { SIGNATURE_HEADER } from './webhook-signature.js';
 
 /**
@@ -23,6 +24,9 @@ export const WEBHOOK_BODY_LIMIT = 2 * 1024 * 1024;
  * few events at a time and each is held for milliseconds, so honest traffic stays far below.
  */
 const MAX_BODIES = 32;
+/** GitHub's delivery GUID: the same on a redelivery, so it is the dedup key (UL-318). */
+export const DELIVERY_ID = /^[0-9a-f-]{1,64}$/i;
+
 /** How long a sender may take for the body: as long as GitHub itself waits for an answer. */
 const BODY_TIMEOUT_MS = 10_000;
 
@@ -77,14 +81,34 @@ export function guardWebhookBody({
       next();
       return;
     }
+    // A refusal here or in the body parser comes before the request logger, which gives every other
+    // answer its id and its line. For a request that passes, the logger sets the header again.
+    const id = generateRequestId(
+      { headers: { [REQUEST_ID_HEADER]: request.headers[REQUEST_ID_HEADER] } },
+      response,
+    );
     const refused = refusal(request, enabled());
+    // Nothing for an unsigned request: anyone can send those, as many as they like.
+    if (refused?.getStatus() === 401 || refused?.getStatus() === 503) {
+      next(refused);
+      return;
+    }
+    // GitHub does not send a refused event again by itself: the line says which one is missing.
+    const delivery = request.headers['x-github-delivery'];
+    const known = typeof delivery === 'string' && DELIVERY_ID.test(delivery) ? delivery : 'unknown';
+    const ids = `delivery ${known}, request ${id}`;
+    response.once('finish', () => {
+      const { statusCode } = response;
+      if (statusCode === 413 || statusCode === 415) {
+        logger.warn(`GitHub webhook refused with ${String(statusCode)}: ${ids}`);
+      }
+    });
     if (refused) {
       next(refused);
       return;
     }
     if (held >= maxBodies) {
-      // GitHub does not send the event again by itself: this line says why one is missing.
-      logger.warn(`GitHub webhook refused: ${String(held)} bodies are held already`);
+      logger.warn(`GitHub webhook refused with 503, ${String(held)} bodies are held: ${ids}`);
       next(apiError(503, 'service.unavailable', { message: 'Too many webhook deliveries' }));
       return;
     }
