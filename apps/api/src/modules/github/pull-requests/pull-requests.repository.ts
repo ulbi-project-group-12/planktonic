@@ -16,7 +16,7 @@ export interface PullRequestEvent {
 }
 
 export interface AppliedPullRequestEvent {
-  /** False when the record stays as it was: the event is older, or an earlier attempt applied it. */
+  /** False when the record stays as it was: the event is older, or an earlier attempt wrote it. */
   applied: boolean;
   projectRepoId: string;
   projectId: string;
@@ -100,7 +100,7 @@ export class PullRequestsRepository {
         const result = { projectRepoId, projectId: repo.projectId, pullRequestId };
         if (count === 1) return { ...result, applied: true, prev: null, next: stored };
 
-        const next = marked > 0 ? null : nextSnapshot(stored, snapshot, event.action);
+        const next = nextSnapshot(stored, snapshot, event.action, marked > 0);
         if (!next) return { ...result, applied: false, prev: stored, next: stored };
         await tx.pullRequest.update({ where, data: next, select: { id: true } });
         return { ...result, applied: true, prev: stored, next };

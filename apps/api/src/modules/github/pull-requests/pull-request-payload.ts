@@ -88,16 +88,21 @@ export function snapshotOf({ pull_request: pr }: PullRequestPayload): PullReques
  * what cannot have happened: nothing precedes `opened`, a merge is final, and only `reopened`
  * opens a closed pull request. Two other events of one second cannot be ordered: the later arrival
  * wins, and the next event corrects it.
+ *
+ * `appliedBefore`: an earlier attempt of this delivery wrote it already. What the record holds of
+ * the same second is then this event or a later arrival; an older record was made anew after a
+ * reconnect and still lacks it.
  */
 export function nextSnapshot(
   stored: PullRequestSnapshot,
   incoming: PullRequestSnapshot,
   action: string | null,
+  appliedBefore = false,
 ): PullRequestSnapshot | null {
   const age = incoming.githubUpdatedAt.getTime() - stored.githubUpdatedAt.getTime();
   if (age < 0) return null;
   if (age === 0) {
-    if (action === 'opened') return null;
+    if (appliedBefore || action === 'opened') return null;
     if (stored.state === 'MERGED' && incoming.state !== 'MERGED') return null;
     if (stored.state === 'CLOSED' && incoming.state === 'OPEN' && action !== 'reopened') {
       return null;

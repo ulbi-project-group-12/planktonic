@@ -13,6 +13,7 @@ import {
 
 /** How long a job waits for a worker that knows its steps. */
 const NEWER_WORKER_DELAY_MS = 15_000;
+const PUT_BACKS_PER_WARNING = 20;
 
 /** How a job ended; the job's return value, for logs and tests. */
 export type GithubDeliveryResult = 'DONE' | 'IGNORED' | 'SKIPPED';
@@ -41,6 +42,13 @@ export class GithubWebhookProcessor extends QueueProcessor {
   async process(job: Job<GithubWebhookJob>, token?: string): Promise<GithubDeliveryResult> {
     const { deliveryId, steps = 0 } = job.data;
     if (steps > GITHUB_EVENT_STEPS) {
+      // The first time and then every five minutes: a job nobody takes must not go unseen.
+      if ((job.attemptsStarted - 1) % PUT_BACKS_PER_WARNING === 0) {
+        this.logger.warn(
+          `GitHub delivery ${deliveryId} needs steps ${String(steps)}, this worker has ` +
+            `${String(GITHUB_EVENT_STEPS)}: left to a newer worker`,
+        );
+      }
       await job.moveToDelayed(Date.now() + NEWER_WORKER_DELAY_MS, token);
       throw new DelayedError();
     }

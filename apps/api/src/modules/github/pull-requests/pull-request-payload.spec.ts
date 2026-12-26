@@ -119,6 +119,13 @@ describe('nextSnapshot', () => {
     expect(nextSnapshot(at(1), push, 'synchronize')).toEqual(push);
   });
 
+  it('takes an event applied before only when the record is older, made anew since', () => {
+    const event = at(2, { title: 'retried' });
+    expect(nextSnapshot(at(2), event, 'edited', true)).toBeNull();
+    expect(nextSnapshot(at(3), event, 'edited', true)).toBeNull();
+    expect(nextSnapshot(at(1), event, 'edited', true)).toEqual(event);
+  });
+
   it('never puts `opened` over an event of the same second', () => {
     expect(nextSnapshot(at(1, { title: 'edited' }), at(1), 'opened')).toBeNull();
   });

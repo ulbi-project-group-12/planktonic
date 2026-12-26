@@ -240,6 +240,19 @@ describe('the record of a pull request on the stand (UL-322)', () => {
     expect(await onlyRow()).toMatchObject({ title: 'Second' });
   });
 
+  it('writes a marked event again when it is newer than a record made after a reconnect', async () => {
+    vi.spyOn(repository, 'refreshRepository').mockRejectedValueOnce(new Error('unreachable'));
+    const merged = await store('closed', { at: 3, pr: MERGED });
+    await expect(run(merged)).rejects.toThrow('Pull request event not saved');
+    // The record goes with its connection, and an older event makes it anew.
+    await stand.prisma.projectRepo.deleteMany();
+    await connect(stand.prisma, projects[0]!);
+    await deliver('edited', { at: 2 });
+    expect(await onlyRow()).toMatchObject({ state: 'OPEN' });
+    await expect(run(merged, 2)).resolves.toBe('DONE');
+    expect(await onlyRow()).toMatchObject({ state: 'MERGED' });
+  });
+
   it('keeps one row when two deliveries of a new pull request run at once', async () => {
     const ids = [await store('opened'), await store('edited', { at: 2, pr: { title: 'Edited' } })];
     await expect(Promise.all(ids.map((id) => run(id)))).resolves.toEqual(['DONE', 'DONE']);

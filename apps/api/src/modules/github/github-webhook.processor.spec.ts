@@ -1,6 +1,7 @@
 // UL-319: the three outcomes of a GitHub delivery job, over an in-memory delivery table and a
 // stub router. BullMQ's own retry loop is not run here: a job is the object the Worker passes to
 // `process`, with `attemptsMade` set as BullMQ sets it before each attempt.
+import { Logger } from '@nestjs/common';
 import { DelayedError, type Job, UnrecoverableError } from 'bullmq';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GithubDeliveryRepository, StoredDelivery } from './github-delivery.repository.js';
@@ -130,6 +131,18 @@ describe('GithubWebhookProcessor (UL-319)', () => {
     expect(wakeAt).toBeGreaterThan(before);
     expect(handler.seen).toEqual([]);
     expect(deliveries.row()).toMatchObject({ status: 'PENDING', attempts: 0 });
+
+    // One line when it is first put back, then one in twenty: a stuck job stays visible.
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    for (let started = 1; started <= 21; started += 1) {
+      newer.attemptsStarted = started;
+      await expect(processor.process(newer, 'token')).rejects.toBeInstanceOf(DelayedError);
+    }
+    const line =
+      `GitHub delivery ${DELIVERY_ID} needs steps ${String(GITHUB_EVENT_STEPS + 1)}, this worker ` +
+      `has ${String(GITHUB_EVENT_STEPS)}: left to a newer worker`;
+    expect(warn.mock.calls).toEqual([[line], [line]]);
+    warn.mockRestore();
 
     newer.data = { ...newer.data, steps: GITHUB_EVENT_STEPS };
     await expect(processor.process(newer, 'token')).resolves.toBe('DONE');

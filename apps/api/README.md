@@ -496,7 +496,8 @@ date by itself. An event belongs to the project whose `project_repos` row has bo
 (`updated_at`) changes nothing. That time has whole seconds, so events of one second are told apart
 by what cannot have happened (`nextSnapshot`): nothing precedes `opened`, a merge is final, only
 `reopened` opens a closed pull request. Otherwise the later arrival wins. A delivery is marked
-(`applied_at`) in the transaction that applied it, so its retry only finishes the steps after that.
+(`applied_at`) in the transaction that applied it, so its retry only finishes the steps after that, unless
+the record is older than the event (made anew after a reconnect).
 The repository's name and privacy follow the newest event (`project_repos.github_updated_at`). Locks: the `project_repos`
 row shared, then the pull request's row; `project_repos` is never updated in that transaction.
 
