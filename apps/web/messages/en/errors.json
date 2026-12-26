@@ -181,6 +181,15 @@
     "ticket": {
       "key_invalid": "Expected a ticket key like UL-12."
     },
+    "github": {
+      "manage_forbidden": "Only project and workspace admins can connect GitHub.",
+      "state_invalid": "This attempt to connect GitHub expired or was already used. Start again.",
+      "authorization_cancelled": "GitHub authorization was cancelled.",
+      "installation_requested": "The request was sent. An organization owner must approve the app on GitHub, then connect again.",
+      "installation_missing": "The app is not installed on any GitHub account you can access. Install it and try again.",
+      "installation_suspended": "The app is suspended on your GitHub account or organization. Resume it in the GitHub settings, or install it on another account.",
+      "upstream_failed": "GitHub did not answer as expected. Try again in a moment."
+    },
     "standup": {
       "manage_forbidden": "Only project and workspace admins can change the standup settings.",
       "channel_invalid": "Pick an active public channel of this project.",

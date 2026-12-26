@@ -78,8 +78,8 @@ export class GithubAppService {
   }
 
   /** The App itself, authenticated with its JWT: proves the id and the key belong together. */
-  async getAppInfo(): Promise<GithubAppInfo> {
-    const { data } = await this.client.octokit.request('GET /app');
+  async getAppInfo(signal?: AbortSignal): Promise<GithubAppInfo> {
+    const { data } = await this.client.octokit.request('GET /app', { request: { signal } });
     if (!data) throw new Error('GitHub returned no App for GET /app');
     return { id: data.id, slug: data.slug ?? '', name: data.name, htmlUrl: data.html_url };
   }

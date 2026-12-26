@@ -65,6 +65,7 @@ export type Permission =
   | 'project.member.remove'
   | 'project.member.role.change'
   | 'project.leave'
+  | 'project.repo.manage'
   | 'project.standup.manage'
   | 'project.standup.answer'
   | 'project.task.read'
@@ -209,6 +210,7 @@ export class AccessService {
       case 'project.read':
       case 'project.member.list':
       case 'project.update':
+      case 'project.repo.manage':
       case 'project.standup.manage':
       case 'project.member.add':
       case 'project.member.remove':
@@ -368,7 +370,7 @@ export class AccessService {
     }
   }
 
-  /** The `project.update` row of ADR-0002 §3 for roles already read under a row lock. */
+  /** The `project.update` and `project.repo.manage` rows of ADR-0002 §3 for roles already read under a row lock. */
   canUpdateProject(workspaceRole: WsRole, projectRole: ProjectRole | null): boolean {
     return workspaceRole === OWNER || workspaceRole === ADMIN || projectRole === ADMIN;
   }

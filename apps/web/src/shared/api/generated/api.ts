@@ -487,6 +487,28 @@ import type {
   FilesSign200,
   FilesSign400,
   FilesSignBody,
+  GithubCompleteConnect200,
+  GithubCompleteConnect400,
+  GithubCompleteConnect401,
+  GithubCompleteConnect403,
+  GithubCompleteConnect404,
+  GithubCompleteConnect409,
+  GithubCompleteConnect502,
+  GithubCompleteConnect503,
+  GithubCompleteConnectBody,
+  GithubGetConnection200,
+  GithubGetConnection400,
+  GithubGetConnection401,
+  GithubGetConnection404,
+  GithubGetConnection503,
+  GithubStartConnect200,
+  GithubStartConnect400,
+  GithubStartConnect401,
+  GithubStartConnect403,
+  GithubStartConnect404,
+  GithubStartConnect502,
+  GithubStartConnect503,
+  GithubStartConnectBody,
   HealthLive200,
   HealthReady200,
   HealthReady503,
@@ -11159,6 +11181,460 @@ export const useFilesSign = <TError = ErrorType<FilesSign400>, TContext = unknow
   TContext
 > => {
   return useMutation(getFilesSignMutationOptions(options), queryClient);
+};
+
+export const getGithubGetConnectionUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/github`;
+};
+
+/**
+ * @summary Get the GitHub connection of a project
+ */
+export const githubGetConnection = async (
+  slug: string,
+  key: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<GithubGetConnection200> => {
+  return apiFetch<GithubGetConnection200>(getGithubGetConnectionUrl(slug, key), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getGithubGetConnectionQueryKey = (slug: string, key: string) => {
+  return [`/api/workspaces/${slug}/projects/${key}/github`] as const;
+};
+
+export const getGithubGetConnectionQueryOptions = <
+  TData = Awaited<ReturnType<typeof githubGetConnection>>,
+  TError = ErrorType<
+    | GithubGetConnection400
+    | GithubGetConnection401
+    | GithubGetConnection404
+    | GithubGetConnection503
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof githubGetConnection>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGithubGetConnectionQueryKey(slug, key);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof githubGetConnection>>> = ({ signal }) =>
+    githubGetConnection(slug, key, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: slug !== null && slug !== undefined && key !== null && key !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof githubGetConnection>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+};
+
+export type GithubGetConnectionQueryResult = NonNullable<
+  Awaited<ReturnType<typeof githubGetConnection>>
+>;
+export type GithubGetConnectionQueryError = ErrorType<
+  GithubGetConnection400 | GithubGetConnection401 | GithubGetConnection404 | GithubGetConnection503
+>;
+
+/** @summary Get the GitHub connection of a project */
+export function useGithubGetConnection<
+  TData = Awaited<ReturnType<typeof githubGetConnection>>,
+  TError = ErrorType<
+    | GithubGetConnection400
+    | GithubGetConnection401
+    | GithubGetConnection404
+    | GithubGetConnection503
+  >,
+>(
+  slug: string,
+  key: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof githubGetConnection>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof githubGetConnection>>,
+          TError,
+          Awaited<ReturnType<typeof githubGetConnection>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get the GitHub connection of a project */
+export function useGithubGetConnection<
+  TData = Awaited<ReturnType<typeof githubGetConnection>>,
+  TError = ErrorType<
+    | GithubGetConnection400
+    | GithubGetConnection401
+    | GithubGetConnection404
+    | GithubGetConnection503
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof githubGetConnection>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof githubGetConnection>>,
+          TError,
+          Awaited<ReturnType<typeof githubGetConnection>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get the GitHub connection of a project */
+export function useGithubGetConnection<
+  TData = Awaited<ReturnType<typeof githubGetConnection>>,
+  TError = ErrorType<
+    | GithubGetConnection400
+    | GithubGetConnection401
+    | GithubGetConnection404
+    | GithubGetConnection503
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof githubGetConnection>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+/** @summary Get the GitHub connection of a project */
+export function useGithubGetConnection<
+  TData = Awaited<ReturnType<typeof githubGetConnection>>,
+  TError = ErrorType<
+    | GithubGetConnection400
+    | GithubGetConnection401
+    | GithubGetConnection404
+    | GithubGetConnection503
+  >,
+>(
+  slug: string,
+  key: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof githubGetConnection>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+  const queryOptions = getGithubGetConnectionQueryOptions(slug, key, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getGithubStartConnectUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/github/connect`;
+};
+
+/**
+ * Send the browser to `url`. GitHub returns it to the project page with `#github_ticket=…` or `#github_error=<code>`.
+ * @summary Start connecting GitHub to a project
+ */
+export const githubStartConnect = async (
+  slug: string,
+  key: string,
+  githubStartConnectBody: GithubStartConnectBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<GithubStartConnect200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<GithubStartConnect200>(getGithubStartConnectUrl(slug, key), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(githubStartConnectBody),
+  });
+};
+
+export const getGithubStartConnectMutationKey = () => ['githubStartConnect'] as const;
+
+export const getGithubStartConnectMutationOptions = <
+  TError = ErrorType<
+    | GithubStartConnect400
+    | GithubStartConnect401
+    | GithubStartConnect403
+    | GithubStartConnect404
+    | RateLimitedResponse
+    | GithubStartConnect502
+    | GithubStartConnect503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof githubStartConnect>>,
+    TError,
+    GithubStartConnectMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof githubStartConnect>>,
+  TError,
+  GithubStartConnectMutationVariables,
+  TContext
+> => {
+  const mutationKey = getGithubStartConnectMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof githubStartConnect>>,
+    GithubStartConnectMutationVariables
+  > = (props) => {
+    const { slug, key, data } = props ?? {};
+
+    return githubStartConnect(slug, key, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type GithubStartConnectMutationResult = NonNullable<
+  Awaited<ReturnType<typeof githubStartConnect>>
+>;
+export type GithubStartConnectMutationBody = GithubStartConnectBody;
+export type GithubStartConnectMutationError = ErrorType<
+  | GithubStartConnect400
+  | GithubStartConnect401
+  | GithubStartConnect403
+  | GithubStartConnect404
+  | RateLimitedResponse
+  | GithubStartConnect502
+  | GithubStartConnect503
+>;
+export type GithubStartConnectMutationVariables = {
+  slug: string;
+  key: string;
+  data: GithubStartConnectBody;
+};
+
+/**
+ * Send the browser to `url`. GitHub returns it to the project page with `#github_ticket=…` or `#github_error=<code>`.
+ * @summary Start connecting GitHub to a project
+ */
+export const useGithubStartConnect = <
+  TError = ErrorType<
+    | GithubStartConnect400
+    | GithubStartConnect401
+    | GithubStartConnect403
+    | GithubStartConnect404
+    | RateLimitedResponse
+    | GithubStartConnect502
+    | GithubStartConnect503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof githubStartConnect>>,
+      TError,
+      GithubStartConnectMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof githubStartConnect>>,
+  TError,
+  GithubStartConnectMutationVariables,
+  TContext
+> => {
+  return useMutation(getGithubStartConnectMutationOptions(options), queryClient);
+};
+
+export const getGithubCompleteConnectUrl = (slug: string, key: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/github/connect/complete`;
+};
+
+/**
+ * Spends the one-time ticket of the return address. `choosing`: read the repositories from the connection. `install`: send the browser to `url` to install the App first.
+ * @summary Finish connecting GitHub after the return
+ */
+export const githubCompleteConnect = async (
+  slug: string,
+  key: string,
+  githubCompleteConnectBody: GithubCompleteConnectBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<GithubCompleteConnect200> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<GithubCompleteConnect200>(getGithubCompleteConnectUrl(slug, key), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(githubCompleteConnectBody),
+  });
+};
+
+export const getGithubCompleteConnectMutationKey = () => ['githubCompleteConnect'] as const;
+
+export const getGithubCompleteConnectMutationOptions = <
+  TError = ErrorType<
+    | GithubCompleteConnect400
+    | GithubCompleteConnect401
+    | GithubCompleteConnect403
+    | GithubCompleteConnect404
+    | GithubCompleteConnect409
+    | RateLimitedResponse
+    | GithubCompleteConnect502
+    | GithubCompleteConnect503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof githubCompleteConnect>>,
+    TError,
+    GithubCompleteConnectMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof githubCompleteConnect>>,
+  TError,
+  GithubCompleteConnectMutationVariables,
+  TContext
+> => {
+  const mutationKey = getGithubCompleteConnectMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof githubCompleteConnect>>,
+    GithubCompleteConnectMutationVariables
+  > = (props) => {
+    const { slug, key, data } = props ?? {};
+
+    return githubCompleteConnect(slug, key, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type GithubCompleteConnectMutationResult = NonNullable<
+  Awaited<ReturnType<typeof githubCompleteConnect>>
+>;
+export type GithubCompleteConnectMutationBody = GithubCompleteConnectBody;
+export type GithubCompleteConnectMutationError = ErrorType<
+  | GithubCompleteConnect400
+  | GithubCompleteConnect401
+  | GithubCompleteConnect403
+  | GithubCompleteConnect404
+  | GithubCompleteConnect409
+  | RateLimitedResponse
+  | GithubCompleteConnect502
+  | GithubCompleteConnect503
+>;
+export type GithubCompleteConnectMutationVariables = {
+  slug: string;
+  key: string;
+  data: GithubCompleteConnectBody;
+};
+
+/**
+ * Spends the one-time ticket of the return address. `choosing`: read the repositories from the connection. `install`: send the browser to `url` to install the App first.
+ * @summary Finish connecting GitHub after the return
+ */
+export const useGithubCompleteConnect = <
+  TError = ErrorType<
+    | GithubCompleteConnect400
+    | GithubCompleteConnect401
+    | GithubCompleteConnect403
+    | GithubCompleteConnect404
+    | GithubCompleteConnect409
+    | RateLimitedResponse
+    | GithubCompleteConnect502
+    | GithubCompleteConnect503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof githubCompleteConnect>>,
+      TError,
+      GithubCompleteConnectMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof githubCompleteConnect>>,
+  TError,
+  GithubCompleteConnectMutationVariables,
+  TContext
+> => {
+  return useMutation(getGithubCompleteConnectMutationOptions(options), queryClient);
 };
 
 export const getHealthLiveUrl = () => {
