@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useAddProjectMember, useProjectMemberCandidates } from '@/entities/project';
 import { isApiError, useApiErrorText } from '@/shared/api';
@@ -41,6 +41,13 @@ export function AddProjectMemberDialog({
   const add = useAddProjectMember(workspaceSlug, projectKey);
   const selected = candidates.data?.find((candidate) => candidate.userId === userId);
 
+  // Revoked rights: the parent closes the window, and nothing of the attempt is kept.
+  if (!canManageMembers && userId !== '') setUserId('');
+  const { reset } = add;
+  useEffect(() => {
+    if (!canManageMembers) reset();
+  }, [canManageMembers, reset]);
+
   // A refreshed list may drop the chosen person (added from another tab): `value` and `selected`
   // below resolve against the current list, so the Select shows empty and never submits a raw id.
 
@@ -52,7 +59,7 @@ export function AddProjectMemberDialog({
   };
 
   const submit = () => {
-    if (!selected || add.isPending) return;
+    if (!canManageMembers || !selected || add.isPending) return;
     add.mutate(
       { slug: workspaceSlug, key: projectKey, data: { userId: selected.userId } },
       { onSuccess: close },

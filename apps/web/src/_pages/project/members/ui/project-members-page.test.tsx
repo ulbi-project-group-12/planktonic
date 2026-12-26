@@ -2,7 +2,12 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getProjectListMembersQueryKey, sessionStore, type ProjectGetByKey200 } from '@/shared/api';
+import {
+  getProjectGetByKeyQueryKey,
+  getProjectListMembersQueryKey,
+  sessionStore,
+  type ProjectGetByKey200,
+} from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { routes } from '@/shared/config';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -579,6 +584,37 @@ describe('ProjectMembersSection role, remove and leave', () => {
       expect(screen.queryByText('No access to project members')).not.toBeInTheDocument();
     },
   );
+
+  it.each([
+    ['add', 'canManageMembers', 'Add member to project'],
+    ['remove', 'canManageMembers', 'Remove from project?'],
+    ['leave', 'canLeaveProject', 'Leave this project?'],
+  ] as const)('closes the %s dialog when its permission goes away', async (kind, flag, title) => {
+    const state = mockProject();
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(
+      <ProjectMembersSection workspaceSlug={SLUG} projectKey={KEY} />,
+    );
+
+    if (kind === 'remove') {
+      await user.click(await screen.findByRole('button', { name: 'Actions: Bob Member' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Remove' }));
+    } else {
+      const name = kind === 'add' ? 'Add' : 'Leave project';
+      await user.click(await screen.findByRole('button', { name }));
+    }
+    expect(screen.getByRole('dialog', { name: title })).toBeInTheDocument();
+
+    state.project = { ...state.project, [flag]: false };
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: getProjectGetByKeyQueryKey(SLUG, KEY) });
+    });
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Project members' })).toHaveFocus();
+    });
+  });
 
   it('speaks Russian with accessible names and returns focus after closing a modal', async () => {
     mockProject();

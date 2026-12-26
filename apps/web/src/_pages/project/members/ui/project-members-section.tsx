@@ -146,6 +146,12 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
   }
 
   const canManage = project.data.canManageMembers;
+  const canLeave = project.data.canLeaveProject;
+
+  // A window closes when a refetch takes its permission away.
+  if (!canManage && addOpen) setAddOpen(false);
+  if (!canManage && removal?.isShown) setRemoval({ ...removal, isShown: false });
+  if (!canLeave && leaveOpen) setLeaveOpen(false);
 
   const selectRole = (member: MemberRow, role: 'ADMIN' | 'MEMBER') => {
     if (changeRole.isPending) return;
@@ -297,7 +303,7 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
         empty={<div className="px-3 py-8 text-center text-body-s text-fg-muted">{t('empty')}</div>}
       />
 
-      {project.data.canLeaveProject ? (
+      {canLeave ? (
         <>
           <Separator />
           <div>
@@ -328,7 +334,7 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          addButtonRef.current?.focus();
+          (addButtonRef.current ?? headingRef.current)?.focus();
         }}
       />
 
@@ -353,7 +359,7 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
             palette: 'danger',
             disabled: removeMember.isPending,
             onClick: () => {
-              if (removeMember.isPending) return;
+              if (!canManage || removeMember.isPending) return;
               removeMember.mutate(
                 { slug: workspaceSlug, key: projectKey, userId: removal.member.userId },
                 {
@@ -405,7 +411,7 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
           palette: 'danger',
           disabled: leave.isPending,
           onClick: () => {
-            if (leave.isPending) return;
+            if (!canLeave || leave.isPending) return;
             leave.mutate({ slug: workspaceSlug, key: projectKey });
           },
         }}
