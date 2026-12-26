@@ -11206,6 +11206,7 @@ export const getGithubGetConnectionUrl = (slug: string, key: string) => {
 };
 
 /**
+ * `disconnected` also when the caller may not see the connected repository. Those who manage the connection always see it.
  * @summary Get the GitHub connection of a project
  */
 export const githubGetConnection = async (
@@ -11265,7 +11266,10 @@ export type GithubGetConnectionQueryError = ErrorType<
   GithubGetConnection400 | GithubGetConnection401 | GithubGetConnection404 | GithubGetConnection503
 >;
 
-/** @summary Get the GitHub connection of a project */
+/**
+ * `disconnected` also when the caller may not see the connected repository. Those who manage the connection always see it.
+ * @summary Get the GitHub connection of a project
+ */
 export function useGithubGetConnection<
   TData = Awaited<ReturnType<typeof githubGetConnection>>,
   TError = ErrorType<
@@ -11293,7 +11297,10 @@ export function useGithubGetConnection<
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary Get the GitHub connection of a project */
+/**
+ * `disconnected` also when the caller may not see the connected repository. Those who manage the connection always see it.
+ * @summary Get the GitHub connection of a project
+ */
 export function useGithubGetConnection<
   TData = Awaited<ReturnType<typeof githubGetConnection>>,
   TError = ErrorType<
@@ -11321,7 +11328,10 @@ export function useGithubGetConnection<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary Get the GitHub connection of a project */
+/**
+ * `disconnected` also when the caller may not see the connected repository. Those who manage the connection always see it.
+ * @summary Get the GitHub connection of a project
+ */
 export function useGithubGetConnection<
   TData = Awaited<ReturnType<typeof githubGetConnection>>,
   TError = ErrorType<
@@ -11341,7 +11351,10 @@ export function useGithubGetConnection<
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-/** @summary Get the GitHub connection of a project */
+/**
+ * `disconnected` also when the caller may not see the connected repository. Those who manage the connection always see it.
+ * @summary Get the GitHub connection of a project
+ */
 export function useGithubGetConnection<
   TData = Awaited<ReturnType<typeof githubGetConnection>>,
   TError = ErrorType<
@@ -11375,7 +11388,8 @@ export const getGithubUpdateConnectionUrl = (slug: string, key: string) => {
 };
 
 /**
- * @summary Change the notification channel of the connected repository
+ * At least one field. Under `CHANNEL` only the readers of the notification channel see the repository, and nobody while it has no channel.
+ * @summary Change the notification channel of the connected repository, or who sees it
  */
 export const githubUpdateConnection = async (
   slug: string,
@@ -11469,7 +11483,10 @@ export type GithubUpdateConnectionMutationVariables = {
   data: GithubUpdateConnectionBody;
 };
 
-/** @summary Change the notification channel of the connected repository */
+/**
+ * At least one field. Under `CHANNEL` only the readers of the notification channel see the repository, and nobody while it has no channel.
+ * @summary Change the notification channel of the connected repository, or who sees it
+ */
 export const useGithubUpdateConnection = <
   TError = ErrorType<
     | GithubUpdateConnection400

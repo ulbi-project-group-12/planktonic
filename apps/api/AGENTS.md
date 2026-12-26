@@ -51,6 +51,9 @@ Decided in [ADR-0002](../../docs/adr/0002-permission-model.md): deny by default,
 permissions and never for roles.
 
 - A resource the user may not see answers `404`; one they may see but not change answers `403`.
+- Anything of a connected GitHub repository (its name, pull requests, checks): ask
+  `AccessService.canSeeRepo` ([ADR-0011](../../docs/adr/0011-repository-visibility.md)), never the
+  project role alone.
 - A route handler is not the only path. Sockets, search, files, the AI assistant, background
   jobs and exports each need their own check.
 - A write checks access **twice**: `AccessService.can(...)` before the transaction, then the same

@@ -9341,6 +9341,10 @@ export const getGithubGetConnectionResponseMock = (
     },
     null,
   ]),
+  visibility: faker.helpers.arrayElement([
+    faker.helpers.arrayElement(['PROJECT', 'CHANNEL'] as const),
+    undefined,
+  ]),
   ...overrideResponse,
 });
 
@@ -9381,6 +9385,10 @@ export const getGithubGetConnectionResponseMock200 = (
       isArchived: faker.datatype.boolean(),
     },
     null,
+  ]),
+  visibility: faker.helpers.arrayElement([
+    faker.helpers.arrayElement(['PROJECT', 'CHANNEL'] as const),
+    undefined,
   ]),
   ...overrideResponse,
 });

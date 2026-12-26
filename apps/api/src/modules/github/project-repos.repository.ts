@@ -2,7 +2,12 @@ import { Injectable } from '@nestjs/common';
 import type { ChannelAccessFacts } from '../../core/access/access.service.js';
 import { withDeadlockRetry } from '../../core/prisma/deadlock.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
-import type { ChannelRole, ChannelType, Prisma } from '../../generated/prisma/client.js';
+import type {
+  ChannelRole,
+  ChannelType,
+  Prisma,
+  RepoVisibility,
+} from '../../generated/prisma/client.js';
 import type { GithubRepository } from './github-app.service.js';
 import {
   type CanManage,
@@ -23,6 +28,12 @@ export interface NewProjectRepo extends GithubRepository {
   notifyChannelId: string;
 }
 
+/** An absent field stays as it is. */
+export interface ConnectionChanges {
+  notifyChannelId?: string | undefined;
+  visibility?: RepoVisibility | undefined;
+}
+
 /**
  * The repository connected to a project (UL-314). Every writer of `project_repos` takes its locks
  * in one order: the caller's memberships, the project (only when connecting, as there is no
@@ -36,9 +47,11 @@ export class ProjectReposRepository {
     return this.prisma.projectRepo.findUnique({
       where: { projectId },
       select: {
+        id: true,
         repoId: true,
         fullName: true,
         isPrivate: true,
+        visibility: true,
         notifyChannel: {
           select: {
             id: true,
@@ -89,9 +102,9 @@ export class ProjectReposRepository {
     });
   }
 
-  updateNotifyChannel(
+  update(
     scope: ManagerScope,
-    notifyChannelId: string,
+    { notifyChannelId, visibility }: ConnectionChanges,
     guards: RepoGuards,
   ): Promise<'done' | ManageRefusal | 'not_connected' | 'channel_invalid'> {
     const { projectId } = scope;
@@ -99,8 +112,16 @@ export class ProjectReposRepository {
       const [repo] = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM project_repos WHERE project_id = ${projectId}::uuid FOR NO KEY UPDATE`;
       if (!repo) return 'not_connected';
-      if (!(await lockChannel(tx, scope, roles, notifyChannelId, guards))) return 'channel_invalid';
-      await tx.projectRepo.update({ where: { id: repo.id }, data: { notifyChannelId } });
+      if (
+        notifyChannelId !== undefined &&
+        !(await lockChannel(tx, scope, roles, notifyChannelId, guards))
+      ) {
+        return 'channel_invalid';
+      }
+      await tx.projectRepo.update({
+        where: { id: repo.id },
+        data: { notifyChannelId, visibility },
+      });
       return 'done';
     });
   }

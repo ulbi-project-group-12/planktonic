@@ -66,10 +66,12 @@ export class ProjectReposController {
   @RequireAccess({ kind: 'authenticated' })
   @HttpCode(204)
   @ApiOperation({
-    summary: 'Change the notification channel of the connected repository',
+    summary: 'Change the notification channel of the connected repository, or who sees it',
+    description:
+      'At least one field. Under `CHANNEL` only the readers of the notification channel see the repository, and nobody while it has no channel.',
     operationId: 'Github_updateConnection',
   })
-  @ApiNoContentResponse({ description: 'The channel is changed' })
+  @ApiNoContentResponse({ description: 'The connection is changed' })
   @ApiZodResponse(400, 'An invalid body or channel', ValidationErrorResponse)
   @ApiZodResponse(401, 'Authentication required', unauthorized)
   @ApiZodResponse(403, 'Connecting GitHub forbidden', HttpErrorResponse)
@@ -79,7 +81,7 @@ export class ProjectReposController {
     @Body({ schema: UpdateGithubConnectionRequestSchema }) body: UpdateGithubConnectionRequest,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<void> {
-    return this.service.updateNotifyChannel(slug, key, user.id, body.notifyChannelId);
+    return this.service.update(slug, key, user.id, body);
   }
 
   @Delete('repository')

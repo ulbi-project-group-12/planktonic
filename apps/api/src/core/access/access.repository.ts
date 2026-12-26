@@ -85,6 +85,19 @@ export class AccessRepository {
     });
   }
 
+  /** What `canSeeRepo` decides on, read fresh on every check. */
+  async findRepoAccess(projectRepoId: string) {
+    return this.prisma.projectRepo.findUnique({
+      where: { id: projectRepoId },
+      select: {
+        projectId: true,
+        visibility: true,
+        project: { select: { workspaceId: true } },
+        notifyChannel: { select: { id: true, type: true, workspaceId: true, projectId: true } },
+      },
+    });
+  }
+
   async findChannelRole(userId: string, channelId: string) {
     const membership = await this.prisma.channelMember.findUnique({
       where: { channelId_userId: { channelId, userId }, user: { deactivatedAt: null } },
@@ -269,6 +282,28 @@ export class AccessRepository {
       JOIN sessions s ON s.user_id = wm.user_id AND s.revoked_at IS NULL AND s.expires_at > now()
       WHERE p.id = ${projectId}::uuid ${inChannel}
         AND (s.impersonator_id IS NULL OR ${impersonationAllowed})
+    `;
+  }
+
+  /**
+   * `canSeeRepoFacts` as SQL: the active workspace members who are members of the repository's
+   * project and, under `CHANNEL`, read its notification channel. The project member is `viewer`,
+   * not `pm`, for the reason given at `listProjectTaskReaderSessionIds`.
+   */
+  async listRepoViewerIds(projectRepoId: string, client: Prisma.TransactionClient = this.prisma) {
+    return client.$queryRaw<{ id: string }[]>`
+      SELECT viewer.user_id AS id FROM project_repos r
+      JOIN projects p ON p.id = r.project_id
+      JOIN project_members viewer ON viewer.project_id = p.id
+      JOIN workspace_members wm
+        ON wm.workspace_id = p.workspace_id AND wm.user_id = viewer.user_id
+      JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
+      WHERE r.id = ${projectRepoId}::uuid
+        AND (r.visibility = 'PROJECT' OR (r.visibility = 'CHANNEL' AND EXISTS (
+          SELECT 1 FROM channels c
+          WHERE c.id = r.notify_channel_id AND c.project_id = p.id
+            AND ${this.readableBy(Prisma.raw('viewer.user_id'))}
+        )))
     `;
   }
 

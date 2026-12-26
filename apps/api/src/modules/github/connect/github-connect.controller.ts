@@ -65,6 +65,8 @@ export class GithubConnectController {
   @ApiBearerAuth()
   @ApiOperation({
     summary: 'Get the GitHub connection of a project',
+    description:
+      '`disconnected` also when the caller may not see the connected repository. Those who manage the connection always see it.',
     operationId: 'Github_getConnection',
   })
   @ApiZodResponse(

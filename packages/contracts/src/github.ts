@@ -55,8 +55,21 @@ export const ConnectGithubRepositoryRequestSchema = z.object({
 
 export type ConnectGithubRepositoryRequest = z.infer<typeof ConnectGithubRepositoryRequestSchema>;
 
-/** `PATCH …/github`. */
-export const UpdateGithubConnectionRequestSchema = z.object({ notifyChannelId: z.uuid() });
+/**
+ * Who sees the data of the connected repository: every project member, or only those of them who
+ * read the notification channel.
+ */
+export const RepoVisibilitySchema = z.enum(['PROJECT', 'CHANNEL']);
+
+export type RepoVisibility = z.infer<typeof RepoVisibilitySchema>;
+
+/** `PATCH …/github`: at least one field; an absent one stays as it is. */
+export const UpdateGithubConnectionRequestSchema = z
+  .object({ notifyChannelId: z.uuid().optional(), visibility: RepoVisibilitySchema.optional() })
+  .refine(
+    ({ notifyChannelId, visibility }) => notifyChannelId !== undefined || visibility !== undefined,
+    { message: 'At least one field must be provided' },
+  );
 
 export type UpdateGithubConnectionRequest = z.infer<typeof UpdateGithubConnectionRequestSchema>;
 
@@ -70,7 +83,10 @@ export type RepoRules = z.infer<typeof RepoRulesSchema>;
 
 /** `GET …/github`: the GitHub connection of a project, as the caller may see it. */
 export const GithubConnectionResponseSchema = z.object({
-  /** `unavailable`: this server cannot connect GitHub. `choosing`: `candidates` are ready. */
+  /**
+   * `unavailable`: this server cannot connect GitHub. `choosing`: `candidates` are ready.
+   * `disconnected` is also the answer to those who may not see the connected repository.
+   */
   status: z.enum(['unavailable', 'disconnected', 'choosing', 'connected']),
   canManage: z.boolean(),
   /** With `choosing` only, for the admin who went through GitHub. */
@@ -86,6 +102,8 @@ export const GithubConnectionResponseSchema = z.object({
     .object({ id: z.uuid(), name: z.string(), isArchived: z.boolean() })
     .nullable()
     .optional(),
+  /** With `connected`, for those who can change it (`canManage`). */
+  visibility: RepoVisibilitySchema.optional(),
 });
 
 export type GithubConnectionResponse = z.infer<typeof GithubConnectionResponseSchema>;

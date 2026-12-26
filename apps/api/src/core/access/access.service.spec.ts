@@ -2,7 +2,12 @@ import { NotFoundException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WsRole } from '../../generated/prisma/enums.js';
 import type { AccessRepository } from './access.repository.js';
-import { AccessService, type MessageSendFacts, type Permission } from './access.service.js';
+import {
+  AccessService,
+  type ChannelAccess,
+  type MessageSendFacts,
+  type Permission,
+} from './access.service.js';
 import { platformRoles } from './platform-permissions.js';
 import { ActorContext } from './actor-context.js';
 
@@ -21,6 +26,8 @@ describe('AccessService', () => {
     listReadableChannelIds: vi.fn<AccessRepository['listReadableChannelIds']>(),
     listMemberProjectIds: vi.fn<AccessRepository['listMemberProjectIds']>(),
     findPlatformAccount: vi.fn<AccessRepository['findPlatformAccount']>(),
+    findRepoAccess: vi.fn<AccessRepository['findRepoAccess']>(),
+    listRepoViewerIds: vi.fn<AccessRepository['listRepoViewerIds']>(),
   };
   const service = new AccessService(repository as unknown as AccessRepository);
 
@@ -33,6 +40,8 @@ describe('AccessService', () => {
     repository.listReadableChannelIds.mockReset().mockResolvedValue([]);
     repository.listMemberProjectIds.mockReset().mockResolvedValue([]);
     repository.findPlatformAccount.mockReset().mockResolvedValue(null);
+    repository.findRepoAccess.mockReset().mockResolvedValue(null);
+    repository.listRepoViewerIds.mockReset().mockResolvedValue([]);
   });
 
   describe('platformAccess (ADR-0007 §2)', () => {
@@ -885,6 +894,104 @@ describe('AccessService', () => {
   it('gives a workspace admin no project content without a project membership', async () => {
     repository.findWorkspaceRole.mockResolvedValue(ADMIN);
     await expect(service.listContentReadableProjectIds(user, workspaceId)).resolves.toEqual([]);
+  });
+
+  // The same table runs against the SQL in test/integration/repo-visibility.int-spec.ts.
+  describe('canSeeRepo (UL-315, ADR-0011)', () => {
+    const channel = (type: ChannelAccess['type'], projectId: string | null = 'project') => ({
+      id: 'channel',
+      type,
+      workspaceId,
+      projectId,
+    });
+    const connect = (visibility: 'PROJECT' | 'CHANNEL', notifyChannel: ChannelAccess | null) =>
+      repository.findRepoAccess.mockResolvedValue({
+        projectId: 'project',
+        visibility,
+        project: { workspaceId },
+        notifyChannel,
+      });
+    const see = () => service.canSeeRepo(user, 'connection');
+
+    /** Roles in the workspace, the project and the channel; then PROJECT, CHANNEL private, public. */
+    const people = [
+      ['workspace owner outside the project', OWNER, null, null, false, false, false],
+      ['workspace admin outside the project', ADMIN, null, null, false, false, false],
+      ['workspace owner in the project', OWNER, 'MEMBER', null, true, false, true],
+      ['workspace admin in the project and channel', ADMIN, 'MEMBER', 'MEMBER', true, true, true],
+      ['project admin outside the channel', MEMBER, 'ADMIN', null, true, false, true],
+      ['project member in the channel', MEMBER, 'MEMBER', 'MEMBER', true, true, true],
+      ['project member outside the channel', MEMBER, 'MEMBER', null, true, false, true],
+      ['workspace member outside the project', MEMBER, null, null, false, false, false],
+      ['removed from the project, channel row left', MEMBER, null, 'ADMIN', false, false, false],
+      // `findWorkspaceRole` answers null for a deactivated account too (P-2).
+      ['removed from the workspace, rows left', null, 'ADMIN', 'ADMIN', false, false, false],
+    ] as const;
+
+    it.each(people)('%s', async (_who, workspaceRole, projectRole, channelRole, ...expected) => {
+      repository.findWorkspaceRole.mockResolvedValue(workspaceRole);
+      repository.findProjectRole.mockResolvedValue(projectRole);
+      repository.findChannelRole.mockResolvedValue(channelRole);
+      const [whole, closed, open] = expected;
+      for (const notifyChannel of [channel('PRIVATE'), channel('PUBLIC'), null]) {
+        connect('PROJECT', notifyChannel);
+        await expect(see()).resolves.toBe(whole);
+      }
+      connect('CHANNEL', channel('PRIVATE'));
+      await expect(see()).resolves.toBe(closed);
+      connect('CHANNEL', channel('PUBLIC'));
+      await expect(see()).resolves.toBe(open);
+      // Without its channel, or with one that is not the project's own, CHANNEL admits nobody.
+      for (const other of [null, channel('PUBLIC', 'other'), channel('GROUP', null)]) {
+        connect('CHANNEL', other);
+        await expect(see()).resolves.toBe(false);
+      }
+    });
+
+    it('is closed to a support session, whoever it acts as', async () => {
+      const impersonation = { id: 'imp', adminUserId: 'admin', parentSessionId: 'parent' };
+      repository.findWorkspaceRole.mockResolvedValue(OWNER);
+      repository.findProjectRole.mockResolvedValue('ADMIN');
+      repository.findChannelRole.mockResolvedValue('ADMIN');
+      for (const visibility of ['PROJECT', 'CHANNEL'] as const) {
+        connect(visibility, channel('PUBLIC'));
+        await expect(see()).resolves.toBe(true);
+        await expect(ActorContext.run(see, impersonation)).resolves.toBe(false);
+      }
+    });
+
+    it('reads everything again on every question', async () => {
+      repository.findWorkspaceRole.mockResolvedValue(MEMBER);
+      repository.findProjectRole.mockResolvedValue('MEMBER');
+      repository.findChannelRole.mockResolvedValue('MEMBER');
+      connect('CHANNEL', channel('PRIVATE'));
+      await expect(see()).resolves.toBe(true);
+      repository.findChannelRole.mockResolvedValue(null);
+      await expect(see()).resolves.toBe(false);
+      connect('PROJECT', channel('PRIVATE'));
+      await expect(see()).resolves.toBe(true);
+      repository.findProjectRole.mockResolvedValue(null);
+      await expect(see()).resolves.toBe(false);
+    });
+
+    it('is `project.repo.read`, and false without a connection', async () => {
+      repository.findWorkspaceRole.mockResolvedValue(MEMBER);
+      repository.findProjectRole.mockResolvedValue('MEMBER');
+      await expect(see()).resolves.toBe(false);
+      connect('PROJECT', null);
+      const projectRepoId = 'connection';
+      await expect(service.can(user, 'project.repo.read', { projectRepoId })).resolves.toBe(true);
+      expect(repository.findRepoAccess).toHaveBeenLastCalledWith(projectRepoId);
+      const project = { workspaceId, projectId: 'project' };
+      await expect(service.can(user, 'project.repo.read', project)).resolves.toBe(false);
+    });
+
+    it('lists the people the query finds, inside the given transaction', async () => {
+      const tx = {} as NonNullable<Parameters<AccessRepository['listRepoViewerIds']>[1]>;
+      repository.listRepoViewerIds.mockResolvedValue([{ id: 'ann' }]);
+      await expect(service.listRepoViewerIds('connection', tx)).resolves.toEqual(['ann']);
+      expect(repository.listRepoViewerIds).toHaveBeenCalledWith('connection', tx);
+    });
   });
 
   describe('an impersonation session (UL-550, ADR-0007 §7.4, §7.7)', () => {

@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import {
   type ConnectGithubRepositoryRequest,
   fieldConflictIssue,
+  type UpdateGithubConnectionRequest,
   type ValidationErrorResponse,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
@@ -15,7 +16,7 @@ const GITHUB_DEADLINE_MS = 10_000;
 
 type Outcome =
   | Awaited<ReturnType<ProjectReposRepository['connect']>>
-  | Awaited<ReturnType<ProjectReposRepository['updateNotifyChannel']>>;
+  | Awaited<ReturnType<ProjectReposRepository['update']>>;
 
 /** Choosing the project's repository and its notification channel, and undoing it (UL-314). */
 @Injectable()
@@ -65,15 +66,17 @@ export class ProjectReposService {
     this.log('connected', project.projectId, userId, repoId);
   }
 
-  async updateNotifyChannel(
+  /** The notification channel and who sees the repository (ADR-0011), one of them or both. */
+  async update(
     slug: string,
     key: string,
     userId: string,
-    notifyChannelId: string,
+    changes: UpdateGithubConnectionRequest,
   ): Promise<void> {
     const project = await this.github.requireManager(slug, key, userId);
     const scope = { ...project, userId };
-    settle(await this.repository.updateNotifyChannel(scope, notifyChannelId, this.guards));
+    settle(await this.repository.update(scope, changes, this.guards));
+    if (changes.visibility) this.log(`set to ${changes.visibility}`, project.projectId, userId);
   }
 
   async disconnect(slug: string, key: string, userId: string): Promise<void> {
