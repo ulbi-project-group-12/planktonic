@@ -651,8 +651,9 @@ older line would move it backwards, so deploys always name an explicit version (
      DEPLOY_LOCKED=1 flock -w 900 ../.prod.deploy.lock sh -c 'set -e; git checkout -q --detach <previous-tag>; scripts/deploy.sh <previous-tag> --no-pull'
      ```
 
-     The previous version is still on the server, so `--no-pull` needs no registry. An older one
-     has been removed: use step 1 (within its 30 days), or pull it by hand with a token that has `read:packages`. Run
+     The previous version is normally still on the server, so `--no-pull` needs no registry. It
+     may be gone if the other stack cleaned up during a deploy that could not record it (a release
+     older than this cleanup, or a failed write). Then, and for an older version, use step 1 (within its 30 days), or pull it by hand with a token that has `read:packages`. Run
      `read -rs TOKEN` alone and paste the token at its silent prompt (never type it into a
      command), then run the command above without `--no-pull` and with `printf '%s' "$TOKEN" |`
      in front of it, and `unset TOKEN`. `scripts/deploy.sh` reads it from stdin for one

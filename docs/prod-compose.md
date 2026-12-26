@@ -268,8 +268,8 @@ a time and check `/api/health`.
 - The api never migrates on start, so two replicas cannot race.
 - **Rollback after a successful deploy** is the same steps with the previous tag. Migrations are
   expand/contract, so the previous api still works on the newer schema, and `migrate` from the
-  older image finds nothing to apply. The previous images are still on the server, so skip the
-  pull; an older version has to be pulled again ("Disk space and old images").
+  older image finds nothing to apply. The previous images are normally still on the server, so skip
+  the pull; an older version has to be pulled again ("Disk space and old images").
 - A bare `up -d` recreates both replicas at once. `scripts/deploy.sh` starts the new replicas
   next to the old ones and stops the old ones only when the new ones are healthy; this file
   guarantees that Traefik routes only to a replica that is healthy (`/api/health` every 5 s, and
@@ -321,7 +321,7 @@ release versions (`v0.0.6` is above `v0.0.6-rc.3`). Also kept: any
 other tag, images of any container (running or stopped), the deployed tag, and for every stack in
 `/opt/app` its `APP_VERSION` and the tags in `.env.keep-tags`: `PREVIOUS` (the version
 replaced last that had not failed the deploy's health check), `REPLACING` (what the last started
-deploy replaced) and `FAILED` (the last failed migration, for `migrate resolve`).
+deploy replaced) and `FAILED` (the tag whose migration failed, for `migrate resolve`, until a migration passes).
 `scripts/deploy.sh` writes that file; do not edit it. Volumes, other images and the build cache are never touched.
 
 **A rollback to an older version** than the server keeps is a normal deploy of that tag, which

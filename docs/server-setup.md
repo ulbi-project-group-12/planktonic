@@ -375,7 +375,7 @@ under the `staging` and `production` environments.
 **By hand** (same steps, e.g. while GitHub is down): `ssh deploy@<server-ip>`, then
 `cd /opt/app/<stack> && git fetch --tags && git checkout --detach <commit> && scripts/deploy.sh <tag>`,
 piping a token with `read:packages` on stdin if the packages are private. The previous version is
-still on the server and needs neither: add `--no-pull`. For an older one see the README's Rollback
+normally still on the server and needs neither: add `--no-pull`. For an older one see the README's Rollback
 section on how to pass the token without leaving it in the shell history.
 
 ### Deploy secrets
