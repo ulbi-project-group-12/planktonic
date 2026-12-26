@@ -1,0 +1,136 @@
+'use client';
+
+import { useId, useState } from 'react';
+import { useTranslations } from 'next-intl';
+import { useAddProjectMember, useProjectMemberCandidates } from '@/entities/project';
+import { isApiError, useApiErrorText } from '@/shared/api';
+import { Alert, Modal, Select, Skeleton, Typography } from '@/shared/ui';
+
+interface AddProjectMemberDialogProps {
+  workspaceSlug: string;
+  projectKey: string;
+  canManageMembers: boolean;
+  isShown: boolean;
+  onClose: () => void;
+  onCloseAutoFocus?: (event: Event) => void;
+}
+
+/**
+ * Add a workspace member to the project via a searchable Select (UL-573). Candidates load only
+ * while the dialog is open. Success closes the dialog; 409 and network failures stay open with
+ * the localized reason and the chosen candidate, so an explicit retry resends the same userId.
+ */
+export function AddProjectMemberDialog({
+  workspaceSlug,
+  projectKey,
+  canManageMembers,
+  isShown,
+  onClose,
+  onCloseAutoFocus,
+}: AddProjectMemberDialogProps) {
+  const t = useTranslations('members.project.add');
+  const tCommon = useTranslations('common');
+  const errorText = useApiErrorText();
+  const selectId = useId();
+  const [userId, setUserId] = useState('');
+  const candidates = useProjectMemberCandidates(
+    workspaceSlug,
+    projectKey,
+    isShown && canManageMembers,
+  );
+  const add = useAddProjectMember(workspaceSlug, projectKey);
+  const selected = candidates.data?.find((candidate) => candidate.userId === userId);
+
+  // A refreshed list may drop the chosen person (added from another tab): `value` and `selected`
+  // below resolve against the current list, so the Select shows empty and never submits a raw id.
+
+  const close = () => {
+    if (add.isPending) return;
+    setUserId('');
+    add.reset();
+    onClose();
+  };
+
+  const submit = () => {
+    if (!selected || add.isPending) return;
+    add.mutate(
+      { slug: workspaceSlug, key: projectKey, data: { userId: selected.userId } },
+      { onSuccess: close },
+    );
+  };
+
+  const failure = add.isError
+    ? isApiError(add.error)
+      ? errorText(add.error)
+      : tCommon('errors.network')
+    : undefined;
+
+  return (
+    <Modal
+      isShown={isShown}
+      onClose={close}
+      onCloseAutoFocus={onCloseAutoFocus}
+      title={t('title')}
+      size="s"
+      primaryAction={{
+        label: t('button'),
+        disabled: add.isPending,
+        onClick: submit,
+      }}
+      secondaryAction={{
+        label: tCommon('actions.cancel'),
+        disabled: add.isPending,
+        onClick: close,
+      }}
+    >
+      <div className="flex flex-col gap-3">
+        {candidates.isPending ? (
+          <div className="flex flex-col gap-2" role="status" aria-label={t('loading')}>
+            <Skeleton className="h-10 w-full" />
+          </div>
+        ) : candidates.isError ? (
+          <Alert
+            palette="danger"
+            title={t('loadFailed')}
+            description={
+              isApiError(candidates.error) ? errorText(candidates.error) : tCommon('errors.network')
+            }
+            action={{
+              label: tCommon('actions.retry'),
+              onClick: () => void candidates.refetch(),
+            }}
+          />
+        ) : candidates.data.length === 0 ? (
+          <Typography as="p" size="body-s" color="text-secondary">
+            {t('allAdded')}
+          </Typography>
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={selectId} className="text-body-s font-medium">
+              {t('label')}
+            </label>
+            <Select
+              id={selectId}
+              aria-label={selected ? `${t('label')}: ${selected.name}` : t('label')}
+              searchable
+              options={candidates.data.map((candidate) => ({
+                value: candidate.userId,
+                label: candidate.name,
+              }))}
+              value={selected ? [selected.userId] : []}
+              disabled={add.isPending}
+              placeholder={t('placeholder')}
+              onValueChange={(value) => {
+                const next = value[0] ?? '';
+                if (next === userId) return;
+                setUserId(next);
+                add.reset();
+              }}
+            />
+          </div>
+        )}
+        {failure ? <Alert palette="danger" title={t('failed')} description={failure} /> : null}
+      </div>
+    </Modal>
+  );
+}

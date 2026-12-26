@@ -72,6 +72,44 @@
     "confirmBody": "The link for the “{role}” role will stop working. People who have already accepted it stay in the workspace."
   },
   "project": {
-    "title": "Project members for {product} are coming soon"
+    "title": "Project members",
+    "subtitle": "People from this workspace who can take part in this project",
+    "backToProject": "Back to project",
+    "loading": "Loading project members",
+    "noAccess": "No access to project members",
+    "noAccessHint": "The member list is available to project members and workspace admins.",
+    "loadFailed": "Couldn’t load project members",
+    "rosterHeading": "Members",
+    "caption": "Project members",
+    "empty": "No members yet",
+    "columnMember": "Member",
+    "columnRole": "Role",
+    "columnActions": "Actions",
+    "roleButton": "Role: {role}, {name}",
+    "currentRole": ", current role",
+    "memberActions": "Actions: {name}",
+    "remove": "Remove",
+    "changeRoleFailed": "Couldn’t change the role",
+    "add": {
+      "button": "Add",
+      "title": "Add member to project",
+      "label": "Workspace member",
+      "placeholder": "Choose a person",
+      "loading": "Loading candidates",
+      "loadFailed": "Couldn’t load candidates",
+      "allAdded": "All active workspace members are already in the project",
+      "failed": "Couldn’t add the member"
+    },
+    "removeDialog": {
+      "title": "Remove from project?",
+      "body": "{name} will lose access to this project. They can be added back later.",
+      "failed": "Couldn’t remove the member"
+    },
+    "leave": {
+      "button": "Leave project",
+      "title": "Leave this project?",
+      "body": "You will lose access to the project’s tasks and channels.",
+      "failed": "Couldn’t leave the project"
+    }
   }
 }
