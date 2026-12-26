@@ -998,6 +998,7 @@ export * from './githubStartConnect400';
 export * from './githubStartConnect401';
 export * from './githubStartConnect403';
 export * from './githubStartConnect404';
+export * from './githubStartConnect409';
 export * from './githubStartConnect502';
 export * from './githubStartConnect503';
 export * from './githubStartConnectBody';

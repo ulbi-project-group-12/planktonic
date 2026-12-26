@@ -103,6 +103,7 @@ export class GithubConnectController {
   @ApiZodResponse(401, 'Authentication required', unauthorized)
   @ApiZodResponse(403, 'Connecting GitHub forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
+  @ApiZodResponse(409, 'The project has a repository already', HttpErrorResponse)
   @ApiZodResponse(429, 'Too many attempts', RateLimitedResponse)
   @ApiZodResponse(502, 'GitHub did not answer as expected', HttpErrorResponse)
   @ApiZodResponse(503, 'GitHub is unavailable on this server', HttpErrorResponse)
@@ -140,7 +141,11 @@ export class GithubConnectController {
   @ApiZodResponse(401, 'Authentication required', unauthorized)
   @ApiZodResponse(403, 'Connecting GitHub forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'Project not found', HttpErrorResponse)
-  @ApiZodResponse(409, 'The App is still not installed, or suspended', HttpErrorResponse)
+  @ApiZodResponse(
+    409,
+    'The App is still not installed, or suspended, or the project has a repository already',
+    HttpErrorResponse,
+  )
   @ApiZodResponse(429, 'Too many attempts', RateLimitedResponse)
   @ApiZodResponse(502, 'GitHub did not answer as expected', HttpErrorResponse)
   @ApiZodResponse(503, 'GitHub is unavailable on this server', HttpErrorResponse)

@@ -69,6 +69,7 @@ export class GithubConnectService {
   async start(slug: string, key: string, userId: string, install: boolean): Promise<Step> {
     const project = await this.requireManager(slug, key, userId);
     this.requireEnabled();
+    await this.requireDisconnected(project.projectId);
     const flow = { ...project, userId, slug, key, installTried: install };
     return install ? this.toInstall(flow, githubDeadline()) : this.toAuthorize(flow);
   }
@@ -83,10 +84,8 @@ export class GithubConnectService {
     const connected = await this.repos.findByProject(project.projectId);
     if (connected) {
       const { repoId, fullName, isPrivate, notifyChannel: channel } = connected;
-      // A workspace admin manages projects whose closed channels they may not even know of.
-      const known =
-        channel?.type === 'PUBLIC' ||
-        (channel && (await this.access.can({ id: userId }, 'channel.read', { channel })));
+      // A workspace admin manages projects they are not in, and reads none of their channels.
+      const known = channel && (await this.access.can({ id: userId }, 'channel.read', { channel }));
       return {
         status: 'connected',
         canManage,
@@ -179,6 +178,7 @@ export class GithubConnectService {
     ) {
       throw apiError(400, 'github.state_invalid');
     }
+    await this.requireDisconnected(project.projectId);
 
     const signal = githubDeadline();
     const found = await this.github.readAccess(flow.code, flow.verifier, signal);
@@ -212,6 +212,13 @@ export class GithubConnectService {
   private requireEnabled(): void {
     if (!this.enabled) {
       throw apiError(503, 'service.unavailable', { message: 'GitHub integration is unavailable' });
+    }
+  }
+
+  /** A connected project shows its repository and no candidates, so new ones would lead nowhere. */
+  private async requireDisconnected(projectId: string): Promise<void> {
+    if (await this.repos.findByProject(projectId)) {
+      throw apiError(409, 'github.project_already_connected');
     }
   }
 

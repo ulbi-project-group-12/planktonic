@@ -518,6 +518,7 @@ import type {
   GithubStartConnect401,
   GithubStartConnect403,
   GithubStartConnect404,
+  GithubStartConnect409,
   GithubStartConnect502,
   GithubStartConnect503,
   GithubStartConnectBody,
@@ -11546,6 +11547,7 @@ export const getGithubStartConnectMutationOptions = <
     | GithubStartConnect401
     | GithubStartConnect403
     | GithubStartConnect404
+    | GithubStartConnect409
     | RateLimitedResponse
     | GithubStartConnect502
     | GithubStartConnect503
@@ -11593,6 +11595,7 @@ export type GithubStartConnectMutationError = ErrorType<
   | GithubStartConnect401
   | GithubStartConnect403
   | GithubStartConnect404
+  | GithubStartConnect409
   | RateLimitedResponse
   | GithubStartConnect502
   | GithubStartConnect503
@@ -11613,6 +11616,7 @@ export const useGithubStartConnect = <
     | GithubStartConnect401
     | GithubStartConnect403
     | GithubStartConnect404
+    | GithubStartConnect409
     | RateLimitedResponse
     | GithubStartConnect502
     | GithubStartConnect503

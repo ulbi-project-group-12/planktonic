@@ -36,7 +36,8 @@ function setup(env: Partial<Env> = {}) {
   };
   const channelMembers = new Set<string>();
   const access = new AccessService({
-    findWorkspaceRole: () => Promise.resolve('MEMBER'),
+    // `olga` owns the workspace and is in no project.
+    findWorkspaceRole: (userId: string) => Promise.resolve(userId === 'olga' ? 'OWNER' : 'MEMBER'),
     findProjectRole: (userId: string, _workspaceId: string, projectId: string) =>
       Promise.resolve(projectRoles[`${userId}:${projectId}`] ?? null),
     findChannelRole: (userId: string) =>
@@ -571,6 +572,38 @@ describe('GithubConnectService (UL-313)', () => {
         status: 'disconnected',
         canManage: false,
       });
+    });
+
+    it('does not name even a public channel to a workspace admin outside the project', async () => {
+      test.repo.connected = { ...connected, notifyChannel: channel };
+      await expect(test.service.getConnection('acme', 'WEB', 'olga')).resolves.toMatchObject({
+        status: 'connected',
+        canManage: true,
+        repository: { fullName: 'acme-org/web' },
+        notifyChannel: null,
+      });
+    });
+
+    it('stops another trip to GitHub at the start and at the end', async () => {
+      const ticket = ticketOf(
+        await comeBack(test, await test.service.start('acme', 'WEB', 'alice', false)),
+      );
+      test.repo.connected = { ...connected, notifyChannel: channel };
+      const refused = { status: 409, code: 'github.project_already_connected' };
+      for (const install of [false, true]) {
+        await expect(refusal(test.service.start('acme', 'WEB', 'alice', install))).resolves.toEqual(
+          refused,
+        );
+      }
+      // Somebody else's ticket still says nothing about the project.
+      await expect(
+        refusal(test.service.complete('acme', 'WEB', 'alice', 't'.repeat(43))),
+      ).resolves.toEqual(STATE_INVALID);
+      await expect(refusal(test.service.complete('acme', 'WEB', 'alice', ticket))).resolves.toEqual(
+        refused,
+      );
+      expect(test.github.requests).toEqual([]);
+      expect(test.saved).toEqual([]);
     });
 
     it('does not name a closed channel to a manager outside it, nor a channel that is gone', async () => {

@@ -244,6 +244,10 @@ describe('the repository of a project on the stand (UL-314)', () => {
 
     const other = await at.channel();
     expect((await change(at, second.id, other.id)).status).toBe(204);
+    expect(await errorOf(await send('POST', at, admin.id, '/connect', {}))).toEqual([
+      409,
+      'github.project_already_connected',
+    ]);
     expect((await read(at, admin.id)).notifyChannel?.id).toBe(other.id);
 
     expect((await disconnect(at, admin.id)).status).toBe(204);
@@ -272,15 +276,26 @@ describe('the repository of a project on the stand (UL-314)', () => {
     for (const hidden of [at.slug, at.web.id, 'WEB', at.prs.id]) expect(body).not.toContain(hidden);
   });
 
-  it('two admins of one project at once: one repository', async () => {
+  it('two admins of one project at once: the later one waits and learns that it is taken', async () => {
     const at = await fixture();
-    const answers = await Promise.all([
-      connect({ ...at, replica: 0 }, at.admin.id, at.prs.id, '1'),
-      connect({ ...at, replica: 1 }, at.second.id, at.prs.id, '2'),
-    ]);
-    expect(answers.map(({ status }) => status).sort()).toEqual([204, 409]);
-    const refused = answers.find(({ status }) => status === 409)!;
-    expect(await errorOf(refused)).toEqual([409, 'github.project_already_connected']);
+    const response = await overtaken(
+      async (tx) => {
+        await tx.$queryRaw`
+          SELECT id FROM projects WHERE id = ${at.web.id}::uuid FOR NO KEY UPDATE`;
+        await tx.projectRepo.create({
+          data: {
+            projectId: at.web.id,
+            installationId: INSTALLATION,
+            repoId: 2,
+            fullName: 'acme/repo-2',
+            isPrivate: true,
+          },
+        });
+      },
+      () => connect(at, at.admin.id, at.prs.id, '1'),
+    );
+    // Without the project lock the insert would collide and blame the repository instead.
+    expect(await errorOf(response)).toEqual([409, 'github.project_already_connected']);
     await expect(stand.prisma.projectRepo.count()).resolves.toBe(1);
   });
 
@@ -336,9 +351,15 @@ describe('the repository of a project on the stand (UL-314)', () => {
     expect((await connect(at, admin.id, closed.id)).status).toBe(204);
     for (const id of ids) await expectInvalidChannel(await change(at, admin.id, id));
 
-    // The owner manages the project from outside: no closed channel is named or taken.
-    expect((await read(at, at.owner.id)).notifyChannel).toBeNull();
-    await expectInvalidChannel(await change(at, at.owner.id, closed.id));
+    // The owner manages the project from outside: no channel is named or taken, a public one too.
+    for (const { id } of [closed, at.prs]) {
+      expect((await change(at, admin.id, id)).status).toBe(204);
+      await expect(read(at, at.owner.id)).resolves.toMatchObject({
+        status: 'connected',
+        notifyChannel: null,
+      });
+      await expectInvalidChannel(await change(at, at.owner.id, id));
+    }
   });
 
   it('a channel archived at the same moment is refused', async () => {
@@ -374,6 +395,11 @@ describe('the repository of a project on the stand (UL-314)', () => {
       expect(await errorOf(response)).toEqual([403, 'github.manage_forbidden']);
       await setRole('ADMIN')(stand.prisma);
     }
+    const removed = await overtaken(
+      (tx) => tx.workspaceMember.deleteMany({ where: { userId: at.admin.id } }),
+      () => disconnect(at, at.admin.id),
+    );
+    expect(await errorOf(removed)).toEqual([404, 'project.not_found']);
     await expect(stand.prisma.projectRepo.count()).resolves.toBe(1);
   });
 

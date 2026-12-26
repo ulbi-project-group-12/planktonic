@@ -504,6 +504,7 @@ import type {
   GithubStartConnect401,
   GithubStartConnect403,
   GithubStartConnect404,
+  GithubStartConnect409,
   GithubStartConnect502,
   GithubStartConnect503,
   GithubStartConnectBody,
@@ -9625,6 +9626,27 @@ export const getGithubStartConnectResponseMock403 = (
 export const getGithubStartConnectResponseMock404 = (
   overrideResponse: Partial<Extract<GithubStartConnect404, object>> = {},
 ): GithubStartConnect404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getGithubStartConnectResponseMock409 = (
+  overrideResponse: Partial<Extract<GithubStartConnect409, object>> = {},
+): GithubStartConnect409 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -35126,6 +35148,36 @@ export const getGithubStartConnectMockHandler404 = (
             : overrideResponse
           : getGithubStartConnectResponseMock404(),
         { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGithubStartConnectMockHandler409 = (
+  overrideResponse?:
+    | GithubStartConnect409
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, GithubStartConnectBody>
+        >[0],
+      ) => Promise<GithubStartConnect409> | GithubStartConnect409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string }, GithubStartConnectBody>(
+    '*/api/workspaces/:slug/projects/:key/github/connect',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, GithubStartConnectBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGithubStartConnectResponseMock409(),
+        { status: 409 },
       );
     },
     options,
