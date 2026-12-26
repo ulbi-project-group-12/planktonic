@@ -32,6 +32,7 @@ import { AccessService } from '../../core/access/access.service.js';
 import { apiError, errorBody } from '../../core/errors/api-error.js';
 import { withDeadlockRetry } from '../../core/prisma/deadlock.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
+import { visibleMessageText } from '../messages/support-view.js';
 import { ChecklistRepository } from './checklist.repository.js';
 import { TaskFilesRepository } from './task-files.repository.js';
 import { toTaskFile } from './task-files.service.js';
@@ -352,7 +353,9 @@ export class TasksService {
       // Array.from counts Unicode code points: a bare slice() can end the preview in the
       // middle of a surrogate pair and render a broken character on the card.
       preview: showText
-        ? Array.from(message.bodyText).slice(0, SOURCE_PREVIEW_LENGTH).join('')
+        ? Array.from(visibleMessageText(message.kind, message.bodyText))
+            .slice(0, SOURCE_PREVIEW_LENGTH)
+            .join('')
         : null,
       deleted,
       channelReadable: readable,

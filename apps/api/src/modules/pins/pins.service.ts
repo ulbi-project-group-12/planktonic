@@ -53,7 +53,13 @@ export class PinsService {
     if (result === null) throw apiError(404, 'message.not_found');
     const pin = toPinResponse(result.row);
     if (result.created) {
-      await this.realtime.publishToChannel(pin.channelId, PIN_ADDED_EVENT, { pin });
+      if (result.row.message.kind === 'GITHUB') {
+        // Its text is repository data, which a support session never gets (UL-330).
+        const { channelId } = pin;
+        await this.realtime.publishToPeople({ channelId }, PIN_ADDED_EVENT, { pin });
+      } else {
+        await this.realtime.publishToChannel(pin.channelId, PIN_ADDED_EVENT, { pin });
+      }
     }
     return pin;
   }

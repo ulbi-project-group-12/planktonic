@@ -1,11 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
+import type { MessageKind } from '../../generated/prisma/client.js';
 
 /** The message facts a linked-message row needs; the text is read, never copied (UL-287). */
 const linkedMessageSelect = {
   id: true,
   channelId: true,
   deletedAt: true,
+  kind: true,
   bodyText: true,
   author: { select: { name: true } },
 } as const;
@@ -16,6 +18,7 @@ export interface TaskMessageLinkRow {
     id: string;
     channelId: string;
     deletedAt: Date | null;
+    kind: MessageKind;
     bodyText: string;
     author: { name: string };
   };

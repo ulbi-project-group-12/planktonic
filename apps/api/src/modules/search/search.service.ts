@@ -10,6 +10,7 @@ import {
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { namedPlainText } from '../messages/mention-names.repository.js';
+import { hidesMessageText } from '../messages/support-view.js';
 import { headlineFragments } from './headline-fragments.js';
 import {
   HIGHLIGHT_START,
@@ -100,6 +101,7 @@ export class SearchService {
     const search: MessageSearch = {
       readableChannelIds,
       text: query.q,
+      withoutPullRequests: hidesMessageText('GITHUB'),
       after: cursor === null ? null : { rank: cursor.rank, id: cursor.id },
       take: query.limit + 1,
       ...(query.authorId === undefined ? {} : { authorId: query.authorId }),

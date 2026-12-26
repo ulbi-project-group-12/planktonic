@@ -1,11 +1,12 @@
 // UL-322: what the handler ignores, and that nothing private reaches a log line or an error.
-// UL-326: what it tells the open boards.
+// UL-326: what it tells the open boards. UL-330: when it asks for the message.
 import { Logger } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureBody } from '../../../../test/fixtures/github-webhooks/send.js';
 import type { RealtimePublisher } from '../../../core/realtime/realtime-publisher.js';
 import type { AutomaticMovesRepository } from './automatic-moves.repository.js';
 import { type GithubDelivery, GithubDeliveryIgnored } from '../github-events.js';
+import type { PullRequestMessageService } from './pull-request-message.service.js';
 import { PullRequestEventsHandler } from './pull-request-events.handler.js';
 import type { PullRequestsRepository } from './pull-requests.repository.js';
 
@@ -33,6 +34,8 @@ function setup(applied: boolean | null = true, dropped = 0, noColumn = false) {
             applied,
             projectRepoId: 'connection',
             projectId: 'project-1',
+            pullRequestId: 'record',
+            retryOf: null,
             links,
             moves: { moved: ['task-1'], noColumn },
           },
@@ -43,11 +46,14 @@ function setup(applied: boolean | null = true, dropped = 0, noColumn = false) {
   const moves = { findMovedTasks } as unknown as AutomaticMovesRepository;
   const publish = vi.fn(() => Promise.resolve());
   const realtime = { publishToTaskReaders: publish } as unknown as RealtimePublisher;
+  const sync = vi.fn(() => Promise.resolve());
+  const messages = { sync } as unknown as PullRequestMessageService;
   return {
-    handler: new PullRequestEventsHandler(repository, moves, realtime),
+    handler: new PullRequestEventsHandler(repository, moves, messages, realtime),
     applyEvent,
     findMovedTasks,
     publish,
+    sync,
   };
 }
 
@@ -126,6 +132,23 @@ describe('PullRequestEventsHandler', () => {
     await expect(setup(null).handler.handle(delivery())).rejects.toBeInstanceOf(
       GithubDeliveryIgnored,
     );
+  });
+
+  it.each([
+    ['applied', true],
+    ['not applied, as an earlier attempt may have stopped before it', false],
+  ])('asks for the message when the event was %s', async (_, applied) => {
+    const { handler, sync } = setup(applied);
+    await handler.handle(delivery());
+    expect(sync).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ projectRepoId: 'connection', pullRequestId: 'record' }),
+    );
+  });
+
+  it('asks for no message of a repository nobody connected', async () => {
+    const { handler, sync } = setup(null);
+    await expect(handler.handle(delivery())).rejects.toBeInstanceOf(GithubDeliveryIgnored);
+    expect(sync).not.toHaveBeenCalled();
   });
 
   it('rethrows a database error without its text, which can quote the title', async () => {

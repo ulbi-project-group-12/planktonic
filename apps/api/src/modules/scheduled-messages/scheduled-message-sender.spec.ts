@@ -49,6 +49,7 @@ const stored: MessageRow = {
   threadSeq: null,
   replyCount: 0,
   lastReplyAt: null,
+  kind: 'USER',
 };
 
 function setup(create: MessagesService['create'], earlier: MessageRow | null = null) {

@@ -14,15 +14,16 @@ import {
   requestedReviewersOf,
   snapshotOf,
 } from './pull-request-payload.js';
+import { PullRequestMessageService } from './pull-request-message.service.js';
 import { PullRequestsRepository } from './pull-requests.repository.js';
 import { withoutValues } from './without-values.js';
 
 /**
  * Keeps the record of a pull request (UL-322), its links to tasks (UL-325) and the people asked for
- * a review (UL-323) current, and moves the tasks (UL-326, UL-327, UL-328). The route has checked the
- * signature; the event is ours when its repository and its installation are those of one
- * connection. Safe to run again for one delivery: the same event leaves the same record, moves a
- * task once and tells the open boards again.
+ * a review (UL-323) current, moves the tasks (UL-326, UL-327, UL-328) and posts its message (UL-330).
+ * The route has checked the signature; the event is ours when its repository and its installation
+ * are those of one connection. Safe to run again for one delivery: the same event leaves the same
+ * record, moves a task once, tells the open boards again and posts one message.
  *
  * Only ids, the number and the action are logged. Title, body and branch can be private.
  */
@@ -34,6 +35,7 @@ export class PullRequestEventsHandler implements GithubEventHandler {
   constructor(
     private readonly pullRequests: PullRequestsRepository,
     private readonly moves: AutomaticMovesRepository,
+    private readonly messages: PullRequestMessageService,
     private readonly realtime: RealtimePublisher,
   ) {}
 
@@ -84,6 +86,8 @@ export class PullRequestEventsHandler implements GithubEventHandler {
           `${String(repository.id)} names too many tasks, ${String(result.links.dropped)} not linked`,
       );
     }
+    // Also when the event was not applied: an earlier attempt may have stopped right before this.
+    await this.messages.sync(result);
   }
 
   /** Tells the open boards as a move by a person does (`TasksService.moveTask`). */

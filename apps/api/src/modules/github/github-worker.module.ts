@@ -8,6 +8,8 @@ import { GithubWebhookProcessor } from './github-webhook.processor.js';
 import { AutomaticMovesRepository } from './pull-requests/automatic-moves.repository.js';
 import { CheckSuiteHandler } from './pull-requests/check-suite.handler.js';
 import { PullRequestEventsHandler } from './pull-requests/pull-request-events.handler.js';
+import { PullRequestMessageRepository } from './pull-requests/pull-request-message.repository.js';
+import { PullRequestMessageService } from './pull-requests/pull-request-message.service.js';
 import { PullRequestReviewHandler } from './pull-requests/pull-request-review.handler.js';
 import { PullRequestStatusRepository } from './pull-requests/pull-request-status.repository.js';
 import { PullRequestsRepository } from './pull-requests/pull-requests.repository.js';
@@ -26,6 +28,8 @@ import { PullRequestsRepository } from './pull-requests/pull-requests.repository
     GithubEventRouter,
     GithubWebhookProcessor,
     PullRequestEventsHandler,
+    PullRequestMessageRepository,
+    PullRequestMessageService,
     PullRequestReviewHandler,
     PullRequestStatusRepository,
     PullRequestsRepository,

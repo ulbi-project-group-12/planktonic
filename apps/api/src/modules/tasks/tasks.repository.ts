@@ -326,6 +326,7 @@ export class TasksRepository {
         // A reply's thread is its root's: the task joins that thread, not a nested one (UL-288).
         parentId: true,
         deletedAt: true,
+        kind: true,
         bodyText: true,
         author: { select: { id: true, name: true } },
         channel: { select: { workspaceId: true } },

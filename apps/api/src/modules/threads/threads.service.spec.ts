@@ -37,6 +37,7 @@ const root: MessageRow = {
   deletedAt: null,
   deletedById: null,
   parentId: null,
+  kind: 'USER',
   threadSeq: null,
   replyCount: 1,
   lastReplyAt: new Date('2026-12-10T10:01:00.000Z'),

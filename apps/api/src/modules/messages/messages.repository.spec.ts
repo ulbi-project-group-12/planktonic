@@ -26,6 +26,7 @@ const row: MessageRow = {
   threadSeq: null,
   replyCount: 0,
   lastReplyAt: null,
+  kind: 'USER',
   forwardedFromId: null,
   forwardedChannelId: null,
   forwardedBody: null,
@@ -439,6 +440,8 @@ describe('MessagesRepository.update', () => {
         authorId: AUTHOR.toLowerCase(),
         version: 1,
         deletedAt: null,
+        // Nobody wrote a pull request message, so nobody edits it (UL-330).
+        kind: { not: 'GITHUB' },
       },
       data: {
         body: 'edited',

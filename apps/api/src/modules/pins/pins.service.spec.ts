@@ -45,6 +45,7 @@ const pinRow: PinRow = {
     threadSeq: null,
     replyCount: 0,
     lastReplyAt: null,
+    kind: 'USER',
   },
 };
 
@@ -60,7 +61,10 @@ function setup({ canPin = true, readable = true, created = true, removed = true 
     ),
     can: vi.fn<AccessService['can']>().mockResolvedValue(canPin),
   };
-  const realtime = { publishToChannel: vi.fn().mockResolvedValue(undefined) };
+  const realtime = {
+    publishToChannel: vi.fn().mockResolvedValue(undefined),
+    publishToPeople: vi.fn().mockResolvedValue(undefined),
+  };
   const service = new PinsService(
     repository as unknown as PinsRepository,
     access as unknown as AccessService,
@@ -128,6 +132,19 @@ describe('PinsService', () => {
     const pin = await service.pin(CHANNEL, MESSAGE, USER);
 
     expect(realtime.publishToChannel).toHaveBeenCalledWith(CHANNEL, 'pin:added', { pin });
+  });
+
+  it('announces a pinned pull request message to people only, no support session (UL-330)', async () => {
+    const { service, repository, realtime } = setup();
+    const message = { ...pinRow.message, kind: 'GITHUB' as const };
+    repository.pin.mockResolvedValue({ row: { ...pinRow, message }, created: true });
+
+    const pin = await service.pin(CHANNEL, MESSAGE, USER);
+
+    expect(realtime.publishToPeople).toHaveBeenCalledWith({ channelId: CHANNEL }, 'pin:added', {
+      pin,
+    });
+    expect(realtime.publishToChannel).not.toHaveBeenCalled();
   });
 
   it('announces nothing for a repeated pin or an unpin of a message that is not pinned', async () => {

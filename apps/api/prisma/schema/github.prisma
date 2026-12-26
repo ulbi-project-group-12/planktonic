@@ -150,8 +150,12 @@ model PullRequest {
   /// `github_updated_at` of the last event the automatic moves were decided on (UL-326). Not equal
   /// to `github_updated_at`: an older worker wrote the record since, and its links may be behind.
   movesAt         DateTime?      @map("moves_at") @db.Timestamptz(3)
+  /// Its message in the notification channel (UL-330), also when it was deleted there. Null: none
+  /// yet. Written under the row lock.
+  messageId       String?  @unique @map("message_id") @db.Uuid
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
+  message        Message?                   @relation(fields: [messageId], references: [id], onDelete: SetNull)
   projectRepo    ProjectRepo                @relation(fields: [projectRepoId], references: [id], onDelete: Cascade)
   taskLinks      TaskPullRequest[]
   reviewRequests PullRequestReviewRequest[]
