@@ -268,9 +268,16 @@ describe('AiModelChain: a model that another job is trying', () => {
 
   it('ends the request once it has waited long enough', async () => {
     const { ask, asked } = setup(['one'], ['ok'], { one: busy });
-    await expect(ask(undefined, AI_CHAIN_MAX_WAIT_MS)).rejects.toBeInstanceOf(
-      AiModelUnavailableError,
-    );
+    const error = await ask(undefined, AI_CHAIN_MAX_WAIT_MS).catch((caught: unknown) => caught);
+    expect(rootOf(error)).toBeInstanceOf(AiModelUnavailableError);
+    expect(classifyAiFailure(error).retryable).toBe(false);
+    expect(asked()).toEqual([]);
+  });
+
+  it('is not asked when that job came first after the last open time ended', async () => {
+    const { ask, asked, breaker } = setup(['one'], ['ok']);
+    breaker.enter.mockResolvedValueOnce({ state: 'open' }).mockResolvedValueOnce(busy);
+    await expect(ask()).rejects.toMatchObject({ reason: 'cooldown', retryInMs: 10_000 });
     expect(asked()).toEqual([]);
   });
 });
@@ -308,7 +315,12 @@ describe('AiModelChain: every model is overloaded upstream', () => {
     expect(error).toBeInstanceOf(ProviderGateBusyError);
     expect((error as ProviderGateBusyError).retryInMs).toBeLessThanOrEqual(10_000);
 
-    await expect(setup(['one'], [last]).ask(undefined, bound, priority)).rejects.toBe(last);
+    // Then it ends, with no second attempt.
+    const late = await setup(['one'], [last])
+      .ask(undefined, bound, priority)
+      .catch((e: unknown) => e);
+    expect(rootOf(late)).toBe(last);
+    expect(classifyAiFailure(late).retryable).toBe(false);
   });
 
   it('fails as before without Redis, or when a model failed otherwise', async () => {

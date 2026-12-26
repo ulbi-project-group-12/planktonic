@@ -567,12 +567,12 @@ A failure counts the same wherever it comes: in the status, in the body of a 200
 answer is final after its second try, because another attempt would pay for the same one again.
 
 When upstream 429s are all a job got, it waits for the first breaker to end as it does for our key's
-limit: until 30 minutes after the request was made (10 for an interactive one), then it fails. Each
-call may take 180 s, or what the run has left less 10 s (what the handler did before counts), so that
-a model that hangs is counted and the job keeps its second attempt. No further model is asked when
-less than 60 s of the run are left, or when the gate has no slot after a failure of another kind: that
-failure then ends the call. A pause of our key makes the job wait after such a failure too, except
-after a bad answer.
+limit: until 30 minutes after the request was made (10 for an interactive one), then it fails
+without a second attempt. Each call may take 180 s, or what the run has left less 10 s (what the
+handler did before counts), so that a model that hangs is counted and the job keeps its second
+attempt. No further model is asked when less than 60 s of the run are left, or when the gate has no
+slot after a failure of another kind: that failure then ends the call. A pause of our key makes the
+job wait after such a failure too, except after a bad answer.
 
 A provider with a gate key of its own (a workspace's, UL-537) gets one call and never falls back.
 

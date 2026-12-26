@@ -368,25 +368,29 @@ describe('an upstream refusal with no other model left', () => {
 });
 
 describe('tokens of a run that goes back to the queue', () => {
-  it('are stored once, and the next run adds its own', async () => {
-    await model(ONE);
-    const { body } = failsIn200(429);
-    shared.script(ONE, { status: 200, body: { ...(body as object), usage: FAKE_USAGE } });
-    startWorker(chain());
+  it(
+    'are stored once, and the next run adds its own',
+    async () => {
+      await model(ONE);
+      const { body } = failsIn200(429);
+      shared.script(ONE, { status: 200, body: { ...(body as object), usage: FAKE_USAGE } });
+      startWorker(chain());
 
-    const id = await enqueue();
-    await expect.poll(async () => (await queue().getJobs(['delayed'])).length, WAIT).toBe(1);
-    expect(await stored(id)).toMatchObject({
-      status: 'QUEUED',
-      startedAt: null,
-      tokensIn: FAKE_USAGE.prompt_tokens,
-    });
+      const id = await enqueue();
+      await expect.poll(async () => (await queue().getJobs(['delayed'])).length, WAIT).toBe(1);
+      expect(await stored(id)).toMatchObject({
+        status: 'QUEUED',
+        startedAt: null,
+        tokensIn: FAKE_USAGE.prompt_tokens,
+      });
 
-    await elapse(ONE);
-    await (await queue().getJob(id))!.promote();
-    await expect.poll(() => statusOf(id), WAIT).toBe('DONE');
-    expect((await stored(id)).tokensIn).toBe(2 * FAKE_USAGE.prompt_tokens);
-  });
+      await elapse(ONE);
+      await (await queue().getJob(id))!.promote();
+      await expect.poll(() => statusOf(id), WAIT).toBe('DONE');
+      expect((await stored(id)).tokensIn).toBe(2 * FAKE_USAGE.prompt_tokens);
+    },
+    caseTimeout(2),
+  );
 });
 
 describe('the limit of our own key', () => {
@@ -635,7 +639,7 @@ describe('the breaker', () => {
     expect(await probe(says('{"text":"back"}'))).toEqual([ONE, TWO]);
 
     expect(shared.countOf(ONE)).toBe(1);
-    expect(await breakerKeys()).toEqual([]);
+    expect(await breakerKeys()).toEqual([key(ONE, 'opened')]);
   });
 
   it('opens for twice as long when that job fails', async () => {
@@ -665,7 +669,7 @@ describe('the breaker', () => {
 
     expect(refusal).toMatchObject({ reason: 'cooldown', retryInMs: 10_000 });
     expect(shared.countOf(ONE)).toBe(2);
-    expect(await breakerKeys()).toEqual([]);
+    expect(await breakerKeys()).toEqual([key(ONE, 'opened')]);
   });
 
   /** A call on model 1 that ends with `reply` after another worker's call opened its breaker. */
@@ -689,7 +693,7 @@ describe('the breaker', () => {
     await overtaken(says('{"text":"late"}'), false);
 
     expect(await openFor(ONE)).toBeGreaterThan(200_000);
-    expect(await stand.redis.get(key(ONE, 'step'))).toMatch(/^1 \d+$/);
+    expect(await stand.redis.get(key(ONE, 'step'))).toBe('1');
   });
 
   it.each([
@@ -699,7 +703,33 @@ describe('the breaker', () => {
     await overtaken(reply, true);
 
     expect(await isOpen(ONE)).toBe(false);
-    expect(await stand.redis.get(key(ONE, 'step'))).toMatch(/^1 \d+$/);
+    expect(await stand.redis.get(key(ONE, 'step'))).toBe('1');
+  });
+
+  it('stays closed at the late 429 of a call that began before it opened and recovered', async () => {
+    await model(ONE);
+    await model(TWO);
+    const [slow, quick] = [chain(), chain()];
+    shared.script(
+      ONE,
+      async () => {
+        await ask(quick);
+        await elapse(ONE);
+        // The probe: the model is back.
+        expect((await ask(quick)).model).toBe(ONE);
+        return upstream429();
+      },
+      upstream429(),
+      says('{"text":"back"}'),
+    );
+
+    expect((await ask(slow)).model).toBe(TWO);
+
+    expect(await breakerKeys()).toEqual([key(ONE, 'opened')]);
+    // Kept only as long as such a call can last.
+    const left = await stand.redis.pTTL(key(ONE, 'opened'));
+    expect(left).toBeGreaterThan(180_000);
+    expect(left).toBeLessThanOrEqual(200_000);
   });
 
   it('gets its probe back from a job that learned nothing about the model', async () => {

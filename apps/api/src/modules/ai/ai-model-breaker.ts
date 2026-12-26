@@ -18,8 +18,8 @@ export const BREAKER_MAX_UPSTREAM_OPEN_MS = 30 * MINUTE_MS;
 
 /** How long a model without calls stays half-open before it counts as closed again. */
 const STEP_TTL_MS = 24 * 60 * MINUTE_MS;
-/** A probe outlives its call, so it frees itself only when its job died. */
-const PROBE_TTL_MS = AI_CHAT_TIMEOUT_MS + 20_000;
+/** Longer than any call: a probe frees itself only when its job died. */
+const CALL_TTL_MS = AI_CHAT_TIMEOUT_MS + 20_000;
 const REDIS_TIMEOUT_MS = 2_000;
 
 /** `unknown`: Redis did not answer; the model is used as if its breaker were closed. */
@@ -61,12 +61,13 @@ export function openTimes(baseMs: number, capMs: number): number[] {
 }
 
 /*
- * Four keys per model, `ai:breaker:<provider>:<model id>:*`:
+ * Five keys per model, `ai:breaker:<provider>:<model id>:*`:
  *
  * - `open`      exists while the breaker is open; its TTL is the time left. `gone`
  *               when the provider does not know the model, else `1`.
- * - `step`      `<openings since the last success> <ms of the last one>`. With no `open` next to it:
- *               half-open.
+ * - `step`      openings since the last success. With no `open` next to it: half-open.
+ * - `opened`    when the breaker opened last (ms). A success keeps it: it is there for the calls that
+ *               began before that opening, and expires once they must all have ended.
  * - `failures`  counted failures of the current window, while closed.
  * - `probe`     the token of the one job that tries a half-open model.
  *
@@ -77,10 +78,6 @@ const NOW = `
   local time = redis.call('TIME')
   local now = time[1] * 1000 + math.floor(time[2] / 1000)
 `;
-const LAST_OPENING = `
-  local step, opened = string.match(redis.call('GET', KEYS[2]) or '0 0', '(%d+) (%d+)')
-`;
-
 // KEYS: open, step, probe. ARGV: token, probe TTL. Returns the state and the time.
 const ENTER_SCRIPT = `${NOW}
   local open = redis.call('GET', KEYS[1])
@@ -90,34 +87,35 @@ const ENTER_SCRIPT = `${NOW}
   return {'busy', now}
 `;
 
-// KEYS: open, step, probe, failures. ARGV: token, when the call began, why ('' for a counted
-// failure, else the value of `open`), threshold, window, step TTL, then the open times. Returns 1
-// when the breaker is open afterwards.
-const FAILED_SCRIPT = `${NOW}${LAST_OPENING}
+// KEYS: open, step, probe, failures, opened. ARGV: token, when the call began, why ('' for a counted
+// failure, else the value of `open`), threshold, window, step TTL, `opened` TTL, then the open times.
+// Returns 1 when the breaker is open afterwards.
+const FAILED_SCRIPT = `${NOW}
   local probe = redis.call('GET', KEYS[3]) == ARGV[1]
   if probe then redis.call('DEL', KEYS[3]) end
   -- Opened while this call ran: one outage does not double its own time.
   if redis.call('EXISTS', KEYS[1]) == 1 then return 1 end
   -- The same when that opening is already over.
-  if tonumber(opened) >= tonumber(ARGV[2]) then return 0 end
-  local reopen = probe and tonumber(step) > 0
+  if tonumber(redis.call('GET', KEYS[5]) or 0) >= tonumber(ARGV[2]) then return 0 end
+  local reopen = probe and redis.call('EXISTS', KEYS[2]) == 1
   if ARGV[3] == '' and not reopen then
     local count = redis.call('INCR', KEYS[4])
     if count == 1 then redis.call('PEXPIRE', KEYS[4], ARGV[5]) end
     if count < tonumber(ARGV[4]) then return 0 end
   end
-  step = tonumber(step) + 1
-  redis.call('SET', KEYS[2], string.format('%.0f %.0f', step, now), 'PX', ARGV[6])
+  local step = redis.call('INCR', KEYS[2])
+  redis.call('PEXPIRE', KEYS[2], ARGV[6])
+  redis.call('SET', KEYS[5], string.format('%.0f', now), 'PX', ARGV[7])
   redis.call('DEL', KEYS[4])
-  redis.call('SET', KEYS[1], ARGV[3] == 'gone' and 'gone' or '1', 'PX', ARGV[6 + math.min(step, #ARGV - 6)])
+  redis.call('SET', KEYS[1], ARGV[3] == 'gone' and 'gone' or '1', 'PX', ARGV[7 + math.min(step, #ARGV - 7)])
   return 1
 `;
 
-// KEYS: open, step, probe, failures. ARGV: token, when the call began. Returns 1 when the breaker
-// opened since then, and so stays as it is.
-const SUCCEEDED_SCRIPT = `${LAST_OPENING}
+// KEYS: open, step, probe, failures, opened. ARGV: token, when the call began. Returns 1 when the
+// breaker opened since then, and so stays as it is.
+const SUCCEEDED_SCRIPT = `
   if redis.call('GET', KEYS[3]) == ARGV[1] then redis.call('DEL', KEYS[3]) end
-  if tonumber(opened) >= tonumber(ARGV[2]) then return 1 end
+  if tonumber(redis.call('GET', KEYS[5]) or 0) >= tonumber(ARGV[2]) then return 1 end
   redis.call('DEL', KEYS[1], KEYS[2], KEYS[4])
   return 0
 `;
@@ -164,7 +162,7 @@ export class AiModelBreaker implements OnApplicationShutdown {
     const reply = await this.run((client) =>
       client.eval(ENTER_SCRIPT, {
         keys: [key.open, key.step, key.probe],
-        arguments: [token, String(PROBE_TTL_MS)],
+        arguments: [token, String(CALL_TTL_MS)],
       }),
     );
     if (reply === undefined) return { state: 'unknown' };
@@ -190,7 +188,7 @@ export class AiModelBreaker implements OnApplicationShutdown {
     const key = keysOf(model);
     const open = await this.run((client) =>
       client.eval(FAILED_SCRIPT, {
-        keys: [key.open, key.step, key.probe, key.failures],
+        keys: [key.open, key.step, key.probe, key.failures, key.opened],
         arguments: [
           pass.token ?? '',
           String(pass.at ?? 0),
@@ -198,6 +196,7 @@ export class AiModelBreaker implements OnApplicationShutdown {
           String(failureThreshold),
           String(BREAKER_WINDOW_MS),
           String(STEP_TTL_MS),
+          String(CALL_TTL_MS),
           ...times.map(String),
         ],
       }),
@@ -215,7 +214,7 @@ export class AiModelBreaker implements OnApplicationShutdown {
     const key = keysOf(model);
     const reply = await this.run((client) =>
       client.eval(SUCCEEDED_SCRIPT, {
-        keys: [key.open, key.step, key.probe, key.failures],
+        keys: [key.open, key.step, key.probe, key.failures, key.opened],
         arguments: [pass.token ?? '', String(pass.at ?? 0)],
       }),
     );
@@ -291,6 +290,7 @@ function keysOf({ provider, modelId }: ChainModel) {
     step: `${prefix}:step`,
     probe: `${prefix}:probe`,
     failures: `${prefix}:failures`,
+    opened: `${prefix}:opened`,
   };
 }
 

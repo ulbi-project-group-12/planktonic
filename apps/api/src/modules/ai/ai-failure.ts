@@ -34,7 +34,10 @@ export class AiModelUnavailableError extends Error {
  * the failure with {@link rootOf} and the tokens with {@link spentTokens}.
  */
 export class AiTokensSpentError extends Error {
-  /** An earlier model gave a bad answer: a second attempt would pay for the same one again. */
+  /**
+   * No second attempt: an earlier model gave a bad answer, which it would pay for again, or the
+   * request has waited for overloaded models as long as it may.
+   */
   readonly final: boolean;
 
   constructor(

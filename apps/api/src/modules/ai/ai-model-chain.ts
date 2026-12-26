@@ -11,7 +11,7 @@ import {
 } from './ai-failure.js';
 import { AiModelBreaker, type BreakerPass, type BreakerState } from './ai-model-breaker.js';
 import { AiModelChainRepository, type ChainModel } from './ai-model-chain.repository.js';
-import { AI_PRIORITY, AI_QUEUE_MAX_WAIT_MS, type AiPriority } from './ai-priority.js';
+import { AI_PRIORITY, AI_QUEUE_MAX_WAIT_MS } from './ai-priority.js';
 import {
   AI_CHAT_TIMEOUT_MS,
   type AiChatRequest,
@@ -112,7 +112,7 @@ export class AiModelChain {
     let throttled = false;
     let failedOtherwise = false;
     let last: unknown;
-    /** `last` came after a bad answer: a second attempt would pay for the same one again. */
+    /** No second attempt: after a bad answer, for one, it would pay for the same one again. */
     let final = false;
     const held: Candidate[] = [];
     for await (const candidate of this.candidates(models, held)) {
@@ -151,7 +151,14 @@ export class AiModelChain {
     }
     const busy = held.find(({ pass }) => pass.state === 'busy');
     if (!failedOtherwise && (throttled || busy)) {
-      const wait = await this.waitForModel(throttled ? models : null, askedAt, request.priority);
+      // The processor wakes an interactive job no later than its queue limit: past it, a wait would
+      // be no wait at all.
+      const maxWaitMs =
+        request.priority === AI_PRIORITY.INTERACTIVE ? AI_QUEUE_MAX_WAIT_MS : AI_CHAIN_MAX_WAIT_MS;
+      const leftMs = askedAt.getTime() + maxWaitMs - Date.now();
+      const wait = await this.waitForModel(throttled ? models : null, leftMs);
+      // It has waited long enough: the job's second attempt would only ask the same models again.
+      if (leftMs <= 0) final = true;
       last = wait ?? last ?? (busy && new AiModelUnavailableError(busy.model.modelId));
     }
     throw withAllTokens(last, spent, final);
@@ -164,14 +171,8 @@ export class AiModelChain {
    */
   private async waitForModel(
     models: readonly ChainModel[] | null,
-    askedAt: Date,
-    priority: AiPriority,
+    leftMs: number,
   ): Promise<ProviderGateBusyError | undefined> {
-    // The processor wakes an interactive job no later than its queue limit: past it, a wait would
-    // be no wait at all.
-    const maxWaitMs =
-      priority === AI_PRIORITY.INTERACTIVE ? AI_QUEUE_MAX_WAIT_MS : AI_CHAIN_MAX_WAIT_MS;
-    const leftMs = askedAt.getTime() + maxWaitMs - Date.now();
     if (leftMs <= 0) return undefined;
     const freeInMs = models ? await this.breaker.nextFreeIn(models) : PROBE_WAIT_MS;
     if (freeInMs === undefined) return undefined;
@@ -205,7 +206,11 @@ export class AiModelChain {
     if (any) return;
     const is = (state: BreakerPass['state']) => held.find(({ pass }) => pass.state === state);
     const first = is('open') ?? (is('busy') ? undefined : held[0]);
-    if (first) yield first;
+    if (!first) return;
+    // Asked again: its time may have ended since, and another job may be trying it by now.
+    const pass = await this.breaker.enter(first.model);
+    if (pass.state === 'busy') held.push({ model: first.model, pass });
+    else yield { model: first.model, pass };
   }
 
   /** One model, its outcome given to its breaker. */
