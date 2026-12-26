@@ -9,6 +9,8 @@ export interface TaskDragData {
   taskId: string;
   /** To name the card if it has left the board by the time it is dropped. */
   taskKey: string;
+  /** Where it stood in that column then: another key means somebody else has reordered it since. */
+  position: string;
   /**
    * Set once the card has left the column it was picked up in, also if it has come back since:
    * somebody else moved or removed it during the drag.

@@ -54,8 +54,10 @@ export function DraggableTask({
   const ref = useRef<HTMLAnchorElement>(null);
   const itemRef = useRef<HTMLLIElement>(null);
   const canDragRef = useRef(canDrag);
+  const positionRef = useRef(card.task.position);
   useEffect(() => {
     canDragRef.current = canDrag;
+    positionRef.current = card.task.position;
   });
   const { id: taskId, key: taskKey } = card.task;
   /** The side of the card a dragged one would land on, while it is over it. */
@@ -97,7 +99,8 @@ export function DraggableTask({
       element: item,
       canDrop: ({ source }) => readDragData(source.data)?.boardId === boardId,
       getData: ({ input }) => {
-        const { top, height } = item.getBoundingClientRect();
+        // By the middle of the card: the list item of the first one reaches further up.
+        const { top, height } = element.getBoundingClientRect();
         return toDropPlace({ taskId, edge: input.clientY < top + height / 2 ? 'top' : 'bottom' });
       },
       onDragEnter: show,
@@ -112,7 +115,8 @@ export function DraggableTask({
       element,
       canDrag: () => canDragRef.current(),
       getInitialData: () => {
-        pickedUp = { boardId, taskId, taskKey, leftColumn: false };
+        const position = positionRef.current;
+        pickedUp = { boardId, taskId, taskKey, position, leftColumn: false };
         return toDragData(pickedUp);
       },
       // A link dropped outside the columns must change nothing: without this the browser may
@@ -128,7 +132,11 @@ export function DraggableTask({
   }, [boardId, columnId, taskId, taskKey, movable]);
 
   return (
-    <li ref={itemRef} className={cn('relative -mx-3 px-3 py-1', className)}>
+    // The first item also covers the space under the column header: a drop there is the start.
+    <li
+      ref={itemRef}
+      className={cn('group/card relative -mx-3 px-3 py-1 first:-mt-2 first:pt-3', className)}
+    >
       <TaskBoardCard {...card} ref={ref} aria-busy={pending || undefined} />
       {/* Outside the link: not part of its name or of the drag picture, and it moves nothing. */}
       {edge ? (
@@ -137,7 +145,7 @@ export function DraggableTask({
           data-drop-edge={edge}
           className={cn(
             'pointer-events-none absolute inset-x-3 h-0.5 bg-brand-primary',
-            edge === 'top' ? '-top-px' : '-bottom-px',
+            edge === 'top' ? '-top-px group-first/card:top-[7px]' : '-bottom-px',
           )}
         />
       ) : null}

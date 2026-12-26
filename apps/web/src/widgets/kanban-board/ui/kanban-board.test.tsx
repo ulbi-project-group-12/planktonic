@@ -687,9 +687,8 @@ describe('dropping a card between two cards (UL-297)', () => {
   /** jsdom has no layout: every card gets a slot of 100px with an 8px gap below it. */
   function layOutCards() {
     for (const [index, link] of screen.getAllByRole('link').entries()) {
-      // The list item reaches half the gap further up and down.
-      vi.spyOn(item(link), 'getBoundingClientRect').mockReturnValue(
-        new DOMRect(0, index * 108 - 4, 200, 108),
+      vi.spyOn(link, 'getBoundingClientRect').mockReturnValue(
+        new DOMRect(0, index * 108, 200, 100),
       );
     }
   }
@@ -767,6 +766,38 @@ describe('dropping a card between two cards (UL-297)', () => {
     await waitFor(() => {
       expect(api.moves.map(({ taskKey }) => taskKey)).toEqual(['WEB-3']);
     });
+  });
+
+  /** Somebody else moves a card inside «To do»: the board read after it has the new order. */
+  const reordered = (...tasks: BoardTask[]) => board({ TODO: tasks });
+
+  it('refuses a new order for a card that somebody else has reordered during the drag', async () => {
+    const { api, queryClient } = await renderThree();
+    vi.useRealTimers();
+
+    drag('dragstart', cardLink(/Task 1/));
+    api.current = reordered(b, { ...a, position: 'a1', version: 4 }, c);
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() => {
+      expect(screen.getAllByRole('link')[0]).toHaveTextContent('Task 2');
+    });
+    // To the start: a place the card does not stand in, so without the check it would be sent.
+    drag('dragenter', cardLink(/Task 2/));
+    drag('drop', cardLink(/Task 2/));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('changed elsewhere');
+    await waitFor(() => {
+      expect(api.reads).toBe(3);
+    });
+    expect(api.moves).toEqual([]);
+  });
+
+  it('keeps the gap under the column header for the first card', async () => {
+    await renderThree();
+    const [head, next] = screen.getAllByRole('listitem');
+    // jsdom has no layout: the item reaches up to the header by these, the e2e test drops there.
+    expect(head).toHaveClass('first:-mt-2', 'first:pt-3');
+    expect(next).toHaveClass('first:-mt-2', 'first:pt-3');
   });
 
   it('keeps the card for the gap beside it, and takes the end further down', async () => {

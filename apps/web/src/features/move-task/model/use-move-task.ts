@@ -10,7 +10,7 @@ import {
   type TaskMoveMutationVariables,
   useTaskMove,
 } from '@/shared/api';
-import { type DropPlace, moveTarget } from '../lib/move-target';
+import { type DropPlace, findBoardTask, moveTarget } from '../lib/move-target';
 import type { TaskDragData } from './drag-data';
 
 /** Where the moved card stood on the board read after the move. */
@@ -135,8 +135,11 @@ export function useMoveTask(workspaceSlug: string, projectKey: string) {
     // Where it stands already, maybe because somebody else has put it where the user wants it.
     if ('skip' in target && target.skip === 'same') return;
     // The user chose a place for a card they saw elsewhere, or next to one that has left: do not
-    // override the other change.
-    if ('skip' in target || drag.leftColumn) {
+    // override the other change. A new order inside the old column matters only to a drop into
+    // that column: a move to another one takes nothing back.
+    const moved = findBoardTask(board, drag.taskId);
+    const reordered = moved?.columnId === place.columnId && moved.task.position !== drag.position;
+    if ('skip' in target || drag.leftColumn || reordered) {
       mutation.reset();
       const source = { code: 'task.version_conflict' };
       setFailure({ board: boardPath, taskKey: drag.taskKey, source });
