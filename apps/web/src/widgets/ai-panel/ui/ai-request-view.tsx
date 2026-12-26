@@ -12,6 +12,8 @@ interface AiRequestViewProps {
   requestId: string | null;
   /** Not there until the first read of a reopened panel answers. */
   request: AiRequest | undefined;
+  /** The answer so far, while it is being written; `null` when there is none to show. */
+  preview: string | null;
   /** Several reads in a row have failed; the polling goes on. */
   unreachable: boolean;
   cancelling: boolean;
@@ -25,6 +27,7 @@ interface AiRequestViewProps {
 export function AiRequestView({
   requestId,
   request,
+  preview,
   unreachable,
   cancelling,
   cancelError,
@@ -100,7 +103,13 @@ export function AiRequestView({
       </div>
       {requestId !== null ? (
         <PanelScroll
-          label={request ? (status === 'DONE' ? t('content') : t('question')) : undefined}
+          label={
+            request
+              ? status === 'DONE' || preview !== null
+                ? t('content')
+                : t('question')
+              : undefined
+          }
         >
           {request?.question ? (
             <p className="border-l-2 border-line-strong pl-3 break-words whitespace-pre-wrap text-fg-primary">
@@ -113,6 +122,17 @@ export function AiRequestView({
           {cancelError && waiting ? (
             <p ref={cancelErrorRef} role="alert" className="text-danger">
               {t('cancelNotSent')}
+            </p>
+          ) : null}
+          {preview !== null ? (
+            // Last, so that it grows away from what is above. Plain text, since half a Markdown
+            // document would jump with every piece; and never read out piece by piece.
+            <p
+              aria-live="off"
+              data-slot="ai-answer-preview"
+              className="break-words whitespace-pre-wrap text-fg-primary"
+            >
+              {preview}
             </p>
           ) : null}
         </PanelScroll>
