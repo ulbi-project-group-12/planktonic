@@ -557,6 +557,23 @@ and the pull request, and after the commit the boards get `task:moved` and `task
   nothing and sends the socket events again, with the card as it is by then.
 - Without a Review column nothing moves; a warning is logged.
 
+**The move to done** (UL-327, the same files and the same path). When a pull request is merged, or
+closed without a merge, the tasks it drives go from any other column to the end of the first Done
+column, if no pull request that drives the task is open (a draft is) and at least one is merged.
+`rules.prMergedToDone` switches it off.
+
+- The other pull requests are read after the task is locked, and the record of this one is written
+  before that. So of two merges at once the later one sees both, and the task moves once.
+- Only a merge or a close asks for the move. Checks, reviews, a key added to a merged pull request and
+  a key taken out of the last open one do not: such a task is moved by hand.
+- A pull request first seen after its merge moves its tasks only if the event is the merge itself, or
+  if it was merged after the repository was connected (`merged_at`).
+- A task a person took out of Done after the merge stays, by the rule above; the next merge moves it.
+  A close without a merge never moves a task that a person has ever taken out of Done: it only ends
+  the work that followed.
+- A pull request we have no record of, such as one from before the connection without an event since,
+  cannot hold the task back.
+
 **Reviews, review requests and checks** (UL-323, `pull-request-status.ts`). Three streams without a
 common order write one record, so their rules give the same result in any order and when an event is
 applied twice, as long as the pull request has a record. Exceptions are named below.

@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
-import type { Prisma } from '../../../generated/prisma/client.js';
+import type { Prisma, PrState } from '../../../generated/prisma/client.js';
 import {
   endOfColumnTaskPosition,
   findProjectColumnForMove,
@@ -18,15 +18,15 @@ export interface AutomaticMoveResult {
 }
 
 /**
- * Moves the tasks of a pull request (UL-326) to the end of the first column of the category, each
- * with its version and one event in its history. Call it inside the transaction that wrote the
- * pull request, after `syncTaskLinks`: that has locked these tasks by id. The column is locked
- * after them, as a move by a person does.
+ * Moves the tasks of a pull request (UL-326, UL-327) to the end of the first column of the
+ * category, each with its version and one event in its history. Call it inside the transaction that
+ * wrote the pull request, after `syncTaskLinks`: that has locked these tasks by id. The column is
+ * locked after them, as a move by a person does.
  */
 export async function moveTasks(
   tx: Prisma.TransactionClient,
   source: { projectId: string; pullRequestId: string; deliveryId: string },
-  { taskIds, from, to, since }: AutomaticMove,
+  { taskIds, from, to, since, onlyIf }: AutomaticMove,
 ): Promise<AutomaticMoveResult> {
   const { projectId, pullRequestId, deliveryId } = source;
   const movable = { projectId, column: { category: { in: [...from] } } };
@@ -47,7 +47,9 @@ export async function moveTasks(
     select: { taskId: true },
   });
   const kept = new Set(takenBack.map(({ taskId }) => taskId));
-  const moving = tasks.filter(({ id }) => !kept.has(id));
+  const free = tasks.filter(({ id }) => !kept.has(id));
+  const driving = onlyIf && (await drivingStates(tx, free));
+  const moving = driving ? free.filter(({ id }) => onlyIf(driving.get(id) ?? [])) : free;
   if (moving.length === 0) return { moved: [], noColumn: false };
 
   const target = await firstColumnOfCategory(tx, projectId, to);
@@ -77,6 +79,26 @@ export async function moveTasks(
     moved.push(task.id);
   }
   return { moved, noColumn: false };
+}
+
+/**
+ * The states of the pull requests that drive each task. A statement of its own after the lock of the
+ * tasks, and the pull request of the event is written before that lock: so of two merges at once the
+ * later one sees both.
+ */
+async function drivingStates(
+  tx: Prisma.TransactionClient,
+  tasks: { id: string }[],
+): Promise<Map<string, PrState[]>> {
+  const links = await tx.taskPullRequest.findMany({
+    where: { taskId: { in: tasks.map(({ id }) => id) }, drives: true },
+    select: { taskId: true, pullRequest: { select: { state: true } } },
+  });
+  const states = new Map<string, PrState[]>();
+  for (const { taskId, pullRequest } of links) {
+    states.set(taskId, [...(states.get(taskId) ?? []), pullRequest.state]);
+  }
+  return states;
 }
 
 /** Reads the automatic moves back after the commit, to tell the open boards. */
