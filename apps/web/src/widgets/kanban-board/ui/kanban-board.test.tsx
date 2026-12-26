@@ -250,7 +250,9 @@ describe('moving a card by dragging (UL-296)', () => {
     expect(api.reads).toBe(2);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await waitFor(() => {
-      expect(screen.getByRole('status')).toHaveTextContent('WEB-1 moved');
+      expect(screen.getByRole('status')).toHaveTextContent(
+        'WEB-1 moved to In progress, place 2 of 2',
+      );
     });
   });
 
@@ -274,8 +276,9 @@ describe('moving a card by dragging (UL-296)', () => {
     await pickUp();
     drag('drop', document.body);
     await pickUp();
-    drag('dragenter', region('To do'));
-    drag('drop', region('To do'));
+    // On its own place, so no move is sent that would refuse the next pick-up.
+    drag('dragenter', cardLink(/Task 1/));
+    drag('drop', cardLink(/Task 1/));
 
     await pickUp();
     view.unmount();
@@ -388,7 +391,7 @@ describe('moving a card by dragging (UL-296)', () => {
     });
   });
 
-  it('changes nothing for a drop outside the columns, a cancelled drag or its own column', async () => {
+  it('changes nothing for a drop outside the columns, a cancelled drag or the card’s own place', async () => {
     const api = serve(accepted);
     await renderLive();
 
@@ -404,7 +407,8 @@ describe('moving a card by dragging (UL-296)', () => {
     drag('dragend', cardLink(/Task 1/));
     expect(region('In progress')).not.toHaveAttribute('data-drag-over');
 
-    dragTo(cardLink(/Task 1/), region('To do'));
+    dragTo(cardLink(/Task 2/), region('To do'));
+    dragTo(cardLink(/Task 1/), cardLink(/Task 1/));
 
     // A move after all of these is the first request the api sees.
     dragTo(cardLink(/Task 2/), region('Done'));
@@ -654,6 +658,336 @@ describe('moving a card by dragging (UL-296)', () => {
     await waitFor(() => {
       expect(api.moves.map(({ body }) => (body as MoveTaskRequest).version)).toEqual([9]);
     });
+  });
+});
+
+/** `LiveBoard` of a project the test chooses. */
+function LiveProject({ projectKey }: { projectKey: string }) {
+  const { data } = useBoard('alpha-team', projectKey);
+  return data ? (
+    <KanbanBoard board={data} workspaceSlug="alpha-team" projectKey={projectKey} />
+  ) : null;
+}
+
+describe('dropping a card between two cards (UL-297)', () => {
+  afterEach(() => {
+    fireEvent(window, new MouseEvent('dragend'));
+  });
+
+  const todoId = start.columns[0]?.id;
+  const [a, b, c] = [task(1, { version: 3 }), task(2), task(3)];
+  const three = board({ TODO: [a, b, c] });
+
+  const item = (link: Element) => {
+    const found = link.closest('li');
+    if (!found) throw new Error('a card outside a list item');
+    return found;
+  };
+
+  /** jsdom has no layout: every card gets a slot of 100px with an 8px gap below it. */
+  function layOutCards() {
+    for (const [index, link] of screen.getAllByRole('link').entries()) {
+      vi.spyOn(link, 'getBoundingClientRect').mockReturnValue(
+        new DOMRect(0, index * 108, 200, 100),
+      );
+    }
+  }
+
+  function over(target: Element, clientY: number, type = 'dragover') {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientY });
+    Object.defineProperty(event, 'dataTransfer', { value: transfer() });
+    act(() => {
+      target.dispatchEvent(event);
+      // The library tells the targets about a move once a frame.
+      vi.advanceTimersToNextFrame();
+    });
+  }
+
+  async function renderThree() {
+    const api = serve(accepted);
+    api.current = three;
+    const view = await renderLive();
+    layOutCards();
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+    return { api, ...view };
+  }
+
+  const lines = (container: HTMLElement) =>
+    [...container.querySelectorAll('[data-drop-edge]')].map((line) => [
+      /Task \d/.exec(line.parentElement?.textContent ?? '')?.[0],
+      line.getAttribute('data-drop-edge'),
+    ]);
+
+  it('shows the line at the half under the pointer and sends the pair', async () => {
+    const { api, container } = await renderThree();
+
+    drag('dragstart', cardLink(/Task 1/));
+    // No line on the card in the hand.
+    over(cardLink(/Task 1/), 10, 'dragenter');
+    over(cardLink(/Task 1/), 10);
+    expect(lines(container)).toEqual([]);
+    over(cardLink(/Task 3/), 226, 'dragenter');
+    over(cardLink(/Task 3/), 226);
+    expect(lines(container)).toEqual([['Task 3', 'top']]);
+    // A token of the theme: an unknown colour would leave the line transparent.
+    expect(container.querySelector('[data-drop-edge]')).toHaveClass('bg-brand-primary');
+    over(cardLink(/Task 2/), 200, 'dragenter');
+    over(cardLink(/Task 2/), 200);
+    expect(lines(container)).toEqual([['Task 2', 'bottom']]);
+    over(cardLink(/Task 2/), 200, 'drop');
+
+    expect(lines(container)).toEqual([]);
+    vi.useRealTimers();
+    await waitFor(() => {
+      expect(api.moves).toEqual([
+        {
+          taskKey: 'WEB-1',
+          body: { toColumnId: todoId, beforeId: b.id, afterId: c.id, version: 3 },
+        },
+      ]);
+    });
+  });
+
+  it('takes a drop in the padding beside a card as next to that card', async () => {
+    const { api } = await renderThree();
+
+    drag('dragstart', cardLink(/Task 1/));
+    // Beside a card the pointer is on the list item, not on the link.
+    const beside = item(cardLink(/Task 2/));
+    over(beside, 120, 'dragenter');
+    over(beside, 120);
+    over(beside, 120, 'drop');
+    vi.useRealTimers();
+
+    // Over «Task 2» is where «Task 1» stands already; a drop at the end would be sent.
+    drag('dragstart', cardLink(/Task 3/));
+    drag('dragenter', item(cardLink(/Task 1/)));
+    drag('drop', item(cardLink(/Task 1/)));
+    await waitFor(() => {
+      expect(api.moves.map(({ taskKey }) => taskKey)).toEqual(['WEB-3']);
+    });
+  });
+
+  /** Somebody else moves a card inside «To do»: the board read after it has the new order. */
+  const reordered = (...tasks: BoardTask[]) => board({ TODO: tasks });
+
+  it('refuses a new order for a card that somebody else has reordered during the drag', async () => {
+    const { api, queryClient } = await renderThree();
+    vi.useRealTimers();
+
+    drag('dragstart', cardLink(/Task 1/));
+    api.current = reordered(b, { ...a, position: 'a1', version: 4 }, c);
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() => {
+      expect(screen.getAllByRole('link')[0]).toHaveTextContent('Task 2');
+    });
+    // To the start: a place the card does not stand in, so without the check it would be sent.
+    drag('dragenter', cardLink(/Task 2/));
+    drag('drop', cardLink(/Task 2/));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('changed elsewhere');
+    await waitFor(() => {
+      expect(api.reads).toBe(3);
+    });
+    expect(api.moves).toEqual([]);
+  });
+
+  it('keeps the gap under the column header for the first card', async () => {
+    await renderThree();
+    const [head, next] = screen.getAllByRole('listitem');
+    // jsdom has no layout: the item reaches up to the header by these, the e2e test drops there.
+    expect(head).toHaveClass('first:-mt-2', 'first:pt-3');
+    expect(next).toHaveClass('first:-mt-2', 'first:pt-3');
+  });
+
+  it('keeps the card for the gap beside it, and takes the end further down', async () => {
+    const { api, container } = await renderThree();
+    const target = region('To do');
+
+    drag('dragstart', cardLink(/Task 3/));
+    over(cardLink(/Task 1/), 10, 'dragenter');
+    over(cardLink(/Task 1/), 10);
+    expect(lines(container)).toEqual([['Task 1', 'top']]);
+    // Straight from the upper half into the gap below, which belongs to the card's list item.
+    over(item(cardLink(/Task 1/)), 102);
+    expect(lines(container)).toEqual([['Task 1', 'bottom']]);
+    expect(target).not.toHaveAttribute('data-drop-end');
+    over(target, 500);
+    expect(lines(container)).toEqual([]);
+    // The column says it: the line is drawn under its last card.
+    expect(target).toHaveAttribute('data-drop-end', 'true');
+    over(target, 500, 'drop');
+    vi.useRealTimers();
+
+    // «Task 3» is last already, so the drop above sent nothing: the next one is the first.
+    vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+    drag('dragstart', cardLink(/Task 1/));
+    // Far below the cards: without a `clientY` the pointer would be on the first one.
+    over(target, 500, 'dragenter');
+    over(target, 500, 'drop');
+    vi.useRealTimers();
+    await waitFor(() => {
+      expect(api.moves).toEqual([
+        {
+          taskKey: 'WEB-1',
+          body: { toColumnId: todoId, beforeId: c.id, afterId: null, version: 3 },
+        },
+      ]);
+    });
+  });
+
+  it('refuses a place next to a card that left during the drag', async () => {
+    const { api, queryClient } = await renderThree();
+    const target = region('To do');
+
+    drag('dragstart', cardLink(/Task 1/));
+    over(cardLink(/Task 3/), 226, 'dragenter');
+    over(cardLink(/Task 3/), 226);
+    vi.useRealTimers();
+    api.current = board({ TODO: [a, b], DONE: [c] });
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() => {
+      expect(within(region('Done')).getByRole('link', { name: /Task 3/ })).toBeInTheDocument();
+    });
+    // Dropped before the pointer has moved: the place is still next to the card that left.
+    drag('drop', target);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('changed elsewhere');
+    await waitFor(() => {
+      expect(api.reads).toBe(3);
+    });
+    expect(api.moves).toEqual([]);
+  });
+
+  it('names no place from the old board when the read after the move fails', async () => {
+    const { api } = await renderThree();
+    vi.useRealTimers();
+    server.use(http.get(boardUrl, () => HttpResponse.error()));
+
+    // To the end of its own column: the board still shows it first.
+    dragTo(cardLink(/Task 1/), cardLink(/Task 1/));
+    drag('dragstart', cardLink(/Task 1/));
+    drag('dragenter', cardLink(/Task 3/));
+    drag('drop', cardLink(/Task 3/));
+
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent(/^WEB-1 moved$/);
+    });
+    expect(api.moves).toHaveLength(1);
+  });
+
+  it('names no place from the old board when the connection is lost before the answer', async () => {
+    const api = serve(accepted);
+    const held = holdAnswer(accepted);
+    server.use(http.post(moveUrl, held.handler));
+    api.current = three;
+    const { queryClient } = await renderLive();
+
+    drag('dragstart', cardLink(/Task 1/));
+    drag('dragenter', region('To do'));
+    drag('drop', region('To do'));
+    await held.asked;
+    try {
+      act(() => {
+        onlineManager.setOnline(false);
+      });
+      await act(async () => {
+        held.answer();
+        await vi.waitFor(() => {
+          expect(queryClient.isMutating()).toBe(0);
+        });
+      });
+      expect(screen.getByRole('status')).toHaveTextContent(/^WEB-1 moved$/);
+    } finally {
+      act(() => {
+        onlineManager.setOnline(true);
+      });
+    }
+  });
+
+  it('keeps the words of a move when one of a board shown before is answered later', async () => {
+    const appTask = task(7);
+    const app = { current: board({ TODO: [appTask] }) };
+    const held = holdAnswer(accepted);
+    const api = serve(accepted);
+    api.current = three;
+    server.use(
+      http.post(moveUrl, held.handler),
+      http.get('/api/workspaces/alpha-team/projects/APP/board', () =>
+        HttpResponse.json(app.current),
+      ),
+      http.post('/api/workspaces/alpha-team/projects/APP/tasks/:taskKey/move', () => {
+        app.current = board({ DONE: [appTask] });
+        return accepted();
+      }),
+    );
+    // Both boards are read first: switching to a cached one keeps the component mounted.
+    const view = renderWithApi(<LiveProject projectKey="APP" />);
+    await screen.findByRole('link', { name: /Task 7/ });
+    view.rerender(<LiveProject projectKey="WEB" />);
+    await screen.findByRole('link', { name: /Task 1/ });
+    dragTo(cardLink(/Task 1/), region('Done'));
+    await held.asked;
+
+    view.rerender(<LiveProject projectKey="APP" />);
+    await screen.findByRole('link', { name: /Task 7/ });
+    dragTo(cardLink(/Task 7/), region('Done'));
+    const said = 'WEB-7 moved to Done, place 1 of 1';
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent(said);
+    });
+    // Leaving `act` renders all that the late answer has changed.
+    await act(async () => {
+      held.answer();
+      await vi.waitFor(() => {
+        expect(view.queryClient.isMutating()).toBe(0);
+      });
+    });
+    expect(screen.getByRole('status')).toHaveTextContent(said);
+  });
+
+  it('lets a drop through the open error while a card is dragged', async () => {
+    serve(refusal(403, 'task.write_forbidden'));
+    await renderLive();
+    dragTo(cardLink(/Task 1/), region('Done'));
+    const wrapper = (await screen.findByRole('alert')).parentElement;
+    await waitFor(() => {
+      expect(cardLink(/Task 1/)).not.toHaveAttribute('aria-busy');
+    });
+    expect(wrapper).not.toHaveClass('pointer-events-none');
+
+    drag('dragstart', cardLink(/Task 2/));
+    await waitFor(() => {
+      expect(wrapper).toHaveClass('pointer-events-none');
+    });
+    drag('dragend', cardLink(/Task 2/));
+    await waitFor(() => {
+      expect(wrapper).not.toHaveClass('pointer-events-none');
+    });
+  });
+
+  it('keeps the focus on a card that the move takes to another column', async () => {
+    const api = serve(accepted);
+    await renderLive();
+    const card = cardLink(/Task 1/);
+    act(() => {
+      card.focus();
+    });
+    api.current = moved;
+
+    dragTo(card, region('In progress'));
+
+    await waitFor(() => {
+      expect(within(region('In progress')).getByRole('link', { name: /Task 1/ })).toHaveFocus();
+    });
+    expect(cardLink(/Task 1/)).not.toBe(card);
+  });
+
+  it('does not let the page follow a card that somebody else moves', async () => {
+    serve(accepted);
+    await renderLive();
+    // Scroll anchoring is layout, which jsdom lacks: without it the browser follows the card.
+    expect(region('Project board')).toHaveClass('[overflow-anchor:none]');
   });
 });
 
@@ -921,7 +1255,7 @@ describe('moves of other people on the open board (UL-299)', () => {
     api.current = board({ TODO: [second], DONE: [{ ...first, version: 4 }] });
     dragTo(cardLink(/Task 1/), region('Done'));
     await waitFor(() => {
-      expect(screen.getByRole('status')).toHaveTextContent('WEB-1 moved');
+      expect(screen.getByRole('status')).toHaveTextContent('WEB-1 moved to Done, place 1 of 1');
     });
     const card = cardLink(/Task 1/);
 
@@ -930,6 +1264,13 @@ describe('moves of other people on the open board (UL-299)', () => {
     expect(cardLink(/Task 1/)).toBe(card);
     expect(titles('Done')).toEqual(['Task 1']);
     expect(api.reads).toBe(2);
+
+    // Somebody else takes it on: that is not this user's move, so nothing new is said.
+    moveArrives(first, { columnId: progressId, version: 5 });
+    await waitFor(() => {
+      expect(titles('Done')).toEqual([]);
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('WEB-1 moved to Done, place 1 of 1');
   });
 
   it('reads the board once after a reconnect: the moves sent meanwhile are lost', async () => {
