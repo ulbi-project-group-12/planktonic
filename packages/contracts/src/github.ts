@@ -46,15 +46,6 @@ export const GithubRepositoryCandidateSchema = z.object({
 
 export type GithubRepositoryCandidate = z.infer<typeof GithubRepositoryCandidateSchema>;
 
-/** `PUT …/github/repository`: one of the caller's own `candidates`. */
-export const ConnectGithubRepositoryRequestSchema = z.object({
-  repoId: GithubIdSchema,
-  /** An active PUBLIC or PRIVATE channel of this project that the caller reads. */
-  notifyChannelId: z.uuid(),
-});
-
-export type ConnectGithubRepositoryRequest = z.infer<typeof ConnectGithubRepositoryRequestSchema>;
-
 /**
  * Who sees the data of the connected repository: every project member, or only those of them who
  * read the notification channel.
@@ -62,6 +53,17 @@ export type ConnectGithubRepositoryRequest = z.infer<typeof ConnectGithubReposit
 export const RepoVisibilitySchema = z.enum(['PROJECT', 'CHANNEL']);
 
 export type RepoVisibility = z.infer<typeof RepoVisibilitySchema>;
+
+/** `PUT …/github/repository`: one of the caller's own `candidates`. */
+export const ConnectGithubRepositoryRequestSchema = z.object({
+  repoId: GithubIdSchema,
+  /** An active PUBLIC or PRIVATE channel of this project that the caller reads. */
+  notifyChannelId: z.uuid(),
+  /** `PROJECT` when absent. */
+  visibility: RepoVisibilitySchema.optional(),
+});
+
+export type ConnectGithubRepositoryRequest = z.infer<typeof ConnectGithubRepositoryRequestSchema>;
 
 /** `PATCH …/github`: at least one field; an absent one stays as it is. */
 export const UpdateGithubConnectionRequestSchema = z

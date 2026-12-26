@@ -62,6 +62,17 @@ describe('GitHub connection contracts (UL-313)', () => {
     }
   });
 
+  it('takes who sees the repository when connecting, or leaves it out (UL-315)', () => {
+    const body = { repoId: '7', notifyChannelId: '01936f5e-7b2a-7c3d-8e4f-5a6b7c8d9e0f' };
+    const parse = (value: object) => ConnectGithubRepositoryRequestSchema.safeParse(value);
+    expect(parse(body).data).toEqual(body);
+    const narrow = { ...body, visibility: 'CHANNEL' };
+    expect(parse(narrow).data).toEqual(narrow);
+    for (const visibility of ['SELECTED', null]) {
+      expect(parse({ ...body, visibility }).success).toBe(false);
+    }
+  });
+
   it('changes who sees the repository alone or with the channel, but not nothing (UL-315)', () => {
     const parse = (body: object) => UpdateGithubConnectionRequestSchema.safeParse(body);
     const notifyChannelId = '01936f5e-7b2a-7c3d-8e4f-5a6b7c8d9e0f';

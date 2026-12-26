@@ -410,6 +410,25 @@ describe('the repository of a project on the stand (UL-314)', () => {
     });
   });
 
+  it('a member who cannot read the channel never sees it connected (UL-315)', async () => {
+    const at = await fixture();
+    const { admin, member } = at;
+    const closed = await at.channel({
+      type: 'PRIVATE',
+      members: { create: { userId: admin.id, role: 'MEMBER' } },
+    });
+    const none = { status: 'disconnected', canManage: false };
+    await expect(read(at, member.id)).resolves.toEqual(none);
+    const body = { repoId: '1', notifyChannelId: closed.id, visibility: 'CHANNEL' };
+    expect((await send('PUT', at, admin.id, '/repository', body)).status).toBe(204);
+    // No second request: the row was inserted narrow.
+    await expect(read(at, member.id)).resolves.toEqual(none);
+    await expect(read(at, admin.id)).resolves.toMatchObject({
+      status: 'connected',
+      visibility: 'CHANNEL',
+    });
+  });
+
   it('changes who sees it alone or with the channel, and all or nothing (UL-315)', async () => {
     const at = await fixture();
     const { admin, prs } = at;

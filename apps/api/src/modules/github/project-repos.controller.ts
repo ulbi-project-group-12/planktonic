@@ -34,7 +34,7 @@ export class ProjectReposController {
   @ApiOperation({
     summary: 'Connect a repository to a project',
     description:
-      'One of the `candidates` of the connection. A project has one repository, and a repository one project: disconnect first to choose another.',
+      'One of the `candidates` of the connection. A project has one repository, and a repository one project: disconnect first to choose another. `visibility` says who sees it from the start.',
     operationId: 'Github_connectRepository',
   })
   @ApiNoContentResponse({ description: 'The repository is connected' })

@@ -26,6 +26,8 @@ export interface NewProjectRepo extends GithubRepository {
   installationId: string;
   repoId: string;
   notifyChannelId: string;
+  /** `PROJECT` (the column's default) when absent. */
+  visibility?: RepoVisibility | undefined;
 }
 
 /** An absent field stays as it is. */
@@ -81,7 +83,7 @@ export class ProjectReposRepository {
       if (!(await lockChannel(tx, scope, roles, repo.notifyChannelId, guards))) {
         return 'channel_invalid';
       }
-      const { fullName, isPrivate, notifyChannelId } = repo;
+      const { fullName, isPrivate, notifyChannelId, visibility } = repo;
       const installationId = BigInt(repo.installationId);
       const repoId = BigInt(repo.repoId);
       // The project is free and locked, so the only row to collide with holds the same repository,
@@ -94,6 +96,7 @@ export class ProjectReposRepository {
           fullName,
           isPrivate,
           notifyChannelId,
+          visibility,
           connectedById: userId,
         },
         skipDuplicates: true,

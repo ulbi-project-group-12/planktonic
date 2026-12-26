@@ -192,6 +192,13 @@ describe('ProjectReposService (UL-314)', () => {
     });
   });
 
+  it('connects with the visibility the admin chose, in the same write (UL-315)', async () => {
+    await test.service.connect('acme', 'WEB', 'alice', { ...INPUT, visibility: 'CHANNEL' });
+    expect(test.repository.connect).toHaveBeenCalledOnce();
+    expect(test.repository.connect.mock.calls[0]![1]).toMatchObject({ visibility: 'CHANNEL' });
+    expect(test.repository.update).not.toHaveBeenCalled();
+  });
+
   it('passes on who sees the repository, alone or with the channel (UL-315)', async () => {
     const scope = { projectId: 'web', workspaceId: 'acme-id', userId: 'alice' };
     for (const changes of [

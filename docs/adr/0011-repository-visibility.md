@@ -6,6 +6,13 @@
 - **Ticket:** UL-315
 - **Related:** [ADR-0002](0002-permission-model.md) §3 (`project.repo.manage`, `project.repo.read`) and §4 (reading a channel), [ADR-0007](0007-platform-admin.md) §7 (support sessions). This ADR narrows `project.repo.read`; the rest of ADR-0002 stays as it is.
 
+## Summary for the decision
+
+The members of a project see its connected repository, or, when the project's admin chooses so, only
+those members who can read its notification channel. Workspace owners and admins outside the project
+manage the connection but see no pull request data, and the readers' own rights on GitHub are not
+checked.
+
 ## Context
 
 A project has at most one connected repository (`project_repos`, UL-314). Its name, pull request
@@ -60,9 +67,10 @@ request. The check makes no call to GitHub.
 
 ### 4. Changing the setting
 
-`PATCH /workspaces/:slug/projects/:key/github` takes `visibility` under `project.repo.manage`,
-checked before the transaction and again inside it under the locks of UL-314 (memberships, then the
-connection row, then the channel). A project member without that right gets `403`, a person outside
+`PUT …/github/repository` takes an optional `visibility` (`PROJECT` when absent) and stores it in the
+same insert, so a repository connected as `CHANNEL` is never visible to the whole project in
+between. `PATCH …/github` changes it later. Both are under `project.repo.manage`, checked before the
+transaction and again inside it under the locks of UL-314. A project member without that right gets `403`, a person outside
 the project `404`.
 
 ### 5. What a person who does not pass is told
@@ -89,7 +97,7 @@ time.
   messages stay in the channels they were posted to.
 - Moving the notification channel under `CHANNEL` moves the circle with it.
 - The setting belongs to the connection. Disconnecting deletes it, and a new connection starts at
-  `PROJECT`.
+  `PROJECT` unless the request that connects says otherwise.
 - Accepted risk: the reader's own rights on GitHub are not checked. Whoever connects a repository
   administers it on GitHub (UL-313) and thereby decides that the project may see it. The connection
   also outlives that person's GitHub rights; what keeps it alive is the App's installation.

@@ -974,6 +974,7 @@ export * from './githubConnectRepository409';
 export * from './githubConnectRepository502';
 export * from './githubConnectRepository503';
 export * from './githubConnectRepositoryBody';
+export * from './githubConnectRepositoryBodyVisibility';
 export * from './githubDisconnectRepository400';
 export * from './githubDisconnectRepository400Code';
 export * from './githubDisconnectRepository400IssuesItem';

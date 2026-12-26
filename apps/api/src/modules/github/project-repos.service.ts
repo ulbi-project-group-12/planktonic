@@ -46,7 +46,7 @@ export class ProjectReposService {
     slug: string,
     key: string,
     userId: string,
-    { repoId, notifyChannelId }: ConnectGithubRepositoryRequest,
+    { repoId, notifyChannelId, visibility }: ConnectGithubRepositoryRequest,
   ): Promise<void> {
     const project = await this.github.requireManager(slug, key, userId);
     const choice = await this.github.readChoice(project.projectId, userId);
@@ -61,7 +61,7 @@ export class ProjectReposService {
       ));
     if (!found) throw apiError(409, 'github.repo_not_accessible');
     const { installationId } = candidate;
-    const repo = { ...found, installationId, repoId, notifyChannelId };
+    const repo = { ...found, installationId, repoId, notifyChannelId, visibility };
     settle(await this.repository.connect({ ...project, userId }, repo, this.guards));
     this.log('connected', project.projectId, userId, repoId);
   }
