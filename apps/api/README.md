@@ -502,7 +502,8 @@ days. Their order does not matter:
 ```sql
 UPDATE github_deliveries SET status = 'FAILED'
 WHERE event IN ('pull_request_review', 'check_suite') AND status IN ('DONE', 'IGNORED')
-  AND applied_at IS NULL AND received_at > '<start of the rollback>';
+  AND applied_at IS NULL
+  AND received_at > '<start of the rollback>' AND received_at < '<newer version back>';
 ```
 
 **Pull requests** (UL-322, `pull-requests/`). Every `pull_request` event carries the whole pull
