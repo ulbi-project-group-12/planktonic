@@ -2,19 +2,22 @@
 
 import { useTranslations } from 'next-intl';
 import { type ReactNode, useLayoutEffect, useRef } from 'react';
+import { AdminHiddenContext } from '@/entities/platform-admin';
 import { Alert } from '@/shared/ui';
 import { AdminModeTimer } from './admin-mode-timer';
 import { AdminNav } from './admin-nav';
 
 interface AdminChromeProps {
   children: ReactNode;
+  /** Names the period of access: a new one mounts the content anew, so that it is read again. */
+  period: string;
   /** The mode's time is over and the api has not confirmed it: the content is not shown. */
   lapsed: boolean;
   onRetry: () => void;
 }
 
 /** The admin area's own chrome: the section nav and the Admin Mode deadline. */
-export function AdminChrome({ children, lapsed, onRetry }: Readonly<AdminChromeProps>) {
+export function AdminChrome({ children, period, lapsed, onRetry }: Readonly<AdminChromeProps>) {
   const t = useTranslations('admin.gate');
   const tCommon = useTranslations('common');
   const contentRef = useRef<HTMLDivElement>(null);
@@ -48,8 +51,8 @@ export function AdminChrome({ children, lapsed, onRetry }: Readonly<AdminChromeP
       ) : null}
       {/* Hidden, not removed: what was typed stays. `display: none` also keeps the content from
           screen readers and from the browser's search. */}
-      <div ref={contentRef} className="flex flex-1 flex-col" hidden={lapsed}>
-        {children}
+      <div key={period} ref={contentRef} className="flex flex-1 flex-col" hidden={lapsed}>
+        <AdminHiddenContext value={lapsed}>{children}</AdminHiddenContext>
       </div>
     </div>
   );

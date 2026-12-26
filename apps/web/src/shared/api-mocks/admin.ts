@@ -71,7 +71,7 @@ export interface MockAdminOptions {
 
 const contains = (text: string, q: string) => text.toLowerCase().includes(q.toLowerCase());
 const byName = (a: { name: string; id: string }, b: { name: string; id: string }) =>
-  a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+  a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.id.localeCompare(b.id);
 
 /** Where a row stands in the list, as the api's cursor holds it (`admin-workspaces.cursor.ts`). */
 interface Position {
@@ -840,13 +840,26 @@ export function createAdminHandlers(options: MockAdminOptions = {}) {
         if (sort === 'name') return byName(a, b);
         // Never active last, as the api orders it.
         if (sort === 'lastActive') {
-          return (b.lastActiveAt ?? '').localeCompare(a.lastActiveAt ?? '');
+          return (
+            (b.lastActiveAt ?? '').localeCompare(a.lastActiveAt ?? '') || b.id.localeCompare(a.id)
+          );
         }
         return b.id.localeCompare(a.id);
       });
+      const page = matched.slice(offset, offset + limit);
+      record('admin.user.list', {
+        meta: {
+          userIds: page.map((user) => user.id),
+          searched: q !== undefined,
+          filters: { status, emailVerified, twoFactor },
+          sort,
+          offset,
+          limit,
+        },
+      });
       return HttpResponse.json({
         // The list's schema drops the card's extra fields.
-        items: matched.slice(offset, offset + limit).map((user) => AdminUserSchema.parse(user)),
+        items: page.map((user) => AdminUserSchema.parse(user)),
         total: matched.length,
       });
     }),
@@ -854,9 +867,9 @@ export function createAdminHandlers(options: MockAdminOptions = {}) {
       const denied = guarded(request);
       if (denied) return denied;
       const user = users.find((item) => item.id === params.userId);
-      return user
-        ? HttpResponse.json(user)
-        : httpError(404, 'admin.user_not_found', 'There is no such user');
+      if (!user) return httpError(404, 'admin.user_not_found', 'There is no such user');
+      record('admin.user.view', { targetType: 'user', targetId: user.id, subjectUserId: user.id });
+      return HttpResponse.json(user);
     }),
     http.get('*/api/admin/workspaces', ({ request }) => {
       const denied = guarded(request);
@@ -883,6 +896,16 @@ export function createAdminHandlers(options: MockAdminOptions = {}) {
         );
       const items = matched.slice(0, limit);
       const last = matched.length > limit ? items.at(-1) : undefined;
+      record('admin.workspace.list', {
+        meta: {
+          workspaceIds: items.map((item) => item.id),
+          searched: q !== undefined,
+          filters: { createdFrom, createdTo },
+          sort,
+          cursor: from?.id,
+          limit,
+        },
+      });
       return HttpResponse.json({
         items: items.map((item) => AdminWorkspaceSchema.parse(item)),
         nextCursor: last ? encodeCursor(positionOf(last, sort)) : null,
@@ -892,9 +915,15 @@ export function createAdminHandlers(options: MockAdminOptions = {}) {
       const denied = guarded(request);
       if (denied) return denied;
       const workspace = workspaces.find((item) => item.id === params.workspaceId);
-      return workspace
-        ? HttpResponse.json(workspace)
-        : httpError(404, 'admin.workspace_not_found', 'There is no such workspace');
+      if (!workspace) {
+        return httpError(404, 'admin.workspace_not_found', 'There is no such workspace');
+      }
+      record('admin.workspace.view', {
+        targetType: 'workspace',
+        targetId: workspace.id,
+        meta: { ownerIds: workspace.owners.map((owner) => owner.id) },
+      });
+      return HttpResponse.json(workspace);
     }),
 
     http.post('*/api/admin/audit/export', async ({ request }) => {

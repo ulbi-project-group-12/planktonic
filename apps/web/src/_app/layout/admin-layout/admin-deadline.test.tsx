@@ -1,6 +1,7 @@
 import { act, fireEvent, screen } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useAdminHidden } from '@/entities/platform-admin';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { AdminAccess } from './admin-access';
@@ -139,6 +140,23 @@ describe('an admin page at the end of the mode', () => {
     await pass(6_000);
 
     expect(moved ? elsewhere : field).toHaveFocus();
+  });
+
+  it('tells its content that it is hidden, so that windows close too', async () => {
+    function Told() {
+      return <p>{useAdminHidden() ? 'told: hidden' : 'told: shown'}</p>;
+    }
+    renderWithApi(
+      <AdminAccess>
+        <Told />
+      </AdminAccess>,
+    );
+    await screen.findByText('told: shown');
+
+    api = 'down';
+    await pass(15_000);
+
+    expect(screen.getByText('told: hidden')).toBeInTheDocument();
   });
 
   it('hides again when the api stops answering after the deadline', async () => {

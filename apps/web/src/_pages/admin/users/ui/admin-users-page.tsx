@@ -18,9 +18,9 @@ import {
   useAdminViewState,
   useDelayedSearch,
   useKeepFocus,
-  useRoleLost,
+  isRoleLost,
 } from '@/entities/platform-admin';
-import { hasApiStatus, useAdminUsers } from '@/shared/api';
+import { useAdminUsers } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Button, Field, Pagination, PaginationStatus, Select, Typography } from '@/shared/ui';
 import {
@@ -75,7 +75,6 @@ export function AdminUsersPage() {
   const users = useAdminUsers(usersParams(view), {
     query: { ...ON_DEMAND_READ, placeholderData: keepPreviousData },
   });
-  useRoleLost(hasApiStatus(users.error, 404));
   const data = users.data;
 
   // An answer can be newer than the last tick, and the api's clock ahead of this one: nobody
@@ -87,6 +86,7 @@ export function AdminUsersPage() {
   // The last total is kept, so that the pager stays beside a page that failed.
   const [total, setTotal] = useState(0);
   if (data && !users.isPlaceholderData && data.total !== total) setTotal(data.total);
+  if (total !== 0 && isRoleLost(users.error)) setTotal(0);
   const totalPages = Math.min(Math.ceil((data?.total ?? total) / PAGE_SIZE), LAST_PAGE);
   const columns = [
     t('colUser'),

@@ -48,6 +48,31 @@ describe('AdminOverviewPage', () => {
     expect(reads).toBe(1);
   });
 
+  it('does not read counters that failed again on a return to the page', async () => {
+    server.use(http.get('*/api/admin/stats', () => new HttpResponse(null, { status: 500 })));
+    const { queryClient, unmount } = renderWithApi(<AdminOverviewPage />);
+    await screen.findByRole('alert');
+
+    unmount();
+    renderWithApi(<AdminOverviewPage />, { queryClient });
+
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(queryClient.isFetching()).toBe(0);
+    expect(reads).toBe(1);
+  });
+
+  it('puts the failure of a refresh under the tiles, so that no link moves', async () => {
+    renderWithApi(<AdminOverviewPage />);
+    await screen.findByText('1,234');
+    server.use(http.get('*/api/admin/stats', () => new HttpResponse(null, { status: 500 })));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+
+    const alert = await screen.findByRole('alert');
+    const tiles = screen.getByRole('list');
+    expect(tiles.compareDocumentPosition(alert)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it('does not repeat counters that failed, with the retries the app has', async () => {
     server.use(http.get('*/api/admin/stats', () => new HttpResponse(null, { status: 500 })));
     renderWithApi(<AdminOverviewPage />, { queryClient: createQueryClient() });

@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
@@ -115,7 +115,9 @@ describe('the admin screens behind the gate', () => {
 
     expect(screen.queryByText('Left Behind')).not.toBeInTheDocument();
     held.answer();
-    expect(await screen.findByText('Left Behind')).toBeVisible();
+    // The new deadline is a new period: the list is read, not taken from the earlier one.
+    expect(await screen.findByRole('link', { name: 'Anna Petrova' })).toBeVisible();
+    expect(screen.queryByText('Left Behind')).not.toBeInTheDocument();
   });
 
   it('keeps it hidden when the api cannot be asked', async () => {
@@ -129,6 +131,92 @@ describe('the admin screens behind the gate', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not check admin access');
     expect(screen.queryByText('Left Behind')).not.toBeInTheDocument();
+  });
+
+  const usersBehindGate = async () => {
+    openMode();
+    const view = renderUsers();
+    await screen.findByRole('link', { name: 'Anna Petrova' });
+    return view;
+  };
+  const roleGone = () => new HttpResponse(null, { status: 404 });
+  const down = () => new HttpResponse(null, { status: 500 });
+
+  it('takes the data out on a refusal without waiting for the mode check', async () => {
+    const { queryClient } = await usersBehindGate();
+    queryClient.setQueryData(['/api/admin/workspaces/some'], { name: 'Kept before' });
+
+    server.use(http.get('*/api/admin/mode', down), http.get('*/api/admin/users', roleGone));
+    await refresh();
+
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(screen.queryByText('Anna Petrova')).not.toBeInTheDocument();
+    expect(queryClient.getQueryData(['/api/admin/workspaces/some'])).toBeUndefined();
+  });
+
+  it('keeps what it shows when a refresh only fails', async () => {
+    await usersBehindGate();
+
+    server.use(http.get('*/api/admin/users', down));
+    await refresh();
+
+    expect(await screen.findByRole('alert')).toBeVisible();
+    expect(screen.getByText('Anna Petrova')).toBeVisible();
+  });
+
+  it('reads anew, and never shows the old list, when the mode has a new deadline', async () => {
+    const { queryClient } = await usersBehindGate();
+    const held = holdAnswer(() => HttpResponse.json({ items: [], total: 0 }));
+    server.use(
+      ...createAdminHandlers({
+        role: 'platform_admin',
+        modeUntil: new Date(Date.now() + 2 * 60 * 60 * 1000),
+      }),
+    );
+    server.use(http.get('*/api/admin/users', held.handler));
+
+    await act(() => queryClient.invalidateQueries({ queryKey: getAdminModeQueryKey() }));
+
+    await held.asked;
+    expect(screen.queryByText('Anna Petrova')).not.toBeInTheDocument();
+    held.answer();
+  });
+
+  it('neither reads again nor forgets while the same mode goes on', async () => {
+    let reads = 0;
+    const { queryClient } = await usersBehindGate();
+    server.events.on('request:start', ({ request }) => {
+      if (new URL(request.url).pathname === '/api/admin/users') reads += 1;
+    });
+    const row = screen.getByRole('link', { name: 'Anna Petrova' });
+
+    await act(() => queryClient.invalidateQueries({ queryKey: getAdminModeQueryKey() }));
+
+    expect(row).toBeInTheDocument();
+    expect(reads).toBe(0);
+    server.events.removeAllListeners();
+  });
+
+  it('asks the api before it draws what an earlier visit left, though its time is not over', async () => {
+    openMode();
+    const queryClient = leftBehind();
+    queryClient.setQueryData(
+      getAdminModeQueryKey(),
+      { active: true, expiresAt: inAnHour().toISOString() },
+      { updatedAt: Date.now() - 60_000 },
+    );
+    const held = holdAnswer(() => HttpResponse.json({ active: false, expiresAt: null }));
+    server.use(http.get('*/api/admin/mode', held.handler));
+    renderWithApi(
+      <AdminAccess>
+        <AdminUsersPage />
+      </AdminAccess>,
+      { queryClient },
+    );
+    await held.asked;
+
+    expect(screen.queryByText('Left Behind')).not.toBeInTheDocument();
+    held.answer();
   });
 
   it('shows the api text when the probe says 2FA is required', async () => {

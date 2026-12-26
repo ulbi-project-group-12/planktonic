@@ -9,10 +9,16 @@ import {
   AuditLogPageResponseSchema,
   SystemSettingSchema,
   SystemSettingsResponseSchema,
+  type AuditLogEntry,
   type SystemSetting,
 } from '@app/contracts';
 import { expect, it } from 'vitest';
-import { createAdminHandlers, MOCK_ADMIN_CODE, MOCK_ADMIN_RATE_LIMITED_CODE } from '.';
+import {
+  createAdminHandlers,
+  MOCK_ADMIN_CODE,
+  MOCK_ADMIN_RATE_LIMITED_CODE,
+  mockAdminUser,
+} from '.';
 import { server } from '../api-mocks-node';
 
 const API = 'http://api.example.invalid';
@@ -360,6 +366,49 @@ it('pages the workspaces by a cursor that holds a place, as the api does', async
     expect(refused.status).toBe(400);
     await expect(refused.json()).resolves.toMatchObject({ issues: [{ path: 'cursor' }] });
   }
+});
+
+it('writes the reads to the journal as the api does, and none for a refused one', async () => {
+  server.use(...createAdminHandlers({ role: 'platform_admin' }));
+  await enterMode();
+
+  const [workspace] = (await workspaces('?q=acme')).items;
+  await adminFetch(`/admin/workspaces/${workspace!.id}`);
+  await adminFetch('/admin/users?q=nobody-at-all');
+  await adminFetch('/admin/users/nobody');
+  await adminFetch('/admin/workspaces/nobody');
+  await adminFetch('/admin/workspaces?cursor=AAAA');
+
+  const journal = await adminFetch('/admin/audit');
+  const { entries } = (await journal.json()) as { entries: AuditLogEntry[] };
+  expect(entries.map((entry) => entry.action).sort()).toEqual([
+    'admin.user.list',
+    'admin.workspace.list',
+    'admin.workspace.view',
+    'admin_mode.enter',
+  ]);
+  expect(JSON.stringify(entries)).not.toMatch(/acme|nobody-at-all/i);
+});
+
+it('orders users by name in any case, and ties of last activity by id', async () => {
+  server.use(
+    ...createAdminHandlers({
+      role: 'platform_admin',
+      users: [
+        mockAdminUser(1, { name: 'bob', lastActiveAt: null }),
+        mockAdminUser(2, { name: 'Anna', lastActiveAt: null }),
+        mockAdminUser(3, { name: 'anna', lastActiveAt: null }),
+      ],
+    }),
+  );
+  await enterMode();
+  const names = async (sort: string) => {
+    const response = await adminFetch(`/admin/users?sort=${sort}`);
+    return ((await response.json()) as { items: { name: string }[] }).items.map((u) => u.name);
+  };
+
+  expect(await names('name')).toEqual(['Anna', 'anna', 'bob']);
+  expect(await names('lastActive')).toEqual(['anna', 'Anna', 'bob']);
 });
 
 it('answers 404 with its code for a record that does not exist', async () => {

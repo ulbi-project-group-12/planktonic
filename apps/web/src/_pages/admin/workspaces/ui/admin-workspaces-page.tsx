@@ -17,9 +17,8 @@ import {
   useAdminViewState,
   useDelayedSearch,
   useKeepFocus,
-  useRoleLost,
 } from '@/entities/platform-admin';
-import { adminWorkspaces, getAdminWorkspacesQueryKey, hasApiStatus } from '@/shared/api';
+import { adminWorkspaces, getAdminWorkspacesQueryKey } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { adminSizeParts } from '@/shared/i18n';
 import { cn } from '@/shared/lib';
@@ -80,7 +79,6 @@ export function AdminWorkspacesPage() {
     ...ON_DEMAND_READ,
     placeholderData: keepPreviousData,
   });
-  useRoleLost(hasApiStatus(list.error, 404));
 
   const { listRef, keep } = useKeepFocus(list.isFetching || list.isPlaceholderData);
 

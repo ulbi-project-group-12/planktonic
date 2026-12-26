@@ -3,7 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { AdminModePage } from '@/_pages/admin/mode';
 import { NotFoundPage } from '@/_pages/system/not-found';
 import type { AdminModeResponse } from '@app/contracts';
@@ -18,23 +18,11 @@ import {
 import { routes } from '@/shared/config';
 import { Alert, Link, Spinner } from '@/shared/ui';
 import { AdminChrome } from './admin-chrome';
+import { isAdminData, useAdminDataGuard } from './admin-data-guard';
 import { useModeLapsed } from './use-mode-lapsed';
 
 const isAdminModeRequired = (error: unknown) =>
   getApiErrorCode(error)?.code === 'platform.admin_mode_required';
-
-/**
- * Everything the admin area cached except the mode probe itself. Matched by the address in the
- * first key element: a card's key does not start with its list's key.
- */
-const isAdminData = ({ queryKey }: { queryKey: readonly unknown[] }) => {
-  const [first] = queryKey;
-  return (
-    typeof first === 'string' &&
-    first.startsWith('/api/admin/') &&
-    first !== getAdminModeQueryKey()[0]
-  );
-};
 
 /**
  * Guards everything under /admin (UL-546, ADR-0007 §2 and §4). The probe is `GET /admin/mode`:
@@ -54,44 +42,34 @@ export function AdminAccess({ children }: Readonly<{ children: ReactNode }>) {
   const mode = useAdminMode();
   const apiErrorText = useApiErrorText();
 
-  useEffect(() => {
-    // The api said the mode is closed: show the code screen now, not after a re-probe that a
-    // network failure could leave on the old `active:true`. The probe then refreshes the rest.
-    const drop = () => {
-      void queryClient.cancelQueries({ queryKey: getAdminModeQueryKey() });
-      queryClient.setQueryData<AdminModeResponse>(getAdminModeQueryKey(), {
-        active: false,
-        expiresAt: null,
-      });
-      void queryClient.invalidateQueries({ queryKey: getAdminModeQueryKey() });
-    };
-    // 'error' is the final failure of a query or mutation; 'failed' is each retried attempt.
-    const onEvent = (event: { type: string; action?: { type: string; error?: unknown } }) => {
-      const action = event.action;
-      if (
-        event.type === 'updated' &&
-        action !== undefined &&
-        (action.type === 'error' || action.type === 'failed') &&
-        isAdminModeRequired(action.error)
-      ) {
-        drop();
-      }
-    };
-    const unQuery = queryClient.getQueryCache().subscribe(onEvent);
-    const unMutation = queryClient.getMutationCache().subscribe(onEvent);
-    return () => {
-      unQuery();
-      unMutation();
-    };
+  // The api said the mode is closed: show the code screen now, not after a re-probe that a
+  // network failure could leave on the old `active:true`. The probe then refreshes the rest.
+  const closeMode = useCallback(() => {
+    void queryClient.cancelQueries({ queryKey: getAdminModeQueryKey() });
+    queryClient.setQueryData<AdminModeResponse>(getAdminModeQueryKey(), {
+      active: false,
+      expiresAt: null,
+    });
+    void queryClient.invalidateQueries({ queryKey: getAdminModeQueryKey() });
   }, [queryClient]);
+  useAdminDataGuard(queryClient, isAdminModeRequired, closeMode);
 
-  // A cached "open" whose time was over when the gate appeared is not to be trusted: nothing of
-  // the admin area is drawn until the api has answered again. Its answer is then taken as it is,
+  // A cached "open" is not to be trusted when its time was over as the gate appeared, or when
+  // admin data was cached then: the mode may have been entered anew meanwhile. Nothing of the
+  // admin area is drawn until the api has answered again. Its answer is then taken as it is,
   // whatever this browser's clock says about the deadline.
   const [shownAt] = useState(() => Date.now());
+  const [hadData] = useState(() =>
+    queryClient
+      .getQueryCache()
+      .findAll({ predicate: isAdminData })
+      .some((query) => query.state.data !== undefined),
+  );
   const expiresAt = mode.data?.active === true ? mode.data.expiresAt : null;
   const outdated =
-    expiresAt !== null && Date.parse(expiresAt) <= shownAt && mode.dataUpdatedAt < shownAt;
+    expiresAt !== null &&
+    (hadData || Date.parse(expiresAt) <= shownAt) &&
+    mode.dataUpdatedAt < shownAt;
   useEffect(() => {
     if (!outdated) return;
     void queryClient.invalidateQueries(
@@ -165,7 +143,7 @@ export function AdminAccess({ children }: Readonly<{ children: ReactNode }>) {
   if (!mode.data.active) return <AdminModePage />;
 
   return (
-    <AdminChrome lapsed={lapsed} onRetry={() => void mode.refetch()}>
+    <AdminChrome period={expiresAt ?? ''} lapsed={lapsed} onRetry={() => void mode.refetch()}>
       {children}
     </AdminChrome>
   );

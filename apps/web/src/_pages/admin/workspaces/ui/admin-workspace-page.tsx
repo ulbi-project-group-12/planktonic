@@ -12,9 +12,8 @@ import {
   ON_DEMAND_READ,
   NoSuchRecord,
   RefreshButton,
-  useRoleLost,
 } from '@/entities/platform-admin';
-import { getApiErrorCode, hasApiStatus, useAdminWorkspace } from '@/shared/api';
+import { getApiErrorCode, useAdminWorkspace } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { adminSizeParts } from '@/shared/i18n';
 import { Chip, Typography } from '@/shared/ui';
@@ -30,7 +29,6 @@ export function AdminWorkspacePage() {
   const { workspaceId } = useParams<{ workspaceId: string }>();
   const workspace = useAdminWorkspace(workspaceId, { query: ON_DEMAND_READ });
   const missing = getApiErrorCode(workspace.error)?.code === 'admin.workspace_not_found';
-  useRoleLost(hasApiStatus(workspace.error, 404) && !missing);
   const data = missing ? undefined : workspace.data;
 
   return (

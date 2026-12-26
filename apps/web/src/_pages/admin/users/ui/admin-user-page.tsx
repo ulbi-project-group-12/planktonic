@@ -12,9 +12,8 @@ import {
   ON_DEMAND_READ,
   NoSuchRecord,
   RefreshButton,
-  useRoleLost,
 } from '@/entities/platform-admin';
-import { getApiErrorCode, hasApiStatus, useAdminUser } from '@/shared/api';
+import { getApiErrorCode, useAdminUser } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Chip, Typography } from '@/shared/ui';
 import { UserBadges } from './user-badges';
@@ -29,7 +28,6 @@ export function AdminUserPage() {
   const { userId } = useParams<{ userId: string }>();
   const user = useAdminUser(userId, { query: ON_DEMAND_READ });
   const missing = getApiErrorCode(user.error)?.code === 'admin.user_not_found';
-  useRoleLost(hasApiStatus(user.error, 404) && !missing);
   const data = missing ? undefined : user.data;
 
   const when = (value: string) => format.dateTime(new Date(value), 'dateTime');

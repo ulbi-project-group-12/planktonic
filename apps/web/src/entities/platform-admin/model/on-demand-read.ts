@@ -10,6 +10,8 @@ export const ON_DEMAND_READ = {
   staleTime: Infinity,
   retry: false,
   refetchOnMount: false,
+  // `refetchOnMount` does not cover a read that failed with nothing to show.
+  retryOnMount: false,
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
 } as const;

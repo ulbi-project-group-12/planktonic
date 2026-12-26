@@ -7,9 +7,8 @@ import {
   AdminPage,
   ON_DEMAND_READ,
   RefreshButton,
-  useRoleLost,
 } from '@/entities/platform-admin';
-import { hasApiStatus, useAdminStats } from '@/shared/api';
+import { useAdminStats } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { adminSizeParts } from '@/shared/i18n';
 import { Skeleton, Typography } from '@/shared/ui';
@@ -23,7 +22,6 @@ export function AdminOverviewPage() {
   const tCommon = useTranslations('admin.common');
   const format = useFormatter();
   const stats = useAdminStats({ query: ON_DEMAND_READ });
-  useRoleLost(hasApiStatus(stats.error, 404));
   const data = stats.data;
 
   const count = (value: number | undefined) =>
@@ -65,25 +63,26 @@ export function AdminOverviewPage() {
         />
       }
     >
-      {stats.error ? (
-        <AdminLoadError
-          error={stats.error}
-          onRetry={() => void stats.refetch({ cancelRefetch: false })}
-        />
-      ) : null}
       {stats.error && !data ? null : (
         <ul className="grid grid-cols-2 gap-3 desktop-s:grid-cols-4">
           {tiles.map((tile) => {
             const body = (
               <>
                 <span className="text-caption text-fg-muted">{tile.label}</span>
-                {tile.value === undefined ? (
-                  <Skeleton className="h-8 w-16" />
-                ) : (
-                  <Typography as="span" size="h3" className="break-words">
-                    {tile.value}
-                  </Typography>
-                )}
+                {/* One height for the skeleton and the number, also one that takes two lines. */}
+                <span className="flex min-h-14 items-end desktop-s:min-h-9">
+                  {tile.value === undefined ? (
+                    <Skeleton className="h-7 w-16" />
+                  ) : (
+                    <Typography
+                      as="span"
+                      size="h5"
+                      className="min-w-0 break-words desktop-s:text-h3"
+                    >
+                      {tile.value}
+                    </Typography>
+                  )}
+                </span>
               </>
             );
             const box =
@@ -105,6 +104,13 @@ export function AdminOverviewPage() {
           })}
         </ul>
       )}
+      {/* Under the tiles: a failed refresh must not move a link. */}
+      {stats.error ? (
+        <AdminLoadError
+          error={stats.error}
+          onRetry={() => void stats.refetch({ cancelRefetch: false })}
+        />
+      ) : null}
       {stats.isPending ? (
         <span role="status" className="sr-only">
           {tCommon('loading')}
