@@ -104,7 +104,8 @@ describe('moveTasks for a move that undoes one (UL-328)', () => {
   it('takes the tasks GitHub has moved last, for this pull request or another', async () => {
     const { tx, readTasks } = given({
       a: GITHUB,
-      b: { actorType: 'USER', pullRequestId: null },
+      // Whatever such an event may name one day.
+      b: { actorType: 'USER', pullRequestId: 'pull' },
       c: { actorType: 'GITHUB', pullRequestId: 'another' },
     });
     expect(await moveTasks(tx, SOURCE, BACK)).toEqual({ moved: ['a', 'c'], noColumn: false });
