@@ -19,3 +19,17 @@ export async function socketConnected(page: Page): Promise<void> {
     ),
   ]);
 }
+
+/**
+ * Counts the Socket.IO connections the page opens from now on: on a page that is already connected,
+ * each one is a reconnect, after which the app reads its data again, whatever events it got. A new
+ * connection starts with a long-polling handshake, the only request without a session id.
+ */
+export function watchReconnects(page: Page): () => number {
+  let reconnects = 0;
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === '/socket.io/' && !url.searchParams.has('sid')) reconnects += 1;
+  });
+  return () => reconnects;
+}

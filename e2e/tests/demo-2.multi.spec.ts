@@ -10,6 +10,7 @@ import { openOnDistinctInstances, type BoundBrowser } from '../support/instances
 import { loginAsSeedUser } from '../support/login.js';
 import { t } from '../support/messages.js';
 import { seedUsers, seedWorkspace } from '../support/seed-users.js';
+import { watchReconnects } from '../support/socket.js';
 import { assignTask, boardCard, createTaskFromMessage, openBoard } from '../support/tasks.js';
 
 // Demo 2 (UL-335), on the two-api stand (`pnpm e2e:multi`): a bug reported in a channel becomes a
@@ -18,8 +19,8 @@ import { assignTask, boardCard, createTaskFromMessage, openBoard } from '../supp
 // The board does not listen to `task:created`. The card arrives with the `task:updated` that the
 // assignment sends, so the member's board is opened before the task is created and assigned.
 //
-// Like demo 1, it runs in the seed project `DEV` of workspace `dev`: nothing can add a second
-// person to a new project yet. The channel is the test's own and public, so both seed users read
+// It runs in the seed project `DEV` of workspace `dev`, where both seed users are members, so it
+// needs no project setup of its own. The channel is the test's own and public, so both seed users read
 // it; it is made over the api, as its creation is demo 1's subject.
 
 test.describe('demo 2 on two api instances', () => {
@@ -50,15 +51,18 @@ test.describe('demo 2 on two api instances', () => {
 
     const bug = `bug ${uniqueId()}`;
     let taskKey = '';
+    let messageId = '';
+    let memberReconnects = () => 0;
 
     await test.step('the member opens the board and stays there', async () => {
       await openBoard(member, seedWorkspace.slug, PROJECT_KEY);
+      memberReconnects = watchReconnects(member);
     });
 
     await test.step('the owner reports a bug in a channel', async () => {
       await owner.goto(channel.path);
       await expect(owner.getByRole('heading', { name: channel.name, level: 1 })).toBeVisible();
-      await sendMessage(owner, bug);
+      messageId = await sendMessage(owner, bug);
     });
 
     await test.step('the owner creates a task from the message', async () => {
@@ -77,6 +81,12 @@ test.describe('demo 2 on two api instances', () => {
       await expect(card).toBeVisible();
       await expect(card).toContainText(bug);
       await expect(card).toContainText(seedUsers.member.name);
+      // Checked after the card: a reconnect that could have brought it in is counted by now.
+      expect(
+        memberReconnects(),
+        'the member’s socket reconnected after the board was opened, and the catch-up reads the ' +
+          'board again: the card does not prove that `task:updated` arrived',
+      ).toBe(0);
     });
 
     await test.step('the member opens the card and sees the source message', async () => {
@@ -84,7 +94,9 @@ test.describe('demo 2 on two api instances', () => {
       const source = member.getByRole('region', { name: t('task.source.title'), exact: true });
       await expect(source.getByText(bug, { exact: true })).toBeVisible();
       await source.getByRole('link', { name: t('task.source.open') }).click();
-      await expect(member).toHaveURL(new RegExp(`${channel.path}(\\?|$)`));
+      await expect(member).toHaveURL(
+        (url) => url.pathname === channel.path && url.searchParams.get('message') === messageId,
+      );
       // The row, not the text: the task plaque under the message repeats it as the task's title.
       await expect(messageRow(member, bug)).toBeVisible();
     });
