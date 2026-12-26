@@ -33,14 +33,18 @@ function followPeriod(queryClient: QueryClient, mode: AdminModeResponse | undefi
   if (before !== undefined && before !== now) queryClient.removeQueries({ predicate: isAdminData });
 }
 
-/** Takes the admin data out at once: a read on screen shows the refusal, the rest is forgotten. */
+/**
+ * Takes the admin data out at once. A read on screen, also one still on its way, shows the
+ * refusal; a read nobody watches is removed.
+ */
 function forget(queryClient: QueryClient, refusal: Error): void {
   queryClient.removeQueries({
     predicate: (query) => isAdminData(query) && query.getObserversCount() === 0,
   });
-  const held = queryClient
-    .getQueryCache()
-    .findAll({ predicate: (query) => isAdminData(query) && query.state.data !== undefined });
+  const held = queryClient.getQueryCache().findAll({
+    predicate: (query) =>
+      isAdminData(query) && (query.state.data !== undefined || query.state.fetchStatus !== 'idle'),
+  });
   const drop = () => {
     for (const query of held) {
       query.setState({ data: undefined, error: refusal, status: 'error' });
@@ -48,6 +52,7 @@ function forget(queryClient: QueryClient, refusal: Error): void {
   };
   drop();
   // A cancelled read restores the state saved when it started, so the data is taken out again.
+  // The cancel also keeps an answer asked for before the refusal from landing after it.
   void queryClient.cancelQueries({ predicate: (query) => held.includes(query) }).then(drop);
 }
 
@@ -81,6 +86,12 @@ export function useAdminDataGuard(
     // 'error' is the final failure of a query or mutation; 'failed' is each retried attempt.
     const onEvent = (event: CacheEvent) => {
       const { action, query } = event;
+      // A removed query gives up its data: an observer may still hold the object, and would draw
+      // it as the placeholder of the next read.
+      if (event.type === 'removed' && query !== undefined && isAdminData(query)) {
+        query.setState({ data: undefined });
+        return;
+      }
       if (event.type !== 'updated' || action === undefined) return;
       if (action.type === 'success' && query?.queryKey[0] === getAdminModeQueryKey()[0]) {
         followPeriod(queryClient, query.state.data as AdminModeResponse);

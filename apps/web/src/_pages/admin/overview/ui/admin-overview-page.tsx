@@ -70,7 +70,7 @@ export function AdminOverviewPage() {
               <>
                 <span className="text-caption text-fg-muted">{tile.label}</span>
                 {/* One height for the skeleton and the number, also one that takes two lines. */}
-                <span className="flex min-h-14 items-end desktop-s:min-h-9">
+                <span className="flex min-h-14 items-start desktop-s:min-h-9">
                   {tile.value === undefined ? (
                     <Skeleton className="h-7 w-16" />
                   ) : (

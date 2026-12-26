@@ -562,6 +562,7 @@ export function createAdminHandlers(options: MockAdminOptions = {}) {
       : HttpResponse.json(
           {
             statusCode: 404,
+            code: 'resource.not_found',
             message: `Cannot ${request.method} ${new URL(request.url).pathname}`,
             error: 'Not Found',
           },

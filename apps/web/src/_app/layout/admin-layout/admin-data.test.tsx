@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import { AdminUsersPage } from '@/_pages/admin/users';
+import { AdminWorkspacesPage } from '@/_pages/admin/workspaces';
 import { createQueryClient, getAdminModeQueryKey } from '@/shared/api';
 import { createAdminHandlers, mockAdminUser } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
@@ -139,7 +140,8 @@ describe('the admin screens behind the gate', () => {
     await screen.findByRole('link', { name: 'Anna Petrova' });
     return view;
   };
-  const roleGone = () => new HttpResponse(null, { status: 404 });
+  const roleGone = () =>
+    HttpResponse.json({ code: 'resource.not_found', message: 'Not Found' }, { status: 404 });
   const down = () => new HttpResponse(null, { status: 500 });
 
   it('takes the data out on a refusal without waiting for the mode check', async () => {
@@ -217,6 +219,59 @@ describe('the admin screens behind the gate', () => {
 
     expect(screen.queryByText('Left Behind')).not.toBeInTheDocument();
     held.answer();
+  });
+
+  /** The api refuses, the mode probe cannot tell yet; then the next answer is slow to come. */
+  async function refusedThenRetried(path: string, refuse: () => Promise<void>) {
+    server.use(http.get('*/api/admin/mode', down), http.get(path, roleGone, { once: true }));
+    await refuse();
+    await screen.findAllByRole('alert');
+    const held = holdAnswer(() => HttpResponse.json({ items: [], total: 0, nextCursor: null }));
+    server.use(http.get(path, held.handler));
+    await userEvent.click(screen.getAllByRole('button', { name: 'Retry' })[0]!);
+    await held.asked;
+  }
+
+  it.each([
+    ['the next page of users', () => userEvent.click(screen.getByRole('button', { name: 'Next' }))],
+    ['a search of users', () => userEvent.type(screen.getByRole('searchbox'), 'xyz{Enter}')],
+  ])('shows no earlier rows while %s is asked for again', async (_name, act_) => {
+    server.use(
+      ...createAdminHandlers({
+        role: 'platform_admin',
+        modeUntil: inAnHour(),
+        users: Array.from({ length: 60 }, (_, i) => mockAdminUser(i + 1)),
+      }),
+    );
+    renderUsers();
+    await screen.findByRole('link', { name: 'Person 60' });
+
+    await refusedThenRetried('*/api/admin/users', act_);
+
+    expect(screen.queryByRole('link', { name: /^Person/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['a search of workspaces', () => userEvent.type(screen.getByRole('searchbox'), 'xyz{Enter}')],
+    [
+      'the list of workspaces in another order',
+      async () => {
+        await userEvent.click(screen.getByRole('button', { name: 'Sort by' }));
+        await userEvent.click(screen.getByRole('option', { name: 'Name' }));
+      },
+    ],
+  ])('shows no earlier rows while %s is asked for again', async (_name, act_) => {
+    openMode();
+    renderWithApi(
+      <AdminAccess>
+        <AdminWorkspacesPage />
+      </AdminAccess>,
+    );
+    await screen.findByRole('link', { name: 'Acme' });
+
+    await refusedThenRetried('*/api/admin/workspaces', act_);
+
+    expect(screen.queryByRole('link', { name: 'Acme' })).not.toBeInTheDocument();
   });
 
   it('shows the api text when the probe says 2FA is required', async () => {
