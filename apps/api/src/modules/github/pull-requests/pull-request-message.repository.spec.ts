@@ -2,6 +2,7 @@
 // under real races is `test/integration/github-pr-message.int-spec.ts`.
 import { describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../../core/prisma/prisma.service.js';
+import { Prisma } from '../../../generated/prisma/client.js';
 import { PullRequestMessageRepository } from './pull-request-message.repository.js';
 
 const CHANNEL = 'notifications';
@@ -30,12 +31,14 @@ interface World {
   author?: string | null;
   /** The channel is active and of the same project. */
   active?: boolean;
+  /** How many attempts Postgres ends as the victim of a deadlock. */
+  deadlocks?: number;
 }
 
 async function post(world: World = {}) {
   const steps: string[] = [];
   /** Answers each statement by the table it reads or writes, and notes the order. */
-  const $queryRaw = vi.fn((sql: TemplateStringsArray) => {
+  const $queryRaw = vi.fn((sql: TemplateStringsArray, ...values: unknown[]) => {
     const text = sql.join('?');
     const answer = (step: string, rows: unknown[]) => {
       steps.push(step);
@@ -53,6 +56,9 @@ async function post(world: World = {}) {
       return answer('author', world.author === null ? [] : [{ id: world.author ?? 'admin' }]);
     }
     expect(text).toContain('UPDATE channels');
+    // Only an active channel of the repository's own project.
+    expect(text).toMatch(/id = \?::uuid AND project_id = \?::uuid AND archived_at IS NULL/);
+    expect(values).toEqual([CHANNEL, target.projectId]);
     return answer('channel', world.active === false ? [] : [{ lastSeq: 7n }]);
   });
   const create = vi.fn(({ data }: { data: object }) => {
@@ -72,9 +78,19 @@ async function post(world: World = {}) {
       update,
     },
   };
-  const prisma = { $transaction: (write: (client: typeof tx) => unknown) => write(tx) };
+  let deadlocks = world.deadlocks ?? 0;
+  const $transaction = vi.fn(async (write: (client: typeof tx) => unknown) => {
+    const written = await write(tx);
+    if (deadlocks === 0) return written;
+    deadlocks -= 1;
+    throw new Prisma.PrismaClientKnownRequestError('deadlock detected', {
+      code: 'P2034',
+      clientVersion: 'test',
+    });
+  });
+  const prisma = { $transaction };
   const repository = new PullRequestMessageRepository(prisma as unknown as PrismaService);
-  return { result: await repository.post('repo', 'pr'), steps, create, update };
+  return { result: await repository.post('repo', 'pr'), steps, create, update, $transaction };
 }
 
 describe('PullRequestMessageRepository.post', () => {
@@ -123,6 +139,12 @@ describe('PullRequestMessageRepository.post', () => {
     expect(result.status).toBe(status);
     expect(create).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
+  });
+
+  it('starts over as the victim of a deadlock', async () => {
+    const { result, $transaction } = await post({ deadlocks: 1 });
+    expect(result.status).toBe('posted');
+    expect($transaction).toHaveBeenCalledTimes(2);
   });
 
   it('writes a new one when the message is in a former channel', async () => {

@@ -66,6 +66,12 @@ describe('the message about a pull request', () => {
     }
   });
 
+  it('gives an author no markup either', () => {
+    expect(body({ authorLogin: '*a*[bot](https://evil.test)' })).toMatch(
+      / · \\\*a\\\*\\\[bot\\\]\(https:\/\/evil\.test\)$/,
+    );
+  });
+
   it('stays one line, in the order it is written', () => {
     expect(body({ title: 'a\n# b\u2028c\u202Ed' })).toContain(' a # b c d · ');
   });

@@ -28,7 +28,7 @@ import {
 import { authorization, deleteMessage, patchMessage, postMessage } from './support/http.js';
 import { impersonate } from './support/impersonate.js';
 import { waitingOn } from './support/locks.js';
-import { useStand } from './support/stand.js';
+import { NO_RATE_LIMITS, useStand } from './support/stand.js';
 import { caseTimeout, LOCK_HOLD_TIMEOUT_MS, WAIT, waitFor } from './support/wait.js';
 
 await vi.hoisted(async () => {
@@ -46,7 +46,10 @@ await vi.hoisted(async () => {
   });
 });
 
-const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
+const stand = useStand({
+  instances: ['test-api-1', 'test-api-2'],
+  rateLimits: NO_RATE_LIMITS,
+});
 const github = useGithubDeliveries(stand);
 const { store, run, deliver, overtaken, failOnceBeforeDone, announced, messageTransactions } =
   github;
@@ -312,6 +315,27 @@ describe('the notification channel (UL-330)', () => {
     await setRepo({ notifyChannelId: next });
     await deliver('synchronize', { at: 2, ...LOGIN });
     expect(await posted()).toMatchObject([{ channelId: next }]);
+  });
+
+  it('gets no message when it is of another project', async () => {
+    const { workspaceId } = await stand.prisma.project.findUniqueOrThrow({
+      where: { id: projectId },
+    });
+    const { id: foreign } = await stand.prisma.channel.create({
+      data: {
+        workspaceId,
+        projectId: (
+          await stand.prisma.project.create({ data: { workspaceId, key: 'APP', name: 'APP' } })
+        ).id,
+        type: 'PUBLIC',
+        name: 'foreign',
+        createdById: ids.admin,
+      },
+    });
+    // The api never stores one.
+    await setRepo({ notifyChannelId: foreign });
+    await expect(open()).resolves.toBe('DONE');
+    expect(await posted()).toHaveLength(0);
   });
 
   it('gets a message of its own after a change; the old one stays without the pull request', async () => {
@@ -610,7 +634,7 @@ describe('at the same moment (UL-330)', () => {
           await blockedBy(pid);
         },
       );
-      expect([result, (await change!).status]).toEqual(['DONE', 200]);
+      expect([result, (await change!).status]).toEqual(['DONE', 204]);
       expect(await posted()).toMatchObject([{ channelId: prs }]);
       expect(messageTransactions()).toBe(1);
       await expect(stand.prisma.projectRepo.findFirst()).resolves.toMatchObject({
@@ -641,7 +665,7 @@ describe('at the same moment (UL-330)', () => {
         },
         { timeout: LOCK_HOLD_TIMEOUT_MS + WAIT.timeout },
       );
-      expect([(await change[0]!).status, await delivery[0]]).toEqual([200, 'DONE']);
+      expect([(await change[0]!).status, await delivery[0]]).toEqual([204, 'DONE']);
       expect(await posted()).toMatchObject([{ channelId: next }]);
       expect(messageTransactions()).toBe(1);
     },

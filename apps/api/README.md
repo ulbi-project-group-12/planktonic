@@ -644,8 +644,8 @@ the deliveries of a repository through one at a time, so two of them never both 
   messages. A copy that a person forwarded is that person's message.
 - Full-text search finds the message; the AI index leaves it out (it takes people's messages only).
 
-An api from before UL-330 does not know the kind `GITHUB`. Before a rollback to one, check that it can
-still read a channel that has such a message.
+**Rollback.** An api from before UL-330 cannot read a channel that has such a message: its Prisma client
+throws on the unknown kind `GITHUB`. Do not roll the api back below UL-330 once one exists.
 
 **Reviews, review requests and checks** (UL-323, `pull-request-status.ts`). Three streams without a
 common order write one record, so their rules give the same result in any order and when an event is
