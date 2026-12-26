@@ -7,6 +7,10 @@ import createNextIntlPlugin from 'next-intl/plugin';
 // root node_modules, so the server lands at .next/standalone/apps/web/server.js.
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 
+// No frame may show a page (no clickjacking), no plugin content, no `<base>` that redirects
+// relative addresses. Scripts are not restricted here: a full policy is a separate change.
+const BASE_CSP = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'";
+
 const nextConfig: NextConfig = {
   output: 'standalone',
   outputFileTracingRoot: repoRoot,
@@ -22,16 +26,29 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   // Socket.IO uses /socket.io/ with a trailing slash; dev rewrites must see that exact path.
   skipTrailingSlashRedirect: process.env.NODE_ENV !== 'production',
-  // The service worker (UL-360): never served from a cache, so a new version reaches every
-  // browser on its next visit, and limited to same-origin scripts.
   headers() {
     return Promise.resolve([
+      // Every response. When two entries match a path and set the same header, the later one
+      // wins, so this entry stays first.
+      {
+        source: '/(.*)',
+        headers: [
+          { key: 'Content-Security-Policy', value: BASE_CSP },
+          { key: 'X-Content-Type-Options', value: 'nosniff' },
+          { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+        ],
+      },
+      // The service worker (UL-360): never served from a cache, so a new version reaches every
+      // browser on its next visit, and limited to same-origin scripts.
       {
         source: '/sw.js',
         headers: [
           { key: 'Content-Type', value: 'application/javascript; charset=utf-8' },
           { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
-          { key: 'Content-Security-Policy', value: "default-src 'self'; script-src 'self'" },
+          {
+            key: 'Content-Security-Policy',
+            value: `default-src 'self'; script-src 'self'; ${BASE_CSP}`,
+          },
         ],
       },
     ]);
