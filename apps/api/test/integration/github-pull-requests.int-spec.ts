@@ -27,15 +27,15 @@ const stand = useStand({ instances: ['test-api-1'], realtime: false });
 const REPO = 186853002;
 const INSTALLATION = 1;
 
-let repository: PullRequestsRepository;
+let deliveries: GithubDeliveryRepository;
 let processor: GithubWebhookProcessor;
 let projects: string[];
 
 beforeEach(async () => {
   const prisma = stand.apps[0]!.get(PrismaService);
-  repository = new PullRequestsRepository(prisma);
-  const handler = new PullRequestEventsHandler(repository);
-  processor = new GithubWebhookProcessor(new GithubDeliveryRepository(prisma), {
+  deliveries = new GithubDeliveryRepository(prisma);
+  const handler = new PullRequestEventsHandler(new PullRequestsRepository(prisma));
+  processor = new GithubWebhookProcessor(deliveries, {
     handlersFor: () => [handler],
   } as unknown as GithubEventRouter);
 
@@ -59,7 +59,17 @@ beforeEach(async () => {
   await connect(stand.prisma, projects[0]!);
 });
 
-function connect(db: Prisma.TransactionClient, projectId: string) {
+/** The next attempt does all its work and then fails before the delivery is settled. */
+function failOnceBeforeDone(): void {
+  vi.spyOn(deliveries, 'settle').mockRejectedValueOnce(new Error('unreachable'));
+}
+
+function connect(
+  db: Prisma.TransactionClient,
+  projectId: string,
+  // Before the events of these tests.
+  time: { githubUpdatedAt?: Date } = { githubUpdatedAt: new Date('2025-01-01T00:00:00Z') },
+) {
   return db.projectRepo.create({
     data: {
       projectId,
@@ -67,8 +77,7 @@ function connect(db: Prisma.TransactionClient, projectId: string) {
       repoId: REPO,
       fullName: 'Codertocat/Hello-World',
       isPrivate: false,
-      // Before the events of these tests.
-      githubUpdatedAt: new Date('2025-01-01T00:00:00Z'),
+      ...time,
     },
   });
 }
@@ -219,31 +228,35 @@ describe('the record of a pull request on the stand (UL-322)', () => {
   });
 
   it('applies once when an attempt fails after the record was written', async () => {
-    vi.spyOn(repository, 'refreshRepository').mockRejectedValueOnce(new Error('Private title'));
+    failOnceBeforeDone();
     const id = await store('opened', { fullName: 'acme/renamed' });
-    await expect(run(id)).rejects.toThrow('Pull request event not saved: Error');
+    await expect(run(id)).rejects.toThrow('unreachable');
     const written = await onlyRow();
     await expect(run(id, 2)).resolves.toBe('DONE');
     expect(await onlyRow()).toEqual(written);
-    // What the first attempt did not get to is done by the second.
     await expect(stand.prisma.projectRepo.findFirstOrThrow()).resolves.toMatchObject({
       fullName: 'acme/renamed',
     });
   });
 
   it('does not write an event again when its retry comes after another of the same second', async () => {
-    vi.spyOn(repository, 'refreshRepository').mockRejectedValueOnce(new Error('unreachable'));
-    const first = await store('edited', { pr: { title: 'First' } });
-    await expect(run(first)).rejects.toThrow('Pull request event not saved');
-    await expect(deliver('edited', { pr: { title: 'Second' } })).resolves.toBe('DONE');
+    failOnceBeforeDone();
+    const first = await store('edited', { fullName: 'acme/first', pr: { title: 'First' } });
+    await expect(run(first)).rejects.toThrow('unreachable');
+    const second = { fullName: 'acme/second', pr: { title: 'Second' } };
+    await expect(deliver('edited', second)).resolves.toBe('DONE');
     await expect(run(first, 2)).resolves.toBe('DONE');
     expect(await onlyRow()).toMatchObject({ title: 'Second' });
+    // The repository's name is part of the same step.
+    await expect(stand.prisma.projectRepo.findFirstOrThrow()).resolves.toMatchObject({
+      fullName: 'acme/second',
+    });
   });
 
   it('writes a marked event again when it is newer than a record made after a reconnect', async () => {
-    vi.spyOn(repository, 'refreshRepository').mockRejectedValueOnce(new Error('unreachable'));
+    failOnceBeforeDone();
     const merged = await store('closed', { at: 3, pr: MERGED });
-    await expect(run(merged)).rejects.toThrow('Pull request event not saved');
+    await expect(run(merged)).rejects.toThrow('unreachable');
     // The record goes with its connection, and an older event makes it anew.
     await stand.prisma.projectRepo.deleteMany();
     await connect(stand.prisma, projects[0]!);
@@ -324,19 +337,32 @@ describe('the record of a pull request on the stand (UL-322)', () => {
     expect(await name()).toBe('acme/renamed');
   });
 
-  it('keeps the name of the newer event when the older one writes it last', async () => {
-    await deliver('opened', { at: 1 });
-    const { id } = await stand.prisma.projectRepo.findFirstOrThrow();
-    const write = (second: number, fullName: string) =>
-      repository.refreshRepository(id, {
-        fullName,
-        isPrivate: false,
-        at: new Date(Date.UTC(2026, 0, 1, 0, 0, second)),
-      });
-    await write(3, 'acme/newer');
-    await write(2, 'acme/older');
+  it('compares the name with what a concurrent event left', async () => {
+    const id = await store('opened', { at: 2, fullName: 'acme/older' });
+    const result = await overtaken(
+      (tx) =>
+        tx.projectRepo.updateMany({
+          data: { fullName: 'acme/newer', githubUpdatedAt: new Date('2026-01-01T00:00:03Z') },
+        }),
+      id,
+    );
+    expect(result).toBe('DONE');
     await expect(stand.prisma.projectRepo.findFirstOrThrow()).resolves.toMatchObject({
       fullName: 'acme/newer',
+    });
+  });
+
+  it('takes a rename from the second in which the repository was connected', async () => {
+    await stand.prisma.projectRepo.deleteMany();
+    // As the api connects one: the time comes from the column's default.
+    const { githubUpdatedAt } = await connect(stand.prisma, projects[0]!, {});
+    expect(githubUpdatedAt.getMilliseconds()).toBe(0);
+    await deliver('edited', {
+      fullName: 'acme/renamed',
+      pr: { updated_at: githubUpdatedAt.toISOString() },
+    });
+    await expect(stand.prisma.projectRepo.findFirstOrThrow()).resolves.toMatchObject({
+      fullName: 'acme/renamed',
     });
   });
 });

@@ -6,7 +6,7 @@
 CREATE TYPE "pr_state" AS ENUM ('OPEN', 'CLOSED', 'MERGED');
 
 -- AlterTable
-ALTER TABLE "project_repos" ADD COLUMN     "github_updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+ALTER TABLE "project_repos" ADD COLUMN     "github_updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT date_trunc('second'::text, now());
 
 -- AlterTable
 ALTER TABLE "github_deliveries" ADD COLUMN     "applied_at" TIMESTAMPTZ(3);

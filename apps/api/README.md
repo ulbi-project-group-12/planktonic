@@ -487,7 +487,9 @@ worker with a lower number puts it back every 15 seconds until a newer worker ta
 the worker alone is rolled back. Every change that adds a handler or a step raises the number by one.
 Workers from before UL-322 do not know the rule. **On a stack that has no GitHub App yet, first bring
 every api and worker replica to a version with UL-322, and only then set the `GITHUB_APP_*`
-variables.**
+variables.** An api rolled back to a version from before UL-322 refuses webhook bodies above its
+100 kB with 413 and stores nothing: redeliver those by hand in the App's settings on GitHub once the
+newer api is back.
 
 **Pull requests** (UL-322, `pull-requests/`). Every `pull_request` event carries the whole pull
 request, so each one brings the record in `pull_requests` (one row per repository and number) up to
@@ -496,10 +498,11 @@ date by itself. An event belongs to the project whose `project_repos` row has bo
 (`updated_at`) changes nothing. That time has whole seconds, so events of one second are told apart
 by what cannot have happened (`nextSnapshot`): nothing precedes `opened`, a merge is final, only
 `reopened` opens a closed pull request. Otherwise the later arrival wins. A delivery is marked
-(`applied_at`) in the transaction that applied it, so its retry only finishes the steps after that, unless
-the record is older than the event (made anew after a reconnect).
-The repository's name and privacy follow the newest event (`project_repos.github_updated_at`). Locks: the `project_repos`
-row shared, then the pull request's row; `project_repos` is never updated in that transaction.
+(`applied_at`) in the transaction that applied it, so its retry only finishes the steps after that,
+unless the record is older than the event (made anew after a reconnect). The repository's name and
+privacy follow the newest event in the same transaction (`project_repos.github_updated_at`). Locks:
+the `project_repos` row, so the events of one repository go one after another, then the pull
+request's row.
 
 ### Webhooks locally
 

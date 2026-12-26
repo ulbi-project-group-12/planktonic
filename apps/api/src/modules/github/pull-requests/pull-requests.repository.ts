@@ -9,6 +9,8 @@ export interface PullRequestEvent {
   /** Both must match one `project_repos` row: that is what makes the event ours. */
   repoId: bigint;
   installationId: bigint;
+  /** What GitHub calls the repository at the time of the event. */
+  repository: { fullName: string; isPrivate: boolean };
   number: number;
   githubId: bigint;
   action: string | null;
@@ -43,12 +45,12 @@ const SNAPSHOT = {
   githubUpdatedAt: true,
 } as const;
 
-/** The connection the event belongs to, share-locked until the transaction ends. */
+/** The connection the event belongs to, locked until the transaction ends. */
 async function lockConnection(tx: Prisma.TransactionClient, event: PullRequestEvent) {
   const [repo] = await tx.$queryRaw<{ id: string; projectId: string }[]>`
     SELECT id, project_id AS "projectId" FROM project_repos
     WHERE repo_id = ${event.repoId} AND installation_id = ${event.installationId}
-    FOR SHARE`;
+    FOR NO KEY UPDATE`;
   return repo;
 }
 
@@ -62,10 +64,10 @@ export class PullRequestsRepository {
    * connected to the repository through that installation. The delivery is marked in the same
    * transaction, so a retry does not write its event over a newer one of the same second.
    *
-   * Lock order (README "GitHub App for development"): the `project_repos` row, shared, so that a
+   * Lock order (README "GitHub App for development"): the `project_repos` row, so that a
    * disconnect waits for the event or the event finds the row gone; then the pull request's row.
-   * The `project_repos` row must not be updated in here: two events that share its lock would each
-   * wait for the other.
+   * Not a shared lock: the repository's name is written in here too, and two events that share the
+   * lock would each wait for the other. So the events of one repository go one after another.
    */
   applyEvent(event: PullRequestEvent): Promise<AppliedPullRequestEvent | null> {
     const { number, snapshot } = event;
@@ -78,7 +80,7 @@ export class PullRequestsRepository {
         const projectRepoId = repo.id;
         const where = { projectRepoId_number: { projectRepoId, number } };
 
-        // Waits for another event that is inserting the same pull request.
+        // Nothing when the record exists: `count` tells the two apart.
         const { count } = await tx.pullRequest.createMany({
           data: [{ projectRepoId, number, githubId: event.githubId, ...snapshot }],
           skipDuplicates: true,
@@ -97,6 +99,14 @@ export class PullRequestsRepository {
           where: { ...delivery, appliedAt: { not: null } },
         });
         await tx.githubDelivery.updateMany({ where: delivery, data: { appliedAt: new Date() } });
+        // An older event carries an older name, and a retry has written its own already.
+        if (marked === 0) {
+          const at = snapshot.githubUpdatedAt;
+          await tx.projectRepo.updateMany({
+            where: { id: projectRepoId, githubUpdatedAt: { lte: at } },
+            data: { ...event.repository, githubUpdatedAt: at },
+          });
+        }
         const result = { projectRepoId, projectId: repo.projectId, pullRequestId };
         if (count === 1) return { ...result, applied: true, prev: null, next: stored };
 
@@ -106,19 +116,5 @@ export class PullRequestsRepository {
         return { ...result, applied: true, prev: stored, next };
       }),
     );
-  }
-
-  /**
-   * The repository's name and privacy as an event of the time `at` gave them. The database compares
-   * the times, so whichever of two events writes last, the newer one stays.
-   */
-  async refreshRepository(
-    projectRepoId: string,
-    { fullName, isPrivate, at }: { fullName: string; isPrivate: boolean; at: Date },
-  ): Promise<void> {
-    await this.prisma.projectRepo.updateMany({
-      where: { id: projectRepoId, githubUpdatedAt: { lte: at } },
-      data: { fullName, isPrivate, githubUpdatedAt: at },
-    });
   }
 }

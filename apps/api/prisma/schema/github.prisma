@@ -58,8 +58,8 @@ model ProjectRepo {
   fullName        String         @map("full_name") @db.VarChar(200)
   isPrivate       Boolean        @map("is_private")
   /// As of when `full_name` and `is_private` are true: the connection, then the `updated_at` of the
-  /// newest event. An older event does not write them.
-  githubUpdatedAt DateTime       @default(now()) @map("github_updated_at") @db.Timestamptz(3)
+  /// newest event. An older event does not write them. Whole seconds, as GitHub's times are.
+  githubUpdatedAt DateTime       @default(dbgenerated("date_trunc('second'::text, now())")) @map("github_updated_at") @db.Timestamptz(3)
   /// Where pull request messages go; null when that channel is gone: the connection stays.
   notifyChannelId String?        @map("notify_channel_id") @db.Uuid
   visibility      RepoVisibility @default(PROJECT)

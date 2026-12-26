@@ -12,9 +12,8 @@ function setup(applied: boolean | null = true) {
   const applyEvent = vi.fn(() =>
     Promise.resolve(applied === null ? null : { applied, projectRepoId: 'connection' }),
   );
-  const refreshRepository = vi.fn(() => Promise.resolve());
-  const repository = { applyEvent, refreshRepository } as unknown as PullRequestsRepository;
-  return { handler: new PullRequestEventsHandler(repository), applyEvent, refreshRepository };
+  const repository = { applyEvent } as unknown as PullRequestsRepository;
+  return { handler: new PullRequestEventsHandler(repository), applyEvent };
 }
 
 function delivery(installationId: bigint | null = 1n): GithubDelivery {
@@ -33,28 +32,18 @@ afterEach(() => {
 });
 
 describe('PullRequestEventsHandler', () => {
-  it('hands over the repository and the installation of the event, then its current name', async () => {
-    const { handler, applyEvent, refreshRepository } = setup();
+  it('hands over the repository, its current name and the installation of the event', async () => {
+    const { handler, applyEvent } = setup();
     await handler.handle(delivery());
     expect(applyEvent).toHaveBeenCalledWith(
       expect.objectContaining({
         deliveryId: 'delivery-1',
         repoId: 186853002n,
         installationId: 1n,
+        repository: { fullName: 'Codertocat/Hello-World', isPrivate: false },
         number: 2,
       }),
     );
-    expect(refreshRepository).toHaveBeenCalledWith('connection', {
-      fullName: 'Codertocat/Hello-World',
-      isPrivate: false,
-      at: new Date('2019-05-15T15:20:33Z'),
-    });
-  });
-
-  it('offers the name also when the event changed nothing: a retry may have it left to do', async () => {
-    const { handler, refreshRepository } = setup(false);
-    await handler.handle(delivery());
-    expect(refreshRepository).toHaveBeenCalledOnce();
   });
 
   it('ignores an event without an installation or of a repository nobody connected', async () => {

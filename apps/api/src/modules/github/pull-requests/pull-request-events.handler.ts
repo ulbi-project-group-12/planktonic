@@ -24,7 +24,6 @@ export class PullRequestEventsHandler implements GithubEventHandler {
 
   async handle({ deliveryId, action, installationId, payload }: GithubDelivery): Promise<void> {
     const event = parsePullRequestPayload(payload);
-    const snapshot = snapshotOf(event);
     const { repository, pull_request: pr } = event;
     if (installationId === null) throw new GithubDeliveryIgnored('no installation');
 
@@ -33,23 +32,16 @@ export class PullRequestEventsHandler implements GithubEventHandler {
         deliveryId,
         repoId: repository.id,
         installationId,
+        repository: { fullName: repository.full_name, isPrivate: repository.private },
         number: pr.number,
         githubId: pr.id,
         action,
-        snapshot,
+        snapshot: snapshotOf(event),
       }),
     );
     if (!result) {
       throw new GithubDeliveryIgnored(`repository ${String(repository.id)} is not connected`);
     }
-    // Also when nothing was applied: this can be a retry whose first attempt failed right here.
-    await this.withoutValues(() =>
-      this.pullRequests.refreshRepository(result.projectRepoId, {
-        fullName: repository.full_name,
-        isPrivate: repository.private,
-        at: snapshot.githubUpdatedAt,
-      }),
-    );
     this.logger.debug(
       `GitHub delivery ${deliveryId}: pull request ${String(pr.number)} of repository ` +
         `${String(repository.id)}, ${String(action)}, ${result.applied ? 'applied' : 'unchanged'}`,
