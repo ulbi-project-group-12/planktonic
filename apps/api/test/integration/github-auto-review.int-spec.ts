@@ -3,15 +3,8 @@
 // Which event asks for a move is the unit test of `pull-request-rules.ts`.
 import { TaskMovedEvent, TaskUpdatedEvent } from '@app/contracts';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { BASE_BOARD_COLUMNS } from '../../src/core/prisma/base-board-columns.js';
-import type { ColumnCategory } from '../../src/generated/prisma/client.js';
-import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
-import {
-  connectRepository,
-  createGithubProjects,
-  useGithubDeliveries,
-} from './support/github-deliveries.js';
-import { authorization } from './support/http.js';
+import { CLOSED, MERGED, titled, useGithubBoard, WEB_1 } from './support/github-board.js';
+import { connectRepository, useGithubDeliveries } from './support/github-deliveries.js';
 import { waitingOn } from './support/locks.js';
 import { useStand } from './support/stand.js';
 import { caseTimeout, LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
@@ -21,106 +14,17 @@ const github = useGithubDeliveries(stand);
 const { store, run, deliver, overtaken, failOnceBeforeDone, transactions, published, lastApplied } =
   github;
 
+const { project, created, column, task, place, drag, takeBack, status, connectedLongAgo } =
+  useGithubBoard(stand, github);
+
 let projectId: string;
 let slug: string;
-/** Created just now, so after a connection of `connectedLongAgo`. */
 let NEW: { created_at: string };
 
-/** WEB-1, WEB-2 and WEB-3 stand in To do; the default user is a member of the project. */
-beforeEach(async () => {
-  // The events are on time: a late delivery counts from GitHub's time (`LATE_MS`).
-  github.startAt(Date.now() - 10_000);
-  NEW = { created_at: github.second(0) };
-  [projectId] = (await createGithubProjects(stand.prisma)) as [string];
-  const { workspace } = await stand.prisma.project.update({
-    where: { id: projectId },
-    data: {
-      boardColumns: { create: [...BASE_BOARD_COLUMNS] },
-      members: { create: { userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' } },
-    },
-    select: { workspace: true },
-  });
-  slug = workspace.slug;
-  await stand.prisma.workspaceMember.create({
-    data: { workspaceId: workspace.id, userId: DEFAULT_AUTHOR_ID, role: 'MEMBER' },
-  });
-  const todo = await column('TODO');
-  for (const number of [1, 2, 3]) {
-    await stand.prisma.task.create({
-      data: {
-        projectId,
-        number,
-        title: `Task ${String(number)}`,
-        authorId: DEFAULT_AUTHOR_ID,
-        columnId: todo.id,
-        position: `a${String(number)}`,
-      },
-    });
-  }
-  await connectRepository(stand.prisma, projectId);
+beforeEach(() => {
+  ({ id: projectId, slug } = project());
+  NEW = created();
 });
-
-const column = (category: ColumnCategory) =>
-  stand.prisma.boardColumn.findFirstOrThrow({ where: { projectId, category } });
-
-const task = (number = 1) =>
-  stand.prisma.task.findUniqueOrThrow({
-    where: { projectId_number: { projectId, number } },
-    include: { column: true, events: { orderBy: { id: 'asc' } } },
-  });
-
-/** Puts a card where the test needs it, without an event. */
-async function place(category: ColumnCategory, number = 1): Promise<void> {
-  const { id } = await task(number);
-  const { id: columnId } = await column(category);
-  await stand.prisma.task.update({
-    where: { id },
-    data: { columnId, position: `b0${String(number)}` },
-  });
-}
-
-/** A person who sees `seen` of the card, by default as it is, drags it to the end of a column. */
-async function drag(category: ColumnCategory, number = 1, seen?: number): Promise<number> {
-  const app = stand.apps[0]!;
-  const version = seen ?? (await task(number)).version;
-  const { id: toColumnId } = await column(category);
-  const last = await stand.prisma.task.findFirst({
-    where: { columnId: toColumnId },
-    orderBy: { position: 'desc' },
-  });
-  const response = await fetch(
-    `${await app.getUrl()}/api/workspaces/${slug}/projects/WEB/tasks/WEB-${String(number)}/move`,
-    {
-      method: 'POST',
-      headers: { authorization: await authorization(app), 'content-type': 'application/json' },
-      body: JSON.stringify({ toColumnId, beforeId: last?.id ?? null, afterId: null, version }),
-    },
-  );
-  return response.status;
-}
-
-/** A person moves the card to review and thinks better of it. */
-async function takeBack(number = 1): Promise<void> {
-  if ((await task(number)).column.category !== 'REVIEW') {
-    expect(await drag('REVIEW', number)).toBe(200);
-  }
-  expect(await drag('IN_PROGRESS', number)).toBe(200);
-}
-
-/** Where the card is, and how many times GitHub has moved it. */
-async function status(number = 1): Promise<[ColumnCategory, number]> {
-  const { column: at, events } = await task(number);
-  return [at.category, events.filter(({ actorType }) => actorType === 'GITHUB').length];
-}
-
-const titled = (title: string, pr: Record<string, unknown> = {}) => ({ pr: { title, ...pr } });
-const WEB_1 = titled('WEB-1');
-const CLOSED = { state: 'closed', merged: false };
-const MERGED = { state: 'closed', merged: true };
-
-/** Every pull request of these tests is younger than the connection then. */
-const connectedLongAgo = () =>
-  stand.prisma.projectRepo.updateMany({ data: { createdAt: new Date('2025-01-01T00:00:00Z') } });
 
 describe('a ready pull request and its task on the stand (UL-326)', () => {
   it.each(['TODO', 'IN_PROGRESS'] as const)('moves a task from %s to Review', async (from) => {
@@ -310,6 +214,7 @@ describe('a pull request older than what is known of it (UL-326)', () => {
   });
 
   it('does not move a task to review when the merge came first', async () => {
+    await stand.prisma.projectRepo.updateMany({ data: { rules: { prMergedToDone: false } } });
     await connectedLongAgo();
     await deliver('closed', { at: 2, ...titled('WEB-1', { ...MERGED, ...NEW }) });
     await deliver('opened', { at: 1, ...titled('WEB-1', NEW) });
