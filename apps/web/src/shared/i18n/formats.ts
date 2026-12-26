@@ -34,6 +34,10 @@ export const formats = {
     megabytes: { style: 'unit', unit: 'megabyte', maximumFractionDigits: 1 },
     /** 340 KB */
     kilobytes: { style: 'unit', unit: 'kilobyte', maximumFractionDigits: 1 },
+    /** 2.5 GB, see `adminSizeParts` */
+    gigabytes: { style: 'unit', unit: 'gigabyte', maximumFractionDigits: 1 },
+    /** 1.2 TB */
+    terabytes: { style: 'unit', unit: 'terabyte', maximumFractionDigits: 1 },
   },
 } satisfies Formats;
 
@@ -44,4 +48,25 @@ export const formats = {
 export function fileSizeParts(bytes: number): [number, 'megabytes' | 'kilobytes'] {
   const megabytes = bytes / 1024 / 1024;
   return megabytes >= 1 ? [megabytes, 'megabytes'] : [Math.max(bytes / 1024, 0.1), 'kilobytes'];
+}
+
+const SIZE_UNITS = ['kilobytes', 'megabytes', 'gigabytes', 'terabytes'] as const;
+
+/**
+ * The arguments of `format.number` for a platform-wide byte total (UL-564). The api sends it as a
+ * digit string that can pass 2^53, so the division is done in `BigInt` and only the result, with
+ * one decimal, becomes a `number`. Nothing stored is `0 kB`; anything else is at least `0.1 kB`.
+ */
+export function adminSizeParts(bytes: string): [number, (typeof SIZE_UNITS)[number]] {
+  const total = BigInt(bytes);
+  if (total === 0n) return [0, 'kilobytes'];
+  let unit = 1024n;
+  let index = 0;
+  const tenths = () => (total * 10n + unit / 2n) / unit;
+  // 1023.96 MB rounds to 1024.0: that is shown as 1 GB.
+  while (index < SIZE_UNITS.length - 1 && tenths() >= 10_240n) {
+    unit *= 1024n;
+    index += 1;
+  }
+  return [Math.max(Number(tenths()) / 10, 0.1), SIZE_UNITS[index] ?? 'terabytes'];
 }

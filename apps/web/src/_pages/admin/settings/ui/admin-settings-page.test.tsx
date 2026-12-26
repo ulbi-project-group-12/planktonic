@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it } from 'vitest';
+import { AdminHiddenContext } from '@/entities/platform-admin';
 import { getAdminSettingsQueryKey } from '@/shared/api';
 import { createAdminHandlers } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
@@ -150,6 +151,26 @@ describe('AdminSettingsPage', () => {
     const last = journal.entries[0];
     expect(last?.targetId).toBe('maintenance.enabled');
     expect(last?.reason).toBe('Datacenter maintenance window');
+  });
+
+  it('takes the confirm window off the screen while the admin content is hidden', async () => {
+    asAdmin();
+    const page = (hidden: boolean) => (
+      <AdminHiddenContext value={hidden}>
+        <AdminSettingsPage />
+      </AdminHiddenContext>
+    );
+    const { rerender } = renderPage(page(false));
+    await findSetting('maintenance.enabled');
+    await userEvent.click(screen.getByRole('switch', { name: 'maintenance.enabled' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    await userEvent.type(within(screen.getByRole('dialog')).getByRole('textbox'), 'typed');
+
+    rerender(page(true));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    rerender(page(false));
+
+    expect(within(screen.getByRole('dialog')).getByRole('textbox')).toHaveValue('typed');
   });
 
   it('shows the reason-only modal for a non-destructive change of a requiresReason key', async () => {

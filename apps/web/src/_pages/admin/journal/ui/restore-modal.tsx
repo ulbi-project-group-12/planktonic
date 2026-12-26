@@ -3,6 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { useState } from 'react';
+import { useAdminHidden } from '@/entities/platform-admin';
 import {
   getAdminAuditQueryKey,
   getAdminSettingsQueryKey,
@@ -34,6 +35,7 @@ export function RestoreModal({ entry, onClose }: RestoreModalProps) {
   const restore = useAdminRestoreSetting();
   const [reason, setReason] = useState('');
   const [error, setError] = useState<string>();
+  const hidden = useAdminHidden();
 
   // While the restore runs the dialog cannot close: its answer must not land in the next one.
   const close = () => {
@@ -73,7 +75,7 @@ export function RestoreModal({ entry, onClose }: RestoreModalProps) {
 
   return (
     <Modal
-      isShown={entry !== null}
+      isShown={entry !== null && !hidden}
       onClose={close}
       title={t('restore.title')}
       primaryAction={{
