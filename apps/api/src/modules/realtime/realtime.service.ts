@@ -5,6 +5,7 @@ import type { Namespace, Server } from 'socket.io';
 import { AccessService } from '../../core/access/access.service.js';
 import type { Env } from '../../core/config/env.js';
 import { INSTANCE_ID } from '../../core/instance/instance-id.provider.js';
+import { MetricsService } from '../../core/metrics/metrics.service.js';
 import type { LocalRealtimeEmitter } from '../../core/realtime/local-realtime-emitter.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import type { TaskReadersScope } from '../../core/realtime/relay-message.js';
@@ -78,6 +79,7 @@ export class RealtimeService
     @Inject(INSTANCE_ID) private readonly instanceId: string,
     config: ConfigService<Env, true>,
     private readonly access: AccessService,
+    private readonly metrics: MetricsService,
   ) {
     super();
     this.debugEnabled =
@@ -108,7 +110,8 @@ export class RealtimeService
    * so this bounds how long such a socket gets them. One query for all sockets, however many
    * events there are. An ended session never comes back, so acting after the read is safe, however
    * late the answer. Never rejects: without an answer the sockets stay, and the next round asks
-   * again, also while this one still waits (MAX_RUNNING_SESSION_CHECKS).
+   * again, also while this one still waits (MAX_RUNNING_SESSION_CHECKS). Every round without an
+   * answer is counted in `realtime_session_check_failures_total`.
    */
   async disconnectEndedSessions(): Promise<void> {
     if (!this.server) return;
@@ -116,6 +119,7 @@ export class RealtimeService
     const open = new Set(Array.from(sockets, (socket) => socket.data.sessionId));
     if (open.size === 0) return;
     if (this.runningChecks >= MAX_RUNNING_SESSION_CHECKS) {
+      this.metrics.sessionCheckFailures.inc();
       this.logger.warn('Skipped a check of the open sockets: the earlier ones have no answer yet');
       return;
     }
@@ -128,6 +132,7 @@ export class RealtimeService
         this.logger.log(`Disconnected the sockets of ${String(ended.length)} ended session(s)`);
       }
     } catch (error) {
+      this.metrics.sessionCheckFailures.inc();
       this.logger.error(
         'Failed to check the sessions of the open sockets',
         error instanceof Error ? error.stack : String(error),

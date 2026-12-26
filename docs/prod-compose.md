@@ -418,7 +418,7 @@ listener.
   `exporters`, out of the api's reach. Neither network has a route out. A process on the
   server itself can still reach the containers' addresses; the tunnel below relies on it.
 
-The api's own series (UL-173, UL-174), on every replica:
+The api's own series (UL-173, UL-174, UL-818), on every replica:
 
 - `http_request_duration_seconds` (histogram; `method`, `route` template, `status`): every
   HTTP response except Socket.IO's. Its `_count` is the request rate.
@@ -429,10 +429,14 @@ The api's own series (UL-173, UL-174), on every replica:
   the send reaching the service to the commit and the `message:new` emit. Network time and the
   delivery through Redis are not in it; retries and refused sends are not observed. p95 per
   replica: `histogram_quantile(0.95, sum by (le, instance) (rate(message_send_latency_seconds_bucket[5m])))`.
+- `realtime_session_check_failures_total` (counter, no labels): rounds of the 15-second
+  check for sockets of ended sessions that got no answer from Postgres. One now and then is made up
+  by the next round; while it keeps growing, a socket whose disconnect signal was lost stays open.
 
-The dashboard "App by instance" (`infra/grafana/dashboards/app.json`) shows them per
+The dashboard "App by instance" (`infra/grafana/dashboards/app.json`) shows the first three per
 replica, with an `instance` variable: up, open connections, request rate, request p95, 5xx share,
-send p95 and send rate.
+send p95 and send rate. The counter of failed session checks has no panel yet: query it in
+Prometheus.
 
 `scripts/check-metrics.sh` asks Prometheus from inside its container and exits 0 only when
 every target is UP, `EXPECTED_API_REPLICAS` (default 2) api replicas are scraped as separate

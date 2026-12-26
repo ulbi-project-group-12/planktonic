@@ -52,7 +52,10 @@ export class PushProducerModule {}
     PushRepository,
     NativePushSender,
     PushMessageProcessor,
+    PushSubscriptionsRepository,
   ],
+  // For the hourly sweep of WorkerModule (ExpiredLinksSweepProcessor).
+  exports: [PushSubscriptionsRepository],
 })
 export class PushWorkerModule {}
 
