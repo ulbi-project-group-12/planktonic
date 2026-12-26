@@ -71,8 +71,11 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
   const changeRole = useChangeProjectMemberRole(workspaceSlug, projectKey);
   const removeMember = useRemoveProjectMember(workspaceSlug, projectKey);
   const [leaveOpen, setLeaveOpen] = useState(false);
+  // Refetches answer 404 to the one who left while the redirect is still under way.
+  const [hasLeft, setHasLeft] = useState(false);
   const leave = useLeaveProject(workspaceSlug, projectKey, {
     onLeft: () => {
+      setHasLeft(true);
       setLeaveOpen(false);
     },
   });
@@ -107,10 +110,11 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
   }
 
   const noAccess =
-    hasApiStatus(project.error, 403) ||
-    hasApiStatus(project.error, 404) ||
-    hasApiStatus(members.error, 403) ||
-    hasApiStatus(members.error, 404);
+    !hasLeft &&
+    (hasApiStatus(project.error, 403) ||
+      hasApiStatus(project.error, 404) ||
+      hasApiStatus(members.error, 403) ||
+      hasApiStatus(members.error, 404));
 
   if (noAccess || project.data === undefined || members.data === undefined) {
     return (
@@ -413,7 +417,8 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
       >
         <div className="flex flex-col gap-3" aria-busy={leave.isPending}>
           <Typography as="p">{t('leave.body')}</Typography>
-          {leave.isError ? (
+          {/* A 404 closes the window: the person is out already, nothing failed. */}
+          {leave.isError && !hasApiStatus(leave.error, 404) ? (
             <Alert
               palette="danger"
               title={t('leave.failed')}

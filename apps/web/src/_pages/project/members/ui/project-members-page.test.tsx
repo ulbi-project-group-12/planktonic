@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { delay, HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { sessionStore, type ProjectGetByKey200 } from '@/shared/api';
+import { getProjectListMembersQueryKey, sessionStore, type ProjectGetByKey200 } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { routes } from '@/shared/config';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -544,6 +544,41 @@ describe('ProjectMembersSection role, remove and leave', () => {
     });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
+
+  it.each([204, 404])(
+    'shows no access error while redirecting after a leave answered %i',
+    async (status) => {
+      let left = false;
+      mockProject({ memberRole: 'MEMBER', canManageMembers: false });
+      const gone = () =>
+        HttpResponse.json({ statusCode: 404, code: 'project.not_found' }, { status: 404 });
+      server.use(
+        http.get(PROJECT_URL, () => (left ? gone() : HttpResponse.json(projectFixture()))),
+        http.get(MEMBERS_URL, () => (left ? gone() : HttpResponse.json([ada, bob]))),
+        http.post(`${PROJECT_URL}/leave`, () => {
+          left = true;
+          return status === 204 ? new HttpResponse(null, { status }) : gone();
+        }),
+      );
+      const user = userEvent.setup();
+      const { queryClient } = renderWithApi(
+        <ProjectMembersSection workspaceSlug={SLUG} projectKey={KEY} />,
+      );
+
+      await user.click(await screen.findByRole('button', { name: 'Leave project' }));
+      const dialog = screen.getByRole('dialog', { name: 'Leave this project?' });
+      await user.click(within(dialog).getByRole('button', { name: 'Leave project' }));
+
+      await waitFor(() => {
+        expect(queryClient.getQueryState(getProjectListMembersQueryKey(SLUG, KEY))?.status).toBe(
+          'error',
+        );
+      });
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(routerReplaceMock).toHaveBeenCalledWith(routes.workspace(SLUG));
+      expect(screen.queryByText('No access to project members')).not.toBeInTheDocument();
+    },
+  );
 
   it('speaks Russian with accessible names and returns focus after closing a modal', async () => {
     mockProject();
