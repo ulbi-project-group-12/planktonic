@@ -6,6 +6,7 @@ import { configureRealtime } from './realtime.setup.js';
 import { RealtimeRelaySubscriber } from './realtime-relay.subscriber.js';
 import { RedisStreamsAdapter } from './redis-streams.adapter.js';
 import { RedisConnectionLifecycle } from './redis-connection.lifecycle.js';
+import { StreamLapWatch } from './stream-lap-watch.js';
 
 const { client, createAdapter, createClient } = vi.hoisted(() => ({
   client: {
@@ -37,6 +38,7 @@ function testApp() {
   const lifecycle = new RedisConnectionLifecycle();
   const register = vi.spyOn(lifecycle, 'register');
   const track = vi.spyOn(lifecycle, 'track');
+  const lapWatch = { watch: vi.fn(), onLapped: vi.fn() };
   const useWebSocketAdapter = vi.fn();
   const config = new ConfigService({ REDIS_URL: 'redis://127.0.0.1:6379' });
   const subscriber = { start: vi.fn(() => Promise.resolve()) };
@@ -48,10 +50,12 @@ function testApp() {
           ? 'test-api-1'
           : provider === RealtimeRelaySubscriber
             ? subscriber
-            : lifecycle,
+            : provider === StreamLapWatch
+              ? lapWatch
+              : lifecycle,
     useWebSocketAdapter,
   } as unknown as INestApplication;
-  return { app, register, track, useWebSocketAdapter, subscriber };
+  return { app, register, track, useWebSocketAdapter, subscriber, lapWatch };
 }
 
 describe('configureRealtime', () => {
@@ -108,12 +112,12 @@ describe('configureRealtime', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('routes the adapter duplicates through the lifecycle', async () => {
+  it('routes the adapter duplicates through the lifecycle and the lap watch', async () => {
     const originalDuplicate = client.duplicate;
     const copy = { isOpen: true, destroy: vi.fn() };
     originalDuplicate.mockReturnValueOnce(copy);
     client.connect.mockResolvedValueOnce(undefined);
-    const { app, track, subscriber } = testApp();
+    const { app, track, subscriber, lapWatch } = testApp();
 
     await configureRealtime(app);
 
@@ -122,6 +126,7 @@ describe('configureRealtime', () => {
     // The copies (the adapter's XREAD and sub connections, the relay) keep the offline queue.
     expect(originalDuplicate).toHaveBeenCalledExactlyOnceWith({ disableOfflineQueue: false });
     expect(track).toHaveBeenCalledExactlyOnceWith(copy);
+    expect(lapWatch.watch).toHaveBeenCalledExactlyOnceWith(copy);
   });
 
   it('bounds the relay subscription by the same startup deadline', async () => {

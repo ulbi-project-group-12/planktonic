@@ -6,6 +6,7 @@ import { INSTANCE_ID } from '../instance/instance-id.provider.js';
 import { RedisStreamsAdapter } from './redis-streams.adapter.js';
 import { RealtimeRelaySubscriber } from './realtime-relay.subscriber.js';
 import { RedisConnectionLifecycle } from './redis-connection.lifecycle.js';
+import { StreamLapWatch } from './stream-lap-watch.js';
 
 const REDIS_STARTUP_TIMEOUT_MS = 10_000;
 
@@ -14,6 +15,7 @@ export async function configureRealtime(app: INestApplication): Promise<void> {
 
   const config = app.get<ConfigService<Env, true>>(ConfigService);
   const lifecycle = app.get(RedisConnectionLifecycle);
+  const lapWatch = app.get(StreamLapWatch);
 
   const redisUrl = config.get('REDIS_URL', { infer: true });
   const instanceId = app.get<string>(INSTANCE_ID);
@@ -49,15 +51,17 @@ export async function configureRealtime(app: INestApplication): Promise<void> {
     // The adapter duplicates the client for its read and sub connections; route every copy
     // through the lifecycle so shutdown bounds them as well. The copies keep the offline queue:
     // the adapter's XREAD loop retries at once on an error, so without the queue it would spin
-    // through an outage instead of waiting for the reconnect.
+    // through an outage instead of waiting for the reconnect. The lap watch follows the XREADs of
+    // every copy: only the adapter's reader sends any.
     const duplicate = redisClient.duplicate.bind(redisClient);
     redisClient.duplicate = ((overrides?: Parameters<typeof duplicate>[0]) => {
       const copy = duplicate({ ...overrides, disableOfflineQueue: false });
       lifecycle.track(copy);
+      lapWatch.watch(copy);
       return copy;
     }) as typeof redisClient.duplicate;
 
-    const adapter = new RedisStreamsAdapter(app, redisClient);
+    const adapter = new RedisStreamsAdapter(app, redisClient, lapWatch);
 
     app.useWebSocketAdapter(adapter);
 

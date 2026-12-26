@@ -10,6 +10,7 @@ import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { RealtimeRelaySubscriber } from '../../core/realtime/realtime-relay.subscriber.js';
 import { SessionSockets } from '../../core/realtime/session-sockets.js';
 import { RedisConnectionLifecycle } from '../../core/realtime/redis-connection.lifecycle.js';
+import { StreamLapWatch } from '../../core/realtime/stream-lap-watch.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { RealtimeDebugController } from './realtime-debug.controller.js';
 import { RealtimeGateway } from './realtime.gateway.js';
@@ -33,6 +34,7 @@ import { TypingHandlers } from './typing.gateway-handlers.js';
     { provide: LocalRealtimeEmitter, useExisting: RealtimeService },
     RealtimeRelaySubscriber,
     RedisConnectionLifecycle,
+    StreamLapWatch,
     PresenceConnection,
     PresenceRepository,
     PresenceService,
@@ -42,6 +44,7 @@ import { TypingHandlers } from './typing.gateway-handlers.js';
     RealtimePublisher,
     SessionSockets,
     RedisConnectionLifecycle,
+    StreamLapWatch,
     RealtimeRelaySubscriber,
     PresenceService,
   ],
