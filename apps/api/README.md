@@ -495,9 +495,10 @@ older worker that handles an edit itself updates the record without the newer st
 that is not repeated later. So a step should work from the whole event, not from what changed,
 wherever it can: then the next applied event of the pull request sets it right, as with the links to
 tasks. An automatic move is the exception: one that an older worker did not make is never made up
-for, since a person may have placed the card meanwhile; move it by hand. Reviews and check suites
-carry one fact each, so no later event does that for them: settled by a worker from before UL-323
-(`DONE` or `IGNORED`, `applied_at` empty), they are lost, and an approval dismissed meanwhile still
+for, since a person may have placed the card meanwhile; move it by hand. Check results
+that an older worker settled count with the next applied event of the pull request (UL-1033). A
+review carries one fact, so no later event does that for it: settled by a worker from before UL-323
+(`DONE` or `IGNORED`, `applied_at` empty), it is lost, and an approval dismissed meanwhile still
 shows. After the newer version is back, set them to `FAILED` and redeliver them in the App's
 settings on GitHub, which keeps deliveries for three days. Their order does not matter:
 
@@ -577,14 +578,26 @@ applied twice, as long as the pull request has a record. Exceptions are named be
 
 At most 100 reviewers per pull request and 100 suites per commit are kept, requests for changes and
 failures first. A record at the limit may have lost one, so it never says `APPROVED` or `SUCCESS`.
-Commits beyond the head and three more are forgotten without a trace: if the head goes back to one,
-only its later results count (UL-1033 closes this too).
 
 A review or a result of a pull request without a record is dropped (`DONE`): neither event can make
 the record, and nothing is asked from GitHub's REST API. A fork's suite names no pull request, so its
-result is dropped too when it comes before the push it is for. Until UL-1033 closes both gaps,
-`SUCCESS` can show while GitHub shows a failure; it also says nothing about suites still running. The
-locks are the same: `project_repos`, then the pull requests by id. A worker from before UL-323 that
+result is dropped too when it comes before the push it is for. Reviews from before the record stay
+lost; results do not:
+
+_Results that came earlier_ (UL-1033, `stored-results.ts`). Every applied `pull_request` event also
+reads the stored `check_suite` deliveries of the head commit, of the same repository and installation
+and in any status, and merges them by the rules above, under the lock of `project_repos`. So a check
+that failed before the pull request was opened counts, as does a fork's result from before its push
+and those of a commit that was forgotten (beyond the head and three more) and is the head again. The
+partial index `github_deliveries_check_suite_commit_idx` finds them.
+
+- The newest 200 deliveries of the commit are read. At that limit, or when a stored result cannot be
+  parsed, the commit gets a suite `0` with the conclusion `unread`, and `ci_state` is never `SUCCESS`.
+- Only what is stored counts. Nothing deletes deliveries today; once UL-1024 does, a result whose
+  delivery is gone is not found again, and `SUCCESS` can show although it was a failure. The same for
+  a delivery that never reached us, and for one that came through an earlier installation.
+
+`SUCCESS` also says nothing about suites still running. The locks are the same: `project_repos`, then the pull requests by id. A worker from before UL-323 that
 handles a push, after a rollback or while a deploy runs both, moves `head_sha` and leaves `ci_state` as
 it was, until the pull request's next event.
 

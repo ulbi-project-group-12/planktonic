@@ -5,7 +5,7 @@ import {
   type GithubEventHandler,
   HandlesGithubEvent,
 } from '../github-events.js';
-import { parseCheckSuitePayload } from './pull-request-payload.js';
+import { finishedSuiteOf, parseCheckSuitePayload } from './pull-request-payload.js';
 import {
   MAX_PULL_REQUESTS_PER_SUITE,
   PullRequestStatusRepository,
@@ -24,11 +24,11 @@ export class CheckSuiteHandler implements GithubEventHandler {
   constructor(private readonly statuses: PullRequestStatusRepository) {}
 
   async handle({ deliveryId, installationId, payload }: GithubDelivery): Promise<void> {
-    const { repository, check_suite: suite } = parseCheckSuitePayload(payload);
+    const event = parseCheckSuitePayload(payload);
+    const { repository, check_suite: suite } = event;
     if (installationId === null) throw new GithubDeliveryIgnored('no installation');
-    const { conclusion } = suite;
-    // GitHub's schema allows it; without a result there is nothing to keep.
-    if (conclusion === null) return;
+    const finished = finishedSuiteOf(event);
+    if (!finished) return;
 
     const result = await withoutValues(() =>
       this.statuses.applyCheckSuite({
@@ -40,12 +40,7 @@ export class CheckSuiteHandler implements GithubEventHandler {
           .filter(({ base }) => base.repo.id === repository.id)
           .slice(0, MAX_PULL_REQUESTS_PER_SUITE)
           .map(({ number }) => number),
-        suite: {
-          id: suite.id,
-          headSha: suite.head_sha,
-          conclusion,
-          updatedAt: suite.updated_at,
-        },
+        suite: finished,
       }),
     );
     if (!result) {

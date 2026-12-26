@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { withDeadlockRetry } from '../../../core/prisma/deadlock.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
-import type { Prisma } from '../../../generated/prisma/client.js';
+import { Prisma } from '../../../generated/prisma/client.js';
 import { type EventSource, lockConnection, markApplied } from './event-transaction.repository.js';
 import {
+  type CiSuites,
   CiSuitesSchema,
   ciStateOf,
   type FinishedSuite,
@@ -15,6 +16,7 @@ import {
   ReviewsSchema,
   reviewStateOf,
 } from './pull-request-status.js';
+import { MAX_STORED_RESULTS, mergeStoredResults, type StoredResult } from './stored-results.js';
 
 /** One commit can be the head of many pull requests; so many of them take a result at most. */
 export const MAX_PULL_REQUESTS_PER_SUITE = 100;
@@ -47,6 +49,43 @@ export async function syncReviewRequests(
   await tx.pullRequestReviewRequest.createMany({
     data: wanted.map((reviewer) => ({ ...reviewer, pullRequestId })),
   });
+}
+
+/**
+ * The stored `check_suite` deliveries of one commit, newest first (UL-1033), whatever their status:
+ * a result without a record is `DONE`, one from before the connection `IGNORED`. By the commit
+ * alone, since the suite of a fork names no pull request. The conditions on the event, the action
+ * and the commit are those of `github_deliveries_check_suite_commit_idx`, letter for letter.
+ */
+export const storedResultsQuery = (
+  { repoId, installationId }: Pick<EventSource, 'repoId' | 'installationId'>,
+  sha: string,
+) => Prisma.sql`
+  SELECT received_at AS "receivedAt",
+    jsonb_build_object(
+      'repository', jsonb_build_object('id', payload #> '{repository,id}'),
+      'check_suite', payload -> 'check_suite'
+    ) AS payload
+  FROM github_deliveries
+  WHERE event = 'check_suite' AND action = 'completed'
+    AND payload #>> '{check_suite,head_sha}' = ${sha}
+    AND payload #>> '{repository,id}' = ${String(repoId)}
+    AND installation_id = ${installationId}
+  ORDER BY received_at DESC
+  LIMIT ${MAX_STORED_RESULTS}`;
+
+/**
+ * The suites of a pull request with every stored result of its head. Call it while holding the
+ * `project_repos` row: a delivery stored too late to be read here finds the record afterwards.
+ */
+export async function withStoredResults(
+  tx: Prisma.TransactionClient,
+  source: EventSource,
+  headSha: string,
+  suites: CiSuites,
+): Promise<CiSuites> {
+  const results = await tx.$queryRaw<StoredResult[]>(storedResultsQuery(source, headSha));
+  return mergeStoredResults(suites, headSha, results);
 }
 
 /**

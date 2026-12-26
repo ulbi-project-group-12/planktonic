@@ -9,7 +9,7 @@ import type { TaskLinkChanges } from './pull-request-links.js';
 import { syncTaskLinks } from './pull-request-links.repository.js';
 import { automaticMove } from './pull-request-rules.js';
 import { CiSuitesSchema, ciStateOf, type Reviewer, ReviewsSchema } from './pull-request-status.js';
-import { syncReviewRequests } from './pull-request-status.repository.js';
+import { syncReviewRequests, withStoredResults } from './pull-request-status.repository.js';
 
 export interface PullRequestEvent {
   deliveryId: string;
@@ -109,7 +109,7 @@ export class PullRequestsRepository {
           FOR UPDATE`;
         const {
           id: pullRequestId,
-          ciSuites,
+          ciSuites: knownSuites,
           reviews,
           movesAt,
           ...stored
@@ -133,15 +133,24 @@ export class PullRequestsRepository {
         if (!next) {
           return { ...result, applied: false, prev, next: stored, links: null, moves: null };
         }
-        if (prev) {
-          // The checks of the commit it has now; they can have finished before this event came.
-          const ciState = ciStateOf(CiSuitesSchema.parse(ciSuites), next.headSha);
-          await tx.pullRequest.update({
-            where,
-            data: { ...next, ciState, movesAt: next.githubUpdatedAt },
-            select: { id: true },
-          });
-        }
+        // The checks of the commit it has now; they can have finished before this event came, or
+        // before the record. With every applied event, so that one makes up for an older worker.
+        const ciSuites = await withStoredResults(
+          tx,
+          event,
+          next.headSha,
+          CiSuitesSchema.parse(knownSuites),
+        );
+        await tx.pullRequest.update({
+          where,
+          data: {
+            ...next,
+            ciSuites,
+            ciState: ciStateOf(ciSuites, next.headSha),
+            movesAt: next.githubUpdatedAt,
+          },
+          select: { id: true },
+        });
         await syncReviewRequests(tx, pullRequestId, {
           listed: event.requestedReviewers,
           unrequested: event.unrequested,

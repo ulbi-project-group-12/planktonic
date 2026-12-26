@@ -187,8 +187,7 @@ function severity({ conclusion }: Suite): number {
 
 /**
  * The state of the checks of one commit. Only finished suites are known: the App receives
- * `check_suite.completed` alone, so this can be SUCCESS while another suite still runs, or when a
- * failure came before the pull request's record or, from a fork, before its push (UL-1033).
+ * `check_suite.completed` alone, so this can be SUCCESS while another suite still runs.
  */
 export function ciStateOf(suites: CiSuites, headSha: string): PrCiState | null {
   const found = Object.values(suites[headSha] ?? {}).map(severity);
