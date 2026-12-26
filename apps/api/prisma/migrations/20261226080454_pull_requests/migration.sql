@@ -1,8 +1,15 @@
 -- One record per pull request of a connected repository (UL-322); new and empty. The unique index
--- also serves the foreign key; the rows go with the connection.
+-- also serves the foreign key; the rows go with the connection. The two new columns of existing
+-- tables are ones the previous version neither reads nor has to write.
 
 -- CreateEnum
 CREATE TYPE "pr_state" AS ENUM ('OPEN', 'CLOSED', 'MERGED');
+
+-- AlterTable
+ALTER TABLE "project_repos" ADD COLUMN     "github_updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP;
+
+-- AlterTable
+ALTER TABLE "github_deliveries" ADD COLUMN     "applied_at" TIMESTAMPTZ(3);
 
 -- CreateTable
 CREATE TABLE "pull_requests" (

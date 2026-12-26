@@ -30,6 +30,7 @@ export class PullRequestEventsHandler implements GithubEventHandler {
 
     const result = await this.withoutValues(() =>
       this.pullRequests.applyEvent({
+        deliveryId,
         repoId: repository.id,
         installationId,
         number: pr.number,
@@ -41,19 +42,17 @@ export class PullRequestEventsHandler implements GithubEventHandler {
     if (!result) {
       throw new GithubDeliveryIgnored(`repository ${String(repository.id)} is not connected`);
     }
-    // An older event also carries an older name of the repository. Not `applied`: a retry of
-    // `opened` applies nothing, and its first attempt may have failed right here.
-    if (snapshot.githubUpdatedAt >= result.next.githubUpdatedAt) {
-      await this.withoutValues(() =>
-        this.pullRequests.refreshRepository(result.projectRepoId, {
-          fullName: repository.full_name,
-          isPrivate: repository.private,
-        }),
-      );
-    }
+    // Also when nothing was applied: this can be a retry whose first attempt failed right here.
+    await this.withoutValues(() =>
+      this.pullRequests.refreshRepository(result.projectRepoId, {
+        fullName: repository.full_name,
+        isPrivate: repository.private,
+        at: snapshot.githubUpdatedAt,
+      }),
+    );
     this.logger.debug(
       `GitHub delivery ${deliveryId}: pull request ${String(pr.number)} of repository ` +
-        `${String(repository.id)}, ${String(action)}, ${result.applied ? 'applied' : 'outdated'}`,
+        `${String(repository.id)}, ${String(action)}, ${result.applied ? 'applied' : 'unchanged'}`,
     );
   }
 

@@ -1,4 +1,4 @@
-import type { IncomingMessage } from 'node:http';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   BadRequestException,
   type INestApplication,
@@ -13,11 +13,7 @@ import {
 import { ApiExceptionFilter } from './core/errors/api-exception.filter.js';
 import type { TrustProxyFn } from './core/http/trusted-proxies.js';
 import { GithubAppService } from './modules/github/github-app.service.js';
-import {
-  guardWebhookBody,
-  isWebhookRequest,
-  WEBHOOK_BODY_LIMIT,
-} from './modules/github/webhook-body.js';
+import { guardWebhookBody, isAdmitted, WEBHOOK_BODY_LIMIT } from './modules/github/webhook-body.js';
 
 export const API_PREFIX = 'api';
 
@@ -33,16 +29,22 @@ const GITHUB_WEBHOOK_PATH = `/${API_PREFIX}/github/webhooks`;
  * full limit.
  */
 function readGithubWebhookAsBytes(app: INestApplication): void {
-  app.use(
-    guardWebhookBody({
-      path: GITHUB_WEBHOOK_PATH,
-      enabled: () => app.get(GithubAppService, { strict: false }).enabled,
-    }),
-  );
+  const guard = guardWebhookBody({
+    enabled: () => app.get(GithubAppService, { strict: false }).enabled,
+  });
+  // Through the router, as the controller's own route: whatever spelling of the path it takes for
+  // the webhook (letter case, a trailing slash) meets the guard first.
+  app
+    .getHttpAdapter()
+    .post(GITHUB_WEBHOOK_PATH, (request: IncomingMessage, response: ServerResponse, next) => {
+      guard(request, response, (error) => {
+        next?.(error);
+      });
+    });
   (app as NestExpressApplication).useBodyParser('raw', {
     limit: WEBHOOK_BODY_LIMIT,
     inflate: false,
-    type: (request: IncomingMessage) => isWebhookRequest(request, GITHUB_WEBHOOK_PATH),
+    type: isAdmitted,
   });
 }
 

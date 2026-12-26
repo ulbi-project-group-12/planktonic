@@ -1,12 +1,13 @@
 // UL-319: the three outcomes of a GitHub delivery job, over an in-memory delivery table and a
 // stub router. BullMQ's own retry loop is not run here: a job is the object the Worker passes to
 // `process`, with `attemptsMade` set as BullMQ sets it before each attempt.
-import { type Job, UnrecoverableError } from 'bullmq';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { DelayedError, type Job, UnrecoverableError } from 'bullmq';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GithubDeliveryRepository, StoredDelivery } from './github-delivery.repository.js';
 import type { GithubWebhookJob } from './github-delivery.service.js';
 import type { GithubEventRouter } from './github-event-router.js';
 import {
+  GITHUB_EVENT_STEPS,
   type GithubDelivery,
   GithubDeliveryIgnored,
   type GithubEventHandler,
@@ -114,6 +115,24 @@ describe('GithubWebhookProcessor (UL-319)', () => {
     expect(handler.seen.map(({ deliveryId }) => deliveryId)).toEqual([DELIVERY_ID]);
     expect(deliveries.row()).toMatchObject({ status: 'DONE', attempts: 1, lastError: null });
     expect(deliveries.row().processedAt).toBeInstanceOf(Date);
+  });
+
+  it('leaves a delivery of a newer version to a worker of that version (UL-322)', async () => {
+    deliveries.add('pull_request', 'opened');
+    const moveToDelayed = vi.fn(() => Promise.resolve());
+    const newer = Object.assign(job(), { moveToDelayed });
+    newer.data = { ...newer.data, steps: GITHUB_EVENT_STEPS + 1 };
+
+    const before = Date.now();
+    await expect(processor.process(newer, 'token')).rejects.toBeInstanceOf(DelayedError);
+    expect(moveToDelayed).toHaveBeenCalledExactlyOnceWith(expect.any(Number), 'token');
+    const [wakeAt] = moveToDelayed.mock.calls[0] as unknown as [number];
+    expect(wakeAt).toBeGreaterThan(before);
+    expect(handler.seen).toEqual([]);
+    expect(deliveries.row()).toMatchObject({ status: 'PENDING', attempts: 0 });
+
+    newer.data = { ...newer.data, steps: GITHUB_EVENT_STEPS };
+    await expect(processor.process(newer, 'token')).resolves.toBe('DONE');
   });
 
   it('marks a listed event without a handler yet DONE', async () => {

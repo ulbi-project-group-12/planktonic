@@ -31,7 +31,6 @@ export const DELIVERY_ID = /^[0-9a-f-]{1,64}$/i;
 const BODY_TIMEOUT_MS = 10_000;
 
 export interface WebhookBodyOptions {
-  path: string;
   /** Whether this stack has a GitHub App. */
   enabled: () => boolean;
   maxBodies?: number;
@@ -40,8 +39,11 @@ export interface WebhookBodyOptions {
 
 type Next = (error?: unknown) => void;
 
-export function isWebhookRequest(request: IncomingMessage, path: string): boolean {
-  return request.method === 'POST' && request.url?.split('?', 1)[0] === path;
+const admitted = new WeakSet<IncomingMessage>();
+
+/** Whether the guard let this request pass, so that its body may be read up to the limit. */
+export function isAdmitted(request: IncomingMessage): boolean {
+  return admitted.has(request);
 }
 
 /** The refusal the headers alone call for, or null. */
@@ -62,9 +64,8 @@ function refusal({ headers }: IncomingMessage, enabled: boolean) {
   return null;
 }
 
-/** Runs before the body parser; a request to any other route passes untouched. */
+/** The guard itself: mounted on the webhook route, before the body parsers. */
 export function guardWebhookBody({
-  path,
   enabled,
   maxBodies = MAX_BODIES,
   timeoutMs = BODY_TIMEOUT_MS,
@@ -77,10 +78,6 @@ export function guardWebhookBody({
     response: ServerResponse,
     next: Next,
   ): void {
-    if (!isWebhookRequest(request, path)) {
-      next();
-      return;
-    }
     // A refusal here or in the body parser comes before the request logger, which gives every other
     // answer its id and its line. For a request that passes, the logger sets the header again.
     const id = generateRequestId(
@@ -120,6 +117,7 @@ export function guardWebhookBody({
       clearTimeout(timer);
       held -= 1;
     });
+    admitted.add(request);
     next();
   };
 }

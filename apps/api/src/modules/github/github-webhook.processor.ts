@@ -1,11 +1,18 @@
 import { Processor } from '@nestjs/bullmq';
-import { type Job, UnrecoverableError } from 'bullmq';
+import { DelayedError, type Job, UnrecoverableError } from 'bullmq';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { QueueProcessor } from '../../core/queue/queue-processor.js';
 import { GithubDeliveryRepository } from './github-delivery.repository.js';
 import type { GithubWebhookJob } from './github-delivery.service.js';
 import { GithubEventRouter } from './github-event-router.js';
-import { GithubDeliveryIgnored, isHandledGithubEvent } from './github-events.js';
+import {
+  GITHUB_EVENT_STEPS,
+  GithubDeliveryIgnored,
+  isHandledGithubEvent,
+} from './github-events.js';
+
+/** How long a job waits for a worker that knows its steps. */
+const NEWER_WORKER_DELAY_MS = 15_000;
 
 /** How a job ended; the job's return value, for logs and tests. */
 export type GithubDeliveryResult = 'DONE' | 'IGNORED' | 'SKIPPED';
@@ -18,7 +25,8 @@ export type GithubDeliveryResult = 'DONE' | 'IGNORED' | 'SKIPPED';
  *   ticket by ticket);
  * - FAILED: the last of the job's attempts failed (5, exponential pauses, set by the route), or a
  *   handler threw `UnrecoverableError`; the row keeps the error and the attempt count.
- * A failure before the last attempt is thrown back to BullMQ, which retries it. A provider of
+ * A job queued by a newer version is put back, without an attempt, until a worker of that version
+ * takes it. A failure before the last attempt is thrown back to BullMQ, which retries it. A provider of
  * `WorkerModule` only (through `GithubWorkerModule`), so the api never runs it.
  */
 @Processor(QUEUES.githubWebhook)
@@ -30,8 +38,12 @@ export class GithubWebhookProcessor extends QueueProcessor {
     super();
   }
 
-  async process(job: Job<GithubWebhookJob>): Promise<GithubDeliveryResult> {
-    const { deliveryId } = job.data;
+  async process(job: Job<GithubWebhookJob>, token?: string): Promise<GithubDeliveryResult> {
+    const { deliveryId, steps = 0 } = job.data;
+    if (steps > GITHUB_EVENT_STEPS) {
+      await job.moveToDelayed(Date.now() + NEWER_WORKER_DELAY_MS, token);
+      throw new DelayedError();
+    }
     const delivery = await this.deliveries.find(deliveryId);
     // Gone, or settled by an earlier job of the same delivery: nothing to do twice.
     if (delivery?.status !== 'PENDING') {

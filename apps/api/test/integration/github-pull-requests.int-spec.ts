@@ -67,6 +67,8 @@ function connect(db: Prisma.TransactionClient, projectId: string) {
       repoId: REPO,
       fullName: 'Codertocat/Hello-World',
       isPrivate: false,
+      // Before the events of these tests.
+      githubUpdatedAt: new Date('2025-01-01T00:00:00Z'),
     },
   });
 }
@@ -229,6 +231,15 @@ describe('the record of a pull request on the stand (UL-322)', () => {
     });
   });
 
+  it('does not write an event again when its retry comes after another of the same second', async () => {
+    vi.spyOn(repository, 'refreshRepository').mockRejectedValueOnce(new Error('unreachable'));
+    const first = await store('edited', { pr: { title: 'First' } });
+    await expect(run(first)).rejects.toThrow('Pull request event not saved');
+    await expect(deliver('edited', { pr: { title: 'Second' } })).resolves.toBe('DONE');
+    await expect(run(first, 2)).resolves.toBe('DONE');
+    expect(await onlyRow()).toMatchObject({ title: 'Second' });
+  });
+
   it('keeps one row when two deliveries of a new pull request run at once', async () => {
     const ids = [await store('opened'), await store('edited', { at: 2, pr: { title: 'Edited' } })];
     await expect(Promise.all(ids.map((id) => run(id)))).resolves.toEqual(['DONE', 'DONE']);
@@ -268,6 +279,17 @@ describe('the record of a pull request on the stand (UL-322)', () => {
     ).resolves.toMatchObject({ status: 'IGNORED', lastError: null });
   });
 
+  it('finds the new connection when a reconnect finished while the event waited', async () => {
+    const id = await store('opened');
+    const result = await overtaken(async (tx) => {
+      await tx.projectRepo.deleteMany();
+      await connect(tx, projects[1]!);
+    }, id);
+    expect(result).toBe('DONE');
+    const { id: projectRepoId } = await stand.prisma.projectRepo.findFirstOrThrow();
+    expect(await onlyRow()).toMatchObject({ projectRepoId });
+  });
+
   it('gives an event to the project connected when it is processed', async () => {
     await deliver('opened');
     const late = await store('edited', { at: 2, pr: { title: 'Edited' } });
@@ -284,5 +306,24 @@ describe('the record of a pull request on the stand (UL-322)', () => {
     expect(await name()).toBe('acme/renamed');
     await deliver('edited', { at: 1, fullName: 'acme/before' });
     expect(await name()).toBe('acme/renamed');
+    // Nor with an older event of another pull request, which has no record to be older than.
+    await deliver('opened', { at: 1, number: 3, fullName: 'acme/before' });
+    expect(await name()).toBe('acme/renamed');
+  });
+
+  it('keeps the name of the newer event when the older one writes it last', async () => {
+    await deliver('opened', { at: 1 });
+    const { id } = await stand.prisma.projectRepo.findFirstOrThrow();
+    const write = (second: number, fullName: string) =>
+      repository.refreshRepository(id, {
+        fullName,
+        isPrivate: false,
+        at: new Date(Date.UTC(2026, 0, 1, 0, 0, second)),
+      });
+    await write(3, 'acme/newer');
+    await write(2, 'acme/older');
+    await expect(stand.prisma.projectRepo.findFirstOrThrow()).resolves.toMatchObject({
+      fullName: 'acme/newer',
+    });
   });
 });

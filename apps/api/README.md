@@ -451,7 +451,7 @@ answer well inside its 10-second limit (UL-318, `GithubDeliveryService`):
 
 - the row goes into `github_deliveries` with `INSERT … ON CONFLICT DO NOTHING` on the delivery id
   (`X-GitHub-Delivery`, the same on every redelivery), status `PENDING`, payload included;
-- the job goes to the `github.webhook` queue as `{ deliveryId, event }` with job id
+- the job goes to the `github.webhook` queue as `{ deliveryId, event, steps }` with job id
   `gh-<deliveryId>` (BullMQ 6 refuses a custom id with one `:`, so not `gh:` as architecture §10
   writes), 5 attempts with exponential backoff; the worker reads the payload from the row
   (UL-319);
@@ -481,13 +481,23 @@ change to the processor. A handler of an event or action §8 does not list stops
 startup. A retry runs every handler of the delivery again, so handlers must be idempotent. The
 message of an error is logged and stored in `last_error`: throw one that does not quote the payload.
 
+**Deploys.** A deploy replaces the api before the worker, and an old worker would settle a delivery
+`DONE` without the steps it does not know. So a job carries the api's `GITHUB_EVENT_STEPS`, and a
+worker with a lower number puts it back every 15 seconds until a newer worker takes it, also after
+the worker alone is rolled back. Every change that adds a handler or a step raises the number by one.
+Workers from before UL-322 do not know the rule. **On a stack that has no GitHub App yet, first bring
+every api and worker replica to a version with UL-322, and only then set the `GITHUB_APP_*`
+variables.**
+
 **Pull requests** (UL-322, `pull-requests/`). Every `pull_request` event carries the whole pull
 request, so each one brings the record in `pull_requests` (one row per repository and number) up to
 date by itself. An event belongs to the project whose `project_repos` row has both its
 `repository.id` and its `installation.id`. GitHub promises no order: an event older than the record
 (`updated_at`) changes nothing. That time has whole seconds, so events of one second are told apart
 by what cannot have happened (`nextSnapshot`): nothing precedes `opened`, a merge is final, only
-`reopened` opens a closed pull request. Otherwise the later arrival wins. Locks: the `project_repos`
+`reopened` opens a closed pull request. Otherwise the later arrival wins. A delivery is marked
+(`applied_at`) in the transaction that applied it, so its retry only finishes the steps after that.
+The repository's name and privacy follow the newest event (`project_repos.github_updated_at`). Locks: the `project_repos`
 row shared, then the pull request's row; `project_repos` is never updated in that transaction.
 
 ### Webhooks locally

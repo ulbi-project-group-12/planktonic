@@ -24,6 +24,14 @@ export const HANDLED_GITHUB_EVENTS: Readonly<Record<string, readonly string[]>> 
   installation_repositories: ['added', 'removed'],
 };
 
+/**
+ * What this version of the code does with a delivery, as a number. The api writes its own into the
+ * job, and a worker of an older version leaves such a job to a newer one instead of settling it
+ * without the new steps (a deploy replaces the api first). **Raise it by one in every change that
+ * adds a handler or gives one a new step.** 1: the pull request record (UL-322).
+ */
+export const GITHUB_EVENT_STEPS = 1;
+
 /** Whether §8 lists this event and action. */
 export function isHandledGithubEvent(event: string, action: string | null): boolean {
   const actions = HANDLED_GITHUB_EVENTS[event];

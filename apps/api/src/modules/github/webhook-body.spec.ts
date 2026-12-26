@@ -9,7 +9,6 @@ import { guardWebhookBody, WEBHOOK_BODY_LIMIT } from './webhook-body.js';
 
 const DELIVERY = '72d3162e-cc78-11e3-81ab-4c9367dc0958';
 const REQUEST_ID = 'unit-request-1';
-const PATH = '/api/github/webhooks';
 const SIGNED = {
   'content-type': 'application/json',
   'x-hub-signature-256': `sha256=${'a'.repeat(64)}`,
@@ -25,7 +24,7 @@ let warnings: unknown[];
 const clients: ClientRequest[] = [];
 
 async function listen(options: { maxBodies?: number; timeoutMs?: number } = {}) {
-  const guard = guardWebhookBody({ path: PATH, enabled: () => enabled, ...options });
+  const guard = guardWebhookBody({ enabled: () => enabled, ...options });
   server = createServer((request, response) => {
     guard(request, response, (error) => {
       // The parser behind the guard refuses some bodies itself.
@@ -62,9 +61,9 @@ afterEach(async () => {
 });
 
 /** Sends the headers and no body; `status` is the answer, or `closed` without one. */
-function open(headers: Record<string, string | number> = {}, method = 'POST', path = PATH) {
+function open(headers: Record<string, string | number> = {}) {
   const { port } = server.address() as AddressInfo;
-  const client = httpRequest({ port, host: '127.0.0.1', method, path, headers });
+  const client = httpRequest({ port, host: '127.0.0.1', method: 'POST', headers });
   clients.push(client);
   const status = new Promise<number | 'closed'>((resolve) => {
     client.on('response', (response) => {
@@ -181,17 +180,5 @@ describe('guardWebhookBody', () => {
     await listen({ timeoutMs: 50 });
     workMs = 150;
     await expect(complete()).resolves.toBe(202);
-  });
-
-  it('lets every other route and method pass', async () => {
-    await listen({ maxBodies: 0 });
-    for (const [method, path] of [
-      ['POST', '/api/auth/login'],
-      ['GET', PATH],
-    ] as const) {
-      const { client, status } = open({}, method, path);
-      client.end();
-      await expect(status).resolves.toBe(202);
-    }
   });
 });

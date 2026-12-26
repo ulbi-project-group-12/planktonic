@@ -57,6 +57,9 @@ model ProjectRepo {
   /// `owner/name` as GitHub last gave it.
   fullName        String         @map("full_name") @db.VarChar(200)
   isPrivate       Boolean        @map("is_private")
+  /// As of when `full_name` and `is_private` are true: the connection, then the `updated_at` of the
+  /// newest event. An older event does not write them.
+  githubUpdatedAt DateTime       @default(now()) @map("github_updated_at") @db.Timestamptz(3)
   /// Where pull request messages go; null when that channel is gone: the connection stays.
   notifyChannelId String?        @map("notify_channel_id") @db.Uuid
   visibility      RepoVisibility @default(PROJECT)
@@ -138,6 +141,9 @@ model GithubDelivery {
   receivedAt     DateTime             @default(now()) @map("received_at") @db.Timestamptz(3)
   /// When the worker settled it (DONE, IGNORED or FAILED).
   processedAt    DateTime?            @map("processed_at") @db.Timestamptz(3)
+  /// Set in the transaction that brought our records up to date with this event: a later attempt
+  /// only finishes the steps after it.
+  appliedAt      DateTime?            @map("applied_at") @db.Timestamptz(3)
   /// Processing attempts made by the worker so far, failed ones included.
   attempts       Int                  @default(0)
   /// The last attempt's error message, for a FAILED delivery; never the payload.

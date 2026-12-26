@@ -4,6 +4,7 @@
 // by a recorder here: this file runs without a database; the real store has its own specs. The App's variables are set before AppModule loads (ConfigModule
 // validates them then); the key is generated here, never a real one.
 import { createHmac, generateKeyPairSync } from 'node:crypto';
+import { request as httpRequest } from 'node:http';
 import { type INestApplication, Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -228,18 +229,72 @@ describe('POST /api/github/webhooks', () => {
       }
     });
 
+    /** Sends `body` to a request target exactly as written; `fetch` would tidy it up. */
+    function post(target: string, body: string, headers: Record<string, string>) {
+      return new Promise<number>((resolve, reject) => {
+        const { port } = new URL(url);
+        const request = httpRequest(
+          {
+            host: '127.0.0.1',
+            port,
+            method: 'POST',
+            path: target,
+            headers: {
+              'content-type': 'application/json',
+              'x-github-event': 'pull_request',
+              'x-github-delivery': '72d3162e-cc78-11e3-81ab-4c9367dc0958',
+              ...headers,
+            },
+          },
+          (response) => {
+            response.resume();
+            resolve(response.statusCode ?? 0);
+          },
+        );
+        request.on('error', reject);
+        request.end(body);
+      });
+    }
+
+    it.each([
+      '/api/github/webhooks',
+      '/api/github/webhooks/',
+      '/API/GitHub/Webhooks',
+      '/api/github/webhooks?from=github',
+      'http://api.test/api/github/webhooks',
+    ])('guards %s, which the router sends to the webhook', async (target) => {
+      // Only the guard answers 415: without it the controller would say 401 to a body not read.
+      const text = { ...signed(BODY), 'content-type': 'text/plain' };
+      await expect(post(target, BODY, text)).resolves.toBe(415);
+      // And only its parser takes a body above the limit of the other routes.
+      const body = sized(300 * 1024);
+      await expect(post(target, body, signed(body))).resolves.toBe(202);
+    });
+
+    it.each([
+      '/api//github/webhooks',
+      '//api/github/webhooks',
+      '/api/github/webhooks//',
+      '/api/github%2Fwebhooks',
+      '/api/github/webhook%73',
+      '/api/github/./webhooks',
+    ])('leaves %s to the router, which knows no such route', async (target) => {
+      await expect(post(target, BODY, signed(BODY))).resolves.toBe(404);
+      expect(received).toEqual([]);
+    });
+
     it('leaves every other route its JSON parser and its 100 kB', async () => {
-      const post = (body: string) =>
+      const login = (body: string) =>
         fetch(url.replace('/github/webhooks', '/auth/login'), {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body,
         });
-      const parsed = await post('{"email":"not-an-email","password":7}');
+      const parsed = await login('{"email":"not-an-email","password":7}');
       expect(parsed.status).toBe(400);
       // The schema saw the fields, so the body was parsed.
       expect(await parsed.text()).toContain('"path":"password","code":"validation.invalid_type"');
-      expect((await post(sized(101 * 1024))).status).toBe(413);
+      expect((await login(sized(101 * 1024))).status).toBe(413);
     });
   });
 

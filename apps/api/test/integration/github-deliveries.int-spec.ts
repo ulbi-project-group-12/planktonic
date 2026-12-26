@@ -10,6 +10,7 @@ import type { Queue } from 'bullmq';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { INSTANCE_ID } from '../../src/core/instance/instance-id.provider.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
+import { GITHUB_EVENT_STEPS } from '../../src/modules/github/github-events.js';
 import { githubWebhookJobId } from '../../src/modules/github/github-delivery.service.js';
 import { WorkerModule } from '../../src/worker.module.js';
 import { fixtureBody } from '../fixtures/github-webhooks/send.js';
@@ -81,7 +82,11 @@ describe('POST /api/github/webhooks on the stand (UL-318)', () => {
       payload: JSON.parse(BODY) as unknown,
     });
     const job = await queue().getJob(githubWebhookJobId(DELIVERY_ID));
-    expect(job?.data).toEqual({ deliveryId: DELIVERY_ID, event: 'pull_request' });
+    expect(job?.data).toEqual({
+      deliveryId: DELIVERY_ID,
+      event: 'pull_request',
+      steps: GITHUB_EVENT_STEPS,
+    });
     expect(await job?.getState()).toBe('waiting');
     expect(await jobCount()).toBe(1);
   });
