@@ -621,6 +621,71 @@ describe('ProjectMembersSection role, remove and leave', () => {
     });
   });
 
+  it('closes the add dialog when a lost answer had added the person', async () => {
+    const state = mockProject();
+    server.use(
+      http.post(MEMBERS_URL, () => {
+        state.members = [...state.members, carol];
+        state.candidates = [];
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<ProjectMembersSection workspaceSlug={SLUG} projectKey={KEY} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Add' }));
+    const dialog = screen.getByRole('dialog');
+    await user.click(await within(dialog).findByRole('button', { name: 'Workspace member' }));
+    await user.click(await screen.findByRole('option', { name: 'Carol New' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByText('Carol New')).toBeInTheDocument();
+  });
+
+  it.each(['a lost answer', 'project.member_not_found'])(
+    'closes the remove dialog as done on %s',
+    async (kind) => {
+      const state = mockProject();
+      server.use(
+        http.delete(`${MEMBERS_URL}/:userId`, () => {
+          if (kind !== 'a lost answer') {
+            return HttpResponse.json({ statusCode: 404, code: kind }, { status: 404 });
+          }
+          state.members = [ada];
+          return HttpResponse.error();
+        }),
+      );
+      const user = userEvent.setup();
+      renderWithApi(<ProjectMembersSection workspaceSlug={SLUG} projectKey={KEY} />);
+
+      await user.click(await screen.findByRole('button', { name: 'Actions: Bob Member' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Remove' }));
+      const dialog = screen.getByRole('dialog');
+      await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    },
+  );
+
+  it('keeps the remove dialog and its failure on project.not_found', async () => {
+    mockProject();
+    server.use(
+      http.delete(`${MEMBERS_URL}/:userId`, () =>
+        HttpResponse.json({ statusCode: 404, code: 'project.not_found' }, { status: 404 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(<ProjectMembersSection workspaceSlug={SLUG} projectKey={KEY} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Actions: Bob Member' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Remove' }));
+    const dialog = screen.getByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+
+    expect(await within(dialog).findByText('Couldn’t remove the member')).toBeInTheDocument();
+  });
+
   it('speaks Russian with accessible names and returns focus after closing a modal', async () => {
     mockProject();
     const user = userEvent.setup();

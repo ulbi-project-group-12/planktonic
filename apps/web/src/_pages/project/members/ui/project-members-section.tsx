@@ -12,6 +12,7 @@ import {
   useRemoveProjectMember,
 } from '@/entities/project';
 import {
+  getApiErrorCode,
   hasApiStatus,
   isApiError,
   useApiErrorText,
@@ -165,6 +166,15 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
       },
     );
   };
+
+  // A lost answer: the re-read roster shows that the removal took place.
+  if (
+    removal?.isShown &&
+    removeMember.isError &&
+    !members.data.some((member) => member.userId === removal.member.userId)
+  ) {
+    setRemoval({ ...removal, isShown: false });
+  }
 
   const closeLeave = () => {
     if (leave.isPending) return;
@@ -367,6 +377,12 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
                     removedCloseRef.current = true;
                     setRemoval((current) => (current ? { ...current, isShown: false } : current));
                   },
+                  onError: (error) => {
+                    // Removed already (a repeat, or another administrator): done, not failed.
+                    if (getApiErrorCode(error)?.code !== 'project.member_not_found') return;
+                    removedCloseRef.current = true;
+                    setRemoval((current) => (current ? { ...current, isShown: false } : current));
+                  },
                 },
               );
             },
@@ -382,7 +398,7 @@ export function ProjectMembersSection({ workspaceSlug, projectKey }: ProjectMemb
             <Typography as="p" className="wrap-anywhere">
               {t('removeDialog.body', { name: removal.member.name })}
             </Typography>
-            {removeMember.isError ? (
+            {removeMember.isError && removal.isShown ? (
               <Alert
                 palette="danger"
                 title={t('removeDialog.failed')}

@@ -2,8 +2,12 @@
 
 import { useEffect, useId, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { useAddProjectMember, useProjectMemberCandidates } from '@/entities/project';
-import { isApiError, useApiErrorText } from '@/shared/api';
+import {
+  useAddProjectMember,
+  useProjectMemberCandidates,
+  useProjectMembers,
+} from '@/entities/project';
+import { hasApiStatus, isApiError, useApiErrorText } from '@/shared/api';
 import { Alert, Modal, Select, Skeleton, Typography } from '@/shared/ui';
 
 interface AddProjectMemberDialogProps {
@@ -39,6 +43,7 @@ export function AddProjectMemberDialog({
     isShown && canManageMembers,
   );
   const add = useAddProjectMember(workspaceSlug, projectKey);
+  const members = useProjectMembers(workspaceSlug, projectKey);
   const selected = candidates.data?.find((candidate) => candidate.userId === userId);
 
   // Revoked rights: the parent closes the window, and nothing of the attempt is kept.
@@ -50,6 +55,19 @@ export function AddProjectMemberDialog({
 
   // A refreshed list may drop the chosen person (added from another tab): `value` and `selected`
   // below resolve against the current list, so the Select shows empty and never submits a raw id.
+
+  // A lost answer: the re-read roster shows that the person was added. A 409 stays as it is.
+  const sentId = add.variables?.data.userId;
+  const joined =
+    add.isError &&
+    !hasApiStatus(add.error, 409) &&
+    (members.data?.some((member) => member.userId === sentId) ?? false);
+  if (joined && userId !== '') setUserId('');
+  useEffect(() => {
+    if (!joined) return;
+    reset();
+    onClose();
+  }, [joined, reset, onClose]);
 
   const close = () => {
     if (add.isPending) return;
