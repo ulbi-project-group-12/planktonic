@@ -367,7 +367,7 @@ every request (70 of 70 with 200 while api and web were replaced).
 
 **Promotion.** Staging always runs the newest green `main`. Production runs only what a human
 releases: publish a GitHub Release for a commit that has been on staging. A rollback is a
-release (or a re-run of the release workflow, which builds that commit again) of the previous tag.
+release (or a re-run of the release workflow, which builds that commit again and is possible for 30 days) of the previous tag.
 
 **Secrets** live in the GitHub environments, see "Deploy secrets" below. Every deploy shows up
 under the `staging` and `production` environments.

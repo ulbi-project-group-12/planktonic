@@ -638,8 +638,10 @@ older line would move it backwards, so deploys always name an explicit version (
   [docs/server-setup.md](docs/server-setup.md#deploys)).
   1. **Through GitHub Actions (the usual way):** open **Actions → release**, pick the run of the
      previous stable tag (e.g. `v0.1.0`) and click **Re-run all jobs**. It builds the images of
-     that commit again and pushes them; `scripts/deploy.sh` then pulls them, skips migrations that are already applied, replaces the `api` and `web`
-     replicas one generation at a time and checks `/api/health` on every api replica.
+     that commit again and pushes them; `scripts/deploy.sh` then pulls them, skips migrations that
+     are already applied, replaces the `api` and `web` replicas one generation at a time and checks
+     `/api/health` on every api replica. GitHub allows a re-run only within 30 days of the first
+     run: for an older release use the manual run with a token (step 2), or publish a new tag.
   2. **By hand over SSH (when GitHub is down):**
 
      ```sh
@@ -650,7 +652,7 @@ older line would move it backwards, so deploys always name an explicit version (
      ```
 
      The previous version is still on the server, so `--no-pull` needs no registry. An older one
-     has been removed: use step 1, or pull it by hand with a token that has `read:packages`. Run
+     has been removed: use step 1 (within its 30 days), or pull it by hand with a token that has `read:packages`. Run
      `read -rs TOKEN` alone and paste the token at its silent prompt (never type it into a
      command), then run the command above without `--no-pull` and with `printf '%s' "$TOKEN" |`
      in front of it, and `unset TOKEN`. `scripts/deploy.sh` reads it from stdin for one

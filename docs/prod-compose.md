@@ -316,16 +316,18 @@ Staging and production share the server's disk, and every deploy leaves its web 
   the deploy.
 
 Removed, oldest first: tags `sha-*` (builds) and `v<digit>*` (releases) of `${IMAGE_PREFIX}-web`
-and `-api`, except the 2 newest of each kind in each repository (by creation time). Also kept: any
+and `-api`, except, in each repository, the 2 newest builds by creation time and the 2 highest
+release versions (`v0.0.6` is above `v0.0.6-rc.3`). Also kept: any
 other tag, images of any container (running or stopped), the deployed tag, and for every stack in
-`/opt/app` its `APP_VERSION` and the tags in `.env.keep-tags`: `PREVIOUS` (before the last
-successful deploy), `REPLACING` (what the last started deploy replaced) and `FAILED` (the last
-failed migration, for `migrate resolve`). `scripts/deploy.sh` writes that file; do not edit it.
-Volumes, other images and the build cache are never touched.
+`/opt/app` its `APP_VERSION` and the tags in `.env.keep-tags`: `PREVIOUS` (the version
+replaced last that had not failed the deploy's health check), `REPLACING` (what the last started
+deploy replaced) and `FAILED` (the last failed migration, for `migrate resolve`).
+`scripts/deploy.sh` writes that file; do not edit it. Volumes, other images and the build cache are never touched.
 
 **A rollback to an older version** than the server keeps is a normal deploy of that tag, which
 pulls it from the registry. The `release` (production) and `staging` workflows pass their job's
-token for `docker login`, and build the images of that commit again before they deploy. By hand
+token for `docker login`, and build the images of that commit again before they deploy (GitHub
+allows a re-run only within 30 days). By hand
 over SSH, pipe a token with `read:packages` into `scripts/deploy.sh <tag>` if the packages are
 private (how, without leaving it in the shell history: the README's Rollback section): no
 registry login is stored on the server. Without the registry only a version that is
