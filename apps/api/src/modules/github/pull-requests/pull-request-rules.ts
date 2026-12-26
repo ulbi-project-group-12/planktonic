@@ -107,13 +107,22 @@ function moveToDone(change: PullRequestChange): AutomaticMove | null {
   const since = change.next.state === 'MERGED' ? mergedSince(change) : closedSince(change);
   return (
     since && {
-      taskIds: change.links.driving,
+      taskIds: drivenAtTheEnd(change),
       from: ['TODO', 'IN_PROGRESS', 'REVIEW'],
       to: 'DONE',
       since,
       onlyIf: isFinished,
     }
   );
+}
+
+/**
+ * The tasks the pull request drove when it was merged or closed. Only `closed` itself names them for
+ * certain: another event that shows the end first is from after it, so a key it adds may be too.
+ */
+function drivenAtTheEnd({ action, links }: PullRequestChange): string[] {
+  if (action === 'closed') return links.driving;
+  return links.driving.filter((id) => !links.newlyDriving.includes(id));
 }
 
 /**
@@ -140,10 +149,11 @@ const closedSince = ({ prev }: PullRequestChange): Date | null =>
  * only move backwards: it takes a task out of Review that GitHub has put there and nobody has moved
  * since. When that is not certain, the task stays.
  */
-function moveBack({ prev, next, links }: PullRequestChange): AutomaticMove | null {
+function moveBack(change: PullRequestChange): AutomaticMove | null {
+  const { prev, next } = change;
   if (prev?.state !== 'OPEN' || next.state !== 'CLOSED') return null;
   return {
-    taskIds: links.driving,
+    taskIds: drivenAtTheEnd(change),
     from: ['REVIEW'],
     to: 'IN_PROGRESS',
     since: null,

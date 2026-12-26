@@ -209,6 +209,14 @@ describe('a merge out of order (UL-327)', () => {
     expect(await status()).toEqual(['IN_PROGRESS', 1]);
   });
 
+  it('does not finish a task whose key was added after the merge, though the edit came first', async () => {
+    await open(2, 1, 'No key');
+    await deliver('edited', { at: 3, ...merged(2) });
+    expect(await stand.prisma.taskPullRequest.count()).toBe(1);
+    await merge(2, 2, 'No key');
+    expect(await status()).toEqual(['TODO', 0]);
+  });
+
   it('moves once when the merge comes before the opening', async () => {
     await merge();
     expect(await status()).toEqual(['DONE', 1]);

@@ -226,6 +226,23 @@ describe('a close out of order (UL-328)', () => {
     expect(await status()).toEqual(['REVIEW', 2]);
   });
 
+  it.each([
+    ['edited', 3, ['REVIEW', 1]],
+    ['closed', 2, ['IN_PROGRESS', 2]],
+  ] as const)(
+    'counts a new key only if the pull request had it when closed: %s comes first',
+    async (action, at, result) => {
+      await open(2);
+      await deliver('edited', { number: 2, at: 2, ...titled('No key') });
+      await open(3, 'No key');
+      await deliver(action, { number: 3, at, ...titled('WEB-1', CLOSED) });
+      expect(await status()).toEqual(result);
+      // Stale after the edit; the same second and no change after the close.
+      await close(3, action === 'edited' ? 'No key' : 'WEB-1');
+      expect(await status()).toEqual(result);
+    },
+  );
+
   it('does nothing when the pull request is first seen closed', async () => {
     await open(2);
     // Nothing drives the task now, but GitHub has moved it last.

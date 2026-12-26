@@ -261,6 +261,21 @@ describe('automaticMoves back to in progress (UL-328)', () => {
   });
 });
 
+describe('a key added after the end, by an edit that comes before `closed`', () => {
+  const links = { driving: ['old', 'added'], newlyDriving: ['added'] };
+
+  it.each([
+    ['merged', { next: MERGED, mergedAt: at(4) }],
+    ['closed', { next: CLOSED }],
+  ])('moves only the tasks it drove before: %s', (_, fields) => {
+    const tasks = (action: string) =>
+      automaticMoves(change({ ...fields, action, links }), RULES).map(({ taskIds }) => taskIds);
+    expect(new Set(tasks('edited').flat())).toEqual(new Set(['old']));
+    // `closed` carries the text as it was at the end.
+    expect(new Set(tasks('closed').flat())).toEqual(new Set(['old', 'added']));
+  });
+});
+
 describe('a change from before the connection', () => {
   const connectedAt = at(6);
   const added = { driving: ['a'], newlyDriving: ['a'] };
