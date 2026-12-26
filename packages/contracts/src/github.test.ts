@@ -90,4 +90,20 @@ describe('GitHub connection contracts (UL-313)', () => {
     }
     expect(parse({ notifyChannelId, repoId, visibility: 'SELECTED' }).success).toBe(false);
   });
+
+  it('changes the switches it names and no other, for the repository they were chosen for (UL-316)', () => {
+    const parse = (body: object) => UpdateGithubConnectionRequestSchema.safeParse(body);
+    const repoId = '7';
+    const one = { rules: { prMergedToDone: false }, repoId };
+    // No default may fill in the other switch: it would turn it on.
+    expect(parse(one).data).toStrictEqual(one);
+    expect(parse({ rules: { prOpenedToReview: true, later: 1 }, repoId }).data).toStrictEqual({
+      rules: { prOpenedToReview: true },
+      repoId,
+    });
+    expect(parse({ rules: { prMergedToDone: false } }).error?.issues[0]?.path).toEqual(['repoId']);
+    for (const rules of [{}, { later: true }, { prMergedToDone: 'false' }, null]) {
+      expect(parse({ rules, repoId }).success).toBe(false);
+    }
+  });
 });
