@@ -314,17 +314,25 @@ Staging and production share the server's disk, and every deploy leaves its web 
   images (10 of web, 10 of api) within about two minutes. A failure is logged and does not fail
   the deploy.
 
-Removed: tags `sha-*` of `${IMAGE_PREFIX}-web` and `-api`, oldest first. Kept: the 10 newest of
-each (by creation time), every release tag `v*` and any other tag, images of any container
-(running or stopped), the deployed tag, and for every stack in `/opt/app` its `APP_VERSION` and
-the tags in `.env.keep-tags`: `PREVIOUS` (before the last successful deploy) and `FAILED` (the
-last failed migration, for `migrate resolve`). `scripts/deploy.sh` writes that file; do not edit
-it. Volumes, other images and the build cache are never touched. A removed image can be pulled
-again from the registry (a manual rollback to an older tag needs `docker login`).
+Removed, oldest first: tags `sha-*` (builds) and `v<digit>*` (releases) of `${IMAGE_PREFIX}-web`
+and `-api`, except the 2 newest of each kind in each repository (by creation time). Also kept: any
+other tag, images of any container (running or stopped), the deployed tag, and for every stack in
+`/opt/app` its `APP_VERSION` and the tags in `.env.keep-tags`: `PREVIOUS` (before the last
+successful deploy), `REPLACING` (what the last started deploy replaced) and `FAILED` (the last
+failed migration, for `migrate resolve`). `scripts/deploy.sh` writes that file; do not edit it.
+Volumes, other images and the build cache are never touched.
+
+**A rollback to an older version** than the server keeps is a normal deploy of that tag, which
+pulls it from the registry. The `release` (production) and `staging` workflows pass their job's
+token for `docker login`, and build the images of that commit again before they deploy. By hand
+over SSH, pipe a token with `read:packages` into `scripts/deploy.sh <tag>` if the packages are
+private: no registry login is stored on the server. Without the registry only a version that is
+still on the server can be deployed, with `scripts/deploy.sh <tag> --no-pull`.
 
 A cleanup of one stack can run during a deploy of another. It reads those files again before
-every removal, but a tag written between the read and the removal can still go: Compose then
-pulls it again, and that deploy fails only if the registry cannot be reached.
+every removal, but an older tag that is still on the server and is written between the read and the
+removal can still go: Compose then pulls it again, and that deploy fails only if the registry
+cannot be reached or needs a login it was not given.
 
 **By hand**, when the disk is filling up (alert "Root disk above 85% full") or a deploy stopped
 for lack of space:
