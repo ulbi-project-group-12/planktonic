@@ -547,3 +547,141 @@ describe('useFileUploads retry after a lost answer of complete (UL-827)', () => 
     expect(result.current.uploads).toEqual([]);
   });
 });
+
+describe('useFileUploads with a limit, and retryAll (UL-867)', () => {
+  const OTHER = '00000000-0000-7000-8000-000000000002';
+  const files = (count: number) =>
+    Array.from({ length: count }, (_, index) => fileOf(`f${String(index)}.txt`, 5));
+  const setUp = (calls: UploadTransport, max?: number) =>
+    renderHook(({ id }) => useFileUploads({ channelId: id }, calls, { max }), {
+      initialProps: { id: CHANNEL },
+    });
+  const never = () => new Promise<never>(() => undefined);
+
+  it('takes files up to the limit, also from two calls in a row', () => {
+    const calls = transport({ createUploadUrl: vi.fn(never) });
+    const { result } = setUp(calls, 10);
+    const answers: unknown[] = [];
+    act(() => {
+      answers.push(result.current.add(files(6)), result.current.add(files(6)));
+    });
+    expect(answers).toEqual([
+      { added: 6, skipped: 0 },
+      { added: 4, skipped: 2 },
+    ]);
+    expect(result.current.uploads).toHaveLength(10);
+    expect(calls.createUploadUrl).toHaveBeenCalledTimes(10);
+  });
+
+  it('frees a place on remove, clear and a switch of the channel', () => {
+    const { result, rerender } = setUp(transport({ createUploadUrl: vi.fn(never) }), 2);
+    const add = (count: number) => {
+      let answer: unknown;
+      act(() => {
+        answer = result.current.add(files(count));
+      });
+      return answer;
+    };
+    expect(add(3)).toEqual({ added: 2, skipped: 1 });
+    act(() => {
+      result.current.remove(result.current.uploads[0]!.localId);
+    });
+    expect(add(2)).toEqual({ added: 1, skipped: 1 });
+    act(() => {
+      result.current.clear();
+    });
+    expect(add(2)).toEqual({ added: 2, skipped: 0 });
+    rerender({ id: OTHER });
+    expect(result.current.uploads).toEqual([]);
+    expect(add(2)).toEqual({ added: 2, skipped: 0 });
+  });
+
+  it('does not bring the rows of a channel back with it', () => {
+    const { result, rerender } = setUp(transport({ createUploadUrl: vi.fn(never) }), 2);
+    act(() => {
+      result.current.add(files(2));
+    });
+    rerender({ id: OTHER });
+    rerender({ id: CHANNEL });
+    expect(result.current.uploads).toEqual([]);
+    act(() => {
+      result.current.add(files(3));
+    });
+    expect(result.current.uploads).toHaveLength(2);
+  });
+
+  it('has no limit by default', () => {
+    const { result } = setUp(transport({ createUploadUrl: vi.fn(never) }));
+    act(() => {
+      expect(result.current.add(files(12))).toEqual({ added: 12, skipped: 0 });
+    });
+    expect(result.current.uploads).toHaveLength(12);
+  });
+
+  it('shows a late answer for the channel left in no other one', async () => {
+    let answer: ((file: FileResponse) => void) | undefined;
+    const complete = vi.fn<UploadTransport['complete']>(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { result, rerender } = setUp(transport({ complete }), 10);
+    act(() => {
+      result.current.add(files(1));
+    });
+    await waitFor(() => {
+      expect(answer).toBeDefined();
+    });
+    rerender({ id: OTHER });
+    await act(async () => {
+      answer?.(stored);
+      await Promise.resolve();
+    });
+    expect(result.current.uploads).toEqual([]);
+  });
+
+  it('retries all files a retry can help, but none still held by a rate limit', async () => {
+    const attempts: string[] = [];
+    let broken = true;
+    const calls = transport({
+      createUploadUrl: vi.fn<UploadTransport['createUploadUrl']>(({ name }) => {
+        attempts.push(name);
+        if (!broken) return Promise.resolve(issued);
+        return Promise.reject(
+          name === 'held.txt'
+            ? new ApiError(429, { code: 'request.too_many', retryAfterMs: 60_000 })
+            : new TypeError('Failed to fetch'),
+        );
+      }),
+    });
+    const { result } = setUp(calls, 10);
+    act(() => {
+      result.current.add([
+        fileOf('a.txt', 5),
+        fileOf('held.txt', 5),
+        fileOf('huge.txt', FILE_MAX_SIZE_BYTES + 1),
+        fileOf('b.txt', 5),
+      ]);
+    });
+    await waitFor(() => {
+      expect(result.current.uploads.every(({ status }) => status === 'error')).toBe(true);
+    });
+    broken = false;
+    attempts.length = 0;
+    act(() => {
+      result.current.retryAll();
+      // A second press finds nothing left to retry.
+      result.current.retryAll();
+    });
+    expect(attempts).toEqual(['a.txt', 'b.txt']);
+    await waitFor(() => {
+      expect(result.current.uploads.map(({ status }) => status)).toEqual([
+        'ready',
+        'error',
+        'error',
+        'ready',
+      ]);
+    });
+  });
+});

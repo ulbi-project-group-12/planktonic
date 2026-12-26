@@ -3,6 +3,7 @@
 import { useFormatter, useTranslations } from 'next-intl';
 import {
   type RefObject,
+  useCallback,
   useEffect,
   useId,
   useImperativeHandle,
@@ -13,7 +14,7 @@ import {
   type SubmitEvent,
 } from 'react';
 import { LoaderCircle, Lock, Paperclip, Send } from 'lucide-react';
-import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
+import { MESSAGE_ATTACHMENTS_MAX, MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
 import { useChannelMembers } from '@/entities/channel';
 import { getSessionStamp, useAuthMe } from '@/shared/api';
 import { cn, uuidv7 } from '@/shared/lib';
@@ -123,16 +124,31 @@ export function MessageComposer({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const {
     uploads,
-    add: addFiles,
+    add: addUploads,
     remove: removeUpload,
     retry: retryUpload,
+    retryAll: retryAllUploads,
     clear: clearUploads,
-  } = useFileUploads({ channelId });
-  // Files go with the message once uploaded (UL-263); a send waits while any is still uploading.
+  } = useFileUploads({ channelId }, undefined, { max: MESSAGE_ATTACHMENTS_MAX });
+  // How many files of the last pick or drop did not fit into the message (UL-867), per channel:
+  // the composer is not remounted when the channel changes.
+  const [skipped, setSkipped] = useState({ channelId, count: 0, pick: 0 });
+  // Not over an empty list: a channel left and opened again has no files any more.
+  const skippedCount = skipped.channelId === channelId && uploads.length > 0 ? skipped.count : 0;
+  const addFiles = useCallback(
+    (files: Iterable<File>) => {
+      const { skipped: count } = addUploads(files);
+      setSkipped(({ pick }) => ({ channelId, count, pick: pick + 1 }));
+    },
+    [addUploads, channelId],
+  );
+  // Files go with the message once uploaded (UL-263); a send waits while any is still uploading,
+  // and while any failed: the message must not go out without it unnoticed (UL-867).
   const readyFileIds = uploads.flatMap((upload) =>
     upload.status === 'ready' ? [upload.file.id] : [],
   );
   const uploading = uploads.some((upload) => upload.status === 'uploading');
+  const failedCount = uploads.filter((upload) => upload.status === 'error').length;
   useImperativeHandle(addFilesRef, () => addFiles, [addFiles]);
   // A thread reply carries no files (UL-242), so a composer with its own send shows no file UI.
   const filesAllowed = onSubmitMessage === undefined;
@@ -182,14 +198,29 @@ export function MessageComposer({
   const showCounter = length >= COUNTER_THRESHOLD;
   const trimmed = draft.trim();
   const sendDisabled =
-    isArchived || (trimmed === '' && readyFileIds.length === 0) || overLimit || uploading;
+    isArchived ||
+    (trimmed === '' && readyFileIds.length === 0) ||
+    overLimit ||
+    uploading ||
+    failedCount > 0;
+  const sendWaitText = isArchived
+    ? null
+    : failedCount > 0
+      ? t('sendWaitsForFiles', { count: failedCount })
+      : uploading
+        ? t('sendWaitsForUploads')
+        : null;
   const inputDisabled = isArchived;
   // A scheduled message is text only (UL-201: no attachments), so files in the composer, ready or
   // not, keep it off until they are sent or removed.
   const scheduleDisabled = sendDisabled || trimmed === '' || uploads.length > 0;
 
   const lengthErrorId = `${textareaId}-length`;
-  const describedBy = overLimit ? lengthErrorId : undefined;
+  const sendWaitId = `${textareaId}-send-wait`;
+  const describedBy =
+    [overLimit ? lengthErrorId : null, sendWaitText === null ? null : sendWaitId]
+      .filter((id) => id !== null)
+      .join(' ') || undefined;
 
   const adjustHeight = () => {
     const textarea = textareaRef.current;
@@ -291,6 +322,7 @@ export function MessageComposer({
         },
       });
       clearUploads();
+      setSkipped({ channelId, count: 0, pick: 0 });
     }
     // Receivers drop the indicator on this message's `message:new`; the next keystroke starts anew.
     typing.sent();
@@ -506,10 +538,29 @@ export function MessageComposer({
           <div className="max-desktop-s:order-1 max-desktop-s:min-w-0 max-desktop-s:basis-full">
             <ComposerAttachments
               uploads={uploads}
-              onRemove={removeUpload}
+              onRemove={(localId) => {
+                removeUpload(localId);
+                setSkipped({ channelId, count: 0, pick: 0 });
+              }}
               onRetry={retryUpload}
+              onRetryAll={retryAllUploads}
               compact
             />
+            {/* Mounted before it has a text, and the text anew for every pick: a screen reader
+                also reads out the same count twice. */}
+            <p
+              role="status"
+              className={cn(
+                'px-3 text-caption text-warning-hover dark:text-warning',
+                skippedCount > 0 && 'pb-1',
+              )}
+            >
+              {skippedCount > 0 ? (
+                <span key={skipped.pick}>
+                  {t('tooManyFiles', { max: MESSAGE_ATTACHMENTS_MAX, count: skippedCount })}
+                </span>
+              ) : null}
+            </p>
           </div>
         ) : null}
         <div className="flex items-center justify-between gap-2 px-3 py-2 max-desktop-s:contents">
@@ -545,9 +596,34 @@ export function MessageComposer({
               />
             </>
           ) : null}
-          <span className="hidden text-caption text-fg-muted desktop-s:inline">
-            {t('keyboardHint')}
-          </span>
+          {/* On a narrow screen the line under the files says why Send waits. */}
+          {sendWaitText !== null && failedCount > 0 ? (
+            // With the names: the failed rows may be scrolled out of the list.
+            <span
+              aria-hidden
+              data-testid="send-waits"
+              className="hidden min-w-0 flex-col text-caption text-danger desktop-s:flex"
+            >
+              <span className="truncate">
+                {t('filesNotUploaded', {
+                  failed: failedCount,
+                  total: uploads.length,
+                  names: uploads
+                    .filter((upload) => upload.status === 'error')
+                    .map((upload) => upload.name)
+                    .join(', '),
+                })}
+              </span>
+              <span className="truncate">{t('retryOrRemove')}</span>
+            </span>
+          ) : (
+            <span
+              aria-hidden={sendWaitText === null ? undefined : true}
+              className="hidden min-w-0 text-caption text-fg-muted desktop-s:inline"
+            >
+              {sendWaitText ?? t('keyboardHint')}
+            </span>
+          )}
           <div className="ml-auto flex items-center gap-2 max-desktop-s:order-4 max-desktop-s:gap-0.5">
             {showCounter ? (
               <span className={cn('text-caption text-fg-muted', overLimit && 'text-danger')}>
@@ -562,6 +638,7 @@ export function MessageComposer({
               data-loading={isSending || undefined}
               aria-busy={isSending || undefined}
               aria-label={isSending ? t('sending') : t('send')}
+              aria-describedby={sendWaitText === null ? undefined : sendWaitId}
             >
               {isSending ? <LoaderCircle className="animate-spin" /> : <Send className="inline" />}
               <span className="hidden desktop-s:inline">
@@ -580,6 +657,11 @@ export function MessageComposer({
           </div>
         </div>
       </div>
+      {filesAllowed ? (
+        <p id={sendWaitId} role="status" className="sr-only">
+          {sendWaitText}
+        </p>
+      ) : null}
       {overLimit ? (
         <p id={lengthErrorId} className="text-caption text-danger">
           {t('tooLong', { max: MESSAGE_BODY_MAX_LENGTH })}
