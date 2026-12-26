@@ -240,5 +240,7 @@ model GithubDelivery {
   lastError      String?              @map("last_error") @db.VarChar(1000)
 
   @@index([status, receivedAt])
+  // Raw SQL in the migration (UL-1033): github_deliveries_check_suite_commit_idx, the finished check
+  // suites by the commit in the payload.
   @@map("github_deliveries")
 }
