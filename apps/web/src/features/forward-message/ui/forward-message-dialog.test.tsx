@@ -355,17 +355,21 @@ describe('a lost answer (UL-1036)', () => {
       />,
     );
     const user = userEvent.setup();
-    const sendToSecret = async () => {
+    const pickSecret = async () => {
       await user.click(await screen.findByRole('button', { name: 'Send to' }));
       await user.click(await screen.findByRole('option', { name: '# secret' }));
+    };
+    const send = async () => {
       await user.click(screen.getByRole('button', { name: 'Forward' }));
       expect(await screen.findByText(WARNING)).toBeInTheDocument();
     };
-    await sendToSecret();
+    await pickSecret();
+    await send();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await pickSecret();
     expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
 
-    await sendToSecret();
+    await send();
     expect(sent[1]?.clientMsgId).not.toBe(sent[0]?.clientMsgId);
   });
 
