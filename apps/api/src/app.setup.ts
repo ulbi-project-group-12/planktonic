@@ -12,26 +12,37 @@ import {
 } from '@app/contracts';
 import { ApiExceptionFilter } from './core/errors/api-exception.filter.js';
 import type { TrustProxyFn } from './core/http/trusted-proxies.js';
+import { GithubAppService } from './modules/github/github-app.service.js';
+import {
+  guardWebhookBody,
+  isWebhookRequest,
+  WEBHOOK_BODY_LIMIT,
+} from './modules/github/webhook-body.js';
 
 export const API_PREFIX = 'api';
 
 const GITHUB_WEBHOOK_PATH = `/${API_PREFIX}/github/webhooks`;
-/** Above Express's 100 kB: a pull request with a long description in Cyrillic is larger (UL-322). */
-const GITHUB_WEBHOOK_BODY_LIMIT = '5mb';
 
 /**
  * Reads the body of the GitHub webhook route, and of no other, as bytes: `rawBody` is what the
- * signature is checked over, and the controller parses the JSON only after that check. It is
- * registered before Nest's own parsers, which skip a request that has been read; every other route
- * keeps them and their limit. (`useBodyParser('json')` would replace the parser of the whole api.)
- * A compressed body gets 415: GitHub sends none, and a small one could unpack to the full limit.
+ * signature is checked over, and the controller parses the JSON only after that check. The guard
+ * before it refuses what the headers alone can refuse and bounds the memory (webhook-body.ts).
+ * Both are registered before Nest's own parsers, which skip a request that has been read; every
+ * other route keeps them and their limit. (`useBodyParser('json')` would replace the parser of the
+ * whole api.) A compressed body gets 415: GitHub sends none, and a small one could unpack to the
+ * full limit.
  */
 function readGithubWebhookAsBytes(app: INestApplication): void {
+  app.use(
+    guardWebhookBody({
+      path: GITHUB_WEBHOOK_PATH,
+      enabled: () => app.get(GithubAppService, { strict: false }).enabled,
+    }),
+  );
   (app as NestExpressApplication).useBodyParser('raw', {
-    limit: GITHUB_WEBHOOK_BODY_LIMIT,
+    limit: WEBHOOK_BODY_LIMIT,
     inflate: false,
-    type: (request: IncomingMessage) =>
-      request.method === 'POST' && request.url?.split('?', 1)[0] === GITHUB_WEBHOOK_PATH,
+    type: (request: IncomingMessage) => isWebhookRequest(request, GITHUB_WEBHOOK_PATH),
   });
 }
 

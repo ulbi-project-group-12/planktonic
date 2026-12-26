@@ -437,10 +437,14 @@ signed request without `X-GitHub-Event`, `X-GitHub-Delivery` or a JSON object bo
 signature header is redacted from logs ([Logs](#logs)). Without the `GITHUB_APP_*` variables the
 route answers 503.
 
-This route alone takes a body of up to 5 MB (`app.setup.ts`, UL-322): a pull request with a long
-description is larger than the 100 kB of every other route, and GitHub does not send a refused event
-again. The body is read as bytes and parsed only once its signature is right. Above the limit it is
-413, compressed 415.
+This route alone takes a body of up to 2 MB (UL-322): a pull request with a long description is
+larger than the 100 kB of every other route, and GitHub does not send a refused event again. The
+memory for it is bounded (`webhook-body.ts`, which has the sums). Refused before the body is read:
+no App on this stack (503), no well-formed signature header (401), not `application/json` or
+compressed (415), a `Content-Length` above the limit (413; a body without one stops at the limit).
+At most 32 bodies are held at a time per process, each sent within 10 seconds; one more gets 503 and
+a warning in the log, and has to be redelivered by hand. The body is read as bytes and parsed only
+once its signature is right.
 
 A genuine delivery is recorded and queued, and the route does nothing else, so GitHub gets its
 answer well inside its 10-second limit (UL-318, `GithubDeliveryService`):

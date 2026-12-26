@@ -164,11 +164,28 @@ describe('POST /api/github/webhooks', () => {
       expect(received).toEqual([]);
     });
 
-    it('answers 413 above 5 MB, even to a signed delivery', async () => {
-      const body = sized(5 * MB + 1);
+    it('answers 413 above 2 MB, even to a signed delivery', async () => {
+      const body = sized(2 * MB + 1);
       expect((await deliver(body, signed(body))).status).toBe(413);
-      const largest = sized(5 * MB);
+      const largest = sized(2 * MB);
       expect((await deliver(largest, signed(largest))).status).toBe(202);
+    });
+
+    it('stops at the limit when the length is not announced', async () => {
+      const body = sized(2 * MB + 1);
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...signed(body) },
+        body: new Blob([body]).stream(),
+        duplex: 'half',
+      });
+      expect(response.status).toBe(413);
+    });
+
+    it('answers 401 with an error code before the body when nothing is signed', async () => {
+      const response = await deliver(sized(3 * MB));
+      expect(response.status).toBe(401);
+      expect(await response.json()).toMatchObject({ code: 'auth.unauthorized' });
     });
 
     it('answers 415 to a compressed body', async () => {
