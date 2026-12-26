@@ -1,10 +1,11 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type {
-  CompleteGithubConnectResponse,
-  ErrorCode,
-  GithubConnectionResponse,
+import {
+  type CompleteGithubConnectResponse,
+  type ErrorCode,
+  type GithubConnectionResponse,
+  RepoRulesSchema,
 } from '@app/contracts';
 import { AccessService } from '../../../core/access/access.service.js';
 import { appPublicUrl, type Env } from '../../../core/config/env.js';
@@ -86,7 +87,7 @@ export class GithubConnectService {
       canManage || (connected && (await this.access.canSeeRepo({ id: userId }, connected.id)));
     if (!visible) return { status: 'disconnected', canManage };
     if (connected) {
-      const { repoId, fullName, isPrivate, visibility, notifyChannel: channel } = connected;
+      const { repoId, fullName, isPrivate, notifyChannel: channel } = connected;
       // A workspace admin manages projects they are not in, and reads none of their channels.
       const known = channel && (await this.access.can({ id: userId }, 'channel.read', { channel }));
       return {
@@ -102,7 +103,13 @@ export class GithubConnectService {
           channel && known
             ? { id: channel.id, name: channel.name ?? '', isArchived: channel.archivedAt !== null }
             : null,
-        ...(canManage ? { visibility } : {}),
+        ...(canManage
+          ? {
+              visibility: connected.visibility,
+              rules: RepoRulesSchema.parse(connected.rules),
+              ruleTargets: await this.repos.findRuleTargets(project.projectId),
+            }
+          : {}),
       };
     }
     if (!this.enabled) return { status: 'unavailable', canManage };

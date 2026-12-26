@@ -182,6 +182,8 @@ const change = (target: Target, userId: string, notifyChannelId: string) =>
   send('PATCH', target, userId, '', { notifyChannelId });
 const showTo = (target: Target, userId: string, visibility: 'PROJECT' | 'CHANNEL') =>
   send('PATCH', target, userId, '', { visibility, repoId: '1' });
+const setRules = (target: Target, userId: string, rules: object) =>
+  send('PATCH', target, userId, '', { rules, repoId: '1' });
 const disconnect = (target: Target, userId: string) =>
   send('DELETE', target, userId, '/repository');
 const read = async (target: Target, userId: string) =>
@@ -393,6 +395,7 @@ describe('the repository of a project on the stand (UL-314)', () => {
       () => connect(at, at.admin.id, at.prs.id),
       () => change(at, at.admin.id, at.prs.id),
       () => showTo(at, at.admin.id, 'PROJECT'),
+      () => setRules(at, at.admin.id, { prMergedToDone: false }),
       () => disconnect(at, at.admin.id),
     ]) {
       const response = await overtaken(setRole('MEMBER'), write);
@@ -509,8 +512,62 @@ describe('the repository of a project on the stand (UL-314)', () => {
       expect(await errorOf(await connect(at, id, at.prs.id))).toEqual(answer);
       expect(await errorOf(await change(at, id, at.prs.id))).toEqual(answer);
       expect(await errorOf(await showTo(at, id, 'PROJECT'))).toEqual(answer);
+      expect(await errorOf(await setRules(at, id, { prMergedToDone: false }))).toEqual(answer);
       expect(await errorOf(await disconnect(at, id))).toEqual(answer);
     }
+  });
+
+  it('turns a move rule off and on, and names the column each move goes to (UL-316)', async () => {
+    const at = await fixture();
+    const { admin, member, web, prs } = at;
+    const column = (category: 'REVIEW' | 'DONE', name: string, position: string) =>
+      stand.prisma.boardColumn.create({ data: { projectId: web.id, category, name, position } });
+    expect(await errorOf(await setRules(at, admin.id, { prMergedToDone: false }))).toEqual([
+      404,
+      'github.not_connected',
+    ]);
+    expect((await connect(at, admin.id, prs.id)).status).toBe(204);
+    await expect(read(at, admin.id)).resolves.toMatchObject({
+      rules: { prOpenedToReview: true, prMergedToDone: true },
+      ruleTargets: { review: null, done: null },
+    });
+    // Not in the order of their positions.
+    await column('REVIEW', 'Second check', 'a2');
+    await column('REVIEW', 'First check', 'a1');
+    await column('DONE', 'Shipped', 'a3');
+    expect((await setRules(at, admin.id, { prOpenedToReview: false })).status).toBe(204);
+    await expect(read(at, admin.id)).resolves.toMatchObject({
+      rules: { prOpenedToReview: false, prMergedToDone: true },
+      ruleTargets: { review: { name: 'First check' }, done: { name: 'Shipped' } },
+    });
+    expect((await setRules(at, admin.id, { prOpenedToReview: true })).status).toBe(204);
+    expect((await read(at, admin.id)).rules?.prOpenedToReview).toBe(true);
+
+    // Who sees the repository but does not manage it gets no settings.
+    expect((await showTo(at, admin.id, 'PROJECT')).status).toBe(204);
+    const seen = await read(at, member.id);
+    expect(seen.status).toBe('connected');
+    expect(seen).not.toHaveProperty('rules');
+    expect(seen).not.toHaveProperty('ruleTargets');
+  });
+
+  it('two admins who turn different switches at once both win (UL-316)', async () => {
+    const at = await fixture();
+    expect((await connect(at, at.admin.id, at.prs.id)).status).toBe(204);
+    // The first change, held uncommitted with the row locked, as its own transaction would.
+    const response = await overtaken(
+      (tx) =>
+        tx.projectRepo.updateMany({
+          where: { projectId: at.web.id },
+          data: { rules: { prOpenedToReview: false, later: true } },
+        }),
+      () => setRules({ ...at, replica: 1 }, at.second.id, { prMergedToDone: false }),
+    );
+    expect(response.status).toBe(204);
+    const row = await stand.prisma.projectRepo.findUniqueOrThrow({
+      where: { projectId: at.web.id },
+    });
+    expect(row.rules).toEqual({ prOpenedToReview: false, prMergedToDone: false, later: true });
   });
 
   it('outlives its channel and the person who connected it, but not its project', async () => {
