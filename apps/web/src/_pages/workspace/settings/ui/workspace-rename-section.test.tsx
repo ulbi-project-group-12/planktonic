@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -129,10 +129,14 @@ describe('WorkspaceRenameSection (UL-747)', () => {
       expect(nameInput).toBeDisabled();
     });
     await user.type(nameInput, ' потеряется');
-    // jsdom keeps the focus on a field that became disabled; a browser drops it.
+    // jsdom keeps the focus on a field that became disabled, and its blur() does nothing; a browser
+    // drops it. Passing it through another field leaves the page as the browser does.
+    const address = screen.getByLabelText('Адрес');
     act(() => {
-      nameInput.blur();
+      address.focus();
+      address.blur();
     });
+    expect(document.body).toHaveFocus();
 
     held.answer();
     await waitFor(() => {
@@ -370,6 +374,10 @@ describe('WorkspaceRenameSection (UL-747)', () => {
     await user.click(screen.getByRole('button', { name: 'Сохранить' }));
 
     expect(await screen.findByText('Введите название пространства')).toBeVisible();
+    fireEvent.change(nameInput, { target: { value: 'x'.repeat(81) } });
+    expect(await screen.findByText('Название — не длиннее 80 символов')).toBeVisible();
+    fireEvent.change(nameInput, { target: { value: 'A\0B' } });
+    expect(await screen.findByText('Не должно содержать нулевой символ.')).toBeVisible();
     expect(patches).toBe(0);
   });
 

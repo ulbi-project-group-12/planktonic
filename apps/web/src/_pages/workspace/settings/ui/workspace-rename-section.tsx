@@ -5,13 +5,16 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef } from 'react';
 import { useForm, type FieldError } from 'react-hook-form';
-import { WORKSPACE_NAME_MAX_LENGTH } from '@app/contracts';
+import {
+  type UpdateWorkspaceRequest,
+  UpdateWorkspaceRequestSchema,
+  WORKSPACE_NAME_MAX_LENGTH,
+} from '@app/contracts';
 import { useUpdateWorkspace, useWorkspace } from '@/entities/workspace';
 import { getSessionStamp, hasApiStatus, isApiError, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { Alert, Button, Field, Input, Spinner, Typography } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
-import { workspaceRenameFormSchema, type WorkspaceRenameFormValues } from '../model/form-schema';
 
 /**
  * The rename section (UL-747). The workspace details are already warm — WorkspaceAccess fetched
@@ -64,8 +67,8 @@ function WorkspaceRenameForm({
     reset,
     setFocus,
     formState: { errors, isDirty },
-  } = useForm<WorkspaceRenameFormValues>({
-    resolver: zodResolver(workspaceRenameFormSchema),
+  } = useForm<UpdateWorkspaceRequest>({
+    resolver: zodResolver(UpdateWorkspaceRequestSchema),
     // `values` (not `defaultValues`) keeps an untouched field in step with a refetch that brings a
     // name changed elsewhere; an edited one keeps its input. Without `keepDirty` Save would
     // be disabled for a moment on such a refetch, and a click right then would be lost.
@@ -83,11 +86,13 @@ function WorkspaceRenameForm({
   }, [update.isPending, setFocus]);
 
   const fieldError = (error: FieldError | undefined) => {
-    if (!error?.message) return undefined;
-    const key = error.message as 'nameRequired' | 'nameTooLong';
-    return key === 'nameTooLong'
-      ? t('validation.nameTooLong', { max: WORKSPACE_NAME_MAX_LENGTH })
-      : t(`validation.${key}`);
+    if (!error) return undefined;
+    // The messages of the contract are English: `type` is the zod issue code, translated here.
+    if (error.type === 'too_small') return t('validation.nameRequired');
+    if (error.type === 'too_big') {
+      return t('validation.nameTooLong', { max: WORKSPACE_NAME_MAX_LENGTH });
+    }
+    return errorText({ code: 'validation.null_character' });
   };
 
   const clearMutationState = () => {
