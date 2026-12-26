@@ -34,6 +34,8 @@ export interface NewProjectRepo extends GithubRepository {
 export interface ConnectionChanges {
   notifyChannelId?: string | undefined;
   visibility?: RepoVisibility | undefined;
+  /** The repository they were chosen for: refused when another one is connected by now. */
+  repoId?: string | undefined;
 }
 
 /**
@@ -107,14 +109,15 @@ export class ProjectReposRepository {
 
   update(
     scope: ManagerScope,
-    { notifyChannelId, visibility }: ConnectionChanges,
+    { notifyChannelId, visibility, repoId }: ConnectionChanges,
     guards: RepoGuards,
-  ): Promise<'done' | ManageRefusal | 'not_connected' | 'channel_invalid'> {
+  ): Promise<'done' | ManageRefusal | 'not_connected' | 'repo_changed' | 'channel_invalid'> {
     const { projectId } = scope;
     return this.manage(scope, guards.canManage, async (tx, roles) => {
-      const [repo] = await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM project_repos WHERE project_id = ${projectId}::uuid FOR NO KEY UPDATE`;
+      const [repo] = await tx.$queryRaw<{ id: string; repoId: bigint }[]>`
+        SELECT id, repo_id AS "repoId" FROM project_repos WHERE project_id = ${projectId}::uuid FOR NO KEY UPDATE`;
       if (!repo) return 'not_connected';
+      if (repoId !== undefined && repo.repoId !== BigInt(repoId)) return 'repo_changed';
       if (
         notifyChannelId !== undefined &&
         !(await lockChannel(tx, scope, roles, notifyChannelId, guards))

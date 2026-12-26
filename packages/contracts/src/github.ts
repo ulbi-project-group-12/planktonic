@@ -65,13 +65,22 @@ export const ConnectGithubRepositoryRequestSchema = z.object({
 
 export type ConnectGithubRepositoryRequest = z.infer<typeof ConnectGithubRepositoryRequestSchema>;
 
-/** `PATCH …/github`: at least one field; an absent one stays as it is. */
+/** `PATCH …/github`: a channel, a visibility or both; an absent one stays as it is. */
 export const UpdateGithubConnectionRequestSchema = z
-  .object({ notifyChannelId: z.uuid().optional(), visibility: RepoVisibilitySchema.optional() })
+  .object({
+    notifyChannelId: z.uuid().optional(),
+    visibility: RepoVisibilitySchema.optional(),
+    /** The repository the change was chosen for; required with `visibility`. */
+    repoId: GithubIdSchema.optional(),
+  })
   .refine(
     ({ notifyChannelId, visibility }) => notifyChannelId !== undefined || visibility !== undefined,
     { message: 'At least one field must be provided' },
-  );
+  )
+  .refine(({ visibility, repoId }) => visibility === undefined || repoId !== undefined, {
+    path: ['repoId'],
+    message: 'Required with visibility',
+  });
 
 export type UpdateGithubConnectionRequest = z.infer<typeof UpdateGithubConnectionRequestSchema>;
 

@@ -544,23 +544,14 @@ export class AccessService {
    * between two requests. `projectRepoId` is `project_repos.id`, not GitHub's id.
    */
   async canSeeRepo(user: { id: string }, projectRepoId: string): Promise<boolean> {
-    const repo = await this.repository.findRepoAccess(projectRepoId);
-    if (!repo) return false;
-    const { workspaceId } = repo.project;
-    const workspaceRole = await this.getWorkspaceRole(user, workspaceId);
-    if (workspaceRole === null) return false;
-    const projectRole = await this.repository.findProjectRole(user.id, workspaceId, repo.projectId);
-    const channelRole =
-      repo.visibility === 'CHANNEL' && repo.notifyChannel
-        ? await this.repository.findChannelRole(user.id, repo.notifyChannel.id)
-        : null;
-    return this.canSeeRepoFacts({ repo, workspaceRole, projectRole, channelRole });
+    const facts = await this.repository.findRepoFacts(user.id, projectRepoId);
+    return facts !== null && this.canSeeRepoFacts(facts);
   }
 
   /**
-   * Everyone for whom `canSeeRepo` is true right now, by the same rule. People, not sessions: a
-   * support session shares its user's `user:{id}` room, so an event sent to these people must not
-   * carry the repository's data itself. Pass the transaction's client to decide inside it.
+   * Everyone for whom `canSeeRepo` is true right now, by the same rule. People, not sessions: their
+   * `user:{id}` rooms hold no support session (ADR-0007 §7.5), and whoever looks up the sessions of
+   * these people must leave those out. Pass the transaction's client to decide inside it.
    */
   async listRepoViewerIds(
     projectRepoId: string,

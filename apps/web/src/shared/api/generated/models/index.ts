@@ -1011,6 +1011,7 @@ export * from './githubUpdateConnection400StatusCode';
 export * from './githubUpdateConnection401';
 export * from './githubUpdateConnection403';
 export * from './githubUpdateConnection404';
+export * from './githubUpdateConnection409';
 export * from './githubUpdateConnectionBody';
 export * from './githubUpdateConnectionBodyVisibility';
 export * from './healthLive200';

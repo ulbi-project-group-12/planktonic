@@ -512,6 +512,7 @@ import type {
   GithubUpdateConnection401,
   GithubUpdateConnection403,
   GithubUpdateConnection404,
+  GithubUpdateConnection409,
   GithubUpdateConnectionBody,
   HealthLive200,
   HealthReady200,
@@ -9531,6 +9532,27 @@ export const getGithubUpdateConnectionResponseMock403 = (
 export const getGithubUpdateConnectionResponseMock404 = (
   overrideResponse: Partial<Extract<GithubUpdateConnection404, object>> = {},
 ): GithubUpdateConnection404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getGithubUpdateConnectionResponseMock409 = (
+  overrideResponse: Partial<Extract<GithubUpdateConnection409, object>> = {},
+): GithubUpdateConnection409 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -34976,6 +34998,36 @@ export const getGithubUpdateConnectionMockHandler404 = (
             : overrideResponse
           : getGithubUpdateConnectionResponseMock404(),
         { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getGithubUpdateConnectionMockHandler409 = (
+  overrideResponse?:
+    | GithubUpdateConnection409
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, GithubUpdateConnectionBody>
+        >[0],
+      ) => Promise<GithubUpdateConnection409> | GithubUpdateConnection409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ slug: string; key: string }, GithubUpdateConnectionBody>(
+    '*/api/workspaces/:slug/projects/:key/github',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string; key: string }, GithubUpdateConnectionBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getGithubUpdateConnectionResponseMock409(),
+        { status: 409 },
       );
     },
     options,

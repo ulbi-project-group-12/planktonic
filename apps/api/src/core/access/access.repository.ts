@@ -1,5 +1,12 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '../../generated/prisma/client.js';
+import {
+  type ChannelRole,
+  type ChannelType,
+  Prisma,
+  type ProjectRole,
+  type RepoVisibility,
+  type WsRole,
+} from '../../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 /**
@@ -85,17 +92,46 @@ export class AccessRepository {
     });
   }
 
-  /** What `canSeeRepo` decides on, read fresh on every check. */
-  async findRepoAccess(projectRepoId: string) {
-    return this.prisma.projectRepo.findUnique({
-      where: { id: projectRepoId },
-      select: {
-        projectId: true,
-        visibility: true,
-        project: { select: { workspaceId: true } },
-        notifyChannel: { select: { id: true, type: true, workspaceId: true, projectId: true } },
-      },
-    });
+  /**
+   * What `canSeeRepo` decides on: the connection, its channel and the person's roles, in one
+   * statement and so from one snapshot. Read apart, a channel the connection has just left could
+   * meet a membership of it that is newer. No role at all for a deactivated account (P-2).
+   */
+  async findRepoFacts(userId: string, projectRepoId: string) {
+    const [row] = await this.prisma.$queryRaw<
+      {
+        projectId: string;
+        visibility: RepoVisibility;
+        workspaceId: string;
+        channelId: string | null;
+        channelType: ChannelType | null;
+        channelProjectId: string | null;
+        workspaceRole: WsRole | null;
+        projectRole: ProjectRole | null;
+        channelRole: ChannelRole | null;
+      }[]
+    >`
+      SELECT r.project_id AS "projectId", r.visibility, p.workspace_id AS "workspaceId",
+        c.id AS "channelId", c.type AS "channelType", c.project_id AS "channelProjectId",
+        wm.role AS "workspaceRole", pm.role AS "projectRole", cm.role AS "channelRole"
+      FROM project_repos r
+      JOIN projects p ON p.id = r.project_id
+      LEFT JOIN channels c ON c.id = r.notify_channel_id AND c.workspace_id = p.workspace_id
+      LEFT JOIN users u ON u.id = ${userId}::uuid AND u.deactivated_at IS NULL
+      LEFT JOIN workspace_members wm ON wm.workspace_id = p.workspace_id AND wm.user_id = u.id
+      LEFT JOIN project_members pm ON pm.project_id = p.id AND pm.user_id = u.id
+      LEFT JOIN channel_members cm ON cm.channel_id = c.id AND cm.user_id = u.id
+      WHERE r.id = ${projectRepoId}::uuid
+    `;
+    if (!row) return null;
+    const { projectId, visibility, workspaceId, channelId, channelType, ...rest } = row;
+    const { channelProjectId, workspaceRole, projectRole, channelRole } = rest;
+    const notifyChannel =
+      channelId === null || channelType === null
+        ? null
+        : { id: channelId, type: channelType, workspaceId, projectId: channelProjectId };
+    const repo = { projectId, visibility, notifyChannel };
+    return { repo, workspaceRole, projectRole, channelRole };
   }
 
   async findChannelRole(userId: string, channelId: string) {

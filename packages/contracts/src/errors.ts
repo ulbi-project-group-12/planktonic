@@ -223,6 +223,7 @@ export const ERROR_MESSAGES = {
   'github.repo_not_accessible': 'This repository cannot be connected',
   'github.project_already_connected': 'This project already has a repository',
   'github.repo_already_connected': 'This repository is already connected to another project',
+  'github.repo_changed': 'Another repository is connected to this project now',
   'github.not_connected': 'No repository is connected to this project',
   'github.notify_channel_invalid': 'Pick an active channel of this project that you can read',
 

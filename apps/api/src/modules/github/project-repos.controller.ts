@@ -68,7 +68,7 @@ export class ProjectReposController {
   @ApiOperation({
     summary: 'Change the notification channel of the connected repository, or who sees it',
     description:
-      'At least one field. Under `CHANNEL` only the readers of the notification channel see the repository, and nobody while it has no channel.',
+      'A channel, a visibility or both; `visibility` needs the `repoId` it was chosen for. Under `CHANNEL` only the readers of the notification channel see the repository, and nobody while it has no channel.',
     operationId: 'Github_updateConnection',
   })
   @ApiNoContentResponse({ description: 'The connection is changed' })
@@ -76,6 +76,7 @@ export class ProjectReposController {
   @ApiZodResponse(401, 'Authentication required', unauthorized)
   @ApiZodResponse(403, 'Connecting GitHub forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'Project not found, or nothing is connected', HttpErrorResponse)
+  @ApiZodResponse(409, 'Another repository is connected by now', HttpErrorResponse)
   update(
     @Param({ schema: ProjectKeyParamsSchema }) { slug, key }: ProjectKeyParams,
     @Body({ schema: UpdateGithubConnectionRequestSchema }) body: UpdateGithubConnectionRequest,

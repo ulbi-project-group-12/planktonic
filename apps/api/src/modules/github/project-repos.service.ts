@@ -101,6 +101,8 @@ function settle(outcome: Outcome): void {
       throw apiError(403, 'github.manage_forbidden');
     case 'not_connected':
       throw apiError(404, 'github.not_connected');
+    case 'repo_changed':
+      throw apiError(409, 'github.repo_changed');
     case 'project_connected':
       throw apiError(409, 'github.project_already_connected');
     case 'repo_connected':

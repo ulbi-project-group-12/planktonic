@@ -526,6 +526,7 @@ import type {
   GithubUpdateConnection401,
   GithubUpdateConnection403,
   GithubUpdateConnection404,
+  GithubUpdateConnection409,
   GithubUpdateConnectionBody,
   HealthLive200,
   HealthReady200,
@@ -11388,7 +11389,7 @@ export const getGithubUpdateConnectionUrl = (slug: string, key: string) => {
 };
 
 /**
- * At least one field. Under `CHANNEL` only the readers of the notification channel see the repository, and nobody while it has no channel.
+ * A channel, a visibility or both; `visibility` needs the `repoId` it was chosen for. Under `CHANNEL` only the readers of the notification channel see the repository, and nobody while it has no channel.
  * @summary Change the notification channel of the connected repository, or who sees it
  */
 export const githubUpdateConnection = async (
@@ -11432,6 +11433,7 @@ export const getGithubUpdateConnectionMutationOptions = <
     | GithubUpdateConnection401
     | GithubUpdateConnection403
     | GithubUpdateConnection404
+    | GithubUpdateConnection409
   >,
   TContext = unknown,
 >(options?: {
@@ -11476,6 +11478,7 @@ export type GithubUpdateConnectionMutationError = ErrorType<
   | GithubUpdateConnection401
   | GithubUpdateConnection403
   | GithubUpdateConnection404
+  | GithubUpdateConnection409
 >;
 export type GithubUpdateConnectionMutationVariables = {
   slug: string;
@@ -11484,7 +11487,7 @@ export type GithubUpdateConnectionMutationVariables = {
 };
 
 /**
- * At least one field. Under `CHANNEL` only the readers of the notification channel see the repository, and nobody while it has no channel.
+ * A channel, a visibility or both; `visibility` needs the `repoId` it was chosen for. Under `CHANNEL` only the readers of the notification channel see the repository, and nobody while it has no channel.
  * @summary Change the notification channel of the connected repository, or who sees it
  */
 export const useGithubUpdateConnection = <
@@ -11493,6 +11496,7 @@ export const useGithubUpdateConnection = <
     | GithubUpdateConnection401
     | GithubUpdateConnection403
     | GithubUpdateConnection404
+    | GithubUpdateConnection409
   >,
   TContext = unknown,
 >(

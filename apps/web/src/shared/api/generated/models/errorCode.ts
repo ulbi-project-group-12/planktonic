@@ -189,6 +189,7 @@ export const ErrorCode = {
   githubrepo_not_accessible: 'github.repo_not_accessible',
   githubproject_already_connected: 'github.project_already_connected',
   githubrepo_already_connected: 'github.repo_already_connected',
+  githubrepo_changed: 'github.repo_changed',
   githubnot_connected: 'github.not_connected',
   githubnotify_channel_invalid: 'github.notify_channel_invalid',
   standupmanage_forbidden: 'standup.manage_forbidden',

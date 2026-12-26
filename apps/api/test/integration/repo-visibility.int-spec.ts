@@ -218,7 +218,7 @@ describe('who sees the repository of a project (UL-315)', () => {
     await at.connect('PROJECT', await at.channel('PRIVATE', at.web.id));
     await expect(statusFor(at, 'member')).resolves.toBe('connected');
     const narrow = (who: Person) =>
-      request(at, who, 'PATCH', '/WEB/github', { visibility: 'CHANNEL' });
+      request(at, who, 'PATCH', '/WEB/github', { visibility: 'CHANNEL', repoId: '7' });
     expect((await narrow('member')).status).toBe(403);
     expect((await narrow('outsider')).status).toBe(404);
     await expect(statusFor(at, 'member')).resolves.toBe('connected');
@@ -243,7 +243,7 @@ describe('who sees the repository of a project (UL-315)', () => {
       ['POST', '/connect', {}],
       ['POST', '/connect/complete', { ticket: 't'.repeat(43) }],
       ['PUT', '/repository', { repoId: '7', notifyChannelId: channelId }],
-      ['PATCH', '', { visibility: 'PROJECT' }],
+      ['PATCH', '', { visibility: 'PROJECT', repoId: '7' }],
       ['PATCH', '', { notifyChannelId: channelId }],
       ['DELETE', '/repository'],
     ];

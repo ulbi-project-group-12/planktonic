@@ -45,10 +45,15 @@ function setup(env: Partial<Env> = {}) {
       Promise.resolve(projectRoles[`${userId}:${projectId}`] ?? null),
     findChannelRole: (userId: string) =>
       Promise.resolve(channelMembers.has(userId) ? 'MEMBER' : null),
-    findRepoAccess: (id: string) =>
+    findRepoFacts: (userId: string, id: string) =>
       Promise.resolve(
         repo.connected?.id === id
-          ? { ...repo.connected, projectId: 'web', project: { workspaceId: 'acme-id' } }
+          ? {
+              repo: { ...repo.connected, projectId: 'web' },
+              workspaceRole: 'MEMBER',
+              projectRole: projectRoles[`${userId}:web`] ?? null,
+              channelRole: channelMembers.has(userId) ? 'MEMBER' : null,
+            }
           : null,
       ),
   } as unknown as AccessRepository);

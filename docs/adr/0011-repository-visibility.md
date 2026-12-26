@@ -13,6 +13,12 @@ those members who can read its notification channel. Workspace owners and admins
 manage the connection but see no pull request data, and the readers' own rights on GitHub are not
 checked.
 
+**This differs from the reference architecture** (`.planning/research/STACK.md` §8, "Private repos"),
+which asks for all of it at once: reading the project, reading the notification channel and passing
+`visibility`. Under it a project member outside a private notification channel never sees pull
+request data. Here they do under `PROJECT`, the default, and do not under `CHANNEL`. Accepting this
+ADR replaces that line; keeping the line means that only the `CHANNEL` rule remains.
+
 ## Context
 
 A project has at most one connected repository (`project_repos`, UL-314). Its name, pull request
@@ -54,13 +60,16 @@ installed on. So the rule is ours, and it has to be one rule for every place tha
 | archived           | its readers, as before  | Archiving keeps reading (ADR-0002 §5), and nobody can be invited to an archived `PRIVATE` channel while its members can still leave or be removed. Denying would hide nothing: they read the messages there. |
 | of another project | nobody                  | The API never stores one; the rule does not rely on that.                                                                                                                                                    |
 
-Every reader of the **current** notification channel therefore passes the rule under both values, so
-a pull request message in that channel needs no filter per reader. This does not hold for a former
-notification channel.
+Every reader of the **current** notification channel therefore passes the rule under both values in
+an ordinary session, so a pull request message in that channel needs no filter per person. Two cases
+are outside this. A support session may read a `PUBLIC` channel (ADR-0007 §7) but never repository
+data, so whatever attaches such data to a message must leave it out for support sessions itself
+(UL-330). And readers of a former notification channel may not pass.
 
 ### 3. The answer is never kept
 
-Each check reads the connection and the memberships from the database. There are two api replicas and
+Each check reads the connection and the memberships from the database in one query, so a channel
+from before a change is never combined with a membership from after it. There are two api replicas and
 rights change between requests, so the answer is not cached in memory, in Redis or in a token. A
 person removed from the project, the workspace or the private channel loses the data with their next
 request. The check makes no call to GitHub.
@@ -69,9 +78,10 @@ request. The check makes no call to GitHub.
 
 `PUT …/github/repository` takes an optional `visibility` (`PROJECT` when absent) and stores it in the
 same insert, so a repository connected as `CHANNEL` is never visible to the whole project in
-between. `PATCH …/github` changes it later. Both are under `project.repo.manage`, checked before the
-transaction and again inside it under the locks of UL-314. A project member without that right gets `403`, a person outside
-the project `404`.
+between. `PATCH …/github` changes it later and must name the repository it was chosen for (`repoId`):
+if another one has been connected since, the answer is `409` and nothing changes. Both are under
+`project.repo.manage`, checked before the transaction and again inside it under the locks of UL-314.
+A project member without that right gets `403`, a person outside the project `404`.
 
 ### 5. What a person who does not pass is told
 
@@ -92,7 +102,8 @@ time.
 - Everything that shows repository data asks this rule on the server: the task card's pull requests
   (UL-333), the task history (UL-329), linking by hand (UL-334), review requests (UL-339), link cards
   (UL-205), AI chunks (UL-395), numbers (UL-413) and notifications (UL-346). The channel message
-  (UL-330) relies on §2 and attaches live data only in the current notification channel.
+  (UL-330) relies on §2: live data only in the current notification channel, and never for a support
+  session.
 - A narrower setting stops new reads at once. It does not take back what was already delivered:
   messages stay in the channels they were posted to.
 - Moving the notification channel under `CHANNEL` moves the circle with it.

@@ -181,7 +181,7 @@ const connect = (target: Target, userId: string, notifyChannelId: string, repoId
 const change = (target: Target, userId: string, notifyChannelId: string) =>
   send('PATCH', target, userId, '', { notifyChannelId });
 const showTo = (target: Target, userId: string, visibility: 'PROJECT' | 'CHANNEL') =>
-  send('PATCH', target, userId, '', { visibility });
+  send('PATCH', target, userId, '', { visibility, repoId: '1' });
 const disconnect = (target: Target, userId: string) =>
   send('DELETE', target, userId, '/repository');
 const read = async (target: Target, userId: string) =>
@@ -451,7 +451,7 @@ describe('the repository of a project on the stand (UL-314)', () => {
       notifyChannelId: next.id,
     });
     const both = (notifyChannelId: string) =>
-      send('PATCH', at, admin.id, '', { visibility: 'PROJECT', notifyChannelId });
+      send('PATCH', at, admin.id, '', { visibility: 'PROJECT', repoId: '1', notifyChannelId });
     await expectInvalidChannel(await both(randomUUID()));
     await expect(stored()).resolves.toMatchObject({ visibility: 'CHANNEL' });
     expect((await both(prs.id)).status).toBe(204);
@@ -460,6 +460,26 @@ describe('the repository of a project on the stand (UL-314)', () => {
       notifyChannelId: prs.id,
     });
     expect((await send('PATCH', at, admin.id, '', {})).status).toBe(400);
+  });
+
+  it('a late change does not reach a repository connected since (UL-315)', async () => {
+    const at = await fixture();
+    expect((await connect(at, at.admin.id, at.prs.id)).status).toBe(204);
+    // Another admin replaces it, and keeps the new one to the channel.
+    expect((await disconnect(at, at.second.id)).status).toBe(204);
+    const next = { repoId: '2', notifyChannelId: at.prs.id, visibility: 'CHANNEL' };
+    expect((await send('PUT', at, at.second.id, '/repository', next)).status).toBe(204);
+    const other = await at.channel();
+    const late = { repoId: '1', visibility: 'PROJECT', notifyChannelId: other.id };
+    expect(await errorOf(await send('PATCH', at, at.admin.id, '', late))).toEqual([
+      409,
+      'github.repo_changed',
+    ]);
+    await expect(stand.prisma.projectRepo.findFirst()).resolves.toMatchObject({
+      repoId: 2n,
+      visibility: 'CHANNEL',
+      notifyChannelId: at.prs.id,
+    });
   });
 
   it('a change of who sees it that a disconnect overtakes finds nothing (UL-315)', async () => {
