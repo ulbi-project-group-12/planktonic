@@ -2,12 +2,8 @@ import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { renderWithIntl } from '@/shared/lib/testing';
 import { AppearanceSettingsPage } from './account/appearance';
-import { ProjectMembersPage } from './project/members';
 
-const pages = [
-  ['AppearanceSettingsPage', AppearanceSettingsPage],
-  ['ProjectMembersPage', ProjectMembersPage],
-] as const;
+const pages = [['AppearanceSettingsPage', AppearanceSettingsPage]] as const;
 
 describe('placeholder pages', () => {
   it.each(pages)('%s renders its stub heading', (_, Page) => {

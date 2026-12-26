@@ -5,8 +5,11 @@ import { describe, expect, it } from 'vitest';
 import { fixtureBody, fixtureIndex } from '../../../../test/fixtures/github-webhooks/send.js';
 import {
   nextSnapshot,
+  parseCheckSuitePayload,
   parsePullRequestPayload,
+  parseReviewPayload,
   type PullRequestSnapshot,
+  requestedReviewersOf,
   snapshotOf,
 } from './pull-request-payload.js';
 
@@ -52,6 +55,57 @@ describe('parsePullRequestPayload', () => {
     );
     expect(() => parsePullRequestPayload({ action: 'opened' })).toThrow(UnrecoverableError);
     expect(() => parsePullRequestPayload(null)).toThrow(UnrecoverableError);
+  });
+});
+
+describe('requestedReviewersOf', () => {
+  it('reads the people asked for a review and leaves out a team', () => {
+    const event = raw('pull-request-review-requested');
+    (event.pull_request.requested_reviewers as unknown[]).push({ id: 9, slug: 'core' });
+    const parsed = parsePullRequestPayload(event);
+    expect(requestedReviewersOf(parsed)).toEqual([{ githubUserId: 5346n, login: 'octocat' }]);
+    expect(parsed.requested_reviewer?.id).toBe(5346n);
+  });
+});
+
+describe('parseReviewPayload', () => {
+  it('reads the review and not its text', () => {
+    const { review } = parseReviewPayload(raw('pull-request-review-submitted'));
+    expect(review).toEqual({
+      id: 237895671,
+      user: { id: 21031067n },
+      state: 'commented',
+      submitted_at: new Date('2019-05-15T15:20:38Z'),
+    });
+  });
+
+  it('fails a payload of another shape for good', () => {
+    expect(() => parseReviewPayload(raw())).toThrow(
+      new UnrecoverableError('Not a pull_request_review payload: review'),
+    );
+  });
+});
+
+describe('parseCheckSuitePayload', () => {
+  const suite = (fields: object) => {
+    const event = raw('check-suite-completed') as unknown as { check_suite: object };
+    return { ...event, check_suite: { ...event.check_suite, ...fields } };
+  };
+
+  it('reads the result, its commit and its pull requests', () => {
+    expect(parseCheckSuitePayload(suite({})).check_suite).toEqual({
+      id: 118578147,
+      head_sha: 'ec26c3e57ca3a959ca5aad62de7213c562f8c821',
+      conclusion: 'success',
+      updated_at: new Date('2019-05-15T15:21:14Z'),
+      pull_requests: [{ number: 2, base: { repo: { id: 186853002n } } }],
+    });
+  });
+
+  it('refuses a commit that is no hash: it becomes a key', () => {
+    expect(() => parseCheckSuitePayload(suite({ head_sha: '__proto__' }))).toThrow(
+      new UnrecoverableError('Not a check_suite payload: check_suite.head_sha'),
+    );
   });
 });
 

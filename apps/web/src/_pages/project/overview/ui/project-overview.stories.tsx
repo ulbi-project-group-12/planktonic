@@ -47,24 +47,62 @@ const workspaceDetailsHandler = http.get('*/api/workspaces/alpha-team', () =>
   }),
 );
 
-const projectHandler = (project: { id: string; name: string; key: string; description: string }) =>
-  http.get('*/api/workspaces/alpha-team/projects/WEB', () => HttpResponse.json(project));
+const projectHandler = (project: {
+  id: string;
+  name: string;
+  key: string;
+  description: string;
+  canReadTasks: boolean;
+}) => http.get('*/api/workspaces/alpha-team/projects/WEB', () => HttpResponse.json(project));
 
 const webProject = {
   id: 'p1',
   name: 'Веб приложение',
   key: 'WEB',
   description: 'Веб-клиент мессенджера: каналы, задачи и канбан.',
+  canCreateChannel: true,
+  canEditProject: true,
+  memberRole: 'ADMIN',
+  canManageMembers: true,
+  canReadTasks: true,
+  canLeaveProject: true,
 };
 
+const projectMembersHandler = http.get('*/api/workspaces/alpha-team/projects/WEB/members', () =>
+  HttpResponse.json([
+    {
+      userId: '019a8f00-0000-7000-8000-000000000001',
+      name: 'Ada Lovelace',
+      avatarUrl: null,
+      role: 'ADMIN',
+    },
+    {
+      userId: '019a8f00-0000-7000-8000-000000000002',
+      name: 'Grace Hopper',
+      avatarUrl: null,
+      role: 'MEMBER',
+    },
+  ]),
+);
+
 export const Default: Story = {
-  loaders: withApiMocks(workspaceDetailsHandler, projectHandler(webProject)),
+  loaders: withApiMocks(workspaceDetailsHandler, projectHandler(webProject), projectMembersHandler),
 };
 
 export const NoDescription: Story = {
   loaders: withApiMocks(
     workspaceDetailsHandler,
     projectHandler({ ...webProject, description: '' }),
+    projectMembersHandler,
+  ),
+};
+
+/** Tasks link hidden when canReadTasks is false; the members link still works. */
+export const WithoutTasksAccess: Story = {
+  loaders: withApiMocks(
+    workspaceDetailsHandler,
+    projectHandler({ ...webProject, canReadTasks: false }),
+    projectMembersHandler,
   ),
 };
 
@@ -106,7 +144,12 @@ const levelFails = http.get('*/api/workspaces/alpha-team/projects/WEB/notificati
 );
 
 export const NotificationLevelFailed: Story = {
-  loaders: withApiMocks(workspaceDetailsHandler, projectHandler(webProject), levelFails),
+  loaders: withApiMocks(
+    workspaceDetailsHandler,
+    projectHandler(webProject),
+    projectMembersHandler,
+    levelFails,
+  ),
 };
 
 export const NotificationLevelOpen: Story = {

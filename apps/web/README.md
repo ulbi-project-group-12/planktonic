@@ -186,7 +186,7 @@ An unverified user sees the "confirm your email" screen instead of the app; UL-1
 | `/workspaces/[workspaceSlug]/settings`                              | `(app)`    | `workspace/settings`    | UL-143                      | Admin+                                          |
 | `/workspaces/[workspaceSlug]/projects/create`                       | `(app)`    | `project/create`        | UL-219, UL-146              | Per permission matrix (ADR-0002)                |
 | `/workspaces/[workspaceSlug]/projects/[projectKey]`                 | `(app)`    | `project/overview`      | UL-219, UL-146              | Project member                                  |
-| `/workspaces/[workspaceSlug]/projects/[projectKey]/members`         | `(app)`    | `project/members`       | UL-146                      | Project member                                  |
+| `/workspaces/[workspaceSlug]/projects/[projectKey]/members`         | `(app)`    | `project/members`       | UL-573, UL-569–UL-572       | Project member                                  |
 | `/workspaces/[workspaceSlug]/projects/[projectKey]/channels/create` | `(app)`    | `channel/create`        | UL-178                      | Per permission matrix                           |
 | `/workspaces/[workspaceSlug]/channels/[channelId]`                  | `(app)`    | `channel/view`          | UL-178                      | Public: project member; private: channel member |
 | `/settings/profile`                                                 | `(app)`    | `account/profile`       | UL-222, UL-155              | Signed in                                       |

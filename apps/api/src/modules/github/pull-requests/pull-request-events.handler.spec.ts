@@ -45,8 +45,21 @@ describe('PullRequestEventsHandler', () => {
         repository: { fullName: 'Codertocat/Hello-World', isPrivate: false },
         number: 2,
         body: BODY,
+        requestedReviewers: [{ githubUserId: 5346n, login: 'octocat' }],
+        unrequested: null,
       }),
     );
+  });
+
+  it('names whose request is taken back only for that action', async () => {
+    const { handler, applyEvent } = setup();
+    const payload = JSON.parse(
+      fixtureBody('pull-request-review-requested').toString('utf8'),
+    ) as unknown;
+    await handler.handle({ ...delivery(), action: 'review_requested', payload });
+    expect(applyEvent).toHaveBeenLastCalledWith(expect.objectContaining({ unrequested: null }));
+    await handler.handle({ ...delivery(), action: 'review_request_removed', payload });
+    expect(applyEvent).toHaveBeenLastCalledWith(expect.objectContaining({ unrequested: 5346n }));
   });
 
   it('ignores an event without an installation or of a repository nobody connected', async () => {

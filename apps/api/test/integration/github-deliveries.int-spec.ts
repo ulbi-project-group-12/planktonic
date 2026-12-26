@@ -196,9 +196,25 @@ describe('github.webhook worker on the stand (UL-319)', () => {
       // The worker's own module found the handler, and the handler wrote the record (UL-322).
       const records = await stand.prisma.pullRequest.findMany();
       expect(records).toMatchObject([{ projectRepoId, number: 2, state: 'OPEN' }]);
+      // And those of the other two events (UL-323).
+      const suite = fixtureBody('check-suite-completed').toString('utf8');
+      const review = fixtureBody('pull-request-review-submitted')
+        .toString('utf8')
+        .replace('"state": "commented"', '"state": "approved"');
+      const suiteId = '1b989ba4-242f-11e5-81e1-c7b6ca3f48d1';
+      const reviewId = '2b989ba4-242f-11e5-81e1-c7b6ca3f48d1';
+      expect(await deliver(suite, sign(suite), suiteId, 'check_suite')).toBe(202);
+      expect(await deliver(review, sign(review), reviewId, 'pull_request_review')).toBe(202);
+      for (const id of [suiteId, reviewId]) {
+        await expect.poll(() => statusOf(id), { timeout: 10_000 }).toBe('DONE');
+      }
+      await expect(stand.prisma.pullRequest.findFirstOrThrow()).resolves.toMatchObject({
+        ciState: 'SUCCESS',
+        reviewState: 'APPROVED',
+      });
       // A redelivery of a settled delivery stays a duplicate.
       expect(await deliver(opened)).toBe(200);
     },
-    caseTimeout(2),
+    caseTimeout(4),
   );
 });
