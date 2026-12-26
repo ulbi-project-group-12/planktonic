@@ -1094,3 +1094,18 @@ export {
   type SetNotificationLevelRequest,
   SetNotificationLevelRequestSchema,
 } from './notification-level.js';
+export {
+  GithubIdSchema,
+  StartGithubConnectRequestSchema,
+  type StartGithubConnectRequest,
+  StartGithubConnectResponseSchema,
+  type StartGithubConnectResponse,
+  CompleteGithubConnectRequestSchema,
+  type CompleteGithubConnectRequest,
+  CompleteGithubConnectResponseSchema,
+  type CompleteGithubConnectResponse,
+  GithubRepositoryCandidateSchema,
+  type GithubRepositoryCandidate,
+  GithubConnectionResponseSchema,
+  type GithubConnectionResponse,
+} from './github.js';

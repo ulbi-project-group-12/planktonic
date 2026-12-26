@@ -108,6 +108,21 @@ describe('stripSensitiveQueryParams', () => {
       '/api/auth/github?next=%2Fworkspaces',
     );
   });
+
+  it('drops the whole query of the GitHub connect returns (UL-313)', () => {
+    const query = 'code=c313&state=s313&installation_id=7&setup_action=install';
+    for (const path of ['callback', 'installed', 'Callback/']) {
+      expect(stripSensitiveQueryParams(`/api/github/connect/${path}?${query}`)).toBe(
+        `/api/github/connect/${path}`,
+      );
+    }
+    expect(loggableUrl(`https://app.example/api/github/connect/callback?${query}`)).toBe(
+      '/api/github/connect/callback',
+    );
+    expect(stripSensitiveQueryParams('/api/github/connections?page=2')).toBe(
+      '/api/github/connections?page=2',
+    );
+  });
 });
 
 describe('loggableUrl', () => {

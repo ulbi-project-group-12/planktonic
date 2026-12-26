@@ -213,6 +213,13 @@ export const ERROR_MESSAGES = {
 
   'ticket.key_invalid': 'Expected a ticket key like UL-12',
 
+  'github.manage_forbidden': 'Only project and workspace admins can connect GitHub',
+  'github.state_invalid': 'This GitHub connection attempt is invalid or has expired',
+  'github.authorization_cancelled': 'GitHub authorization was cancelled',
+  'github.installation_requested': 'An organization owner must approve the app on GitHub first',
+  'github.installation_missing': 'The app is not installed on any GitHub account you can access',
+  'github.upstream_failed': 'GitHub did not answer as expected',
+
   'standup.manage_forbidden': 'Standup settings change forbidden',
   'standup.channel_invalid': 'Pick an active public channel of this project',
   'standup.local_time_invalid': 'Expected a time like 09:30',

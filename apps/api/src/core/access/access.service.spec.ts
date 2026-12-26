@@ -334,6 +334,7 @@ describe('AccessService', () => {
       repository.findProjectRole.mockResolvedValue(projectRole);
       const projectScope = { ...scope, projectId: 'project' };
       await expect(service.can(user, 'project.update', projectScope)).resolves.toBe(allowed);
+      await expect(service.can(user, 'project.repo.manage', projectScope)).resolves.toBe(allowed);
       // ADR-0002 §3: standups are configured by the same roles that edit the project.
       await expect(service.can(user, 'project.standup.manage', projectScope)).resolves.toBe(
         allowed,

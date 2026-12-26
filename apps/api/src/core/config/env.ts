@@ -455,6 +455,11 @@ export const envSchema = z.object({
       .min(32, { message: 'must be at least 32 characters (openssl rand -hex 32)' })
       .optional(),
   ),
+  // The same App's client id and secret (UL-313): prove which installations the person connecting a
+  // repository can reach. Both or none, and only with the three above; none leaves webhooks
+  // working and answers 503 to connecting.
+  GITHUB_APP_CLIENT_ID: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
+  GITHUB_APP_CLIENT_SECRET: z.preprocess(emptyAsUnset, z.string().trim().min(1).optional()),
   // Mail (UL-458, docs/mail.md). The transport that sends letters: `resend` (HTTP API, servers),
   // `smtp` (any SMTP server; Mailpit locally), `log` (writes one line per letter without its body
   // or recipient; development and tests only) or `disabled` (nothing is sent and email sign-in
@@ -1003,6 +1008,23 @@ const GITHUB_APP_VARIABLES = [
 // at all is allowed for now, production included: the servers get their App with UL-321, which
 // then makes the set required there (as TWO_FACTOR_ENCRYPTION_KEYS is).
 const githubAppConfigured = livekitComplete.superRefine((env, context) => {
+  const connect = ['GITHUB_APP_CLIENT_ID', 'GITHUB_APP_CLIENT_SECRET'] as const;
+  if (connect.some((name) => env[name] !== undefined)) {
+    // GitHub returns the browser to APP_PUBLIC_URL; its localhost default would strand people.
+    const needed = [
+      ...connect,
+      ...GITHUB_APP_VARIABLES,
+      ...(env.NODE_ENV === 'production' ? (['APP_PUBLIC_URL'] as const) : []),
+    ];
+    for (const name of needed.filter((variable) => env[variable] === undefined)) {
+      context.addIssue({
+        code: 'custom',
+        path: [name],
+        message: 'is required to connect GitHub repositories (GITHUB_APP_CLIENT_ID and _SECRET)',
+      });
+    }
+    return;
+  }
   const missing = GITHUB_APP_VARIABLES.filter((name) => env[name] === undefined);
   if (missing.length === 0 || missing.length === GITHUB_APP_VARIABLES.length) return;
   for (const name of missing) {

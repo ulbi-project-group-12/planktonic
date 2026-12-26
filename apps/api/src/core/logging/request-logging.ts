@@ -127,6 +127,7 @@ const SENSITIVE_LOG_KEYS = [
   'secret',
   // The GitHub App's PEM key (UL-312), should an options object ever reach a log call.
   'privateKey',
+  'clientSecret',
   'apiKey',
   'auth',
   'authorization',
@@ -176,11 +177,16 @@ export function redactSecretPathSegments(path: string): string {
   );
 }
 
+// The browser returns of the GitHub connect flow (UL-313) carry `code` and `state`, and nothing in
+// their query is worth a log line, so the whole query is dropped.
+const SECRET_QUERY_PATHS = /^(?:\/api)?\/github\/connect(?:\/|$)/i;
+
 /** The request URL without credential and search-text query params; all others kept as sent. */
 export function stripSensitiveQueryParams(url: string): string {
   const queryStart = url.indexOf('?');
   if (queryStart === -1) return url;
   const path = url.slice(0, queryStart);
+  if (SECRET_QUERY_PATHS.test(path)) return path;
   // A trailing fragment should not occur in a server-side request target, but cutting it
   // costs nothing and keeps a pasted absolute URL from leaking a param past the filter.
   const query = url.slice(queryStart + 1).split('#')[0] ?? '';

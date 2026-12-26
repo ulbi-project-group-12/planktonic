@@ -1270,6 +1270,28 @@ describe('GitHub App (UL-312)', () => {
     expect(message).not.toContain(app.GITHUB_APP_WEBHOOK_SECRET);
   });
 
+  describe('client id and secret (UL-313)', () => {
+    const connect = {
+      GITHUB_APP_CLIENT_ID: 'Iv23unit313',
+      GITHUB_APP_CLIENT_SECRET: 'unit-client-secret-313',
+    };
+
+    it('are optional: the App starts without them', () => {
+      const env = validateEnv({ DATABASE_URL, REDIS_URL, ...app, GITHUB_APP_CLIENT_ID: '' });
+      expect(env.GITHUB_APP_CLIENT_ID).toBeUndefined();
+      expect(validateEnv({ DATABASE_URL, REDIS_URL, ...app, ...connect })).toMatchObject(connect);
+    });
+
+    it.each([...Object.keys(connect), ...Object.keys(app)])(
+      'are refused without %s, naming it and printing no value',
+      (name) => {
+        const message = errorOf({ DATABASE_URL, REDIS_URL, ...app, ...connect, [name]: '' });
+        expect(message).toContain(`${name}: is required to connect GitHub repositories`);
+        expect(message).not.toContain(connect.GITHUB_APP_CLIENT_SECRET);
+      },
+    );
+  });
+
   it.each([
     ['not a key', 'unit-not-a-pem-5e18'],
     ['the public key', pair.publicKey],
