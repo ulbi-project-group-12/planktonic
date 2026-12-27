@@ -322,5 +322,28 @@
     "pickerTitle": "Добавить реакцию",
     "pick": "Реакция {emoji}",
     "failed": "Реакция не сохранилась. Попробуйте ещё раз."
+  },
+  "pullRequest": {
+    "label": "Пул-реквест",
+    "number": "#{number}",
+    "author": "автор: {login}",
+    "unknownAuthor": "Автор неизвестен",
+    "state": {
+      "OPEN": "Открыт",
+      "DRAFT": "Черновик",
+      "MERGED": "Влит",
+      "CLOSED": "Закрыт"
+    },
+    "ci": {
+      "SUCCESS": "Проверки прошли",
+      "FAILURE": "Проверки упали",
+      "NEUTRAL": "Проверки без результата"
+    },
+    "review": {
+      "APPROVED": "Одобрен",
+      "CHANGES_REQUESTED": "Нужны правки",
+      "requested": "Ждёт ревью: {count}"
+    },
+    "cardName": "Пул-реквест #{number}, {title}, {details}"
   }
 }

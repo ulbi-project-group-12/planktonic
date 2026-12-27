@@ -438,3 +438,33 @@ describe('MessageRow task plaques (UL-284)', () => {
     });
   });
 });
+
+describe('MessageRow with a pull request (UL-332)', () => {
+  const pullRequest = {
+    number: 12,
+    title: 'Add the launch checklist',
+    url: 'https://github.com/acme/web/pull/12',
+    authorLogin: 'octocat',
+    state: 'OPEN' as const,
+    ciState: null,
+    reviewState: null,
+    reviewRequested: 0,
+  };
+  const github = { ...message, pullRequest };
+
+  it('shows the card instead of the body, signed by GitHub', () => {
+    renderWithIntl(row({ message: github }));
+
+    expect(screen.getByRole('link', { name: pullRequest.title })).toBeInTheDocument();
+    expect(screen.queryByText('markdown')).not.toBeInTheDocument();
+    expect(screen.getByText('GitHub')).toBeInTheDocument();
+    expect(screen.queryByText('Мария Соколова')).not.toBeInTheDocument();
+  });
+
+  it('shows no card for a deleted message', () => {
+    renderWithIntl(row({ message: { ...github, deletedAt: message.createdAt } }));
+
+    expect(screen.getByText('Message deleted')).toBeInTheDocument();
+    expect(screen.queryByTestId('pull-request-card')).not.toBeInTheDocument();
+  });
+});

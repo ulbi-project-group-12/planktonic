@@ -322,5 +322,28 @@
     "pickerTitle": "Add reaction",
     "pick": "React with {emoji}",
     "failed": "The reaction was not saved. Try again."
+  },
+  "pullRequest": {
+    "label": "Pull request",
+    "number": "#{number}",
+    "author": "by {login}",
+    "unknownAuthor": "Author unknown",
+    "state": {
+      "OPEN": "Open",
+      "DRAFT": "Draft",
+      "MERGED": "Merged",
+      "CLOSED": "Closed"
+    },
+    "ci": {
+      "SUCCESS": "Checks passed",
+      "FAILURE": "Checks failed",
+      "NEUTRAL": "Checks: no result"
+    },
+    "review": {
+      "APPROVED": "Approved",
+      "CHANGES_REQUESTED": "Changes requested",
+      "requested": "Review requested: {count}"
+    },
+    "cardName": "Pull request #{number}, {title}, {details}"
   }
 }

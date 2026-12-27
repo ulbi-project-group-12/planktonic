@@ -7,6 +7,7 @@ import type { MessageResponse } from '@app/contracts';
 import { routes } from '@/shared/config';
 import { cn } from '@/shared/lib';
 import { MessageAttachments } from './message-attachments';
+import { PullRequestCard } from './pull-request-card';
 import { TaskMentionLink } from '@/entities/task/@x/message';
 import { MessageReactions } from './message-reactions';
 import { MessageTasks } from './message-tasks';
@@ -18,6 +19,7 @@ import {
   DropdownContent,
   DropdownItem,
   DropdownTrigger,
+  GithubMark,
   Markdown,
   type TaskMentions,
   Typography,
@@ -37,6 +39,8 @@ type MessageRowMessage = Pick<MessageResponse, 'id' | 'body' | 'createdAt'> & {
   forwarded?: MessageResponse['forwarded'];
   /** Reaction chips (UL-246); only the history and the reaction routes carry them. */
   reactions?: MessageResponse['reactions'];
+  /** The live pull request of a GitHub message (UL-332): the row shows its card, not the body. */
+  pullRequest?: MessageResponse['pullRequest'];
 };
 
 interface MessageActionContext {
@@ -146,6 +150,9 @@ const MessageRow = memo(function MessageRow({
   const visibleActions = isDeleted
     ? []
     : actions.filter((action) => actionIsVisible(action, actionContext));
+  // The stored author of such a message is a stand-in (UL-330): the person is never shown.
+  const isPullRequest = message.pullRequest !== undefined;
+  const shownName = isPullRequest ? 'GitHub' : authorName;
 
   return (
     <article
@@ -157,11 +164,17 @@ const MessageRow = memo(function MessageRow({
         className,
       )}
     >
-      <Avatar name={authorName} src={authorAvatarUrl} size="m" className="mt-0.5" />
+      {isPullRequest ? (
+        <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full bg-sunken text-fg-primary">
+          <GithubMark className="size-5" />
+        </span>
+      ) : (
+        <Avatar name={authorName} src={authorAvatarUrl} size="m" className="mt-0.5" />
+      )}
       <div className={cn('min-w-0 flex-1', visibleActions.length > 0 && 'pr-9')}>
         <div className="flex flex-wrap items-baseline gap-x-2">
           <Typography size="body-s" weight="700" className="wrap-anywhere">
-            {authorName}
+            {shownName}
           </Typography>
           <Typography as="span" size="caption" color="text-muted">
             <time dateTime={message.createdAt}>
@@ -175,6 +188,8 @@ const MessageRow = memo(function MessageRow({
             {/* A removal by someone other than the author is labelled as such for everyone (UL-478). */}
             {t(message.deletedByModerator ? 'deletedByAdmin' : 'deleted')}
           </Typography>
+        ) : message.pullRequest !== undefined ? (
+          <PullRequestCard pullRequest={message.pullRequest} className="mt-1" />
         ) : (
           <>
             {/* Plain-text line breaks (Shift+Enter) are soft breaks in Markdown; `softBreaks` shows
