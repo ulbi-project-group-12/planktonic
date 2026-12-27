@@ -46,6 +46,7 @@ const change = (fields: Partial<PullRequestChange> = {}): PullRequestChange => (
   links: { driving: ['driven'], newlyDriving: [] },
   linksCurrent: true,
   reviewerAdded: false,
+  reviewPending: false,
   createdAt: at(1),
   mergedAt: null,
   connectedAt: at(3),
@@ -319,8 +320,16 @@ describe('automaticMoves on a review request (UL-204)', () => {
     ['asked', {}, RECEIVED],
     ['asked, first sight', { prev: null }, RECEIVED],
     // Only the list tells: the time of the request is unknown, after the last record.
-    ['a push that overtook the request', { action: 'synchronize' }, at(5)],
-    ['a removal that shows another name first', { action: 'review_request_removed' }, at(5)],
+    [
+      'a push that overtook the request',
+      { action: 'synchronize', prev: record({ githubUpdatedAt: at(4) }) },
+      at(4),
+    ],
+    [
+      'a removal that shows another name first',
+      { action: 'review_request_removed', prev: record({ githubUpdatedAt: at(4) }) },
+      at(4),
+    ],
     ['the opening with reviewers', { action: 'opened', prev: null, createdAt: at(4) }, at(4)],
     [
       'a new one first seen by a push',
@@ -342,6 +351,51 @@ describe('automaticMoves on a review request (UL-204)', () => {
     ['from before the connection', { connectedAt: at(6) }],
   ] satisfies [string, Partial<PullRequestChange>][])('moves nothing: %s', (_, fields) => {
     expect(automaticMoves(asked(fields), ONLY)).toEqual([]);
+  });
+
+  it.each([
+    // The draft may have carried the names: nothing says that anybody was asked now.
+    ['first seen getting ready', { action: 'ready_for_review', prev: null, createdAt: at(4) }],
+    // A push of the same second as a removal brings the name back.
+    ['a push of the second of the record', { action: 'synchronize', prev: OPEN }],
+    ['an edit of that second', { action: 'edited', prev: OPEN }],
+  ] satisfies [string, Partial<PullRequestChange>][])('does not count a name: %s', (_, fields) => {
+    expect(automaticMoves(asked(fields), ONLY)).toEqual([]);
+  });
+
+  it('counts a request of the second of the record', () => {
+    expect(automaticMoves(asked({ prev: OPEN }), ONLY)).toEqual([{ ...MOVE, since: RECEIVED }]);
+  });
+
+  const reopened = (fields: Partial<PullRequestChange> = {}) =>
+    change({ action: 'reopened', prev: CLOSED, reviewPending: true, ...fields });
+  const EARLIER = record({ githubUpdatedAt: at(4) });
+
+  it.each([
+    ['reopened', {}, RECEIVED],
+    ['reopened before the close came', { prev: EARLIER }, RECEIVED],
+    ['reopened in the second of the close', { prev: CLOSED }, RECEIVED],
+    ['reopened, first sight of an old one', { prev: null }, RECEIVED],
+    ['shown by a push that overtook it', { action: 'synchronize' }, at(5)],
+  ] satisfies [string, Partial<PullRequestChange>, Date][])(
+    'moves again with a review still asked for: %s',
+    (_, fields, since) => {
+      expect(automaticMoves(reopened(fields), ONLY)).toEqual([{ ...MOVE, since }]);
+    },
+  );
+
+  it.each([
+    ['nobody is asked', { reviewPending: false }],
+    ['a draft', { next: DRAFT }],
+    ['a push to an open one', { action: 'synchronize', prev: EARLIER }],
+    ['a draft made ready', { action: 'ready_for_review', prev: DRAFT }],
+    ['before the connection', { connectedAt: at(6) }],
+  ] satisfies [string, Partial<PullRequestChange>][])('moves nothing: %s', (_, fields) => {
+    expect(automaticMoves(reopened(fields), ONLY)).toEqual([]);
+  });
+
+  it('moves nothing on a reopening with the rule off', () => {
+    expect(automaticMoves(reopened(), { ...RULES, prOpenedToReview: false })).toEqual([]);
   });
 
   it('asks twice for one task when both rules see the opening', () => {

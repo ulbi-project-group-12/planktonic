@@ -113,6 +113,53 @@ describe('a review request and its task on the stand (UL-204)', () => {
     expect(await status()).toEqual(['REVIEW', 2]);
   });
 
+  it('does not count a name that a push of the second of its removal brings back', async () => {
+    await opened();
+    await request(2);
+    await takeBack();
+    await deliver('review_request_removed', { at: 3, reviewer: 7, ...asking([]) });
+    await deliver('synchronize', { at: 3, ...asking([ANN]) });
+    expect(await stand.prisma.pullRequestReviewRequest.count()).toBe(1);
+    expect(await status()).toEqual(['IN_PROGRESS', 1]);
+  });
+
+  it.each([
+    ['ready_for_review', ['TODO', 0]],
+    ['opened', ['REVIEW', 1]],
+  ])('on first sight of a new one by %s with people asked: %j', async (action, result) => {
+    await onlyRequests();
+    await deliver(action, asking([ANN], created()));
+    expect(await status()).toEqual(result);
+  });
+
+  const CLOSED_ASKING = asking([ANN], { state: 'closed', merged: false });
+  const closeAndReopen = async (order: string) => {
+    const deliveries = [
+      () => deliver('closed', { at: 3, ...CLOSED_ASKING }),
+      () => deliver('reopened', { at: 4, ...asking([ANN]) }),
+    ];
+    if (order === 'reopening') deliveries.reverse();
+    for (const next of deliveries) await next();
+  };
+
+  it.each(['close', 'reopening'])('ends in Review when the %s comes first', async (order) => {
+    await opened();
+    await request(2);
+    await closeAndReopen(order);
+    expect((await status())[0]).toBe('REVIEW');
+  });
+
+  it.each(['close', 'reopening'])(
+    'moves a task that was taken back before both, the %s first',
+    async (order) => {
+      await opened();
+      await request(2);
+      await takeBack();
+      await closeAndReopen(order);
+      expect(await status()).toEqual(['REVIEW', 2]);
+    },
+  );
+
   it('moves nothing for a draft, nor when it is ready with the same people', async () => {
     await onlyRequests();
     await deliver('opened', { at: 1, ...asking([], { draft: true }) });

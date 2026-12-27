@@ -16,6 +16,8 @@ export interface PullRequestChange {
   links: Pick<TaskLinkChanges, 'driving' | 'newlyDriving'>;
   /** The event added somebody to the people asked for a review. */
   reviewerAdded: boolean;
+  /** A person or a team is asked for a review as of the event. */
+  reviewPending: boolean;
   /** False when the links stored before the event can be older than `prev`. */
   linksCurrent: boolean;
   /** When the pull request was created on GitHub. */
@@ -105,23 +107,37 @@ function moveToReview(change: PullRequestChange): AutomaticMove | null {
 }
 
 /**
- * Somebody was asked for a review of a ready pull request (UL-204). The list of people says it, not
- * the action: a push that overtakes `review_requested` carries the name already. A team is not kept,
- * so a request to a team alone adds nobody. On first sight every name is new to us, so as in
- * `moveToReview` the event must be the request itself, or the pull request newer than the connection.
+ * Somebody was asked for a review of a ready pull request, or one that still waits for a review is
+ * open again (UL-204). A reopening counts whether or not its close has reached us, so that both
+ * orders end the same way.
  */
 function moveOnReviewRequest(change: PullRequestChange): AutomaticMove | null {
-  const { action, prev, next, links, reviewerAdded, createdAt, connectedAt } = change;
-  if (!reviewerAdded || !isReady(next)) return null;
-  const asked = action === 'review_requested';
-  if (!prev && !asked && createdAt < connectedAt) return null;
+  const { action, prev, next, links, reviewerAdded, reviewPending, createdAt } = change;
+  if (!isReady(next)) return null;
+  const reopened = action === 'reopened';
+  const openAgain = reviewPending && (reopened || prev?.state === 'CLOSED');
+  if (!openAgain && !(reviewerAdded && isNewRequest(change))) return null;
+  const isTheChange = reopened || action === 'review_requested';
   return {
     taskIds: links.driving,
     from: ['TODO', 'IN_PROGRESS'],
     to: 'REVIEW',
-    // An event that only reveals the request came at an unknown time after it.
-    since: asked ? changedAt(change) : (prev?.githubUpdatedAt ?? createdAt),
+    // An event that only reveals the change came at an unknown time after it.
+    since: isTheChange ? changedAt(change) : (prev?.githubUpdatedAt ?? createdAt),
   };
+}
+
+/**
+ * Whether a name we did not have means that somebody was asked. The list says it, not the action: a
+ * push that overtakes `review_requested` carries the name already. But a push of the same second as
+ * a removal brings the name back, and a draft made ready may have had it for long. On first sight
+ * every name is new to us, so as in `moveToReview` the pull request must be newer than the
+ * connection.
+ */
+function isNewRequest({ action, prev, next, createdAt, connectedAt }: PullRequestChange): boolean {
+  if (action === 'review_requested') return true;
+  if (prev) return prev.githubUpdatedAt < next.githubUpdatedAt;
+  return action !== 'ready_for_review' && createdAt >= connectedAt;
 }
 
 /**

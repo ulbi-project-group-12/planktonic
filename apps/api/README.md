@@ -508,8 +508,10 @@ message of an error is logged and stored in `last_error`: throw one that does no
 `DONE` without the steps it does not know. So a job carries the api's `GITHUB_EVENT_STEPS`, and a
 worker with a lower number puts it back every 15 seconds until a newer worker takes it, also after
 the worker alone is rolled back. A newer worker that begins an older job raises the job's number, and a
-redelivery that replaces an ended job keeps the greater one. An api from before UL-328 does not: after
-a rollback to one, redeliver `FAILED` deliveries only once the newer version is back.
+redelivery that replaces an ended job keeps the greater one; if queueing fails after the ended job was
+removed, the number goes with it, and the next redelivery queues with that of the running api. An api
+from before UL-328 does not keep it: after a rollback to one, redeliver `FAILED` deliveries only once
+the newer version is back.
 Every change that adds a handler or a step raises the number by one. Workers from before UL-322 do
 not know the rule. **On a stack that has no GitHub App yet, first bring every api and worker replica
 to a version with UL-322, and only then set the `GITHUB_APP_*` variables.** An api rolled back to a
@@ -590,14 +592,20 @@ and the pull request, and after the commit the boards get `task:moved` and `task
 **The move on a review request** (UL-204, the same files and the same path), off unless
 `rules.reviewRequestedToReview` is on. When an applied event adds a person to those asked for a review
 of a ready pull request, the tasks it drives go from a To do or In progress column to Review. It helps
-where the opening did not move them: that rule was off, or the task was taken back since.
+where the opening did not move them: that rule was off, or the task was taken back since. So does a
+reopening, while a person or a team is still asked.
 
 - The list of people decides, not the action: a push that overtakes `review_requested` moves the task,
   and the late event then moves nothing. Neither does a removal, a late push after a review or a repeat.
   Another person asked, or the same one asked again after their review, is a new request.
-- A team is not kept, so a request to a team alone adds nobody.
-- A draft moves nothing, and neither does getting ready with the people already asked: nobody is new.
-  Nor does a key added later.
+- An event of the same second as the record counts a name only if it is `review_requested`: a push of
+  the second of a removal brings the name back. So one that overtakes its request, when the record is
+  of that second already, leaves the request without a move.
+- A team is not kept, so a request to a team alone moves nothing until a reopening.
+- A bot asked for a review counts as a person. One that is asked again after each push can move a card
+  again each time.
+- A draft moves nothing, and neither does getting ready with the people already asked, also when
+  `ready_for_review` is the first event seen. Nor does a key added later.
 - First sight, a change from before the connection and a person's later step are treated as for the
   move to review. With both rules on, an opening with reviewers moves the task once, with one event.
 - The way back below undoes this move too: it runs while either of the two switches is on.
@@ -638,10 +646,13 @@ only when both `rules.prOpenedToReview` and `rules.reviewRequestedToReview` are.
 - A pull request first seen closed, a key taken out of the last open one and a close that an older
   worker recorded move nothing, nor does a key added after the close, even if that edit comes first. A
   revert only links its task, so it moves nothing either.
-- `reopened` is the move to review again. When another pull request was reopened before this close and
-  its `reopened` comes after it, the task goes back and returns to Review with that event. When a close
-  and a reopening of one second come swapped, it returns with the first event of that pull request from
-  a later second. In both cases it stays in progress if the pull request is a draft by then.
+- `reopened` is the move to review again. With only `rules.reviewRequestedToReview` on, that is so
+  while a person or a team is still asked. With nobody asked, a task the close took back stays until a
+  new person is asked, and one stays in Review when the reopening reached us before the close.
+- When another pull request was reopened before this close and its `reopened` comes after it, the task
+  goes back and returns to Review with that event. When a close and a reopening of one second come
+  swapped, it returns with the first event of that pull request from a later second. In both cases it
+  stays in progress if the pull request is a draft by then.
 - A pull request we have no record of, such as one from before the connection without an event since,
   cannot hold the task in Review.
 

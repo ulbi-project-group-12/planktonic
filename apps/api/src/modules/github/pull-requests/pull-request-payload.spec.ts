@@ -10,6 +10,7 @@ import {
   parseReviewPayload,
   type PullRequestSnapshot,
   requestedReviewersOf,
+  reviewPendingOf,
   snapshotOf,
 } from './pull-request-payload.js';
 
@@ -65,6 +66,20 @@ describe('requestedReviewersOf', () => {
     const parsed = parsePullRequestPayload(event);
     expect(requestedReviewersOf(parsed)).toEqual([{ githubUserId: 5346n, login: 'octocat' }]);
     expect(parsed.requested_reviewer?.id).toBe(5346n);
+  });
+});
+
+describe('reviewPendingOf', () => {
+  it.each([
+    ['a person', { requested_reviewers: [{ id: 5, login: 'ann' }] }, true],
+    ['a team in the list of people', { requested_reviewers: [{ id: 9, slug: 'core' }] }, true],
+    ['a team', { requested_reviewers: [], requested_teams: [{ id: 9 }] }, true],
+    ['nobody', { requested_reviewers: [], requested_teams: [] }, false],
+    ['nobody, no list of teams', { requested_reviewers: [], requested_teams: undefined }, false],
+  ])('%s: %s', (_, asked, pending) => {
+    const event = raw('pull-request-review-requested');
+    Object.assign(event.pull_request, asked);
+    expect(reviewPendingOf(parsePullRequestPayload(event))).toBe(pending);
   });
 });
 

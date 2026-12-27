@@ -36,6 +36,8 @@ export interface PullRequestEvent {
   body: string | null;
   /** Everybody asked for a review as of this event. */
   requestedReviewers: Reviewer[];
+  /** A person or a team is asked for a review. */
+  reviewPending: boolean;
   /** Whose request this very event takes back. */
   unrequested: bigint | null;
 }
@@ -198,6 +200,7 @@ export class PullRequestsRepository {
                 next,
                 links,
                 reviewerAdded,
+                reviewPending: event.reviewPending,
                 linksCurrent: movesAt?.getTime() === prev?.githubUpdatedAt.getTime(),
                 createdAt: event.createdAt,
                 mergedAt: event.mergedAt,
