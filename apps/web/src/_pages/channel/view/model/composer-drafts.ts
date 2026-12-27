@@ -27,8 +27,8 @@ export interface ScheduleAttempt {
   readonly clientMsgId: string;
   /** What the last request under the key said, as sent (mentions encoded). */
   readonly body: string;
-  /** A request under the key is running. */
-  readonly busy: boolean;
+  /** The request that runs under the key: it schedules, or it only asks what the server has. */
+  readonly busy: 'scheduling' | 'asking' | false;
 }
 
 interface ComposerDraftsState {

@@ -51,6 +51,7 @@ import {
   withMentionLabels,
 } from '../model/mention-input';
 import { useSendMessage } from '../model/messages';
+import { OfflineError } from '../model/outgoing-messages';
 import {
   askForScheduled,
   browserTimeZone,
@@ -122,6 +123,7 @@ export function MessageComposer({
   const send = useSendMessage();
   const schedule = useScheduleMessage(channelId);
   const tSchedule = useTranslations('chat.schedule');
+  const tConnection = useTranslations('chat.connection.banner');
   const format = useFormatter();
   const errorText = useApiErrorText();
   const typing = useTypingSender(channelId);
@@ -132,7 +134,7 @@ export function MessageComposer({
   const invalidateScheduled = useInvalidateScheduled(channelId);
   // From the store, not from the mutation: the request may have been started before the channel was
   // left and opened again.
-  const scheduleBusy = useScheduleAttempt(draftKey)?.busy === true;
+  const scheduleBusy = useScheduleAttempt(draftKey)?.busy ?? false;
   const [focused, setFocused] = useState(false);
   const [activeFormat, setActiveFormat] = useState<MarkdownFormat | null>(null);
   const textareaId = useId();
@@ -225,7 +227,7 @@ export function MessageComposer({
       : uploading
         ? t('sendWaitsForUploads')
         : scheduleBusy
-          ? t('sendWaitsForSchedule')
+          ? t(scheduleBusy === 'asking' ? 'sendWaitsForCheck' : 'sendWaitsForSchedule')
           : null;
   const inputDisabled = isArchived;
   // A scheduled message is text only (UL-201: no attachments), so files in the composer, ready or
@@ -357,12 +359,14 @@ export function MessageComposer({
   const submitUnchanged = (
     clientMsgId: string,
     asked: { draftKey: string; draft: string; files: string },
-  ): boolean => {
-    if (sendDisabled || draftKey !== asked.draftKey) return false;
-    if (draft !== asked.draft || readyFileIds.join() !== asked.files) return false;
+  ): 'sent' | 'changed' | 'left' => {
+    if (draftKey !== asked.draftKey) return 'left';
+    if (sendDisabled || draft !== asked.draft || readyFileIds.join() !== asked.files) {
+      return 'changed';
+    }
     setScheduleAttempt(draftKey, undefined);
     submit(clientMsgId);
-    return true;
+    return 'sent';
   };
   const submitUnchangedRef = useRef<typeof submitUnchanged | null>(null);
   useLayoutEffect(() => {
@@ -381,7 +385,7 @@ export function MessageComposer({
   const submitInDoubt = async (attempt: ScheduleAttempt) => {
     const asked = { draftKey, draft, files: readyFileIds.join() };
     const stamp = getSessionStamp();
-    setScheduleAttempt(draftKey, { ...attempt, busy: true });
+    setScheduleAttempt(draftKey, { ...attempt, busy: 'asking' });
     let stored;
     try {
       stored = await askForScheduled(channelId, attempt);
@@ -402,11 +406,12 @@ export function MessageComposer({
       return;
     }
     setScheduleAttempt(draftKey, { ...attempt, busy: false });
-    if (submitUnchangedRef.current?.(attempt.clientMsgId, asked) !== true) {
+    const outcome = submitUnchangedRef.current?.(attempt.clientMsgId, asked) ?? 'left';
+    if (outcome !== 'sent') {
       toast({
         palette: 'warning',
         title: tSchedule('notSent'),
-        description: tSchedule('notSentChanged'),
+        description: tSchedule(outcome === 'left' ? 'notSentLeft' : 'notSentChanged'),
       });
     }
   };
@@ -426,6 +431,7 @@ export function MessageComposer({
         : null,
       cleared ? null : tSchedule('textStays'),
       cleared || stored.status === 'sent' ? null : tSchedule('changeHint'),
+      cleared && stored.status === 'failed' ? tSchedule('textInList') : null,
       cleared && waits && action === 'send' ? tSchedule('sendNowHint') : null,
     ].filter((text) => text !== null);
     toast({
@@ -439,7 +445,10 @@ export function MessageComposer({
 
   /** A refusal of the last request has a reason to name; a lost answer has none. */
   const withReason = (error: unknown, text: string) =>
-    mayBeScheduled(error, false) ? text : `${errorText(error)} ${text}`;
+    mayBeScheduled(error, false) ? text : `${reasonText(error)} ${text}`;
+
+  const reasonText = (error: unknown) =>
+    error instanceof OfflineError ? `${tConnection('offline.title')}.` : errorText(error);
 
   const sendTime = ({ sendAt }: ScheduledMessageResponse) =>
     format.dateTime(new Date(sendAt), 'dateTime', { timeZone: browserTimeZone() });
@@ -454,7 +463,7 @@ export function MessageComposer({
     // After a lost answer the same key again, whatever the text and the time are now: the server
     // gives the stored message back, or stores this one if it has none (UL-1039).
     const attempt = { clientMsgId: last?.clientMsgId ?? uuidv7(), body };
-    setScheduleAttempt(draftKey, { ...attempt, busy: true });
+    setScheduleAttempt(draftKey, { ...attempt, busy: 'scheduling' });
     const stamp = getSessionStamp();
     let stored;
     try {
@@ -466,7 +475,7 @@ export function MessageComposer({
       if (stamp !== getSessionStamp()) return false;
       if (!mayBeScheduled(error, last !== undefined)) {
         setScheduleAttempt(draftKey, undefined);
-        toast({ palette: 'danger', title: tSchedule('failed'), description: errorText(error) });
+        toast({ palette: 'danger', title: tSchedule('failed'), description: reasonText(error) });
         return false;
       }
       const found = await findInScheduledList(channelId, attempt.clientMsgId);
@@ -770,7 +779,7 @@ export function MessageComposer({
               className="w-10 px-0 desktop-s:w-auto desktop-s:px-4"
               disabled={sendDisabled}
               data-loading={isSending || undefined}
-              aria-busy={isSending || scheduleBusy || undefined}
+              aria-busy={isSending || scheduleBusy !== false || undefined}
               aria-label={isSending ? t('sending') : t('send')}
               aria-describedby={sendWaitText === null ? undefined : sendWaitId}
             >
@@ -788,7 +797,7 @@ export function MessageComposer({
               <ScheduleSendMenu
                 disabled={scheduleDisabled}
                 disabledReason={uploads.length > 0 ? tSchedule('noFiles') : undefined}
-                pending={scheduleBusy}
+                pending={scheduleBusy !== false}
                 onSchedule={handleSchedule}
               />
             ) : null}

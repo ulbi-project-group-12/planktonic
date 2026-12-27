@@ -333,6 +333,10 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
       expect(toasts.last()?.title).toBe('The scheduled message was not sent');
     });
     expect(toasts.last()?.palette).toBe('danger');
+    expect(field()).toHaveValue('');
+    expect(toasts.last()?.description).toBe(
+      'You cannot send messages to this channel. The text is under “Scheduled”.',
+    );
   });
 
   it.each([
@@ -578,15 +582,54 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
     api.next.push(held.handler);
     await user.click(sendButton());
     await held.asked;
+    expect(field()).toHaveAccessibleDescription(
+      'Checking whether the message is already scheduled',
+    );
     rerender(composer(OTHER_CHANNEL));
     held.answer();
 
     await waitFor(() => {
       expect(toasts.last()?.title).toBe('The message was not sent');
     });
+    expect(toasts.last()?.description).toMatch(/^You left the channel/);
     await settle();
     expect(api.sends).toEqual([]);
     rerender(composer());
+    expect(field()).toHaveValue('Helo later');
+  });
+
+  it('sends nothing into another channel with the same text when the composer stays mounted', async () => {
+    const api = fakeServer();
+    const toasts = spyOnToasts();
+    const sentElsewhere = vi.fn();
+    server.use(
+      http.post(`*/api/channels/${OTHER_CHANNEL}/messages`, () => {
+        sentElsewhere();
+        return HttpResponse.error();
+      }),
+    );
+    const mounted = (channelId: string) => (
+      <MessageComposer channelId={channelId} channelName="general" isArchived={false} />
+    );
+    const user = userEvent.setup();
+    const { rerender } = renderWithApi(mounted(CHANNEL));
+    await leaveInDoubt(user, api, toasts, { stored: false });
+    const held = holdAnswer(() => refusal(400, 'scheduled_message.send_at_invalid'));
+    api.next.push(held.handler);
+    await user.click(sendButton());
+    await held.asked;
+    act(() => {
+      setChannelDraft(OTHER_CHANNEL, 'Helo later');
+    });
+    rerender(mounted(OTHER_CHANNEL));
+    held.answer();
+
+    await waitFor(() => {
+      expect(toasts.last()?.description).toMatch(/^You left the channel/);
+    });
+    await settle();
+    expect(sentElsewhere).not.toHaveBeenCalled();
+    expect(api.sends).toEqual([]);
     expect(field()).toHaveValue('Helo later');
   });
 
@@ -614,6 +657,7 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
     await waitFor(() => {
       expect(toasts.titles()).toEqual(['Could not schedule the message']);
     });
+    expect(toasts.last()?.description).toBe('You are offline.');
     onLine.mockReturnValue(true);
     act(() => {
       window.dispatchEvent(new Event('online'));

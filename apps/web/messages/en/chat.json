@@ -149,6 +149,7 @@
     "sendWaitsForFiles": "To send, retry or remove the files that did not upload: {count}",
     "sendWaitsForUploads": "The message can be sent once the files are uploaded",
     "sendWaitsForSchedule": "The message is being scheduled",
+    "sendWaitsForCheck": "Checking whether the message is already scheduled",
     "tooManyFiles": "A message holds up to {max} files. Not added: {count}.",
     "uploadErrors": {
       "network": "No connection. Check the network and retry.",
@@ -191,7 +192,9 @@
     "unconfirmedHint": "The text is still in the field. Schedule or send it again: it will not go out twice.",
     "notSent": "The message was not sent",
     "notSentUnclear": "It may already be scheduled, and that could not be checked. The text is still in the field: try again.",
-    "notSentChanged": "The message changed while we checked whether it is already scheduled. Send it again.",
+    "notSentChanged": "The message or the channel changed while we checked whether it is already scheduled. Send it again.",
+    "notSentLeft": "You left the channel while we checked whether it is already scheduled. The text is still in its field there.",
+    "textInList": "The text is under “Scheduled”.",
     "listButton": "{count, plural, one {# scheduled} other {# scheduled}}",
     "failedCount": "{count, plural, one {# not sent} other {# not sent}}",
     "listTitle": "Scheduled",
