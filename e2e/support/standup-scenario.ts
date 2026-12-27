@@ -79,6 +79,7 @@ export async function createStandupProject(
   return {
     slug,
     path,
+    channelId,
     channelName,
     save,
     latestDate,

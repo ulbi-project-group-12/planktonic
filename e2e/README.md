@@ -136,6 +136,18 @@ role is granted only from the server's command line to a separate account with a
 platform-admin grant` (`support/platform-admin.ts`). It changes `announcement.text` and empties it
 again.
 
+`tests/demo-2-github.spec.ts` (UL-336) is the GitHub half of that story, on the single stand: the
+owner makes a task from a message, a pull request that names it is opened and later merged, the
+member's open board shows the card under Review and then Done, and the card leads back to the
+message. It works in a workspace and project of its own. The stand has no GitHub:
+`scripts/e2e.mjs` gives the api a made-up App, `apps/api/prisma/e2e-connect-repo.ts` connects the
+repository (only in a database named `*_e2e`), and the test sends deliveries built from the api's
+fixtures (`apps/api/test/fixtures/github-webhooks/scenario.ts`) and signed with the stand's
+`GITHUB_APP_WEBHOOK_SECRET`. No step of the story calls GitHub: the webhook route and the
+`pull_request` handler work from the delivery alone; only connecting a repository and pasting a
+link ask GitHub, and the test does neither. With `E2E_REUSE_SERVERS=true`, start the api with the
+same `GITHUB_APP_*` values.
+
 `tests/auth.setup.ts` signs in as the seeded member once and saves `playwright/.auth/user.json`.
 The `chromium` project reuses that state for normal tests. Ordinary authenticated tests import
 `test` from `../support/test.js`: after each test the fixture writes the current cookie jar back to
