@@ -37,6 +37,9 @@ export interface ManualLinkGuards {
 
 type Refusal = ManageRefusal | 'not_connected' | 'repo_changed' | 'task_not_found';
 
+/** Undoes the transaction, with the record it may have made. */
+class TaskGone extends Error {}
+
 /** `unchanged`: it was so already. `pullRequestId` is null when there is no such record. */
 export type ManualLinkResult =
   Refusal | { status: 'changed' | 'unchanged'; pullRequestId: string | null };
@@ -74,7 +77,7 @@ export class ManualLinksRepository {
         (await lockPullRequest(tx, scope)) ??
         (fetched && (await this.store(tx, connection, scope, fetched)));
       if (!pullRequestId) return 'unknown';
-      if (!(await lockTask(tx, scope))) return 'task_not_found';
+      await lockTask(tx, scope);
       const where = { taskId_pullRequestId: { taskId, pullRequestId } };
       const stored = await tx.taskPullRequest.findUnique({ where, select: { manual: true } });
       if (stored?.manual) return { status: 'unchanged', pullRequestId };
@@ -94,7 +97,7 @@ export class ManualLinksRepository {
     return this.write(scope, guards, async (tx) => {
       const pullRequestId = await lockPullRequest(tx, scope);
       if (!pullRequestId) return { status: 'unchanged', pullRequestId };
-      if (!(await lockTask(tx, scope))) return 'task_not_found';
+      await lockTask(tx, scope);
       const link = { taskId, pullRequestId, manual: true };
       const { count: removed } = await tx.taskPullRequest.deleteMany({
         where: { ...link, source: 'MANUAL' },
@@ -131,7 +134,10 @@ export class ManualLinksRepository {
         if (connection.id !== scope.projectRepoId) return 'repo_changed';
         return write(tx, connection);
       }),
-    );
+    ).catch((error: unknown) => {
+      if (error instanceof TaskGone) return 'task_not_found';
+      throw error;
+    });
   }
 
   /**
@@ -191,9 +197,9 @@ async function lockPullRequest(
 async function lockTask(
   tx: Prisma.TransactionClient,
   { projectId, taskId }: ManualLinkScope,
-): Promise<boolean> {
+): Promise<void> {
   const rows = await tx.$queryRaw<{ id: string }[]>`
     SELECT id FROM tasks WHERE id = ${taskId}::uuid AND project_id = ${projectId}::uuid
     FOR UPDATE`;
-  return rows.length > 0;
+  if (rows.length === 0) throw new TaskGone();
 }

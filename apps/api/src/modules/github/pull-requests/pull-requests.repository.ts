@@ -4,7 +4,7 @@ import { withDeadlockRetry } from '../../../core/prisma/deadlock.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import { type AutomaticMoveResult, moveTasks } from './automatic-moves.repository.js';
 import { lockConnection, markApplied } from './event-transaction.repository.js';
-import { nextSnapshot, type PullRequestSnapshot, sightOf } from './pull-request-payload.js';
+import { placeEvent, type PullRequestSnapshot } from './pull-request-payload.js';
 import type { TaskLinkChanges } from './pull-request-links.js';
 import { syncTaskLinks } from './pull-request-links.repository.js';
 import { automaticMoves } from './pull-request-rules.js';
@@ -152,12 +152,20 @@ export class PullRequestsRepository {
         const beforeConnection = receivedAt < repo.createdAt;
         const ids = { projectRepoId, projectId: repo.projectId, pullRequestId };
         const result = { ...ids, retryOf, beforeConnection };
-        const sight = count === 1 ? 'first' : sightOf({ ...stored, movesAt }, at, repo.createdAt);
-        const prev = sight === 'first' ? null : stored;
-        const next = prev ? nextSnapshot(prev, snapshot, event.action, marked) : snapshot;
-        if (!next || sight === 'outdated') {
-          return { ...result, applied: false, prev, next: stored, links: null, moves: null };
+        const placed =
+          count === 1
+            ? { prev: null, next: stored }
+            : placeEvent(stored, snapshot, {
+                action: event.action,
+                movesAt,
+                connectedAt: repo.createdAt,
+                appliedBefore: marked,
+              });
+        if (!placed) {
+          const kept = { prev: stored, next: stored };
+          return { ...result, applied: false, ...kept, links: null, moves: null };
         }
+        const { prev, next } = placed;
         // The checks of the commit it has now; they can have finished before this event came, or
         // before the record. With every applied event, so that one makes up for an older worker.
         const ciSuites = mergeSuites(

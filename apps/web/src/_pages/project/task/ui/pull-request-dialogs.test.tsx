@@ -207,6 +207,29 @@ describe('linking a pull request by hand (UL-334)', () => {
     });
   });
 
+  it.each([
+    ['success', done],
+    ['failure', refuse(502, 'github.upstream_failed')],
+  ])('leaves a dialog opened since alone with a late %s', async (_, answer) => {
+    const api = open();
+    const held = holdAnswer(answer);
+    api.answer = held.handler;
+    await openLinkDialog();
+    await userEvent.click(submit());
+    await held.asked;
+    await userEvent.keyboard('{Escape}');
+    const next = 'https://github.com/acme/web/pull/8';
+    await openLinkDialog(next);
+    held.answer();
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledOnce();
+    });
+    await settle();
+    expect(field()).toHaveValue(next);
+    expect(within(dialog()!).getByRole('alert')).toBeEmptyDOMElement();
+    expect(submit()).toBeEnabled();
+  });
+
   it('says and reads nothing once the session has ended', async () => {
     const api = open();
     const held = holdAnswer(done);
@@ -282,6 +305,23 @@ describe('taking a link by hand back (UL-334)', () => {
       expect(within(dialog()!).getByRole('alert')).not.toBeEmptyDOMElement();
     });
     expect(submit()).toHaveFocus();
+  });
+
+  it('leaves the dialog of another one alone with a late answer', async () => {
+    const api = open([pullRequest(), pullRequest({ number: 8, title: 'Other' })]);
+    const held = holdAnswer(done);
+    api.answer = held.handler;
+    await userEvent.click(await button(UNLINK));
+    await userEvent.click(submit());
+    await held.asked;
+    await userEvent.keyboard('{Escape}');
+    await userEvent.click(await button('Unlink pull request #8'));
+    held.answer();
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledOnce();
+    });
+    await settle();
+    expect(dialog()).toHaveTextContent('#8 Other');
   });
 
   it('closes when somebody else has taken the link back, and stays closed', async () => {

@@ -174,22 +174,6 @@ export function snapshotOf({ pull_request: pr }: PullRequestPayload): PullReques
 export const NO_EVENT_SEEN = new Date(0);
 
 /**
- * How an event of the time `at` finds the record. A record made by hand is not the state before the
- * event: it can hold the very change the event is about, whose move would then be lost. So its first
- * event counts as first sight, also when it is older than GitHub's answer to the paste: the events
- * after it are on their way. `outdated`: not so before the connection, where later events may have
- * been ignored, so that this one must not turn the record back.
- */
-export function sightOf(
-  stored: { movesAt: Date | null; githubUpdatedAt: Date },
-  at: Date,
-  connectedAt: Date,
-): 'first' | 'known' | 'outdated' {
-  if (stored.movesAt?.getTime() !== NO_EVENT_SEEN.getTime()) return 'known';
-  return at < stored.githubUpdatedAt && at < connectedAt ? 'outdated' : 'first';
-}
-
-/**
  * What the record becomes after an event, or null when the event is older than the record. GitHub
  * promises no order and `updated_at` has whole seconds, so events of one second are told apart by
  * what cannot have happened: nothing precedes `opened`, a merge is final, and only `reopened`
@@ -216,4 +200,37 @@ export function nextSnapshot(
     }
   }
   return stored.state === 'MERGED' ? { ...incoming, state: 'MERGED' } : incoming;
+}
+
+/**
+ * The record before an event and after it, or null when the event changes nothing. `prev` is null on
+ * first sight.
+ *
+ * A record made by hand is not the state before its first event: it can hold the very change the
+ * event is about, whose move would then be lost. So that event counts as first sight, also when it is
+ * older than GitHub's answer to the paste: the events after it are on their way. Two exceptions:
+ * - The end of one that was stored open. Since the paste it has counted as open work on its tasks and
+ *   may have held them back, so its end is judged as that of any pull request known to be open.
+ * - An event older than both the record and the connection. Later ones may have been ignored before
+ *   the connection, so this one must not turn the record back.
+ */
+export function placeEvent(
+  stored: PullRequestSnapshot,
+  incoming: PullRequestSnapshot,
+  event: {
+    action: string | null;
+    movesAt: Date | null;
+    connectedAt: Date;
+    /** See `nextSnapshot`. */
+    appliedBefore: boolean;
+  },
+): { prev: PullRequestSnapshot | null; next: PullRequestSnapshot } | null {
+  if (event.movesAt?.getTime() !== NO_EVENT_SEEN.getTime()) {
+    const next = nextSnapshot(stored, incoming, event.action, event.appliedBefore);
+    return next && { prev: stored, next };
+  }
+  const at = incoming.githubUpdatedAt;
+  if (at < stored.githubUpdatedAt && at < event.connectedAt) return null;
+  const isEnd = stored.state === 'OPEN' && incoming.state !== 'OPEN';
+  return { prev: isEnd ? stored : null, next: incoming };
 }

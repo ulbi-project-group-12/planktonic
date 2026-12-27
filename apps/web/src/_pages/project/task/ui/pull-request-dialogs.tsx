@@ -19,28 +19,34 @@ interface DialogProps {
 
 /**
  * The error of the last press. After it the focus goes to `target`, since a button that was sending
- * has lost it. An answer that comes when the dialog is closed already is told in a toast.
+ * has lost it. An answer belongs to the opening of the dialog that asked for it (`ask`): one that comes
+ * later must not touch what is typed there now, so its error is told in a toast.
  */
 function useDialogError(isShown: boolean, target: RefObject<HTMLElement | null>) {
   const [error, setError] = useState<string>();
-  const isShownRef = useRef(isShown);
+  const openingRef = useRef(0);
   useEffect(() => {
-    isShownRef.current = isShown;
+    openingRef.current += 1;
   }, [isShown]);
   useEffect(() => {
     if (error !== undefined) target.current?.focus();
   }, [error, target]);
-  const fail = (text: string) => {
-    if (isShownRef.current) setError(text);
-    else toast({ palette: 'danger', title: text });
+  const clear = () => {
+    setError(undefined);
   };
-  return {
-    error,
-    fail,
-    clear: () => {
-      setError(undefined);
-    },
+  const ask = () => {
+    const opening = openingRef.current;
+    const isCurrent = () => openingRef.current === opening;
+    clear();
+    return {
+      isCurrent,
+      fail: (text: string) => {
+        if (isCurrent()) setError(text);
+        else toast({ palette: 'danger', title: text });
+      },
+    };
   };
+  return { error, clear, ask };
 }
 
 /** Always there and always as high, so it is read aloud and moves no button. */
@@ -66,7 +72,7 @@ export function LinkPullRequestDialog({
   const errorId = useId();
   const [url, setUrl] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
-  const { error, fail, clear } = useDialogError(isShown, inputRef);
+  const { error, clear, ask } = useDialogError(isShown, inputRef);
 
   const close = () => {
     setUrl('');
@@ -76,7 +82,7 @@ export function LinkPullRequestDialog({
 
   const submit = async () => {
     if (byHand.isSending) return;
-    clear();
+    const { isCurrent, fail } = ask();
     const parsed = LinkTaskPullRequestRequestSchema.safeParse({ url });
     if (!parsed.success) {
       // After the render that has emptied the slot: the same text again is read aloud again.
@@ -91,7 +97,7 @@ export function LinkPullRequestDialog({
       return;
     }
     toast({ palette: 'success', title: t('linked', { taskKey }) });
-    close();
+    if (isCurrent()) close();
   };
 
   return (
@@ -160,7 +166,7 @@ export function UnlinkPullRequestDialog({
   const t = useTranslations('task.pullRequests');
   const tCommon = useTranslations('common');
   const confirmRef = useRef<HTMLButtonElement>(null);
-  const { error, fail, clear } = useDialogError(isShown, confirmRef);
+  const { error, clear, ask } = useDialogError(isShown, confirmRef);
 
   const close = () => {
     clear();
@@ -168,7 +174,7 @@ export function UnlinkPullRequestDialog({
   };
 
   const confirm = async ({ number }: TaskPullRequest) => {
-    clear();
+    const { isCurrent, fail } = ask();
     const outcome = await byHand.unlink(number);
     if (!outcome) return;
     if (outcome.error !== undefined) {
@@ -176,6 +182,7 @@ export function UnlinkPullRequestDialog({
       return;
     }
     toast({ palette: 'success', title: t('unlinked') });
+    if (!isCurrent()) return;
     onUnlinked();
     close();
   };

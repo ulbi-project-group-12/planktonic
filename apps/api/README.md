@@ -589,9 +589,11 @@ a link the text supports loses `manual` and stays. Both answer 204 also when not
 - The answer is stored as an event would store it, with the links of its text, the reviewers and
   the stored check results; earlier reviews are not asked for. It moves no task and posts no message.
 - `moves_at` of such a record is the epoch: no event of it has been seen. Its first event is then
-  treated as first sight (`sightOf`), as if nobody had pasted the address, even when it is older than
-  GitHub's answer: that answer may hold the very change the event is about. The one exception is an
-  event older than both the record and the connection, which changes nothing. A worker from before
+  treated as first sight (`placeEvent`), as if nobody had pasted the address, even when it is older than
+  GitHub's answer: that answer may hold the very change the event is about. Two exceptions: the end
+  (close or merge) of one that was stored open is judged as that of any open pull request, since it
+  has held its tasks back since the paste; and an event older than both the record and the
+  connection changes nothing. A worker from before
   UL-334 does not know the mark, hence step 12 of `GITHUB_EVENT_STEPS`.
 - After a change `task:pull-requests:changed` goes out. The limit is `github.pr_link`, counted before
   the repository is looked at.

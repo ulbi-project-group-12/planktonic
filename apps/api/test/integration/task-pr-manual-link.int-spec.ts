@@ -13,7 +13,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Prisma } from '../../src/generated/prisma/client.js';
 import { fixtureBody } from '../fixtures/github-webhooks/send.js';
 import { recordEvents } from './support/events.js';
-import { MERGED, titled, useGithubBoard } from './support/github-board.js';
+import { CLOSED, MERGED, titled, useGithubBoard } from './support/github-board.js';
 import { connectRepository, useGithubDeliveries } from './support/github-deliveries.js';
 import { authorization } from './support/http.js';
 import { impersonate } from './support/impersonate.js';
@@ -392,6 +392,21 @@ describe('who may link a pull request (UL-334)', () => {
     },
   );
 
+  it.each([
+    ['a known', true],
+    ['an unknown', false],
+  ])('answers 404 and stores nothing when the task goes first, for %s one', async (_, known) => {
+    if (known) await deliver('opened', titled('Login'));
+    const { id } = await board.task();
+    const gone = await overtaken(
+      (tx) => tx.task.delete({ where: { id } }),
+      () => link(),
+    );
+    expect(gone).toEqual([404, 'task.not_found']);
+    expect(await rows()).toEqual([]);
+    expect(await stand.prisma.pullRequest.count()).toBe(known ? 1 : 0);
+  });
+
   it('stores nothing for a connection replaced while GitHub was asked', async () => {
     answer = async () => {
       await stand.prisma.projectRepo.deleteMany();
@@ -529,6 +544,51 @@ describe('the first webhook after a paste (UL-334)', () => {
     await deliver('synchronize', { at: 6, ...titled('WEB-2', created()) });
     expect(await stand.prisma.message.count({ where: { kind: 'GITHUB' } })).toBe(1);
     expect(announced()).toHaveLength(1);
+  });
+
+  describe('for one that was open before the connection and names the task too', () => {
+    const OLD = { created_at: '2024-01-01T00:00:00Z' };
+    const other = (action: string, at: number, pr: object = {}) =>
+      deliver(action, { number: 3, at, ...titled('WEB-2', { ...created(), ...pr }) });
+    const close = (at: number) =>
+      deliver('closed', { at, ...titled('WEB-2', { ...OLD, ...CLOSED }) });
+
+    it('finishes the task with its close when another one was merged meanwhile', async () => {
+      await other('opened', 1);
+      await pastedAfterMoves(['REVIEW', 1]);
+      await other('closed', 6, { ...MERGED, merged_at: second(6) });
+      // The pasted one is open work on the task.
+      expect(await status(2)).toEqual(['REVIEW', 1]);
+      await close(7);
+      expect(await status(2)).toEqual(['DONE', 2]);
+    });
+
+    it('finishes it also when its close comes before that merge', async () => {
+      await other('opened', 1);
+      await pastedAfterMoves(['REVIEW', 1]);
+      await close(6);
+      expect(await status(2)).toEqual(['REVIEW', 1]);
+      await other('closed', 7, { ...MERGED, merged_at: second(7) });
+      expect(await status(2)).toEqual(['DONE', 2]);
+    });
+
+    it.each([
+      ['last', [3, 2]],
+      ['first', [2, 3]],
+    ])('takes the task back when both are given up, the pasted one %s', async (_, order) => {
+      await other('opened', 1);
+      await pastedAfterMoves(['REVIEW', 1]);
+      for (const [i, number] of order.entries()) {
+        await (number === 3 ? other('closed', 6 + i, CLOSED) : close(6 + i));
+        expect(await status(2)).toEqual(i === 0 ? ['REVIEW', 1] : ['IN_PROGRESS', 2]);
+      }
+    });
+
+    async function pastedAfterMoves(before: Awaited<ReturnType<typeof status>>) {
+      answer = () => rest({ title: 'WEB-2', ...OLD });
+      expect(await link()).toBe(204);
+      expect(await status(2)).toEqual(before);
+    }
   });
 
   it('keeps the hand-made link through every event', async () => {
