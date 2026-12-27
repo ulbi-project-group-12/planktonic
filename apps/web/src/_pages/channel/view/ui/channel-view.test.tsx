@@ -4570,6 +4570,45 @@ describe('ChannelView', () => {
       }
     });
 
+    it('names GitHub, not the stand-in, when a moderator deletes a pull request message', async () => {
+      const channel = await postChannel({ name: 'admin-delete-card' });
+      await createOwnMessage(channel.id, 'mine');
+      const messagesKey = 'api-mocks.messages';
+      const before = localStorage.getItem(messagesKey);
+      try {
+        const map = new Map<string, unknown>(JSON.parse(before ?? '[]') as [string, unknown][]);
+        const list = map.get(channel.id) as Record<string, unknown>[];
+        Object.assign(list[0]!, {
+          authorId: '00000000-0000-7000-8000-000000000009',
+          pullRequest: {
+            number: 12,
+            title: 'Add the launch checklist',
+            url: 'https://github.com/acme/web/pull/12',
+            authorLogin: 'octocat',
+            state: 'OPEN',
+            ciState: null,
+            reviewState: null,
+            reviewRequested: 0,
+          },
+        });
+        localStorage.setItem(messagesKey, JSON.stringify([...map.entries()]));
+        server.resetHandlers(...createApiHandlers());
+        const user = userEvent.setup();
+        renderWithApi(view(channel.id));
+
+        const row = (await screen.findByTestId('pull-request-card')).closest('article')!;
+        await user.click(feedButton('Message actions', row));
+        await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+
+        const dialog = await screen.findByRole('dialog');
+        expect(within(dialog).getByText(/This is GitHub's message/)).toBeInTheDocument();
+      } finally {
+        if (before === null) localStorage.removeItem(messagesKey);
+        else localStorage.setItem(messagesKey, before);
+        server.resetHandlers(...createApiHandlers());
+      }
+    });
+
     it("lets a workspace admin delete someone else's message, labelled as deleted by admin", async () => {
       // The mock user is the workspace OWNER unless signed in as the member.
       const channel = await postChannel({ name: 'admin-delete' });
