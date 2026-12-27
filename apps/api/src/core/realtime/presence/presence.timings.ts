@@ -39,3 +39,29 @@ export const PRESENCE_TIMINGS: PresenceTimings = {
   graceMs: PRESENCE_OFFLINE_GRACE_MS,
   stateTtlMs: 60 * 60 * 1000,
 };
+
+/**
+ * Every clock the presence service lives by, in one injectable bundle: the store timings, the
+ * heartbeat and sweep periods and the settle margin. Production values are the constants above;
+ * the integration stand can inject its own, so a spec runs the real Redis scripts without waiting
+ * the grace out. It is one token, so the store and the service timers always read the same values.
+ */
+export interface PresenceServiceTimings extends PresenceTimings {
+  /** How often a replica refreshes the entries of its own live sockets. */
+  readonly heartbeatMs: number;
+  /** How often every replica sweeps the users whose entries are due. */
+  readonly sweepMs: number;
+  /** How much after the Redis deadline the local grace timer fires. */
+  readonly settleMarginMs: number;
+}
+
+/** The production bundle: the constants of this file, unchanged. */
+export const PRESENCE_SERVICE_TIMINGS: PresenceServiceTimings = {
+  ...PRESENCE_TIMINGS,
+  heartbeatMs: PRESENCE_HEARTBEAT_MS,
+  sweepMs: PRESENCE_SWEEP_MS,
+  settleMarginMs: PRESENCE_SETTLE_MARGIN_MS,
+};
+
+/** DI token of the timings, so the integration stand can replace them (as RATE_LIMIT_POLICIES_TOKEN). */
+export const PRESENCE_TIMINGS_TOKEN = Symbol('PRESENCE_TIMINGS');
