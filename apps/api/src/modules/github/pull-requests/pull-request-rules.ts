@@ -1,5 +1,5 @@
-// When a pull request moves its tasks (UL-326, UL-327, UL-328). Pure: the move itself, with its
-// guards on real rows, is in `automatic-moves.repository.ts`.
+// When a pull request moves its tasks (UL-326, UL-327, UL-328, UL-204). Pure: the move itself, with
+// its guards on real rows, is in `automatic-moves.repository.ts`.
 import type { RepoRules } from '@app/contracts';
 import type { ColumnCategory, PrState } from '../../../generated/prisma/client.js';
 import type { TaskLinkChanges } from './pull-request-links.js';
@@ -14,6 +14,8 @@ export interface PullRequestChange {
   prev: PullRequestSnapshot | null;
   next: PullRequestSnapshot;
   links: Pick<TaskLinkChanges, 'driving' | 'newlyDriving'>;
+  /** The event added somebody to the people asked for a review. */
+  reviewerAdded: boolean;
   /** False when the links stored before the event can be older than `prev`. */
   linksCurrent: boolean;
   /** When the pull request was created on GitHub. */
@@ -55,10 +57,10 @@ function changedAt({ receivedAt, next }: PullRequestChange): Date {
 }
 
 /**
- * The moves an event asks for; no task meets the conditions of two of them. They follow from what
- * changed in the record and not from the action, since GitHub promises no order: a push that
- * overtakes `ready_for_review` moves the task, and the late event is then older than the record. A
- * push without such a change moves nothing.
+ * The moves an event asks for. Only the two moves to review can name one task, and the second finds
+ * it there already. They follow from what changed in the record and not from the action, since
+ * GitHub promises no order: a push that overtakes `ready_for_review` moves the task, and the late
+ * event is then older than the record. A push without such a change moves nothing.
  *
  * On first sight nothing is known to have changed: the pull request can be older than the
  * connection, and its task placed by a person. Then the event must be the change itself, or the
@@ -72,10 +74,14 @@ export function automaticMoves(change: PullRequestChange, rules: RepoRules): Aut
   const { next, mergedAt, connectedAt } = change;
   // Also of one that a later event shows first.
   if (next.githubUpdatedAt < connectedAt || (mergedAt && mergedAt < connectedAt)) return [];
+  const { prOpenedToReview, reviewRequestedToReview, prMergedToDone } = rules;
+  const open = next.state === 'OPEN';
   const moves = [
-    // The way back undoes the move to review, so it has the same switch.
-    rules.prOpenedToReview && (next.state === 'OPEN' ? moveToReview(change) : moveBack(change)),
-    rules.prMergedToDone && next.state !== 'OPEN' && moveToDone(change),
+    prOpenedToReview && open && moveToReview(change),
+    reviewRequestedToReview && open && moveOnReviewRequest(change),
+    // The way back undoes a move to review, whichever of the two switches made it.
+    (prOpenedToReview || reviewRequestedToReview) && !open && moveBack(change),
+    prMergedToDone && !open && moveToDone(change),
   ];
   return moves.filter((move) => !!move && move.taskIds.length > 0) as AutomaticMove[];
 }
@@ -95,6 +101,26 @@ function moveToReview(change: PullRequestChange): AutomaticMove | null {
     from: ['TODO', 'IN_PROGRESS'],
     to: 'REVIEW',
     since: isTheChange ? changedAt(change) : (prev?.githubUpdatedAt ?? createdAt),
+  };
+}
+
+/**
+ * Somebody was asked for a review of a ready pull request (UL-204). The list of people says it, not
+ * the action: a push that overtakes `review_requested` carries the name already. A team is not kept,
+ * so a request to a team alone adds nobody. On first sight every name is new to us, so as in
+ * `moveToReview` the event must be the request itself, or the pull request newer than the connection.
+ */
+function moveOnReviewRequest(change: PullRequestChange): AutomaticMove | null {
+  const { action, prev, next, links, reviewerAdded, createdAt, connectedAt } = change;
+  if (!reviewerAdded || !isReady(next)) return null;
+  const asked = action === 'review_requested';
+  if (!prev && !asked && createdAt < connectedAt) return null;
+  return {
+    taskIds: links.driving,
+    from: ['TODO', 'IN_PROGRESS'],
+    to: 'REVIEW',
+    // An event that only reveals the request came at an unknown time after it.
+    since: asked ? changedAt(change) : (prev?.githubUpdatedAt ?? createdAt),
   };
 }
 

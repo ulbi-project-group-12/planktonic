@@ -172,7 +172,7 @@ export class PullRequestsRepository {
           },
           select: { id: true },
         });
-        await syncReviewRequests(tx, pullRequestId, {
+        const reviewerAdded = await syncReviewRequests(tx, pullRequestId, {
           listed: event.requestedReviewers,
           unrequested: event.unrequested,
           at: next.githubUpdatedAt,
@@ -197,6 +197,7 @@ export class PullRequestsRepository {
                 prev,
                 next,
                 links,
+                reviewerAdded,
                 linksCurrent: movesAt?.getTime() === prev?.githubUpdatedAt.getTime(),
                 createdAt: event.createdAt,
                 mergedAt: event.mergedAt,

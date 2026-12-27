@@ -428,14 +428,17 @@ and a repository one project (`project_repos`, two unique indexes). `PATCH …/g
 channel, `DELETE …/github/repository` disconnects. Both `PUT` and `PATCH` take `visibility`, who sees
 the repository: `CHANNEL` (default), the readers of the notification channel, or `PROJECT`
 ([ADR-0011](../../docs/adr/0011-repository-visibility.md)). `PATCH` also takes `rules`, the switches
-of the automatic moves below (`prOpenedToReview`, `prMergedToDone`, both on unless stored off): those
+of the automatic moves below (`prOpenedToReview` and `prMergedToDone`, both on unless stored off, and
+`reviewRequestedToReview`, off unless stored on): those
 it names are written over the stored ones under the row lock. A `PATCH` with `visibility` or `rules`
 names the repository they were chosen for (`repoId`) and gets 409 when another one is connected by
 then. `GET` gives those who manage the connection `rules` and `ruleTargets`, the column each move
 goes to, or null when the project has none. An api from before UL-316 drops `rules` from a `PATCH`
 (204 when it carries another field), so read the rules back after a deploy. It neither shows nor
 changes stored rules, while its worker may follow them: reset them before a rollback below UL-316,
-with `UPDATE project_repos SET rules = '{}';` (every rule on again). The connection outlives its channel and the
+with `UPDATE project_repos SET rules = '{}';` (every rule at its default again). An api from before
+UL-204 ignores `reviewRequestedToReview` in a `PATCH` (400 when it is the only switch) and keeps the
+stored one. The connection outlives its channel and the
 person who made it.
 
 Lock order of every transaction that touches `project_repos`: the caller's memberships, the project
@@ -584,6 +587,22 @@ and the pull request, and after the commit the boards get `task:moved` and `task
   nothing and sends the socket events again, with the card as it is by then.
 - Without a Review column nothing moves; a warning is logged.
 
+**The move on a review request** (UL-204, the same files and the same path), off unless
+`rules.reviewRequestedToReview` is on. When an applied event adds a person to those asked for a review
+of a ready pull request, the tasks it drives go from a To do or In progress column to Review. It helps
+where the opening did not move them: that rule was off, or the task was taken back since.
+
+- The list of people decides, not the action: a push that overtakes `review_requested` moves the task,
+  and the late event then moves nothing. So does a removal, a late push after a review and a repeat.
+  Another person asked, or the same one asked again after their review, is a new request.
+- A team is not kept, so a request to a team alone adds nobody.
+- A draft moves nothing, and neither does getting ready with the people already asked: nobody is new.
+  Nor does a key added later.
+- First sight, a change from before the connection and a person's later step are treated as for the
+  move to review. With both rules on, an opening with reviewers moves the task once, with one event.
+- The way back below undoes this move too: it runs while either of the two switches is on.
+- A request again that is processed before the review it follows adds nobody and is not made up for.
+
 **The move to done** (UL-327, the same files and the same path). When a pull request is merged, or
 closed without a merge, the tasks it drives go from any other column to the end of the first Done
 column, if no pull request that drives the task is open (a draft is) and at least one is merged.
@@ -607,8 +626,8 @@ column, if no pull request that drives the task is open (a draft is) and at leas
 
 **The way back** (UL-328, the same files and the same path) is the only automatic move backwards. When
 the last open pull request that drives a task is closed without a merge and none is merged, the task
-goes from Review to the end of the first In progress column. `rules.prOpenedToReview` switches it off,
-since it undoes that move.
+goes from Review to the end of the first In progress column. It undoes a move to review, so it is off
+only when both `rules.prOpenedToReview` and `rules.reviewRequestedToReview` are.
 
 - It undoes GitHub's own step only: the latest `STATUS` event of the task must be by GitHub. A task a
   person has put in Review, before or after GitHub did, stays there.
@@ -653,7 +672,9 @@ the deliveries of a repository through one at a time, so two of them never both 
   or clients would not hear of its changes.
 - An update leaves `edited_at` empty and takes no `seq`, so nothing becomes unread. Only the message in the
   current channel changes, a closed pull request's too, but not in an archived channel: the first event
-  after it is unarchived makes up for that. A review or a check posts a missing message as any event does.
+  after it is unarchived makes up for that. A pull request merged or closed meanwhile may get no other
+  event: the stored text then keeps saying "Open", while the card (`pullRequest`) is right. A review or a
+  check posts a missing message as any event does.
 - `author_id` needs a person, so it names a stand-in: who connected the repository, else a project admin,
   else a workspace owner; active members only. With none of them there is no message and a warning is
   logged. Nobody can edit the message (403); the stand-in and the moderators of the channel can delete

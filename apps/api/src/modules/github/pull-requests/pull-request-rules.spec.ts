@@ -1,5 +1,5 @@
-// UL-326, UL-327, UL-328: which event asks for which move. The move on real rows, with the category it
-// starts from: test/integration/github-auto-{review,done,back}.int-spec.ts.
+// UL-326, UL-327, UL-328, UL-204: which event asks for which move. The move on real rows, with the
+// category it starts from: test/integration/github-auto-{review,done,back,request}.int-spec.ts.
 import { RepoRulesSchema } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
 import type { PrState } from '../../../generated/prisma/client.js';
@@ -45,6 +45,7 @@ const change = (fields: Partial<PullRequestChange> = {}): PullRequestChange => (
   next: OPEN,
   links: { driving: ['driven'], newlyDriving: [] },
   linksCurrent: true,
+  reviewerAdded: false,
   createdAt: at(1),
   mergedAt: null,
   connectedAt: at(3),
@@ -300,6 +301,73 @@ describe('a change from before the connection', () => {
   ] satisfies [string, Partial<PullRequestChange>][])('moves nothing: %s', (_, fields) => {
     expect(automaticMoves(change({ ...fields, connectedAt }), RULES)).toEqual([]);
     expect(automaticMoves(change({ ...fields, connectedAt: at(5) }), RULES)).not.toEqual([]);
+  });
+});
+
+describe('automaticMoves on a review request (UL-204)', () => {
+  const ONLY = { ...RULES, prOpenedToReview: false, reviewRequestedToReview: true };
+  const BOTH = { ...RULES, reviewRequestedToReview: true };
+  const asked = (fields: Partial<PullRequestChange> = {}) =>
+    change({ action: 'review_requested', reviewerAdded: true, ...fields });
+  const MOVE = { taskIds: ['driven'], from: ['TODO', 'IN_PROGRESS'], to: 'REVIEW' };
+
+  it('is off unless the connection says so', () => {
+    expect(automaticMoves(asked(), RULES)).toEqual([]);
+  });
+
+  it.each([
+    ['asked', {}, RECEIVED],
+    ['asked, first sight', { prev: null }, RECEIVED],
+    // Only the list tells: the time of the request is unknown, after the last record.
+    ['a push that overtook the request', { action: 'synchronize' }, at(5)],
+    ['a removal that shows another name first', { action: 'review_request_removed' }, at(5)],
+    ['the opening with reviewers', { action: 'opened', prev: null, createdAt: at(4) }, at(4)],
+    [
+      'a new one first seen by a push',
+      { action: 'synchronize', prev: null, createdAt: at(3) },
+      at(3),
+    ],
+  ] satisfies [string, Partial<PullRequestChange>, Date][])('moves: %s', (_, fields, since) => {
+    expect(automaticMoves(asked(fields), ONLY)).toEqual([{ ...MOVE, since }]);
+  });
+
+  it.each([
+    ['nobody new, whatever the action says', { reviewerAdded: false }],
+    ['a draft', { next: DRAFT }],
+    ['a closed one', { next: CLOSED, prev: CLOSED }],
+    ['a merged one', { next: MERGED, prev: MERGED }],
+    ['only a link', { links: { driving: [], newlyDriving: [] } }],
+    ['an old one first seen by a push', { action: 'synchronize', prev: null }],
+    ['an old one first seen open', { action: 'opened', prev: null }],
+    ['from before the connection', { connectedAt: at(6) }],
+  ] satisfies [string, Partial<PullRequestChange>][])('moves nothing: %s', (_, fields) => {
+    expect(automaticMoves(asked(fields), ONLY)).toEqual([]);
+  });
+
+  it('asks twice for one task when both rules see the opening', () => {
+    const moves = automaticMoves(asked({ action: 'opened', prev: null, createdAt: at(4) }), BOTH);
+    expect(moves.map(({ taskIds, to }) => [taskIds, to])).toEqual([
+      [['driven'], 'REVIEW'],
+      [['driven'], 'REVIEW'],
+    ]);
+  });
+
+  it('counts from the request, not from the earlier event, when both rules apply', () => {
+    // The request overtook `ready_for_review`.
+    const moves = automaticMoves(asked({ prev: DRAFT }), BOTH);
+    expect(moves.map(({ since }) => since)).toEqual([at(5), RECEIVED]);
+  });
+
+  it.each([
+    ['neither switch', false, false, []],
+    ['the opening alone', true, false, ['IN_PROGRESS']],
+    ['the request alone', false, true, ['IN_PROGRESS']],
+    ['both', true, true, ['IN_PROGRESS']],
+  ])('takes the task back after a close with %s', (_, prOpenedToReview, requested, to) => {
+    const rules = { ...RULES, prOpenedToReview, reviewRequestedToReview: requested };
+    const closed = change({ action: 'closed', next: CLOSED });
+    const back = automaticMoves(closed, { ...rules, prMergedToDone: false });
+    expect(back.map((move) => move.to)).toEqual(to);
   });
 });
 
