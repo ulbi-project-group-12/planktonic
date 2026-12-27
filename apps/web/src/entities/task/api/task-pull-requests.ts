@@ -19,9 +19,7 @@ const PULL_REQUESTS_KEY =
  * so does the catch-up of a reconnect, as everything under the project's url.
  */
 export function useTaskPullRequests(slug: string, key: string, taskKey: string) {
-  return useTaskPullRequestsList(slug, key, taskKey, {
-    query: { select: ({ pullRequests }) => pullRequests },
-  });
+  return useTaskPullRequestsList(slug, key, taskKey);
 }
 
 /**

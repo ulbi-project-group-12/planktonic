@@ -195,6 +195,9 @@
       "repo_already_connected": "This repository is already connected to another project.",
       "repo_changed": "Another repository has been connected to this project. Reload the page and check the settings.",
       "not_connected": "No repository is connected to this project.",
+      "pull_request_url_invalid": "This is not the address of a pull request on GitHub, such as https://github.com/owner/repository/pull/12.",
+      "pull_request_other_repo": "This pull request is not in the repository connected to the project.",
+      "pull_request_not_found": "The connected repository has no pull request with this number.",
       "notify_channel_invalid": "Pick an active channel of this project that you can read."
     },
     "standup": {

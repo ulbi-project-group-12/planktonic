@@ -25,11 +25,13 @@ export async function syncTaskLinks(
     projectId: string;
     pullRequestId: string;
     text: Omit<PullRequestLinkInput, 'projectKey'>;
-    /** No record of the pull request existed before this event. */
+    /** No event of the pull request was seen before this one. */
     firstSight: boolean;
+    /** A task the caller is about to link by hand: locked with the others. */
+    alsoLock?: string;
   },
 ): Promise<TaskLinkChanges> {
-  const { projectId, pullRequestId, text, firstSight } = event;
+  const { projectId, pullRequestId, text, firstSight, alsoLock } = event;
   const { key: projectKey } = await tx.project.findUniqueOrThrow({
     where: { id: projectId },
     select: { key: true },
@@ -57,7 +59,13 @@ export async function syncTaskLinks(
   const unread = named.slice(MAX_TASK_KEYS).filter(({ number }) => !taskIds.has(number)).length;
 
   // The locked rows themselves: a task deleted since the lookup is not among them.
-  const lockIds = [...new Set([...linkedIds, ...kept.map(({ taskId }) => taskId)])];
+  const lockIds = [
+    ...new Set([
+      ...linkedIds,
+      ...kept.map(({ taskId }) => taskId),
+      ...(alsoLock ? [alsoLock] : []),
+    ]),
+  ];
   const rows = await tx.$queryRaw<{ id: string }[]>`
     SELECT id FROM tasks WHERE id = ANY(${lockIds}::uuid[])
     ORDER BY id

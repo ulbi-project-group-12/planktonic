@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { MessageResponse } from './message.js';
 import {
+  LinkTaskPullRequestRequestSchema,
   ListTaskPullRequestsResponseSchema,
   PullRequestSummarySchema,
   TaskPullRequestSchema,
 } from './pull-request.js';
+import { TaskPullRequestParamsSchema } from './task.js';
 
 const pullRequest = {
   number: 12,
@@ -48,7 +50,8 @@ describe('the pull request of a message (UL-330)', () => {
 });
 
 describe('the pull requests of a task (UL-333)', () => {
-  const linked = { ...pullRequest, source: 'BRANCH', drives: true, manual: false };
+  const id = '01936f5e-7b2a-7c3d-8e4f-5a6b7c8d9e0f';
+  const linked = { ...pullRequest, id, source: 'BRANCH', drives: true, manual: false };
 
   it('adds how each is linked, and nothing of what is stored behind it', () => {
     for (const source of ['BODY_CLOSES', 'TITLE', 'BRANCH', 'BODY', 'MANUAL']) {
@@ -66,5 +69,28 @@ describe('the pull requests of a task (UL-333)', () => {
       expect(ListTaskPullRequestsResponseSchema.parse({ pullRequests })).toEqual({ pullRequests });
     }
     expect(ListTaskPullRequestsResponseSchema.safeParse({}).success).toBe(false);
+  });
+
+  it('says whether one can be linked by hand, unless the server is older (UL-334)', () => {
+    const list = { pullRequests: [], canLink: true };
+    expect(ListTaskPullRequestsResponseSchema.parse(list)).toEqual(list);
+  });
+});
+
+describe('linking a pull request by hand (UL-334)', () => {
+  it('takes an address without the spaces around it, of a bounded length', () => {
+    const { url } = pullRequest;
+    expect(LinkTaskPullRequestRequestSchema.parse({ url: ` ${url}\n` })).toEqual({ url });
+    for (const wrong of ['', '  ', 'a'.repeat(501), 12]) {
+      expect(LinkTaskPullRequestRequestSchema.safeParse({ url: wrong }).success).toBe(false);
+    }
+  });
+
+  it('names a pull request to unlink by its id, not by a number another repository has too', () => {
+    const route = { slug: 'acme', key: 'WEB', taskKey: 'WEB-1' };
+    const ok = (pullRequestId: string) =>
+      TaskPullRequestParamsSchema.safeParse({ ...route, pullRequestId }).success;
+    expect(ok('01936f5e-7b2a-7c3d-8e4f-5a6b7c8d9e0f')).toBe(true);
+    expect(['12', ''].some(ok)).toBe(false);
   });
 });

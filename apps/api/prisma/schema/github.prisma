@@ -110,8 +110,8 @@ enum PrCiState {
   @@map("pr_ci_state")
 }
 
-/// The current state of one pull request of a connected repository (UL-322), written only from
-/// webhook events. It goes with the connection. Title and branches can be a private repository's
+/// The current state of one pull request of a connected repository (UL-322), written from webhook
+/// events; a person's paste can make the record before them (UL-334). It goes with the connection. Title and branches can be a private repository's
 /// text: never logged.
 model PullRequest {
   id              String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
@@ -149,6 +149,7 @@ model PullRequest {
   ciState         PrCiState?     @map("ci_state")
   /// `github_updated_at` of the last event the automatic moves were decided on (UL-326). Not equal
   /// to `github_updated_at`: an older worker wrote the record since, and its links may be behind.
+  /// The epoch: a person's paste made the record (UL-334), and no event of it has been seen yet.
   movesAt         DateTime?      @map("moves_at") @db.Timestamptz(3)
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 

@@ -97,8 +97,12 @@ export class AccessRepository {
    * statement and so from one snapshot. Read apart, a channel the connection has just left could
    * meet a membership of it that is newer. No role at all for a deactivated account (P-2).
    */
-  async findRepoFacts(userId: string, projectRepoId: string) {
-    const [row] = await this.prisma.$queryRaw<
+  async findRepoFacts(
+    userId: string,
+    projectRepoId: string,
+    client: Prisma.TransactionClient = this.prisma,
+  ) {
+    const [row] = await client.$queryRaw<
       {
         projectId: string;
         visibility: RepoVisibility;

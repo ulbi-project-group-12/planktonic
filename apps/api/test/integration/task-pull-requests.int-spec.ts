@@ -133,7 +133,7 @@ async function list(who: Person = 'reader', task?: string) {
   return ListTaskPullRequestsResponseSchema.parse(JSON.parse(text)).pullRequests;
 }
 
-const NONE = { status: 200, text: '{"pullRequests":[]}' };
+const NONE = { status: 200, text: '{"pullRequests":[],"canLink":false}' };
 
 describe('the pull requests of a task (UL-333)', () => {
   it('lists the linked ones by number, with state, review and checks', async () => {

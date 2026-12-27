@@ -47,6 +47,8 @@ export type PullRequestLinkSource = z.infer<typeof PullRequestLinkSourceSchema>;
 
 /** A pull request linked to a task (UL-333). */
 export const TaskPullRequestSchema = PullRequestSummarySchema.extend({
+  /** Ours, not GitHub's: another repository connected later has other ids (UL-334). */
+  id: z.uuid(),
   source: PullRequestLinkSourceSchema,
   /** False: it only shows on the task and never moves it. */
   drives: z.boolean(),
@@ -62,6 +64,19 @@ export type TaskPullRequest = z.infer<typeof TaskPullRequestSchema>;
  */
 export const ListTaskPullRequestsResponseSchema = z.object({
   pullRequests: z.array(TaskPullRequestSchema),
+  /**
+   * Whether the reader may link a pull request by hand (UL-334). False also without a repository;
+   * absent in the answer of an older server.
+   */
+  canLink: z.boolean().optional(),
 });
 
 export type ListTaskPullRequestsResponse = z.infer<typeof ListTaskPullRequestsResponseSchema>;
+
+/** `PUT …/tasks/:taskKey/pull-requests` (UL-334). */
+export const LinkTaskPullRequestRequestSchema = z.object({
+  /** The address of a pull request of the connected repository, as copied from the browser. */
+  url: z.string().trim().min(1).max(500),
+});
+
+export type LinkTaskPullRequestRequest = z.infer<typeof LinkTaskPullRequestRequestSchema>;

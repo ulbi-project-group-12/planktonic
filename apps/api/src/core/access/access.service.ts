@@ -546,10 +546,15 @@ export class AccessService {
   /**
    * The one question to ask before showing anything of a connected repository: its name, pull
    * requests, checks, or that it is connected (ADR-0011). Never keep the answer: rights change
-   * between two requests. `projectRepoId` is `project_repos.id`, not GitHub's id.
+   * between two requests. `projectRepoId` is `project_repos.id`, not GitHub's id. Pass the
+   * transaction's client to decide inside it.
    */
-  async canSeeRepo(user: { id: string }, projectRepoId: string): Promise<boolean> {
-    const facts = await this.repository.findRepoFacts(user.id, projectRepoId);
+  async canSeeRepo(
+    user: { id: string },
+    projectRepoId: string,
+    client?: Prisma.TransactionClient,
+  ): Promise<boolean> {
+    const facts = await this.repository.findRepoFacts(user.id, projectRepoId, client);
     return facts !== null && this.canSeeRepoFacts(facts);
   }
 

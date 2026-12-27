@@ -78,6 +78,7 @@ export const NO_RATE_LIMITS: RateLimitPolicies = {
   'message.send': UNREACHABLE,
   typing: UNREACHABLE,
   'github.connect': UNREACHABLE,
+  'github.pr_link': UNREACHABLE,
 };
 
 export interface StartOptions {

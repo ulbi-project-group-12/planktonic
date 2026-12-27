@@ -13,6 +13,8 @@ export interface RateLimitWindow {
  * - `typing`: 1 per 2 s; the socket drops the rest silently.
  * - `github.connect`: 30 per 15 min, starts and completions together; one completion makes up to
  *   27 requests to GitHub.
+ * - `github.pr_link`: 10 per minute; a pull request without a record makes 3 requests to GitHub,
+ *   which count towards the limit of the whole installation.
  */
 export const RATE_LIMIT_POLICIES = {
   'message.send': [
@@ -21,6 +23,7 @@ export const RATE_LIMIT_POLICIES = {
   ],
   typing: [{ limit: 1, windowMs: 2_000 }],
   'github.connect': [{ limit: 30, windowMs: 15 * 60_000 }],
+  'github.pr_link': [{ limit: 10, windowMs: 60_000 }],
 } as const satisfies Record<string, readonly RateLimitWindow[]>;
 
 export type RateLimitPolicy = keyof typeof RATE_LIMIT_POLICIES;

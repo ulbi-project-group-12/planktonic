@@ -973,8 +973,8 @@ describe('AccessService', () => {
       connect('CHANNEL', channel('PRIVATE'));
       await expect(see()).resolves.toBe(false);
       expect(repository.findRepoFacts.mock.calls).toEqual([
-        [user.id, 'connection'],
-        [user.id, 'connection'],
+        [user.id, 'connection', undefined],
+        [user.id, 'connection', undefined],
       ]);
       // A role read apart from the connection could belong to a channel it has already left.
       expect(repository.findWorkspaceRole).not.toHaveBeenCalled();

@@ -115,6 +115,19 @@ export const parseReviewPayload = (payload: unknown) =>
 export const parseCheckSuitePayload = (payload: unknown) =>
   parsePayload(CheckSuitePayloadSchema, 'check_suite', payload);
 
+/**
+ * A pull request as the REST API gives it (UL-334), read as an event of the repository `repoId`: the
+ * API uses the names of the webhook. Undefined when it is of another shape or another repository.
+ */
+export function readRestPullRequest(
+  { repoId, fullName, isPrivate }: { repoId: number; fullName: string; isPrivate: boolean },
+  pullRequest: unknown,
+): PullRequestPayload | undefined {
+  const repository = { id: repoId, full_name: fullName, private: isPrivate };
+  const { data } = PullRequestPayloadSchema.safeParse({ repository, pull_request: pullRequest });
+  return data?.pull_request.base.repo.id === BigInt(repoId) ? data : undefined;
+}
+
 /** A stored `check_suite` payload read again; undefined when it is of another shape. */
 export const readCheckSuitePayload = (payload: unknown): CheckSuitePayload | undefined =>
   CheckSuitePayloadSchema.safeParse(payload).data;
@@ -155,6 +168,12 @@ export function snapshotOf({ pull_request: pr }: PullRequestPayload): PullReques
 }
 
 /**
+ * `pull_requests.moves_at` of a record that a person's paste made (UL-334): no event of it has been
+ * seen yet. Not null, which a record from before UL-326 has.
+ */
+export const NO_EVENT_SEEN = new Date(0);
+
+/**
  * What the record becomes after an event, or null when the event is older than the record. GitHub
  * promises no order and `updated_at` has whole seconds, so events of one second are told apart by
  * what cannot have happened: nothing precedes `opened`, a merge is final, and only `reopened`
@@ -181,4 +200,40 @@ export function nextSnapshot(
     }
   }
   return stored.state === 'MERGED' ? { ...incoming, state: 'MERGED' } : incoming;
+}
+
+/**
+ * The record before an event and after it, or null when the event changes nothing. `prev` is null on
+ * first sight.
+ *
+ * A record made by hand is not the state before its first event: it can hold the very change the
+ * event is about, whose move would then be lost. So that event counts as first sight, also when it is
+ * older than GitHub's answer to the paste: the events after it are on their way. Three exceptions:
+ * - The end of one that was stored open. Since the paste it has counted as open work on its tasks and
+ *   may have held them back, so its end is judged as that of any pull request known to be open.
+ * - Another event than `closed` that shows a merge. Only `closed` says what the pull request named by
+ *   then: a key this one adds may be from after the merge, and when that is not certain, the task stays.
+ * - An event older than both the record and the connection. Later ones may have been ignored before
+ *   the connection, so this one must not turn the record back.
+ */
+export function placeEvent(
+  stored: PullRequestSnapshot,
+  incoming: PullRequestSnapshot,
+  event: {
+    action: string | null;
+    movesAt: Date | null;
+    connectedAt: Date;
+    /** See `nextSnapshot`. */
+    appliedBefore: boolean;
+  },
+): { prev: PullRequestSnapshot | null; next: PullRequestSnapshot } | null {
+  if (event.movesAt?.getTime() !== NO_EVENT_SEEN.getTime()) {
+    const next = nextSnapshot(stored, incoming, event.action, event.appliedBefore);
+    return next && { prev: stored, next };
+  }
+  const at = incoming.githubUpdatedAt;
+  if (at < stored.githubUpdatedAt && at < event.connectedAt) return null;
+  const isEnd = stored.state === 'OPEN' && incoming.state !== 'OPEN';
+  const isAfterMerge = incoming.state === 'MERGED' && event.action !== 'closed';
+  return { prev: isEnd || isAfterMerge ? stored : null, next: incoming };
 }

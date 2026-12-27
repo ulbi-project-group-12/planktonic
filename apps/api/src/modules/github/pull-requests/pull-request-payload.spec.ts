@@ -9,6 +9,7 @@ import {
   parsePullRequestPayload,
   parseReviewPayload,
   type PullRequestSnapshot,
+  readRestPullRequest,
   requestedReviewersOf,
   reviewPendingOf,
   snapshotOf,
@@ -56,6 +57,23 @@ describe('parsePullRequestPayload', () => {
     );
     expect(() => parsePullRequestPayload({ action: 'opened' })).toThrow(UnrecoverableError);
     expect(() => parsePullRequestPayload(null)).toThrow(UnrecoverableError);
+  });
+});
+
+describe('readRestPullRequest (UL-334)', () => {
+  const REPOSITORY = { repoId: 186853002, fullName: 'Codertocat/Hello-World', isPrivate: false };
+
+  it('reads what an event of the same moment holds', () => {
+    const event = raw();
+    const read = readRestPullRequest(REPOSITORY, event.pull_request);
+    expect(read && snapshotOf(read)).toEqual(snapshotOf(parsePullRequestPayload(event)));
+  });
+
+  it('refuses another repository and another shape', () => {
+    const { pull_request: pr } = raw();
+    expect(readRestPullRequest({ ...REPOSITORY, repoId: 1 }, pr)).toBeUndefined();
+    expect(readRestPullRequest(REPOSITORY, { ...pr, title: null })).toBeUndefined();
+    expect(readRestPullRequest(REPOSITORY, null)).toBeUndefined();
   });
 });
 

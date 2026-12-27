@@ -16,7 +16,9 @@ import { GithubWebhookController } from './github-webhook.controller.js';
 import { ProjectReposController } from './project-repos.controller.js';
 import { ProjectReposRepository } from './project-repos.repository.js';
 import { ProjectReposService } from './project-repos.service.js';
+import { ManualLinksRepository } from './pull-requests/manual-links.repository.js';
 import { TaskPullRequestsController } from './pull-requests/task-pull-requests.controller.js';
+import { TaskPullRequestsNotifier } from './pull-requests/task-pull-requests.notifier.js';
 import { TaskPullRequestsRepository } from './pull-requests/task-pull-requests.repository.js';
 import { TaskPullRequestsService } from './pull-requests/task-pull-requests.service.js';
 
@@ -45,8 +47,10 @@ import { TaskPullRequestsService } from './pull-requests/task-pull-requests.serv
     GithubDeliveryRepository,
     GithubDeliveryService,
     GithubUserClient,
+    ManualLinksRepository,
     ProjectReposRepository,
     ProjectReposService,
+    TaskPullRequestsNotifier,
     TaskPullRequestsRepository,
     TaskPullRequestsService,
   ],
