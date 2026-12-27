@@ -944,6 +944,56 @@ describe('ThreadPanel: after a refusal (UL-344)', () => {
     expect(screen.queryByText('reply 1')).not.toBeInTheDocument();
   });
 
+  it('still says that it is not available while it is read again', async () => {
+    const { queryClient, thread, access, refuse } = await refusedThread();
+    await refuse();
+    const text = screen.getByText(NOT_AVAILABLE);
+    access.answer = () => HttpResponse.json(threadPage([1]));
+    thread.state.hold = true;
+    act(() => {
+      void queryClient.invalidateQueries({ queryKey: threadKey });
+    });
+    await waitFor(() => {
+      expect(thread.held).toHaveLength(1);
+    });
+    await settle();
+
+    expect(text).toBeInTheDocument();
+    expect(screen.queryByRole('status', { name: 'Loading thread' })).not.toBeInTheDocument();
+    thread.release();
+    expect(await screen.findByText('reply 1')).toBeInTheDocument();
+  });
+
+  it('opens the delete confirmation without the error of one that a refusal has closed', async () => {
+    server.use(
+      http.get('*/api/auth/me', () =>
+        HttpResponse.json({ id: AUTHOR, name: 'Boris', email: 'b@example.com' }),
+      ),
+      http.delete('*/api/channels/:channelId/messages/:rootId/replies/:replyId', () =>
+        HttpResponse.json({ statusCode: 500 }, { status: 500 }),
+      ),
+    );
+    const user = userEvent.setup();
+    const { access, refuse, read } = await refusedThread();
+    const openDialog = async () => {
+      const row = rowOf('reply 1');
+      if (!row) throw new Error('no reply row');
+      await user.hover(row);
+      await user.click(await within(row).findByRole('button', { name: 'Message actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+      return within(await screen.findByRole('dialog', { name: 'Delete message' }));
+    };
+    const dialog = await openDialog();
+    await user.click(dialog.getByRole('button', { name: 'Delete' }));
+    expect(await dialog.findByRole('alert')).toBeInTheDocument();
+    await refuse();
+    access.answer = () => HttpResponse.json(threadPage([1]));
+    await read();
+    await screen.findByText('reply 1');
+
+    expect((await openDialog()).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('shows no rows on a reopen until the new read has answered', async () => {
     const user = userEvent.setup();
     const { thread, refuse } = await refusedThread();

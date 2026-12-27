@@ -275,9 +275,12 @@ function nextThreadSeq(
 }
 
 /** The api refused the thread: it is gone, or the reader may not see it any more. */
-export function isThreadRefusal(error: unknown): boolean {
+function isThreadRefusal(error: unknown): boolean {
   return hasApiStatus(error, 403) || hasApiStatus(error, 404);
 }
+
+/** The threads a refusal has taken out of the cache, whatever the reads after it have met. */
+const clearedThreads = new WeakSet<object>();
 
 /**
  * Takes a refused thread out of the cache. With no pages there, nothing that comes late (an event, a
@@ -285,10 +288,10 @@ export function isThreadRefusal(error: unknown): boolean {
  * only a later read of the whole thread does.
  */
 function dropRefusedThread(queryClient: QueryClient, queryKey: QueryKey, error: unknown): void {
-  queryClient
-    .getQueryCache()
-    .find({ queryKey })
-    ?.setState({ data: undefined, status: 'error', error: error as Error });
+  const query = queryClient.getQueryCache().find({ queryKey });
+  if (!query) return;
+  clearedThreads.add(query);
+  query.setState({ data: undefined, status: 'error', error: error as Error });
 }
 
 /** The same for a refusal that a read outside the query has met: the query then asks for itself. */
@@ -302,9 +305,11 @@ function refuseThread(queryClient: QueryClient, queryKey: QueryKey, error: unkno
   void queryClient.invalidateQueries({ queryKey, exact: true });
 }
 
-/** Whether the last read of the thread was refused. */
-const isRefused = (queryClient: QueryClient, channelId: string, rootId: string) =>
-  isThreadRefusal(queryClient.getQueryState(threadQueryKey(channelId, rootId))?.error);
+/** Whether the thread was refused and no read has succeeded since: one that does brings its pages. */
+function isCleared(queryClient: QueryClient, channelId: string, rootId: string): boolean {
+  const query = queryClient.getQueryCache().find({ queryKey: threadQueryKey(channelId, rootId) });
+  return query !== undefined && query.state.data === undefined && clearedThreads.has(query);
+}
 
 /** Whether a changed message is the root of this thread or a reply in it. */
 const isInThread = (rootId: string) => (message: MessageCopy) =>
@@ -394,6 +399,15 @@ export function threadQuery(queryClient: QueryClient, channelId: string, rootId:
  */
 export function useThread(channelId: string, rootId: string) {
   return useInfiniteQuery(threadQuery(useQueryClient(), channelId, rootId));
+}
+
+/**
+ * Whether the thread is not available to the reader, by `error`, the one `useThread` has now. While
+ * it is asked for again there is none, and the last answer holds.
+ */
+export function useThreadUnavailable(channelId: string, rootId: string, error: unknown): boolean {
+  const cleared = isCleared(useQueryClient(), channelId, rootId);
+  return error ? isThreadRefusal(error) : cleared;
 }
 
 /**
@@ -692,7 +706,7 @@ export function applyThreadReplyNewEvent(
   const gap =
     data === undefined
       ? firstReadOf(queryClient, channelId, rootId) !== undefined ||
-        isRefused(queryClient, channelId, rootId)
+        isCleared(queryClient, channelId, rootId)
       : data.pages.at(-1)?.hasMore === false && reply.threadSeq > loadedThreadSeq(data) + 1;
   applyReply(queryClient, channelId, reply);
   applyThreadRoot(queryClient, channelId, rootId, thread);
@@ -741,7 +755,7 @@ export async function catchUpThread(
   if (stamp !== getSessionStamp()) return;
   const data = queryClient.getQueryData<ThreadData>(queryKey);
   if (!data) {
-    if (isRefused(queryClient, channelId, rootId)) {
+    if (isCleared(queryClient, channelId, rootId)) {
       await queryClient.invalidateQueries({ queryKey, exact: true });
     }
     return;

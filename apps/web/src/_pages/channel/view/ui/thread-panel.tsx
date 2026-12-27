@@ -26,13 +26,13 @@ import {
 import { buildFeedRows, type FeedRow } from '../model/outgoing-messages';
 import {
   closeThread,
-  isThreadRefusal,
   threadDraftKey,
   useDeleteReply,
   useEditReply,
   useSendReply,
   useThread,
   useThreadCatchUp,
+  useThreadUnavailable,
 } from '../model/thread';
 import {
   decodeMentions,
@@ -114,7 +114,7 @@ export function ThreadPanel({
     panelRef.current?.focus({ preventScroll: true });
   }, []);
   const [deleting, setDeleting] = useState<ThreadReplyResponse | null>(null);
-  const unavailable = isThreadRefusal(thread.error);
+  const unavailable = useThreadUnavailable(channelId, rootId, thread.error);
   // A refusal takes the thread away, and a confirmation open for one of its replies with it: it must
   // not come back with the thread.
   if (unavailable && deleting) setDeleting(null);
@@ -392,11 +392,11 @@ export function ThreadPanel({
         >
           {/* Its own box, so that a reply that gets taller is noticed (`useThreadFollow`). */}
           <div ref={follow.contentRef} className="flex shrink-0 flex-col gap-1">
-            {thread.isPending ? (
+            {thread.isPending && !unavailable ? (
               <div className="flex justify-center py-6" role="status" aria-label={t('loading')}>
                 <Spinner />
               </div>
-            ) : thread.isError && (!thread.data || unavailable) ? (
+            ) : unavailable || (thread.isError && !thread.data) ? (
               <div className="flex flex-col items-start gap-2 py-4">
                 <Typography color="text-secondary">
                   {unavailable ? t('notFound') : t('loadFailed')}
@@ -739,16 +739,21 @@ function ReplyDeleteDialog({
   const tCommon = useTranslations('common.actions');
   const errorText = useApiErrorText();
   const remove = useDeleteReply();
+  const isShown = reply !== null;
+  const { reset } = remove;
+  // Closed by a refusal of the thread: what came of this deletion is not told in the next dialog.
+  useEffect(() => {
+    if (!isShown) reset();
+  }, [isShown, reset]);
 
   const close = () => {
     if (remove.isPending) return;
-    remove.reset();
     onClose();
   };
 
   return (
     <Modal
-      isShown={reply !== null}
+      isShown={isShown}
       onClose={close}
       title={foreignAuthorName === undefined ? t('title') : t('othersTitle')}
       primaryAction={{
@@ -760,10 +765,7 @@ function ReplyDeleteDialog({
           remove.mutate(
             { channelId, rootId, replyId: reply.id },
             {
-              onSuccess: () => {
-                remove.reset();
-                onClose();
-              },
+              onSuccess: onClose,
             },
           );
         },

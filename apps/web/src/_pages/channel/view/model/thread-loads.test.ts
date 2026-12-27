@@ -871,3 +871,25 @@ it('a refused catch-up has the open thread read again: it may be older than the 
   await answerAll(world);
   expect(seqs(world)).toEqual([1, 2]);
 });
+
+it.each(['a reconnect', 'a new reply'])(
+  'a refused thread is asked for again by %s after a read that failed otherwise',
+  async (what) => {
+    const world = createWorld(2);
+    await open(world);
+    void world.queryClient.invalidateQueries({ queryKey: KEY });
+    await world.requests[0]?.fail(new ApiError(404, {}));
+    void world.queryClient.invalidateQueries({ queryKey: KEY });
+    await world.requests[0]?.fail(new ApiError(500, {}));
+    // By itself it asks nothing: no loop.
+    expect(world.requests).toHaveLength(0);
+
+    if (what === 'a new reply') world.add();
+    else void catchUpThread(world.queryClient, CHANNEL, ROOT);
+    await settle();
+    expect(world.requests).toHaveLength(1);
+    await answerAll(world);
+
+    expect(seqs(world)).toEqual(world.replies.map((reply) => reply.threadSeq));
+  },
+);
