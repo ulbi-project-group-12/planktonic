@@ -294,7 +294,7 @@ describe('TaskPullRequests (UL-333)', () => {
   // jsdom lays nothing out: the classes are the contract here.
   it('keeps one height while it loads, empty, full and failed, so nothing below it moves', async () => {
     const { changed, read, reads } = open();
-    const slot = () => screen.getByRole('region', { name: 'Pull requests' }).lastElementChild;
+    const slot = () => screen.getByRole('region', { name: 'Pull requests' }).children[1];
     const keeps = () => {
       expect(slot()).toHaveClass('h-52', 'sm:h-40');
     };

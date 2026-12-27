@@ -229,7 +229,20 @@
     "loading": "Loading pull requests…",
     "loadFailed": "Couldn’t load the pull requests.",
     "empty": "No pull requests to show. Pull requests that name {taskKey} appear here when a GitHub repository is connected and you can see it.",
-    "mentionOnly": "Only mentions the task and doesn’t move it."
+    "mentionOnly": "Only mentions the task and doesn’t move it.",
+    "byHandOnly": "Linked by hand. It doesn’t move the task.",
+    "byHandToo": "Also linked by hand.",
+    "link": "Link",
+    "linkLabel": "Link a pull request",
+    "linkHint": "Paste its address on GitHub. It must be in the repository connected to this project. The link won’t move the task.",
+    "address": "Pull request address",
+    "addressPlaceholder": "https://github.com/owner/repository/pull/12",
+    "linked": "The pull request is linked to {taskKey}.",
+    "unlink": "Unlink",
+    "unlinkLabel": "Unlink pull request #{number}",
+    "unlinkTitle": "Unlink the pull request?",
+    "unlinkText": "This takes back the link made by hand to #{number} {title}. If the pull request itself names {taskKey}, it stays on the task.",
+    "unlinked": "The link made by hand is gone."
   },
   "linkMessage": {
     "action": "Link to task",

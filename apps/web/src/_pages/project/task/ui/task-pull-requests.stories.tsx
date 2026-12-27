@@ -22,12 +22,18 @@ const pullRequest = (number: number, change: Partial<TaskPullRequest> = {}): Tas
 });
 
 /** The block with an answer already loaded; it asks for nothing. */
-function Loaded({ pullRequests }: { pullRequests: TaskPullRequest[] }) {
+function Loaded({
+  pullRequests,
+  canLink = true,
+}: {
+  pullRequests: TaskPullRequest[];
+  canLink?: boolean;
+}) {
   const queryClient = useQueryClient();
   const [ready] = useState(() => {
     const key = taskKeys.pullRequests('acme', 'WEB', 'WEB-12');
     queryClient.setQueryDefaults(key, { staleTime: Infinity });
-    queryClient.setQueryData(key, { pullRequests });
+    queryClient.setQueryData(key, { pullRequests, canLink });
     return true;
   });
   return (
@@ -64,3 +70,33 @@ export const OnlyMentions: Story = {
 };
 
 export const Empty: Story = { args: { pullRequests: [] } };
+
+/** For a reader who may not link one: the same height without the button. */
+export const EmptyWithoutTheRight: Story = { args: { pullRequests: [], canLink: false } };
+
+const byHand = { manual: true, source: 'MANUAL', drives: false } as const;
+
+export const LinkedByHand: Story = {
+  args: {
+    pullRequests: [
+      pullRequest(7, { title: 'Sign in with a passkey', ...byHand }),
+      pullRequest(9, { manual: true }),
+    ],
+  },
+};
+
+/** An address that is refused before it is sent. */
+export const LinkDialog: Story = {
+  args: { pullRequests: [] },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole('button', { name: /pull request|пул-реквест/i }));
+    await userEvent.keyboard('{Enter}');
+  },
+};
+
+export const UnlinkDialog: Story = {
+  args: { pullRequests: [pullRequest(7, { title: 'Sign in with a passkey', ...byHand })] },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole('button', { name: /#7/ }));
+  },
+};
