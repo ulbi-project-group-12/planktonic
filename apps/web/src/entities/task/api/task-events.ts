@@ -37,8 +37,12 @@ export function useTaskEvents(slug: string, key: string, taskKey: string) {
       try {
         return await taskListEvents(slug, key, taskKey, query, { signal });
       } catch (error) {
-        // A cancelled read says nothing.
-        if (!signal.aborted) {
+        // Only the last attempt counts, as for the block, which hides its list once the query is
+        // in error. A cancelled read says nothing.
+        const retry = queryClient.getDefaultOptions().queries?.retry;
+        const failures = queryClient.getQueryState(queryKey)?.fetchFailureCount ?? 0;
+        const isRepeated = typeof retry === 'function' && retry(failures, error as Error);
+        if (!signal.aborted && !isRepeated) {
           queryClient.setQueryData<InfiniteData<ListTaskEventsResponse>>(
             queryKey,
             withoutPullRequests,
