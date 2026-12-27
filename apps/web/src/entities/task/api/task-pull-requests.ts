@@ -1,10 +1,11 @@
-import type { Query, QueryClient } from '@tanstack/react-query';
-import { TaskPullRequestsChangedEvent } from '@app/contracts';
+import type { InfiniteData, Query, QueryClient } from '@tanstack/react-query';
+import { type ListTaskEventsResponse, TaskPullRequestsChangedEvent } from '@app/contracts';
 import {
   runCatchUp,
   type TaskPullRequestsList200PullRequestsItem,
   useTaskPullRequestsList,
 } from '@/shared/api';
+import { withoutPullRequests } from './task-events';
 import { refreshTaskQuery, taskKeys } from './tasks';
 
 /** A pull request linked to a task, with how it was linked. */
@@ -12,6 +13,8 @@ export type TaskPullRequest = TaskPullRequestsList200PullRequestsItem;
 
 const PULL_REQUESTS_KEY =
   /^\/api\/workspaces\/([^/]+)\/projects\/([^/]+)\/tasks\/[^/]+\/pull-requests$/;
+
+const EVENTS_KEY = /^\/api\/workspaces\/([^/]+)\/projects\/([^/]+)\/tasks\/[^/]+\/events$/;
 
 /**
  * The pull requests linked to a task (UL-333). Empty also for a reader of the task who may not see
@@ -26,21 +29,42 @@ export function useTaskPullRequests(slug: string, key: string, taskKey: string) 
  * Empties the loaded pull requests at once and reads those of the open cards again: whoever may
  * have lost the repository sees nothing of it until the server has answered a read asked after
  * that. Without a project given, those of every project.
+ *
+ * The histories name pull requests too (UL-329): they lose them the same way and keep their rows,
+ * so nothing on the card changes its height.
  */
 export function dropTaskPullRequests(
   queryClient: QueryClient,
   project?: { workspaceSlug: string; projectKey: string },
 ): Promise<void> {
-  const predicate = ({ queryKey: [key] }: Query) => {
-    const match = typeof key === 'string' ? PULL_REQUESTS_KEY.exec(key) : null;
-    return (
-      match !== null &&
-      (project === undefined ||
-        (match[1] === project.workspaceSlug && match[2] === project.projectKey))
-    );
-  };
-  // It also cancels a read in flight, which may have been answered before the loss.
-  return queryClient.resetQueries({ predicate });
+  const under =
+    (pattern: RegExp) =>
+    ({ queryKey: [key] }: Query) => {
+      const match = typeof key === 'string' ? pattern.exec(key) : null;
+      return (
+        match !== null &&
+        (project === undefined ||
+          (match[1] === project.workspaceSlug && match[2] === project.projectKey))
+      );
+    };
+  return Promise.all([
+    // It also cancels a read in flight, which may have been answered before the loss.
+    queryClient.resetQueries({ predicate: under(PULL_REQUESTS_KEY) }),
+    dropFromHistories(queryClient, under(EVENTS_KEY)),
+  ]).then(() => undefined);
+}
+
+async function dropFromHistories(
+  queryClient: QueryClient,
+  predicate: (query: Query) => boolean,
+): Promise<void> {
+  // The cancel first: it puts back what was there before the read in flight.
+  await queryClient.cancelQueries({ predicate });
+  queryClient.setQueriesData<InfiniteData<ListTaskEventsResponse>>(
+    { predicate },
+    withoutPullRequests,
+  );
+  await queryClient.invalidateQueries({ predicate });
 }
 
 /**

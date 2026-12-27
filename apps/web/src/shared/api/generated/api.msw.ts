@@ -12945,6 +12945,14 @@ export const getTaskListEventsResponseMock = (
         null,
       ]),
       createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      pullRequest: faker.helpers.arrayElement([
+        {
+          number: faker.number.int({ min: 1, max: 9007199254740991 }),
+          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          url: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        },
+        null,
+      ]),
     }),
   ),
   nextCursor: faker.helpers.arrayElement([faker.helpers.fromRegExp('^[1-9][0-9]*$'), null]),
@@ -12976,6 +12984,14 @@ export const getTaskListEventsResponseMock200 = (
         null,
       ]),
       createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      pullRequest: faker.helpers.arrayElement([
+        {
+          number: faker.number.int({ min: 1, max: 9007199254740991 }),
+          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          url: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        },
+        null,
+      ]),
     }),
   ),
   nextCursor: faker.helpers.arrayElement([faker.helpers.fromRegExp('^[1-9][0-9]*$'), null]),

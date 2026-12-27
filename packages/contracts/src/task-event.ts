@@ -33,6 +33,9 @@ export type TaskEventActorType = z.infer<typeof TaskEventActorTypeSchema>;
  *   ids to look up again: the assignee or the column could have been renamed or deleted since.
  *   `null` means "no value" (an unset due date or assignee).
  * - `actor` is the person for `USER` events and `null` otherwise.
+ * - `pullRequest` is the pull request behind a `GITHUB` event. `null` when there is none (any more)
+ *   or when the reader may not see its repository; an older server does not send the field. The
+ *   title is text from GitHub, never markup.
  * - `deliveryId` is always `null`: the GitHub delivery behind a `GITHUB` event is for the server
  *   only. The field stays, because installed apps require it.
  */
@@ -45,6 +48,10 @@ export const TaskEventResponseSchema = z.object({
   before: z.string().nullable(),
   after: z.string().nullable(),
   createdAt: z.iso.datetime(),
+  pullRequest: z
+    .object({ number: z.number().int().positive(), title: z.string(), url: z.string() })
+    .nullable()
+    .optional(),
 });
 
 export type TaskEventResponse = z.infer<typeof TaskEventResponseSchema>;

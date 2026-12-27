@@ -5,11 +5,19 @@ import {
   ListTaskEventsResponseSchema,
   type TaskEventResponse,
 } from '@app/contracts';
+import { AccessService } from '../../core/access/access.service.js';
 import { taskEventDisplayValue } from './task-event-display.js';
 import { type TaskEventRow, TaskEventsRepository } from './task-events.repository.js';
 import { TasksService } from './tasks.service.js';
 
-function toResponse(event: TaskEventRow): TaskEventResponse {
+/** The pull request of an automatic change: a person's row never shows one. */
+function pullRequestOf(event: TaskEventRow): TaskEventRow['pullRequest'] {
+  return event.actorType === 'GITHUB' ? event.pullRequest : null;
+}
+
+function toResponse(event: TaskEventRow, visibleRepos: ReadonlySet<string>): TaskEventResponse {
+  const found = pullRequestOf(event);
+  const pullRequest = found && visibleRepos.has(found.projectRepoId) ? found : null;
   return {
     id: event.id.toString(),
     kind: event.kind,
@@ -22,6 +30,11 @@ function toResponse(event: TaskEventRow): TaskEventResponse {
     before: taskEventDisplayValue(event.before),
     after: taskEventDisplayValue(event.after),
     createdAt: event.createdAt.toISOString(),
+    pullRequest: pullRequest && {
+      number: pullRequest.number,
+      title: pullRequest.title,
+      url: pullRequest.url,
+    },
   };
 }
 
@@ -31,6 +44,7 @@ export class TaskEventsService {
   constructor(
     private readonly tasks: TasksService,
     private readonly repository: TaskEventsRepository,
+    private readonly access: AccessService,
   ) {}
 
   /**
@@ -53,9 +67,26 @@ export class TaskEventsService {
     );
     const page = rows.slice(0, limit);
     const last = page.at(-1);
+    const visibleRepos = await this.visibleRepos(page, userId);
     return ListTaskEventsResponseSchema.parse({
-      events: page.map(toResponse),
+      events: page.map((event) => toResponse(event, visibleRepos)),
       nextCursor: rows.length > limit && last ? last.id.toString() : null,
     });
+  }
+
+  /**
+   * The repositories of the page's pull requests that the reader may see (ADR-0011): asked once
+   * each, and after the read, so what was read before the right ended is not sent.
+   */
+  private async visibleRepos(
+    page: readonly TaskEventRow[],
+    userId: string,
+  ): Promise<ReadonlySet<string>> {
+    const repos = new Set(page.flatMap((event) => pullRequestOf(event)?.projectRepoId ?? []));
+    const visible = new Set<string>();
+    for (const repo of repos) {
+      if (await this.access.canSeeRepo({ id: userId }, repo)) visible.add(repo);
+    }
+    return visible;
   }
 }

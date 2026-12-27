@@ -130,6 +130,7 @@ time.
   that. The entry and the socket events carry the task and its columns only: no repository, pull
   request or delivery (UL-326, UL-327). So a member who does not pass can infer that a repository is
   connected and when its events moved a task, but not which repository or pull request it was.
+  _Amended for the history entry, see the end._
 - The migration that sets the default also narrows existing connections: their `PROJECT` was the old
   default, not a choice.
 - Accepted risk: the reader's own rights on GitHub are not checked. Whoever connects a repository
@@ -153,3 +154,9 @@ time.
   the same circle today.
 - Checking people's rights on GitHub itself stays open for the lead to revisit.
 - The access suite over all GitHub routes is UL-424.
+
+## Amendment 2026-12-27 (UL-329): the history entry names the pull request
+
+The entry of an automatic move in a task's history now names its pull request (number, title and
+address) to a reader who passes §1, asked on every read. To everyone else it stays as written above:
+the task and its columns only. The socket events are unchanged, and the delivery is sent to nobody.

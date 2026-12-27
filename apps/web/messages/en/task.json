@@ -179,6 +179,7 @@
     "before": "Was",
     "after": "Now",
     "changedTo": "changed to",
+    "pullRequest": "Pull request #{number}: {title}",
     "actor": {
       "github": "GitHub",
       "system": "System",
