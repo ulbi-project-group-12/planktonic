@@ -1,5 +1,5 @@
 import { screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { PullRequestSummary } from '@app/contracts';
 import { renderWithIntl } from '@/shared/lib/testing';
 import { PullRequestCard } from './pull-request-card';
@@ -98,6 +98,8 @@ describe('PullRequestCard', () => {
   });
 
   it('leaves out the statuses of values it does not know', () => {
+    // next-intl reports a key it has no text for here.
+    const errors = vi.spyOn(console, 'error');
     renderWithIntl(
       card({ state: 'QUEUED', ciState: 'SKIPPED', reviewState: 'DISMISSED' } as never),
     );
@@ -106,6 +108,8 @@ describe('PullRequestCard', () => {
     expect(group).not.toHaveTextContent(/QUEUED|SKIPPED|DISMISSED|pullRequest\./);
     // The mark of the header is the only icon left.
     expect(group.querySelectorAll('svg')).toHaveLength(1);
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
   });
 
   // jsdom measures nothing: the classes that hold the height are checked instead.

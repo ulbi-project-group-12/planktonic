@@ -453,7 +453,7 @@ describe('MessageRow with a pull request (UL-332)', () => {
   const github = { ...message, pullRequest };
 
   it('shows the card instead of the body, signed by GitHub', () => {
-    renderWithIntl(row({ message: github }));
+    renderWithApi(row({ message: github }));
 
     expect(screen.getByRole('link', { name: pullRequest.title })).toBeInTheDocument();
     expect(screen.queryByText('markdown')).not.toBeInTheDocument();
@@ -462,14 +462,14 @@ describe('MessageRow with a pull request (UL-332)', () => {
   });
 
   it('shows the GitHub mark in place of an avatar', () => {
-    const { container } = renderWithIntl(row({ message: github }));
+    const { container } = renderWithApi(row({ message: github }));
 
     expect(container.querySelector('article > [data-slot="avatar"]')).not.toBeInTheDocument();
     expect(container.querySelector('article > span:first-child svg')).toBeInTheDocument();
   });
 
   it('shows no card for a deleted message', () => {
-    renderWithIntl(row({ message: { ...github, deletedAt: message.createdAt } }));
+    renderWithApi(row({ message: { ...github, deletedAt: message.createdAt } }));
 
     expect(screen.getByText('Message deleted')).toBeInTheDocument();
     expect(screen.queryByTestId('pull-request-card')).not.toBeInTheDocument();

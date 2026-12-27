@@ -123,6 +123,7 @@ const MessageRow = memo(function MessageRow({
   authorNames,
 }: MessageRowProps) {
   const t = useTranslations('chat.feed');
+  const tPullRequest = useTranslations('chat.pullRequest');
   const format = useFormatter();
   const isDeleted = message.deletedAt != null;
   const taskMentions = useMemo<TaskMentions | undefined>(
@@ -152,7 +153,7 @@ const MessageRow = memo(function MessageRow({
     : actions.filter((action) => actionIsVisible(action, actionContext));
   // The stored author of such a message is a stand-in (UL-330): the person is never shown.
   const isPullRequest = message.pullRequest !== undefined;
-  const shownName = isPullRequest ? 'GitHub' : authorName;
+  const shownName = isPullRequest ? tPullRequest('sender') : authorName;
 
   return (
     <article

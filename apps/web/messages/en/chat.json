@@ -324,6 +324,7 @@
     "failed": "The reaction was not saved. Try again."
   },
   "pullRequest": {
+    "sender": "GitHub",
     "label": "Pull request",
     "number": "#{number}",
     "author": "by {login}",

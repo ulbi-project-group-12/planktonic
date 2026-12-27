@@ -554,6 +554,19 @@ describe('the tombstone of a pull request message (UL-332)', () => {
     const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
     expect(page?.messages[0]).toEqual({ ...deleted(), pullRequest });
   });
+
+  it('drops the card when an update comes without the pull request', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({ messages: [msg(1, { pullRequest })], hasMore: false }),
+    );
+
+    applyMessageUpdatedEvent(queryClient, CHANNEL, { message: updated() });
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages[0]).toEqual(updated());
+  });
 });
 
 describe('applyFileReadyEvent (UL-268)', () => {

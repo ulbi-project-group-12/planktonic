@@ -258,6 +258,7 @@ export function ChannelMessages({
   jumpRequest = null,
 }: ChannelMessagesProps) {
   const t = useTranslations('chat.feed');
+  const tPullRequest = useTranslations('chat.pullRequest');
   const tCommon = useTranslations('common.actions');
   const tTask = useTranslations('task');
   const tDecision = useTranslations('project.decisions');
@@ -1854,7 +1855,7 @@ export function ChannelMessages({
         foreignAuthorName={
           deletingMessage && deletingMessage.authorId !== currentUserId
             ? deletingMessage.pullRequest !== undefined
-              ? 'GitHub'
+              ? tPullRequest('sender')
               : (memberNames.get(deletingMessage.authorId) ?? t('unknownAuthor'))
             : undefined
         }

@@ -324,6 +324,7 @@
     "failed": "Реакция не сохранилась. Попробуйте ещё раз."
   },
   "pullRequest": {
+    "sender": "GitHub",
     "label": "Пул-реквест",
     "number": "#{number}",
     "author": "автор: {login}",
