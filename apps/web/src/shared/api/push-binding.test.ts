@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { resetPushSavesForTests } from './push-binding';
 import { setAccessTokenProvider, setRefreshHandler } from './http-client';
 import {
   clearSignedOutFlag,
@@ -83,6 +84,7 @@ beforeEach(() => {
 
 afterEach(() => {
   resetPushBindingForTests();
+  resetPushSavesForTests();
   sessionStore.setState({ accessToken: undefined, restoreStatus: 'idle', signedOut: false });
   setAccessTokenProvider(undefined);
   setRefreshHandler(undefined);
@@ -160,6 +162,112 @@ it('sends the subscription again when a tab that holds a token gets another sess
     expect(pushCalls()).toHaveLength(2);
   });
   expect(pushCalls()[1]?.authorization).toBe(`Bearer ${token('session-2', 1)}`);
+});
+
+/** Holds the answers to the saves until `release`; everything else is answered by `stubApi`. */
+function holdSaves() {
+  const answer = vi.mocked(globalThis.fetch).getMockImplementation()!;
+  const held: (() => void)[] = [];
+  vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+    const response = await answer(input, init);
+    if (init?.method === 'PUT') await new Promise<void>((resolve) => held.push(resolve));
+    return response;
+  });
+  return { release: () => held.shift()?.() };
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+it('saves for the last session at once, and again after an earlier save that was slow', async () => {
+  stubBrowser('granted');
+  stubApi();
+  const saves = holdSaves();
+  sessionStore.setState({ accessToken: token('session-1', 1) });
+  ensurePushBinding();
+  await vi.waitFor(() => {
+    expect(pushCalls()).toHaveLength(1);
+  });
+
+  // Both come from a refresh after a sign-in in a neighbour tab: the generation stays the same.
+  sessionStore.setState({ accessToken: token('session-2', 1) });
+  sessionStore.setState({ accessToken: token('session-3', 1) });
+  const sentFor = () => pushCalls().map(({ authorization }) => authorization);
+  const [first, last] = [`Bearer ${token('session-1', 1)}`, `Bearer ${token('session-3', 1)}`];
+  // Not after the first one's answer: until this save the browser may get the old account's push.
+  await vi.waitFor(() => {
+    expect(sentFor()).toEqual([first, last]);
+  });
+
+  // The first may have reached the api last, so the browser is bound once more.
+  saves.release();
+  saves.release();
+  await vi.waitFor(() => {
+    expect(sentFor()).toEqual([first, last, last]);
+  });
+  saves.release();
+  await settle();
+  expect(pushCalls()).toHaveLength(3);
+});
+
+it('still saves for the session that stays after another sign-in was refused', async () => {
+  stubBrowser('granted');
+  stubApi();
+  const answer = vi.mocked(globalThis.fetch).getMockImplementation()!;
+  vi.mocked(globalThis.fetch).mockImplementation((input, init) =>
+    input === '/api/auth/login'
+      ? Promise.resolve(Response.json({ statusCode: 401 }, { status: 401 }))
+      : answer(input, init),
+  );
+  const { getRegistration } = navigator.serviceWorker;
+  let read: () => void = () => undefined;
+  const reading = new Promise<void>((resolve) => {
+    read = resolve;
+  });
+  navigator.serviceWorker.getRegistration = () => reading.then(() => getRegistration());
+  sessionStore.setState({ accessToken: token('session-1', 1) });
+  ensurePushBinding();
+
+  await expect(signIn({ email: 'bea@example.com', password: 'wrong' })).rejects.toThrow();
+  read();
+  await vi.waitFor(() => {
+    expect(pushCalls().map(({ authorization }) => authorization)).toEqual([
+      `Bearer ${token('session-1', 1)}`,
+    ]);
+  });
+});
+
+it('does not send a save that waited past the sign-out', async () => {
+  stubBrowser('granted');
+  stubApi();
+  const saves = holdSaves();
+  sessionStore.setState({ accessToken: token('session-1', 1) });
+  ensurePushBinding();
+  await vi.waitFor(() => {
+    expect(pushCalls()).toHaveLength(1);
+  });
+  sessionStore.setState({ accessToken: token('session-2', 1) });
+
+  // The api forgets the browser first; the waiting save would bind it again.
+  const signedOut = signOut();
+  saves.release();
+  await signedOut;
+  await settle();
+  expect(pushCalls().map(({ method }) => method)).toEqual(['PUT', 'POST']);
+});
+
+it('goes on after a save that failed', async () => {
+  stubBrowser('granted');
+  stubApi();
+  vi.mocked(globalThis.fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  sessionStore.setState({ accessToken: token('session-1', 1) });
+  ensurePushBinding();
+  await vi.waitFor(() => {
+    expect(globalThis.fetch).toHaveBeenCalledOnce();
+  });
+  sessionStore.setState({ accessToken: token('session-2', 1) });
+  await vi.waitFor(() => {
+    expect(pushCalls().at(-1)?.authorization).toBe(`Bearer ${token('session-2', 1)}`);
+  });
 });
 
 it('sends nothing without the notification permission', async () => {
