@@ -454,6 +454,34 @@ describe('NotificationCenter (UL-341)', () => {
       });
     });
 
+    it.each([
+      ['a middle click', '[MouseMiddle]', 1],
+      ['a click with Cmd', '{Meta>}[MouseLeft]{/Meta}', 1],
+      ['a right click', '[MouseRight]', 0],
+    ])('sends %s as %s: %i read(s)', async (_, keys, count) => {
+      const item = mention('00000000-0000-7000-8000-000000000108');
+      const reads: string[] = [];
+      server.use(
+        http.patch('*/api/notifications/:id/read', ({ params }) => {
+          reads.push(String(params.id));
+          return HttpResponse.json({ id: params.id, readAt: '2026-12-21T10:00:00.000Z' });
+        }),
+      );
+      serve({ items: [item], nextCursor: null });
+      const user = await openCenter();
+      const row = await screen.findByRole('menuitem', { name: /^Ann mentioned you/ });
+
+      await withoutAnchorNavigation(async () => {
+        const [press = '', ...rest] = keys.split(/(?=\[)/);
+        if (rest.length > 0) await user.keyboard(press);
+        await user.pointer({ keys: rest[0]?.replace('{/Meta}', '') ?? press, target: row });
+        if (rest.length > 0) await user.keyboard('{/Meta}');
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(reads).toHaveLength(count);
+    });
+
     it('does not mark an already read row again when opened', async () => {
       const item = mention('00000000-0000-7000-8000-000000000107', {
         readAt: '2026-12-21T09:00:00.000Z',

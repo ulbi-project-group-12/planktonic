@@ -180,6 +180,10 @@ export function NotificationCenter({ className }: { className?: string }) {
                         // event extinguishes the row and the badge when it arrives (UL-343/344).
                         readOne(item);
                       }}
+                      onAuxClick={(event) => {
+                        // A middle click opens it in a new tab and sends no `click`.
+                        if (event.button === 1) readOne(item);
+                      }}
                     >
                       <NotificationRow item={item} />
                       {item.readAt === null ? <span className="sr-only">{t('unread')}</span> : null}
