@@ -58,9 +58,10 @@ export class CheckSuiteHandler implements GithubEventHandler {
       `GitHub delivery ${deliveryId}: check suite ${String(suite.id)} of repository ` +
         `${String(repository.id)}, ${String(result.pullRequestIds.length)} pull requests`,
     );
-    await this.tasks.changed(result, result.changedIds);
     for (const pullRequestId of result.pullRequestIds) {
       await this.messages.sync({ ...result, pullRequestId });
     }
+    // Last: a signal that fails does not hold back the message, and the retry sends it again.
+    await this.tasks.changed(result, result.changedIds);
   }
 }

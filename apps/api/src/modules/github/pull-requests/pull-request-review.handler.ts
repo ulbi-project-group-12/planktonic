@@ -51,9 +51,10 @@ export class PullRequestReviewHandler implements GithubEventHandler {
         `${String(repository.id)}, ${String(action)}, ` +
         (result.pullRequestIds.length > 0 ? 'applied' : 'no record'),
     );
-    await this.tasks.changed(result, result.changedIds);
     for (const pullRequestId of result.pullRequestIds) {
       await this.messages.sync({ ...result, pullRequestId });
     }
+    // Last: a signal that fails does not hold back the message, and the retry sends it again.
+    await this.tasks.changed(result, result.changedIds);
   }
 }

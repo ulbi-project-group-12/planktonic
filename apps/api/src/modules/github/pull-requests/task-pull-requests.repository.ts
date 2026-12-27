@@ -35,6 +35,14 @@ export class TaskPullRequestsRepository {
     return this.prisma.projectRepo.findUnique({ where: { projectId }, select: { id: true } });
   }
 
+  /** How the project is named in an event; null when it is gone. */
+  findProject(projectId: string) {
+    return this.prisma.project.findUnique({
+      where: { id: projectId },
+      select: { key: true, workspace: { select: { slug: true } } },
+    });
+  }
+
   /** The tasks linked to these pull requests now, and `taskIds`, all of one project. */
   findSignalTasks(
     projectId: string,

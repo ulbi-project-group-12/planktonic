@@ -40,6 +40,8 @@ function Loaded({ pullRequests }: { pullRequests: TaskPullRequest[] }) {
 const meta = {
   title: 'Pages/Task/TaskPullRequests',
   component: Loaded,
+  // Mounted anew, and so loaded anew, after a change in the Controls.
+  render: (args) => <Loaded key={JSON.stringify(args)} {...args} />,
 } satisfies Meta<typeof Loaded>;
 
 export default meta;

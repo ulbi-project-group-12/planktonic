@@ -90,12 +90,15 @@ export class PullRequestEventsHandler implements GithubEventHandler {
           `${String(repository.id)} names too many tasks, ${String(result.links.dropped)} not linked`,
       );
     }
-    // An event that was not applied changed nothing, unless an earlier attempt applied it.
-    if (result.applied || result.retryOf) {
-      await this.tasks.changed(result, [result.pullRequestId], result.links?.changed);
-    }
     // Also when the event was not applied: an earlier attempt may have stopped right before this.
     await this.messages.sync(result);
+    // Last: a signal that fails does not hold back the message, and the retry sends it again.
+    if (result.retryOf) {
+      // Which links the earlier attempt took away is not known any more.
+      await this.tasks.allChanged(result);
+    } else if (result.applied) {
+      await this.tasks.changed(result, [result.pullRequestId], result.links?.changed);
+    }
   }
 
   /** Tells the open boards as a move by a person does (`TasksService.moveTask`). */

@@ -15,6 +15,9 @@ interface TaskPullRequestsProps {
  * The "Pull requests" block of the task card (UL-333). The server answers an empty list both when
  * nothing is linked and to a reader who may not see the repository, so the empty text claims
  * neither. A failed read hides what was loaded: it may be the reader's lost access.
+ *
+ * It has one height in every state, and a longer list scrolls inside: an answer or somebody else's
+ * push must not move the history below it (UL-836).
  */
 export function TaskPullRequests({ workspaceSlug, projectKey, taskKey }: TaskPullRequestsProps) {
   const t = useTranslations('task.pullRequests');
@@ -26,45 +29,52 @@ export function TaskPullRequests({ workspaceSlug, projectKey, taskKey }: TaskPul
       <Typography as="h2" size="h5" className="pb-2">
         {t('title')}
       </Typography>
-      {pullRequests.isPending ? (
-        <div role="status" aria-label={t('loading')}>
-          <Skeleton className="h-32 w-full max-w-xl" />
-        </div>
-      ) : pullRequests.isError ? (
-        <div className="flex flex-col items-start gap-2">
+      {/* Taller where the statuses of a card stand one under another. */}
+      <div className="h-52 sm:h-40">
+        {pullRequests.isPending ? (
+          <div role="status" aria-label={t('loading')}>
+            <Skeleton className="h-32 w-full max-w-xl" />
+          </div>
+        ) : pullRequests.isError ? (
+          <div className="flex flex-col items-start gap-2">
+            <Typography as="p" color="text-secondary">
+              {t('loadFailed')}
+            </Typography>
+            <Button
+              type="button"
+              variant="secondary"
+              size="s"
+              loading={pullRequests.isFetching}
+              onClick={() => {
+                void pullRequests.refetch();
+              }}
+            >
+              {tCommon('actions.retry')}
+            </Button>
+          </div>
+        ) : pullRequests.data.length === 0 ? (
           <Typography as="p" color="text-secondary">
-            {t('loadFailed')}
+            {t('empty', { taskKey })}
           </Typography>
-          <Button
-            type="button"
-            variant="secondary"
-            size="s"
-            loading={pullRequests.isFetching}
-            onClick={() => {
-              void pullRequests.refetch();
-            }}
+        ) : (
+          <ul
+            tabIndex={0}
+            aria-label={t('title')}
+            className="flex h-full flex-col gap-3 overflow-y-auto rounded-lg mask-b-from-[calc(100%-1rem)] pb-4 outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
           >
-            {tCommon('actions.retry')}
-          </Button>
-        </div>
-      ) : pullRequests.data.length === 0 ? (
-        <Typography as="p" color="text-secondary">
-          {t('empty', { taskKey })}
-        </Typography>
-      ) : (
-        <ul className="flex flex-col gap-3">
-          {pullRequests.data.map((pullRequest) => (
-            <li key={pullRequest.number} className="flex min-w-0 flex-col gap-1">
-              <PullRequestCard pullRequest={pullRequest} />
-              {pullRequest.drives ? null : (
-                <Typography as="p" size="caption" color="text-secondary">
-                  {t('mentionOnly')}
-                </Typography>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+            {pullRequests.data.map((pullRequest) => (
+              <li key={pullRequest.number} className="flex min-w-0 shrink-0 flex-col gap-1">
+                <PullRequestCard pullRequest={pullRequest} />
+                {pullRequest.drives ? null : (
+                  <Typography as="p" size="caption" color="text-secondary">
+                    {t('mentionOnly')}
+                  </Typography>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </section>
   );
 }

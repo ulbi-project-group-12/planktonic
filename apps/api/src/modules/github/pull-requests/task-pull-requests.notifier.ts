@@ -40,4 +40,25 @@ export class TaskPullRequestsNotifier {
       taskKeys: tasks.map(({ number }) => `${first.projectKey}-${String(number)}`),
     });
   }
+
+  /**
+   * When it is not known which tasks an event touched: every open task of the project drops its
+   * list and reads it again. For a retry only, so it is rare.
+   */
+  async allChanged({
+    projectId,
+    projectRepoId,
+  }: {
+    projectId: string;
+    projectRepoId: string;
+  }): Promise<void> {
+    const project = await withoutValues(() => this.links.findProject(projectId));
+    if (!project) return;
+    const viewers = await withoutValues(() => this.access.listRepoViewerIds(projectRepoId));
+    this.realtime.publishToUsers(viewers, TASK_PULL_REQUESTS_CHANGED_EVENT, {
+      workspaceSlug: WorkspaceSlug.parse(project.workspace.slug),
+      projectKey: ProjectKey.parse(project.key),
+      taskKeys: null,
+    });
+  }
 }

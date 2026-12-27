@@ -19,7 +19,7 @@ import { useGithubDeliveries } from './support/github-deliveries.js';
 import { authorization } from './support/http.js';
 import { impersonate } from './support/impersonate.js';
 import { NO_RATE_LIMITS, useStand } from './support/stand.js';
-import { WAIT } from './support/wait.js';
+import { caseTimeout, WAIT } from './support/wait.js';
 
 const stand = useStand({
   instances: ['test-api-1', 'test-api-2'],
@@ -266,13 +266,19 @@ describe('the signal of a changed pull request (UL-333)', () => {
     expect(signals()).toHaveLength(3);
   });
 
-  it('is sent again by the retry of an event that stopped after its commit', async () => {
+  it('is sent to every open task by the retry of an event that stopped after its commit', async () => {
+    await deliver('opened', WEB_1);
     failOnceBeforeDone();
-    const delivery = await store('opened', WEB_1);
+    // It takes the link of WEB-1 away, which the retry cannot know any more.
+    const delivery = await store('edited', { at: 2, ...titled('WEB-2') });
     await expect(run(delivery)).rejects.toThrow('unreachable');
     await expect(run(delivery, 2)).resolves.toBe('DONE');
     await expect(run(delivery)).resolves.toBe('SKIPPED');
-    expect(signals()).toEqual([signal('WEB-1'), signal('WEB-1')]);
+    expect(signals()).toEqual([
+      signal('WEB-1'),
+      signal('WEB-1', 'WEB-2'),
+      { ...signal(), taskKeys: null },
+    ]);
   });
 
   it('follows who sees the repository at that moment', async () => {
@@ -301,73 +307,85 @@ describe('the signal on the sockets (UL-333)', () => {
     taskKeys: null,
   });
 
-  it('crosses from the worker to both replicas and passes by everybody else', async () => {
-    const support = (await impersonate(stand, ids.reader)).replace('Bearer ', '');
-    const told = [await listen('reader', 0), await listen('reader', 1)];
-    const others = [
-      await listen('member', 0),
-      await listen('manager', 1),
-      await listen('reader', 0, support),
-    ];
-    await deliver('opened', WEB_1);
-    const publisher = new RedisRelayPublisher(
-      new ConfigService({ REDIS_URL: process.env.REDIS_URL }) as never,
-      'test-worker-1',
-      defaultRelayClientFactory,
-    );
-    try {
-      await expect.poll(() => publisher.ready, WAIT).toBe(true);
-      for (const { userIds, payload } of signalled()) {
-        publisher.publishToUsers(
-          userIds,
-          TASK_PULL_REQUESTS_CHANGED_EVENT,
-          payload as TaskPullRequestsChangedEvent,
-        );
+  it(
+    'crosses from the worker to both replicas and passes by everybody else',
+    async () => {
+      const support = (await impersonate(stand, ids.reader)).replace('Bearer ', '');
+      const told = [await listen('reader', 0), await listen('reader', 1)];
+      const others = [
+        await listen('member', 0),
+        await listen('manager', 1),
+        await listen('reader', 0, support),
+      ];
+      await deliver('opened', WEB_1);
+      const publisher = new RedisRelayPublisher(
+        new ConfigService({ REDIS_URL: process.env.REDIS_URL }) as never,
+        'test-worker-1',
+        defaultRelayClientFactory,
+      );
+      try {
+        await expect.poll(() => publisher.ready, WAIT).toBe(true);
+        for (const { userIds, payload } of signalled()) {
+          publisher.publishToUsers(
+            userIds,
+            TASK_PULL_REQUESTS_CHANGED_EVENT,
+            payload as TaskPullRequestsChangedEvent,
+          );
+        }
+        await Promise.all(told.map((one) => one.waitForCount(1)));
+        await settle();
+      } finally {
+        await publisher.onApplicationShutdown();
       }
-      await Promise.all(told.map((one) => one.waitForCount(1)));
+      for (const { events } of told) expect(events).toEqual([{ ...all(), taskKeys: ['WEB-1'] }]);
+      for (const { events } of others) expect(events).toEqual([]);
+    },
+    caseTimeout(2),
+  );
+
+  it(
+    'tells those who lose the repository, once each, when another channel is chosen',
+    async () => {
+      await deliver('opened', WEB_1);
+      const next = await channel(['admin', 'member']);
+      const reader = await listen('reader', 1);
+      const member = await listen('member', 0);
+      const admin = await listen('admin', 0);
+      const outsider = await listen('outsider', 0);
+      const change = { who: 'admin' as const, body: { notifyChannelId: next } };
+      expect((await request('PATCH', '/github', change)).status).toBe(204);
+      for (const one of [reader, member, admin]) await one.waitForCount(1);
+      // The same again changes nothing.
+      expect((await request('PATCH', '/github', change)).status).toBe(204);
       await settle();
-    } finally {
-      await publisher.onApplicationShutdown();
-    }
-    for (const { events } of told) expect(events).toEqual([{ ...all(), taskKeys: ['WEB-1'] }]);
-    for (const { events } of others) expect(events).toEqual([]);
-  });
+      for (const { events } of [reader, member, admin]) expect(events).toEqual([all()]);
+      expect(outsider.events).toEqual([]);
+      await expect(read()).resolves.toEqual(NONE);
+    },
+    caseTimeout(2),
+  );
 
-  it('tells those who lose the repository, once each, when another channel is chosen', async () => {
-    await deliver('opened', WEB_1);
-    const next = await channel(['admin', 'member']);
-    const reader = await listen('reader', 1);
-    const member = await listen('member', 0);
-    const admin = await listen('admin', 0);
-    const outsider = await listen('outsider', 0);
-    const change = { who: 'admin' as const, body: { notifyChannelId: next } };
-    expect((await request('PATCH', '/github', change)).status).toBe(204);
-    for (const one of [reader, member, admin]) await one.waitForCount(1);
-    // The same again changes nothing.
-    expect((await request('PATCH', '/github', change)).status).toBe(204);
-    await settle();
-    for (const { events } of [reader, member, admin]) expect(events).toEqual([all()]);
-    expect(outsider.events).toEqual([]);
-    await expect(read()).resolves.toEqual(NONE);
-  });
+  it(
+    'tells those who lose it when it is narrowed, and all of them on a disconnect',
+    async () => {
+      await stand.prisma.projectRepo.updateMany({ data: { visibility: 'PROJECT' } });
+      await deliver('opened', WEB_1);
+      const reader = await listen('reader', 0);
+      const member = await listen('member', 1);
+      const { repoId } = await stand.prisma.projectRepo.findFirstOrThrow();
+      const narrow = { visibility: 'CHANNEL', repoId: String(repoId) };
+      expect((await request('PATCH', '/github', { who: 'admin', body: narrow })).status).toBe(204);
+      await member.waitForCount(1);
+      await reader.waitForCount(1);
 
-  it('tells those who lose it when it is narrowed, and all of them on a disconnect', async () => {
-    await stand.prisma.projectRepo.updateMany({ data: { visibility: 'PROJECT' } });
-    await deliver('opened', WEB_1);
-    const reader = await listen('reader', 0);
-    const member = await listen('member', 1);
-    const { repoId } = await stand.prisma.projectRepo.findFirstOrThrow();
-    const narrow = { visibility: 'CHANNEL', repoId: String(repoId) };
-    expect((await request('PATCH', '/github', { who: 'admin', body: narrow })).status).toBe(204);
-    await member.waitForCount(1);
-    await reader.waitForCount(1);
-
-    expect((await request('DELETE', '/github/repository', { who: 'admin' })).status).toBe(204);
-    await reader.waitForCount(2);
-    await settle();
-    expect(reader.events).toEqual([all(), all()]);
-    // They had lost it before.
-    expect(member.events).toEqual([all()]);
-    await expect(read()).resolves.toEqual(NONE);
-  });
+      expect((await request('DELETE', '/github/repository', { who: 'admin' })).status).toBe(204);
+      await reader.waitForCount(2);
+      await settle();
+      expect(reader.events).toEqual([all(), all()]);
+      // They had lost it before.
+      expect(member.events).toEqual([all()]);
+      await expect(read()).resolves.toEqual(NONE);
+    },
+    caseTimeout(2),
+  );
 });

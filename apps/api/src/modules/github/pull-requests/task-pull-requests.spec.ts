@@ -16,14 +16,17 @@ function notifier(numbers: number[] = [1, 2]) {
       numbers.map((number): SignalTask => ({ number, projectKey: 'WEB', workspaceSlug: 'acme' })),
     ),
   );
+  const findProject = vi.fn((): Promise<{ key: string; workspace: { slug: string } } | null> =>
+    Promise.resolve({ key: 'WEB', workspace: { slug: 'acme' } }),
+  );
   const listRepoViewerIds = vi.fn(() => Promise.resolve(['ann', 'ben']));
   const publishToUsers = vi.fn();
   const service = new TaskPullRequestsNotifier(
-    { findSignalTasks } as unknown as TaskPullRequestsRepository,
+    { findSignalTasks, findProject } as unknown as TaskPullRequestsRepository,
     { listRepoViewerIds } as unknown as AccessService,
     { publishToUsers } as unknown as RealtimePublisher,
   );
-  return { service, findSignalTasks, listRepoViewerIds, publishToUsers };
+  return { service, findProject, findSignalTasks, listRepoViewerIds, publishToUsers };
 }
 
 describe('TaskPullRequestsNotifier (UL-333)', () => {
@@ -47,6 +50,21 @@ describe('TaskPullRequestsNotifier (UL-333)', () => {
     await unlinked.service.changed(CONNECTION, ['pr-1']);
     expect(unlinked.listRepoViewerIds).not.toHaveBeenCalled();
     expect(unlinked.publishToUsers).not.toHaveBeenCalled();
+  });
+
+  it('names no task when it is not known which ones changed', async () => {
+    const { service, findProject, listRepoViewerIds, publishToUsers } = notifier();
+    await service.allChanged(CONNECTION);
+    expect(findProject).toHaveBeenCalledExactlyOnceWith('project');
+    expect(listRepoViewerIds).toHaveBeenCalledExactlyOnceWith('connection');
+    expect(publishToUsers).toHaveBeenCalledExactlyOnceWith(
+      ['ann', 'ben'],
+      'task:pull-requests:changed',
+      { workspaceSlug: 'acme', projectKey: 'WEB', taskKeys: null },
+    );
+    findProject.mockResolvedValueOnce(null);
+    await service.allChanged(CONNECTION);
+    expect(publishToUsers).toHaveBeenCalledOnce();
   });
 
   it('fails without the text of a database error', async () => {

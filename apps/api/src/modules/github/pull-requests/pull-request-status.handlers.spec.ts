@@ -151,6 +151,16 @@ describe('the review and check suite handlers', () => {
     },
   );
 
+  it.each<Kind>(['review', 'suite'])(
+    'changes the messages of a %s first, and fails when the open tasks could not be told',
+    async (kind) => {
+      const { handlers, changed, sync } = setup(['one', 'two']);
+      changed.mockRejectedValueOnce(new Error('stopped'));
+      await expect(handlers[kind].handle(delivery(kind))).rejects.toThrow('stopped');
+      expect(sync).toHaveBeenCalledTimes(2);
+    },
+  );
+
   it.each<Kind>(['review', 'suite'])('fails when the message of a %s does', async (kind) => {
     const { handlers, sync } = setup();
     sync.mockRejectedValueOnce(new Error('stopped'));

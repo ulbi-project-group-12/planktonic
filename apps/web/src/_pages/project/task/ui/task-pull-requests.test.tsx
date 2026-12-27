@@ -291,6 +291,33 @@ describe('TaskPullRequests (UL-333)', () => {
     },
   );
 
+  // jsdom lays nothing out: the classes are the contract here.
+  it('keeps one height while it loads, empty, full and failed, so nothing below it moves', async () => {
+    const { changed, read, reads } = open();
+    const slot = () => screen.getByRole('region', { name: 'Pull requests' }).lastElementChild;
+    const keeps = () => {
+      expect(slot()).toHaveClass('h-52', 'sm:h-40');
+    };
+    keeps();
+    await read(1);
+    await settle();
+    for (const answer of reads.splice(0)) answer([]);
+    await screen.findByText(EMPTY);
+    keeps();
+    changed(['WEB-12']);
+    await read(1);
+    reads.splice(0)[0]!([pullRequest(), pullRequest({ number: 8 }), pullRequest({ number: 9 })]);
+    expect(await screen.findAllByRole('listitem')).toHaveLength(3);
+    keeps();
+    // The rest scrolls inside, by the keyboard too.
+    expect(screen.getByRole('list')).toHaveAttribute('tabindex', '0');
+    changed(['WEB-12']);
+    await read(1);
+    reads[0]!(500);
+    await screen.findByText(FAILED);
+    keeps();
+  });
+
   it('shows nothing once the person is out of the project', async () => {
     const { emit, show, read, reads } = open();
     await show(pullRequest());

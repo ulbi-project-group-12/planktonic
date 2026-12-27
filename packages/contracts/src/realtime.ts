@@ -574,7 +574,8 @@ export type TaskMovedEvent = z.infer<typeof TaskMovedEvent>;
  * `taskKeys` is null when the connection itself changed: the repository was disconnected, or its
  * visibility or notification channel is another one. Then it goes once to each of those who could
  * see the repository before or can now. The receiver may have lost it, so the client drops what it
- * shows for every task of the project before it reads again.
+ * shows for every task of the project before it reads again. It is null too when the server does not
+ * know any more which tasks an event touched (a retry), to those who see the repository.
  *
  * At most once: a reconnect reads the open list again.
  */
