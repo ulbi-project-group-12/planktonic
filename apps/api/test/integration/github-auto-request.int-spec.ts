@@ -9,7 +9,7 @@ import { useStand } from './support/stand.js';
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
 const github = useGithubDeliveries(stand);
 const { store, run, deliver, review, failOnceBeforeDone, published } = github;
-const { task, drag, takeBack, status } = useGithubBoard(stand, github);
+const { created, task, drag, takeBack, status } = useGithubBoard(stand, github);
 
 const ANN = { id: 7, login: 'ann' };
 const BOB = { id: 8, login: 'bob' };
@@ -141,7 +141,8 @@ describe('a review request and its task on the stand (UL-204)', () => {
 
   it('moves once with one event when the opening has reviewers and both rules are on', async () => {
     await setRules({ reviewRequestedToReview: true });
-    const id = await store('opened', asking([ANN, BOB]));
+    // Created after the connection, so that both rules see it.
+    const id = await store('opened', asking([ANN, BOB], created()));
     await expect(run(id)).resolves.toBe('DONE');
     expect(await status()).toEqual(['REVIEW', 1]);
     expect(await stand.prisma.taskEvent.count({ where: { deliveryId: id } })).toBe(1);

@@ -593,7 +593,7 @@ of a ready pull request, the tasks it drives go from a To do or In progress colu
 where the opening did not move them: that rule was off, or the task was taken back since.
 
 - The list of people decides, not the action: a push that overtakes `review_requested` moves the task,
-  and the late event then moves nothing. So does a removal, a late push after a review and a repeat.
+  and the late event then moves nothing. Neither does a removal, a late push after a review or a repeat.
   Another person asked, or the same one asked again after their review, is a new request.
 - A team is not kept, so a request to a team alone adds nobody.
 - A draft moves nothing, and neither does getting ready with the people already asked: nobody is new.
