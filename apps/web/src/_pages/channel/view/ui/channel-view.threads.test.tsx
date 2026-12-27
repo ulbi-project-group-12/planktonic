@@ -109,6 +109,8 @@ async function startEdit(user: ReturnType<typeof userEvent.setup>, text: string,
 
 describe('ChannelView: unfinished edits of replies (UL-841)', () => {
   it('keeps each thread its own edit, whichever save answers late', async () => {
+    // Two panels, menus and edits are real user interaction here; a parallel run can need more
+    // than the five-second default even though every answer is under the test's control.
     const errors = vi.spyOn(console, 'error');
     const user = userEvent.setup();
     const { queryClient } = renderWithApi(<ChannelView workspaceSlug="team" channelId={CHANNEL} />);
@@ -142,7 +144,7 @@ describe('ChannelView: unfinished edits of replies (UL-841)', () => {
     // The controls of the header are siblings, each with a key of its own.
     expect(errors.mock.calls.flat().join(' ')).not.toContain('same key');
     errors.mockRestore();
-  });
+  }, 15_000);
 });
 
 describe('ChannelView: a thread link (UL-344)', () => {

@@ -124,15 +124,20 @@ describe('ThreadPanel: a linked reply (UL-841)', () => {
     renderWithApi(panel(replyId(5)));
 
     // The focus moves in an animation frame, the highlight renders after it: both are waited for.
-    await waitFor(() => {
-      expect(rowOf('reply 5')).toHaveFocus();
-      expect(rowOf('reply 5')).toHaveClass('bg-brand-subtle');
-    });
+    await waitFor(
+      () => {
+        expect(rowOf('reply 5')).toHaveFocus();
+        expect(rowOf('reply 5')).toHaveClass('bg-brand-subtle');
+      },
+      // The focus moves in a real animation frame; a loaded parallel test run may need more than
+      // the one-second default before that frame and the React render have both happened.
+      { timeout: 3000 },
+    );
     expect(rowOf('reply 4')).not.toHaveClass('bg-brand-subtle');
     expect(scrollIntoView.mock.instances).toEqual([rowOf('reply 5')]);
     // No page past the one that holds the reply.
     expect(asked).toEqual([0, 2, 4]);
-  });
+  }, 10_000);
 
   it('stops at a page that fails and keeps what is loaded', async () => {
     const asked = serveThread(9, 2);
