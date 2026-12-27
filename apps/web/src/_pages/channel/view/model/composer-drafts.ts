@@ -18,10 +18,25 @@ import {
 import type { MentionPick } from './mention-input';
 import { keyOf, type OutgoingMessage, type OutgoingMessageFailure } from './outgoing-messages';
 
+/**
+ * A scheduling of a draft that is not settled (UL-1039): its request is running, or its answer was
+ * lost and the server may have the message. Until it is settled, whatever is scheduled or sent from
+ * this draft goes under its key, so the server never makes two messages of it.
+ */
+export interface ScheduleAttempt {
+  readonly clientMsgId: string;
+  /** What the last request under the key said, as sent (mentions encoded). */
+  readonly body: string;
+  /** A request under the key is running. */
+  readonly busy: boolean;
+}
+
 interface ComposerDraftsState {
   drafts: Record<string, string>;
   /** Mentions picked from the suggestions in each channel's draft (UL-253), kept with the text. */
   mentions: Record<string, MentionPick[]>;
+  /** The unsettled scheduling of each draft, kept with the text: it survives a channel change. */
+  scheduleAttempts: Record<string, ScheduleAttempt | undefined>;
   /** Backup of sends that have not been confirmed by the server yet. Kept outside the query cache
    * so a failed or pending send can be restored even if the channel page is evicted from the cache. */
   pendingSends: Record<string, OutgoingMessage[]>;
@@ -30,6 +45,7 @@ interface ComposerDraftsState {
 const composerDraftsStore = createStore<ComposerDraftsState>()(() => ({
   drafts: {},
   mentions: {},
+  scheduleAttempts: {},
   pendingSends: {},
 }));
 
@@ -85,7 +101,7 @@ sessionStore.subscribe((state, prevState) => {
     restoreDone = false;
     const { pendingSends } = composerDraftsStore.getState();
     withoutMirror(() => {
-      composerDraftsStore.setState({ drafts: {}, mentions: {}, pendingSends: {} }, true);
+      composerDraftsStore.setState(composerDraftsStore.getInitialState(), true);
     });
     for (const { clientMsgId } of Object.values(pendingSends).flat()) {
       void releaseStoredSend(keyOf(clientMsgId));
@@ -323,17 +339,33 @@ export function setChannelDraft(channelId: string, value: string): void {
 
 /**
  * Clears one channel's draft and its mentions, but only while the draft is still `sent`: text typed
- * while the request was in flight is not in what the server stored, so it stays (UL-201).
+ * while the request was in flight is not in what the server stored, so it stays (UL-201). Returns
+ * whether it was cleared.
  */
-export function clearChannelDraftIf(channelId: string, sent: string): void {
-  composerDraftsStore.setState((state) =>
-    (state.drafts[channelId] ?? '') === sent
-      ? {
-          drafts: { ...state.drafts, [channelId]: '' },
-          mentions: { ...state.mentions, [channelId]: [] },
-        }
-      : state,
-  );
+export function clearChannelDraftIf(channelId: string, sent: string): boolean {
+  if ((composerDraftsStore.getState().drafts[channelId] ?? '') !== sent) return false;
+  composerDraftsStore.setState((state) => ({
+    drafts: { ...state.drafts, [channelId]: '' },
+    mentions: { ...state.mentions, [channelId]: [] },
+  }));
+  return true;
+}
+
+/** The unsettled scheduling of one draft, if any. */
+export function useScheduleAttempt(draftKey: string): ScheduleAttempt | undefined {
+  return useStore(composerDraftsStore, (state) => state.scheduleAttempts[draftKey]);
+}
+
+/** The same as of now: a second click in one frame must see what the first one started. */
+export function getScheduleAttempt(draftKey: string): ScheduleAttempt | undefined {
+  return composerDraftsStore.getState().scheduleAttempts[draftKey];
+}
+
+/** Notes the scheduling of one draft; `undefined` once it is settled. */
+export function setScheduleAttempt(draftKey: string, attempt: ScheduleAttempt | undefined): void {
+  composerDraftsStore.setState((state) => ({
+    scheduleAttempts: { ...state.scheduleAttempts, [draftKey]: attempt },
+  }));
 }
 
 const NO_MENTIONS: readonly MentionPick[] = [];
@@ -482,6 +514,6 @@ export function resetComposerDrafts(): void {
   outboxOwner = undefined;
   restoredFor = undefined;
   withoutMirror(() => {
-    composerDraftsStore.setState({ drafts: {}, mentions: {}, pendingSends: {} }, true);
+    composerDraftsStore.setState(composerDraftsStore.getInitialState(), true);
   });
 }

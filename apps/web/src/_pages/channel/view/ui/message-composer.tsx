@@ -14,7 +14,11 @@ import {
   type SubmitEvent,
 } from 'react';
 import { LoaderCircle, Lock, Paperclip, Send } from 'lucide-react';
-import { MESSAGE_ATTACHMENTS_MAX, MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
+import {
+  MESSAGE_ATTACHMENTS_MAX,
+  MESSAGE_BODY_MAX_LENGTH,
+  type ScheduledMessageResponse,
+} from '@app/contracts';
 import { useChannelMembers } from '@/entities/channel';
 import { getSessionStamp, useAuthMe } from '@/shared/api';
 import { cn, uuidv7 } from '@/shared/lib';
@@ -25,11 +29,15 @@ import { toast } from '@/shared/ui/toast';
 import {
   addPendingChannelSend,
   clearChannelDraftIf,
+  getScheduleAttempt,
+  type ScheduleAttempt,
   setChannelDraft,
   setChannelMentions,
+  setScheduleAttempt,
   useComposerDraft,
   useComposerMentions,
   usePendingChannelSends,
+  useScheduleAttempt,
 } from '../model/composer-drafts';
 import { applyMarkdownFormat, type MarkdownFormat } from '../model/markdown-format';
 import {
@@ -43,7 +51,14 @@ import {
   withMentionLabels,
 } from '../model/mention-input';
 import { useSendMessage } from '../model/messages';
-import { browserTimeZone, useScheduleMessage } from '../model/scheduled-messages';
+import {
+  askForScheduled,
+  browserTimeZone,
+  findInScheduledList,
+  mayBeScheduled,
+  useInvalidateScheduled,
+  useScheduleMessage,
+} from '../model/scheduled-messages';
 import { isTypingChange, useTypingSender } from '../model/typing';
 import { ComposerToolbar } from './composer-toolbar';
 import { MentionSuggestions, mentionOptionId } from './mention-suggestions';
@@ -114,10 +129,10 @@ export function MessageComposer({
   const isSending = pendingSends.some((row) => row.status === 'pending');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const pendingSelectionRef = useRef<{ start: number; end: number } | null>(null);
-  // The last scheduling that did not succeed, to retry it under the same key.
-  const scheduleAttemptRef = useRef<{ draftKey: string; body: string; clientMsgId: string } | null>(
-    null,
-  );
+  const invalidateScheduled = useInvalidateScheduled(channelId);
+  // From the store, not from the mutation: the request may have been started before the channel was
+  // left and opened again.
+  const scheduleBusy = useScheduleAttempt(draftKey)?.busy === true;
   const [focused, setFocused] = useState(false);
   const [activeFormat, setActiveFormat] = useState<MarkdownFormat | null>(null);
   const textareaId = useId();
@@ -209,7 +224,9 @@ export function MessageComposer({
       ? t('sendWaitsForFiles', { count: failedCount })
       : uploading
         ? t('sendWaitsForUploads')
-        : null;
+        : scheduleBusy
+          ? t('sendWaitsForSchedule')
+          : null;
   const inputDisabled = isArchived;
   // A scheduled message is text only (UL-201: no attachments), so files in the composer, ready or
   // not, keep it off until they are sent or removed.
@@ -296,8 +313,13 @@ export function MessageComposer({
   const handleSubmit = (event?: SubmitEvent<HTMLFormElement>) => {
     event?.preventDefault();
     if (sendDisabled) return;
-    // One key per logical message; Retry on the failed row reuses it.
-    const clientMsgId = uuidv7();
+    const attempt = getScheduleAttempt(draftKey);
+    if (attempt === undefined) submit(uuidv7());
+    else if (!attempt.busy) void submitInDoubt(attempt);
+  };
+
+  /** One key per logical message; Retry on the failed row reuses it. */
+  const submit = (clientMsgId: string) => {
     // A message of files alone has no text; text with only spaces is still sent as typed, with
     // its mentions encoded (UL-253).
     const sentBody = trimmed === '' ? '' : body;
@@ -331,47 +353,151 @@ export function MessageComposer({
     onSend?.();
   };
 
+  /** Sends what `submitInDoubt` asked about, unless the composer has changed or gone since. */
+  const submitUnchanged = (
+    clientMsgId: string,
+    asked: { draftKey: string; draft: string; files: string },
+  ): boolean => {
+    if (sendDisabled || draftKey !== asked.draftKey) return false;
+    if (draft !== asked.draft || readyFileIds.join() !== asked.files) return false;
+    setScheduleAttempt(draftKey, undefined);
+    submit(clientMsgId);
+    return true;
+  };
+  const submitUnchangedRef = useRef<typeof submitUnchanged | null>(null);
+  useLayoutEffect(() => {
+    submitUnchangedRef.current = submitUnchanged;
+    return () => {
+      submitUnchangedRef.current = null;
+    };
+  });
+
+  /**
+   * Send while the draft may be scheduled already (UL-1039): asks the server first. If it has the
+   * message, nothing is sent; if not, the message goes out under the same key, so a scheduling that
+   * still reaches the server late does not become a second one. Without a clear answer nothing is
+   * sent and the text stays.
+   */
+  const submitInDoubt = async (attempt: ScheduleAttempt) => {
+    const asked = { draftKey, draft, files: readyFileIds.join() };
+    const stamp = getSessionStamp();
+    setScheduleAttempt(draftKey, { ...attempt, busy: true });
+    let stored;
+    try {
+      stored = await askForScheduled(channelId, attempt);
+    } catch (error) {
+      if (stamp !== getSessionStamp()) return;
+      setScheduleAttempt(draftKey, { ...attempt, busy: false });
+      toast({
+        palette: 'danger',
+        title: tSchedule('notSent'),
+        description: withReason(error, tSchedule('notSentUnclear')),
+      });
+      return;
+    }
+    if (stamp !== getSessionStamp()) return;
+    if (stored !== undefined) {
+      void invalidateScheduled();
+      settleScheduled(stored, 'send');
+      return;
+    }
+    setScheduleAttempt(draftKey, { ...attempt, busy: false });
+    if (submitUnchangedRef.current?.(attempt.clientMsgId, asked) !== true) {
+      toast({
+        palette: 'warning',
+        title: tSchedule('notSent'),
+        description: tSchedule('notSentChanged'),
+      });
+    }
+  };
+
+  /**
+   * The server has the message of an earlier request: says what became of it and clears the field,
+   * if that is the text in it. Another text (a corrected typo, more typed since) stays.
+   */
+  const settleScheduled = (stored: ScheduledMessageResponse, action: 'send' | 'schedule') => {
+    setScheduleAttempt(draftKey, undefined);
+    const cleared = stored.body === body && clearChannelDraftIf(draftKey, draft);
+    if (cleared) typing.sent();
+    const waits = stored.status === 'pending' || stored.status === 'sending';
+    const details = [
+      stored.status === 'failed'
+        ? errorText({ code: stored.failureCode ?? 'server.internal' })
+        : null,
+      cleared ? null : tSchedule('textStays'),
+      cleared || stored.status === 'sent' ? null : tSchedule('changeHint'),
+      cleared && waits && action === 'send' ? tSchedule('sendNowHint') : null,
+    ].filter((text) => text !== null);
+    toast({
+      palette: stored.status === 'failed' ? 'danger' : 'info',
+      title: waits
+        ? tSchedule('alreadyScheduled', { time: sendTime(stored) })
+        : tSchedule(stored.status === 'sent' ? 'alreadySent' : 'notSentInTime'),
+      description: details.join(' ') || undefined,
+    });
+  };
+
+  /** A refusal of the last request has a reason to name; a lost answer has none. */
+  const withReason = (error: unknown, text: string) =>
+    mayBeScheduled(error, false) ? text : `${errorText(error)} ${text}`;
+
+  const sendTime = ({ sendAt }: ScheduledMessageResponse) =>
+    format.dateTime(new Date(sendAt), 'dateTime', { timeZone: browserTimeZone() });
+
   /**
    * Schedules the draft (UL-201). The draft is cleared only once the server has it, so a refusal
    * (archived channel, a time that passed meanwhile) loses no text.
    */
   const handleSchedule = async (sendAt: Date): Promise<boolean> => {
-    if (scheduleDisabled || schedule.isPending) return false;
-    // Scheduling the same text again after a failure is a retry: the same key, so a request the
-    // server stored but whose answer was lost gives that one back instead of a second message.
-    const last = scheduleAttemptRef.current;
-    const clientMsgId =
-      last !== null && last.draftKey === draftKey && last.body === body
-        ? last.clientMsgId
-        : uuidv7();
-    scheduleAttemptRef.current = { draftKey, body, clientMsgId };
-    const sentDraft = draft;
+    const last = getScheduleAttempt(draftKey);
+    if (scheduleDisabled || last?.busy) return false;
+    // After a lost answer the same key again, whatever the text and the time are now: the server
+    // gives the stored message back, or stores this one if it has none (UL-1039).
+    const attempt = { clientMsgId: last?.clientMsgId ?? uuidv7(), body };
+    setScheduleAttempt(draftKey, { ...attempt, busy: true });
     const stamp = getSessionStamp();
     let stored;
     try {
       stored = await schedule.mutateAsync({
         channelId,
-        data: { clientMsgId, body, sendAt: sendAt.toISOString() },
+        data: { ...attempt, sendAt: sendAt.toISOString() },
       });
     } catch (error) {
       if (stamp !== getSessionStamp()) return false;
-      toast({ palette: 'danger', title: tSchedule('failed'), description: errorText(error) });
+      if (!mayBeScheduled(error, last !== undefined)) {
+        setScheduleAttempt(draftKey, undefined);
+        toast({ palette: 'danger', title: tSchedule('failed'), description: errorText(error) });
+        return false;
+      }
+      const found = await findInScheduledList(channelId, attempt.clientMsgId);
+      if (stamp !== getSessionStamp()) return false;
+      if (found !== undefined) {
+        settleScheduled(found, 'schedule');
+        return true;
+      }
+      setScheduleAttempt(draftKey, { ...attempt, busy: false });
+      toast({
+        palette: 'warning',
+        title: tSchedule('unconfirmed'),
+        description: withReason(error, tSchedule('unconfirmedHint')),
+      });
       return false;
     }
     // The draft and the screen are the next person's by now.
     if (stamp !== getSessionStamp()) return false;
-    scheduleAttemptRef.current = null;
-    clearChannelDraftIf(draftKey, sentDraft);
+    const isEarlier =
+      last !== undefined &&
+      (stored.status !== 'pending' ||
+        stored.body !== body ||
+        Date.parse(stored.sendAt) !== sendAt.getTime());
+    if (isEarlier) {
+      settleScheduled(stored, 'schedule');
+      return true;
+    }
+    setScheduleAttempt(draftKey, undefined);
+    clearChannelDraftIf(draftKey, draft);
     typing.sent();
-    toast({
-      palette: 'success',
-      // The stored time: a retry gets the first request's.
-      title: tSchedule('scheduled', {
-        time: format.dateTime(new Date(stored.sendAt), 'dateTime', {
-          timeZone: browserTimeZone(),
-        }),
-      }),
-    });
+    toast({ palette: 'success', title: tSchedule('scheduled', { time: sendTime(stored) }) });
     return true;
   };
 
@@ -644,11 +770,15 @@ export function MessageComposer({
               className="w-10 px-0 desktop-s:w-auto desktop-s:px-4"
               disabled={sendDisabled}
               data-loading={isSending || undefined}
-              aria-busy={isSending || undefined}
+              aria-busy={isSending || scheduleBusy || undefined}
               aria-label={isSending ? t('sending') : t('send')}
               aria-describedby={sendWaitText === null ? undefined : sendWaitId}
             >
-              {isSending ? <LoaderCircle className="animate-spin" /> : <Send className="inline" />}
+              {isSending || scheduleBusy ? (
+                <LoaderCircle className="animate-spin" />
+              ) : (
+                <Send className="inline" />
+              )}
               <span className="hidden desktop-s:inline">
                 {isSending ? t('sending') : t('send')}
               </span>
@@ -658,7 +788,7 @@ export function MessageComposer({
               <ScheduleSendMenu
                 disabled={scheduleDisabled}
                 disabledReason={uploads.length > 0 ? tSchedule('noFiles') : undefined}
-                pending={schedule.isPending}
+                pending={scheduleBusy}
                 onSchedule={handleSchedule}
               />
             ) : null}
