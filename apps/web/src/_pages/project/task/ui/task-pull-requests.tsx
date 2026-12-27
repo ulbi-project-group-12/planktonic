@@ -11,6 +11,10 @@ interface TaskPullRequestsProps {
   taskKey: string;
 }
 
+/** Fills the block when there is no card to show, so its constant height looks meant. */
+const placeholderClass =
+  'flex size-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-line p-4 text-center';
+
 /**
  * The "Pull requests" block of the task card (UL-333). The server answers an empty list both when
  * nothing is linked and to a reader who may not see the repository, so the empty text claims
@@ -29,14 +33,15 @@ export function TaskPullRequests({ workspaceSlug, projectKey, taskKey }: TaskPul
       <Typography as="h2" size="h5" className="pb-2">
         {t('title')}
       </Typography>
-      {/* Taller where the statuses of a card stand one under another. */}
-      <div className="h-52 sm:h-40">
+      {/* Taller where the statuses of a card stand one under another. The ring of the focused list is
+          here, as the fade of the list would cut it off. */}
+      <div className="h-52 max-w-xl rounded-xl has-[>ul:focus-visible]:ring-3 has-[>ul:focus-visible]:ring-brand-ring sm:h-40">
         {pullRequests.isPending ? (
-          <div role="status" aria-label={t('loading')}>
-            <Skeleton className="h-32 w-full max-w-xl" />
+          <div role="status" aria-label={t('loading')} className="h-full">
+            <Skeleton className="size-full rounded-xl" />
           </div>
         ) : pullRequests.isError ? (
-          <div className="flex flex-col items-start gap-2">
+          <div className={placeholderClass}>
             <Typography as="p" color="text-secondary">
               {t('loadFailed')}
             </Typography>
@@ -53,14 +58,16 @@ export function TaskPullRequests({ workspaceSlug, projectKey, taskKey }: TaskPul
             </Button>
           </div>
         ) : pullRequests.data.length === 0 ? (
-          <Typography as="p" color="text-secondary">
-            {t('empty', { taskKey })}
-          </Typography>
+          <div className={placeholderClass}>
+            <Typography as="p" color="text-secondary">
+              {t('empty', { taskKey })}
+            </Typography>
+          </div>
         ) : (
           <ul
             tabIndex={0}
             aria-label={t('title')}
-            className="flex h-full flex-col gap-3 overflow-y-auto rounded-lg mask-b-from-[calc(100%-1rem)] pb-4 outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
+            className="flex h-full flex-col gap-3 overflow-y-auto rounded-xl mask-b-from-[calc(100%-1rem)] pb-4 outline-none"
           >
             {pullRequests.data.map((pullRequest) => (
               <li key={pullRequest.number} className="flex min-w-0 shrink-0 flex-col gap-1">

@@ -310,7 +310,12 @@ describe('TaskPullRequests (UL-333)', () => {
     expect(await screen.findAllByRole('listitem')).toHaveLength(3);
     keeps();
     // The rest scrolls inside, by the keyboard too.
-    expect(screen.getByRole('list')).toHaveAttribute('tabindex', '0');
+    const list = screen.getByRole('list');
+    expect(list).toHaveAttribute('tabindex', '0');
+    // The fade is on the list, so it would cut off a ring of its own.
+    expect(list.className).toMatch(/mask-/);
+    expect(list.className).not.toMatch(/ring-/);
+    expect(slot()).toHaveClass('has-[>ul:focus-visible]:ring-3');
     changed(['WEB-12']);
     await read(1);
     reads[0]!(500);
