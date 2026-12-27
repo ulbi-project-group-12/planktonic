@@ -335,4 +335,22 @@ describe('TaskHistory', () => {
     const header = screen.getByText('Анна').closest('header')!;
     expect(header.querySelector('svg')).toBeNull();
   });
+
+  // jsdom lays nothing out: the line that may hold the link must be there without it too, and the
+  // date must not stand in that line (UL-836).
+  it('gives the header of a GitHub move the same lines with and without the link (UL-329)', async () => {
+    const lines = async () => {
+      const { unmount } = renderWithApi(view());
+      const header = (await screen.findByText('GitHub')).closest('header')!;
+      const shape = [...header.children].map((line) => [line.tagName, line.className]);
+      expect(header).toHaveClass('flex-col');
+      expect(header).not.toHaveClass('flex-wrap');
+      unmount();
+      return shape;
+    };
+    useHistory({ first: { events: [moved()], nextCursor: null } });
+    const withLink = await lines();
+    useHistory({ first: { events: [moved({ pullRequest: null })], nextCursor: null } });
+    await expect(lines()).resolves.toEqual(withLink);
+  });
 });

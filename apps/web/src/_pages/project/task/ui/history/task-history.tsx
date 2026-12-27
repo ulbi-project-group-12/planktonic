@@ -59,17 +59,30 @@ function GroupHeader({ group }: { group: TaskEventGroup }) {
       : group.actorType === 'GITHUB'
         ? t('actor.github')
         : t('actor.system');
-  const isGithub = group.actorType === 'GITHUB';
-  // One delivery moves a task once, so the rows of a group share their pull request.
-  const pullRequest = isGithub ? group.events[0]?.pullRequest : null;
+  const name = <span className="font-medium wrap-anywhere">{who}</span>;
+  const time = (
+    <time dateTime={group.createdAt} className="text-caption text-fg-secondary">
+      {format.dateTime(new Date(group.createdAt), 'dateTime')}
+    </time>
+  );
+  if (group.actorType !== 'GITHUB') {
+    return (
+      <header className="flex flex-wrap items-baseline gap-x-2">
+        {name}
+        {time}
+      </header>
+    );
+  }
+  // The link has a line that the date is never on: the header is as high without it, at any width,
+  // when the right to it ends on an open card (UL-836).
   return (
-    <header className="flex flex-wrap items-baseline gap-x-2">
-      {isGithub ? <GithubMark className="size-3.5 shrink-0 self-center" /> : null}
-      <span className="font-medium wrap-anywhere">{who}</span>
-      {pullRequest ? <PullRequestLink pullRequest={pullRequest} /> : null}
-      <time dateTime={group.createdAt} className="text-caption text-fg-secondary">
-        {format.dateTime(new Date(group.createdAt), 'dateTime')}
-      </time>
+    <header className="flex flex-col">
+      <div className="flex items-baseline gap-x-2">
+        <GithubMark className="size-3.5 shrink-0 self-center" />
+        {name}
+        {group.pullRequest ? <PullRequestLink pullRequest={group.pullRequest} /> : null}
+      </div>
+      {time}
     </header>
   );
 }
