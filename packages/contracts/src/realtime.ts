@@ -132,6 +132,7 @@ export const MENTION_NEW_EVENT = 'mention:new';
 export const TASK_CREATED_EVENT = 'task:created';
 export const TASK_UPDATED_EVENT = 'task:updated';
 export const TASK_MOVED_EVENT = 'task:moved';
+export const TASK_PULL_REQUESTS_CHANGED_EVENT = 'task:pull-requests:changed';
 export const BOARD_COLUMNS_CHANGED_EVENT = 'board:columns:changed';
 /** Both directions: the client says it is typing, the server relays it to the other readers. */
 export const TYPING_EVENT = 'typing';
@@ -565,6 +566,27 @@ export const TaskMovedEvent = z.object({
 export type TaskMovedEvent = z.infer<typeof TaskMovedEvent>;
 
 /**
+ * `task:pull-requests:changed`: the pull requests of these tasks changed: their state, review or
+ * checks, or which of them are linked (UL-333). It says nothing about them: the client reads
+ * `GET …/tasks/:taskKey/pull-requests` again. Sent after the commit to `user:{id}` of those who may
+ * open the tasks and see the connected repository at that moment, so never to a support session.
+ *
+ * `taskKeys` is null when the connection itself changed: the repository was disconnected, or its
+ * visibility or notification channel is another one. Then it goes once to each of those who could
+ * see the repository before or can now. The receiver may have lost it, so the client drops what it
+ * shows for every task of the project before it reads again.
+ *
+ * At most once: a reconnect reads the open list again.
+ */
+export const TaskPullRequestsChangedEvent = z.object({
+  workspaceSlug: WorkspaceSlug,
+  projectKey: ProjectKey,
+  taskKeys: z.array(TaskKeySchema).min(1).nullable(),
+});
+
+export type TaskPullRequestsChangedEvent = z.infer<typeof TaskPullRequestsChangedEvent>;
+
+/**
  * `board:columns:changed`: the columns of a project board changed: one was added, renamed, moved or
  * removed (UL-299). Sent after the commit to the live sessions of the project's task readers. It
  * names only the board; the client reads it again. At most once.
@@ -739,6 +761,7 @@ export interface ServerToClientEvents {
   [TASK_CREATED_EVENT]: (event: TaskCreatedEvent) => void;
   [TASK_UPDATED_EVENT]: (event: TaskUpdatedEvent) => void;
   [TASK_MOVED_EVENT]: (event: TaskMovedEvent) => void;
+  [TASK_PULL_REQUESTS_CHANGED_EVENT]: (event: TaskPullRequestsChangedEvent) => void;
   [BOARD_COLUMNS_CHANGED_EVENT]: (event: BoardColumnsChangedEvent) => void;
   [SCHEDULED_MESSAGES_CHANGED_EVENT]: (event: ScheduledMessagesChangedEvent) => void;
   [PROJECT_ADDED_EVENT]: (event: ProjectAddedEvent) => void;
@@ -778,6 +801,7 @@ export const SERVER_TO_CLIENT_EVENT_SCHEMAS = {
   [TASK_CREATED_EVENT]: TaskCreatedEvent,
   [TASK_UPDATED_EVENT]: TaskUpdatedEvent,
   [TASK_MOVED_EVENT]: TaskMovedEvent,
+  [TASK_PULL_REQUESTS_CHANGED_EVENT]: TaskPullRequestsChangedEvent,
   [BOARD_COLUMNS_CHANGED_EVENT]: BoardColumnsChangedEvent,
   [REACTION_CHANGED_EVENT]: ReactionChangedEvent,
   [TYPING_EVENT]: TypingEvent,
