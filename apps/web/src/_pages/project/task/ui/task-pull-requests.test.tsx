@@ -135,7 +135,10 @@ describe('TaskPullRequests (UL-333)', () => {
   it('shows the block while it loads, then every pull request with a safe link', async () => {
     const { show } = open();
     expect(screen.getByRole('status', { name: 'Loading pull requests…' })).toBeInTheDocument();
-    await show(pullRequest(), pullRequest({ number: 9, title: 'Docs', drives: false }));
+    await show(
+      pullRequest({ reviewState: 'APPROVED' }),
+      pullRequest({ number: 9, title: 'Docs', drives: false, state: 'MERGED', ciState: 'NEUTRAL' }),
+    );
     const block = screen.getByRole('region', { name: 'Pull requests' });
     expect(within(block).getByRole('heading', { name: 'Pull requests' })).toBeInTheDocument();
     const [first, second] = within(block).getAllByRole('listitem');
@@ -144,6 +147,14 @@ describe('TaskPullRequests (UL-333)', () => {
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
     expect(link).toHaveAttribute('target', '_blank');
     expect(first).not.toHaveTextContent('Only mentions the task');
+    // The common result of the checks, never a list of them; the verdict; who is asked.
+    for (const word of ['#7', 'Open', 'Checks passed', 'Approved']) {
+      expect(first).toHaveTextContent(word);
+    }
+    for (const word of ['#9', 'Merged', 'Checks: no result']) {
+      expect(second).toHaveTextContent(word);
+    }
+    expect(second).not.toHaveTextContent('Checks passed');
     expect(second).toHaveTextContent('Only mentions the task and doesn’t move it.');
   });
 
@@ -177,7 +188,7 @@ describe('TaskPullRequests (UL-333)', () => {
     // What was loaded stays meanwhile.
     expect(shown()).toBeInTheDocument();
     reads[0]!([pullRequest({ title: 'Renamed' })]);
-    expect(await screen.findByRole('link', { name: '#7 Renamed' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Renamed' })).toBeInTheDocument();
   });
 
   it('asks at most once more for a series of signals, and drops the answer from before them', async () => {
@@ -193,7 +204,7 @@ describe('TaskPullRequests (UL-333)', () => {
     reads[0]!([pullRequest({ title: 'Older' })]);
     await read(2);
     reads[1]!([pullRequest({ title: 'Newest' })]);
-    expect(await screen.findByRole('link', { name: '#7 Newest' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Newest' })).toBeInTheDocument();
     await settle();
     expect(reads).toHaveLength(2);
   });
@@ -260,7 +271,7 @@ describe('TaskPullRequests (UL-333)', () => {
       await read(2);
       expect(shown()).not.toBeInTheDocument();
       reads[1]!([pullRequest({ title: 'Back' })]);
-      expect(await screen.findByRole('link', { name: '#7 Back' })).toBeInTheDocument();
+      expect(await screen.findByRole('link', { name: 'Back' })).toBeInTheDocument();
     },
   );
 
@@ -281,6 +292,6 @@ describe('TaskPullRequests (UL-333)', () => {
     emit('connect');
     await read(1);
     reads[0]!([pullRequest({ title: 'Merged meanwhile' })]);
-    expect(await screen.findByRole('link', { name: '#7 Merged meanwhile' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Merged meanwhile' })).toBeInTheDocument();
   });
 });

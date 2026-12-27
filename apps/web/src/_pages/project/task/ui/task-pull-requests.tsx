@@ -1,32 +1,14 @@
 'use client';
 
 import { useTranslations } from 'next-intl';
-import { type TaskPullRequest, useTaskPullRequests } from '@/entities/task';
+import { PullRequestCard } from '@/entities/message';
+import { useTaskPullRequests } from '@/entities/task';
 import { Button, Skeleton, Typography } from '@/shared/ui';
 
 interface TaskPullRequestsProps {
   workspaceSlug: string;
   projectKey: string;
   taskKey: string;
-}
-
-const GITHUB_URL_PREFIX = 'https://github.com/';
-
-/** Its number and title. The title comes from GitHub and is only ever text. */
-function PullRequestRow({ pullRequest: { number, title, url } }: { pullRequest: TaskPullRequest }) {
-  const name = `#${String(number)} ${title}`;
-  return url.startsWith(GITHUB_URL_PREFIX) ? (
-    <a
-      href={url}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="wrap-anywhere text-brand-text hover:underline"
-    >
-      {name}
-    </a>
-  ) : (
-    <span className="wrap-anywhere">{name}</span>
-  );
 }
 
 /**
@@ -46,7 +28,7 @@ export function TaskPullRequests({ workspaceSlug, projectKey, taskKey }: TaskPul
       </Typography>
       {pullRequests.isPending ? (
         <div role="status" aria-label={t('loading')}>
-          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-32 w-full max-w-xl" />
         </div>
       ) : pullRequests.isError ? (
         <div className="flex flex-col items-start gap-2">
@@ -73,7 +55,7 @@ export function TaskPullRequests({ workspaceSlug, projectKey, taskKey }: TaskPul
         <ul className="flex flex-col gap-3">
           {pullRequests.data.map((pullRequest) => (
             <li key={pullRequest.number} className="flex min-w-0 flex-col gap-1">
-              <PullRequestRow pullRequest={pullRequest} />
+              <PullRequestCard pullRequest={pullRequest} />
               {pullRequest.drives ? null : (
                 <Typography as="p" size="caption" color="text-secondary">
                   {t('mentionOnly')}
