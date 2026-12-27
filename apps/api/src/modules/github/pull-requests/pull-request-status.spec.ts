@@ -2,6 +2,7 @@
 // their events. The same on real rows: test/integration/github-pull-request-status.int-spec.ts.
 import { describe, expect, it } from 'vitest';
 import {
+  addsReviewer,
   type CiSuites,
   CiSuitesSchema,
   ciStateOf,
@@ -122,6 +123,25 @@ describe('the verdict of the reviewers', () => {
     // Of the others the latest stay.
     expect(reviews[String(100 + MAX_REVIEWERS + 19)]).toBeDefined();
     expect(reviews['100']).toBeUndefined();
+  });
+});
+
+describe('addsReviewer', () => {
+  const [ann, bob] = [
+    { githubUserId: 1n, login: 'ann' },
+    { githubUserId: 2n, login: 'bob' },
+  ];
+
+  it.each([
+    ['the first one', [], [ann], true],
+    ['one more', [ann], [ann, bob], true],
+    ['another one in place of the first', [ann], [bob], true],
+    ['the same', [ann], [ann], false],
+    ['a new login of the same person', [ann], [{ ...ann, login: 'anne' }], false],
+    ['one less', [ann, bob], [ann], false],
+    ['nobody', [ann], [], false],
+  ])('%s', (_, stored, next, added) => {
+    expect(addsReviewer(stored, next)).toBe(added);
   });
 });
 

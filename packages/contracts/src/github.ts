@@ -73,8 +73,9 @@ const storedRule = (fallback: boolean) => z.boolean().default(fallback).catch(fa
 
 /**
  * What a pull request does to its task; a stored connection without a key uses the default, and so
- * does one whose whole value is not an object. `prOpenedToReview` also switches off the way back,
- * from Review to In progress when the pull request is closed without a merge: it undoes that move.
+ * does one whose whole value is not an object. The way back, from Review to In progress when the
+ * pull request is closed without a merge, undoes a move to review: it runs while `prOpenedToReview`
+ * or `reviewRequestedToReview` is on.
  */
 // Not `.catch()` on the object: that would put a default into the OpenAPI document.
 export const RepoRulesSchema = z.preprocess(
@@ -82,6 +83,8 @@ export const RepoRulesSchema = z.preprocess(
   z.object({
     prOpenedToReview: storedRule(true),
     prMergedToDone: storedRule(true),
+    // Off: a connection made before it must not start to move cards by itself (UL-204).
+    reviewRequestedToReview: storedRule(false),
   }),
 );
 
@@ -95,6 +98,7 @@ export const UpdateRepoRulesSchema = z
   .object({
     prOpenedToReview: z.boolean().optional(),
     prMergedToDone: z.boolean().optional(),
+    reviewRequestedToReview: z.boolean().optional(),
   })
   .refine((rules) => Object.keys(rules).length > 0, {
     message: 'At least one rule must be provided',
@@ -106,7 +110,7 @@ export type UpdateRepoRules = z.infer<typeof UpdateRepoRulesSchema>;
 const RuleTargetSchema = z.object({ name: z.string() }).nullable();
 
 export const RepoRuleTargetsSchema = z.object({
-  /** For `prOpenedToReview`. */
+  /** For `prOpenedToReview` and `reviewRequestedToReview`. */
   review: RuleTargetSchema,
   /** For `prMergedToDone`. */
   done: RuleTargetSchema,

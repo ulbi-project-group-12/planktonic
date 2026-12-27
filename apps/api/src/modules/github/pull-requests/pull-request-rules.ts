@@ -1,5 +1,5 @@
-// When a pull request moves its tasks (UL-326, UL-327, UL-328). Pure: the move itself, with its
-// guards on real rows, is in `automatic-moves.repository.ts`.
+// When a pull request moves its tasks (UL-326, UL-327, UL-328, UL-204). Pure: the move itself, with
+// its guards on real rows, is in `automatic-moves.repository.ts`.
 import type { RepoRules } from '@app/contracts';
 import type { ColumnCategory, PrState } from '../../../generated/prisma/client.js';
 import type { TaskLinkChanges } from './pull-request-links.js';
@@ -14,6 +14,10 @@ export interface PullRequestChange {
   prev: PullRequestSnapshot | null;
   next: PullRequestSnapshot;
   links: Pick<TaskLinkChanges, 'driving' | 'newlyDriving'>;
+  /** The event added somebody to the people asked for a review. */
+  reviewerAdded: boolean;
+  /** A person or a team is asked for a review as of the event. */
+  reviewPending: boolean;
   /** False when the links stored before the event can be older than `prev`. */
   linksCurrent: boolean;
   /** When the pull request was created on GitHub. */
@@ -55,10 +59,10 @@ function changedAt({ receivedAt, next }: PullRequestChange): Date {
 }
 
 /**
- * The moves an event asks for; no task meets the conditions of two of them. They follow from what
- * changed in the record and not from the action, since GitHub promises no order: a push that
- * overtakes `ready_for_review` moves the task, and the late event is then older than the record. A
- * push without such a change moves nothing.
+ * The moves an event asks for. Only the two moves to review can name one task, and the second finds
+ * it there already. They follow from what changed in the record and not from the action, since
+ * GitHub promises no order: a push that overtakes `ready_for_review` moves the task, and the late
+ * event is then older than the record. A push without such a change moves nothing.
  *
  * On first sight nothing is known to have changed: the pull request can be older than the
  * connection, and its task placed by a person. Then the event must be the change itself, or the
@@ -72,10 +76,14 @@ export function automaticMoves(change: PullRequestChange, rules: RepoRules): Aut
   const { next, mergedAt, connectedAt } = change;
   // Also of one that a later event shows first.
   if (next.githubUpdatedAt < connectedAt || (mergedAt && mergedAt < connectedAt)) return [];
+  const { prOpenedToReview, reviewRequestedToReview, prMergedToDone } = rules;
+  const open = next.state === 'OPEN';
   const moves = [
-    // The way back undoes the move to review, so it has the same switch.
-    rules.prOpenedToReview && (next.state === 'OPEN' ? moveToReview(change) : moveBack(change)),
-    rules.prMergedToDone && next.state !== 'OPEN' && moveToDone(change),
+    prOpenedToReview && open && moveToReview(change),
+    reviewRequestedToReview && open && moveOnReviewRequest(change),
+    // The way back undoes a move to review, whichever of the two switches made it.
+    (prOpenedToReview || reviewRequestedToReview) && !open && moveBack(change),
+    prMergedToDone && !open && moveToDone(change),
   ];
   return moves.filter((move) => !!move && move.taskIds.length > 0) as AutomaticMove[];
 }
@@ -96,6 +104,40 @@ function moveToReview(change: PullRequestChange): AutomaticMove | null {
     to: 'REVIEW',
     since: isTheChange ? changedAt(change) : (prev?.githubUpdatedAt ?? createdAt),
   };
+}
+
+/**
+ * Somebody was asked for a review of a ready pull request, or one that still waits for a review is
+ * open again (UL-204). A reopening counts whether or not its close has reached us, so that both
+ * orders end the same way.
+ */
+function moveOnReviewRequest(change: PullRequestChange): AutomaticMove | null {
+  const { action, prev, next, links, reviewerAdded, reviewPending, createdAt } = change;
+  if (!isReady(next)) return null;
+  const reopened = action === 'reopened';
+  const openAgain = reviewPending && (reopened || prev?.state === 'CLOSED');
+  if (!openAgain && !(reviewerAdded && isNewRequest(change))) return null;
+  const isTheChange = reopened || action === 'review_requested';
+  return {
+    taskIds: links.driving,
+    from: ['TODO', 'IN_PROGRESS'],
+    to: 'REVIEW',
+    // An event that only reveals the change came at an unknown time after it.
+    since: isTheChange ? changedAt(change) : (prev?.githubUpdatedAt ?? createdAt),
+  };
+}
+
+/**
+ * Whether a name we did not have means that somebody was asked. The list says it, not the action: a
+ * push that overtakes `review_requested` carries the name already. But a push of the same second as
+ * a removal brings the name back, and a draft made ready may have had it for long. On first sight
+ * every name is new to us, so as in `moveToReview` the pull request must be newer than the
+ * connection.
+ */
+function isNewRequest({ action, prev, next, createdAt, connectedAt }: PullRequestChange): boolean {
+  if (action === 'review_requested') return true;
+  if (prev) return prev.githubUpdatedAt < next.githubUpdatedAt;
+  return action !== 'ready_for_review' && createdAt >= connectedAt;
 }
 
 /**

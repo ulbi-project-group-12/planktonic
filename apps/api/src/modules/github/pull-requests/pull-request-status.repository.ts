@@ -6,6 +6,7 @@ import { type EventSource, lockConnection, markApplied } from './event-transacti
 import {
   CiSuitesSchema,
   ciStateOf,
+  addsReviewer,
   type FinishedSuite,
   mergeReview,
   isFull,
@@ -39,13 +40,14 @@ export interface AppliedStatusEvent {
 
 /**
  * Writes who is asked for a review after an applied `pull_request` event. Call it inside the
- * transaction that wrote the pull request, while holding its row.
+ * transaction that wrote the pull request, while holding its row. True when somebody is asked who
+ * was not before (UL-204).
  */
 export async function syncReviewRequests(
   tx: Prisma.TransactionClient,
   pullRequestId: string,
   event: ReviewRequestsEvent,
-): Promise<void> {
+): Promise<boolean> {
   const stored = await tx.pullRequestReviewRequest.findMany({
     where: { pullRequestId },
     select: { githubUserId: true, login: true },
@@ -54,11 +56,12 @@ export async function syncReviewRequests(
   const unchanged = stored.filter((old) =>
     wanted.some((now) => now.githubUserId === old.githubUserId && now.login === old.login),
   );
-  if (unchanged.length === stored.length && stored.length === wanted.length) return;
+  if (unchanged.length === stored.length && stored.length === wanted.length) return false;
   await tx.pullRequestReviewRequest.deleteMany({ where: { pullRequestId } });
   await tx.pullRequestReviewRequest.createMany({
     data: wanted.map((reviewer) => ({ ...reviewer, pullRequestId })),
   });
+  return addsReviewer(stored, wanted);
 }
 
 /**

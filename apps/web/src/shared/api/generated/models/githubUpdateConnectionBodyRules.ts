@@ -8,4 +8,5 @@
 export type GithubUpdateConnectionBodyRules = {
   prOpenedToReview?: boolean;
   prMergedToDone?: boolean;
+  reviewRequestedToReview?: boolean;
 };

@@ -12,6 +12,7 @@ import { AutomaticMovesRepository } from './automatic-moves.repository.js';
 import {
   parsePullRequestPayload,
   requestedReviewersOf,
+  reviewPendingOf,
   snapshotOf,
 } from './pull-request-payload.js';
 import { PullRequestMessageService } from './pull-request-message.service.js';
@@ -60,6 +61,7 @@ export class PullRequestEventsHandler implements GithubEventHandler {
         mergedAt: pr.merged_at ?? null,
         body: pr.body ?? null,
         requestedReviewers: requestedReviewersOf(event),
+        reviewPending: reviewPendingOf(event),
         unrequested:
           action === 'review_request_removed' ? (event.requested_reviewer?.id ?? null) : null,
       }),

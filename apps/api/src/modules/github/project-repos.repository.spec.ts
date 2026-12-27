@@ -96,4 +96,30 @@ describe('ProjectReposRepository, who sees the repository (UL-333)', () => {
     await setup({}).repository.update(SCOPE, changes, GUARDS);
     expect(beforeAccessChange).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['announces a disconnect before the delete, in the transaction', [{ id: 'repo' }], 1],
+    ['says nothing when no repository is connected', [], 0],
+  ])('%s', async (_, connected, times) => {
+    const order: string[] = [];
+    const answers = [[{ role: 'MEMBER' }], [{ role: 'ADMIN' }], connected];
+    const deleteMany = vi.fn(() => {
+      order.push('delete');
+      return Promise.resolve({ count: 1 });
+    });
+    const tx = { $queryRaw: () => Promise.resolve(answers.shift()), projectRepo: { deleteMany } };
+    const repository = new ProjectReposRepository({
+      $transaction: (work: (client: typeof tx) => unknown) => work(tx),
+    } as unknown as PrismaService);
+    beforeAccessChange.mockImplementation(() => {
+      order.push('announced');
+      return Promise.resolve();
+    });
+    await expect(repository.disconnect(SCOPE, GUARDS.canManage, beforeAccessChange)).resolves.toBe(
+      'done',
+    );
+    expect(order).toEqual(times === 0 ? [] : ['announced', 'delete']);
+    expect(beforeAccessChange).toHaveBeenCalledTimes(times);
+    if (times === 1) expect(beforeAccessChange).toHaveBeenCalledWith('repo', tx);
+  });
 });

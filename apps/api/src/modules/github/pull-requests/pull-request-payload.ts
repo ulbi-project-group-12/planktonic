@@ -41,6 +41,8 @@ const PullRequestPayloadSchema = z.object({
     base: z.object({ ref: z.string(), repo: z.object({ id }) }),
     // GitHub's schema allows a team in this list; it has no login and is left out.
     requested_reviewers: z.array(z.object({ id, login: z.string().max(100).optional() })),
+    // Only whether there is one.
+    requested_teams: z.array(z.unknown()).optional(),
   }),
   // Whom `review_requested` and `review_request_removed` are about; absent for a team.
   requested_reviewer: z.object({ id }).nullish(),
@@ -129,6 +131,10 @@ export function requestedReviewersOf({ pull_request: pr }: PullRequestPayload): 
     login === undefined ? [] : [{ githubUserId, login }],
   );
 }
+
+/** Whether a person or a team is asked for a review. */
+export const reviewPendingOf = ({ pull_request: pr }: PullRequestPayload): boolean =>
+  pr.requested_reviewers.length > 0 || (pr.requested_teams?.length ?? 0) > 0;
 
 export function snapshotOf({ pull_request: pr }: PullRequestPayload): PullRequestSnapshot {
   return {

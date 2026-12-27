@@ -8,4 +8,5 @@
 export type GithubGetConnection200Rules = {
   prOpenedToReview: boolean;
   prMergedToDone: boolean;
+  reviewRequestedToReview: boolean;
 };

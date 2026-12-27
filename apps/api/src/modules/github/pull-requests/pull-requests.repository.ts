@@ -36,6 +36,8 @@ export interface PullRequestEvent {
   body: string | null;
   /** Everybody asked for a review as of this event. */
   requestedReviewers: Reviewer[];
+  /** A person or a team is asked for a review. */
+  reviewPending: boolean;
   /** Whose request this very event takes back. */
   unrequested: bigint | null;
 }
@@ -172,7 +174,7 @@ export class PullRequestsRepository {
           },
           select: { id: true },
         });
-        await syncReviewRequests(tx, pullRequestId, {
+        const reviewerAdded = await syncReviewRequests(tx, pullRequestId, {
           listed: event.requestedReviewers,
           unrequested: event.unrequested,
           at: next.githubUpdatedAt,
@@ -197,6 +199,8 @@ export class PullRequestsRepository {
                 prev,
                 next,
                 links,
+                reviewerAdded,
+                reviewPending: event.reviewPending,
                 linksCurrent: movesAt?.getTime() === prev?.githubUpdatedAt.getTime(),
                 createdAt: event.createdAt,
                 mergedAt: event.mergedAt,

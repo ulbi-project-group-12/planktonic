@@ -29,6 +29,11 @@ import {
   RATE_LIMIT_POLICIES_TOKEN,
   type RateLimitPolicies,
 } from '../../../src/core/rate-limit/rate-limit.policies.js';
+import {
+  PRESENCE_SERVICE_TIMINGS,
+  PRESENCE_TIMINGS_TOKEN,
+  type PresenceServiceTimings,
+} from '../../../src/core/realtime/presence/presence.timings.js';
 import { configureRealtime } from '../../../src/core/realtime/realtime.setup.js';
 import { PrismaClient } from '../../../src/generated/prisma/client.js';
 import { cancelWaits, describeAs, EVENT_TIMEOUT_MS } from './events.js';
@@ -60,6 +65,11 @@ export interface StandOptions {
    * faster than a user may on purpose (bulk history, parallel races) passes {@link NO_RATE_LIMITS}.
    */
   rateLimits?: RateLimitPolicies;
+  /**
+   * The presence clocks of every app (UL-237). Default: the production ones. A spec whose point
+   * is the grace passes one no test outlives and moves the deadline in Redis itself.
+   */
+  presenceTimings?: PresenceServiceTimings;
 }
 
 /** Limits no test reaches: for specs whose point is not the limit. */
@@ -303,6 +313,8 @@ export function useStand(options: StandOptions): Stand {
         .useValue(instanceId)
         .overrideProvider(RATE_LIMIT_POLICIES_TOKEN)
         .useValue(options.rateLimits ?? RATE_LIMIT_POLICIES)
+        .overrideProvider(PRESENCE_TIMINGS_TOKEN)
+        .useValue(options.presenceTimings ?? PRESENCE_SERVICE_TIMINGS)
         .compile();
       // rawBody as main.ts creates the app: the GitHub webhook signature is checked over it.
       const app = configureApp(moduleRef.createNestApplication({ logger: false, rawBody: true }));
