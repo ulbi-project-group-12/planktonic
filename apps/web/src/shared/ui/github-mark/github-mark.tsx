@@ -1,6 +1,6 @@
 /**
- * The GitHub mark for the linked-account row. Lucide dropped brand icons (v1), so the official
- * mark is inlined — the use GitHub itself prescribes for "sign in with GitHub" surfaces.
+ * The GitHub mark. Lucide dropped brand icons (v1), so the official mark is inlined — the use
+ * GitHub itself prescribes for surfaces that stand for GitHub.
  */
 export function GithubMark({ className }: { className?: string }) {
   return (

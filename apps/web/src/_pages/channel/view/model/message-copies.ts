@@ -32,6 +32,11 @@ export function keepReadOnlyFields<T extends MessageCopy>(
   ) {
     next = { ...next, reactions: cached.reactions };
   }
+  // A tombstone comes without its pull request: the row stays signed "GitHub" (UL-332), not by
+  // the stand-in, until the message is read from the server again.
+  if (next.deletedAt !== null && next.pullRequest === undefined && cached.pullRequest) {
+    next = { ...next, pullRequest: cached.pullRequest };
+  }
   return next;
 }
 
