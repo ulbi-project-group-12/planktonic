@@ -1,28 +1,41 @@
 // UL-323: what the review and check suite handlers hand over and ignore, and that nothing private
-// reaches a log line or an error.
+// reaches a log line or an error. UL-331: when they ask for the message.
 import { Logger } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureBody } from '../../../../test/fixtures/github-webhooks/send.js';
 import { type GithubDelivery, GithubDeliveryIgnored } from '../github-events.js';
 import { CheckSuiteHandler } from './check-suite.handler.js';
+import type { PullRequestMessageService } from './pull-request-message.service.js';
 import { PullRequestReviewHandler } from './pull-request-review.handler.js';
 import type { PullRequestStatusRepository } from './pull-request-status.repository.js';
 
+const RECEIVED_AT = new Date('2026-12-26T10:00:00Z');
 const SHA = 'ec26c3e57ca3a959ca5aad62de7213c562f8c821';
 
 function setup(pullRequestIds: string[] | null = ['record']) {
   const apply = vi.fn(() =>
-    Promise.resolve(pullRequestIds && { projectId: 'project', pullRequestIds }),
+    Promise.resolve(
+      pullRequestIds && {
+        projectRepoId: 'connection',
+        projectId: 'project',
+        pullRequestIds,
+        retryOf: RECEIVED_AT,
+        beforeConnection: true,
+      },
+    ),
   );
+  const sync = vi.fn(() => Promise.resolve());
+  const messages = { sync } as unknown as PullRequestMessageService;
   const repository = {
     applyReview: apply,
     applyCheckSuite: apply,
   } as unknown as PullRequestStatusRepository;
   return {
     apply,
+    sync,
     handlers: {
-      review: new PullRequestReviewHandler(repository),
-      suite: new CheckSuiteHandler(repository),
+      review: new PullRequestReviewHandler(repository, messages),
+      suite: new CheckSuiteHandler(repository, messages),
     },
   };
 }
@@ -93,21 +106,48 @@ describe('the review and check suite handlers', () => {
     ['a review that is not submitted', 'review', (raw) => (raw.review.submitted_at = null)],
     ['a suite without a result', 'suite', (raw) => (raw.check_suite.conclusion = null)],
   ])('writes nothing for %s', async (_, kind, change) => {
-    const { handlers, apply } = setup();
+    const { handlers, apply, sync } = setup();
     await expect(handlers[kind].handle(delivery(kind, change))).resolves.toBeUndefined();
     expect(apply).not.toHaveBeenCalled();
+    expect(sync).not.toHaveBeenCalled();
+  });
+
+  it.each<Kind>(['review', 'suite'])(
+    'asks for the message of every pull request of a %s, after its commit',
+    async (kind) => {
+      const { handlers, apply, sync } = setup(['one', 'two']);
+      await handlers[kind].handle(delivery(kind));
+      expect(sync.mock.calls).toEqual(
+        ['one', 'two'].map((pullRequestId) => [
+          expect.objectContaining({
+            projectRepoId: 'connection',
+            pullRequestId,
+            retryOf: RECEIVED_AT,
+            beforeConnection: true,
+          }) as unknown,
+        ]),
+      );
+      expect(sync.mock.invocationCallOrder[0]).toBeGreaterThan(apply.mock.invocationCallOrder[0]!);
+    },
+  );
+
+  it.each<Kind>(['review', 'suite'])('fails when the message of a %s does', async (kind) => {
+    const { handlers, sync } = setup();
+    sync.mockRejectedValueOnce(new Error('stopped'));
+    await expect(handlers[kind].handle(delivery(kind))).rejects.toThrow('stopped');
   });
 
   it.each<Kind>(['review', 'suite'])(
     'ignores a %s without an installation or of a repository nobody connected',
     async (kind) => {
-      const { handlers, apply } = setup(null);
+      const { handlers, apply, sync } = setup(null);
       const own = { ...delivery(kind), installationId: null };
       await expect(handlers[kind].handle(own)).rejects.toBeInstanceOf(GithubDeliveryIgnored);
       expect(apply).not.toHaveBeenCalled();
       await expect(handlers[kind].handle(delivery(kind))).rejects.toBeInstanceOf(
         GithubDeliveryIgnored,
       );
+      expect(sync).not.toHaveBeenCalled();
     },
   );
 

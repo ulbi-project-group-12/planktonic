@@ -182,18 +182,19 @@ export function useGithubDeliveries(stand: Stand) {
         announced.push({ scope, event, payload, committed });
       },
     } as unknown as RealtimePublisher;
+    const messages = new PullRequestMessageService(
+      new PullRequestMessageRepository(counted(() => (messageTransactions += 1))),
+      realtime,
+    );
     const handlers: Record<string, GithubEventHandler> = {
       pull_request: new PullRequestEventsHandler(
         repository,
         new AutomaticMovesRepository(prisma),
-        new PullRequestMessageService(
-          new PullRequestMessageRepository(counted(() => (messageTransactions += 1))),
-          realtime,
-        ),
+        messages,
         realtime,
       ),
-      pull_request_review: new PullRequestReviewHandler(statuses),
-      check_suite: new CheckSuiteHandler(statuses),
+      pull_request_review: new PullRequestReviewHandler(statuses, messages),
+      check_suite: new CheckSuiteHandler(statuses, messages),
     };
     deliveries = new GithubDeliveryRepository(prisma);
     processor = new GithubWebhookProcessor(deliveries, {
@@ -338,7 +339,7 @@ export function useGithubDeliveries(stand: Stand) {
     },
     /** Transactions the events of this test took so far: a deadlock adds one, for its retry. */
     transactions: () => transactions,
-    /** The same for the transactions that post the message (UL-330). */
+    /** The same for the transactions that post or change the message (UL-330, UL-331). */
     messageTransactions: () => messageTransactions,
     /** What was sent to the readers of the tasks in this test so far. */
     published: () => published,

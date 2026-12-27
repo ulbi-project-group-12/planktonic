@@ -1,5 +1,12 @@
-// What a pull request looks like in the messenger (UL-330): its message as text, and its state as data.
-import { MENTION_PATTERN, type PullRequestSummary } from '@app/contracts';
+// What a pull request looks like in the messenger (UL-330, UL-331): its message as text, and its state
+// as data.
+import {
+  MENTION_PATTERN,
+  type PullRequestCiState,
+  type PullRequestReviewState,
+  type PullRequestState,
+  type PullRequestSummary,
+} from '@app/contracts';
 import type { Prisma } from '../../../generated/prisma/client.js';
 
 /** The columns of `pullRequestSummary`. */
@@ -59,18 +66,44 @@ function plain(text: string): string {
     .join('');
 }
 
+// In English, as they are stored: a client that knows `pullRequest` shows its own words.
+const STATE: Record<PullRequestState, string> = {
+  OPEN: 'Open',
+  DRAFT: 'Draft',
+  CLOSED: 'Closed',
+  MERGED: 'Merged',
+};
+const CHECKS: Record<PullRequestCiState, string> = {
+  SUCCESS: 'Checks passed',
+  FAILURE: 'Checks failed',
+  NEUTRAL: 'Checks inconclusive',
+};
+const REVIEW: Record<PullRequestReviewState, string> = {
+  APPROVED: 'Approved',
+  CHANGES_REQUESTED: 'Changes requested',
+};
+
 /**
  * The message about a pull request in Markdown, one line. The title stays out of the link: a task
  * key in it then leads to the task, and brackets in it do not break the link in `body_text`.
+ *
+ * **It must say everything `PullRequestSummary` holds** (UL-331): the message is written again only
+ * when this text changes, so clients would not hear of a field that is missing here. The summary is
+ * taken whole, and the rest of it must be empty, so that a new field does not compile until it is
+ * here.
  */
-export function pullRequestMessageBody({
-  number,
-  title,
-  url,
-  authorLogin,
-}: Pick<PullRequestSummary, 'number' | 'title' | 'url' | 'authorLogin'>): string {
+export function pullRequestMessageBody(summary: PullRequestSummary): string {
+  const { number, title, url, authorLogin, state, ciState, reviewState, reviewRequested, ...rest } =
+    summary;
+  rest satisfies Record<string, never>;
   const name = `PR #${String(number)}`;
   const link = GITHUB_PULL_REQUEST.test(url) ? `[${name}](${url})` : name;
   const author = authorLogin === null ? '' : ` · ${plain(authorLogin)}`;
-  return `${link} ${plain(title)}${author}`;
+  const status = [
+    STATE[state],
+    ciState && CHECKS[ciState],
+    reviewState && REVIEW[reviewState],
+    reviewRequested > 0 && `Review requested: ${String(reviewRequested)}`,
+  ].filter(Boolean);
+  return `${link} ${plain(title)}${author} · ${status.join(' · ')}`;
 }

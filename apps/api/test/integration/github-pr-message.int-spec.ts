@@ -1,12 +1,15 @@
 // One message per pull request in the notification channel, on real Postgres (UL-330): when it is
-// posted, that it is posted once whatever runs at the same moment, and who reads it. The worker's
+// posted, that it is posted once whatever runs at the same moment, and who reads it. UL-331: that the
+// same message follows the reviews, the checks and the merge, once per change. The worker's
 // processor is called directly, so each test decides the order of the deliveries.
 import { randomUUID, randomUUIDv7 } from 'node:crypto';
 import {
   GetMessagesResponse,
   MESSAGE_NEW_EVENT,
+  MESSAGE_UPDATED_EVENT,
   type MessageNewEvent,
   MessageResponse,
+  type MessageUpdatedEvent,
   PIN_ADDED_EVENT,
   type PinAddedEvent,
   SearchMessagesResponseSchema,
@@ -53,11 +56,26 @@ const stand = useStand({
   rateLimits: NO_RATE_LIMITS,
 });
 const github = useGithubDeliveries(stand);
-const { store, run, deliver, overtaken, failOnceBeforeDone, announced, messageTransactions } =
-  github;
+const {
+  store,
+  storeReview,
+  storeSuite,
+  run,
+  deliver,
+  review,
+  finish,
+  overtaken,
+  failOnceBeforeDone,
+  announced,
+  messageTransactions,
+} = github;
 
 const LOGIN = titled('Login page');
 const CLOSED = { state: 'closed', merged: false };
+const MERGED = { state: 'closed', merged: true, requested_reviewers: [] };
+/** Of the fixture: the head of the pull request and who is asked for a review. */
+const SHA = 'ec26c3e57ca3a959ca5aad62de7213c562f8c821';
+const REVIEWER = 5346;
 const NOTICE = 'Not shown in a support session.';
 
 const people = [
@@ -197,8 +215,10 @@ describe('the message of a pull request (UL-330)', () => {
       seq: 2n,
       authorId: ids.admin,
       parentId: null,
-      body: '[PR #2](https://github.com/Codertocat/Hello-World/pull/2) Login page · Codertocat',
-      bodyText: 'PR #2 Login page · Codertocat',
+      body:
+        '[PR #2](https://github.com/Codertocat/Hello-World/pull/2) Login page · Codertocat ' +
+        '· Open · Review requested: 1',
+      bodyText: 'PR #2 Login page · Codertocat · Open · Review requested: 1',
     });
     const { id: pullRequestId } = await stand.prisma.pullRequest.findFirstOrThrow();
     await expect(stand.prisma.pullRequestMessage.findMany()).resolves.toEqual([
@@ -230,7 +250,7 @@ describe('the message of a pull request (UL-330)', () => {
     expect(read).toEqual((announced()[0]!.payload as MessageNewEvent).message);
   });
 
-  it('is there once whatever comes next, and keeps its text', async () => {
+  it('is there once whatever comes next, and follows the title and the state', async () => {
     const first = await store('opened', LOGIN);
     await run(first);
     await run(first);
@@ -239,8 +259,11 @@ describe('the message of a pull request (UL-330)', () => {
     await deliver('reopened', { at: 4, ...titled('Other title') });
     const messages = await posted();
     expect(messages).toHaveLength(1);
-    expect(messages[0]).toMatchObject({ bodyText: 'PR #2 Login page · Codertocat', version: 1 });
-    expect(announced()).toHaveLength(1);
+    expect(messages[0]).toMatchObject({
+      bodyText: 'PR #2 Other title · Codertocat · Open · Review requested: 1',
+      version: 4,
+    });
+    expect(announced()).toHaveLength(4);
     // The object is what is known now.
     const [read] = await history(prs, await as('reader'));
     expect(read!.pullRequest).toMatchObject({ title: 'Other title', state: 'OPEN' });
@@ -269,7 +292,9 @@ describe('the message of a pull request (UL-330)', () => {
   it('mentions nobody and sends nothing to anybody', async () => {
     await open(2, titled(`<!here> <@${ids.reader}>`));
     const [message] = await posted();
-    expect(message!.bodyText).toBe(`PR #2 (@here) (@${ids.reader}) · Codertocat`);
+    expect(message!.bodyText).toBe(
+      `PR #2 (@here) (@${ids.reader}) · Codertocat · Open · Review requested: 1`,
+    );
     expect(await stand.prisma.mention.count()).toBe(0);
     expect(await stand.prisma.outbox.count()).toBe(0);
   });
@@ -278,7 +303,7 @@ describe('the message of a pull request (UL-330)', () => {
 describe('a delivery that stops and runs again (UL-330)', () => {
   it('posts the message when the first attempt stopped before it', async () => {
     const id = await store('opened', LOGIN);
-    vi.spyOn(PullRequestMessageRepository.prototype, 'post').mockRejectedValueOnce(
+    vi.spyOn(PullRequestMessageRepository.prototype, 'bringUpToDate').mockRejectedValueOnce(
       new Error('stopped'),
     );
     await expect(run(id)).rejects.toThrow();
@@ -305,7 +330,7 @@ describe('a delivery that stops and runs again (UL-330)', () => {
 
   it('posts nothing from before a reconnect; the next event does', async () => {
     const id = await store('opened', LOGIN);
-    vi.spyOn(PullRequestMessageRepository.prototype, 'post').mockRejectedValueOnce(
+    vi.spyOn(PullRequestMessageRepository.prototype, 'bringUpToDate').mockRejectedValueOnce(
       new Error('stopped'),
     );
     await expect(run(id)).rejects.toThrow();
@@ -477,8 +502,12 @@ describe('who gets the message of a private repository (UL-330)', () => {
     );
     try {
       await expect.poll(() => publisher.ready, WAIT).toBe(true);
-      for (const { scope, payload } of announced()) {
-        await publisher.publishToPeople(scope, MESSAGE_NEW_EVENT, payload as MessageNewEvent);
+      for (const { scope, event, payload } of announced()) {
+        await publisher.publishToPeople(
+          scope,
+          event as typeof MESSAGE_NEW_EVENT | typeof MESSAGE_UPDATED_EVENT,
+          payload as MessageNewEvent & MessageUpdatedEvent,
+        );
       }
       await Promise.all(recipients.map((recipient) => recipient.waitForCount(1)));
       await new Promise((resolve) => setTimeout(resolve, 500));
@@ -487,13 +516,18 @@ describe('who gets the message of a private repository (UL-330)', () => {
     }
   }
 
-  async function listen(who: Person, replica: number, token?: string) {
+  async function listen(
+    who: Person,
+    replica: number,
+    token?: string,
+    event: typeof MESSAGE_NEW_EVENT | typeof MESSAGE_UPDATED_EVENT = MESSAGE_NEW_EVENT,
+  ) {
     const app = stand.apps[replica]!;
     const client = await stand.connect(app, `${who}@${String(replica)}`, {
       as: ids[who],
       ...(token !== undefined && { token }),
     });
-    return recordEvents<MessageNewEvent>(client, MESSAGE_NEW_EVENT);
+    return recordEvents<MessageNewEvent>(client, event);
   }
 
   it.each(['CHANNEL', 'PROJECT'] as const)(
@@ -521,6 +555,29 @@ describe('who gets the message of a private repository (UL-330)', () => {
       // Out of the channel, out of its history.
       await stand.prisma.channelMember.deleteMany({ where: { userId: ids.reader } });
       expect((await api(`/channels/${hidden}/messages`, await as('reader'))).status).toBe(404);
+    },
+    caseTimeout(2),
+  );
+
+  it(
+    'only who reads the channel at that moment hears of a change (UL-331)',
+    async () => {
+      const hidden = await channel('PRIVATE', ['reader', 'member']);
+      await setRepo({ notifyChannelId: hidden });
+      const support = (await impersonate(stand, ids.reader)).replace('Bearer ', '');
+      const reader = await listen('reader', 1, undefined, MESSAGE_UPDATED_EVENT);
+      const others = [
+        await listen('member', 0, undefined, MESSAGE_UPDATED_EVENT),
+        await listen('moderator', 0, undefined, MESSAGE_UPDATED_EVENT),
+        await listen('reader', 0, support, MESSAGE_UPDATED_EVENT),
+      ];
+      await open();
+      await stand.prisma.channelMember.deleteMany({ where: { userId: ids.member } });
+      await finish(SHA, 'failure', { at: 2 });
+      await relay(reader);
+      expect(reader.events).toEqual([announced()[1]!.payload]);
+      expect(reader.events[0]!.message.pullRequest).toMatchObject({ ciState: 'FAILURE' });
+      for (const { events } of others) expect(events).toEqual([]);
     },
     caseTimeout(2),
   );
@@ -782,5 +839,262 @@ describe('at the same moment (UL-330)', () => {
     const result = await overtaken((tx) => tx.projectRepo.delete({ where: { id: repo.id } }), id);
     expect(result).toBe('IGNORED');
     expect(await posted()).toHaveLength(before);
+  });
+});
+
+describe('the message follows the pull request (UL-331)', () => {
+  /** The words after the author, the version, and the events sent so far with their versions. */
+  async function current() {
+    const messages = await posted();
+    expect(messages).toHaveLength(1);
+    const [message] = messages;
+    return {
+      words: message!.bodyText.split(' Codertocat · ')[1],
+      version: message!.version,
+      events: announced().map(({ event, payload }) => [
+        event,
+        (payload as MessageUpdatedEvent).message.version,
+      ]),
+    };
+  }
+  const NEW = [MESSAGE_NEW_EVENT, 1];
+  const updated = (version: number) => [MESSAGE_UPDATED_EVENT, version];
+
+  it('checks, a review and the merge change the one message, each once', async () => {
+    await open();
+    const [first] = await posted();
+    await expect(finish(SHA, 'failure', { at: 2 })).resolves.toBe('DONE');
+    expect(await current()).toEqual({
+      words: 'Open · Checks failed · Review requested: 1',
+      version: 2,
+      events: [NEW, updated(2)],
+    });
+    await expect(review('approved', { at: 3, user: REVIEWER })).resolves.toBe('DONE');
+    expect((await current()).words).toBe('Open · Checks failed · Approved');
+    await deliver('closed', { at: 4, ...titled('Login page', MERGED) });
+    expect(await current()).toEqual({
+      words: 'Merged · Checks failed · Approved',
+      version: 4,
+      events: [NEW, updated(2), updated(3), updated(4)],
+    });
+
+    // The same row in the same place, not "edited", nobody mentioned and nothing sent to a phone.
+    const [last] = await posted();
+    expect(last).toMatchObject({ id: first!.id, seq: 1n, editedAt: null });
+    expect(await stand.prisma.mention.count()).toBe(0);
+    expect(await stand.prisma.outbox.count()).toBe(0);
+    await expect(
+      stand.prisma.channel.findUniqueOrThrow({ where: { id: prs } }),
+    ).resolves.toMatchObject({ lastSeq: 1n });
+
+    // The history gives what the last event gave.
+    const { scope, payload } = announced().at(-1)!;
+    expect(scope).toEqual({ channelId: prs, projectRepoId: repo.id });
+    const [read] = await history(prs, await as('member'));
+    expect(read).toEqual((payload as MessageUpdatedEvent).message);
+    expect(read!.pullRequest).toEqual({
+      number: 2,
+      title: 'Login page',
+      url: 'https://github.com/Codertocat/Hello-World/pull/2',
+      authorLogin: 'Codertocat',
+      state: 'MERGED',
+      ciState: 'FAILURE',
+      reviewState: 'APPROVED',
+      reviewRequested: 0,
+    });
+  });
+
+  it('many checks of one push change it once', async () => {
+    await open();
+    for (const id of [1, 2, 3, 4, 5]) await finish(SHA, 'success', { at: 1 + id, id });
+    expect(await current()).toEqual({
+      words: 'Open · Checks passed · Review requested: 1',
+      version: 2,
+      events: [NEW, updated(2)],
+    });
+  });
+
+  it('a delivery that comes again, or is behind, changes nothing', async () => {
+    await open();
+    await deliver('synchronize', {
+      at: 3,
+      ...titled('Login page', { head: { ref: 'x', sha: 'b2', repo: { id: 186853002 } } }),
+    });
+    const failed = await storeSuite('b2', 'failure', { at: 4 });
+    await expect(run(failed)).resolves.toBe('DONE');
+    const before = await current();
+    expect(before).toMatchObject({ version: 2, events: [NEW, updated(2)] });
+
+    await expect(run(failed)).resolves.toBe('SKIPPED');
+    await finish('b2', 'failure', { at: 4 });
+    // A result of the former commit, and an edit from before the push.
+    await finish(SHA, 'success', { at: 5, id: 9 });
+    await deliver('edited', { at: 2, ...titled('Old title') });
+    await review('commented', { at: 6 });
+    expect(await current()).toEqual(before);
+  });
+
+  it('a retry finishes a change that stopped before the message', async () => {
+    await open();
+    const id = await storeReview('changes_requested', { at: 2 });
+    vi.spyOn(PullRequestMessageRepository.prototype, 'bringUpToDate').mockRejectedValueOnce(
+      new Error('stopped'),
+    );
+    await expect(run(id)).rejects.toThrow();
+    expect(await current()).toMatchObject({ version: 1 });
+    await expect(run(id, 2)).resolves.toBe('DONE');
+    expect(await current()).toEqual({
+      words: 'Open · Changes requested · Review requested: 1',
+      version: 2,
+      events: [NEW, updated(2)],
+    });
+  });
+
+  it.each([
+    ['review', () => storeReview('approved', { at: 2 })],
+    ['check', () => storeSuite(SHA, 'success', { at: 2 })],
+    ['merge', () => store('closed', { at: 2, ...titled('Login page', MERGED) })],
+  ])('a retry of a %s tells the clients again and changes nothing', async (_, stored) => {
+    // Received before the delivery under test, so only the update is repeated.
+    await open();
+    const id = await stored();
+    failOnceBeforeDone();
+    await expect(run(id)).rejects.toThrow('unreachable');
+    await expect(run(id, 2)).resolves.toBe('DONE');
+    expect(await current()).toMatchObject({
+      version: 2,
+      events: [NEW, updated(2), updated(2)],
+    });
+  });
+
+  it('a review from before a reconnect posts nothing; the next one does', async () => {
+    const old = await storeReview('approved', { at: 2 });
+    await stand.prisma.projectRepo.delete({ where: { id: repo.id } });
+    repo = await connectRepository(stand.prisma, projectId);
+    await open();
+    await setRepo({ notifyChannelId: prs });
+    await expect(run(old)).resolves.toBe('DONE');
+    expect(await posted()).toHaveLength(0);
+    await review('approved', { at: 3 });
+    expect(await current()).toMatchObject({
+      words: 'Open · Approved · Review requested: 1',
+      version: 1,
+    });
+  });
+
+  it('a deleted message is neither changed nor posted again', async () => {
+    await open();
+    const [message] = await posted();
+    const response = await deleteMessage(stand.apps[0]!, prs, message!.id, ids.moderator);
+    expect(response.ok).toBe(true);
+    const tombstone = await posted();
+    await review('approved', { at: 2 });
+    await finish(SHA, 'failure', { at: 3 });
+    expect(await posted()).toEqual(tombstone);
+    expect(announced()).toHaveLength(1);
+  });
+
+  it('nor one that is deleted at that moment', async () => {
+    await open();
+    const [message] = await posted();
+    const result = await overtaken(
+      (tx) =>
+        tx.message.update({
+          where: { id: message!.id },
+          data: { deletedAt: new Date(), body: '', bodyText: '', version: { increment: 1 } },
+        }),
+      await storeSuite(SHA, 'failure', { at: 2 }),
+    );
+    expect(result).toBe('DONE');
+    expect(await posted()).toMatchObject([{ body: '', bodyText: '', version: 2 }]);
+    expect(announced()).toHaveLength(1);
+    expect(messageTransactions()).toBe(2);
+  });
+
+  it('after a change of the channel the old message stays; only an open one gets another', async () => {
+    await open(2);
+    await open(3);
+    await deliver('closed', { number: 3, at: 2, ...titled('Login page', MERGED) });
+    const before = await posted();
+    const next = await channel();
+    await setRepo({ notifyChannelId: next });
+    await finish(SHA, 'failure', { at: 3, numbers: [2, 3] });
+    const after = await posted();
+    expect(after.slice(0, 2)).toEqual(before);
+    expect(after.slice(2)).toMatchObject([
+      {
+        channelId: next,
+        version: 1,
+        bodyText: 'PR #2 Login page · Codertocat · Open · Checks failed · Review requested: 1',
+      },
+    ]);
+  });
+
+  it('an archived channel keeps its message; the next event after that changes it', async () => {
+    await open();
+    const archive = (archivedAt: Date | null) =>
+      stand.prisma.channel.update({ where: { id: prs }, data: { archivedAt } });
+    await archive(new Date());
+    await expect(finish(SHA, 'failure', { at: 2 })).resolves.toBe('DONE');
+    expect(await current()).toMatchObject({ version: 1, events: [NEW] });
+    await archive(null);
+    await review('approved', { at: 3 });
+    expect(await current()).toMatchObject({
+      words: 'Open · Checks failed · Approved · Review requested: 1',
+      version: 2,
+    });
+  });
+
+  it(
+    'a merge and a check at the same moment are both in it',
+    async () => {
+      await open();
+      const merge = await store('closed', { at: 3, ...titled('Login page', MERGED) });
+      let other: Promise<unknown> | undefined;
+      // The check has its result and waits to write the message; the merge waits for the check.
+      const result = await overtaken(
+        (tx) => lockChannel(tx, prs),
+        await storeSuite(SHA, 'success', { at: 2 }),
+        async (pid) => {
+          other = run(merge);
+          other.catch(() => undefined);
+          await blockedBy(pid);
+        },
+      );
+      expect([result, await other]).toEqual(['DONE', 'DONE']);
+      expect(await current()).toEqual({
+        words: 'Merged · Checks passed',
+        version: 3,
+        events: [NEW, updated(2), updated(3)],
+      });
+      // A deadlock would be retried and pass unseen.
+      expect(messageTransactions()).toBe(3);
+    },
+    caseTimeout(2),
+  );
+
+  it('changes, a deletion and people who write do not wait for each other in a circle', async () => {
+    const numbers = [11, 12, 13, 14];
+    for (const number of numbers) await open(number);
+    const messages = await posted();
+    const before = messageTransactions();
+    const results = await Promise.all([
+      ...numbers.map(async (number) => run(await storeReview('approved', { at: 2, number }))),
+      run(await storeSuite(SHA, 'failure', { at: 2, numbers })),
+      ...messages.slice(0, 2).map(async ({ id }) => {
+        const response = await deleteMessage(stand.apps[1]!, prs, id, ids.moderator);
+        return response.ok;
+      }),
+      postMessage(stand.apps[1]!, prs, 'hello', randomUUIDv7(), ids.reader).then(({ ok }) => ok),
+    ]);
+    expect(new Set(results)).toEqual(new Set(['DONE', true]));
+    for (const { deletedAt, bodyText, body } of (await posted()).slice(2)) {
+      expect(deletedAt).toBeNull();
+      expect(bodyText).toContain(' · Open · Checks failed · Approved');
+      expect(body).toContain(' · Open · Checks failed · Approved');
+    }
+    expect((await posted()).slice(0, 2).map(({ body }) => body)).toEqual(['', '']);
+    // One each: a deadlock would add its retry.
+    expect(messageTransactions() - before).toBe(2 * numbers.length);
   });
 });
