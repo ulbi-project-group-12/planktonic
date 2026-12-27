@@ -344,6 +344,6 @@
       "CHANGES_REQUESTED": "Нужны правки",
       "requested": "Ждёт ревью: {count}"
     },
-    "cardName": "Пул-реквест #{number}, {title}, {details}"
+    "cardName": "Пул-реквест #{number}"
   }
 }

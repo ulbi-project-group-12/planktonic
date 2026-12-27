@@ -530,6 +530,32 @@ function deleted(overrides: Partial<MessageResponse> = {}): MessageResponse {
   });
 }
 
+describe('the tombstone of a pull request message (UL-332)', () => {
+  const pullRequest = {
+    number: 12,
+    title: 'Add the launch checklist',
+    url: 'https://github.com/acme/web/pull/12',
+    authorLogin: 'octocat',
+    state: 'OPEN' as const,
+    ciState: null,
+    reviewState: null,
+    reviewRequested: 0,
+  };
+
+  it('keeps the pull request of the cached copy, so the row stays signed by GitHub', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({ messages: [msg(1, { pullRequest })], hasMore: false }),
+    );
+
+    applyMessageDeletedEvent(queryClient, CHANNEL, { message: deleted() });
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages[0]).toEqual({ ...deleted(), pullRequest });
+  });
+});
+
 describe('applyFileReadyEvent (UL-268)', () => {
   const FILE = '30000000-0000-7000-8000-000000000001';
   const OTHER_FILE = '30000000-0000-7000-8000-000000000002';

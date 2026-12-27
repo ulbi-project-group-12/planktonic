@@ -461,6 +461,13 @@ describe('MessageRow with a pull request (UL-332)', () => {
     expect(screen.queryByText('Мария Соколова')).not.toBeInTheDocument();
   });
 
+  it('shows the GitHub mark in place of an avatar', () => {
+    const { container } = renderWithIntl(row({ message: github }));
+
+    expect(container.querySelector('article > [data-slot="avatar"]')).not.toBeInTheDocument();
+    expect(container.querySelector('article > span:first-child svg')).toBeInTheDocument();
+  });
+
   it('shows no card for a deleted message', () => {
     renderWithIntl(row({ message: { ...github, deletedAt: message.createdAt } }));
 

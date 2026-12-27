@@ -79,13 +79,42 @@ describe('PullRequestCard', () => {
     expect(screen.getByText('Author unknown')).toBeInTheDocument();
   });
 
-  it('names itself for a screen reader', () => {
-    renderWithIntl(card({ number: 1234, state: 'MERGED', ciState: 'SUCCESS' }));
+  it('names itself for a screen reader without repeating its text', () => {
+    renderWithIntl(card({ number: 1234 }));
 
-    expect(
-      screen.getByRole('group', {
-        name: 'Pull request #1234, Add the launch checklist, by octocat, Merged, Checks passed',
-      }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Pull request #1234' })).toBeInTheDocument();
+  });
+
+  it.each(['MERGED', 'CLOSED'] as const)('asks no review of a %s one', (state) => {
+    renderWithIntl(card({ state, reviewRequested: 2 }));
+
+    expect(screen.queryByText(/Review requested/)).not.toBeInTheDocument();
+  });
+
+  it('asks for a review of a draft', () => {
+    renderWithIntl(card({ state: 'DRAFT', reviewRequested: 2 }));
+
+    expect(screen.getByText('Review requested: 2')).toBeInTheDocument();
+  });
+
+  it('leaves out the statuses of values it does not know', () => {
+    renderWithIntl(
+      card({ state: 'QUEUED', ciState: 'SKIPPED', reviewState: 'DISMISSED' } as never),
+    );
+
+    const group = screen.getByRole('group', { name: 'Pull request #12' });
+    expect(group).not.toHaveTextContent(/QUEUED|SKIPPED|DISMISSED|pullRequest\./);
+    // The mark of the header is the only icon left.
+    expect(group.querySelectorAll('svg')).toHaveLength(1);
+  });
+
+  // jsdom measures nothing: the classes that hold the height are checked instead.
+  it('keeps the title two lines high and a slot for every status', () => {
+    renderWithIntl(card());
+
+    expect(screen.getByRole('link').parentElement).toHaveClass('min-h-[2lh]');
+    const slots = screen.getByText('Open').parentElement?.parentElement?.children;
+    expect(slots).toHaveLength(3);
+    for (const slot of slots ?? []) expect(slot).toHaveClass('h-6');
   });
 });

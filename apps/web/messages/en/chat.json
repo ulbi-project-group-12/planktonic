@@ -344,6 +344,6 @@
       "CHANGES_REQUESTED": "Changes requested",
       "requested": "Review requested: {count}"
     },
-    "cardName": "Pull request #{number}, {title}, {details}"
+    "cardName": "Pull request #{number}"
   }
 }
