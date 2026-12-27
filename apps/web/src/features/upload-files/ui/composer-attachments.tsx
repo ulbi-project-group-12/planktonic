@@ -209,8 +209,9 @@ function FailureText({ failure }: { failure: UploadFailure }) {
 /**
  * Why Send waits, under the scrolling list of a narrow screen, where the rows themselves may be
  * out of sight (UL-855, UL-867): the failed files and why, each reason once, or that files are
- * still uploading. It takes its height from the list, so the composer does not grow. With several
- * files the line keeps its place when there is nothing to say, so no row moves. Hidden from screen
+ * still uploading. It takes its height from the list, so the composer does not grow. The line
+ * keeps its place when there is nothing to say, and is one line high under a single file, whose row
+ * is in view with the reason: so no row moves when an upload ends. Hidden from screen
  * readers, which hear the alert of each row and the composer's own status.
  */
 function SendWaitsLine({
@@ -224,7 +225,6 @@ function SendWaitsLine({
   const t = useTranslations('chat.composer');
   const failed = uploads.filter((upload) => upload.status === 'error');
   if (failed.length === 0) {
-    if (uploads.length < 2) return null;
     const uploading = uploads.some((upload) => upload.status === 'uploading');
     return (
       <p
@@ -272,7 +272,11 @@ function SendWaitsLine({
         <p
           className={cn(
             'phone-short:line-clamp-1 phone-short:max-w-3/5 phone-short:shrink-0',
-            besideRetryAll ? 'line-clamp-1 max-[360px]:hidden phone-short:hidden' : 'line-clamp-2',
+            besideRetryAll
+              ? 'line-clamp-1 max-[360px]:hidden phone-short:hidden'
+              : uploads.length === 1
+                ? 'hidden'
+                : 'line-clamp-2',
           )}
         >
           {/* The wait of a rate limit first: the end of the line may be cut. */}
@@ -300,15 +304,25 @@ export function ComposerAttachments({
   // "Retry" goes away when pressed and a row may get lower: the second tap of a double one must
   // not land on a "Remove" (UL-863).
   const retriedAtRef = useRef(-Infinity);
+  // Where and when the pointer went down: a click itself comes with the release.
+  const pressRef = useRef<{ target: Node; at: number } | null>(null);
   if (uploads.length === 0) return null;
 
+  /** The time of the press behind a pointer's click; null for the keyboard, which never waits. */
+  const pressTime = (event: MouseEvent): number | null => {
+    const press = pressRef.current;
+    pressRef.current = null;
+    if (event.detail === 0) return null;
+    // Without a press on this button (a finger beside it, a screen reader): the click's own time.
+    return press && event.currentTarget.contains(press.target) ? press.at : event.timeStamp;
+  };
   const retryPressed = (event: MouseEvent, retry: () => void) => {
-    if (event.detail > 0) retriedAtRef.current = performance.now();
+    retriedAtRef.current = pressTime(event) ?? retriedAtRef.current;
     retry();
   };
   const removePressed = (event: MouseEvent, localId: string) => {
-    // By the time of the press itself: a busy page may handle a quick second tap much later.
-    if (event.detail > 0 && event.timeStamp - retriedAtRef.current < MOVED_PRESS_GUARD_MS) return;
+    const at = pressTime(event);
+    if (at !== null && at - retriedAtRef.current < MOVED_PRESS_GUARD_MS) return;
     onRemove(localId);
   };
   const retryable = uploads.flatMap((upload) =>
@@ -317,7 +331,15 @@ export function ComposerAttachments({
   const showRetryAll = onRetryAll !== undefined && retryable.length > 1;
 
   return (
-    <div className={cn('flex flex-col', compact && 'max-desktop-s:max-h-32 phone-short:max-h-16')}>
+    <div
+      className={cn('flex flex-col', compact && 'max-desktop-s:max-h-32 phone-short:max-h-16')}
+      onPointerDownCapture={(event) => {
+        pressRef.current = { target: event.target as Node, at: event.timeStamp };
+      }}
+      onPointerCancelCapture={() => {
+        pressRef.current = null;
+      }}
+    >
       {compact || showRetryAll ? (
         <div
           className={cn(

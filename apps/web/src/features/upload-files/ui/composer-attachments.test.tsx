@@ -139,6 +139,23 @@ const failedRow = (localId: string, retryAt?: number): ComposerUpload => ({
   status: 'error',
   failure: retryAt === undefined ? { reason: 'network' } : { reason: 'rate_limited', retryAt },
 });
+const ready: ComposerUpload = {
+  localId: 'a',
+  name: 'a.txt',
+  size: 5,
+  status: 'ready',
+  file: {
+    id: '00000000-0000-7000-8000-00000000000f',
+    channelId: '00000000-0000-7000-8000-000000000001',
+    taskId: null,
+    uploaderId: '00000000-0000-7000-8000-000000000002',
+    name: 'a.txt',
+    size: 5,
+    mime: 'text/plain',
+    status: 'READY',
+    createdAt: '2026-12-10T10:00:00.000Z',
+  },
+};
 const tooLarge: ComposerUpload = {
   localId: 'huge',
   name: 'huge.txt',
@@ -153,10 +170,6 @@ describe.each([{ compact: false }, { compact: true }])(
     let now = 0;
     beforeEach(() => {
       now = 1000;
-      vi.spyOn(performance, 'now').mockImplementation(() => now);
-    });
-    afterEach(() => {
-      vi.restoreAllMocks();
     });
 
     /** Rows a and b failed; a retried row uploads again, like in the composer. */
@@ -192,12 +205,15 @@ describe.each([{ compact: false }, { compact: true }])(
       renderWithIntl(<List />);
       return { onRetry, onRemove };
     }
-    /** A click made at `at`; the page may handle it later, at `now`. */
-    const press = (name: string, detail: number, at = now) => {
+    /** A press at `down`, released at `up`; the page may handle it later. Keyboard: `detail` 0. */
+    const press = (name: string, detail: number, down = now, up = down) => {
       const button = screen.getByRole('button', { name });
-      const click = createEvent.click(button, { detail });
-      Object.defineProperty(click, 'timeStamp', { value: at });
-      fireEvent(button, click);
+      const at = (event: Event, time: number) => {
+        Object.defineProperty(event, 'timeStamp', { value: time });
+        fireEvent(button, event);
+      };
+      if (detail > 0) at(createEvent.pointerDown(button), down);
+      at(createEvent.click(button, { detail }), up);
     };
 
     it('removes neither this file nor its neighbour', () => {
@@ -220,6 +236,55 @@ describe.each([{ compact: false }, { compact: true }])(
       now += 3000;
       press('Remove a.txt', 2, 1200);
       expect(onRemove).not.toHaveBeenCalled();
+    });
+
+    it('goes by the press on Remove, not by its release', () => {
+      const { onRemove } = setUp();
+      press('Retry uploading a.txt', 1);
+      press('Remove a.txt', 1, now + 100, now + 600);
+      expect(onRemove).not.toHaveBeenCalled();
+    });
+
+    it('goes by the press on Retry, not by its release', () => {
+      const { onRemove } = setUp();
+      press('Retry uploading a.txt', 1, now, now + 400);
+      press('Remove a.txt', 1, 1520);
+      expect(onRemove).toHaveBeenCalledExactlyOnceWith('a');
+    });
+
+    it.each(['dragged off the button', 'turned into a scroll'])(
+      'forgets a press that was %s',
+      (how) => {
+        const { onRemove } = setUp();
+        press('Retry uploading a.txt', 1);
+        const at = (event: Event, time: number) => {
+          Object.defineProperty(event, 'timeStamp', { value: time });
+          return event;
+        };
+        const remove = screen.getByRole('button', { name: 'Remove a.txt' });
+        const down = how === 'turned into a scroll' ? remove : screen.getByText('a.txt');
+        fireEvent(down, at(createEvent.pointerDown(down), 1200));
+        if (down === remove) fireEvent(down, at(createEvent.pointerCancel(down), 1250));
+        // A click with no press of its own goes by its own time, not by that old press.
+        fireEvent(remove, at(createEvent.click(remove, { detail: 1 }), 5000));
+        expect(onRemove).toHaveBeenCalledExactlyOnceWith('a');
+      },
+    );
+
+    it('takes the time of the click when the press began outside the list', () => {
+      const { onRemove } = setUp();
+      press('Retry uploading a.txt', 1);
+      // A finger beside the button, or a screen reader: a click without a press in the list.
+      const click = (time: number) => {
+        const button = screen.getByRole('button', { name: 'Remove a.txt' });
+        const event = createEvent.click(button, { detail: 1 });
+        Object.defineProperty(event, 'timeStamp', { value: time });
+        fireEvent(button, event);
+      };
+      click(1200);
+      expect(onRemove).not.toHaveBeenCalled();
+      click(1600);
+      expect(onRemove).toHaveBeenCalledExactlyOnceWith('a');
     });
 
     it('removes nothing after Retry all either', () => {
@@ -337,6 +402,21 @@ describe('ComposerAttachments, Retry all and the wait (UL-867)', () => {
       vi.advanceTimersByTime(5000);
     });
     expect(retry).toBeEnabled();
+  });
+
+  it('keeps one line under a single file in every state', () => {
+    const { rerender } = show([{ ...uploading, localId: 'a' }]);
+    const list = (upload: ComposerUpload) => (
+      <ComposerAttachments uploads={[upload]} onRemove={vi.fn()} onRetry={vi.fn()} compact />
+    );
+    // jsdom has no layout: the place is kept by an element that is there and is one line high.
+    expect(screen.getByTestId('uploading-files')).toHaveClass('truncate');
+    rerender(list(failedRow('a')));
+    const [names, reasons] = screen.getByTestId('failed-files').lastElementChild!.children;
+    expect(names).toHaveClass('truncate');
+    expect(reasons).toHaveClass('hidden');
+    rerender(list(ready));
+    expect(screen.getByTestId('uploading-files')).toHaveClass('invisible');
   });
 
   it('says under the list that Send waits, also for one file', () => {
