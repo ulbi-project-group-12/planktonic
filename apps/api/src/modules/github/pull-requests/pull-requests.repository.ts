@@ -54,6 +54,10 @@ export interface AppliedPullRequestEvent {
   links: TaskLinkChanges | null;
   /** What it did to the tasks (UL-326, UL-327, UL-328); null when it asked for no move. */
   moves: AutomaticMoveResult | null;
+  /** When the delivery reached us, if an earlier attempt of it has been here; else null. */
+  retryOf: Date | null;
+  /** The delivery reached us before the repository was connected (again). */
+  beforeConnection: boolean;
 }
 
 const SNAPSHOT = {
@@ -142,7 +146,10 @@ export class PullRequestsRepository {
             data: { ...event.repository, githubUpdatedAt: at },
           });
         }
-        const result = { projectRepoId, projectId: repo.projectId, pullRequestId };
+        const retryOf = marked ? receivedAt : null;
+        const beforeConnection = receivedAt < repo.createdAt;
+        const ids = { projectRepoId, projectId: repo.projectId, pullRequestId };
+        const result = { ...ids, retryOf, beforeConnection };
         const prev = count === 1 ? null : stored;
         const next = prev ? nextSnapshot(prev, snapshot, event.action, marked) : stored;
         if (!next) {

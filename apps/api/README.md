@@ -264,6 +264,11 @@ read, as a `GET` that ran just before would have. What else follows such a chang
   `pin:removed { channelId, messageId }` through `publishToChannel`, so every reader's open tabs
   update the pinned marks and the "Pinned" panel. A repeated pin or an unpin of a message that is
   not pinned sends nothing; a deleted message loses its pin with `message:deleted` alone;
+- what a support session must not see even in a `PUBLIC` channel goes through `publishToPeople`
+  (UL-330) instead: the same readers without the support sessions, and, for the data of a connected
+  repository, nobody once the channel is not its notification channel any more. Today that is
+  `message:new` of a pull request message and `pin:added` of one (it can be pinned in a former channel
+  too; the next read of the pins shows it);
 - a new direct message sends `direct-messages:changed { workspaceSlug, channelId }` through
   `publishToChannel` of that DM, so only its two participants get it and refetch their DM list
   and that DM. Removing a member from the workspace and their joining back (an accepted invite)
@@ -435,6 +440,9 @@ person who made it.
 
 Lock order of every transaction that touches `project_repos`: the caller's memberships, the project
 (only when connecting), the `project_repos` row, then the rows that hang on it, and the channel last.
+A change of the notification channel and the message of a pull request (UL-330, below) both take the
+`project_repos` row before a channel, so one waits for the other. A person's send, an edit, a delete
+and an archive take a channel and none of the rows before it.
 
 ### Webhook
 
@@ -618,6 +626,49 @@ since it undoes that move.
 - A pull request we have no record of, such as one from before the connection without an event since,
   cannot hold the task in Review.
 
+**The message in the notification channel** (UL-330, `pull-request-message*.ts`). An open pull request (a
+draft too) has one message in the channel the connection names: `messages.kind = GITHUB`, linked through
+`pull_request_messages`. It is written in a transaction of its own after the one of the event. Locks:
+the `project_repos` row, the pull request's row, the channel (its `last_seq`), then the messages it has in
+former channels, in the order in which a deletion takes a channel and its message. The first one lets
+the deliveries of a repository through one at a time, so two of them never both find the message missing.
+
+- The state decides, not the action: any event of an open pull request without a message posts it, so
+  `edited` before `opened`, a reopening and the next event after a missed one all do. One first seen
+  closed gets none.
+- No channel, or an archived one: no message, and the delivery is `DONE`. After a change of the channel
+  the next event posts a message in the new one, and the old message stays where it is; when the first
+  channel is chosen again, its message is the current one again. A repository that
+  is disconnected and connected again announces its open pull requests anew, as their records are new,
+  with their next event: a delivery that reached us before the connection posts nothing.
+- Once somebody has deleted a message of a pull request, in whichever channel, no other is posted. A
+  message that is live in the current channel stays. Later events do not change the text (UL-331).
+- `author_id` needs a person, so it names a stand-in: who connected the repository, else a project admin,
+  else a workspace owner; active members only. With none of them there is no message and a warning is
+  logged. Nobody can edit the message (403); the stand-in and the moderators of the channel can delete
+  it. It mentions nobody and sends no push.
+- _The event._ `message:new` goes out after the commit. If the worker stops in between, the message is in
+  the history but no open client is told: it shows when a client next reads the channel. The retry of
+  the delivery sends the event again, and clients ignore one they have. There is no retry when only the
+  publish was lost (Redis was down); then the next read has to show it.
+- _Who sees it._ The message is read like any other of its channel, and those readers pass `canSeeRepo`
+  while it is the notification channel (ADR-0011). `pullRequest`, the state as it is now, comes with
+  the history, the thread root and `message:new`, only there and only for them: not in a former
+  channel, a pin, a saved message or a forwarded copy. A support session gets neither `pullRequest` nor
+  the text: a fixed line stands in for it (`support-view.ts`), and its search does not find these
+  messages. A copy that a person forwarded is that person's message.
+- Full-text search finds the message; the AI index leaves it out (it takes people's messages only).
+
+**Switching the App on, and rollback.** An api from before UL-330 cannot read a page of a channel that has
+such a message: its Prisma client throws on the unknown kind `GITHUB`. So set the `GITHUB_APP_*`
+variables on a stack only when both the running version **and the one a rollback would return to**
+contain UL-330. No such message can exist before that: without the variables the webhook route answers
+503 and queues nothing, and no repository can be connected. The worker does not look at the variables
+itself, so taking them away does not stop deliveries that are queued already. Once a message exists, do
+not roll back below UL-330. Before a rollback to such a version **stop the worker first**, since a deploy
+replaces the api before it, then make sure that
+`SELECT count(*) FROM messages WHERE kind = 'GITHUB'` gives 0.
+
 **Reviews, review requests and checks** (UL-323, `pull-request-status.ts`). Three streams without a
 common order write one record, so their rules give the same result in any order and when an event is
 applied twice, as long as the pull request has a record. Exceptions are named below.
@@ -788,7 +839,8 @@ by the 10-minute token TTL. See `docs/prod-compose.md` ("Voice (LiveKit)") for t
 
 **Realtime events from a job (UL-259).** The worker has no sockets, but a processor injects
 `RealtimePublisher` as an api service does: `publish(userRoom(id), event, payload)` or
-`publishToChannel(channelId, event, payload)`. In the worker it publishes the event to the Redis
+`publishToChannel(channelId, event, payload)` (`publishToPeople` leaves out support sessions). In the
+worker it publishes the event to the Redis
 channel `rt:relay`; every api replica subscribes to it, parses the message (a personal
 `user:`/`session:` room or a channel id, an event of `SERVER_TO_CLIENT_EVENT_SCHEMAS` in
 `@app/contracts`, a payload of that event's schema) and emits it to its own sockets only
@@ -1022,7 +1074,8 @@ effects idempotent, for example by keying them on `job.id` or on a `dedupeKey` i
 
 **Realtime events from a job (UL-259).** The worker has no sockets, but a processor injects
 `RealtimePublisher` as an api service does: `publish(userRoom(id), event, payload)` or
-`publishToChannel(channelId, event, payload)`. In the worker it publishes the event to the Redis
+`publishToChannel(channelId, event, payload)` (`publishToPeople` leaves out support sessions). In the
+worker it publishes the event to the Redis
 channel `rt:relay`; every api replica subscribes to it, parses the message (a personal
 `user:`/`session:` room or a channel id, an event of `SERVER_TO_CLIENT_EVENT_SCHEMAS` in
 `@app/contracts`, a payload of that event's schema) and emits it to its own sockets only

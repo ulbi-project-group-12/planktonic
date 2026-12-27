@@ -80,8 +80,8 @@ end:
 Every reader of the **current** notification channel therefore passes the rule under both values in
 an ordinary session, so a pull request message in that channel needs no filter per person. Two cases
 are outside this. A support session may read a `PUBLIC` channel (ADR-0007 §7) but never repository
-data, so whatever attaches such data to a message must leave it out for support sessions itself
-(UL-330). And readers of a former notification channel may not pass.
+data, so whatever attaches such data to a message must leave it out for support sessions itself.
+UL-330 does: such a session gets neither the pull request nor the text of its message, and no event. And readers of a former notification channel may not pass.
 
 ### 3. The answer is never kept
 

@@ -16,10 +16,13 @@ import {
   type GithubDeliveryResult,
   GithubWebhookProcessor,
 } from '../../../src/modules/github/github-webhook.processor.js';
+import type { PeopleScope } from '../../../src/core/realtime/relay-message.js';
 import type { RealtimePublisher } from '../../../src/core/realtime/realtime-publisher.js';
 import { AutomaticMovesRepository } from '../../../src/modules/github/pull-requests/automatic-moves.repository.js';
 import { CheckSuiteHandler } from '../../../src/modules/github/pull-requests/check-suite.handler.js';
 import { PullRequestEventsHandler } from '../../../src/modules/github/pull-requests/pull-request-events.handler.js';
+import { PullRequestMessageRepository } from '../../../src/modules/github/pull-requests/pull-request-message.repository.js';
+import { PullRequestMessageService } from '../../../src/modules/github/pull-requests/pull-request-message.service.js';
 import { PullRequestReviewHandler } from '../../../src/modules/github/pull-requests/pull-request-review.handler.js';
 import { PullRequestStatusRepository } from '../../../src/modules/github/pull-requests/pull-request-status.repository.js';
 import {
@@ -120,28 +123,43 @@ export interface Published {
   committed: number;
 }
 
+/** An event sent to the people of a channel. */
+export interface Announced {
+  scope: PeopleScope;
+  event: string;
+  payload: unknown;
+  /** The messages about pull requests that another connection saw at that moment. */
+  committed: number;
+}
+
 /** Call it after `useStand`: it builds the processor anew before each test. */
 export function useGithubDeliveries(stand: Stand) {
   let deliveries: GithubDeliveryRepository;
   let processor: GithubWebhookProcessor;
   let transactions: number;
+  let messageTransactions: number;
   let start = DEFAULT_START;
   const second = (at: number) => new Date(start + at * 1000).toISOString().replace('.000Z', 'Z');
   const applied: (AppliedPullRequestEvent | null)[] = [];
   const published: Published[] = [];
+  const announced: Announced[] = [];
 
   beforeEach(() => {
     const prisma = stand.apps[0]!.get(PrismaService);
     transactions = 0;
+    messageTransactions = 0;
     start = DEFAULT_START;
     applied.length = 0;
     published.length = 0;
-    const counting = {
-      $transaction: (write: (tx: Prisma.TransactionClient) => Promise<unknown>) => {
-        transactions += 1;
-        return prisma.$transaction(write);
-      },
-    } as unknown as PrismaService;
+    announced.length = 0;
+    const counted = (count: () => void) =>
+      ({
+        $transaction: (write: (tx: Prisma.TransactionClient) => Promise<unknown>) => {
+          count();
+          return prisma.$transaction(write);
+        },
+      }) as unknown as PrismaService;
+    const counting = counted(() => (transactions += 1));
     const repository = new PullRequestsRepository(counting);
     const applyEvent = repository.applyEvent.bind(repository);
     repository.applyEvent = async (event) => {
@@ -159,11 +177,19 @@ export function useGithubDeliveries(stand: Stand) {
         const committed = await stand.prisma.taskEvent.count({ where: { actorType: 'GITHUB' } });
         published.push({ projectId, event, payload, committed });
       },
+      publishToPeople: async (scope: PeopleScope, event: string, payload: unknown) => {
+        const committed = await stand.prisma.message.count({ where: { kind: 'GITHUB' } });
+        announced.push({ scope, event, payload, committed });
+      },
     } as unknown as RealtimePublisher;
     const handlers: Record<string, GithubEventHandler> = {
       pull_request: new PullRequestEventsHandler(
         repository,
         new AutomaticMovesRepository(prisma),
+        new PullRequestMessageService(
+          new PullRequestMessageRepository(counted(() => (messageTransactions += 1))),
+          realtime,
+        ),
         realtime,
       ),
       pull_request_review: new PullRequestReviewHandler(statuses),
@@ -312,8 +338,12 @@ export function useGithubDeliveries(stand: Stand) {
     },
     /** Transactions the events of this test took so far: a deadlock adds one, for its retry. */
     transactions: () => transactions,
+    /** The same for the transactions that post the message (UL-330). */
+    messageTransactions: () => messageTransactions,
     /** What was sent to the readers of the tasks in this test so far. */
     published: () => published,
+    /** What was sent to the people of a channel in this test so far. */
+    announced: () => announced,
     /** What the last event did. */
     lastApplied: () => applied.at(-1) ?? null,
   };

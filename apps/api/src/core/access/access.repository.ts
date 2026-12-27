@@ -251,6 +251,35 @@ export class AccessRepository {
   }
 
   /**
+   * The recipients of `listReaderSessionIds` that are not support sessions, and only while the
+   * channel is the notification channel of `projectRepoId`, when given (UL-330).
+   */
+  async listPeopleSessionIds({
+    channelId,
+    projectRepoId,
+  }: {
+    channelId: string;
+    projectRepoId?: string;
+  }) {
+    const ofRepo =
+      projectRepoId === undefined
+        ? Prisma.empty
+        : Prisma.sql`AND EXISTS (
+            SELECT 1 FROM project_repos r
+            WHERE r.id = ${projectRepoId}::uuid AND r.notify_channel_id = c.id
+              AND r.project_id = c.project_id
+          )`;
+    return this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT s.id FROM channels c
+      JOIN workspace_members wm ON wm.workspace_id = c.workspace_id
+      JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
+      JOIN sessions s ON s.user_id = wm.user_id AND s.revoked_at IS NULL AND s.expires_at > now()
+      WHERE c.id = ${channelId}::uuid AND ${this.readableBy(Prisma.raw('wm.user_id'))}
+        AND s.impersonator_id IS NULL ${ofRepo}
+    `;
+  }
+
+  /**
    * The sessions among `ids` that are neither revoked nor expired, of active users. Rejects when
    * the database takes longer than LIVE_SESSIONS_STATEMENT_TIMEOUT_MS.
    */

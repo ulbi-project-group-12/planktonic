@@ -3,6 +3,8 @@
 enum MessageKind {
   USER
   STANDUP
+  /// The one message about a pull request (UL-330). `author_id` is a stand-in: nobody wrote it.
+  GITHUB
 
   @@map("message_kind")
 }
@@ -55,6 +57,8 @@ model Message {
   /// The standup run whose thread this message opens (UL-371).
   standupRun  StandupRun? @relation("StandupRunThread")
   standupAnswer StandupAnswer? @relation("StandupAnswerMessage")
+  /// The pull request a GITHUB message is about.
+  pullRequest PullRequestMessage?
 
   /// Forwarding (UL-200): the copy's own `body` is the forwarder's note (may be empty); these are an
   /// immutable snapshot of the original, taken once. Edits or deletion of the original never reach

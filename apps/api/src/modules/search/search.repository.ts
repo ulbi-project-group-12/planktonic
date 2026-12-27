@@ -84,6 +84,8 @@ export interface MessageSearch {
   readableChannelIds: string[];
   /** The user's text, verbatim: `websearch_to_tsquery` parses any input without failing. */
   text: string;
+  /** Leave out the messages about pull requests: the caller may not read their text (UL-330). */
+  withoutPullRequests: boolean;
   after: SearchKeyset | null;
   take: number;
   /** Only messages of this author (UL-364). */
@@ -108,15 +110,17 @@ export class SearchRepository {
 
   /**
    * The access part of every search query, written once (STACK §6): the channel must be one of
-   * `readableChannelIds` and the message must not be soft-deleted. Every branch — full-text, the
+   * `readableChannelIds` and the message must not be soft-deleted; a support session finds no pull
+   * request messages (UL-330). Every branch — full-text, the
    * trigram fallback, the filters of UL-364 — starts its `WHERE` with this, so none can forget it.
    *
    * It also leaves out thread replies (`parent_id`), which is not an access rule: a reply has no
    * `seq`, so a result row cannot be built or opened from it (UL-915; showing them is UL-916).
    */
-  private accessible(readableChannelIds: string[]): Prisma.Sql {
+  private accessible({ readableChannelIds, withoutPullRequests }: MessageSearch): Prisma.Sql {
     return Prisma.sql`m.channel_id = ANY(${readableChannelIds}::uuid[]) AND m.deleted_at IS NULL
-      AND m.parent_id IS NULL`;
+      AND m.parent_id IS NULL
+      ${withoutPullRequests ? Prisma.sql`AND m.kind <> 'GITHUB'` : Prisma.empty}`;
   }
 
   /**
@@ -218,7 +222,7 @@ export class SearchRepository {
                ts_rank_cd(m.search_tsv, query.tsquery) AS rank
         FROM messages m,
              (SELECT websearch_to_tsquery('russian', ${text}) AS tsquery) query
-        WHERE ${this.accessible(readableChannelIds)}
+        WHERE ${this.accessible(search)}
           ${this.filters(search)}
           AND m.search_tsv @@ query.tsquery`,
       after,
@@ -261,7 +265,7 @@ export class SearchRepository {
           SELECT m.id, m.seq, m.channel_id, m.author_id, m.body, m.body_text, m.created_at, m.edited_at,
                  word_similarity(${text}::text, m.body_text) AS rank
           FROM messages m
-          WHERE ${this.accessible(readableChannelIds)}
+          WHERE ${this.accessible(search)}
             ${this.filters(search)}
             AND numnode(websearch_to_tsquery('russian', ${text})) > 0
             AND ${text}::text <% m.body_text`,

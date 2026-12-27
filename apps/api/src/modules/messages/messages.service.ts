@@ -26,6 +26,7 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import { PushProducer } from '../push/push.producer.js';
 import { ReactionsRepository } from '../reactions/reactions.repository.js';
 import { TasksRepository } from '../tasks/tasks.repository.js';
+import { pullRequestSummary } from '../github/pull-requests/pull-request-message.js';
 import {
   type ForwardSnapshot,
   type MentionTarget,
@@ -33,6 +34,7 @@ import {
   type MessageRow,
   MessagesRepository,
 } from './messages.repository.js';
+import { visibleMessageText } from './support-view.js';
 
 /** The fields a channel message and a thread reply share (UL-242). */
 function toFields(row: MessageRow) {
@@ -42,7 +44,7 @@ function toFields(row: MessageRow) {
     authorId: row.authorId,
     clientMsgId: row.clientMsgId,
     // The delete empties the stored body too; this keeps a tombstone textless whatever the row says.
-    body: row.deletedAt === null ? row.body : '',
+    body: row.deletedAt === null ? visibleMessageText(row.kind, row.body) : '',
     createdAt: row.createdAt.toISOString(),
     version: row.version,
     // A tombstone has no edited text to mark: the edit history went with the body.
@@ -418,13 +420,17 @@ export class MessagesService {
 
   /**
    * Channel messages as the reader sees them: with their files (UL-263), their task plaques
-   * (UL-284), their reaction chips (UL-246) and, on roots with replies, the thread summary
-   * (UL-242). Also the root of the thread `GET`.
+   * (UL-284), their reaction chips (UL-246), the pull request they are about (UL-330) and, on roots
+   * with replies, the thread summary (UL-242). Also the root of the thread `GET`.
    */
   async present(rows: MessageRow[], user: { id: string }): Promise<MessageResponse[]> {
-    const messages = await this.withReactions(
-      await this.withAttachments(await this.withTasks(rows, user, toResponse)),
-      user.id,
+    const messages = await this.withPullRequests(
+      rows,
+      await this.withReactions(
+        await this.withAttachments(await this.withTasks(rows, user, toResponse)),
+        user.id,
+      ),
+      user,
     );
     const summaries = await this.threadSummaries(rows);
     if (summaries.size === 0) return messages;
@@ -481,6 +487,38 @@ export class MessagesService {
     return messages.map((message) => {
       const reactions = message.deletedAt === null ? byMessage.get(message.id) : undefined;
       return reactions === undefined ? message : { ...message, reactions };
+    });
+  }
+
+  /**
+   * The page with the pull requests of its GITHUB messages (UL-330), read for the whole page at once
+   * and only when it has any; none on a tombstone. Repository data, so the one rule decides
+   * (ADR-0011): a support session gets nothing. What is shown is read again after it has decided, as
+   * the notification channel may have changed in between and this one may be a former one by now.
+   */
+  private async withPullRequests(
+    rows: readonly MessageRow[],
+    messages: MessageResponse[],
+    user: { id: string },
+  ): Promise<MessageResponse[]> {
+    const ids = rows
+      .filter((row) => row.kind === 'GITHUB' && row.deletedAt === null)
+      .map(({ id }) => id);
+    if (ids.length === 0) return messages;
+    const found = await this.repository.findPullRequests(ids);
+    const visible = new Map<string, boolean>();
+    for (const { projectRepoId } of found.values()) {
+      if (!visible.has(projectRepoId)) {
+        visible.set(projectRepoId, await this.access.canSeeRepo(user, projectRepoId));
+      }
+    }
+    if (![...visible.values()].includes(true)) return messages;
+    const current = await this.repository.findPullRequests(ids);
+    return messages.map((message) => {
+      const row = current.get(message.id);
+      return row === undefined || !visible.get(row.projectRepoId)
+        ? message
+        : { ...message, pullRequest: pullRequestSummary(row) };
     });
   }
 

@@ -26,6 +26,7 @@ const row: MessageRow = {
   threadSeq: null,
   replyCount: 0,
   lastReplyAt: null,
+  kind: 'USER',
   forwardedFromId: null,
   forwardedChannelId: null,
   forwardedBody: null,
@@ -439,6 +440,8 @@ describe('MessagesRepository.update', () => {
         authorId: AUTHOR.toLowerCase(),
         version: 1,
         deletedAt: null,
+        // Nobody wrote a pull request message, so nobody edits it (UL-330).
+        kind: { not: 'GITHUB' },
       },
       data: {
         body: 'edited',
@@ -879,6 +882,20 @@ describe('the AI search index (UL-389)', () => {
     expect(outbox.add).not.toHaveBeenCalled();
   });
 
+  it('answers the author of a pull request message with forbidden, not a conflict (UL-330)', async () => {
+    const edit = (kind: MessageRow['kind']) =>
+      transaction('PUBLIC', { kind }, 0).repository.update(
+        CHANNEL,
+        row.id,
+        AUTHOR,
+        'edited',
+        1,
+        access,
+      );
+    await expect(edit('GITHUB')).resolves.toBe('forbidden');
+    await expect(edit('USER')).resolves.toBe('conflict');
+  });
+
   it('does nothing when the delete or the edit changed no row', async () => {
     const { $executeRaw, repository } = transaction('PUBLIC', { deletedAt: new Date() }, 0);
 
@@ -894,5 +911,21 @@ describe('the AI search index (UL-389)', () => {
 
     expect($executeRaw).not.toHaveBeenCalled();
     expect(outbox.add).not.toHaveBeenCalled();
+  });
+});
+
+describe('findPullRequests (UL-330)', () => {
+  it('leaves out a message that is not in the notification channel any more', async () => {
+    const of = (id: string, notifyChannelId: string | null) => ({
+      message: { id, channelId: CHANNEL },
+      pullRequest: { number: 12, projectRepoId: 'repo', projectRepo: { notifyChannelId } },
+    });
+    const findMany = vi
+      .fn()
+      .mockResolvedValue([of('current', CHANNEL), of('former', KEY), of('no channel', null)]);
+    const prisma = { pullRequestMessage: { findMany } } as unknown as PrismaService;
+    const repository = new MessagesRepository(prisma, outbox as unknown as OutboxService);
+    const found = await repository.findPullRequests(['current', 'former', 'no channel']);
+    expect([...found]).toEqual([['current', { number: 12, projectRepoId: 'repo' }]]);
   });
 });

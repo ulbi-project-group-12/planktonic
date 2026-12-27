@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { SearchCursor, SearchMessagesQuerySchema } from '@app/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../../core/access/access.service.js';
+import { ActorContext } from '../../core/access/actor-context.js';
 import {
   HIGHLIGHT_START,
   HIGHLIGHT_STOP,
@@ -80,9 +81,22 @@ describe('SearchService.searchMessages', () => {
     expect(searchMessages).toHaveBeenCalledWith({
       readableChannelIds: [CHANNEL],
       text: 'deploy',
+      withoutPullRequests: false,
       after: null,
       take: 21,
     });
+  });
+
+  it('finds no pull request messages for a support session (UL-330)', async () => {
+    const support = { id: 'i', adminUserId: 'a', parentSessionId: 's' };
+    await ActorContext.run(
+      () => service.searchMessages('dev', USER, query({ q: 'deploy' })),
+      support,
+    );
+    // The full-text search and, as it found nothing, the search by similarity.
+    for (const search of [searchMessages, searchMessagesBySimilarity]) {
+      expect(search).toHaveBeenCalledWith(expect.objectContaining({ withoutPullRequests: true }));
+    }
   });
 
   it.each([
@@ -152,6 +166,7 @@ describe('SearchService.searchMessages', () => {
       expect(searchMessagesBySimilarity).toHaveBeenCalledWith({
         readableChannelIds: [CHANNEL],
         text: 'деплй',
+        withoutPullRequests: false,
         after: null,
         take: 21,
       });

@@ -191,9 +191,12 @@ describe('indexing a channel', () => {
     expect(await chunks()).toEqual([]);
   });
 
-  it('leaves out what a standup posted', async () => {
+  it.each([
+    ['a standup posted', 'STANDUP'],
+    ['is posted about a pull request (UL-330)', 'GITHUB'],
+  ] as const)('leaves out what %s', async (_, kind) => {
     const { channelId, ids } = await channelWith(2);
-    await stand.prisma.message.update({ where: { id: ids[0]! }, data: { kind: 'STANDUP' } });
+    await stand.prisma.message.update({ where: { id: ids[0]! }, data: { kind } });
 
     await index(channelId);
 

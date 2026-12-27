@@ -4,6 +4,7 @@ import {
   type ChannelRole,
   type ChannelType,
   type MentionKind,
+  type MessageKind,
   Prisma,
   type ProjectRole,
   type WsRole,
@@ -13,6 +14,10 @@ import { OutboxService } from '../../core/outbox/outbox.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { removeMessageFromIndex } from '../ai/index/ai-chunk.repository.js';
 import { markOwnMessageRead } from '../read-state/read-state.repository.js';
+import {
+  PULL_REQUEST_SUMMARY,
+  type PullRequestSummaryRow,
+} from '../github/pull-requests/pull-request-message.js';
 import { messagePlainText } from './message-plain-text.js';
 
 export interface MessageRow {
@@ -33,6 +38,7 @@ export interface MessageRow {
   threadSeq: number | null;
   replyCount: number;
   lastReplyAt: Date | null;
+  kind: MessageKind;
   forwardedFromId: string | null;
   forwardedChannelId: string | null;
   forwardedBody: string | null;
@@ -402,6 +408,34 @@ export class MessagesRepository {
   }
 
   /**
+   * The pull requests the given messages are about (UL-330), by message id. Only where the message
+   * is still in the notification channel: the readers of a former one may not see the repository.
+   * Not an access check: whether this reader sees `projectRepoId` is for `canSeeRepo` to say.
+   */
+  async findPullRequests(
+    messageIds: readonly string[],
+  ): Promise<Map<string, PullRequestSummaryRow & { projectRepoId: string }>> {
+    const rows = await this.prisma.pullRequestMessage.findMany({
+      where: { messageId: { in: [...messageIds] } },
+      select: {
+        message: { select: { id: true, channelId: true } },
+        pullRequest: {
+          select: {
+            ...PULL_REQUEST_SUMMARY,
+            projectRepoId: true,
+            projectRepo: { select: { notifyChannelId: true } },
+          },
+        },
+      },
+    });
+    return new Map(
+      rows.flatMap(({ message, pullRequest: { projectRepo, ...row } }) =>
+        message.channelId === projectRepo.notifyChannelId ? [[message.id, row] as const] : [],
+      ),
+    );
+  }
+
+  /**
    * Reads every access fact needed for a send while holding rows stable. The channel is locked
    * first because the sequence UPDATE would lock it anyway; taking that lock before the membership
    * locks means concurrent sends serialize at one point instead of interleaving their lock order.
@@ -528,7 +562,8 @@ export class MessagesRepository {
    * message; a readable channel that refuses writes gets `forbidden`.
    *
    * If the conditional update touches no rows, the current row is inspected only to choose the
-   * right error: missing message, another author, or an outdated version. A message that exists but
+   * right error: missing message, another author, or an outdated version. A pull request message
+   * (UL-330) is `forbidden` to everybody: its author is a stand-in. A message that exists but
    * belongs to a different channel is treated as `not_found`, so the endpoint never reveals a
    * foreign message by its UUID.
    *
@@ -574,6 +609,7 @@ export class MessagesRepository {
           authorId: authorId.toLowerCase(),
           version,
           deletedAt: null,
+          kind: { not: 'GITHUB' },
         },
         data: {
           body,
@@ -612,7 +648,9 @@ export class MessagesRepository {
         current.deletedAt !== null
       )
         return 'not_found';
-      if (current.authorId !== authorId.toLowerCase()) return 'forbidden';
+      if (current.authorId !== authorId.toLowerCase() || current.kind === 'GITHUB') {
+        return 'forbidden';
+      }
       return 'conflict';
     });
   }

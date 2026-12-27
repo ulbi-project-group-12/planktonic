@@ -152,6 +152,7 @@ model PullRequest {
   movesAt         DateTime?      @map("moves_at") @db.Timestamptz(3)
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
+  messages       PullRequestMessage[]
   projectRepo    ProjectRepo                @relation(fields: [projectRepoId], references: [id], onDelete: Cascade)
   taskLinks      TaskPullRequest[]
   reviewRequests PullRequestReviewRequest[]
@@ -243,4 +244,17 @@ model GithubDelivery {
   // Raw SQL in the migration (UL-1033): github_deliveries_check_suite_commit_idx, the finished check
   // suites by the commit in the payload.
   @@map("github_deliveries")
+}
+
+/// The messages about a pull request (UL-330): one per notification channel it was announced in, the
+/// deleted ones included, so that a deletion counts in every later channel too.
+model PullRequestMessage {
+  messageId     String @id @map("message_id") @db.Uuid
+  pullRequestId String @map("pull_request_id") @db.Uuid
+
+  message     Message     @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  pullRequest PullRequest @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+
+  @@index([pullRequestId])
+  @@map("pull_request_messages")
 }
