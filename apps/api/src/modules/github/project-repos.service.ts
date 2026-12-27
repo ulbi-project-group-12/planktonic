@@ -66,7 +66,7 @@ export class ProjectReposService {
     this.log('connected', project.projectId, userId, repoId);
   }
 
-  /** The notification channel and who sees the repository (ADR-0011), one of them or both. */
+  /** The notification channel, who sees the repository (ADR-0011) and the move rules. */
   async update(
     slug: string,
     key: string,
@@ -77,6 +77,7 @@ export class ProjectReposService {
     const scope = { ...project, userId };
     settle(await this.repository.update(scope, changes, this.guards));
     if (changes.visibility) this.log(`set to ${changes.visibility}`, project.projectId, userId);
+    if (changes.rules) this.log('rules changed', project.projectId, userId);
   }
 
   async disconnect(slug: string, key: string, userId: string): Promise<void> {

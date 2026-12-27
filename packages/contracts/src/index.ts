@@ -1126,4 +1126,8 @@ export {
   type UpdateGithubConnectionRequest,
   RepoRulesSchema,
   type RepoRules,
+  UpdateRepoRulesSchema,
+  type UpdateRepoRules,
+  RepoRuleTargetsSchema,
+  type RepoRuleTargets,
 } from './github.js';
