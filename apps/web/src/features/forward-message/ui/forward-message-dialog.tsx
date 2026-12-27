@@ -12,7 +12,7 @@ import {
   useMessagesForward,
 } from '@/shared/api';
 import { routes } from '@/shared/config';
-import { uuidv7 } from '@/shared/lib';
+import { cn, uuidv7 } from '@/shared/lib';
 import { Alert, Button, Field, Modal, Select, Textarea } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import { doubtAfter, outcomeOf, pairOf } from '../model/forward-attempts';
@@ -146,14 +146,6 @@ export function ForwardMessageDialog({
       {error ? (
         <Alert palette="danger" title={t('failed')} description={error} className="mb-4" />
       ) : null}
-      {isUnclear ? (
-        <Alert
-          palette="warning"
-          title={t('unclearTitle')}
-          description={t('unclear')}
-          className="mb-4"
-        />
-      ) : null}
       <form onSubmit={(event) => void submit(event)} noValidate className="flex flex-col gap-5">
         <blockquote className="line-clamp-4 border-l-2 border-line pl-3 text-body-s text-fg-secondary wrap-anywhere">
           {preview}
@@ -192,8 +184,24 @@ export function ForwardMessageDialog({
             }}
           />
         </Field>
-        {isOtherUnclear ? (
-          <Alert palette="warning" role="status" title={t('unclearOther')} />
+        {/* One place for both warnings, as tall as the taller one: a note being edited switches
+            them, and the field and the buttons stay where they are. */}
+        {doubtful.size > 0 ? (
+          <div role="alert" className="grid grid-cols-1">
+            <Alert
+              palette="warning"
+              role={null}
+              title={t('unclearTitle')}
+              description={t('unclear')}
+              className={cn('col-start-1 row-start-1', !isUnclear && 'invisible')}
+            />
+            <Alert
+              palette="warning"
+              role={null}
+              title={t('unclearOther')}
+              className={cn('col-start-1 row-start-1', !isOtherUnclear && 'invisible')}
+            />
+          </div>
         ) : null}
         <div className="flex justify-end gap-3 pt-1">
           <Button type="button" variant="secondary" onClick={close}>

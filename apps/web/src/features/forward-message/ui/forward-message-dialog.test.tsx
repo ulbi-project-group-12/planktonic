@@ -1,3 +1,4 @@
+import type { ForwardMessageBody } from '@app/contracts';
 import { onlineManager } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -144,10 +145,9 @@ describe('an answer after the session ended', () => {
   });
 });
 
-interface Sent {
-  targetChannelId: string;
-  clientMsgId: string;
-  note: string;
+/** The warning with this text if it can be seen: both keep their place, one of them hidden. */
+function shown(text: string | RegExp) {
+  return screen.queryAllByText(text).find((element) => !element.closest('.invisible')) ?? null;
 }
 
 const FORWARD = `*/api/channels/${SOURCE}/messages/${MESSAGE.id}/forward`;
@@ -160,10 +160,10 @@ const OTHER_PAIR = /An earlier try may have gone through/;
  */
 function useAnswers(...answers: ('dropped' | number | [number, string])[]) {
   useApi();
-  const sent: Sent[] = [];
+  const sent: ForwardMessageBody[] = [];
   server.use(
     http.post(FORWARD, async ({ request }) => {
-      const body = (await request.json()) as Sent;
+      const body = (await request.json()) as ForwardMessageBody;
       sent.push(body);
       const answer = answers.shift();
       if (answer === undefined) {
@@ -225,15 +225,17 @@ describe('a lost answer (UL-1036)', () => {
     const dialog = open();
     await dialog.pick('# secret');
     await dialog.send();
-    expect(await screen.findByText(WARNING)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(shown(WARNING)).not.toBeNull();
+    });
 
     await dialog.pick('Bob');
-    expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent(OTHER_PAIR);
+    expect(shown(WARNING)).toBeNull();
+    expect(shown(OTHER_PAIR)).not.toBeNull();
     await dialog.send();
 
     await dialog.pick('# secret');
-    expect(screen.getByText(WARNING)).toBeInTheDocument();
+    expect(shown(WARNING)).not.toBeNull();
     await dialog.send();
 
     expect(sent.map((body) => body.targetChannelId)).toEqual([SECRET, DM, SECRET]);
@@ -251,15 +253,17 @@ describe('a lost answer (UL-1036)', () => {
 
     await dialog.user.clear(dialog.note());
     await dialog.user.type(dialog.note(), 'second');
-    expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
-    expect(screen.getByText(OTHER_PAIR)).toBeInTheDocument();
+    expect(shown(WARNING)).toBeNull();
+    expect(shown(OTHER_PAIR)).not.toBeNull();
+    // The hidden one keeps its place, so nothing below moves while the note is typed.
+    expect(screen.getByText(WARNING).closest('[role="alert"]')).toContainElement(shown(OTHER_PAIR));
     await dialog.send();
     expect(dialog.note()).toHaveValue('second');
 
     await dialog.user.clear(dialog.note());
     await dialog.user.type(dialog.note(), '  first ');
-    expect(screen.getByText(WARNING)).toBeInTheDocument();
-    expect(screen.queryByText(OTHER_PAIR)).not.toBeInTheDocument();
+    expect(shown(WARNING)).not.toBeNull();
+    expect(shown(OTHER_PAIR)).toBeNull();
     await dialog.send();
 
     expect(sent.map((body) => body.note)).toEqual(['first', 'second', '  first ']);
@@ -276,7 +280,9 @@ describe('a lost answer (UL-1036)', () => {
       await dialog.user.type(dialog.note(), 'FYI');
       await dialog.send();
 
-      expect(await screen.findByText(WARNING)).toBeInTheDocument();
+      await waitFor(() => {
+        expect(shown(WARNING)).not.toBeNull();
+      });
       expect(screen.queryByText('Couldn’t forward the message')).not.toBeInTheDocument();
       expect(dialog.note()).toHaveValue('FYI');
       await dialog.send();
@@ -295,7 +301,7 @@ describe('a lost answer (UL-1036)', () => {
     await dialog.send();
     await dialog.send();
 
-    expect(screen.getByText(WARNING)).toBeInTheDocument();
+    expect(shown(WARNING)).not.toBeNull();
     expect(screen.getByText('Couldn’t forward the message')).toBeInTheDocument();
     await dialog.send();
     expect(sent[2]?.clientMsgId).toBe(sent[0]?.clientMsgId);
@@ -308,7 +314,7 @@ describe('a lost answer (UL-1036)', () => {
     await dialog.send();
 
     expect(screen.getByText('Couldn’t forward the message')).toBeInTheDocument();
-    expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+    expect(shown(WARNING)).toBeNull();
   });
 
   it.each([
@@ -323,7 +329,7 @@ describe('a lost answer (UL-1036)', () => {
     await dialog.send();
     await dialog.send();
 
-    expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+    expect(shown(WARNING)).toBeNull();
     expect(screen.getByText('Couldn’t forward the message')).toBeInTheDocument();
     expect(dialog.note()).toHaveValue('FYI');
     await dialog.send();
@@ -338,13 +344,14 @@ describe('a lost answer (UL-1036)', () => {
     await dialog.send();
     await dialog.user.type(dialog.note(), 'changed');
 
-    expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
-    expect(screen.queryByText(OTHER_PAIR)).not.toBeInTheDocument();
+    expect(shown(WARNING)).toBeNull();
+    expect(shown(OTHER_PAIR)).toBeNull();
   });
 
-  it('starts the next opening without keys or doubt', async () => {
+  it('resets keys and doubt when the dialog is closed', async () => {
     const sent = useAnswers('dropped', 'dropped');
-    // Rendered by itself: it stays mounted when closed.
+    // `onClose` is a stub, so the dialog stays shown and this checks what closing resets. In the app
+    // the screen removes the dialog, and the next one starts anew.
     renderWithApi(
       <ForwardMessageDialog
         workspaceSlug={SLUG}
@@ -361,13 +368,15 @@ describe('a lost answer (UL-1036)', () => {
     };
     const send = async () => {
       await user.click(screen.getByRole('button', { name: 'Forward' }));
-      expect(await screen.findByText(WARNING)).toBeInTheDocument();
+      await waitFor(() => {
+        expect(shown(WARNING)).not.toBeNull();
+      });
     };
     await pickSecret();
     await send();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     await pickSecret();
-    expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+    expect(shown(WARNING)).toBeNull();
 
     await send();
     expect(sent[1]?.clientMsgId).not.toBe(sent[0]?.clientMsgId);
@@ -379,7 +388,7 @@ describe('a lost answer (UL-1036)', () => {
     await dialog.pick('# secret');
     await dialog.send();
     await dialog.send();
-    expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+    expect(shown(WARNING)).toBeNull();
 
     await dialog.send();
     expect(sent[2]?.clientMsgId).not.toBe(sent[0]?.clientMsgId);
@@ -395,7 +404,7 @@ describe('a lost answer (UL-1036)', () => {
     await dialog.send();
 
     expect(screen.getByText('Couldn’t forward the message')).toBeInTheDocument();
-    expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+    expect(shown(WARNING)).toBeNull();
   });
 
   it('sends nothing offline and queues nothing', async () => {
@@ -411,7 +420,7 @@ describe('a lost answer (UL-1036)', () => {
     await dialog.send();
 
     expect(screen.getByText('Couldn’t forward the message')).toBeInTheDocument();
-    expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+    expect(shown(WARNING)).toBeNull();
     expect(sent).toEqual([]);
   });
 
@@ -550,7 +559,7 @@ describe('a lost answer (UL-1036)', () => {
       expect(dialog.queryClient.isMutating()).toBe(0);
     });
 
-    expect(screen.queryByText(WARNING)).not.toBeInTheDocument();
+    expect(shown(WARNING)).toBeNull();
     expect(toast).not.toHaveBeenCalled();
   });
 });
