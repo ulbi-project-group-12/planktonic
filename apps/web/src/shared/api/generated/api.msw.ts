@@ -9353,7 +9353,11 @@ export const getGithubGetConnectionResponseMock = (
     undefined,
   ]),
   rules: faker.helpers.arrayElement([
-    { prOpenedToReview: faker.datatype.boolean(), prMergedToDone: faker.datatype.boolean() },
+    {
+      prOpenedToReview: faker.datatype.boolean(),
+      prMergedToDone: faker.datatype.boolean(),
+      reviewRequestedToReview: faker.datatype.boolean(),
+    },
     undefined,
   ]),
   ruleTargets: faker.helpers.arrayElement([
@@ -9415,7 +9419,11 @@ export const getGithubGetConnectionResponseMock200 = (
     undefined,
   ]),
   rules: faker.helpers.arrayElement([
-    { prOpenedToReview: faker.datatype.boolean(), prMergedToDone: faker.datatype.boolean() },
+    {
+      prOpenedToReview: faker.datatype.boolean(),
+      prMergedToDone: faker.datatype.boolean(),
+      reviewRequestedToReview: faker.datatype.boolean(),
+    },
     undefined,
   ]),
   ruleTargets: faker.helpers.arrayElement([

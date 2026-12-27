@@ -428,14 +428,17 @@ and a repository one project (`project_repos`, two unique indexes). `PATCH …/g
 channel, `DELETE …/github/repository` disconnects. Both `PUT` and `PATCH` take `visibility`, who sees
 the repository: `CHANNEL` (default), the readers of the notification channel, or `PROJECT`
 ([ADR-0011](../../docs/adr/0011-repository-visibility.md)). `PATCH` also takes `rules`, the switches
-of the automatic moves below (`prOpenedToReview`, `prMergedToDone`, both on unless stored off): those
+of the automatic moves below (`prOpenedToReview` and `prMergedToDone`, both on unless stored off, and
+`reviewRequestedToReview`, off unless stored on): those
 it names are written over the stored ones under the row lock. A `PATCH` with `visibility` or `rules`
 names the repository they were chosen for (`repoId`) and gets 409 when another one is connected by
 then. `GET` gives those who manage the connection `rules` and `ruleTargets`, the column each move
 goes to, or null when the project has none. An api from before UL-316 drops `rules` from a `PATCH`
 (204 when it carries another field), so read the rules back after a deploy. It neither shows nor
 changes stored rules, while its worker may follow them: reset them before a rollback below UL-316,
-with `UPDATE project_repos SET rules = '{}';` (every rule on again). The connection outlives its channel and the
+with `UPDATE project_repos SET rules = '{}';` (every rule at its default again). An api from before
+UL-204 ignores `reviewRequestedToReview` in a `PATCH` (400 when it is the only switch) and keeps the
+stored one. The connection outlives its channel and the
 person who made it.
 
 Lock order of every transaction that touches `project_repos`: the caller's memberships, the project
@@ -505,8 +508,10 @@ message of an error is logged and stored in `last_error`: throw one that does no
 `DONE` without the steps it does not know. So a job carries the api's `GITHUB_EVENT_STEPS`, and a
 worker with a lower number puts it back every 15 seconds until a newer worker takes it, also after
 the worker alone is rolled back. A newer worker that begins an older job raises the job's number, and a
-redelivery that replaces an ended job keeps the greater one. An api from before UL-328 does not: after
-a rollback to one, redeliver `FAILED` deliveries only once the newer version is back.
+redelivery that replaces an ended job keeps the greater one; if queueing fails after the ended job was
+removed, the number goes with it, and the next redelivery queues with that of the running api. An api
+from before UL-328 does not keep it: after a rollback to one, redeliver `FAILED` deliveries only once
+the newer version is back.
 Every change that adds a handler or a step raises the number by one. Workers from before UL-322 do
 not know the rule. **On a stack that has no GitHub App yet, first bring every api and worker replica
 to a version with UL-322, and only then set the `GITHUB_APP_*` variables.** An api rolled back to a
@@ -584,6 +589,28 @@ and the pull request, and after the commit the boards get `task:moved` and `task
   nothing and sends the socket events again, with the card as it is by then.
 - Without a Review column nothing moves; a warning is logged.
 
+**The move on a review request** (UL-204, the same files and the same path), off unless
+`rules.reviewRequestedToReview` is on. When an applied event adds a person to those asked for a review
+of a ready pull request, the tasks it drives go from a To do or In progress column to Review. It helps
+where the opening did not move them: that rule was off, or the task was taken back since. So does a
+reopening, while a person or a team is still asked.
+
+- The list of people decides, not the action: a push that overtakes `review_requested` moves the task,
+  and the late event then moves nothing. Neither does a removal, a late push after a review or a repeat.
+  Another person asked, or the same one asked again after their review, is a new request.
+- An event of the same second as the record counts a name only if it is `review_requested`: a push of
+  the second of a removal brings the name back. So one that overtakes its request, when the record is
+  of that second already, leaves the request without a move.
+- A team is not kept, so a request to a team alone moves nothing until a reopening.
+- A bot asked for a review counts as a person. One that is asked again after each push can move a card
+  again each time.
+- A draft moves nothing, and neither does getting ready with the people already asked, also when
+  `ready_for_review` is the first event seen. Nor does a key added later.
+- First sight, a change from before the connection and a person's later step are treated as for the
+  move to review. With both rules on, an opening with reviewers moves the task once, with one event.
+- The way back below undoes this move too: it runs while either of the two switches is on.
+- A request again that is processed before the review it follows adds nobody and is not made up for.
+
 **The move to done** (UL-327, the same files and the same path). When a pull request is merged, or
 closed without a merge, the tasks it drives go from any other column to the end of the first Done
 column, if no pull request that drives the task is open (a draft is) and at least one is merged.
@@ -607,8 +634,8 @@ column, if no pull request that drives the task is open (a draft is) and at leas
 
 **The way back** (UL-328, the same files and the same path) is the only automatic move backwards. When
 the last open pull request that drives a task is closed without a merge and none is merged, the task
-goes from Review to the end of the first In progress column. `rules.prOpenedToReview` switches it off,
-since it undoes that move.
+goes from Review to the end of the first In progress column. It undoes a move to review, so it is off
+only when both `rules.prOpenedToReview` and `rules.reviewRequestedToReview` are.
 
 - It undoes GitHub's own step only: the latest `STATUS` event of the task must be by GitHub. A task a
   person has put in Review, before or after GitHub did, stays there.
@@ -619,10 +646,13 @@ since it undoes that move.
 - A pull request first seen closed, a key taken out of the last open one and a close that an older
   worker recorded move nothing, nor does a key added after the close, even if that edit comes first. A
   revert only links its task, so it moves nothing either.
-- `reopened` is the move to review again. When another pull request was reopened before this close and
-  its `reopened` comes after it, the task goes back and returns to Review with that event. When a close
-  and a reopening of one second come swapped, it returns with the first event of that pull request from
-  a later second. In both cases it stays in progress if the pull request is a draft by then.
+- `reopened` is the move to review again. With only `rules.reviewRequestedToReview` on, that is so
+  while a person or a team is still asked. With nobody asked, a task the close took back stays until a
+  new person is asked, and one stays in Review when the reopening reached us before the close.
+- When another pull request was reopened before this close and its `reopened` comes after it, the task
+  goes back and returns to Review with that event. When a close and a reopening of one second come
+  swapped, it returns with the first event of that pull request from a later second. In both cases it
+  stays in progress if the pull request is a draft by then.
 - A pull request we have no record of, such as one from before the connection without an event since,
   cannot hold the task in Review.
 
@@ -653,7 +683,9 @@ the deliveries of a repository through one at a time, so two of them never both 
   or clients would not hear of its changes.
 - An update leaves `edited_at` empty and takes no `seq`, so nothing becomes unread. Only the message in the
   current channel changes, a closed pull request's too, but not in an archived channel: the first event
-  after it is unarchived makes up for that. A review or a check posts a missing message as any event does.
+  after it is unarchived makes up for that. A pull request merged or closed meanwhile may get no other
+  event: the stored text then keeps saying "Open", while the card (`pullRequest`) is right. A review or a
+  check posts a missing message as any event does.
 - `author_id` needs a person, so it names a stand-in: who connected the repository, else a project admin,
   else a workspace owner; active members only. With none of them there is no message and a warning is
   logged. Nobody can edit the message (403); the stand-in and the moderators of the channel can delete

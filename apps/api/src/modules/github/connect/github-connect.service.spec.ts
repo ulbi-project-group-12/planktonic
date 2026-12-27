@@ -583,7 +583,7 @@ describe('GithubConnectService (UL-313)', () => {
     };
     const managed = {
       visibility: 'PROJECT',
-      rules: { prOpenedToReview: true, prMergedToDone: true },
+      rules: { prOpenedToReview: true, prMergedToDone: true, reviewRequestedToReview: false },
       ruleTargets: { review: { name: 'Check' }, done: null },
     };
     const closed = { ...channel, type: 'PRIVATE' as const };
@@ -611,7 +611,7 @@ describe('GithubConnectService (UL-313)', () => {
       test.repo.connected = { ...connected, rules, notifyChannel: channel };
       for (let read = 0; read < 2; read += 1) {
         const seen = await test.service.getConnection('acme', 'WEB', 'bob');
-        expect(seen.rules).toEqual({ prOpenedToReview: false, prMergedToDone: true });
+        expect(seen.rules).toEqual({ ...managed.rules, prOpenedToReview: false });
       }
       expect(warn).toHaveBeenCalledExactlyOnceWith(
         'Broken move rules read as defaults: connection connection',
@@ -619,13 +619,13 @@ describe('GithubConnectService (UL-313)', () => {
       warn.mockRestore();
     });
 
-    it.each([null, 'off', []])(
+    it.each([[null], ['off'], [[]]])(
       'reads stored rules of %j as the defaults (UL-316)',
       async (rules) => {
         const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
         test.repo.connected = { ...connected, rules, notifyChannel: channel };
         const seen = await test.service.getConnection('acme', 'WEB', 'bob');
-        expect(seen.rules).toEqual({ prOpenedToReview: true, prMergedToDone: true });
+        expect(seen.rules).toEqual(managed.rules);
         expect(warn).toHaveBeenCalledOnce();
         warn.mockRestore();
       },
@@ -636,7 +636,7 @@ describe('GithubConnectService (UL-313)', () => {
       test.repo.connected = { ...connected, rules, notifyChannel: channel };
       const seen = await test.service.getConnection('acme', 'WEB', 'bob');
       // Only the switches this version knows go out.
-      expect(seen.rules).toStrictEqual({ prOpenedToReview: true, prMergedToDone: false });
+      expect(seen.rules).toStrictEqual({ ...managed.rules, prMergedToDone: false });
       expect(seen.ruleTargets).toEqual(managed.ruleTargets);
       expect(test.findRuleTargets).toHaveBeenCalledExactlyOnceWith('web');
     });

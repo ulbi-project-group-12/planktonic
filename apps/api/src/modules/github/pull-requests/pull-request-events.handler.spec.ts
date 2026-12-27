@@ -88,6 +88,7 @@ describe('PullRequestEventsHandler', () => {
         mergedAt: null,
         body: BODY,
         requestedReviewers: [{ githubUserId: 5346n, login: 'octocat' }],
+        reviewPending: true,
         unrequested: null,
       }),
     );

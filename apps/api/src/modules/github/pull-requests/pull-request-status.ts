@@ -126,6 +126,12 @@ export interface ReviewRequestsEvent {
   reviews: Reviews;
 }
 
+/** Whether somebody is in `next` who was not in `stored`; a new login of the same person is not. */
+export function addsReviewer(stored: Reviewer[], next: Reviewer[]): boolean {
+  const known = new Set(stored.map(({ githubUserId }) => githubUserId));
+  return next.some(({ githubUserId }) => !known.has(githubUserId));
+}
+
 /**
  * Who is asked for a review after an applied `pull_request` event: its list, without those who have
  * reviewed since (GitHub ends a request with the review). In one second the review counts as the

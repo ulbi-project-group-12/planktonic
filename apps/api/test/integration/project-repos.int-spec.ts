@@ -238,7 +238,7 @@ describe('the repository of a project on the stand (UL-314)', () => {
       },
       notifyChannel: { id: prs.id, name: prs.name, isArchived: false },
       visibility: 'CHANNEL',
-      rules: { prOpenedToReview: true, prMergedToDone: true },
+      rules: { prOpenedToReview: true, prMergedToDone: true, reviewRequestedToReview: false },
       // The fixture's projects are made without a board.
       ruleTargets: { review: null, done: null },
     });
@@ -531,7 +531,7 @@ describe('the repository of a project on the stand (UL-314)', () => {
     ]);
     expect((await connect(at, admin.id, prs.id)).status).toBe(204);
     await expect(read(at, admin.id)).resolves.toMatchObject({
-      rules: { prOpenedToReview: true, prMergedToDone: true },
+      rules: { prOpenedToReview: true, prMergedToDone: true, reviewRequestedToReview: false },
       ruleTargets: { review: null, done: null },
     });
     // Not in the order of their positions.
@@ -540,11 +540,13 @@ describe('the repository of a project on the stand (UL-314)', () => {
     await column('DONE', 'Shipped', 'a3');
     expect((await setRules(at, admin.id, { prOpenedToReview: false })).status).toBe(204);
     await expect(read(at, admin.id)).resolves.toMatchObject({
-      rules: { prOpenedToReview: false, prMergedToDone: true },
+      rules: { prOpenedToReview: false, prMergedToDone: true, reviewRequestedToReview: false },
       ruleTargets: { review: { name: 'First check' }, done: { name: 'Shipped' } },
     });
     expect((await setRules(at, admin.id, { prOpenedToReview: true })).status).toBe(204);
     expect((await read(at, admin.id)).rules?.prOpenedToReview).toBe(true);
+    expect((await setRules(at, admin.id, { reviewRequestedToReview: true })).status).toBe(204);
+    expect((await read(at, admin.id)).rules?.reviewRequestedToReview).toBe(true);
 
     // Who sees the repository but does not manage it gets no settings.
     expect((await showTo(at, admin.id, 'PROJECT')).status).toBe(204);
