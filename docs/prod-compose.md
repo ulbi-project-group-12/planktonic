@@ -359,7 +359,8 @@ The api's own series (UL-173, UL-174, UL-818), on every replica:
   replica: `histogram_quantile(0.95, sum by (le, instance) (rate(message_send_latency_seconds_bucket[5m])))`.
 - `realtime_session_check_failures_total` (counter, no labels): rounds of the 15-second
   check for sockets of ended sessions that got no answer from Postgres. One now and then is made up
-  by the next round; while it keeps growing, a socket whose disconnect signal was lost stays open.
+  by the next round. While it keeps growing, a socket whose disconnect signal was lost may stay open;
+  growth alone does not prove that one is, since rounds that did get an answer may have closed it.
 
 The dashboard "App by instance" (`infra/grafana/dashboards/app.json`) shows the first three per
 replica, with an `instance` variable: up, open connections, request rate, request p95, 5xx share,

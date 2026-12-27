@@ -178,7 +178,7 @@ function holdSaves() {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-it('saves for one session at a time, and after a wait only for the last one', async () => {
+it('saves for the last session at once, and again after an earlier save that was slow', async () => {
   stubBrowser('granted');
   stubApi();
   const saves = holdSaves();
@@ -191,19 +191,49 @@ it('saves for one session at a time, and after a wait only for the last one', as
   // Both come from a refresh after a sign-in in a neighbour tab: the generation stays the same.
   sessionStore.setState({ accessToken: token('session-2', 1) });
   sessionStore.setState({ accessToken: token('session-3', 1) });
-  await settle();
-  expect(pushCalls()).toHaveLength(1);
+  const sentFor = () => pushCalls().map(({ authorization }) => authorization);
+  const [first, last] = [`Bearer ${token('session-1', 1)}`, `Bearer ${token('session-3', 1)}`];
+  // Not after the first one's answer: until this save the browser may get the old account's push.
+  await vi.waitFor(() => {
+    expect(sentFor()).toEqual([first, last]);
+  });
 
+  // The first may have reached the api last, so the browser is bound once more.
+  saves.release();
   saves.release();
   await vi.waitFor(() => {
-    expect(pushCalls()).toHaveLength(2);
+    expect(sentFor()).toEqual([first, last, last]);
   });
   saves.release();
   await settle();
-  expect(pushCalls().map(({ authorization }) => authorization)).toEqual([
-    `Bearer ${token('session-1', 1)}`,
-    `Bearer ${token('session-3', 1)}`,
-  ]);
+  expect(pushCalls()).toHaveLength(3);
+});
+
+it('still saves for the session that stays after another sign-in was refused', async () => {
+  stubBrowser('granted');
+  stubApi();
+  const answer = vi.mocked(globalThis.fetch).getMockImplementation()!;
+  vi.mocked(globalThis.fetch).mockImplementation((input, init) =>
+    input === '/api/auth/login'
+      ? Promise.resolve(Response.json({ statusCode: 401 }, { status: 401 }))
+      : answer(input, init),
+  );
+  const { getRegistration } = navigator.serviceWorker;
+  let read: () => void = () => undefined;
+  const reading = new Promise<void>((resolve) => {
+    read = resolve;
+  });
+  navigator.serviceWorker.getRegistration = () => reading.then(() => getRegistration());
+  sessionStore.setState({ accessToken: token('session-1', 1) });
+  ensurePushBinding();
+
+  await expect(signIn({ email: 'bea@example.com', password: 'wrong' })).rejects.toThrow();
+  read();
+  await vi.waitFor(() => {
+    expect(pushCalls().map(({ authorization }) => authorization)).toEqual([
+      `Bearer ${token('session-1', 1)}`,
+    ]);
+  });
 });
 
 it('does not send a save that waited past the sign-out', async () => {

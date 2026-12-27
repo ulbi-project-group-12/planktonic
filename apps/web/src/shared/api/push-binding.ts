@@ -2,7 +2,6 @@
 
 import type { PushSubscriptionRequest } from '@app/contracts';
 import { pushSubscribe, pushUnsubscribe } from './generated/api';
-import { getSessionGeneration } from './session-generation';
 
 /**
  * Web push follows the account signed in on this browser (UL-361). The api stores one row per
@@ -26,24 +25,32 @@ function subscriptionRequest(subscription: PushSubscription): PushSubscriptionRe
   return { endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } };
 }
 
-let lastSave: Promise<unknown> = Promise.resolve();
+/** The saves under way and waiting; undefined when there is none. */
+let lastSave: Promise<unknown> | undefined;
 let rebindsAsked = 0;
 
 /**
- * Runs a save of this browser's subscription after the ones asked for before it, one at a time
- * (UL-818): the api binds the browser to the session of the save that arrives last, so two at once
- * could leave it with the older session. Every save goes through here. `save` runs after a wait, so
- * it checks that its session has not ended before it sends.
+ * Runs a save of this browser's subscription after the ones asked for before it (UL-818): the api
+ * binds the browser to the session of the save that arrives last, so two at once could leave it
+ * with the older session. Every save goes through here. `save` runs after a wait, so it checks that
+ * its session has not ended before it sends.
  */
 export function queuePushSave<T>(save: () => Promise<T>): Promise<T> {
-  const result = lastSave.then(save);
-  lastSave = result.catch(() => undefined);
+  const result = (lastSave ?? Promise.resolve()).then(save);
+  const tail = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  lastSave = tail;
+  void tail.then(() => {
+    if (lastSave === tail) lastSave = undefined;
+  });
   return result;
 }
 
 /** Tests only: forget the saves of the test before, a waiting one is not sent any more. */
 export function resetPushSavesForTests(): void {
-  lastSave = Promise.resolve();
+  lastSave = undefined;
   rebindsAsked += 1;
 }
 
@@ -51,16 +58,18 @@ export function resetPushSavesForTests(): void {
  * Sends this browser's existing subscription for the signed-in account. Does nothing without the
  * notification permission or a subscription: it never asks for permission or subscribes.
  *
- * One that waited (`queuePushSave`) is not sent once a newer one is asked for (a session can change
- * without a new generation, through a refresh after a sign-in in a neighbour tab), nor after a
- * sign-out or another sign-in here.
+ * While an earlier save has no answer, this one is sent twice: at once, because until then the
+ * browser may still get the previous account's push, and again after the earlier one, which may
+ * have reached the api last. Neither is sent once a newer session has asked for its own or the
+ * person has signed out. A sign-in that is only tried changes nothing: if it fails, the session
+ * stays and still needs its save.
  */
 export function rebindPushSubscription(): Promise<void> {
   rebindsAsked += 1;
   const turn = rebindsAsked;
-  const generation = getSessionGeneration();
-  const isCurrent = () => turn === rebindsAsked && generation === getSessionGeneration();
-  return queuePushSave(() => saveSubscription(isCurrent));
+  const send = () => saveSubscription(() => turn === rebindsAsked);
+  if (lastSave) lastSave = Promise.all([lastSave, send()]);
+  return queuePushSave(send);
 }
 
 async function saveSubscription(isCurrent: () => boolean): Promise<void> {
@@ -82,6 +91,8 @@ async function saveSubscription(isCurrent: () => boolean): Promise<void> {
 export function forgetPushSubscription(
   timeoutMs = SIGN_OUT_PUSH_TIMEOUT_MS,
 ): Promise<void> | undefined {
+  // A save still waiting would bind the browser to the account that is leaving.
+  rebindsAsked += 1;
   // No service worker, nothing to forget: undefined lets sign-out go on without waiting a tick.
   if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return undefined;
   const forget = (async () => {

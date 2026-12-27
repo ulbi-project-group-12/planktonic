@@ -364,7 +364,7 @@ describe('one queue with the saves of a session start (UL-818)', () => {
     Reflect.deleteProperty(navigator, 'serviceWorker');
   });
 
-  it('sends the save of a new session only after the one of this page', async () => {
+  it('sends the save of a new session again after a slow one of this page', async () => {
     const saves = holdSaves();
     renderSection();
     await waitFor(() => {
@@ -376,12 +376,15 @@ describe('one queue with the saves of a session start (UL-818)', () => {
     sessionStore.setState({ accessToken: undefined });
     ensurePushBinding();
     sessionStore.setState({ accessToken: token('session-2') });
-    await pause();
-    expect(saves.sent).toHaveLength(1);
+    const [page, next] = [`Bearer ${token('session-1')}`, `Bearer ${token('session-2')}`];
+    await waitFor(() => {
+      expect(saves.sent).toEqual([page, next]);
+    });
 
     saves.answer();
+    saves.answer();
     await waitFor(() => {
-      expect(saves.sent).toEqual([`Bearer ${token('session-1')}`, `Bearer ${token('session-2')}`]);
+      expect(saves.sent).toEqual([page, next, next]);
     });
     saves.answer();
     await pause();
@@ -405,14 +408,18 @@ describe('one queue with the saves of a session start (UL-818)', () => {
 
     await leaveFromAnotherTab({ nextUserSignsIn: true });
     const next = `Bearer ${sessionStore.getState().accessToken!}`;
-    saves.answer();
     await waitFor(() => {
       expect(saves.sent).toHaveLength(2);
     });
     saves.answer();
+    saves.answer();
+    await waitFor(() => {
+      expect(saves.sent).toHaveLength(3);
+    });
+    saves.answer();
     await pause();
-    // One save for the next account, its own; the page's would be a second one.
-    expect(saves.sent.slice(1)).toEqual([next]);
+    // The next account's own save, at once and again; the page's would be one more.
+    expect(saves.sent.slice(1)).toEqual([next, next]);
     saves.answer();
   });
 });
