@@ -15,20 +15,25 @@ import {
   sessionStore,
   type StoredSend,
 } from '@/shared/api';
-import type { MentionPick } from './mention-input';
+import { encodeMentions, type MentionPick } from './mention-input';
 import { keyOf, type OutgoingMessage, type OutgoingMessageFailure } from './outgoing-messages';
 
 /**
  * A scheduling of a draft that is not settled (UL-1039): its request is running, or its answer was
- * lost and the server may have the message. Until it is settled, whatever is scheduled or sent from
- * this draft goes under its key, so the server never makes two messages of it.
+ * lost and the server may store the message at any later moment. "Not there now" does not settle it:
+ * only the stored message does, or a refusal that leaves no room for a late store.
  */
 export interface ScheduleAttempt {
   readonly clientMsgId: string;
-  /** What the last request under the key said, as sent (mentions encoded). */
-  readonly body: string;
+  /**
+   * Every text requested under the key, as sent (mentions encoded): any of them may be the one that
+   * is stored. An ordinary send may use the key only for exactly that text (`isSameMessage`).
+   */
+  readonly bodies: readonly string[];
   /** The request that runs under the key: it schedules, or it only asks what the server has. */
   readonly busy: 'scheduling' | 'asking' | false;
+  /** The author knows that the earlier text may still go out and chose to send another one. */
+  readonly told?: boolean;
 }
 
 interface ComposerDraftsState {
@@ -338,17 +343,33 @@ export function setChannelDraft(channelId: string, value: string): void {
 }
 
 /**
- * Clears one channel's draft and its mentions, but only while the draft is still `sent`: text typed
- * while the request was in flight is not in what the server stored, so it stays (UL-201). Returns
- * whether it was cleared.
+ * Clears one channel's draft and its mentions, but only while the draft, as it would be sent now
+ * (mentions encoded), is still `body`: text typed while the request was in flight is not in what the
+ * server stored, so it stays (UL-201). Returns whether it was cleared.
  */
-export function clearChannelDraftIf(channelId: string, sent: string): boolean {
-  if ((composerDraftsStore.getState().drafts[channelId] ?? '') !== sent) return false;
+export function clearChannelDraftIf(channelId: string, body: string): boolean {
+  const { drafts, mentions } = composerDraftsStore.getState();
+  if (encodeMentions(drafts[channelId] ?? '', mentions[channelId] ?? NO_MENTIONS) !== body) {
+    return false;
+  }
   composerDraftsStore.setState((state) => ({
     drafts: { ...state.drafts, [channelId]: '' },
     mentions: { ...state.mentions, [channelId]: [] },
   }));
   return true;
+}
+
+/**
+ * Whether a send of `body` with `fileIds` is the very message requested under the key. Only then may
+ * it use the key: whichever of the two the server takes first, the same message goes out, once.
+ */
+export function isSameMessage(
+  { bodies }: ScheduleAttempt,
+  body: string,
+  fileIds: readonly string[],
+): boolean {
+  // A scheduled message has no files.
+  return fileIds.length === 0 && bodies.every((requested) => requested === body);
 }
 
 /** The unsettled scheduling of one draft, if any. */

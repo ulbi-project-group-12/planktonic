@@ -20,6 +20,7 @@ import {
   browserTimeZone,
   useChannelScheduledMessages,
   useDeleteScheduledMessage,
+  useIsMessageOut,
   useSendScheduledMessageNow,
   useUpdateScheduledMessage,
 } from '../model/scheduled-messages';
@@ -129,6 +130,9 @@ function ScheduledMessageItem({
   // checked on that, not on the text in the box.
   const encoded = editing === null ? '' : encodeMentions(editing, picks);
   const overLimit = encoded.length > MESSAGE_BODY_MAX_LENGTH;
+  // Its key is a message of the channel already (UL-1039): it will not go out again, whatever is
+  // written in it now, so only Delete is left.
+  const isOut = useIsMessageOut(channelId, item.clientMsgId);
   const busy =
     item.status === 'sending' || update.isPending || sendNow.isPending || remove.isPending;
 
@@ -150,6 +154,11 @@ function ScheduledMessageItem({
         {item.status === 'sending' ? (
           <Typography size="caption" color="text-secondary">
             {t('sending')}
+          </Typography>
+        ) : null}
+        {isOut ? (
+          <Typography size="caption" color="text-secondary">
+            {t('isOut')}
           </Typography>
         ) : null}
       </div>
@@ -179,7 +188,7 @@ function ScheduledMessageItem({
             <Button
               type="button"
               size="s"
-              disabled={busy || overLimit || editing.trim() === ''}
+              disabled={busy || isOut || overLimit || editing.trim() === ''}
               onClick={() => {
                 update.mutate(
                   { ...id, data: { body: encoded } },
@@ -219,7 +228,7 @@ function ScheduledMessageItem({
             type="button"
             size="s"
             variant="secondary"
-            disabled={busy}
+            disabled={busy || isOut}
             onClick={() => {
               sendNow.mutate(id, { onError: report });
             }}
@@ -230,7 +239,7 @@ function ScheduledMessageItem({
             type="button"
             size="s"
             variant="subtle"
-            disabled={busy}
+            disabled={busy || isOut}
             onClick={() => {
               setMoving(true);
             }}
@@ -241,7 +250,7 @@ function ScheduledMessageItem({
             type="button"
             size="s"
             variant="subtle"
-            disabled={busy}
+            disabled={busy || isOut}
             onClick={() => {
               const decoded = decodeMentions(item.body, nameOf);
               setPicks(decoded.picks);
@@ -269,7 +278,7 @@ function ScheduledMessageItem({
         title={t('moveTitle')}
         confirmLabel={t('move')}
         initial={new Date(item.sendAt)}
-        pending={update.isPending}
+        pending={update.isPending || isOut}
         error={update.isError ? errorText(update.error) : undefined}
         onConfirm={(sendAt) => {
           update.mutate(

@@ -1,14 +1,26 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { ScheduledMessageResponse } from '@app/contracts';
+import {
+  CreateMessageBody,
+  CreateScheduledMessageBody,
+  type MessageResponse,
+  type ScheduledMessageResponse,
+} from '@app/contracts';
 import { signOut } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { holdAnswer, renderWithApi, startTestSession } from '@/shared/lib/testing';
 import * as toastModule from '@/shared/ui/toast';
-import { resetComposerDrafts, setChannelDraft } from '../model/composer-drafts';
+import {
+  getPendingChannelSend,
+  resetComposerDrafts,
+  setChannelDraft,
+  setChannelMentions,
+} from '../model/composer-drafts';
+import { messagesQueryKey } from '../model/messages';
 import { MessageComposer } from './message-composer';
+import { ScheduledMessagesPanel } from './scheduled-messages-panel';
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
 const OTHER_CHANNEL = '00000000-0000-7000-8000-000000000002';
@@ -22,61 +34,98 @@ const CORS = {
   'Access-Control-Allow-Headers': '*',
 };
 
-interface ScheduleBody {
-  body: string;
-  sendAt: string;
-  clientMsgId: string;
-}
-
 const refusal = (status: number, code: string) =>
   HttpResponse.json({ statusCode: status, code, message: code, error: code }, { status });
 
 /**
- * A server that treats a key as the real one does (`ScheduledMessagesService.create`): a stored key
+ * A server that treats a key as the real one does. `ScheduledMessagesService.create`: a stored key
  * gives its row back whatever else the request says, and the time is checked only for a new one.
+ * `MessagesService.create`: a key that is a message already gives that message back.
+ * `ScheduledMessageSender`: a row whose key is a message already is marked sent and publishes nothing.
  */
 function fakeServer() {
   const rows = new Map<string, ScheduledMessageResponse>();
+  const published = new Map<string, MessageResponse>();
+  /** Requests that got no answer and have not reached the server yet. */
+  const onTheWay: CreateScheduledMessageBody[] = [];
+  const store = (input: CreateScheduledMessageBody) => {
+    const row: ScheduledMessageResponse = rows.get(input.clientMsgId) ?? {
+      id: crypto.randomUUID(),
+      channelId: CHANNEL,
+      ...input,
+      status: 'pending',
+      failureCode: null,
+      createdAt: new Date().toISOString(),
+    };
+    rows.set(input.clientMsgId, row);
+    return row;
+  };
+  const publish = (clientMsgId: string, body: string) => {
+    const message: MessageResponse = published.get(clientMsgId) ?? {
+      id: crypto.randomUUID(),
+      seq: String(published.size + 1),
+      channelId: CHANNEL,
+      authorId: USER,
+      clientMsgId,
+      body,
+      createdAt: new Date().toISOString(),
+      version: 1,
+      editedAt: null,
+      deletedAt: null,
+      deletedByModerator: false,
+    };
+    published.set(clientMsgId, message);
+    return message;
+  };
   const state = {
     rows,
     /** Every POST that schedules or asks. */
-    posts: [] as ScheduleBody[],
+    posts: [] as CreateScheduledMessageBody[],
     /** Ordinary sends. */
-    sends: [] as { body: string; clientMsgId: string }[],
+    sends: [] as CreateMessageBody[],
     listReads: 0,
     /** What becomes of the next schedule requests, first one first. */
-    next: [] as ('storedAndLost' | 'lost' | (() => Response | Promise<Response>))[],
+    next: [] as ('storedAndLost' | 'lost' | 'late' | (() => Response | Promise<Response>))[],
+    /** Runs before the server looks at a POST: what else happens in between. */
+    meanwhile: () => undefined as unknown,
     list: undefined as undefined | (() => Response | Promise<Response>),
     only: () => {
       const [row] = [...rows.values()];
       if (row === undefined || rows.size > 1) throw new Error('expected one scheduled message');
       return row;
     },
-    /** The messages the channel ends up with once every scheduled time has come. */
-    delivered: () => new Set([...rows.keys(), ...state.sends.map((send) => send.clientMsgId)]).size,
+    /** The requests that were on their way arrive. */
+    arriveLate: () => {
+      for (const input of onTheWay.splice(0)) store(input);
+    },
+    /** The worker sends every scheduled message. */
+    timeComes: () => {
+      for (const [key, row] of rows) {
+        if (row.status !== 'pending') continue;
+        publish(key, row.body);
+        rows.set(key, { ...row, status: 'sent' });
+      }
+    },
+    /** The texts of the channel's messages. */
+    published: () => [...published.values()].map((message) => message.body),
   };
   server.use(
     http.post(SCHEDULED_URL, async ({ request }) => {
-      const input = (await request.json()) as ScheduleBody;
+      const input = CreateScheduledMessageBody.parse(await request.json());
       state.posts.push(input);
+      state.meanwhile();
       const fate = state.next.shift();
-      if (fate === 'lost') return HttpResponse.error();
-      if (typeof fate === 'function') return fate();
-      let row = rows.get(input.clientMsgId);
-      if (row === undefined) {
-        if (Date.parse(input.sendAt) <= Date.now()) {
-          return refusal(400, 'scheduled_message.send_at_invalid');
-        }
-        row = {
-          id: crypto.randomUUID(),
-          channelId: CHANNEL,
-          ...input,
-          status: 'pending',
-          failureCode: null,
-          createdAt: new Date().toISOString(),
-        };
-        rows.set(input.clientMsgId, row);
+      if (fate === 'lost') {
+        onTheWay.push(input);
+        return HttpResponse.error();
       }
+      if (typeof fate === 'function') return fate();
+      // 'late': its time has passed on the way.
+      const isPast = fate === 'late' || Date.parse(input.sendAt) <= Date.now();
+      if (!rows.has(input.clientMsgId) && isPast) {
+        return refusal(400, 'scheduled_message.send_at_invalid');
+      }
+      const row = store(input);
       return fate === 'storedAndLost'
         ? HttpResponse.error()
         : HttpResponse.json(row, { status: 201 });
@@ -89,23 +138,10 @@ function fakeServer() {
       });
     }),
     http.post(`*/api/channels/${CHANNEL}/messages`, async ({ request }) => {
-      const input = (await request.json()) as { body: string; clientMsgId: string };
+      const input = CreateMessageBody.parse(await request.json());
       state.sends.push(input);
-      return HttpResponse.json(
-        {
-          id: crypto.randomUUID(),
-          seq: '1',
-          channelId: CHANNEL,
-          authorId: USER,
-          ...input,
-          createdAt: new Date().toISOString(),
-          version: 1,
-          editedAt: null,
-          deletedAt: null,
-          deletedByModerator: false,
-        },
-        { status: 201 },
-      );
+      state.meanwhile();
+      return HttpResponse.json(publish(input.clientMsgId, input.body), { status: 201 });
     }),
   );
   return state;
@@ -136,12 +172,54 @@ async function pickTime(user: User, name = /In 1 hour/) {
   await user.click(await screen.findByRole('menuitem', { name }));
 }
 
+/** The file store takes every file. */
+function acceptUploads() {
+  const file = {
+    id: '019a8f00-0000-7000-8000-0000000000ee',
+    channelId: CHANNEL,
+    uploaderId: USER,
+    name: 'notes.txt',
+    size: 5,
+    mime: 'text/plain',
+    status: 'READY',
+    createdAt: '2026-12-10T10:00:00.000Z',
+  };
+  server.use(
+    http.post('*/api/files/upload-url', () =>
+      HttpResponse.json(
+        {
+          file: { ...file, status: 'PENDING' },
+          uploadUrl: 'https://files.example.test/bucket/key',
+          uploadHeaders: { 'Content-Type': 'text/plain' },
+          expiresAt: '2099-12-10T10:05:00.000Z',
+        },
+        { status: 201 },
+      ),
+    ),
+    http.options('https://files.example.test/*', () => new HttpResponse(null, { headers: CORS })),
+    http.put(
+      'https://files.example.test/bucket/key',
+      () => new HttpResponse(null, { headers: CORS }),
+    ),
+    http.post(`*/api/files/${file.id}/complete`, () => HttpResponse.json(file)),
+  );
+}
+
+async function addFile(user: User) {
+  await user.upload(
+    screen.getByTestId('composer-file-input'),
+    new File(['hello'], 'notes.txt', { type: 'text/plain' }),
+  );
+  await screen.findByText('Uploaded');
+}
+
 /** Types a text and schedules it; the server stores it or not, the answer and the check are lost. */
 async function leaveInDoubt(
   user: User,
   api: ReturnType<typeof fakeServer>,
   toasts: ReturnType<typeof spyOnToasts>,
   { stored }: { stored: boolean },
+  text = 'Helo later',
 ) {
   api.next.push(stored ? 'storedAndLost' : 'lost');
   api.list = () => HttpResponse.error();
@@ -150,7 +228,7 @@ async function leaveInDoubt(
   await waitFor(() => {
     expect(toasts.titles()).toEqual(['Could not confirm that the message is scheduled']);
   });
-  expect(field()).toHaveValue('Helo later');
+  expect(field()).toHaveValue(text);
   api.list = undefined;
 }
 
@@ -219,7 +297,7 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
     await waitFor(() => {
       expect(toasts.last()?.title).toMatch(/^Already scheduled for /);
     });
-    expect(toasts.last()?.description).toMatch(/text in the field/);
+    expect(toasts.last()?.description).toMatch(/^What is in the field now is different/);
     expect(field()).toHaveValue('Hello later');
     expect(api.only().body).toBe('Helo later');
   });
@@ -262,7 +340,37 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
     expect(api.rows.size).toBe(1);
   });
 
-  it('(c) sends under the same key when nothing is scheduled', async () => {
+  it('(c) sends the same message under the same key when nothing is scheduled yet', async () => {
+    const api = fakeServer();
+    const toasts = spyOnToasts();
+    const user = userEvent.setup();
+    renderWithApi(composer());
+    await leaveInDoubt(user, api, toasts, { stored: false });
+
+    await user.type(field(), '{Enter}');
+    await waitFor(() => {
+      expect(api.sends).toHaveLength(1);
+    });
+    expect(api.sends[0]).toMatchObject({
+      body: 'Helo later',
+      clientMsgId: api.posts[0]?.clientMsgId,
+    });
+    expect(field()).toHaveValue('');
+
+    // The next message has a key of its own and asks nothing.
+    await user.type(field(), 'Next{Enter}');
+    await waitFor(() => {
+      expect(api.sends).toHaveLength(2);
+    });
+    expect(api.posts).toHaveLength(2);
+
+    // The first request arrives after all: it adds nothing.
+    api.arriveLate();
+    api.timeComes();
+    expect(api.published()).toEqual(['Helo later', 'Next']);
+  });
+
+  it('(c) asks before it sends a changed text, and never shares the key with it', async () => {
     const api = fakeServer();
     const toasts = spyOnToasts();
     const user = userEvent.setup();
@@ -270,25 +378,90 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
     await leaveInDoubt(user, api, toasts, { stored: false });
 
     await user.type(field(), '!{Enter}');
+    const dialog = await screen.findByRole('dialog', { name: 'Send this one anyway?' });
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(field()).toHaveValue('Helo later!');
+    expect(api.sends).toEqual([]);
 
+    await user.click(sendButton());
+    await user.click(await screen.findByRole('button', { name: 'Send anyway' }));
     await waitFor(() => {
       expect(api.sends).toHaveLength(1);
     });
-    // The same key: should the first request still arrive, the server sees one message.
-    expect(api.sends[0]).toMatchObject({
-      body: 'Helo later!',
-      clientMsgId: api.posts[0]?.clientMsgId,
-    });
+    expect(api.sends[0]?.body).toBe('Helo later!');
+    expect(api.sends[0]?.clientMsgId).not.toBe(api.posts[0]?.clientMsgId);
     expect(field()).toHaveValue('');
-    expect(api.rows.size).toBe(0);
 
-    // The question is settled: the next message has a key of its own and asks nothing.
+    // Told once: other messages go out without a question.
+    const asked = api.posts.length;
     await user.type(field(), 'Next{Enter}');
     await waitFor(() => {
       expect(api.sends).toHaveLength(2);
     });
-    expect(api.sends[1]?.clientMsgId).not.toBe(api.sends[0]?.clientMsgId);
-    expect(api.posts).toHaveLength(2);
+    expect(api.posts).toHaveLength(asked);
+
+    // The earlier text itself is still in doubt: it is asked about, and does not go out twice.
+    api.arriveLate();
+    await user.type(field(), 'Helo later{Enter}');
+    await waitFor(() => {
+      expect(toasts.last()?.title).toMatch(/^Already scheduled for /);
+    });
+    api.timeComes();
+    expect(api.published()).toEqual(['Helo later!', 'Next', 'Helo later']);
+  });
+
+  it('asks when a file came to the same text: the scheduled message has none', async () => {
+    const api = fakeServer();
+    const toasts = spyOnToasts();
+    acceptUploads();
+    const user = userEvent.setup();
+    renderWithApi(composer());
+    await leaveInDoubt(user, api, toasts, { stored: false });
+    await addFile(user);
+    await user.click(sendButton());
+    await user.click(await screen.findByRole('button', { name: 'Send anyway' }));
+    await waitFor(() => {
+      expect(api.sends).toHaveLength(1);
+    });
+    expect(api.sends[0]?.attachmentIds).toHaveLength(1);
+    expect(api.sends[0]?.clientMsgId).not.toBe(api.posts[0]?.clientMsgId);
+  });
+
+  it('asks when two texts were requested under the key: either may be the stored one', async () => {
+    const api = fakeServer();
+    const toasts = spyOnToasts();
+    const user = userEvent.setup();
+    renderWithApi(composer());
+    await leaveInDoubt(user, api, toasts, { stored: false });
+    api.next.push('lost');
+    await user.type(field(), '!');
+    await pickTime(user);
+    await waitFor(() => {
+      expect(toasts.titles()).toHaveLength(2);
+    });
+    await user.click(sendButton());
+    expect(await screen.findByRole('dialog', { name: 'Send this one anyway?' })).toBeVisible();
+    expect(api.sends).toEqual([]);
+  });
+
+  it('keeps the doubt in the outgoing row when the send is refused', async () => {
+    const api = fakeServer();
+    const toasts = spyOnToasts();
+    const user = userEvent.setup();
+    renderWithApi(composer());
+    await leaveInDoubt(user, api, toasts, { stored: false });
+    server.use(
+      http.post(`*/api/channels/${CHANNEL}/messages`, () => refusal(429, 'request.rate_limited')),
+    );
+    await user.click(sendButton());
+    const { clientMsgId = '' } = api.posts[0] ?? {};
+    await waitFor(() => {
+      expect(getPendingChannelSend(CHANNEL, clientMsgId)).toMatchObject({
+        status: 'failed',
+        uncertain: true,
+        failure: { outcomeUnknown: true },
+      });
+    });
   });
 
   it.each(['Send', 'Schedule'])(
@@ -310,7 +483,8 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
       });
       expect(field()).toHaveValue('');
       await settle();
-      expect(api.delivered()).toBe(1);
+      expect(api.sends).toEqual([]);
+      expect(api.rows.size).toBe(1);
     },
   );
 
@@ -416,16 +590,13 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
     expect(api.sends[0]?.clientMsgId).not.toBe(api.posts[0]?.clientMsgId);
   });
 
-  it.each([
-    [400, 'scheduled_message.send_at_invalid'],
-    [409, 'message.client_msg_id_reused'],
-  ])('ends the doubt when the server has looked the key up (%i)', async (status, code) => {
+  it('ends the doubt when the key is taken in another channel', async () => {
     const api = fakeServer();
     const toasts = spyOnToasts();
     const user = userEvent.setup();
     renderWithApi(composer());
     await leaveInDoubt(user, api, toasts, { stored: false });
-    api.next.push(() => refusal(status, code));
+    api.next.push(() => refusal(409, 'message.client_msg_id_reused'));
     await pickTime(user);
     await waitFor(() => {
       expect(toasts.last()?.title).toBe('Could not schedule the message');
@@ -436,6 +607,94 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
       expect(api.sends).toHaveLength(1);
     });
     expect(api.posts).toHaveLength(2);
+  });
+
+  it('keeps the key when a repeat is refused for its time: the first may still arrive', async () => {
+    const api = fakeServer();
+    const toasts = spyOnToasts();
+    const user = userEvent.setup();
+    renderWithApi(composer());
+    await leaveInDoubt(user, api, toasts, { stored: false });
+    api.next.push(() => refusal(400, 'scheduled_message.send_at_invalid'));
+    await pickTime(user);
+    await waitFor(() => {
+      expect(toasts.titles()).toHaveLength(2);
+    });
+    expect(toasts.last()?.title).toBe('Could not confirm that the message is scheduled');
+
+    api.arriveLate();
+    await pickTime(user);
+    await waitFor(() => {
+      expect(field()).toHaveValue('');
+    });
+    expect(api.rows.size).toBe(1);
+  });
+
+  it('compares the stored message with the field as it is when the answer comes', async () => {
+    const api = fakeServer();
+    const toasts = spyOnToasts();
+    const user = userEvent.setup();
+    renderWithApi(composer());
+    await leaveInDoubt(user, api, toasts, { stored: true });
+    const held = holdAnswer(() => HttpResponse.json(api.only(), { status: 201 }));
+    api.next.push(held.handler);
+    await user.type(field(), '!');
+    await pickTime(user);
+    await held.asked;
+    await user.type(field(), '{Backspace}');
+    held.answer();
+    await waitFor(() => {
+      expect(field()).toHaveValue('');
+    });
+    expect(toasts.last()?.description).toBeUndefined();
+  });
+
+  it('keeps the text when a file was added to it meanwhile', async () => {
+    const api = fakeServer();
+    const toasts = spyOnToasts();
+    const user = userEvent.setup();
+    renderWithApi(composer());
+    api.next.push('storedAndLost');
+    const held = holdAnswer(() => HttpResponse.json({ scheduledMessages: [api.only()] }));
+    api.list = held.handler;
+    await user.type(field(), 'Hello');
+    await pickTime(user);
+    await held.asked;
+    const file = new File(['x'], 'huge.bin');
+    Object.defineProperty(file, 'size', { value: 25 * 1024 * 1024 + 1 });
+    await user.upload(screen.getByTestId('composer-file-input'), file);
+    held.answer();
+    await waitFor(() => {
+      expect(toasts.last()?.title).toMatch(/^Already scheduled for /);
+    });
+    expect(toasts.last()?.description).toMatch(/^What is in the field now is different/);
+    expect(field()).toHaveValue('Hello');
+  });
+
+  it('sends nothing when a picked mention became plain text while it asked', async () => {
+    const api = fakeServer();
+    const toasts = spyOnToasts();
+    const user = userEvent.setup();
+    renderWithApi(composer());
+    act(() => {
+      setChannelMentions(CHANNEL, [{ label: 'Helo', userId: USER }]);
+      setChannelDraft(CHANNEL, '@Helo ');
+    });
+    await leaveInDoubt(user, api, toasts, { stored: false }, '@Helo Helo later');
+    expect(api.posts[0]?.body).toBe(`<@${USER}> Helo later`);
+    const held = holdAnswer(() => refusal(400, 'scheduled_message.send_at_invalid'));
+    api.next.push(held.handler);
+    await user.click(sendButton());
+    await held.asked;
+    act(() => {
+      setChannelMentions(CHANNEL, []);
+    });
+    held.answer();
+    await waitFor(() => {
+      expect(toasts.last()?.description).toMatch(/^The message or the channel changed/);
+    });
+    await settle();
+    expect(api.sends).toEqual([]);
   });
 
   it('clears only the scheduled text, not what was typed after it', async () => {
@@ -457,7 +716,7 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
     await waitFor(() => {
       expect(toasts.last()?.title).toMatch(/^Already scheduled for /);
     });
-    expect(toasts.last()?.description).toMatch(/text in the field/);
+    expect(toasts.last()?.description).toMatch(/^What is in the field now is different/);
     expect(field()).toHaveValue('Hello and more');
   });
 
@@ -513,43 +772,13 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
     expect(api.posts).toHaveLength(2);
 
     await user.click(sendButton());
-    await waitFor(() => {
-      expect(api.sends).toEqual([expect.objectContaining({ body: 'Helo later now' })]);
-    });
+    expect(await screen.findByRole('dialog', { name: 'Send this one anyway?' })).toBeVisible();
   });
 
   it('sends nothing if a file was added while it asked, and keeps the file', async () => {
     const api = fakeServer();
     const toasts = spyOnToasts();
-    const file = {
-      id: '019a8f00-0000-7000-8000-0000000000ee',
-      channelId: CHANNEL,
-      uploaderId: USER,
-      name: 'notes.txt',
-      size: 5,
-      mime: 'text/plain',
-      status: 'READY',
-      createdAt: '2026-12-10T10:00:00.000Z',
-    };
-    server.use(
-      http.post('*/api/files/upload-url', () =>
-        HttpResponse.json(
-          {
-            file: { ...file, status: 'PENDING' },
-            uploadUrl: 'https://files.example.test/bucket/key',
-            uploadHeaders: { 'Content-Type': 'text/plain' },
-            expiresAt: '2099-12-10T10:05:00.000Z',
-          },
-          { status: 201 },
-        ),
-      ),
-      http.options('https://files.example.test/*', () => new HttpResponse(null, { headers: CORS })),
-      http.put(
-        'https://files.example.test/bucket/key',
-        () => new HttpResponse(null, { headers: CORS }),
-      ),
-      http.post(`*/api/files/${file.id}/complete`, () => HttpResponse.json(file)),
-    );
+    acceptUploads();
     const user = userEvent.setup();
     renderWithApi(composer());
     await leaveInDoubt(user, api, toasts, { stored: false });
@@ -557,11 +786,7 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
     api.next.push(held.handler);
     await user.click(sendButton());
     await held.asked;
-    await user.upload(
-      screen.getByTestId('composer-file-input'),
-      new File(['hello'], 'notes.txt', { type: 'text/plain' }),
-    );
-    await screen.findByText('Uploaded');
+    await addFile(user);
     held.answer();
 
     await waitFor(() => {
@@ -629,6 +854,30 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
     });
     await settle();
     expect(sentElsewhere).not.toHaveBeenCalled();
+    expect(api.sends).toEqual([]);
+    expect(field()).toHaveValue('Helo later');
+  });
+
+  it('sends nothing after leaving and coming back while it asked', async () => {
+    const api = fakeServer();
+    const toasts = spyOnToasts();
+    const mounted = (channelId: string) => (
+      <MessageComposer channelId={channelId} channelName="general" isArchived={false} />
+    );
+    const user = userEvent.setup();
+    const { rerender } = renderWithApi(mounted(CHANNEL));
+    await leaveInDoubt(user, api, toasts, { stored: false });
+    const held = holdAnswer(() => refusal(400, 'scheduled_message.send_at_invalid'));
+    api.next.push(held.handler);
+    await user.click(sendButton());
+    await held.asked;
+    rerender(mounted(OTHER_CHANNEL));
+    rerender(mounted(CHANNEL));
+    held.answer();
+    await waitFor(() => {
+      expect(toasts.last()?.description).toMatch(/^You left the channel/);
+    });
+    await settle();
     expect(api.sends).toEqual([]);
     expect(field()).toHaveValue('Helo later');
   });
@@ -757,4 +1006,146 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
     expect(toasts.titles()).toEqual([]);
     expect(api.listReads).toBe(0);
   });
+
+  it('offers no change of a scheduled message whose key is in the channel already', async () => {
+    const api = fakeServer();
+    const clientMsgId = '019a8f00-0000-7000-8000-0000000000dd';
+    const { body, sendAt } = { body: 'Late', sendAt: '2099-12-11T06:00:00.000Z' };
+    server.use(
+      http.get('*/api/auth/me', () =>
+        HttpResponse.json({ id: USER, name: 'Ada', email: 'ada@example.com', emailVerified: true }),
+      ),
+    );
+    api.rows.set(clientMsgId, {
+      id: '019a8f00-0000-7000-8000-0000000000aa',
+      channelId: CHANNEL,
+      clientMsgId,
+      body,
+      sendAt,
+      status: 'pending',
+      failureCode: null,
+      createdAt: '2026-12-10T18:00:00.000Z',
+    });
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(
+      <ScheduledMessagesPanel workspaceSlug="acme" channelId={CHANNEL} />,
+    );
+    await user.click(await screen.findByRole('button', { name: /1 scheduled/ }));
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+
+    const showMessageOf = (authorId: string) => {
+      act(() => {
+        queryClient.setQueryData(messagesQueryKey(CHANNEL), {
+          pages: [{ messages: [{ clientMsgId, authorId, body }], hasMore: false }],
+          pageParams: [null],
+        });
+      });
+    };
+    // Somebody else's message may have the same key.
+    showMessageOf('019a8f00-0000-7000-8000-0000000000ff');
+    await settle();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    showMessageOf(USER);
+    expect(
+      await screen.findByText('Already in the channel, will not be sent again'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    for (const name of ['Send now', 'Reschedule', 'Edit']) {
+      expect(screen.getByRole('button', { name })).toBeDisabled();
+    }
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
+  });
+
+  /** Small and repeatable: the seed names a failing order. */
+  function random(seed: number) {
+    let state = seed;
+    return (below: number) => {
+      state = (state + 0x6d2b79f5) | 0;
+      let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+      mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+      return ((mixed ^ (mixed >>> 14)) >>> 0) % below;
+    };
+  }
+
+  it.each(Array.from({ length: 30 }, (_, seed) => seed))(
+    'loses nothing and doubles nothing in any order of steps and late arrivals (seed %i)',
+    async (seed) => {
+      const pick = random(seed);
+      const api = fakeServer();
+      api.meanwhile = () => {
+        if (pick(3) === 0) api.arriveLate();
+        if (pick(3) === 0) api.timeComes();
+      };
+      const toasts = spyOnToasts();
+      const user = userEvent.setup();
+      const { rerender } = renderWithApi(composer());
+      /** One message at a time, in one of its wordings; a new one once the field was emptied. */
+      let message = 0;
+      /** Wordings that left the field. */
+      const done: string[] = [];
+      const informed = new Set<number>();
+      const write = (wording: number) => {
+        fireEvent.change(field(), { target: { value: `m${String(message)} v${String(wording)}` } });
+      };
+      const attempt = async (step: () => Promise<void>) => {
+        const before = (field() as HTMLTextAreaElement).value;
+        const said = toasts.titles().length;
+        await step();
+        await settle();
+        const anyway = screen.queryByRole('button', { name: 'Send anyway' });
+        if (anyway) {
+          informed.add(message);
+          await user.click(pick(2) ? anyway : screen.getByRole('button', { name: 'Cancel' }));
+          await settle();
+        }
+        if (
+          toasts
+            .titles()
+            .slice(said)
+            .some((title) => /^Already scheduled|already been sent/.test(title))
+        ) {
+          informed.add(message);
+        }
+        if ((field() as HTMLTextAreaElement).value === '') {
+          done.push(before);
+          message += 1;
+          write(0);
+        }
+      };
+
+      const schedule = async (fate: number) => {
+        const fates = ['lost', 'storedAndLost', 'late'] as const;
+        const next = fates[fate];
+        if (next) api.next.push(next);
+        await attempt(() => pickTime(user));
+      };
+      write(0);
+      await schedule(0);
+      for (let step = 0; step < 9; step += 1) {
+        const action = pick(10);
+        if (action < 3) write(pick(2));
+        else if (action === 3) api.arriveLate();
+        else if (action === 4) api.timeComes();
+        else if (action === 5) {
+          rerender(composer(OTHER_CHANNEL));
+          rerender(composer());
+        } else if (action < 8) await attempt(() => user.type(field(), '{Enter}'));
+        else await schedule(pick(4));
+      }
+      api.arriveLate();
+      api.timeComes();
+
+      const published = api.published();
+      // Every wording that left the field is in the channel.
+      expect(published).toEqual(expect.arrayContaining(done));
+      // One message, once. More only if its author was told that an earlier one is (or may be)
+      // scheduled, and sent again all the same.
+      for (let index = 0; index <= message; index += 1) {
+        const copies = published.filter((text) => text.startsWith(`m${String(index)} `));
+        if (!informed.has(index)) expect(copies.length).toBeLessThanOrEqual(1);
+      }
+    },
+  );
 });

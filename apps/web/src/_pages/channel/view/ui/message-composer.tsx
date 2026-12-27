@@ -24,12 +24,13 @@ import { getSessionStamp, useAuthMe } from '@/shared/api';
 import { cn, uuidv7 } from '@/shared/lib';
 import { ComposerAttachments, RetryAllUploads, useFileUploads } from '@/features/upload-files';
 import { useApiErrorText } from '@/shared/api';
-import { Button, Tooltip } from '@/shared/ui';
+import { Button, Modal, Tooltip, Typography } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import {
   addPendingChannelSend,
   clearChannelDraftIf,
   getScheduleAttempt,
+  isSameMessage,
   type ScheduleAttempt,
   setChannelDraft,
   setChannelMentions,
@@ -123,6 +124,7 @@ export function MessageComposer({
   const send = useSendMessage();
   const schedule = useScheduleMessage(channelId);
   const tSchedule = useTranslations('chat.schedule');
+  const tCommon = useTranslations('common.actions');
   const tConnection = useTranslations('chat.connection.banner');
   const format = useFormatter();
   const errorText = useApiErrorText();
@@ -316,12 +318,17 @@ export function MessageComposer({
     event?.preventDefault();
     if (sendDisabled) return;
     const attempt = getScheduleAttempt(draftKey);
-    if (attempt === undefined) submit(uuidv7());
-    else if (!attempt.busy) void submitInDoubt(attempt);
+    if (attempt?.busy) return;
+    if (attempt === undefined || (attempt.told && !isSameMessage(attempt, body, readyFileIds))) {
+      submit(uuidv7());
+    } else void submitInDoubt(attempt);
   };
 
-  /** One key per logical message; Retry on the failed row reuses it. */
-  const submit = (clientMsgId: string) => {
+  /**
+   * One key per logical message; Retry on the failed row reuses it. `uncertain`: an earlier request
+   * under this key may still go through, so a failure of this one does not mean "not sent".
+   */
+  const submit = (clientMsgId: string, uncertain = false) => {
     // A message of files alone has no text; text with only spaces is still sent as typed, with
     // its mentions encoded (UL-253).
     const sentBody = trimmed === '' ? '' : body;
@@ -334,6 +341,7 @@ export function MessageComposer({
       ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
       createdAt: Date.now(),
       status: 'pending',
+      ...(uncertain ? { uncertain } : {}),
     });
     if (onSubmitMessage) onSubmitMessage(clientMsgId, sentBody);
     else {
@@ -355,35 +363,38 @@ export function MessageComposer({
     onSend?.();
   };
 
-  /** Sends what `submitInDoubt` asked about, unless the composer has changed or gone since. */
-  const submitUnchanged = (
-    clientMsgId: string,
-    asked: { draftKey: string; draft: string; files: string },
-  ): 'sent' | 'changed' | 'left' => {
-    if (draftKey !== asked.draftKey) return 'left';
-    if (sendDisabled || draft !== asked.draft || readyFileIds.join() !== asked.files) {
-      return 'changed';
-    }
-    setScheduleAttempt(draftKey, undefined);
-    submit(clientMsgId);
-    return 'sent';
-  };
-  const submitUnchangedRef = useRef<typeof submitUnchanged | null>(null);
+  // What the composer holds now, for a request that answers later. The visit is a new object each
+  // time a channel is opened, so leaving and coming back is seen too; null once the composer is gone.
+  const visitRef = useRef<object | null>(null);
   useLayoutEffect(() => {
-    submitUnchangedRef.current = submitUnchanged;
+    visitRef.current = {};
     return () => {
-      submitUnchangedRef.current = null;
+      visitRef.current = null;
+    };
+  }, [draftKey]);
+  const currentRef = useRef({ body, files: '', hasFiles: false, sendDisabled, submit });
+  useLayoutEffect(() => {
+    currentRef.current = {
+      body,
+      files: readyFileIds.join(),
+      hasFiles: uploads.length > 0,
+      sendDisabled,
+      submit,
     };
   });
+  // The draft whose author is asked whether to send it although an earlier text may still go out.
+  const [confirming, setConfirming] = useState<string | null>(null);
 
   /**
    * Send while the draft may be scheduled already (UL-1039): asks the server first. If it has the
-   * message, nothing is sent; if not, the message goes out under the same key, so a scheduling that
-   * still reaches the server late does not become a second one. Without a clear answer nothing is
-   * sent and the text stays.
+   * message, nothing is sent. "Not there" may change a moment later, so the same message goes out
+   * under the same key: the server then makes one of the two. Another text or files must not share
+   * the key (the earlier text could be taken for it), so the author decides. Without a clear answer
+   * nothing is sent and the text stays.
    */
   const submitInDoubt = async (attempt: ScheduleAttempt) => {
-    const asked = { draftKey, draft, files: readyFileIds.join() };
+    const visit = visitRef.current;
+    const files = readyFileIds.join();
     const stamp = getSessionStamp();
     setScheduleAttempt(draftKey, { ...attempt, busy: 'asking' });
     let stored;
@@ -402,28 +413,54 @@ export function MessageComposer({
     if (stamp !== getSessionStamp()) return;
     if (stored !== undefined) {
       void invalidateScheduled();
-      settleScheduled(stored, 'send');
+      settleScheduled(stored, visit, 'send');
       return;
     }
     setScheduleAttempt(draftKey, { ...attempt, busy: false });
-    const outcome = submitUnchangedRef.current?.(attempt.clientMsgId, asked) ?? 'left';
-    if (outcome !== 'sent') {
+    const current = currentRef.current;
+    const left = visitRef.current !== visit;
+    if (left || current.sendDisabled || current.body !== body || current.files !== files) {
       toast({
         palette: 'warning',
         title: tSchedule('notSent'),
-        description: tSchedule(outcome === 'left' ? 'notSentLeft' : 'notSentChanged'),
+        description: tSchedule(left ? 'notSentLeft' : 'notSentChanged'),
       });
-    }
+    } else if (isSameMessage(attempt, body, readyFileIds)) {
+      // The outgoing row carries the key and the doubt from here on.
+      setScheduleAttempt(draftKey, undefined);
+      current.submit(attempt.clientMsgId, true);
+    } else setConfirming(draftKey);
+  };
+
+  /** The author sends another text knowing that the earlier one may still go out. */
+  const submitAnyway = () => {
+    setConfirming(null);
+    const attempt = getScheduleAttempt(draftKey);
+    if (sendDisabled || attempt?.busy) return;
+    if (attempt) setScheduleAttempt(draftKey, { ...attempt, told: true });
+    submit(uuidv7());
+  };
+
+  /** Clears the field if it holds exactly the stored message: no other text, no files beside it. */
+  const clearStored = (stored: ScheduledMessageResponse, visit: object | null): boolean => {
+    // Files are gone with the visit they were added in.
+    if (visitRef.current === visit && currentRef.current.hasFiles) return false;
+    if (!clearChannelDraftIf(draftKey, stored.body)) return false;
+    typing.sent();
+    return true;
   };
 
   /**
-   * The server has the message of an earlier request: says what became of it and clears the field,
-   * if that is the text in it. Another text (a corrected typo, more typed since) stays.
+   * The server has the message of an earlier request: says what became of it and clears the field if
+   * that is what it holds now. Anything else (a corrected typo, more typed since, a file) stays.
    */
-  const settleScheduled = (stored: ScheduledMessageResponse, action: 'send' | 'schedule') => {
+  const settleScheduled = (
+    stored: ScheduledMessageResponse,
+    visit: object | null,
+    action: 'send' | 'schedule',
+  ) => {
     setScheduleAttempt(draftKey, undefined);
-    const cleared = stored.body === body && clearChannelDraftIf(draftKey, draft);
-    if (cleared) typing.sent();
+    const cleared = clearStored(stored, visit);
     const waits = stored.status === 'pending' || stored.status === 'sending';
     const details = [
       stored.status === 'failed'
@@ -462,14 +499,18 @@ export function MessageComposer({
     if (scheduleDisabled || last?.busy) return false;
     // After a lost answer the same key again, whatever the text and the time are now: the server
     // gives the stored message back, or stores this one if it has none (UL-1039).
-    const attempt = { clientMsgId: last?.clientMsgId ?? uuidv7(), body };
+    const attempt = {
+      clientMsgId: last?.clientMsgId ?? uuidv7(),
+      bodies: [...new Set([...(last?.bodies ?? []), body])],
+    };
+    const visit = visitRef.current;
     setScheduleAttempt(draftKey, { ...attempt, busy: 'scheduling' });
     const stamp = getSessionStamp();
     let stored;
     try {
       stored = await schedule.mutateAsync({
         channelId,
-        data: { ...attempt, sendAt: sendAt.toISOString() },
+        data: { clientMsgId: attempt.clientMsgId, body, sendAt: sendAt.toISOString() },
       });
     } catch (error) {
       if (stamp !== getSessionStamp()) return false;
@@ -481,7 +522,7 @@ export function MessageComposer({
       const found = await findInScheduledList(channelId, attempt.clientMsgId);
       if (stamp !== getSessionStamp()) return false;
       if (found !== undefined) {
-        settleScheduled(found, 'schedule');
+        settleScheduled(found, visit, 'schedule');
         return true;
       }
       setScheduleAttempt(draftKey, { ...attempt, busy: false });
@@ -500,12 +541,11 @@ export function MessageComposer({
         stored.body !== body ||
         Date.parse(stored.sendAt) !== sendAt.getTime());
     if (isEarlier) {
-      settleScheduled(stored, 'schedule');
+      settleScheduled(stored, visit, 'schedule');
       return true;
     }
     setScheduleAttempt(draftKey, undefined);
-    clearChannelDraftIf(draftKey, draft);
-    typing.sent();
+    clearStored(stored, visit);
     toast({ palette: 'success', title: tSchedule('scheduled', { time: sendTime(stored) }) });
     return true;
   };
@@ -804,6 +844,23 @@ export function MessageComposer({
           </div>
         </div>
       </div>
+      <Modal
+        isShown={confirming === draftKey}
+        size="s"
+        title={tSchedule('sendAnywayTitle')}
+        primaryAction={{ label: tSchedule('sendAnyway'), onClick: submitAnyway }}
+        secondaryAction={{
+          label: tCommon('cancel'),
+          onClick: () => {
+            setConfirming(null);
+          },
+        }}
+        onClose={() => {
+          setConfirming(null);
+        }}
+      >
+        <Typography>{tSchedule('sendAnywayText')}</Typography>
+      </Modal>
       {filesAllowed ? (
         <p id={sendWaitId} role="status" className="sr-only">
           {sendWaitText}

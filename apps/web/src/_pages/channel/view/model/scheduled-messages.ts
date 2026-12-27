@@ -1,5 +1,5 @@
-import { useEffect } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { type InfiniteData, useQueryClient } from '@tanstack/react-query';
 import {
   SCHEDULED_MESSAGE_MAX_DAYS_AHEAD,
   SCHEDULED_MESSAGES_CHANGED_EVENT,
@@ -10,15 +10,19 @@ import {
   getApiErrorCode,
   getScheduledMessagesListQueryKey,
   getSocket,
+  type MessagesList200,
   registerCatchUp,
   scheduledMessagesCreate,
   scheduledMessagesList,
+  useAuthMe,
   useScheduledMessagesCreate,
   useScheduledMessagesDelete,
   useScheduledMessagesList,
   useScheduledMessagesSendNow,
   useScheduledMessagesUpdate,
 } from '@/shared/api';
+import type { ScheduleAttempt } from './composer-drafts';
+import { messagesQueryKey } from './messages';
 import { classifySendError, keyOf, OfflineError } from './outgoing-messages';
 
 /** How long a check of a scheduling whose answer was lost may take. */
@@ -62,6 +66,33 @@ export function useChannelScheduledMessages(channelId: string) {
   return query;
 }
 
+/**
+ * Whether the loaded feed has the author's own message under this key. A scheduled one with that key
+ * never goes out any more: it was stored after an ordinary send had used the key (UL-1039), or has
+ * just been sent and leaves the list.
+ */
+export function useIsMessageOut(channelId: string, clientMsgId: string): boolean {
+  const queryClient = useQueryClient();
+  const userId = useAuthMe().data?.id;
+  const subscribe = useCallback(
+    (onChange: () => void) => queryClient.getQueryCache().subscribe(onChange),
+    [queryClient],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () =>
+      queryClient
+        .getQueryData<InfiniteData<MessagesList200>>(messagesQueryKey(channelId))
+        ?.pages.some((page) =>
+          page.messages.some(
+            (message) =>
+              message.authorId === userId && keyOf(message.clientMsgId) === keyOf(clientMsgId),
+          ),
+        ) ?? false,
+    () => false,
+  );
+}
+
 /** Every change refetches the channel's list: the server orders it and owns the status. */
 export function useInvalidateScheduled(channelId: string) {
   const queryClient = useQueryClient();
@@ -89,21 +120,15 @@ export function useScheduleMessage(channelId: string) {
 }
 
 /**
- * Whether a failed scheduling may be stored all the same (UL-1039). A lost answer always leaves
- * that open. After an earlier lost one (`inDoubt`) a refusal says nothing about the earlier request,
- * except the two the server gives only after it has looked the key up.
+ * Whether a failed scheduling may be stored all the same (UL-1039), now or later. A lost answer always
+ * leaves that open. After an earlier lost one (`inDoubt`) a refusal says nothing about the earlier
+ * request, a "not stored, and this time is past" included: that request may still arrive. Only a key
+ * taken in another channel excludes it.
  */
 export function mayBeScheduled(error: unknown, inDoubt: boolean): boolean {
   if (classifySendError(error).outcomeUnknown) return true;
-  return inDoubt && !isKeyFree(error) && !isKeyOfAnotherChannel(error);
+  return inDoubt && getApiErrorCode(error)?.code !== 'message.client_msg_id_reused';
 }
-
-/** The time is checked only for a key that is not stored (`ScheduledMessagesService.create`). */
-const isKeyFree = (error: unknown) =>
-  getApiErrorCode(error)?.code === 'scheduled_message.send_at_invalid';
-
-const isKeyOfAnotherChannel = (error: unknown) =>
-  getApiErrorCode(error)?.code === 'message.client_msg_id_reused';
 
 /**
  * Looks for a scheduling whose answer was lost in the author's list, read now: a cached one may be
@@ -124,23 +149,24 @@ export async function findInScheduledList(
 
 /**
  * Asks the server what it has under the key of a scheduling, a message already sent included;
- * `undefined` when it has nothing. Throws when there is no clear answer.
+ * `undefined` when it has nothing yet: a request on its way may still store it. Throws when there is
+ * no clear answer.
  *
  * This is the create request with a time in the past. It can store nothing: a stored key gives its
  * row back whatever the time says, and a new one with a past time is refused.
  */
 export async function askForScheduled(
   channelId: string,
-  { clientMsgId, body }: { clientMsgId: string; body: string },
+  { clientMsgId, bodies }: ScheduleAttempt,
 ): Promise<ScheduledMessageResponse | undefined> {
   try {
     return await scheduledMessagesCreate(
       channelId,
-      { clientMsgId, body, sendAt: new Date(0).toISOString() },
+      { clientMsgId, body: bodies[0] ?? '-', sendAt: new Date(0).toISOString() },
       { timeoutMs: CHECK_TIMEOUT_MS },
     );
   } catch (error) {
-    if (isKeyFree(error)) return undefined;
+    if (getApiErrorCode(error)?.code === 'scheduled_message.send_at_invalid') return undefined;
     throw error;
   }
 }
