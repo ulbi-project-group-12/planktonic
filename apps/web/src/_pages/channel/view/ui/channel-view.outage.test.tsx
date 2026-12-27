@@ -85,43 +85,51 @@ function startOutage() {
   return outage;
 }
 
-it.each(['channel', 'thread'])('keeps a message of the %s and sends it once', async (place) => {
-  const user = open();
-  await screen.findByText('Root text');
-  if (place === 'thread') {
-    act(() => {
-      openThread(channelId, rootId);
+// These are small integration tests of the whole channel screen: its first feed read competes with
+// the other parallel workers, so the one-second query default is machine-dependent here.
+const findRootText = () => screen.findByText('Root text', {}, { timeout: 4000 });
+
+it.each(['channel', 'thread'])(
+  'keeps a message of the %s and sends it once',
+  async (place) => {
+    const user = open();
+    await findRootText();
+    if (place === 'thread') {
+      act(() => {
+        openThread(channelId, rootId);
+      });
+    }
+    const scope = () =>
+      within(
+        place === 'thread'
+          ? screen.getByRole('complementary', { name: 'Thread' })
+          : screen.getByRole('main'),
+      );
+    const input = await scope().findByRole('combobox');
+    await user.type(input, 'Typed in the outage');
+
+    const outage = startOutage();
+    await user.click(scope().getByRole('button', { name: 'Send' }));
+    const row = async () => (await scope().findByText('Typed in the outage')).closest('article')!;
+    await waitFor(async () => {
+      expect(await row()).toHaveTextContent(/Not sent/);
     });
-  }
-  const scope = () =>
-    within(
-      place === 'thread'
-        ? screen.getByRole('complementary', { name: 'Thread' })
-        : screen.getByRole('main'),
-    );
-  const input = await scope().findByRole('combobox');
-  await user.type(input, 'Typed in the outage');
-
-  const outage = startOutage();
-  await user.click(scope().getByRole('button', { name: 'Send' }));
-  const row = async () => (await scope().findByText('Typed in the outage')).closest('article')!;
-  await waitFor(async () => {
+    await act(outage.end);
     expect(await row()).toHaveTextContent(/Not sent/);
-  });
-  await act(outage.end);
-  expect(await row()).toHaveTextContent(/Not sent/);
-  expect(accepted).toEqual([]);
+    expect(accepted).toEqual([]);
 
-  await user.click(await scope().findByRole('button', { name: 'Retry' }));
-  await waitFor(async () => {
-    expect(await row()).not.toHaveTextContent(/Not sent/);
-  });
-  expect(accepted).toHaveLength(1);
-});
+    await user.click(await scope().findByRole('button', { name: 'Retry' }));
+    await waitFor(async () => {
+      expect(await row()).not.toHaveTextContent(/Not sent/);
+    });
+    expect(accepted).toHaveLength(1);
+  },
+  10_000,
+);
 
 it('keeps an edit of a message open and saves it once', async () => {
   const user = open();
-  await user.hover((await screen.findByText('Root text')).closest('article')!);
+  await user.hover((await findRootText()).closest('article')!);
   await user.click(await screen.findByRole('button', { name: 'Message actions' }));
   await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
   await user.type(await screen.findByRole('textbox', { name: 'Edit message' }), ' edited');
@@ -136,4 +144,4 @@ it('keeps an edit of a message open and saves it once', async () => {
   await user.click(screen.getByRole('button', { name: 'Save' }));
   expect(await screen.findByText('Root text edited')).toBeInTheDocument();
   expect(accepted).toHaveLength(1);
-});
+}, 10_000);

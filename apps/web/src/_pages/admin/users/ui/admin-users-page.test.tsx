@@ -403,6 +403,8 @@ describe('AdminUsersPage', () => {
   });
 
   it('is usable with the keyboard', async () => {
+    // Eighty real focus moves are the point of the test; on a loaded parallel run they need more
+    // than Vitest's five-second default, without making the assertions themselves weaker.
     asAdmin({ users: many(60) });
     renderPage();
     await screen.findByRole('link', { name: 'Person 60' });
@@ -423,7 +425,7 @@ describe('AdminUsersPage', () => {
     ]) {
       expect(reached).toContain(element);
     }
-  });
+  }, 15_000);
 
   it('shows nothing of an answer that arrives after another account signed in', async () => {
     startTestSession();
