@@ -42,7 +42,7 @@ import {
   sessionStore,
   type StandupRunDetail,
 } from '@/shared/api';
-import { taskMentionKeys } from '@/entities/task/@x/channel';
+import { dropTaskPullRequests, taskMentionKeys } from '@/entities/task/@x/channel';
 
 const CONVERSATION_LIST_KEY = /^\/api\/workspaces\/[^/]+\/(direct-messages|group-conversations)$/;
 const PROJECT_CHANNEL_LIST_KEY = /^\/api\/workspaces\/[^/]+\/projects\/[^/]+\/channels$/;
@@ -257,7 +257,8 @@ export function onChannelsLost(queryClient: QueryClient, listener: LostListener)
  * rosters, threads and saved marks of the lost channels are dropped once that refetch is done, so
  * nothing of them stays in memory. Their messages leave "My work" (UL-311), "Saved" and the search
  * results (UL-854) at once, and so do the names and the count of their standup days (UL-374); a
- * closed thread of a standup day goes too. The server already stopped sending their messages; this
+ * closed thread of a standup day goes too. The pull requests of open task cards are dropped and read
+ * again (UL-333): a lost channel may be the one that decides who sees the repository. The server already stopped sending their messages; this
  * only tidies the UI.
  */
 export function applyChannelRemoved(queryClient: QueryClient, payload: unknown): Promise<void> {
@@ -296,6 +297,7 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
   const rows = dropRowsOfChannels(queryClient, ids);
   const standupHistory = hideStandupHistoryOfChannels(queryClient, ids);
   const standupDays = dropStandupDaysOfChannels(queryClient, ids);
+  const pullRequests = dropTaskPullRequests(queryClient);
   // The event names ids only, and a public channel stays readable after its member is removed, so
   // the next read decides: a success keeps the page, any failure drops it (`accessRefusals`).
   const lostDetails = queryClient
@@ -323,7 +325,7 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
       queryClient.removeQueries({ predicate: isLostChannelData });
     });
   // Once the open day has let go of its thread, that thread is a closed one.
-  return Promise.all([rows, standupHistory, standupDays, channels]).then(() => {
+  return Promise.all([rows, standupHistory, standupDays, pullRequests, channels]).then(() => {
     queryClient.removeQueries({ predicate: isClosedLostThread });
   });
 }

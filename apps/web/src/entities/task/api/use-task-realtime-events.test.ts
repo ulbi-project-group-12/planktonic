@@ -5,6 +5,7 @@ import {
   type BoardResponse,
   type BoardTask,
   TASK_MOVED_EVENT,
+  TASK_PULL_REQUESTS_CHANGED_EVENT,
   TASK_UPDATED_EVENT,
 } from '@app/contracts';
 import {
@@ -529,7 +530,12 @@ describe('subscribeToTaskRealtime', () => {
 
     const unsubscribe = subscribeToTaskRealtime(queryClient, fakeSocket());
     expect([...socketMocks.listeners.keys()].sort()).toEqual(
-      [TASK_UPDATED_EVENT, TASK_MOVED_EVENT, BOARD_COLUMNS_CHANGED_EVENT].sort(),
+      [
+        TASK_UPDATED_EVENT,
+        TASK_MOVED_EVENT,
+        BOARD_COLUMNS_CHANGED_EVENT,
+        TASK_PULL_REQUESTS_CHANGED_EVENT,
+      ].sort(),
     );
 
     socketMocks.emit(TASK_UPDATED_EVENT, {
