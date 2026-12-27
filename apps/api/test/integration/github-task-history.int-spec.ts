@@ -1,7 +1,7 @@
 // The pull request behind an automatic move in the history of a task (UL-329), on real Postgres: who
 // is sent its number, title and address, and who only that GitHub moved the task.
 import { ListTaskEventsResponseSchema } from '@app/contracts';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { titled, useGithubBoard } from './support/github-board.js';
 import { useGithubDeliveries } from './support/github-deliveries.js';
@@ -13,6 +13,11 @@ const stand = useStand({ instances: ['test-api-1'], realtime: false });
 const github = useGithubDeliveries(stand);
 const { deliver } = github;
 const board = useGithubBoard(stand, github);
+
+// A connection starts at `CHANNEL` without a channel, so nobody sees the repository (ADR-0011).
+beforeEach(async () => {
+  await stand.prisma.projectRepo.updateMany({ data: { visibility: 'PROJECT' } });
+});
 
 const open = () => deliver('opened', titled('WEB-1 Login'));
 
@@ -29,6 +34,13 @@ async function history(header?: string) {
 
 /** The move by GitHub, without the pull request. */
 const MOVE = { actorType: 'GITHUB', actor: null, kind: 'STATUS', after: 'Review' };
+
+/** The default user is sent the move with its pull request. */
+async function expectShown() {
+  await expect(history()).resolves.toMatchObject([
+    { ...MOVE, pullRequest: { number: expect.any(Number) as number } },
+  ]);
+}
 
 /** The repository is shown to the readers of a channel that nobody has joined. */
 async function hideRepository() {
@@ -67,12 +79,14 @@ describe('the pull request in the history of a task (UL-329)', () => {
 
   it('is left out for a support session, whoever it acts as', async () => {
     await open();
+    await expectShown();
     const header = await impersonate(stand, DEFAULT_AUTHOR_ID);
     await expect(history(header)).resolves.toMatchObject([{ ...MOVE, pullRequest: null }]);
   });
 
   it('is gone after the repository is disconnected, the move stays', async () => {
     await open();
+    await expectShown();
     await stand.prisma.projectRepo.deleteMany();
     await expect(history()).resolves.toMatchObject([{ ...MOVE, pullRequest: null }]);
   });

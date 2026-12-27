@@ -127,9 +127,11 @@ time.
 - The setting belongs to the connection. Disconnecting deletes it, and a new connection starts at
   `CHANNEL` unless the request that connects says otherwise.
 - A task that a pull request moved says "GitHub" in its history, and everyone who reads the task sees
-  that. The entry and the socket events carry the task and its columns only: no repository, pull
-  request or delivery (UL-326, UL-327). So a member who does not pass can infer that a repository is
-  connected and when its events moved a task, but not which repository or pull request it was.
+  that. The socket events carry the task and its columns only: no repository, pull request or
+  delivery (UL-326, UL-327). The history entry names the pull request (number, title and address) to
+  a reader who passes (UL-329), and to nobody else. So a member who does not pass can infer that a
+  repository is connected and when its events moved a task, but not which repository or pull request
+  it was.
 - The migration that sets the default also narrows existing connections: their `PROJECT` was the old
   default, not a choice.
 - Accepted risk: the reader's own rights on GitHub are not checked. Whoever connects a repository

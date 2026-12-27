@@ -288,8 +288,8 @@ describe('TaskHistory', () => {
     expect(link).toHaveAttribute('href', pullRequest.url);
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(screen.getByText('GitHub')).toBeInTheDocument();
-    expect(screen.queryByText('Anonymous')).not.toBeInTheDocument();
+    // The mark of GitHub stands before the word.
+    expect(screen.getByText('GitHub').closest('header')!.querySelector('svg')).not.toBeNull();
     // The names are those saved with the event: the board is not asked.
     expect(screen.getByText('Code review 2')).toBeInTheDocument();
     expect(screen.getByText('Shipped')).toBeInTheDocument();

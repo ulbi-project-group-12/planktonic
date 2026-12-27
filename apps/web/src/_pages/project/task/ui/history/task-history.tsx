@@ -51,8 +51,8 @@ function GroupHeader({ group }: { group: TaskEventGroup }) {
   const t = useTranslations('task.history');
   const format = useFormatter();
   // Only a person has a name. GitHub and system changes are labelled by their source instead,
-  // whatever else the row carries; a person whose
-  // account is gone from the row is «unknown», never «system».
+  // whatever else the row carries; a person whose account is gone from the row is «unknown», never
+  // «system».
   const who =
     group.actorType === 'USER'
       ? (group.actor?.name ?? t('actor.unknown'))
