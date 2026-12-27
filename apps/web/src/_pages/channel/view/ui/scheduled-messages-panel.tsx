@@ -6,6 +6,7 @@ import { AlertCircle, CalendarClock } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH, type ScheduledMessageResponse } from '@app/contracts';
 import { useWorkspaceMembers } from '@/entities/workspace';
 import { useApiErrorText, useAuthMe } from '@/shared/api';
+import { cn } from '@/shared/lib';
 import {
   Button,
   Markdown,
@@ -20,6 +21,7 @@ import {
   browserTimeZone,
   useChannelScheduledMessages,
   useDeleteScheduledMessage,
+  useIsLeftOver,
   useIsMessageOut,
   useSendScheduledMessageNow,
   useUpdateScheduledMessage,
@@ -133,6 +135,7 @@ function ScheduledMessageItem({
   // Its key is a message of the channel already (UL-1039): it will not go out again, whatever is
   // written in it now, so only Delete is left.
   const isOut = useIsMessageOut(channelId, item.clientMsgId);
+  const isLeftOver = useIsLeftOver(channelId, isOut);
   const busy =
     item.status === 'sending' || update.isPending || sendNow.isPending || remove.isPending;
 
@@ -144,21 +147,29 @@ function ScheduledMessageItem({
   return (
     <li className="flex flex-col gap-2 py-3" aria-busy={busy || undefined}>
       <div className="flex flex-wrap items-center gap-2">
-        <Typography size="caption" color="text-secondary">
-          {t('sendAt', {
-            time: format.dateTime(new Date(item.sendAt), 'dateTime', {
-              timeZone: browserTimeZone(),
-            }),
-          })}
-        </Typography>
+        {/* Both texts lie in one grid cell and the time keeps its room: nothing below moves, so
+            Delete stays under the finger (UL-836). */}
+        <span className="grid">
+          <Typography
+            size="caption"
+            color="text-secondary"
+            className={cn('col-start-1 row-start-1', isLeftOver && 'invisible')}
+          >
+            {t('sendAt', {
+              time: format.dateTime(new Date(item.sendAt), 'dateTime', {
+                timeZone: browserTimeZone(),
+              }),
+            })}
+          </Typography>
+          {isLeftOver ? (
+            <Typography size="caption" color="text-secondary" className="col-start-1 row-start-1">
+              {t('isOut')}
+            </Typography>
+          ) : null}
+        </span>
         {item.status === 'sending' ? (
           <Typography size="caption" color="text-secondary">
             {t('sending')}
-          </Typography>
-        ) : null}
-        {isOut ? (
-          <Typography size="caption" color="text-secondary">
-            {t('isOut')}
           </Typography>
         ) : null}
       </div>

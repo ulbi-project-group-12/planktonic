@@ -31,6 +31,7 @@ import {
   clearChannelDraftIf,
   getScheduleAttempt,
   isSameMessage,
+  requestToName,
   type ScheduleAttempt,
   setChannelDraft,
   setChannelMentions,
@@ -71,6 +72,24 @@ const COUNTER_THRESHOLD = Math.floor(MESSAGE_BODY_MAX_LENGTH * 0.8);
 const MAX_HEIGHT_PX = 160;
 // The `@` suggestions reuse a roster read this recent instead of fetching it for every `@`.
 const ROSTER_STALE_MS = 60_000;
+
+/**
+ * Gives the focus of a closed window to the message field. If that is gone or read-only by then (the
+ * channel was archived, or closed to the user), to the heading of the page, so that the keyboard and
+ * a screen reader go on from there. Focus that somebody else has taken meanwhile stays.
+ */
+function returnFocus(field: HTMLTextAreaElement | null): void {
+  if (document.activeElement !== null && document.activeElement !== document.body) return;
+  if (field && !field.disabled) {
+    field.focus();
+    return;
+  }
+  const target =
+    document.querySelector<HTMLElement>('main h1') ?? document.querySelector<HTMLElement>('main');
+  if (target === null) return;
+  if (!target.hasAttribute('tabindex')) target.tabIndex = -1;
+  target.focus();
+}
 
 /**
  * Who the `@` suggestions offer (UL-253). A project channel loads its roster (the whole project
@@ -382,8 +401,18 @@ export function MessageComposer({
       submit,
     };
   });
-  // The draft whose author is asked whether to send it although an earlier text may still go out.
-  const [confirming, setConfirming] = useState<string | null>(null);
+  // The question whether to send the draft although an earlier text may still go out. It names that
+  // text, which stays while the window fades out.
+  const [question, setQuestion] = useState({ isShown: false, text: '', time: '' });
+  const closeQuestion = () => {
+    setQuestion((asked) => ({ ...asked, isShown: false }));
+  };
+  // The composer is not remounted when the channel changes: the question must not come back with it.
+  const [questionKey, setQuestionKey] = useState(draftKey);
+  if (questionKey !== draftKey) {
+    setQuestionKey(draftKey);
+    closeQuestion();
+  }
 
   /**
    * Send while the draft may be scheduled already (UL-1039): asks the server first. If it has the
@@ -429,12 +458,19 @@ export function MessageComposer({
       // The outgoing row carries the key and the doubt from here on.
       setScheduleAttempt(draftKey, undefined);
       current.submit(attempt.clientMsgId, true);
-    } else setConfirming(draftKey);
+    } else {
+      const named = requestToName(attempt, body);
+      setQuestion({
+        isShown: true,
+        text: named?.text.trim() ?? '',
+        time: named ? sendTime(named) : '',
+      });
+    }
   };
 
   /** The author sends another text knowing that the earlier one may still go out. */
   const submitAnyway = () => {
-    setConfirming(null);
+    closeQuestion();
     const attempt = getScheduleAttempt(draftKey);
     if (sendDisabled || attempt?.busy) return;
     if (attempt) setScheduleAttempt(draftKey, { ...attempt, told: true });
@@ -487,7 +523,7 @@ export function MessageComposer({
   const reasonText = (error: unknown) =>
     error instanceof OfflineError ? `${tConnection('offline.title')}.` : errorText(error);
 
-  const sendTime = ({ sendAt }: ScheduledMessageResponse) =>
+  const sendTime = ({ sendAt }: Pick<ScheduledMessageResponse, 'sendAt'>) =>
     format.dateTime(new Date(sendAt), 'dateTime', { timeZone: browserTimeZone() });
 
   /**
@@ -501,7 +537,7 @@ export function MessageComposer({
     // gives the stored message back, or stores this one if it has none (UL-1039).
     const attempt = {
       clientMsgId: last?.clientMsgId ?? uuidv7(),
-      bodies: [...new Set([...(last?.bodies ?? []), body])],
+      requests: [...(last?.requests ?? []), { body, text: draft, sendAt: sendAt.toISOString() }],
     };
     const visit = visitRef.current;
     setScheduleAttempt(draftKey, { ...attempt, busy: 'scheduling' });
@@ -845,21 +881,24 @@ export function MessageComposer({
         </div>
       </div>
       <Modal
-        isShown={confirming === draftKey}
+        isShown={question.isShown}
         size="s"
         title={tSchedule('sendAnywayTitle')}
         primaryAction={{ label: tSchedule('sendAnyway'), onClick: submitAnyway }}
         secondaryAction={{
           label: tCommon('cancel'),
-          onClick: () => {
-            setConfirming(null);
-          },
+          onClick: closeQuestion,
         }}
-        onClose={() => {
-          setConfirming(null);
+        onClose={closeQuestion}
+        // No trigger opened it: without this the focus falls to the page.
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          returnFocus(textareaRef.current);
         }}
       >
-        <Typography>{tSchedule('sendAnywayText')}</Typography>
+        <Typography className="wrap-anywhere line-clamp-6">
+          {tSchedule('sendAnywayText', { time: question.time, text: question.text })}
+        </Typography>
       </Modal>
       {filesAllowed ? (
         <p id={sendWaitId} role="status" className="sr-only">

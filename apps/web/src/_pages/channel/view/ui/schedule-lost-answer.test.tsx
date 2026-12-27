@@ -8,12 +8,13 @@ import {
   type MessageResponse,
   type ScheduledMessageResponse,
 } from '@app/contracts';
-import { signOut } from '@/shared/api';
+import { getScheduledMessagesListQueryKey, signOut } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { holdAnswer, renderWithApi, startTestSession } from '@/shared/lib/testing';
 import * as toastModule from '@/shared/ui/toast';
 import {
   getPendingChannelSend,
+  requestToName,
   resetComposerDrafts,
   setChannelDraft,
   setChannelMentions,
@@ -1007,55 +1008,281 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
     expect(api.listReads).toBe(0);
   });
 
-  it('offers no change of a scheduled message whose key is in the channel already', async () => {
-    const api = fakeServer();
-    const clientMsgId = '019a8f00-0000-7000-8000-0000000000dd';
-    const { body, sendAt } = { body: 'Late', sendAt: '2099-12-11T06:00:00.000Z' };
-    server.use(
-      http.get('*/api/auth/me', () =>
-        HttpResponse.json({ id: USER, name: 'Ada', email: 'ada@example.com', emailVerified: true }),
-      ),
+  describe('the question before another text is sent', () => {
+    /** The composer inside a page, as in the app: it stays mounted when the channel changes. */
+    const page = (channelId = CHANNEL, isArchived = false) => (
+      <main>
+        <h1>general</h1>
+        <MessageComposer channelId={channelId} channelName="general" isArchived={isArchived} />
+      </main>
     );
-    api.rows.set(clientMsgId, {
-      id: '019a8f00-0000-7000-8000-0000000000aa',
-      channelId: CHANNEL,
-      clientMsgId,
-      body,
-      sendAt,
-      status: 'pending',
-      failureCode: null,
-      createdAt: '2026-12-10T18:00:00.000Z',
-    });
-    const user = userEvent.setup();
-    const { queryClient } = renderWithApi(
-      <ScheduledMessagesPanel workspaceSlug="acme" channelId={CHANNEL} />,
-    );
-    await user.click(await screen.findByRole('button', { name: /1 scheduled/ }));
-    await user.click(await screen.findByRole('button', { name: 'Edit' }));
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    const question = () => screen.queryByRole('dialog', { name: 'Send this one anyway?' });
 
-    const showMessageOf = (authorId: string) => {
-      act(() => {
-        queryClient.setQueryData(messagesQueryKey(CHANNEL), {
-          pages: [{ messages: [{ clientMsgId, authorId, body }], hasMore: false }],
-          pageParams: [null],
-        });
-      });
-    };
-    // Somebody else's message may have the same key.
-    showMessageOf('019a8f00-0000-7000-8000-0000000000ff');
-    await settle();
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
-    showMessageOf(USER);
-    expect(
-      await screen.findByText('Already in the channel, will not be sent again'),
-    ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
-    for (const name of ['Send now', 'Reschedule', 'Edit']) {
-      expect(screen.getByRole('button', { name })).toBeDisabled();
+    async function openQuestion(text = 'Something else') {
+      const api = fakeServer();
+      const toasts = spyOnToasts();
+      const user = userEvent.setup();
+      const { rerender } = renderWithApi(page());
+      await leaveInDoubt(user, api, toasts, { stored: false });
+      await user.clear(field());
+      await user.type(field(), `${text}{Enter}`);
+      await screen.findByRole('dialog', { name: 'Send this one anyway?' });
+      return { api, user, rerender };
     }
-    expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
+
+    const press = (name: string) => (user: User) =>
+      user.click(screen.getByRole('button', { name }));
+    it.each<[string, (user: User) => Promise<void>]>([
+      ['Escape', (user) => user.keyboard('{Escape}')],
+      ['Cancel', press('Cancel')],
+      ['the close button', press('Close')],
+      ['Send anyway', press('Send anyway')],
+    ])('gives the focus to the field when closed with %s', async (_name, close) => {
+      const { user } = await openQuestion();
+      expect(field()).not.toHaveFocus();
+      await close(user);
+      await waitFor(() => {
+        expect(question()).toBeNull();
+      });
+      await settle();
+      expect(field()).toHaveFocus();
+    });
+
+    it('gives the focus to the page heading when the channel was archived meanwhile', async () => {
+      const { user, rerender } = await openQuestion();
+      rerender(page(CHANNEL, true));
+      await user.keyboard('{Escape}');
+      await settle();
+      expect(screen.getByRole('heading', { name: 'general' })).toHaveFocus();
+    });
+
+    it.each([
+      ['heading', <h1 key="gone">Not found</h1>],
+      ['main', <p key="gone">Not found</p>],
+    ])(
+      'gives the focus to the %s of the page that replaced the composer',
+      async (role, content) => {
+        const { rerender } = await openQuestion();
+        rerender(<main>{content}</main>);
+        await settle();
+        expect(screen.getByRole(role)).toHaveFocus();
+      },
+    );
+
+    it('leaves the focus where the next page has put it', async () => {
+      const { rerender } = await openQuestion();
+      rerender(
+        <main>
+          <h1>Search</h1>
+          <input aria-label="Query" autoFocus />
+        </main>,
+      );
+      await settle();
+      expect(screen.getByLabelText('Query')).toHaveFocus();
+    });
+
+    it('does not come back with the channel after it was left', async () => {
+      const { rerender } = await openQuestion();
+      rerender(page(OTHER_CHANNEL));
+      await waitFor(() => {
+        expect(question()).toBeNull();
+      });
+      rerender(page());
+      await settle();
+      expect(question()).toBeNull();
+      expect(field()).toHaveValue('Something else');
+    });
+
+    it('names the text that may still go out and its time', async () => {
+      const { api } = await openQuestion();
+      const time = new Intl.DateTimeFormat('en', { hour: 'numeric', minute: '2-digit' }).format(
+        new Date(api.posts[0]?.sendAt ?? ''),
+      );
+      expect(question()).toHaveTextContent(
+        /A message you tried to schedule may still go out .*: “Helo later”/,
+      );
+      expect(question()?.textContent.replace(/\s/g, ' ')).toContain(time.replace(/\s/g, ' '));
+    });
+
+    it('names the other text when the present one was requested too, with names, not ids', async () => {
+      const api = fakeServer();
+      const toasts = spyOnToasts();
+      const user = userEvent.setup();
+      renderWithApi(page());
+      act(() => {
+        setChannelDraft(CHANNEL, 'Hi @Ada ');
+        setChannelMentions(CHANNEL, [{ label: 'Ada', userId: USER }]);
+      });
+      api.list = () => HttpResponse.error();
+      for (const text of ['', 'again']) {
+        api.next.push('lost');
+        if (text) await user.type(field(), text);
+        const said = toasts.titles().length;
+        await pickTime(user);
+        await waitFor(() => {
+          expect(toasts.titles()).toHaveLength(said + 1);
+        });
+      }
+      await user.type(field(), '{Enter}');
+      await screen.findByRole('dialog', { name: 'Send this one anyway?' });
+      expect(question()).toHaveTextContent('“Hi @Ada”');
+    });
+
+    it('names a text whose time has passed only when there is no other', () => {
+      const past = { body: 'past', text: 'past', sendAt: '2020-01-01T00:00:00.000Z' };
+      const ahead = { body: 'ahead', text: 'ahead', sendAt: '2099-01-01T00:00:00.000Z' };
+      const attempt = { clientMsgId: 'key', busy: false } as const;
+      expect(requestToName({ ...attempt, requests: [ahead, past] }, 'new')).toBe(ahead);
+      expect(requestToName({ ...attempt, requests: [past] }, 'new')).toBe(past);
+    });
+  });
+
+  describe('a scheduled message whose key is in the channel already', () => {
+    const clientMsgId = '019a8f00-0000-7000-8000-0000000000dd';
+    const note = () => screen.queryByText('Already in the channel');
+
+    async function openPanel() {
+      const api = fakeServer();
+      server.use(
+        http.get('*/api/auth/me', () =>
+          HttpResponse.json({
+            id: USER,
+            name: 'Ada',
+            email: 'ada@example.com',
+            emailVerified: true,
+          }),
+        ),
+      );
+      api.rows.set(clientMsgId, {
+        id: '019a8f00-0000-7000-8000-0000000000aa',
+        channelId: CHANNEL,
+        clientMsgId,
+        body: 'Late',
+        sendAt: '2099-12-11T06:00:00.000Z',
+        status: 'pending',
+        failureCode: null,
+        createdAt: '2026-12-10T18:00:00.000Z',
+      });
+      const user = userEvent.setup();
+      const { queryClient } = renderWithApi(
+        <ScheduledMessagesPanel workspaceSlug="acme" channelId={CHANNEL} />,
+      );
+      await user.click(await screen.findByRole('button', { name: /1 scheduled/ }));
+      const showMessageOf = (authorId: string) => {
+        act(() => {
+          queryClient.setQueryData(messagesQueryKey(CHANNEL), {
+            pages: [{ messages: [{ clientMsgId, authorId, body: 'Late' }], hasMore: false }],
+            pageParams: [null],
+          });
+        });
+      };
+      const readAgain = () =>
+        act(() =>
+          queryClient.invalidateQueries({
+            queryKey: getScheduledMessagesListQueryKey({ channelId: CHANNEL }),
+          }),
+        );
+      return { api, user, showMessageOf, readAgain };
+    }
+
+    it('offers only Delete', async () => {
+      const { user, showMessageOf } = await openPanel();
+      await user.click(await screen.findByRole('button', { name: 'Edit' }));
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+      // Somebody else's message may have the same key.
+      showMessageOf('019a8f00-0000-7000-8000-0000000000ff');
+      await settle();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+      expect(note()).toBeNull();
+      showMessageOf(USER);
+      await waitFor(() => {
+        expect(note()).toBeInTheDocument();
+      });
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      for (const name of ['Send now', 'Reschedule', 'Edit']) {
+        expect(screen.getByRole('button', { name })).toBeDisabled();
+      }
+      expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
+    });
+
+    it('says nothing about an ordinary one that has just been sent', async () => {
+      const { api, showMessageOf } = await openPanel();
+      const row = api.only();
+      const held = holdAnswer(() => HttpResponse.json({ scheduledMessages: [] }));
+      api.list = held.handler;
+      // The worker sends it: the message comes first, the list is read after it.
+      api.rows.set(clientMsgId, { ...row, status: 'sent' });
+      showMessageOf(USER);
+      await held.asked;
+      await settle();
+      expect(screen.getByText('Late')).toBeInTheDocument();
+      expect(note()).toBeNull();
+      held.answer();
+      await waitFor(() => {
+        expect(screen.queryByText('Late')).toBeNull();
+      });
+      expect(note()).toBeNull();
+    });
+
+    it('does not believe a list that was asked for before the message came', async () => {
+      const { api, showMessageOf, readAgain } = await openPanel();
+      const rows = { scheduledMessages: [api.only()] };
+      const early = holdAnswer(() => HttpResponse.json(rows));
+      const later = holdAnswer(() => HttpResponse.json(rows));
+      api.list = early.handler;
+      const reading = readAgain();
+      await early.asked;
+      api.list = later.handler;
+      showMessageOf(USER);
+      await later.asked;
+      early.answer();
+      await settle();
+      expect(note()).toBeNull();
+      later.answer();
+      await reading;
+      await waitFor(() => {
+        expect(note()).toBeInTheDocument();
+      });
+    });
+
+    it('says nothing after a failed read, and says it after the next good one', async () => {
+      const { api, showMessageOf, readAgain } = await openPanel();
+      const reads = api.listReads;
+      api.list = () => refusal(400, 'validation.failed');
+      showMessageOf(USER);
+      await waitFor(() => {
+        expect(api.listReads).toBeGreaterThan(reads);
+      });
+      await settle();
+      expect(note()).toBeNull();
+      api.list = undefined;
+      await readAgain();
+      await waitFor(() => {
+        expect(note()).toBeInTheDocument();
+      });
+      // One read for the row, one from here: it does not ask again by itself.
+      const after = api.listReads;
+      await settle();
+      expect(api.listReads).toBe(after);
+    });
+
+    it('takes the place of the time and moves no button', async () => {
+      const { showMessageOf } = await openPanel();
+      const time = screen.getByText(/^Sends /);
+      const cell = time.parentElement;
+      const header = cell?.parentElement;
+      const items = header?.childElementCount;
+      showMessageOf(USER);
+      await waitFor(() => {
+        expect(note()).toBeInTheDocument();
+      });
+      // The time keeps its room, unseen; the note lies in the same grid cell.
+      expect(time).toHaveClass('invisible', 'col-start-1', 'row-start-1');
+      expect(note()).toHaveClass('col-start-1', 'row-start-1');
+      expect(note()?.parentElement).toBe(cell);
+      expect(header?.childElementCount).toBe(items);
+    });
   });
 
   /** Small and repeatable: the seed names a failing order. */

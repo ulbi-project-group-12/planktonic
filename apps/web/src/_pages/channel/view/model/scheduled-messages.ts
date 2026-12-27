@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { type InfiniteData, useQueryClient } from '@tanstack/react-query';
 import {
   SCHEDULED_MESSAGE_MAX_DAYS_AHEAD,
@@ -93,6 +93,35 @@ export function useIsMessageOut(channelId: string, clientMsgId: string): boolean
   );
 }
 
+/**
+ * Whether a scheduled message whose key is out (`isOut`) is really left over. One that has just been
+ * sent looks the same between its `message:new` and the next list. So the list is read again, and the
+ * row counts only once a read asked for after the message has come back with it still there.
+ */
+export function useIsLeftOver(channelId: string, isOut: boolean): boolean {
+  const queryClient = useQueryClient();
+  const [readAgain, setReadAgain] = useState(false);
+
+  useEffect(() => {
+    if (!isOut) return undefined;
+    const queryKey = getScheduledMessagesListQueryKey({ channelId });
+    const reads = () => queryClient.getQueryState(queryKey)?.dataUpdateCount ?? 0;
+    const before = reads();
+    // Not the promise of the read below: if that one fails, the next good one counts.
+    const unsubscribe = queryClient.getQueryCache().subscribe(() => {
+      if (reads() > before) setReadAgain(true);
+    });
+    // Drops a read that is under way: it may have been asked for before the message.
+    void queryClient.invalidateQueries({ queryKey });
+    return () => {
+      unsubscribe();
+      setReadAgain(false);
+    };
+  }, [channelId, isOut, queryClient]);
+
+  return isOut && readAgain;
+}
+
 /** Every change refetches the channel's list: the server orders it and owns the status. */
 export function useInvalidateScheduled(channelId: string) {
   const queryClient = useQueryClient();
@@ -157,12 +186,12 @@ export async function findInScheduledList(
  */
 export async function askForScheduled(
   channelId: string,
-  { clientMsgId, bodies }: ScheduleAttempt,
+  { clientMsgId, requests }: ScheduleAttempt,
 ): Promise<ScheduledMessageResponse | undefined> {
   try {
     return await scheduledMessagesCreate(
       channelId,
-      { clientMsgId, body: bodies[0] ?? '-', sendAt: new Date(0).toISOString() },
+      { clientMsgId, body: requests[0]?.body ?? '-', sendAt: new Date(0).toISOString() },
       { timeoutMs: CHECK_TIMEOUT_MS },
     );
   } catch (error) {

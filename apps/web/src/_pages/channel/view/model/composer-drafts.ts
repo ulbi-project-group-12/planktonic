@@ -18,6 +18,15 @@ import {
 import { encodeMentions, type MentionPick } from './mention-input';
 import { keyOf, type OutgoingMessage, type OutgoingMessageFailure } from './outgoing-messages';
 
+/** One request that schedules a draft. */
+export interface ScheduleRequest {
+  /** As sent, with the mentions encoded. */
+  readonly body: string;
+  /** The same as the author saw it in the field. */
+  readonly text: string;
+  readonly sendAt: string;
+}
+
 /**
  * A scheduling of a draft that is not settled (UL-1039): its request is running, or its answer was
  * lost and the server may store the message at any later moment. "Not there now" does not settle it:
@@ -26,10 +35,10 @@ import { keyOf, type OutgoingMessage, type OutgoingMessageFailure } from './outg
 export interface ScheduleAttempt {
   readonly clientMsgId: string;
   /**
-   * Every text requested under the key, as sent (mentions encoded): any of them may be the one that
-   * is stored. An ordinary send may use the key only for exactly that text (`isSameMessage`).
+   * Every request under the key, the first one first: any of them may be the one that is stored. An
+   * ordinary send may use the key only for exactly their text (`isSameMessage`).
    */
-  readonly bodies: readonly string[];
+  readonly requests: readonly ScheduleRequest[];
   /** The request that runs under the key: it schedules, or it only asks what the server has. */
   readonly busy: 'scheduling' | 'asking' | false;
   /** The author knows that the earlier text may still go out and chose to send another one. */
@@ -364,12 +373,26 @@ export function clearChannelDraftIf(channelId: string, body: string): boolean {
  * it use the key: whichever of the two the server takes first, the same message goes out, once.
  */
 export function isSameMessage(
-  { bodies }: ScheduleAttempt,
+  { requests }: ScheduleAttempt,
   body: string,
   fileIds: readonly string[],
 ): boolean {
   // A scheduled message has no files.
-  return fileIds.length === 0 && bodies.every((requested) => requested === body);
+  return fileIds.length === 0 && requests.every((request) => request.body === body);
+}
+
+/**
+ * The request to name when the author sends `body` although an earlier one may still be stored:
+ * rather another text than this one, and rather one whose time has not passed, since a request that
+ * comes after its time is refused.
+ */
+export function requestToName(
+  { requests }: ScheduleAttempt,
+  body: string,
+): ScheduleRequest | undefined {
+  const ahead = requests.filter((request) => Date.parse(request.sendAt) > Date.now());
+  const possible = ahead.length > 0 ? ahead : requests;
+  return possible.findLast((request) => request.body !== body) ?? possible.at(-1);
 }
 
 /** The unsettled scheduling of one draft, if any. */
