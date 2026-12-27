@@ -185,7 +185,11 @@ describe('TaskPullRequests (UL-333)', () => {
     await show(pullRequest());
     changed(['WEB-12']);
     await read(1);
-    for (let i = 0; i < 20; i += 1) changed(['WEB-12']);
+    for (let i = 0; i < 3; i += 1) {
+      changed(['WEB-12']);
+      await settle();
+    }
+    expect(reads).toHaveLength(1);
     reads[0]!([pullRequest({ title: 'Older' })]);
     await read(2);
     reads[1]!([pullRequest({ title: 'Newest' })]);
@@ -223,6 +227,21 @@ describe('TaskPullRequests (UL-333)', () => {
     await settle();
     expect(shown()).not.toBeInTheDocument();
     reads[1]!([]);
+    expect(await screen.findByText(EMPTY)).toBeInTheDocument();
+  });
+
+  it('drops the answer of a first load asked before the connection changed', async () => {
+    const { changed, read, reads } = open();
+    await read(1);
+    await settle();
+    const before = reads.length;
+    changed(null);
+    await read(before + 1);
+    for (const answer of reads.slice(0, before)) answer([pullRequest()]);
+    await settle();
+    expect(shown()).not.toBeInTheDocument();
+    expect(screen.getByRole('status', { name: 'Loading pull requests…' })).toBeInTheDocument();
+    reads[before]!([]);
     expect(await screen.findByText(EMPTY)).toBeInTheDocument();
   });
 

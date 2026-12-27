@@ -29,7 +29,7 @@ export function useTaskPullRequests(slug: string, key: string, taskKey: string) 
  * have lost the repository sees nothing of it until the server has answered a read asked after
  * that. Without a project given, those of every project.
  */
-export async function dropTaskPullRequests(
+export function dropTaskPullRequests(
   queryClient: QueryClient,
   project?: { workspaceSlug: string; projectKey: string },
 ): Promise<void> {
@@ -41,9 +41,8 @@ export async function dropTaskPullRequests(
         (match[1] === project.workspaceSlug && match[2] === project.projectKey))
     );
   };
-  // The cancel first: a reset joins a first load in flight, which may have read before the loss.
-  await queryClient.cancelQueries({ predicate });
-  await queryClient.resetQueries({ predicate });
+  // It also cancels a read in flight, which may have been answered before the loss.
+  return queryClient.resetQueries({ predicate });
 }
 
 /**
