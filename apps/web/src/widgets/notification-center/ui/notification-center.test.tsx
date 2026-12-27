@@ -186,6 +186,7 @@ describe('NotificationCenter (UL-341)', () => {
     mention(id, {
       type: 'standup_reminder',
       entityType: 'STANDUP_RUN',
+      entityId: typeof payload.runId === 'string' ? payload.runId : ANN,
       payload,
       actor: null,
       message: null,
@@ -311,6 +312,166 @@ describe('NotificationCenter (UL-341)', () => {
 
     const row = await screen.findByRole('menuitem', { name: /^New notification/ });
     expect(row).toHaveAttribute('href', '/workspaces/team/projects/WEB/tasks/WEB-7');
+  });
+
+  describe('opening a row (UL-344)', () => {
+    // The unit test has no app router. Let React handle the click, but keep jsdom's default
+    // anchor navigation (which it does not implement) out of the test output.
+    async function withoutAnchorNavigation(action: () => Promise<void>) {
+      const preventAnchorDefault = (event: Event) => {
+        if (event.target instanceof Element && event.target.closest('a[href]')) {
+          event.preventDefault();
+        }
+      };
+      document.addEventListener('click', preventAnchorDefault, true);
+      try {
+        await action();
+      } finally {
+        document.removeEventListener('click', preventAnchorDefault, true);
+      }
+    }
+
+    async function clickLink(row: HTMLElement, user: ReturnType<typeof userEvent.setup>) {
+      await withoutAnchorNavigation(() => user.click(row));
+    }
+
+    async function expectClickReads(item: NotificationItem, name: RegExp, href: string) {
+      const readAt = '2026-12-21T10:00:00.000Z';
+      const held = holdAnswer(() => HttpResponse.json({ id: item.id, readAt }));
+      const reads: string[] = [];
+      server.use(
+        http.patch('*/api/notifications/:id/read', async ({ params }) => {
+          reads.push(String(params.id));
+          return held.handler();
+        }),
+      );
+      serve({ items: [item], nextCursor: null });
+      const user = userEvent.setup();
+      const { queryClient } = renderWithApi(<NotificationCenter />);
+      await user.click(screen.getByRole('button', { name: /^Notifications/ }));
+
+      const row = await screen.findByRole('menuitem', { name });
+      expect(row).toHaveAttribute('href', href);
+      await clickLink(row, user);
+
+      // The answer is still held: opening the row already sent the read, it did not wait for it.
+      await held.asked;
+      expect(reads).toEqual([item.id]);
+      held.answer();
+      await waitFor(() => {
+        expect(queryClient.isMutating()).toBe(0);
+      });
+    }
+
+    it('marks a mention of a channel message read when opened', async () => {
+      await expectClickReads(
+        mention('00000000-0000-7000-8000-000000000101'),
+        /^Ann mentioned you in #general/,
+        `/workspaces/team/channels/${CHANNEL}?message=${MESSAGE}`,
+      );
+    });
+
+    it('marks a mention of a thread reply read when opened', async () => {
+      const base = mention('00000000-0000-7000-8000-000000000102').message;
+      if (base === null) throw new Error('the mention fixture must have a message');
+      await expectClickReads(
+        mention('00000000-0000-7000-8000-000000000102', {
+          entityId: REPLY,
+          payload: {
+            channelId: CHANNEL,
+            messageId: REPLY,
+            parentId: MESSAGE,
+            authorId: ANN,
+            kind: 'USER',
+          },
+          message: { ...base, id: REPLY, parentId: MESSAGE },
+        }),
+        /^Ann mentioned you in #general/,
+        `/workspaces/team/channels/${CHANNEL}?message=${REPLY}&thread=${MESSAGE}`,
+      );
+    });
+
+    it('marks a thread digest read when opened', async () => {
+      await expectClickReads(
+        digest('00000000-0000-7000-8000-000000000103'),
+        /^3 new replies in a thread in #general/,
+        `/workspaces/team/channels/${CHANNEL}?message=${REPLY}&thread=${MESSAGE}`,
+      );
+    });
+
+    it.each(['task_assigned', 'task_blocked', 'task_due_soon'] as const)(
+      'marks %s read when opened',
+      async (type) => {
+        const rowName = {
+          task_assigned: /^Ann assigned you WEB-7/,
+          task_blocked: /^Ann blocked WEB-7/,
+          task_due_soon: /^WEB-7 is due/,
+        } as const;
+        await expectClickReads(
+          taskItem(type, { id: '00000000-0000-7000-8000-000000000104' }),
+          rowName[type],
+          '/workspaces/team/projects/WEB/tasks/WEB-7',
+        );
+      },
+    );
+
+    it('marks a standup reminder read when opened', async () => {
+      await expectClickReads(
+        reminder('00000000-0000-7000-8000-000000000105', {
+          configId: ANN,
+          runId: ANN,
+          projectId: ANN,
+          localDate: '2026-12-10',
+          workspaceSlug: 'team',
+          projectKey: 'WEB',
+        }),
+        /^Time to fill in the standup/,
+        '/workspaces/team/projects/WEB/standups/2026-12-10',
+      );
+    });
+
+    it('marks a linked row read when it is selected from the keyboard', async () => {
+      const item = mention('00000000-0000-7000-8000-000000000106');
+      const reads: string[] = [];
+      server.use(
+        http.patch('*/api/notifications/:id/read', ({ params }) => {
+          reads.push(String(params.id));
+          return HttpResponse.json({ id: params.id, readAt: '2026-12-21T10:00:00.000Z' });
+        }),
+      );
+      serve({ items: [item], nextCursor: null });
+      const user = await openCenter();
+      const row = await screen.findByRole('menuitem', { name: /^Ann mentioned you/ });
+
+      for (let step = 0; step < 6 && document.activeElement !== row; step += 1) {
+        await user.keyboard('{ArrowDown}');
+      }
+      expect(row).toHaveFocus();
+      await withoutAnchorNavigation(() => user.keyboard('{Enter}'));
+
+      await waitFor(() => {
+        expect(reads).toEqual([item.id]);
+      });
+    });
+
+    it('does not mark an already read row again when opened', async () => {
+      const item = mention('00000000-0000-7000-8000-000000000107', {
+        readAt: '2026-12-21T09:00:00.000Z',
+      });
+      const reads: string[] = [];
+      server.use(
+        http.patch('*/api/notifications/:id/read', ({ params }) => {
+          reads.push(String(params.id));
+          return HttpResponse.json({ id: params.id, readAt: item.readAt });
+        }),
+      );
+      serve({ items: [item], nextCursor: null });
+      const user = await openCenter();
+
+      await clickLink(await screen.findByRole('menuitem', { name: /^Ann mentioned you/ }), user);
+
+      expect(reads).toEqual([]);
+    });
   });
 
   it('shows the fallback view for a type this build does not know', async () => {

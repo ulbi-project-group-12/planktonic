@@ -112,6 +112,7 @@ export function ThreadPanel({
     panelRef.current?.focus({ preventScroll: true });
   }, []);
   const [deleting, setDeleting] = useState<ThreadReplyResponse | null>(null);
+  const unavailable = hasApiStatus(thread.error, 404) || hasApiStatus(thread.error, 403);
   const memberNames = useMemo(
     () => new Map((members.data ?? []).map((member) => [member.userId, member.name])),
     [members.data],
@@ -124,7 +125,11 @@ export function ThreadPanel({
   const nameOf = (userId: string) => memberNames.get(userId) ?? tFeed('unknownAuthor');
 
   const replies = thread.data?.replies;
-  const { shownId: highlightedId, isSeeking } = useReplyTarget(thread, targetReplyId, panelRef);
+  const {
+    shownId: highlightedId,
+    isSeeking,
+    missing: targetMissing,
+  } = useReplyTarget(thread, targetReplyId, panelRef);
   // The feed's merge, reused: confirmed replies, then this client's unconfirmed ones. The row
   // types only need the fields replies share with channel messages.
   const rows = useMemo(
@@ -326,7 +331,8 @@ export function ThreadPanel({
   };
 
   const root = thread.data?.root;
-  const notFound = hasApiStatus(thread.error, 404) || hasApiStatus(thread.error, 403);
+  // A refusal replaces the thread; a confirmation that was open for one of its replies goes too.
+  const activeDeleting = unavailable ? null : deleting;
 
   return (
     <aside
@@ -370,12 +376,12 @@ export function ThreadPanel({
               <div className="flex justify-center py-6" role="status" aria-label={t('loading')}>
                 <Spinner />
               </div>
-            ) : thread.isError && !thread.data ? (
+            ) : thread.isError && (!thread.data || unavailable) ? (
               <div className="flex flex-col items-start gap-2 py-4">
                 <Typography color="text-secondary">
-                  {notFound ? t('notFound') : t('loadFailed')}
+                  {unavailable ? t('notFound') : t('loadFailed')}
                 </Typography>
-                {notFound ? null : (
+                {unavailable ? null : (
                   <Button
                     type="button"
                     variant="secondary"
@@ -423,6 +429,7 @@ export function ThreadPanel({
             ) : null}
           </div>
         </div>
+        {targetMissing ? <MissingReplyNotice key={targetReplyId} /> : null}
         {follow.newCount > 0 ? (
           // Over the list, not in it: it must not move a row as it comes and goes.
           <div className="absolute bottom-3 left-1/2 flex w-max max-w-full -translate-x-1/2 flex-col items-center gap-1">
@@ -455,7 +462,7 @@ export function ThreadPanel({
           </div>
         ) : null}
       </div>
-      {root ? (
+      {root && !unavailable ? (
         <MessageComposer
           channelId={channelId}
           channelName=""
@@ -473,9 +480,11 @@ export function ThreadPanel({
       <ReplyDeleteDialog
         channelId={channelId}
         rootId={rootId}
-        reply={deleting}
+        reply={activeDeleting}
         foreignAuthorName={
-          deleting && deleting.authorId !== currentUserId ? nameOf(deleting.authorId) : undefined
+          activeDeleting && activeDeleting.authorId !== currentUserId
+            ? nameOf(activeDeleting.authorId)
+            : undefined
         }
         onClose={() => {
           setDeleting(null);
@@ -485,34 +494,71 @@ export function ThreadPanel({
   );
 }
 
+/** Why a linked reply is not highlighted, over the list so that its arrival moves no row. */
+function MissingReplyNotice() {
+  const tFeed = useTranslations('chat.feed');
+  const [dismissed, setDismissed] = useState(false);
+  if (dismissed) return null;
+  return (
+    <div
+      role="status"
+      className="absolute top-3 right-3 left-3 z-10 flex items-start gap-2 rounded-button border border-line bg-surface px-3 py-2 shadow-md"
+    >
+      <Typography size="caption" color="text-secondary" className="min-w-0 flex-1">
+        {tFeed('linkNotFound')}
+      </Typography>
+      <Button
+        type="button"
+        size="s"
+        variant="subtle"
+        className="shrink-0"
+        onClick={() => {
+          setDismissed(true);
+        }}
+      >
+        {tFeed('linkNotFoundDismiss')}
+      </Button>
+    </div>
+  );
+}
+
 /**
  * Brings the reply a link names into view (UL-841): reads the thread's pages forward until it is
  * loaded, scrolls to it once and returns its id for the highlight, and whether it is still on the
- * way there. A failed page stops the search, and a reply that is not in the thread leaves the panel
- * as it is. The keyboard focus moves to the reply only from the panel itself, never away from where
- * the user has put it.
+ * way there. A failed page stops the search; a reply that is absent when the thread's last page has
+ * been read is reported as missing. The keyboard focus moves to the reply only from the panel
+ * itself, never away from where the user has put it.
  */
 function useReplyTarget(
   {
     data,
     hasNextPage,
+    isError,
     isFetching,
     isFetchNextPageError,
     fetchNextPage,
   }: ReturnType<typeof useThread>,
   targetId: string | null,
   panelRef: RefObject<HTMLElement | null>,
-): { shownId: string | null; isSeeking: boolean } {
+): { shownId: string | null; isSeeking: boolean; missing: boolean } {
   const [shownId, setShownId] = useState<string | null>(null);
   const found = data?.replies.some((reply) => reply.id === targetId) ?? false;
   const pending = targetId !== null && shownId !== targetId;
+  const missing =
+    targetId !== null &&
+    data != null &&
+    !isError &&
+    !found &&
+    !hasNextPage &&
+    !isFetching &&
+    !isFetchNextPageError;
 
   useEffect(() => {
-    if (!pending || found || !hasNextPage || isFetching || isFetchNextPageError) return;
+    if (!pending || found || !hasNextPage || isError || isFetching) return;
     void fetchNextPage();
     // `data`: on a fast answer the start and the end of a read reach React in one render, where
     // nothing but the new page tells that another one may be needed.
-  }, [pending, found, data, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
+  }, [pending, found, data, hasNextPage, isError, isFetching, fetchNextPage]);
 
   useEffect(() => {
     if (!pending || !found) return undefined;
@@ -536,6 +582,7 @@ function useReplyTarget(
     shownId: shownId === targetId ? shownId : null,
     // Not for ever: the reply may not be in the thread, or a page may not come.
     isSeeking: pending && (found || (hasNextPage && !isFetchNextPageError)),
+    missing,
   };
 }
 

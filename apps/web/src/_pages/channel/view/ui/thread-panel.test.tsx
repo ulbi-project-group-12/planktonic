@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
@@ -10,6 +10,7 @@ import {
 } from '@app/contracts';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
+import { threadQueryKey } from '../model/thread';
 import { type ReplyEdit, ThreadPanel } from './thread-panel';
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
@@ -103,6 +104,8 @@ function Host({ targetReplyId }: { targetReplyId: string | null }) {
 const panel = (targetReplyId: string | null) => <Host targetReplyId={targetReplyId} />;
 
 const rowOf = (text: string) => screen.getByText(text).closest('article');
+const LINK_NOT_FOUND =
+  'This message was not found. It may have been deleted, or you have no access to it.';
 
 let scrollIntoView: MockInstance;
 
@@ -153,6 +156,42 @@ describe('ThreadPanel: a linked reply (UL-841)', () => {
     expect(await screen.findByText('reply 2')).toBeInTheDocument();
     expect(asked).toEqual([0]);
     expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('says when the linked reply is absent from a short thread, outside the moving rows', async () => {
+    const asked = serveThread(2);
+    const user = userEvent.setup();
+    renderWithApi(panel(replyId(5)));
+
+    const text = await screen.findByText(LINK_NOT_FOUND);
+    expect(text.closest('[role="log"]')).toBeNull();
+    expect(screen.getByText('reply 2')).toBeInTheDocument();
+    expect(asked).toEqual([0]);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByText(LINK_NOT_FOUND)).not.toBeInTheDocument();
+  });
+
+  it('reads every page before saying that the linked reply is absent', async () => {
+    const asked = serveThread(9);
+    renderWithApi(panel(replyId(20)));
+
+    expect(await screen.findByText(LINK_NOT_FOUND)).toBeInTheDocument();
+    expect(screen.getByText('reply 9')).toBeInTheDocument();
+    expect(asked).toEqual([0, 2, 4, 6, 8]);
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it('does not say that the reply is absent when a page fails', async () => {
+    const asked = serveThread(9, 2);
+    renderWithApi(panel(replyId(5)));
+
+    await waitFor(() => {
+      expect(asked).toEqual([0, 2]);
+    });
+    expect(await screen.findByRole('button', { name: 'Load more replies' })).toBeEnabled();
+    expect(screen.queryByText(LINK_NOT_FOUND)).not.toBeInTheDocument();
   });
 
   const TOKEN = `<@${AUTHOR}>`;
@@ -361,4 +400,115 @@ describe('ThreadPanel: a linked reply (UL-841)', () => {
 
     expect(await screen.findByRole('option', { name: /Boris/ })).toBeInTheDocument();
   });
+});
+
+describe('ThreadPanel: an unavailable target (UL-344)', () => {
+  const unavailable = (status: 403 | 404) =>
+    HttpResponse.json(
+      {
+        statusCode: status,
+        code: status === 404 ? 'message.not_found' : 'access.forbidden',
+        message: 'No access',
+      },
+      { status },
+    );
+
+  it.each([404, 403] as const)('says that a %s thread is not available', async (status) => {
+    server.use(
+      http.get('*/api/channels/:channelId/messages/:rootId/replies', () => unavailable(status)),
+    );
+    renderWithApi(panel(null));
+
+    expect(await screen.findByText('This message is not available.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  it.each([404, 403] as const)(
+    'replaces a loaded thread when a re-read answers %s',
+    async (status) => {
+      let lost = false;
+      server.use(
+        http.get('*/api/channels/:channelId/messages/:rootId/replies', () =>
+          lost
+            ? unavailable(status)
+            : HttpResponse.json({ root, replies: [reply(1)], hasMore: false }),
+        ),
+      );
+      const view = renderWithApi(panel(null));
+      expect(await screen.findByText('reply 1')).toBeInTheDocument();
+
+      lost = true;
+      await act(async () => {
+        await view.queryClient.invalidateQueries({ queryKey: threadQueryKey(CHANNEL, ROOT) });
+      });
+
+      expect(await screen.findByText('This message is not available.')).toBeInTheDocument();
+      expect(screen.queryByText('reply 1')).not.toBeInTheDocument();
+      // A refusal is not a failed re-read: nothing of the thread stays interactive behind it.
+      expect(screen.queryByPlaceholderText('Reply…')).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([404, 403] as const)(
+    'does not call the linked reply missing over a thread whose re-read answers %s',
+    async (status) => {
+      let lost = false;
+      server.use(
+        http.get('*/api/channels/:channelId/messages/:rootId/replies', () =>
+          lost
+            ? unavailable(status)
+            : HttpResponse.json({ root, replies: [reply(1)], hasMore: false }),
+        ),
+      );
+      const view = renderWithApi(panel(replyId(20)));
+      expect(await screen.findByText('reply 1')).toBeInTheDocument();
+      expect(await screen.findByText(LINK_NOT_FOUND)).toBeInTheDocument();
+
+      lost = true;
+      await act(async () => {
+        await view.queryClient.invalidateQueries({ queryKey: threadQueryKey(CHANNEL, ROOT) });
+      });
+
+      expect(await screen.findByText('This message is not available.')).toBeInTheDocument();
+      expect(screen.queryByText(LINK_NOT_FOUND)).not.toBeInTheDocument();
+    },
+  );
+
+  it.each([404, 403] as const)(
+    'closes an open delete confirmation when a re-read answers %s',
+    async (status) => {
+      let lost = false;
+      server.use(
+        http.get('*/api/auth/me', () =>
+          HttpResponse.json({ id: AUTHOR, name: 'Boris', email: 'b@example.com' }),
+        ),
+        http.get('*/api/workspaces/:slug/members', () =>
+          HttpResponse.json([{ userId: AUTHOR, name: 'Boris', role: 'MEMBER' }]),
+        ),
+        http.get('*/api/channels/:channelId/messages/:rootId/replies', () =>
+          lost
+            ? unavailable(status)
+            : HttpResponse.json({ root, replies: [reply(1)], hasMore: false }),
+        ),
+      );
+      const user = userEvent.setup();
+      const view = renderWithApi(panel(null));
+      const row = (await screen.findByText('reply 1')).closest('article');
+      if (!row) throw new Error('no reply row');
+      await user.hover(row);
+      await user.click(within(row).getByRole('button', { name: 'Message actions' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+      expect(await screen.findByRole('dialog', { name: 'Delete message' })).toBeInTheDocument();
+
+      lost = true;
+      await act(async () => {
+        await view.queryClient.invalidateQueries({ queryKey: threadQueryKey(CHANNEL, ROOT) });
+      });
+
+      expect(await screen.findByText('This message is not available.')).toBeInTheDocument();
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog', { name: 'Delete message' })).not.toBeInTheDocument();
+      });
+    },
+  );
 });
