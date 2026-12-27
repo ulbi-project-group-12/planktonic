@@ -56,6 +56,8 @@ export interface AppliedPullRequestEvent {
   moves: AutomaticMoveResult | null;
   /** When the delivery reached us, if an earlier attempt of it has been here; else null. */
   retryOf: Date | null;
+  /** The delivery reached us before the repository was connected (again). */
+  beforeConnection: boolean;
 }
 
 const SNAPSHOT = {
@@ -145,7 +147,9 @@ export class PullRequestsRepository {
           });
         }
         const retryOf = marked ? receivedAt : null;
-        const result = { projectRepoId, projectId: repo.projectId, pullRequestId, retryOf };
+        const beforeConnection = receivedAt < repo.createdAt;
+        const ids = { projectRepoId, projectId: repo.projectId, pullRequestId };
+        const result = { ...ids, retryOf, beforeConnection };
         const prev = count === 1 ? null : stored;
         const next = prev ? nextSnapshot(prev, snapshot, event.action, marked) : stored;
         if (!next) {

@@ -7,6 +7,8 @@ import {
   MESSAGE_NEW_EVENT,
   type MessageNewEvent,
   MessageResponse,
+  PIN_ADDED_EVENT,
+  type PinAddedEvent,
   SearchMessagesResponseSchema,
 } from '@app/contracts';
 import { ConfigService } from '@nestjs/config';
@@ -300,6 +302,22 @@ describe('a delivery that stops and runs again (UL-330)', () => {
     const events = announced().map(({ payload }) => (payload as MessageNewEvent).message.id);
     expect(events).toEqual([read!.id, read!.id]);
   });
+
+  it('posts nothing from before a reconnect; the next event does', async () => {
+    const id = await store('opened', LOGIN);
+    vi.spyOn(PullRequestMessageRepository.prototype, 'post').mockRejectedValueOnce(
+      new Error('stopped'),
+    );
+    await expect(run(id)).rejects.toThrow();
+    await stand.prisma.projectRepo.delete({ where: { id: repo.id } });
+    repo = await connectRepository(stand.prisma, projectId);
+    await setRepo({ notifyChannelId: prs });
+    await expect(run(id, 2)).resolves.toBe('DONE');
+    expect(await stand.prisma.pullRequest.count()).toBe(1);
+    expect(await posted()).toHaveLength(0);
+    await deliver('synchronize', { at: 2, ...LOGIN });
+    expect(await posted()).toHaveLength(1);
+  });
 });
 
 describe('the notification channel (UL-330)', () => {
@@ -513,6 +531,27 @@ describe('who gets the message of a private repository (UL-330)', () => {
     await setRepo({ notifyChannelId: await channel() });
     await relay();
     expect(reader.events).toEqual([]);
+  });
+
+  it('nobody live hears of a pin in a former channel; the next read has it', async () => {
+    const app = stand.apps[0]!;
+    const client = await stand.connect(app, 'reader', { as: ids.reader });
+    const pins = recordEvents<PinAddedEvent>(client, PIN_ADDED_EVENT);
+    await open();
+    await open(3);
+    const [first, second] = await posted();
+    const reader = await as('reader');
+    const pin = async (id: string) => {
+      expect((await api(`/channels/${prs}/pins/${id}`, reader, 'PUT')).ok).toBe(true);
+    };
+    await pin(first!.id);
+    await pins.waitForCount(1);
+    await setRepo({ notifyChannelId: await channel() });
+    await pin(second!.id);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(pins.events.map((event) => event.pin.messageId)).toEqual([first!.id]);
+    const read = await api(`/channels/${prs}/pins`, reader);
+    expect(await read.text()).toContain(second!.id);
   });
 
   it(

@@ -493,8 +493,8 @@ export class MessagesService {
   /**
    * The page with the pull requests of its GITHUB messages (UL-330), read for the whole page at once
    * and only when it has any; none on a tombstone. Repository data, so the one rule decides
-   * (ADR-0011): a support session gets nothing. It is asked after the read, so a change in between
-   * counts.
+   * (ADR-0011): a support session gets nothing. What is shown is read again after it has decided, as
+   * the notification channel may have changed in between and this one may be a former one by now.
    */
   private async withPullRequests(
     rows: readonly MessageRow[],
@@ -512,8 +512,10 @@ export class MessagesService {
         visible.set(projectRepoId, await this.access.canSeeRepo(user, projectRepoId));
       }
     }
+    if (![...visible.values()].includes(true)) return messages;
+    const current = await this.repository.findPullRequests(ids);
     return messages.map((message) => {
-      const row = found.get(message.id);
+      const row = current.get(message.id);
       return row === undefined || !visible.get(row.projectRepoId)
         ? message
         : { ...message, pullRequest: pullRequestSummary(row) };

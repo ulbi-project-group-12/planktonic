@@ -154,6 +154,11 @@ describe('PullRequestMessageRepository.post', () => {
       'none',
     ],
     [
+      'its message in the current channel was deleted',
+      { record: { messages: [{ message: { ...live.message, deletedAt: new Date() } }] } },
+      'none',
+    ],
+    [
       'its former message is deleted before the lock',
       { record: { messages: [former] }, deletedMeanwhile: true },
       'none',

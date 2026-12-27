@@ -54,9 +54,13 @@ export class PinsService {
     const pin = toPinResponse(result.row);
     if (result.created) {
       if (result.row.message.kind === 'GITHUB') {
-        // Its text is repository data, which a support session never gets (UL-330).
-        const { channelId } = pin;
-        await this.realtime.publishToPeople({ channelId }, PIN_ADDED_EVENT, { pin });
+        // Its text is repository data: no support session gets it, and nobody does in a former
+        // notification channel or after a disconnect (UL-330). There the next read shows the pin.
+        const { projectRepoId } = result;
+        if (projectRepoId !== null) {
+          const scope = { channelId: pin.channelId, projectRepoId };
+          await this.realtime.publishToPeople(scope, PIN_ADDED_EVENT, { pin });
+        }
       } else {
         await this.realtime.publishToChannel(pin.channelId, PIN_ADDED_EVENT, { pin });
       }

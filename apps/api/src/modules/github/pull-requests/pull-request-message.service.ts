@@ -20,12 +20,20 @@ export class PullRequestMessageService {
    * Posts the message when it is missing and tells the open clients after the commit. A process
    * that stops in between has posted it without telling: it shows with the next read, and the retry
    * of the same delivery sends the event again (a client that has the message ignores it).
+   *
+   * Nothing for a delivery from before the connection, such as the retry of one after a disconnect
+   * and a reconnect: its pull request may be closed by now, and the message would stay.
    */
   async sync({
     projectRepoId,
     pullRequestId,
     retryOf,
-  }: Pick<AppliedPullRequestEvent, 'projectRepoId' | 'pullRequestId' | 'retryOf'>): Promise<void> {
+    beforeConnection,
+  }: Pick<
+    AppliedPullRequestEvent,
+    'projectRepoId' | 'pullRequestId' | 'retryOf' | 'beforeConnection'
+  >): Promise<void> {
+    if (beforeConnection) return;
     const result = await withoutValues(() => this.messages.post(projectRepoId, pullRequestId));
     if (result.status === 'no_author') {
       this.logger.warn(

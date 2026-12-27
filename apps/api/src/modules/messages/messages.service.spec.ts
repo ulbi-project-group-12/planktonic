@@ -514,8 +514,21 @@ describe('MessagesService', () => {
       expect(messages[1]).toMatchObject({ body: '' });
       expect(messages[1]).not.toHaveProperty('pullRequest');
       expect(messages[2]).toHaveProperty('pullRequest');
-      expect(findPullRequests).toHaveBeenCalledExactlyOnceWith([message.id, second.id]);
+      // Before and after the question, each time for the whole page.
+      const ids = [message.id, second.id];
+      expect(findPullRequests.mock.calls).toEqual([[ids], [ids]]);
       expect(canSeeRepo).toHaveBeenCalledExactlyOnceWith({ id: AUTHOR }, REPO);
+    });
+
+    it('carry none when the notification channel changes while the access is checked', async () => {
+      const { list, findPullRequests, canSeeRepo } = await page(true);
+      canSeeRepo.mockImplementation(() => {
+        findPullRequests.mockResolvedValue(new Map());
+        return Promise.resolve(true);
+      });
+      const { messages } = await list();
+      expect(messages[0]).toMatchObject({ body: 'PR text' });
+      expect(messages[0]).not.toHaveProperty('pullRequest');
     });
 
     it('carry none for who does not', async () => {

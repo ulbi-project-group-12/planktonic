@@ -267,7 +267,8 @@ read, as a `GET` that ran just before would have. What else follows such a chang
 - what a support session must not see even in a `PUBLIC` channel goes through `publishToPeople`
   (UL-330) instead: the same readers without the support sessions, and, for the data of a connected
   repository, nobody once the channel is not its notification channel any more. Today that is
-  `message:new` of a pull request message and `pin:added` of one;
+  `message:new` of a pull request message and `pin:added` of one (it can be pinned in a former channel
+  too; the next read of the pins shows it);
 - a new direct message sends `direct-messages:changed { workspaceSlug, channelId }` through
   `publishToChannel` of that DM, so only its two participants get it and refetch their DM list
   and that DM. Removing a member from the workspace and their joining back (an accepted invite)
@@ -638,7 +639,8 @@ the deliveries of a repository through one at a time, so two of them never both 
 - No channel, or an archived one: no message, and the delivery is `DONE`. After a change of the channel
   the next event posts a message in the new one, and the old message stays where it is; when the first
   channel is chosen again, its message is the current one again. A repository that
-  is disconnected and connected again announces its open pull requests anew, as their records are new.
+  is disconnected and connected again announces its open pull requests anew, as their records are new,
+  with their next event: a delivery that reached us before the connection posts nothing.
 - Once somebody has deleted a message of a pull request, in whichever channel, no other is posted. A
   message that is live in the current channel stays. Later events do not change the text (UL-331).
 - `author_id` needs a person, so it names a stand-in: who connected the repository, else a project admin,

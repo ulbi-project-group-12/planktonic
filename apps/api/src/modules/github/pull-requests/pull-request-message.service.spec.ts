@@ -50,8 +50,8 @@ function setup(result: PullRequestMessageResult) {
     { post } as unknown as PullRequestMessageRepository,
     { publishToPeople } as unknown as RealtimePublisher,
   );
-  const sync = (retryOf: Date | null = null) =>
-    service.sync({ projectRepoId: 'repo', pullRequestId: 'pr', retryOf });
+  const sync = (retryOf: Date | null = null, beforeConnection = false) =>
+    service.sync({ projectRepoId: 'repo', pullRequestId: 'pr', retryOf, beforeConnection });
   return { post, publishToPeople, sync };
 }
 
@@ -88,6 +88,13 @@ describe('PullRequestMessageService', () => {
       expect(publishToPeople).not.toHaveBeenCalled();
     }
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('posts nothing for a delivery from before the connection', async () => {
+    const { post, publishToPeople, sync } = setup({ status: 'posted', row, pullRequest });
+    await sync(null, true);
+    expect(post).not.toHaveBeenCalled();
+    expect(publishToPeople).not.toHaveBeenCalled();
   });
 
   it('fails without the text of the error, which can quote the title', async () => {

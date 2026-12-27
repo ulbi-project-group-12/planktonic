@@ -36,6 +36,7 @@ function setup(applied: boolean | null = true, dropped = 0, noColumn = false) {
             projectId: 'project-1',
             pullRequestId: 'record',
             retryOf: null,
+            beforeConnection: false,
             links,
             moves: { moved: ['task-1'], noColumn },
           },
