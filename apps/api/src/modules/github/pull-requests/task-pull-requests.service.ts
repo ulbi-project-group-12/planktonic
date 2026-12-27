@@ -25,16 +25,22 @@ export class TaskPullRequestsService {
     taskKey: string,
     userId: string,
   ): Promise<ListTaskPullRequestsResponse> {
-    const { user, task } = await this.tasks.requireReadableTask(slug, key, taskKey, userId);
+    const { user, task, projectId } = await this.tasks.requireReadableTask(
+      slug,
+      key,
+      taskKey,
+      userId,
+    );
     const links = await this.links.listByTask(task.id);
-    // A project has one repository, and its pull requests go with the connection: one question.
-    const projectRepoId = links[0]?.pullRequest.projectRepoId;
-    if (projectRepoId === undefined || !(await this.access.canSeeRepo(user, projectRepoId))) {
+    // A project has one repository. The right is asked also when nothing is linked: otherwise the
+    // time of an empty answer would tell a person without it that something is.
+    const connection = await this.links.findConnection(projectId);
+    if (!connection || !(await this.access.canSeeRepo(user, connection.id))) {
       return { pullRequests: [] };
     }
     return {
       pullRequests: links
-        .filter(({ pullRequest }) => pullRequest.projectRepoId === projectRepoId)
+        .filter(({ pullRequest }) => pullRequest.projectRepoId === connection.id)
         .map(({ source, drives, manual, pullRequest }) => ({
           ...pullRequestSummary(pullRequest),
           source,

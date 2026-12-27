@@ -187,11 +187,13 @@ describe('the pull requests of a task (UL-333)', () => {
     await expect(list('member')).resolves.toHaveLength(1);
   });
 
-  it('is 404 for whoever cannot open the task, and the right ends with the next request', async () => {
+  it('refuses whoever cannot open the task, and the right ends with the next request', async () => {
     await deliver('opened', WEB_1);
-    for (const who of ['manager', 'outsider'] as const) {
-      expect((await read({ who })).status).toBe(404);
+    // A workspace admin sees the project but none of its tasks, one that does not exist included.
+    for (const task of ['WEB-1', 'WEB-99']) {
+      expect((await read({ who: 'manager' }, task)).status).toBe(403);
     }
+    expect((await read({ who: 'outsider' })).status).toBe(404);
     expect((await read({}, 'WEB-99')).status).toBe(404);
     await stand.prisma.channelMember.deleteMany({ where: { channelId, userId: ids.reader } });
     await expect(read({ replica: 1 })).resolves.toEqual(NONE);
@@ -289,7 +291,7 @@ describe('the signal on the sockets (UL-333)', () => {
         ...(token !== undefined && { token }),
       }),
       TASK_PULL_REQUESTS_CHANGED_EVENT,
-      TaskPullRequestsChangedEvent.parse,
+      (payload) => TaskPullRequestsChangedEvent.parse(payload),
     );
   /** A stray event would have arrived by then. */
   const settle = () => new Promise((resolve) => setTimeout(resolve, 500));

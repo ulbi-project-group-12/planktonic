@@ -181,6 +181,7 @@ describe('TaskPullRequests (UL-333)', () => {
     changed(['WEB-1', 'WEB-120']);
     changed(['WEB-12'], { ...project, projectKey: 'APP' });
     changed(null, { ...project, workspaceSlug: 'other' });
+    changed(null, { ...project, projectKey: 'APP' });
     await settle();
     expect(reads).toHaveLength(0);
     changed(['WEB-1', 'WEB-12']);
@@ -189,6 +190,21 @@ describe('TaskPullRequests (UL-333)', () => {
     expect(shown()).toBeInTheDocument();
     reads[0]!([pullRequest({ title: 'Renamed' })]);
     expect(await screen.findByRole('link', { name: 'Renamed' })).toBeInTheDocument();
+  });
+
+  it('ignores an invalid signal with a warning', async () => {
+    const { changed, show, reads } = open();
+    await show(pullRequest());
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    changed([]);
+    await settle();
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      'task:pull-requests:changed: ignored an invalid payload',
+      expect.anything(),
+    );
+    warn.mockRestore();
+    expect(reads).toHaveLength(0);
+    expect(shown()).toBeInTheDocument();
   });
 
   it('asks at most once more for a series of signals, and drops the answer from before them', async () => {

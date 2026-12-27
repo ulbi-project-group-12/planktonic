@@ -75,7 +75,7 @@ const row = (number: number, change: object = {}) => ({
   },
 });
 
-function reader(rows: object[], sees = true) {
+function reader(rows: object[], sees = true, connection: string | null = 'connection') {
   const order: string[] = [];
   const canSeeRepo = vi.fn(() => {
     order.push('access');
@@ -83,13 +83,16 @@ function reader(rows: object[], sees = true) {
   });
   const service = new TaskPullRequestsService(
     {
-      requireReadableTask: () => Promise.resolve({ user: { id: 'ann' }, task: { id: 'task' } }),
+      requireReadableTask: () =>
+        Promise.resolve({ user: { id: 'ann' }, task: { id: 'task' }, projectId: 'project' }),
     } as unknown as TasksService,
     {
       listByTask: () => {
         order.push('read');
         return Promise.resolve(rows);
       },
+      findConnection: (projectId: string) =>
+        Promise.resolve(projectId === 'project' && connection !== null ? { id: connection } : null),
     } as unknown as TaskPullRequestsRepository,
     { canSeeRepo } as unknown as AccessService,
   );
@@ -124,5 +127,18 @@ describe('TaskPullRequestsService (UL-333)', () => {
     const empty = { pullRequests: [] };
     await expect(reader([row(2)], false).list()).resolves.toEqual(empty);
     await expect(reader([]).list()).resolves.toEqual(empty);
+    await expect(reader([], false, null).list()).resolves.toEqual(empty);
+  });
+
+  it('asks for the right also when nothing is linked, so the time of the answer tells nothing', async () => {
+    const { list, canSeeRepo, order } = reader([], false);
+    await list();
+    expect(order).toEqual(['read', 'access']);
+    expect(canSeeRepo).toHaveBeenCalledExactlyOnceWith({ id: 'ann' }, 'connection');
+  });
+
+  it('leaves out a pull request of a connection it did not ask about', async () => {
+    const { list } = reader([row(2, { projectRepoId: 'former' }), row(3)]);
+    expect((await list()).pullRequests.map(({ number }) => number)).toEqual([3]);
   });
 });

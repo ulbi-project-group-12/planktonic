@@ -30,6 +30,11 @@ export class TaskPullRequestsRepository {
     });
   }
 
+  /** The repository connected to the project now, by its connection. */
+  findConnection(projectId: string): Promise<{ id: string } | null> {
+    return this.prisma.projectRepo.findUnique({ where: { projectId }, select: { id: true } });
+  }
+
   /** The tasks linked to these pull requests now, and `taskIds`, all of one project. */
   findSignalTasks(
     projectId: string,
