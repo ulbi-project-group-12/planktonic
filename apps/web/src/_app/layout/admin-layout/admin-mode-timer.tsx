@@ -12,10 +12,9 @@ import {
   useApiErrorText,
 } from '@/shared/api';
 import { Button, Typography } from '@/shared/ui';
+import { EXPIRED_RECHECK_MS } from './use-mode-lapsed';
 
 const TICK_MS = 1_000;
-/** After the local deadline, re-probe this often while the api (its clock) still says active. */
-const EXPIRED_RECHECK_MS = 5_000;
 
 function formatRemaining(ms: number): string {
   const totalSeconds = Math.floor(ms / 1000);
@@ -80,7 +79,7 @@ export function AdminModeTimer() {
   if (expiresAt === undefined || expiresAt === null) return null;
 
   return (
-    <div className="flex shrink-0 items-center gap-3">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
       <Typography as="p" size="body-s" color="text-secondary">
         {t('remaining', { time: formatRemaining(remaining) })}
       </Typography>

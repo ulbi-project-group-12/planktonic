@@ -45,6 +45,7 @@ Prisma этого не выражает. Делается raw SQL в файле 
 - `CHECK` «есть канал или проект» и «`message_ids` не NULL» на `ai_chunks` (UL-387);
 - `CHECK` «заполнен ровно один владелец» на `attachments`;
 - частичный индекс `WHERE processed_at IS NULL` на `outbox`;
+- частичный индекс по коммиту из `payload` на `github_deliveries` для завершённых `check_suite` (UL-1033);
 - `COLLATE "C"` у `position` (канбан);
 - `CHECK` «актор-пользователь назван» и формат `action` на `audit_log`, триггер `audit_log_append_only`, запрещающий `UPDATE` и `DELETE` (UL-542).
 - триггер `push_devices_drop_on_session_revoke` на `sessions`: когда сессии ставят `revoked_at`, её строки `push_devices` удаляются в той же транзакции, каким бы путём сессия ни завершилась (UL-496);

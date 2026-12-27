@@ -1,5 +1,5 @@
 import type { ServerToClientEvents } from '@app/contracts';
-import type { TaskReadersScope } from './relay-message.js';
+import type { PeopleScope, TaskReadersScope } from './relay-message.js';
 
 /**
  * Emits to the sockets of this api replica only (UL-259): the receiving end of the worker's relay.
@@ -20,6 +20,13 @@ export abstract class LocalRealtimeEmitter {
   /** Reads the channel's reader sessions (ADR-0006) and emits to those on this replica. */
   abstract emitLocalToChannel(
     channelId: string,
+    event: keyof ServerToClientEvents,
+    payload: unknown,
+  ): Promise<void>;
+
+  /** Reads the sessions of the scope's people (UL-330) and emits to those on this replica. */
+  abstract emitLocalToPeople(
+    scope: PeopleScope,
     event: keyof ServerToClientEvents,
     payload: unknown,
   ): Promise<void>;

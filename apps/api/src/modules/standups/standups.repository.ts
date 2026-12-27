@@ -86,17 +86,26 @@ export class StandupsRepository {
     });
   }
 
-  /** The project's active PUBLIC channels and the configured channel, by name. */
+  /**
+   * The project's active PUBLIC channels and the configured channel, by name. The configured one
+   * comes whatever it is, with what its access check needs: the caller decides who may know it.
+   */
   listChannels(projectId: string, configuredId: string | null) {
     return this.prisma.channel.findMany({
       where: {
-        projectId,
         OR: [
-          { type: 'PUBLIC', archivedAt: null },
+          { projectId, type: 'PUBLIC', archivedAt: null },
           ...(configuredId === null ? [] : [{ id: configuredId }]),
         ],
       },
-      select: { id: true, name: true, archivedAt: true },
+      select: {
+        id: true,
+        name: true,
+        type: true,
+        workspaceId: true,
+        projectId: true,
+        archivedAt: true,
+      },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
     });
   }

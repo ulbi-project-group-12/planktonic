@@ -24,3 +24,9 @@ export {
   MOCK_ADMIN_RATE_LIMITED_CODE,
   type MockAdminOptions,
 } from './admin';
+export {
+  mockAdminUser,
+  mockAdminWorkspace,
+  type MockAdminUser,
+  type MockAdminWorkspace,
+} from './admin-directory';

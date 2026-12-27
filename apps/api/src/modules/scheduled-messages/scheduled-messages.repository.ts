@@ -32,6 +32,18 @@ const LISTED: ScheduledMessageStatus[] = [
 /** Why a change to the author's own scheduled message did not apply. */
 export type ScheduledChangeRefusal = 'not_found' | 'sending';
 
+/**
+ * The sender no longer holds the version it claimed (UL-590): it froze, the sweep released the
+ * message, and the author or another sender moved it on. Thrown inside the insert's transaction, so
+ * the message rolls back. Not an `HttpException`: nobody is answered with it.
+ */
+export class SendSupersededError extends Error {
+  constructor() {
+    super('The scheduled message was released and changed while it was being sent');
+    this.name = 'SendSupersededError';
+  }
+}
+
 /** Prisma's error code for a unique-constraint violation. */
 const UNIQUE_VIOLATION = 'P2002';
 
@@ -85,8 +97,11 @@ export class ScheduledMessagesRepository {
     return this.prisma.scheduledMessage.findFirst({ where: { id, authorId } });
   }
 
-  findById(id: string): Promise<ScheduledMessageRow | null> {
-    return this.prisma.scheduledMessage.findUnique({ where: { id } });
+  /** The message if exactly this `version` was sent; null when it was not, or another one was. */
+  findSent(id: string, version: number): Promise<ScheduledMessageRow | null> {
+    return this.prisma.scheduledMessage.findFirst({
+      where: { id, version, status: ScheduledMessageStatus.SENT },
+    });
   }
 
   /** The author's unsent scheduled messages, soonest first. */
@@ -147,10 +162,12 @@ export class ScheduledMessagesRepository {
   /**
    * Claims a due message for the job queued for `version`. A retry of the same job, after a crash
    * mid-send or a transient error, finds it SENDING and claims it again: the send itself is
-   * idempotent on `clientMsgId`. Null when the job is stale (edited, moved, deleted, sent).
+   * idempotent on `clientMsgId` and marks only the claimed version (`markSentIn`). Null when the
+   * job is stale (edited, moved, deleted, sent). The row comes from the UPDATE itself, as in
+   * `claimForSendNow`: a second read could return the version and text of a later claim (UL-590).
    */
   async claimForJob(id: string, version: number): Promise<ScheduledMessageRow | null> {
-    const { count } = await this.prisma.scheduledMessage.updateMany({
+    const [row] = await this.prisma.scheduledMessage.updateManyAndReturn({
       where: {
         id,
         version,
@@ -158,7 +175,7 @@ export class ScheduledMessagesRepository {
       },
       data: { status: ScheduledMessageStatus.SENDING },
     });
-    return count === 0 ? null : this.findById(id);
+    return row ?? null;
   }
 
   /**
@@ -174,13 +191,11 @@ export class ScheduledMessagesRepository {
   ): Promise<{ row: ScheduledMessageRow; previous: ScheduledMessageRow } | ScheduledChangeRefusal> {
     const current = await this.findOwn(id, authorId);
     if (current === null) return 'not_found';
-    const { count } = await this.prisma.scheduledMessage.updateMany({
+    const [row] = await this.prisma.scheduledMessage.updateManyAndReturn({
       where: { id, authorId, version: current.version, status: { in: EDITABLE } },
       data: { status: ScheduledMessageStatus.SENDING, sendAt: now, version: { increment: 1 } },
     });
-    if (count === 0) return this.refusal(id, authorId);
-    const row = await this.findById(id);
-    if (row === null) return 'not_found';
+    if (row === undefined) return this.refusal(id, authorId);
     return { row, previous: current };
   }
 
@@ -210,18 +225,56 @@ export class ScheduledMessagesRepository {
     return count === 1;
   }
 
-  async markSent(id: string, messageId: string): Promise<void> {
-    await this.prisma.scheduledMessage.updateMany({
-      where: { id, status: ScheduledMessageStatus.SENDING },
-      data: { status: ScheduledMessageStatus.SENT, messageId, failureCode: null },
-    });
+  /**
+   * Marks the claimed `version` sent. False when it changed nothing: that version is marked already
+   * or is no longer this sender's (UL-590); `findSent` tells the two apart.
+   */
+  markSent(id: string, version: number, messageId: string): Promise<boolean> {
+    return this.markSentWith(this.prisma, id, version, messageId);
   }
 
-  async markFailed(id: string, failureCode: string): Promise<void> {
-    await this.prisma.scheduledMessage.updateMany({
-      where: { id, status: ScheduledMessageStatus.SENDING },
+  /**
+   * Marks the claimed version sent inside the transaction that has just inserted its message, or
+   * throws `SendSupersededError`, which rolls the message back (UL-590). The conditional UPDATE is
+   * the whole check: it locks the row, and after a wait Postgres tests the condition again. So an
+   * edit, a delete, a release or another claim either came first, and nothing is published, or waits
+   * and finds the row SENT. Lock order: the channel row (held by the insert), then this one; every
+   * other writer of `scheduled_messages` locks only this one.
+   */
+  async markSentIn(
+    tx: Prisma.TransactionClient,
+    claimed: { id: string; version: number; authorId: string; clientMsgId: string },
+  ): Promise<void> {
+    const { authorId, clientMsgId } = claimed;
+    const message = await tx.message.findUniqueOrThrow({
+      where: { authorId_clientMsgId: { authorId, clientMsgId } },
+      select: { id: true },
+    });
+    if (!(await this.markSentWith(tx, claimed.id, claimed.version, message.id))) {
+      throw new SendSupersededError();
+    }
+  }
+
+  private async markSentWith(
+    client: Prisma.TransactionClient,
+    id: string,
+    version: number,
+    messageId: string,
+  ): Promise<boolean> {
+    const { count } = await client.scheduledMessage.updateMany({
+      where: { id, version, status: ScheduledMessageStatus.SENDING },
+      data: { status: ScheduledMessageStatus.SENT, messageId, failureCode: null },
+    });
+    return count === 1;
+  }
+
+  /** Marks the claimed `version` failed; false when it is no longer this sender's (UL-590). */
+  async markFailed(id: string, version: number, failureCode: string): Promise<boolean> {
+    const { count } = await this.prisma.scheduledMessage.updateMany({
+      where: { id, version, status: ScheduledMessageStatus.SENDING },
       data: { status: ScheduledMessageStatus.FAILED, failureCode },
     });
+    return count === 1;
   }
 
   /** Pending messages already due: the sweep queues them again in case their job was lost. */
@@ -248,8 +301,9 @@ export class ScheduledMessagesRepository {
 
   /**
    * Puts an abandoned SENDING message back to PENDING under a new version, so the job that
-   * abandoned it (if it ever runs again) does nothing and the new one sends it. Sending it twice
-   * is still harmless: the message's `clientMsgId` finds the one already created. Null when it is
+   * abandoned it (if it ever runs again) does nothing and the new one sends it. A sender that only
+   * froze and wakes up later is fenced by the same version: its insert rolls back (`markSentIn`), and
+   * if it had committed first, the message's `clientMsgId` finds that one. Null when it is
    * no longer that stale version (it moved on meanwhile), and also when it was changed again right
    * after the release (an edit or move wrote a newer version): that version is queued by the
    * change itself, for its own time, and is not this release's to send.
@@ -269,8 +323,8 @@ export class ScheduledMessagesRepository {
     });
   }
 
-  /** After a refused conditional change: gone, or claimed by a send meanwhile. */
-  private async refusal(id: string, authorId: string): Promise<ScheduledChangeRefusal> {
+  /** After a refused conditional change or a lost claim: gone, or taken by a send meanwhile. */
+  async refusal(id: string, authorId: string): Promise<ScheduledChangeRefusal> {
     const row = await this.findOwn(id, authorId);
     if (row === null || row.status === ScheduledMessageStatus.SENT) return 'not_found';
     // FAILED or PENDING again: edited concurrently. The author sees it as "being changed".

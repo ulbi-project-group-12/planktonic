@@ -46,6 +46,8 @@ model Channel {
   standupConfigs    StandupConfig[]
   files             File[]
   aiChunks          AiChunk[]
+  voiceAccessStates VoiceAccessState[]
+  notifiedRepos     ProjectRepo[]
 
   @@index([workspaceId])
   @@index([projectId])

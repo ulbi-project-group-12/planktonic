@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { AiCitation } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
+import { visibleMessageText } from '../messages/support-view.js';
 import { AiSourcesRepository } from './ai-sources.repository.js';
 
 /** How much of a source a citation shows. */
@@ -43,7 +44,9 @@ export class AiCitationAccess {
         ...base,
         state: 'AVAILABLE',
         url: `/workspaces/${message.channel.workspace.slug}/channels/${message.channelId}?message=${message.id}${thread}`,
-        text: message.bodyText.slice(0, AI_CITATION_TEXT_MAX_LENGTH).toWellFormed(),
+        text: visibleMessageText(message.kind, message.bodyText)
+          .slice(0, AI_CITATION_TEXT_MAX_LENGTH)
+          .toWellFormed(),
       };
     });
   }

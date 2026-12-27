@@ -42,6 +42,6 @@ import { TasksService } from './tasks.service.js';
     TaskNumbersService,
     TaskNumbersRepository,
   ],
-  exports: [TasksRepository, TaskNumbersService, TaskNumbersRepository],
+  exports: [TasksRepository, TasksService, TaskNumbersService, TaskNumbersRepository],
 })
 export class TasksModule {}

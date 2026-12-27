@@ -32,9 +32,11 @@ import {
   setRefreshHandler,
   tokenSessionId,
   tokenUserId,
+  type RefreshReason,
   type RefreshResult,
 } from './http-client';
 import { bumpSessionGeneration, getSessionGeneration } from './session-generation';
+import { endRefreshPause, pauseRefresh, refreshPauseLeft } from './refresh-pause';
 import { routes } from '@/shared/config';
 import { clearStoredSends } from './outbox-storage';
 import { forgetPushSubscription, rebindPushSubscription } from './push-binding';
@@ -102,6 +104,7 @@ export function assertNotedSession(variables: object): void {
 
 let refreshPromise: Promise<RefreshResult> | undefined;
 let refreshPromiseGeneration: number | undefined;
+let refreshReason: RefreshReason = 'background';
 let sessionQueue: Promise<void> | undefined;
 const SESSION_LOCK_NAME = `__${PRODUCT_SLUG}_session`;
 const LOGOUT_TIMEOUT_MS = 5_000;
@@ -110,11 +113,6 @@ const LOGOUT_TIMEOUT_MS = 5_000;
 // way would make the next refresh look like a stolen token and end the session. The limit is only
 // for a connection that is dead: until then the refresh holds the session lock of every tab.
 const REFRESH_TIMEOUT_MS = 120_000;
-// Refresh answers that mean "there is no session to continue". 401: the refresh credentials are
-// missing, expired or revoked. 404 and 405: this api has no refresh endpoint at all, so nothing
-// can be restored and waiting or retrying would only keep the visitor away from the login screen.
-// Anything else (network failure, 5xx, 503) is temporary.
-const NO_SESSION_STATUSES: ReadonlySet<number> = new Set([401, 404, 405]);
 export const SIGNED_OUT_FLAG_KEY = `__${PRODUCT_SLUG}_signed_out`;
 
 function setSignedOutFlag(): void {
@@ -167,6 +165,33 @@ export function clearSignedOutFlag(): void {
     localStorage.removeItem(SIGNED_OUT_FLAG_KEY);
   } catch {
     // Ignore storage failures.
+  }
+}
+
+/**
+ * The user the shared refresh cookie belongs to, for the other tabs: written under the session lock
+ * whenever a sign-in or a refresh in this browser gets a token.
+ */
+export const COOKIE_USER_KEY = `__${PRODUCT_SLUG}_session_user`;
+
+function noteCookieUser(accessToken: string): void {
+  try {
+    // First, so that a failed write leaves no name of somebody else behind.
+    localStorage.removeItem(COOKIE_USER_KEY);
+    localStorage.setItem(COOKIE_USER_KEY, tokenUserId(accessToken) ?? '');
+  } catch {
+    // Ignore storage failures: the answer of the refresh still tells whose session it is.
+  }
+}
+
+/** Whether somebody else has signed in in another tab since this tab got `accessToken`. */
+function isCookieOfAnotherUser(accessToken: string | undefined): boolean {
+  const own = accessToken === undefined ? undefined : tokenUserId(accessToken);
+  try {
+    const user = localStorage.getItem(COOKIE_USER_KEY);
+    return Boolean(own && user && user !== own);
+  } catch {
+    return false;
   }
 }
 
@@ -232,7 +257,52 @@ function leaveReplacedSession(): void {
   else window.location.replace(routes.workspaces());
 }
 
-export async function refreshAccessToken(): Promise<RefreshResult> {
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+
+/**
+ * Asks again once the pause is over, whether or not anything on the page needs it: the reads that
+ * failed meanwhile wait for the new token instead of asking one by one.
+ */
+function refreshAfterPause(): void {
+  clearTimeout(refreshTimer);
+  const stamp = getSessionStamp();
+  refreshTimer = setTimeout(() => void retryRefresh(stamp), refreshPauseLeft());
+}
+
+async function retryRefresh(stamp: string): Promise<void> {
+  refreshTimer = undefined;
+  const { accessToken, restoreStatus } = sessionStore.getState();
+  if (accessToken === undefined && restoreStatus !== 'error') return;
+  if (stamp !== getSessionStamp()) return;
+  const result = await refreshAccessToken();
+  if (result === 'unavailable' || stamp !== getSessionStamp()) return;
+  // Also ends the "could not restore the session" screen, which has no token to start with.
+  sessionStore.setState({
+    restoreStatus: 'done',
+    ...(result === 'rejected' ? { accessToken: undefined } : {}),
+  });
+}
+
+/** The browser is back online: no reason to sit out the pause. */
+function onOnline(): void {
+  if (refreshTimer === undefined) return;
+  clearTimeout(refreshTimer);
+  endRefreshPause();
+  void retryRefresh(getSessionStamp());
+}
+
+/**
+ * One refresh at a time in the browser: the tab shares one promise, the tabs share the session
+ * lock. After a temporary failure nobody asks until the pause is over (`refresh-pause`), and the
+ * answer is `unavailable` at once. What the person sends waits 2 s at most (up to 30 s when a 429
+ * asks for it), a page load and its retry button do not wait.
+ *
+ * Only a 401 says that there is no session to continue: the refresh credentials are missing,
+ * expired or revoked. A 404 or 405 comes from a proxy or the web server while the api is away.
+ */
+export async function refreshAccessToken(
+  reason: RefreshReason = 'background',
+): Promise<RefreshResult> {
   const { accessToken: previousToken, restoreStatus } = sessionStore.getState();
   if (restoreStatus === 'done' && previousToken === undefined) return 'unavailable';
   // The sign-out button was pressed in this browser, maybe in another tab. Until the server ends
@@ -240,15 +310,38 @@ export async function refreshAccessToken(): Promise<RefreshResult> {
   // use it to stay signed in.
   if (hasSignedOutFlag()) return 'rejected';
 
+  const stamp = getSessionStamp();
   const generation = getSessionGeneration();
-  if (refreshPromise && refreshPromiseGeneration === generation) return refreshPromise;
+  if (refreshPromise && refreshPromiseGeneration === generation) {
+    // The shared refresh may still wait for the lock: it goes by the more urgent reason.
+    if (reason !== 'background') refreshReason = reason;
+    return refreshPromise;
+  }
 
   refreshPromiseGeneration = generation;
+  refreshReason = reason;
   refreshPromise = withSessionLock(async () => {
     try {
+      // The session may have ended while this waited for the lock: nothing is sent for it then.
+      if (stamp !== getSessionStamp()) return 'unavailable';
+      if (hasSignedOutFlag()) return 'rejected';
+      // What nobody pressed must not replace the refresh token of whoever signed in in another tab.
+      if (refreshReason === 'background' && isCookieOfAnotherUser(previousToken)) {
+        leaveReplacedSession();
+        return 'unavailable';
+      }
+      // Read under the lock: the tab that held it may have just failed.
+      if (refreshPauseLeft(refreshReason) > 0) {
+        refreshAfterPause();
+        return 'unavailable';
+      }
       const { accessToken } = RefreshResponseSchema.parse(
         await apiFetch('/api/auth/refresh', { method: 'POST', timeoutMs: REFRESH_TIMEOUT_MS }),
       );
+      noteCookieUser(accessToken);
+      endRefreshPause();
+      clearTimeout(refreshTimer);
+      refreshTimer = undefined;
       // signIn/signOut happened while the refresh was in flight: do not touch the new session.
       if (getSessionGeneration() !== generation) return 'unavailable';
       // Another tab signed out while this refresh was in flight.
@@ -260,9 +353,11 @@ export async function refreshAccessToken(): Promise<RefreshResult> {
       sessionStore.setState({ accessToken });
       return 'refreshed';
     } catch (error) {
-      return error instanceof ApiError && NO_SESSION_STATUSES.has(error.status)
-        ? 'rejected'
-        : 'unavailable';
+      const answer = error instanceof ApiError ? error : undefined;
+      if (answer?.status === 401) return 'rejected';
+      pauseRefresh(answer?.retryAfterMs, answer?.status === 429);
+      refreshAfterPause();
+      return 'unavailable';
     } finally {
       // Only the refresh that is currently registered clears the shared slot; a newer
       // generation's refresh must stay visible to its own callers.
@@ -291,7 +386,7 @@ export async function restoreSession(): Promise<void> {
 
   const generation = getSessionGeneration();
   sessionStore.setState({ restoreStatus: 'pending' });
-  const result = await refreshAccessToken();
+  const result = await refreshAccessToken('page');
   // A newer session already has its own token; do not clear it because restore failed.
   if (getSessionGeneration() !== generation) return;
   sessionStore.setState({
@@ -326,6 +421,7 @@ export function ensureSessionHandlers(): void {
   if (!watchingOtherTabs && typeof window !== 'undefined') {
     watchingOtherTabs = true;
     window.addEventListener('storage', onStorage);
+    window.addEventListener('online', onOnline);
   }
   setAccessTokenProvider(
     () => sessionStore.getState().accessToken,
@@ -542,6 +638,7 @@ async function startSession(request: () => Promise<unknown>): Promise<SessionSta
     try {
       const body = await request();
       const { accessToken } = LoginResponseSchema.parse(body);
+      noteCookieUser(accessToken);
       if (getSessionGeneration() !== generation) return;
       if (hasNewerSignedOutFlag(signedOutFlag)) {
         sessionStore.setState({ accessToken: undefined, signedOut: true, restoreStatus: 'done' });

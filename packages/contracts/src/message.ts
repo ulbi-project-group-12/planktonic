@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { FileStatus } from './file.js';
+import { PullRequestSummarySchema } from './pull-request.js';
 import { MessageReactionSchema } from './reaction.js';
 import { TaskStatusSchema } from './task.js';
 
@@ -220,6 +221,14 @@ export const MessageResponse = z.object({
    * Thread replies (UL-242) carry no reactions: the reaction routes answer `404` for a reply.
    */
   reactions: z.array(MessageReactionSchema).optional(),
+  /**
+   * On the one message the server posts about a pull request (UL-330): that pull request as it is
+   * now. Its `body` says the same in Markdown for a client that does not know the field, and its
+   * `authorId` is a stand-in: nobody wrote it, and nobody can edit it. Sent with the history `GET`,
+   * the thread `GET` and `message:new`. Absent for every other message, a deleted one, one in a
+   * channel the pull requests no longer go to, and for whoever may not see the repository.
+   */
+  pullRequest: PullRequestSummarySchema.optional(),
 });
 
 export type MessageResponse = z.infer<typeof MessageResponse>;

@@ -9,8 +9,8 @@ import {
 import { AiAfterAnswerError } from '../ai-errors.js';
 import { storedMessageCitation } from '../ai-citation-access.js';
 import type { AiHandler, AiHandlerContext, AiHandlerOutput } from '../ai-handler.js';
+import { AiModelChain } from '../ai-model-chain.js';
 import type { AiPriority } from '../ai-priority.js';
-import { AiProvider } from '../ai-provider.js';
 import { AiSourcesRepository } from '../ai-sources.repository.js';
 import { untilAborted } from '../until-aborted.js';
 import {
@@ -37,10 +37,15 @@ export class TaskDraftsHandler implements AiHandler {
 
   constructor(
     private readonly sources: AiSourcesRepository,
-    private readonly provider: AiProvider,
+    private readonly chain: AiModelChain,
   ) {}
 
-  async run({ request, signal, confirmAccess }: AiHandlerContext): Promise<AiHandlerOutput> {
+  async run({
+    request,
+    signal,
+    deadlineAt,
+    confirmAccess,
+  }: AiHandlerContext): Promise<AiHandlerOutput> {
     const { workspaceId, projectId, channelId, rootMessageId } = request;
     if (projectId === null || channelId === null || rootMessageId === null) {
       throw new Error(`AI request ${request.id}: task drafts need a thread of a project channel`);
@@ -56,11 +61,13 @@ export class TaskDraftsHandler implements AiHandler {
       await untilAborted(signal, this.sources.listProjectMembers(workspaceId, projectId)),
     );
 
-    const { data, ...usage } = await this.provider.chat({
+    const { data, ...usage } = await this.chain.chat({
       messages: prompt.messages,
       schema: taskDraftsAnswerSchema,
       schemaName: 'task_drafts',
       priority: request.priority as AiPriority,
+      askedAt: request.createdAt,
+      deadlineAt,
       maxOutputTokens: MAX_OUTPUT_TOKENS,
       signal,
       beforeSend: () => untilAborted(signal, confirmAccess()),

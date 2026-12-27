@@ -3,7 +3,7 @@
 import { useFormatter, useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import { getSessionStamp, isApiError, useApiErrorText } from '@/shared/api';
-import { Alert, Button, Modal, Skeleton, Typography } from '@/shared/ui';
+import { Alert, Button, GithubMark, Modal, Skeleton, Typography } from '@/shared/ui';
 import {
   useCompleteGithubLink,
   useLinkedAccounts,
@@ -11,7 +11,6 @@ import {
   useUnlinkGithub,
 } from '../api/linked-accounts';
 import { takeLinkFragment, type LinkFragment } from '../model/link-fragment';
-import { GithubMark } from './github-mark';
 
 interface LinkConfirm {
   ticket: string;

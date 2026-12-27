@@ -1,4 +1,5 @@
 import type { ServerToClientEvents } from '@app/contracts';
+import type { PeopleScope } from './relay-message.js';
 
 /**
  * How services push realtime events (STACK §3.1, §4.2). A service depends on this token and never
@@ -35,6 +36,18 @@ export abstract class RealtimePublisher {
    */
   abstract publishToChannel<E extends keyof ServerToClientEvents>(
     channelId: string,
+    event: E,
+    ...args: Parameters<ServerToClientEvents[E]>
+  ): Promise<void>;
+
+  /**
+   * `publishToChannel` without the support sessions (UL-330), for what they must not see even in a
+   * PUBLIC channel: the data of a connected repository (ADR-0011 §2). With `projectRepoId` it also
+   * goes to nobody once the channel is not that repository's notification channel any more, so the
+   * recipients are readers of the channel who pass `AccessService.canSeeRepo`.
+   */
+  abstract publishToPeople<E extends keyof ServerToClientEvents>(
+    scope: PeopleScope,
     event: E,
     ...args: Parameters<ServerToClientEvents[E]>
   ): Promise<void>;

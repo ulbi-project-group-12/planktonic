@@ -57,6 +57,11 @@ export class AiRequestsController {
     'Over the per-user limit (`request.rate_limited`) or the shared daily quota (`ai.quota_exhausted`); `Retry-After` and `retryAfterMs` say when to retry',
     z.union([RateLimitedResponse, AiQuotaExhaustedResponse]),
   )
+  @ApiZodResponse(
+    503,
+    'The platform admin has switched the assistant off (`ai.disabled`), or its queue is unavailable (`service.unavailable`); nothing says when to retry',
+    HttpErrorResponse,
+  )
   createRequest(
     @Body({ schema: CreateAiRequestSchema }) body: CreateAiRequest,
     @CurrentUser() user: AuthenticatedUser,
