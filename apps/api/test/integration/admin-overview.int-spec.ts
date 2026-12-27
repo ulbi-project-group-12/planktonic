@@ -247,6 +247,19 @@ describe('access', () => {
   });
 });
 
+describe('caching', () => {
+  it('forbids storing any answer', async () => {
+    const support = await admin();
+    for (const path of paths(support.id)) {
+      const response = await fetch(`${await app().getUrl()}/api${path}`, {
+        headers: { authorization: support.header },
+      });
+      expect(response.status, path).toBe(200);
+      expect(response.headers.get('cache-control'), path).toBe('no-store');
+    }
+  });
+});
+
 describe('GET /admin/stats', () => {
   it('counts users, their activity, messages of the last day and the size of ready files', async () => {
     const support = await admin();

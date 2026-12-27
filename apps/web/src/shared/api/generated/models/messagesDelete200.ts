@@ -6,6 +6,7 @@
  */
 import type { MessagesDelete200AttachmentsItem } from './messagesDelete200AttachmentsItem';
 import type { MessagesDelete200Forwarded } from './messagesDelete200Forwarded';
+import type { MessagesDelete200PullRequest } from './messagesDelete200PullRequest';
 import type { MessagesDelete200ReactionsItem } from './messagesDelete200ReactionsItem';
 import type { MessagesDelete200TasksItem } from './messagesDelete200TasksItem';
 import type { MessagesDelete200Thread } from './messagesDelete200Thread';
@@ -45,4 +46,5 @@ export type MessagesDelete200 = {
   attachments?: MessagesDelete200AttachmentsItem[];
   forwarded?: MessagesDelete200Forwarded;
   reactions?: MessagesDelete200ReactionsItem[];
+  pullRequest?: MessagesDelete200PullRequest;
 };

@@ -23,12 +23,14 @@ beforeEach(() => {
   puts = [];
   level = 'ALL';
   server.use(
-    http.get('*/api/channels/:channelId/notification-level', () => HttpResponse.json({ level })),
+    http.get('*/api/channels/:channelId/notification-level', () =>
+      HttpResponse.json({ level, source: 'CHANNEL' }),
+    ),
     http.put('*/api/channels/:channelId/notification-level', async ({ request }) => {
       puts.push(await request.json());
       // The change stays in flight: the tests look at what can be done meanwhile.
       await delay('infinite');
-      return HttpResponse.json({ level: 'NONE' });
+      return HttpResponse.json({ level: 'NONE', source: 'CHANNEL' });
     }),
   );
 });
@@ -71,17 +73,25 @@ describe('ChannelActionsMenu (UL-853)', () => {
     [
       'a public channel its manager',
       {},
-      ['Members', 'Settings', 'All', 'Mentions only', 'Nothing'],
+      ['Members', 'Settings', 'As in the project', 'All', 'Mentions only', 'Nothing'],
     ],
     [
       'a private channel',
       { type: 'PRIVATE' },
-      ['Members', 'Settings', 'Leave channel', 'All', 'Mentions only', 'Nothing'],
+      [
+        'Members',
+        'Settings',
+        'Leave channel',
+        'As in the project',
+        'All',
+        'Mentions only',
+        'Nothing',
+      ],
     ],
     [
       'an archived channel',
       { type: 'PRIVATE', archivedAt: '2026-12-01T00:00:00.000Z' },
-      ['Members', 'Leave channel', 'All', 'Mentions only', 'Nothing'],
+      ['Members', 'Leave channel', 'As in the project', 'All', 'Mentions only', 'Nothing'],
     ],
     ['a group', { type: 'GROUP', name: '', canManageChannel: false }, ['Leave group']],
   ])('offers %s its actions', async (_case, channel, expected) => {
@@ -124,7 +134,7 @@ describe('ChannelActionsMenu (UL-853)', () => {
     server.use(
       http.get('*/api/channels/:channelId/notification-level', async () => {
         await answered;
-        return HttpResponse.json({ level: 'ALL' });
+        return HttpResponse.json({ level: 'ALL', source: 'CHANNEL' });
       }),
     );
     const user = open();
@@ -134,6 +144,7 @@ describe('ChannelActionsMenu (UL-853)', () => {
     expect(loading.map((item) => item.textContent)).toEqual([
       'Members',
       'Settings',
+      'As in the project',
       'All',
       'Mentions only',
       'Nothing',
@@ -218,7 +229,7 @@ describe('ChannelActionsMenu (UL-853)', () => {
       http.get('*/api/channels/:channelId/notification-level', () =>
         failing
           ? HttpResponse.json({ statusCode: 500, code: 'common.internal' }, { status: 500 })
-          : HttpResponse.json({ level: 'ALL' }),
+          : HttpResponse.json({ level: 'ALL', source: 'CHANNEL' }),
       ),
     );
     const user = open();

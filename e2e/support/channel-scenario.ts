@@ -34,10 +34,10 @@ export function messageRow(page: Page, text: string) {
 }
 
 /**
- * Sends through the composer, expects the api to store the message and waits until the feed shows
- * it. A send that is meant to fail or to stay queued takes the steps itself.
+ * Sends through the composer, expects the api to store the message, waits until the feed shows it
+ * and returns its id. A send that is meant to fail or to stay queued takes the steps itself.
  */
-export async function sendMessage(page: Page, text: string): Promise<void> {
+export async function sendMessage(page: Page, text: string): Promise<string> {
   await page.getByLabel(t('chat.composer.label'), { exact: true }).fill(text);
   // The feed shows a failed send too: without the status the test would fail later, at a receiver
   // that saw nothing. A 401 is the client renewing its token before it sends again.
@@ -52,6 +52,7 @@ export async function sendMessage(page: Page, text: string): Promise<void> {
   ]);
   expect(response.status(), 'the answer to the send').toBe(201);
   await expect(feed(page).getByText(text, { exact: true })).toBeVisible();
+  return ((await response.json()) as { id: string }).id;
 }
 
 /** Opens a message's menu and picks an entry of it. */

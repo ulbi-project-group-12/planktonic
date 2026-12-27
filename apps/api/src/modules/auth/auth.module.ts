@@ -11,6 +11,8 @@ import { GithubController } from './github/github.controller.js';
 import { AppleIdentityTokenVerifier } from './apple/apple-identity-token.verifier.js';
 import { AppleAuthClient } from './apple/apple.client.js';
 import { AppleController } from './apple/apple.controller.js';
+import { WebProvidersController } from './web-providers/web-providers.controller.js';
+import { WebProvidersService } from './web-providers/web-providers.service.js';
 import { AppleAccountRepository } from './apple/apple.repository.js';
 import { AppleSignInService } from './apple/apple.service.js';
 import { GoogleIdTokenVerifier } from './google/google-id-token.verifier.js';
@@ -91,6 +93,7 @@ import { RegisterService } from './register/register.service.js';
     GithubController,
     GoogleController,
     AppleController,
+    WebProvidersController,
     LinkedAccountsController,
   ],
   providers: [
@@ -136,6 +139,7 @@ import { RegisterService } from './register/register.service.js';
     AppleAuthClient,
     AppleAccountRepository,
     AppleSignInService,
+    WebProvidersService,
     GithubOAuthService,
     { provide: APP_GUARD, useClass: AuthGuard },
   ],

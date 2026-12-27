@@ -57,6 +57,10 @@ channel is a client bug and returns `409`. Run the `POST` above twice to see it.
 `MessagesService.create` also returns `created` (`true` for the insert, `false` for a retry),
 so the `message:new` broadcast (UL-127) goes out once.
 
+A scheduled message (UL-201) goes through the same `create` with its own `clientMsgId`, so two runs
+of its job make one message. The insert's transaction also marks it sent, only while it is still the
+version its sender claimed: a sender that froze and lost its claim publishes nothing (UL-590).
+
 `PATCH /api/channels/:channelId/messages/:messageId` edits one of the caller's own messages
 (UL-195). The body carries the `version` the client read; the update is atomic on
 `(id, channelId, authorId, version)`, so a concurrent edit returns `409 message.version_conflict`
@@ -165,9 +169,12 @@ variable and the rule, never the value, and the process exits 1.
 | `JWT_REFRESH_SECRET`                                                          | at least 32 characters, not the access secret                                                                                                                                                                                       | required                                                  |
 | `TWO_FACTOR_ENCRYPTION_KEYS`                                                  | comma-separated `v<N>:<base64>` 32-byte keys, first current                                                                                                                                                                         | required in production; unset elsewhere: 2FA answers 503  |
 | `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`, `LIVEKIT_ROOM_PREFIX` | Voice rooms (UL-441): LiveKit server (`ws://`/`wss://`), the key pair that signs join tokens (secret ≥ 32 chars) and the environment prefix of room names (`staging` → `staging:ch_<id>`; lowercase letters, digits, `-`, up to 32) | all four or none; unset: `POST …/voice/token` answers 503 |
+| `VOICE_ACCESS_PROTOCOL`                                                       | Voice access identity and revocation protocol (UL-767, ADR-0010): `legacy` (v1, bare user id identity) or `generation` (v2, `v2:<userId>:<generation>` identity and dual generation + bare removal). Shared by api and worker       | `legacy`                                                  |
 | `GITHUB_APP_ID`                                                               | numeric App ID ([GitHub App](#github-app-for-development))                                                                                                                                                                          | all three or none; none: GitHub answers 503               |
 | `GITHUB_APP_PRIVATE_KEY`                                                      | the App's PEM RSA key, multi-line or one line with `\n`                                                                                                                                                                             | all three or none                                         |
 | `GITHUB_APP_WEBHOOK_SECRET`                                                   | at least 32 characters: `openssl rand -hex 32`                                                                                                                                                                                      | all three or none                                         |
+| `GITHUB_APP_CLIENT_ID`                                                        | the App's Client ID: connecting a repository (UL-313)                                                                                                                                                                               | both or none; none: connecting answers 503                |
+| `GITHUB_APP_CLIENT_SECRET`                                                    | a client secret of the App                                                                                                                                                                                                          | both or none                                              |
 | `FILE_DOWNLOAD_URL_TTL_SECONDS`                                               | Lifetime of a file download link, 1–300 s (the e2e stand uses 5)                                                                                                                                                                    | `120`                                                     |
 | `REALTIME_DEBUG`                                                              | `true` or `false`: diagnostic room and ping endpoint                                                                                                                                                                                | `false`                                                   |
 | `QUEUE_DEBUG`                                                                 | `true` or `false`: `POST /api/debug/queue/ping` (worker check)                                                                                                                                                                      | `false`                                                   |
@@ -257,6 +264,21 @@ read, as a `GET` that ran just before would have. What else follows such a chang
   `pin:removed { channelId, messageId }` through `publishToChannel`, so every reader's open tabs
   update the pinned marks and the "Pinned" panel. A repeated pin or an unpin of a message that is
   not pinned sends nothing; a deleted message loses its pin with `message:deleted` alone;
+- what a support session must not see even in a `PUBLIC` channel goes through `publishToPeople`
+  (UL-330) instead: the same readers without the support sessions, and, for the data of a connected
+  repository, nobody once the channel is not its notification channel any more. Today that is
+  `message:new` of a pull request message and `pin:added` of one (it can be pinned in a former channel
+  too; the next read of the pins shows it);
+- a pull request linked to tasks changed (UL-333): after the commit `TaskPullRequestsNotifier` sends
+  `task:pull-requests:changed { workspaceSlug, projectKey, taskKeys }` through `publishToUsers`, once
+  per event for all its tasks, to those `listRepoViewerIds` names at that moment. It carries no pull
+  request data: an open card reads `GET …/tasks/:taskKey/pull-requests` again, which answers a reader
+  without the repository with an empty list. A check or a review that changes nothing on the card
+  sends nothing. A link a person makes or takes back (UL-334) sends it from the api. A disconnect and a change of the visibility or the notification channel send it with
+  `taskKeys: null`, to those who saw the repository before and those who see it now: their open cards
+  drop the list first. So does the retry of a `pull_request` event, which cannot know any more whose
+  link the first attempt took away, to those who see the repository. The signal goes after the
+  channel message, so its failure does not hold that back. A signal that is lost is made up for by the read after a reconnect;
 - a new direct message sends `direct-messages:changed { workspaceSlug, channelId }` through
   `publishToChannel` of that DM, so only its two participants get it and refetch their DM list
   and that DM. Removing a member from the workspace and their joining back (an accepted invite)
@@ -339,14 +361,17 @@ delivered to every App without a checkbox; the integration uses them to disconne
 2. GitHub → **Settings → Developer settings → GitHub Apps → New GitHub App**:
    - **GitHub App name**: unique on GitHub, e.g. `<your-login>-dev-app`;
    - **Homepage URL**: this repository's GitHub page;
-   - **Callback URL**: empty; **Request user authorization (OAuth) during installation**: off;
-   - **Setup URL**: empty for now (the install return flow comes with UL-313);
+   - **Callback URL**: `<APP_PUBLIC_URL>/api/github/connect/callback` (locally
+     `http://localhost:3000/api/github/connect/callback`); **Request user authorization (OAuth)
+     during installation**: off, since GitHub then returns without our `state`;
+   - **Setup URL**: `<APP_PUBLIC_URL>/api/github/connect/installed`, with **Redirect on update** on;
    - **Webhook → Active**: on, with a [smee.io](https://smee.io) channel URL as **Webhook URL**
      (see [Webhook](#webhook) for forwarding it to your local api);
    - **Webhook secret**: `openssl rand -hex 32`, and keep the value for `.env`;
    - **Permissions** and **Subscribe to events**: exactly the tables above;
    - **Where can this GitHub App be installed?**: Only on this account.
-3. **Create GitHub App**. On its page note the **App ID** (a number; not the Client ID).
+3. **Create GitHub App**. On its page note the **App ID** (a number) and the **Client ID**, and
+   press **Generate a new client secret**.
 4. **Private keys → Generate a private key**: GitHub downloads a `.pem` file once. Keep it out of
    the repository (e.g. `~/.config/github-app/dev.pem`).
 5. **Install App** → your account → **Only select repositories** → the empty repository. The
@@ -360,6 +385,8 @@ In the repo-root `.env` (git-ignored; `.env.example` lists the names with empty 
 ```dotenv
 GITHUB_APP_ID=123456
 GITHUB_APP_WEBHOOK_SECRET=<the value from step 2>
+GITHUB_APP_CLIENT_ID=<the Client ID from step 3>
+GITHUB_APP_CLIENT_SECRET=<the client secret from step 3>
 GITHUB_APP_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----
 ...
 -----END RSA PRIVATE KEY-----"
@@ -372,11 +399,63 @@ env file usually carries it:
 printf 'GITHUB_APP_PRIVATE_KEY="%s"\n' "$(awk '{printf "%s\\n", $0}' ~/.config/github-app/dev.pem)" >> .env
 ```
 
-The api normalizes both forms. All three variables or none: a partial set, a value that is not an
+The api normalizes both forms. The first three variables or none (the client id and secret are
+optional, both or none, and need the three): a partial set, a value that is not an
 RSA private key, a non-numeric App ID or a webhook secret under 32 characters stop the api at
 startup with the variable's name, never its value. With none set the integration is off and its
 endpoints answer 503. The key is never logged: pino redacts `privateKey` and `secret` fields
 ([Logs](#logs)), and error reports cut any PEM block ([Errors](#errors)).
+
+### Connecting a project
+
+`modules/github/connect` (UL-313) lets a project admin prove which installations they can reach.
+The `installation_id` GitHub puts into its return addresses can be written by anyone, so it is
+never read; GitHub is asked with the person's own token instead.
+
+1. `POST …/projects/:key/github/connect` (`project.repo.manage`) stores a one-time `state` in Redis,
+   sets a nonce cookie and returns the GitHub address (PKCE).
+2. `GET /api/github/connect/callback` is a browser navigation without a session (access tokens are
+   bearer tokens). It checks the cookie, then spends the state, keeps the code in Redis and returns the
+   browser to the project page with a one-time ticket in the fragment.
+3. `POST …/github/connect/complete` spends the ticket: same person, same project, still allowed to
+   manage it. Only then is the code exchanged. The right to manage is checked again, under row
+   locks, in the transaction that saves the installations. The user token is dropped after the two
+   lists are read; ids and names of the repositories they administer stay in Redis for 15 minutes.
+4. No installation yet: step 3 answers with the App's installation page. GitHub then calls the Setup
+   URL (`GET /api/github/connect/installed`), which starts step 2 again, once.
+
+Everything one request asks GitHub shares a 20-second deadline. An installation that is closed to
+the person (403 or 404, e.g. an organization's IP allow list) is skipped and `truncated` is set.
+
+`GET …/projects/:key/github` shows those repositories to that admin only. Once a repository is
+connected, it shows it to those who manage the connection and to the members who pass
+`AccessService.canSeeRepo`; every other member gets `disconnected`, as without a repository.
+
+**Choosing the repository** (UL-314, `project-repos.*`). `PUT …/github/repository` takes one of those
+repositories and a channel for the notifications. The installation is asked, with a token for that
+repository alone, whether it still has it; the token is not stored. A project has one repository
+and a repository one project (`project_repos`, two unique indexes). `PATCH …/github` changes the
+channel, `DELETE …/github/repository` disconnects. Both `PUT` and `PATCH` take `visibility`, who sees
+the repository: `CHANNEL` (default), the readers of the notification channel, or `PROJECT`
+([ADR-0011](../../docs/adr/0011-repository-visibility.md)). `PATCH` also takes `rules`, the switches
+of the automatic moves below (`prOpenedToReview` and `prMergedToDone`, both on unless stored off, and
+`reviewRequestedToReview`, off unless stored on): those
+it names are written over the stored ones under the row lock. A `PATCH` with `visibility` or `rules`
+names the repository they were chosen for (`repoId`) and gets 409 when another one is connected by
+then. `GET` gives those who manage the connection `rules` and `ruleTargets`, the column each move
+goes to, or null when the project has none. An api from before UL-316 drops `rules` from a `PATCH`
+(204 when it carries another field), so read the rules back after a deploy. It neither shows nor
+changes stored rules, while its worker may follow them: reset them before a rollback below UL-316,
+with `UPDATE project_repos SET rules = '{}';` (every rule at its default again). An api from before
+UL-204 ignores `reviewRequestedToReview` in a `PATCH` (400 when it is the only switch) and keeps the
+stored one. The connection outlives its channel and the
+person who made it.
+
+Lock order of every transaction that touches `project_repos`: the caller's memberships, the project
+(only when connecting), the `project_repos` row, then the rows that hang on it, and the channel last.
+A change of the notification channel and the message of a pull request (UL-330, below) both take the
+`project_repos` row before a channel, so one waits for the other. A person's send, an edit, a delete
+and an archive take a channel and none of the rows before it.
 
 ### Webhook
 
@@ -386,17 +465,26 @@ signature: `X-Hub-Signature-256` is the HMAC-SHA256 of the raw request body unde
 `GITHUB_APP_WEBHOOK_SECRET`, compared in constant time (`webhook-signature.ts`). The api is
 created with `rawBody: true` (main.ts) for that, so the check runs over the bytes GitHub signed,
 never a re-serialized JSON; the legacy SHA-1 `X-Hub-Signature` is ignored. A missing, malformed or
-wrong signature, or a body changed in transit, gets 401 before anything is read or stored; a
+wrong signature, or a body changed in transit, gets 401 before anything is parsed or stored; a
 signed request without `X-GitHub-Event`, `X-GitHub-Delivery` or a JSON object body gets 400. The
 signature header is redacted from logs ([Logs](#logs)). Without the `GITHUB_APP_*` variables the
 route answers 503.
+
+This route alone takes a body of up to 2 MB (UL-322): a pull request with a long description is
+larger than the 100 kB of every other route, and GitHub does not send a refused event again. The
+memory for it is bounded (`webhook-body.ts`, which has the sums). Refused before the body is read:
+no App on this stack (503), no well-formed signature header (401), not `application/json` or
+compressed (415), a `Content-Length` above the limit (413; a body without one stops at the limit).
+At most 32 bodies are held at a time per process, each sent within 10 seconds; one more gets 503 and
+a warning in the log, and has to be redelivered by hand. The body is read as bytes and parsed only
+once its signature is right.
 
 A genuine delivery is recorded and queued, and the route does nothing else, so GitHub gets its
 answer well inside its 10-second limit (UL-318, `GithubDeliveryService`):
 
 - the row goes into `github_deliveries` with `INSERT … ON CONFLICT DO NOTHING` on the delivery id
   (`X-GitHub-Delivery`, the same on every redelivery), status `PENDING`, payload included;
-- the job goes to the `github.webhook` queue as `{ deliveryId, event }` with job id
+- the job goes to the `github.webhook` queue as `{ deliveryId, event, steps }` with job id
   `gh-<deliveryId>` (BullMQ 6 refuses a custom id with one `:`, so not `gh:` as architecture §10
   writes), 5 attempts with exponential backoff; the worker reads the payload from the row
   (UL-319);
@@ -411,7 +499,8 @@ The worker settles each delivery (UL-319, `GithubWebhookProcessor` in `GithubWor
 imported by `WorkerModule` only):
 
 - **`IGNORED`**: the event or action is not in architecture §8 "Events"
-  (`HANDLED_GITHUB_EVENTS` in `github-events.ts`);
+  (`HANDLED_GITHUB_EVENTS` in `github-events.ts`), or a handler threw `GithubDeliveryIgnored`: the
+  repository is not connected to a project;
 - **`DONE`**: every handler of the event and action succeeded (a listed event with no handler
   yet is `DONE` too);
 - **`FAILED`**: the job's last attempt failed (5 attempts, exponential pauses), or a handler threw
@@ -422,7 +511,301 @@ A handler of an event is a provider marked `@HandlesGithubEvent('pull_request', 
 (actions optional) that implements `GithubEventHandler.handle(delivery)`; list it in
 `GithubWorkerModule` (or a module imported there) and `GithubEventRouter` finds it, without a
 change to the processor. A handler of an event or action §8 does not list stops the worker at
-startup. A retry runs every handler of the delivery again, so handlers must be idempotent.
+startup. A retry runs every handler of the delivery again, so handlers must be idempotent. The
+message of an error is logged and stored in `last_error`: throw one that does not quote the payload.
+
+**Deploys.** A deploy replaces the api before the worker, and an old worker would settle a delivery
+`DONE` without the steps it does not know. So a job carries the api's `GITHUB_EVENT_STEPS`, and a
+worker with a lower number puts it back every 15 seconds until a newer worker takes it, also after
+the worker alone is rolled back. A newer worker that begins an older job raises the job's number, and a
+redelivery that replaces an ended job keeps the greater one; if queueing fails after the ended job was
+removed, the number goes with it, and the next redelivery queues with that of the running api. An api
+from before UL-328 does not keep it: after a rollback to one, redeliver `FAILED` deliveries only once
+the newer version is back.
+Every change that adds a handler or a step raises the number by one. Workers from before UL-322 do
+not know the rule. **On a stack that has no GitHub App yet, first bring every api and worker replica
+to a version with UL-322, and only then set the `GITHUB_APP_*` variables.** An api rolled back to a
+version from before UL-322 refuses webhook bodies above its 100 kB with 413 and stores nothing:
+redeliver those by hand in the App's settings on GitHub once the newer api is back. **The same holds
+for UL-334: set the variables only once the running version and the one a rollback would bring back
+both have it (`GITHUB_EVENT_STEPS` of at least 12)**, since a job queued with a lower number lets an
+older worker take the record of a paste for one it has seen, and its move is lost. After a full
+rollback, jobs a newer api queued stay in the queue until a worker with their steps runs again. An
+older worker that handles an edit itself updates the record without the newer steps and settles it;
+that is not repeated later. So a step should work from the whole event, not from what changed,
+wherever it can: then the next applied event of the pull request sets it right, as with the links to
+tasks. An automatic move is the exception: one that an older worker did not make is never made up
+for, since a person may have placed the card meanwhile; move it by hand. Check results
+that an older worker settled count with the next applied event of the pull request (UL-1033). A
+review carries one fact, so no later event does that for it: settled by a worker from before UL-323
+(`DONE` or `IGNORED`, `applied_at` empty), it is lost, and an approval dismissed meanwhile still
+shows. After the newer version is back, set them to `FAILED` and redeliver them in the App's
+settings on GitHub, which keeps deliveries for three days. Their order does not matter:
+
+```sql
+UPDATE github_deliveries SET status = 'FAILED'
+WHERE event IN ('pull_request_review', 'check_suite') AND status IN ('DONE', 'IGNORED')
+  AND applied_at IS NULL
+  AND received_at > '<start of the rollback>' AND received_at < '<newer version back>';
+```
+
+**Pull requests** (UL-322, `pull-requests/`). Every `pull_request` event carries the whole pull
+request, so each one brings the record in `pull_requests` (one row per repository and number) up to
+date by itself. An event belongs to the project whose `project_repos` row has both its
+`repository.id` and its `installation.id`. GitHub promises no order: an event older than the record
+(`updated_at`) changes nothing. That time has whole seconds, so events of one second are told apart
+by what cannot have happened (`nextSnapshot`): nothing precedes `opened`, a merge is final, only
+`reopened` opens a closed pull request. Otherwise the later arrival wins. A delivery is marked
+(`applied_at`) in the transaction that applied it, so its retry only finishes the steps after that,
+unless the record is older than the event (made anew after a reconnect). The repository's name and
+privacy follow the newest event in the same transaction (`project_repos.github_updated_at`). Locks:
+the `project_repos` row, so the events of one repository go one after another, then the pull
+request's row, then the tasks it is linked to, then the column they move to.
+
+**Links to tasks** (UL-325, `task_pull_requests`). In the same transaction the pull request is linked
+to the tasks its title, branch and description name now (`pr-task-links.ts` says which keys count and
+which let it move the task); a key that is gone from the text takes its link with it. Only tasks of
+the project the repository is connected to are looked up. This runs with every event that is applied,
+not only `edited`: a push that overtakes an edit carries the edited text, and the edit itself is then
+too old to be applied. The description is read from the event and not kept in `pull_requests`; the
+delivery's stored payload has it, as before. At most 50 existing tasks are linked by the text, mere
+mentions being dropped first. A task created after the pull request is linked by its next applied
+event (an `IGNORED` one, such as `labeled`, links nothing). An event never removes a link with `manual` set. Lock order for every
+writer of these links: the caller's memberships (a person's request only), `project_repos`, the pull request, all its tasks in one statement by id
+(`FOR UPDATE`), then the links. Nothing deletes a project or a task today; code that does must take
+the same order.
+
+**Links made by hand** (UL-334, `manual-links.repository.ts`).
+`PUT …/tasks/:taskKey/pull-requests { url }` links a pull request by its address, for whoever may
+write the task and sees the repository. A reader who may not write the task gets 403
+`task.write_forbidden`; who does not see the repository gets 409 `github.not_connected`, as without
+one. The link has `manual` set, and `source = MANUAL` with `drives = false` unless the text names
+the task as well, so it moves nothing. `DELETE …/pull-requests/:pullRequestId` (the `id` of the
+list) takes back only that: a link the text supports loses `manual` and stays. Both answer 204 also
+when nothing had to change: a request about a repository that was replaced since finds no record and
+touches nothing.
+
+- The address is parsed and never requested (`pull-request-url.ts`). Its `owner/name` must be the
+  stored name of the connected repository, whatever the case. After a rename or a transfer the old
+  address keeps working, and the new one works from the repository's next applied event on.
+- A pull request without a record is asked from GitHub once, between two transactions, with 10 s for
+  the whole: a token for the repository's stored id alone (`pull_requests: read`), then the pull
+  request under the name GitHub gives for that id now. So a new repository under a former name is
+  never read. No number is 404, any failure 502, and 503 while the GitHub App is not configured.
+- The answer is stored as an event would store it, with the links of its text, the reviewers and
+  the stored check results; earlier reviews are not asked for. It moves no task and posts no message.
+- `moves_at` of such a record is the epoch: no event of it has been seen. Its first event is then
+  treated as first sight (`placeEvent`), as if nobody had pasted the address, even when it is older
+  than GitHub's answer: that answer may hold the very change the event is about. Three exceptions:
+  the end (close or merge) of one that was stored open is judged as that of any open pull request,
+  since it has held its tasks back since the paste; another event than `closed` that shows a merge
+  is judged against the record as well, since a key it adds may be from after the merge; and an
+  event older than both the record and the connection changes nothing. A worker from before UL-334
+  does not know the mark, hence step 12 of `GITHUB_EVENT_STEPS`.
+- After a change `task:pull-requests:changed` goes out. The limit is `github.pr_link`, counted before
+  the repository is looked at.
+
+**The move to review** (UL-326, `pull-request-rules.ts`, `automatic-moves.repository.ts`). When a pull
+request becomes ready (open and not a draft), the tasks it drives go from a To do or In progress
+column to the end of the first Review column, unless `rules.prOpenedToReview` is off. So does a task
+whose key is added to a ready pull request. It happens in the transaction of the event, which holds
+the tasks; the column is locked after them. The history gets one event by `GITHUB` with the delivery
+and the pull request, and after the commit the boards get `task:moved` and `task:updated`.
+
+- The move follows from what changed in the record, not from the action, so an event that overtakes
+  `ready_for_review` moves the task and later pushes do not.
+- A pull request seen for the first time moves its tasks only if the event is its opening, or if it
+  was created after the repository was connected.
+- Nothing from before the connection moves a task (`updated_at`, `merged_at`): a delivery can wait
+  while the repository is disconnected and connected again, to this or another project.
+- A person has the last word: a task taken back out of Review or Done after the event reached us
+  stays, however long the delivery waited. An event that reached us more than a minute after its
+  `updated_at` (GitHub does not send a lost one again by itself) counts from `updated_at`. An event that only reveals an earlier change gives way to
+  every such step since the record's last event (on first sight, since the pull request was created).
+- `pull_requests.moves_at` tells whether an older worker wrote the record since the last decision. If
+  so, a key that looks new may be an old one and moves nothing. The same for a record from before
+  UL-326: a key added by its first event after the deploy does not move the task.
+- A switch counts as it is when the worker processes the event, not when GitHub sent it: an event
+  that waits in the queue follows a switch turned meanwhile. Turning a rule on moves nothing by
+  itself, and an event already processed with it off is not looked at again.
+- One delivery moves a task once (`task_events_task_delivery_key`). A retry after the commit moves
+  nothing and sends the socket events again, with the card as it is by then.
+- Without a Review column nothing moves; a warning is logged.
+
+**The move on a review request** (UL-204, the same files and the same path), off unless
+`rules.reviewRequestedToReview` is on. When an applied event adds a person to those asked for a review
+of a ready pull request, the tasks it drives go from a To do or In progress column to Review. It helps
+where the opening did not move them: that rule was off, or the task was taken back since. So does a
+reopening, while a person or a team is still asked.
+
+- The list of people decides, not the action: a push that overtakes `review_requested` moves the task,
+  and the late event then moves nothing. Neither does a removal, a late push after a review or a repeat.
+  Another person asked, or the same one asked again after their review, is a new request.
+- An event of the same second as the record counts a name only if it is `review_requested`: a push of
+  the second of a removal brings the name back. So one that overtakes its request, when the record is
+  of that second already, leaves the request without a move.
+- A team is not kept, so a request to a team alone moves nothing until a reopening.
+- A bot asked for a review counts as a person. One that is asked again after each push can move a card
+  again each time.
+- A draft moves nothing, and neither does getting ready with the people already asked, also when
+  `ready_for_review` is the first event seen. Nor does a key added later.
+- First sight, a change from before the connection and a person's later step are treated as for the
+  move to review. With both rules on, an opening with reviewers moves the task once, with one event.
+- The way back below undoes this move too: it runs while either of the two switches is on.
+- A request again that is processed before the review it follows adds nobody and is not made up for.
+
+**The move to done** (UL-327, the same files and the same path). When a pull request is merged, or
+closed without a merge, the tasks it drives go from any other column to the end of the first Done
+column, if no pull request that drives the task is open (a draft is) and at least one is merged.
+`rules.prMergedToDone` switches it off.
+
+- The other pull requests are read after the task is locked, and the record of this one is written
+  before that. So of two merges at once the later one sees both, and the task moves once.
+- Only a merge or a close asks for the move. Checks, reviews, a key added to a merged pull request and
+  a key taken out of the last open one do not: such a task is moved by hand. A key counts as added
+  after the merge or the close when another event than `closed` brings both at once.
+- A pull request first seen after its merge moves its tasks if it was merged after the repository was
+  connected (`merged_at`).
+- A task a person took out of Done after the merge (`merged_at`, not the arrival of the event) stays;
+  the next merge moves it. A step from Review to In progress does not count; the merge still finishes
+  the task. GitHub's clock and ours can differ, and its times are whole seconds, so a step within that
+  difference of the merge can count for the wrong side. A close without a merge never moves a task that a person has ever taken out of
+  Done: it only ends the work that followed.
+- A pull request we have no record of, such as one from before the connection without an event since,
+  cannot hold the task back. Nor can one that was reopened before the merge while its `reopened` comes
+  after it: the task is done then and stays there, since no automatic move takes a task out of Done.
+
+**The way back** (UL-328, the same files and the same path) is the only automatic move backwards. When
+the last open pull request that drives a task is closed without a merge and none is merged, the task
+goes from Review to the end of the first In progress column. It undoes a move to review, so it is off
+only when both `rules.prOpenedToReview` and `rules.reviewRequestedToReview` are.
+
+- It undoes GitHub's own step only: the latest `STATUS` event of the task must be by GitHub. A task a
+  person has put in Review, before or after GitHub did, stays there.
+- That event must still name its pull request. After a disconnect it does not, and pull requests we
+  have no record of any more may be open: the task stays and is moved by hand.
+- The other pull requests are read after the task is locked, as for the move to done, so of two closes
+  at once the later one moves the task, once.
+- A pull request first seen closed, a key taken out of the last open one and a close that an older
+  worker recorded move nothing, nor does a key added after the close, even if that edit comes first. A
+  revert only links its task, so it moves nothing either.
+- `reopened` is the move to review again. With only `rules.reviewRequestedToReview` on, that is so
+  while a person or a team is still asked. With nobody asked, a task the close took back stays until a
+  new person is asked, and one stays in Review when the reopening reached us before the close.
+- When another pull request was reopened before this close and its `reopened` comes after it, the task
+  goes back and returns to Review with that event. When a close and a reopening of one second come
+  swapped, it returns with the first event of that pull request from a later second. In both cases it
+  stays in progress if the pull request is a draft by then.
+- A pull request we have no record of, such as one from before the connection without an event since,
+  cannot hold the task in Review.
+
+**The message in the notification channel** (UL-330, UL-331, `pull-request-message*.ts`). An open pull request (a
+draft too) has one message in the channel the connection names: `messages.kind = GITHUB`, linked through
+`pull_request_messages`. It is written in a transaction of its own after the one of the event. Locks:
+the `project_repos` row, the pull request's row, the channel (its `last_seq`), then the messages it has in
+former channels, in the order in which a deletion takes a channel and its message. The first one lets
+the deliveries of a repository through one at a time, so two of them never both find the message missing.
+
+- The state decides, not the action: any event of an open pull request without a message posts it, so
+  `edited` before `opened`, a reopening and the next event after a missed one all do. One first seen
+  closed gets none.
+- No channel, or an archived one: no message, and the delivery is `DONE`. After a change of the channel
+  the next event posts a message in the new one, and the old message stays where it is; when the first
+  channel is chosen again, its message is the current one again. A repository that
+  is disconnected and connected again announces its open pull requests anew, as their records are new,
+  with their next event: a delivery that reached us before the connection posts nothing.
+- Once somebody has deleted a message of a pull request, in whichever channel, no other is posted. A
+  message that is live in the current channel stays.
+- _It follows the pull request_ (UL-331). The text says everything `PullRequestSummary` holds: title,
+  author, link, state, checks, review and how many people are asked for one. After every event of the
+  pull request, a review or a finished check suite the worker builds the text from the record and
+  compares it with the stored one. If they differ, `body`, `body_text` and `version` (+ 1) change in one
+  statement, and `message:updated` goes out after the commit. If not, nothing is written or sent. So a
+  repeated or late delivery changes nothing, and twenty checks of one push change the message when
+  their common result does. **A new field of the summary must get words in `pullRequestMessageBody`**,
+  or clients would not hear of its changes.
+- An update leaves `edited_at` empty and takes no `seq`, so nothing becomes unread. Only the message in the
+  current channel changes, a closed pull request's too, but not in an archived channel: the first event
+  after it is unarchived makes up for that. A pull request merged or closed meanwhile may get no other
+  event: the stored text then keeps saying "Open", while the card (`pullRequest`) is right. A review or a
+  check posts a missing message as any event does.
+- `author_id` needs a person, so it names a stand-in: who connected the repository, else a project admin,
+  else a workspace owner; active members only. With none of them there is no message and a warning is
+  logged. Nobody can edit the message (403); the stand-in and the moderators of the channel can delete
+  it. It mentions nobody and sends no push.
+- _The event._ `message:new` goes out after the commit. If the worker stops in between, the message is in
+  the history but no open client is told: it shows when a client next reads the channel. The retry of
+  the delivery sends the event again, and clients ignore one they have. The same for `message:updated`:
+  a retry sends it for a message that ever changed, as it is by then. There is no retry when only the
+  publish was lost (Redis was down); then the next read has to show it.
+- _Who sees it._ The message is read like any other of its channel, and those readers pass `canSeeRepo`
+  while it is the notification channel (ADR-0011). `pullRequest`, the state as it is now, comes with
+  the history, the thread root, `message:new` and `message:updated`, only there and only for them: not in a former
+  channel, a pin, a saved message or a forwarded copy. A support session gets neither `pullRequest` nor
+  the text: a fixed line stands in for it (`support-view.ts`), and its search does not find these
+  messages. A copy that a person forwarded is that person's message.
+- Full-text search finds the message; the AI index leaves it out (it takes people's messages only).
+
+**Switching the App on, and rollback.** An api from before UL-330 cannot read a page of a channel that has
+such a message: its Prisma client throws on the unknown kind `GITHUB`. So set the `GITHUB_APP_*`
+variables on a stack only when both the running version **and the one a rollback would return to**
+contain UL-330. No such message can exist before that: without the variables the webhook route answers
+503 and queues nothing, and no repository can be connected. The worker does not look at the variables
+itself, so taking them away does not stop deliveries that are queued already. Once a message exists, do
+not roll back below UL-330. Before a rollback to such a version **stop the worker first**, since a deploy
+replaces the api before it, then make sure that
+`SELECT count(*) FROM messages WHERE kind = 'GITHUB'` gives 0. UL-331 adds nothing an api or a worker with
+UL-330 cannot read. A worker with UL-330 (a rollback, or the time of the deploy) leaves the text as it is,
+and the first event that the newer worker handles brings it up to date. A pull request without another
+event, one merged meanwhile for example, keeps the older text; `pullRequest` is right at every read.
+
+**Reviews, review requests and checks** (UL-323, `pull-request-status.ts`). Three streams without a
+common order write one record, so their rules give the same result in any order and when an event is
+applied twice, as long as the pull request has a record. Exceptions are named below.
+
+- _Verdicts_ (`pull_request_review`): the last approval or request for changes of each person; of one
+  second, the review with the higher id. A comment changes no verdict. A dismissed review is kept as
+  dismissed, so its own late `submitted` does not bring it back. One request for changes outweighs
+  every approval (`review_state`). It is for display only: on a public repository anybody's approval
+  counts, so no automation and no access may be built on it.
+- _Checks_ (`check_suite`, `completed`): a result is kept under its own commit, also when that is not
+  the head yet, for the head and three more commits; not so for a fork (below). `ci_state` follows from the suites of `head_sha`
+  alone and is worked out again with every applied event. The worst suite decides: a failure, then a
+  cancelled or unknown result (`NEUTRAL`), then a pass. A suite names its pull requests; those of a
+  fork are found by the commit.
+- _Requests_ (`pull_request_review_requests`): the list of the newest `pull_request` event, without
+  those who have reviewed since. Lists of one second are joined, because asking several people at once
+  makes several events; if one of them takes a request back and an older one arrives after it, the
+  request shows until the next event. Teams are not stored.
+
+At most 100 reviewers per pull request and 100 suites per commit are kept, requests for changes and
+failures first. A record at the limit may have lost one, so it never says `APPROVED` or `SUCCESS`.
+
+A review or a result of a pull request without a record is dropped (`DONE`): neither event can make
+the record, and an event asks nothing from GitHub's REST API. A fork's suite names no pull request, so its
+result is dropped too when it comes before the push it is for. Reviews from before the record stay
+lost; results do not:
+
+_Results that came earlier_ (UL-1033, `stored-results.ts`). Every applied `pull_request` event also
+reads the stored `check_suite` deliveries of the head commit, of the same repository and installation
+and in any status, and merges them by the rules above, under the lock of `project_repos`. So a check
+that failed before the pull request was opened counts, as does a fork's result from before its push
+and those of a commit that was forgotten (beyond the head and three more) and is the head again. The
+partial index `github_deliveries_check_suite_commit_idx` finds them. A result that comes for a commit
+at its 100 suites reads them too, since its suite may have been cut with a later result.
+
+- The newest 200 deliveries of the commit are read. At that limit, or when a stored result cannot be
+  parsed, the commit gets a suite `0` with the conclusion `unread`, and `ci_state` is never `SUCCESS`.
+  That suite stays: a later version that can parse the result still shows `NEUTRAL` until the head
+  is a new commit.
+- Only what is stored counts. Nothing deletes deliveries today; once UL-1024 does, a result whose
+  delivery is gone is not found again, and `SUCCESS` can show although it was a failure. The same for
+  a delivery that never reached us, and for one that came through an earlier installation.
+
+`SUCCESS` also says nothing about suites still running. The locks are the same: `project_repos`,
+then the pull requests by id. A worker from before UL-323 that handles a push, after a rollback or
+while a deploy runs both, moves `head_sha` and leaves `ci_state` as it was, until the pull request's
+next event.
 
 ### Webhooks locally
 
@@ -508,9 +891,46 @@ rate limit kept in Redis) calls `job.moveToDelayed(timestamp, token)` and throws
 `DelayedError`. Repeated jobs use `upsertJobScheduler`: BullMQ 6 removed the `repeat` option.
 Processors are never sandboxed (forked): a forked processor has no Nest DI.
 
+**Voice access revocation (UL-767, ADR-0010).** Membership removals write
+`voice_access_revocations` rows and `voice.access_revoke_requested` outbox rows in the same
+transaction as the membership delete (the api never calls LiveKit from membership paths and never
+keeps in-process removal retries). Pending rows are deduplicated per `(channel_id, user_id, generation)`
+by the partial unique index `WHERE completed_at IS NULL` under `voice_access_states` `FOR UPDATE`
+locks: narrower removals followed by wider ones while a row is still pending share it and never hit
+`P2002`, whereas a completed row never blocks a fresh revocation after a re-grant without rotate
+(old API on stage 1). `Outbox.processedAt` means only "enqueued by the relay"; the worker-only
+`VoiceRevocationProcessor` on queue `voice.access` (concurrency 3) calls LiveKit `removeParticipant`
+(3 s RPC timeout) and sets `completedAt` only after every required RPC succeeds or answers 404
+`not_found` — the `completed_at` write itself runs inside the locked bare transaction under the
+same state `FOR UPDATE` lock, so `record` never races a half-written completion. A revocation
+of either protocol first removes `v2:<userId>:<generation>` with no lock held and removes legacy bare identity only when
+`AccessService.canReadChannelFacts` is `false` on facts read while it holds the state `FOR UPDATE`
+(its only lock, so message sends never wait for LiveKit); after a successful bare RPC it holds the lock until the DB clock passes `cutoff + 0.1` s (`pg_sleep`)
+before writing `completed_at` and releasing locks, so old tokens (`nbf < cutoff`) are revoked while
+every token signed after lock release (`nbf >= cutoff`) is not — a re-added user's permitted bare
+call (including after rollback to `legacy`) is never disconnected or left with a revoked token.
+v1 skip-or-remove is likewise decided **only** on `canReadChannelFacts` under that lock, never on an external `assertCanRead`
+that could go stale before lock acquisition. While voice is off (empty `LIVEKIT_*`) nothing is
+recorded or executed, open rows wait, and generations still rotate. Because locks serialize only lock-aware writers,
+rollout and code rollback must **never run a UL-767 voice worker while pre-UL-767 api replicas are
+live**: migrate → all UL-767 api in `legacy` while old workers leave voice outbox rows pending in
+Postgres → terminate all pre-UL-767 api pods → start new UL-767 workers in `legacy` → LiveKit pause (always) → 0 open revocations → switch `generation` on all api and workers. Rollback on UL-767 code flips only `VOICE_ACCESS_PROTOCOL`
+to `legacy` on api and worker; a removal after that still ends a running v2 call. A pre-UL-767 code
+rollback removes new workers and stops LiveKit **before** old api runs, and starts LiveKit no sooner than
+12 minutes after the last UL-767 api is gone: the old code cannot end v2 calls or run open revocations.
+Full runbook: `docs/prod-compose.md` ("Voice (LiveKit)"); its rules: ADR-0010 §8. Normal jobs have 5
+attempts with exponential backoff (2 s base); a Job Scheduler (`voice-access-revocation-recovery`,
+every 30 s, re-registered every 5 min) recovers `failed`, completed-but-unacknowledged and `unknown`
+jobs older than 60 s from Postgres without a terminal repair cap, so app Redis loss (BullMQ jobs and
+scheduler entries) is healed from Postgres. Losing LiveKit's own separate, non-persistent Redis (its
+token revocation list) is not healed from Postgres: old-token refusal after such a loss is bounded
+by the 10-minute token TTL. See `docs/prod-compose.md` ("Voice (LiveKit)") for the `legacy` →
+`generation` rollout and rollback order.
+
 **Realtime events from a job (UL-259).** The worker has no sockets, but a processor injects
 `RealtimePublisher` as an api service does: `publish(userRoom(id), event, payload)` or
-`publishToChannel(channelId, event, payload)`. In the worker it publishes the event to the Redis
+`publishToChannel(channelId, event, payload)` (`publishToPeople` leaves out support sessions). In the
+worker it publishes the event to the Redis
 channel `rt:relay`; every api replica subscribes to it, parses the message (a personal
 `user:`/`session:` room or a channel id, an event of `SERVER_TO_CLIENT_EVENT_SCHEMAS` in
 `@app/contracts`, a payload of that event's schema) and emits it to its own sockets only
@@ -531,14 +951,162 @@ calls are refused until the next UTC day.
 A handler must let `ProviderGateBusyError` through, and the whole job runs again after it, so a
 handler that makes several model calls must keep what it already has.
 
+**The model chain (UL-548).** Handlers call `AiModelChain.chat`, not `AiProvider`. It asks the
+`ai_models` that are switched on, free and able to return structured output, by `priority`, at most
+3 in one run: a job that runs again counts anew, and may reach models the first run did not.
+`AiRequest.model` is the one that answered, the tokens are those of all tries, also of a run that
+went back to the queue. With no such model, or when `OPENAI_BASE_URL` is not OpenRouter's, whose
+catalog `ai_models` holds, the call goes to `AI_CHAT_MODEL` alone and nothing below applies. What a
+failure does:
+
+| Failure                                                                                          | What happens                                            |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| 429 that names the model's own provider (`error.metadata.provider_name`, `provider_code`, `raw`) | its breaker opens at once; next model in the same job   |
+| any other 429, or no free slot                                                                   | our key's limit: the job waits, no other model is asked |
+| 5xx, 408, a lost connection                                                                      | counted by the breaker; next model                      |
+| 404: the provider does not have the model                                                        | out for 6 h (the catalog sync's interval); next model   |
+| our own timeout, the body included                                                               | counted; the job's second attempt is left               |
+| an answer that is empty or not the JSON asked for                                                | one more try on the next model, then final              |
+| 400, 401, 402, 403, `insufficient_quota`, a truncated answer, a cancel, lost access              | the call fails; no other model                          |
+
+The breaker of a model (`ai:breaker:<provider>:<model id>:*` in Redis, shared by all workers) opens
+after `ai.breaker.failureThreshold` failures within 5 minutes, for `cooldownSeconds`, or for the
+`Retry-After` of an upstream 429. Then one job may try the model: a success closes the breaker, a
+failure opens it for twice as long. No time passes 15 minutes, or 30 after an upstream 429, the first
+one and a longer `Retry-After` included; only a longer `cooldownSeconds` does. A call that began
+before the breaker opened changes nothing in it when it ends. When every model is held back, the
+first open one is tried anyway (one that answered 404 only when all did). One that another job is
+trying is never asked: when no other is left, the job waits.
+
+When the breaker cannot be read, the models are asked in order. This helps only while the gate still
+answers: it uses the same `REDIS_URL` and is asked before every run, so without Redis no model is
+called at all.
+
+A failure counts the same wherever it comes: in the status, in the body of a 200 (`error`, or
+`finish_reason: "error"`, where a 429 is always the upstream's), or as a body that breaks off. A bad
+answer is final after its second try, because another attempt would pay for the same one again.
+
+When upstream 429s are all a job got, it waits for the first breaker to end as it does for our key's
+limit: until 30 minutes after the request was made (10 for an interactive one), then it fails
+without a second attempt. Each call may take 180 s, or what the run has left less 10 s (what the
+handler did before counts), so that a model that hangs is counted and the job keeps its second
+attempt. No further model is asked when less than 60 s of the run are left, or when the gate has no
+slot after a failure of another kind: that failure then ends the call. A pause of our key makes the
+job wait after such a failure too, except after a bad answer.
+
+A provider with a gate key of its own (a workspace's, UL-537) gets one call and never falls back.
+
+**The AI search index (UL-387).** An `ai.index` job cuts the messages of a public or private channel
+into windows of up to 20, 10 apart by `seq`, and embeds their text. A window gives one row of
+`ai_chunks`, or several when its text is over 4000 characters: `(window_seq, part)` names a row, and a
+reader of the index must expect every part. A row whose `content_hash` is stored is not sent again, so
+a retry or a second run only does what is missing.
+
+**A change of the model or its endpoint.** `ai_chunks.model` holds `AI_EMBED_MODEL` and a short hash of
+`EMBED_BASE_URL` (`storedModelName`), as another endpoint may give other vectors under the same name.
+The content hash covers it, and a search must filter by it (`AiEmbedder.model`, also in the result of
+`embed`). So after a change of either variable a run sends the whole channel again, and a job that was
+under way starts from the beginning. That is paid for also when the new address leads to the same
+model. A provider that changes the vectors behind the same address and name cannot be noticed here:
+raise `AI_CHUNK_TEXT_VERSION` then, and the next run for a channel sends all of it again.
+
+Stop the workers with the old settings before the run. One that still works can write its vector over
+a new one, also after the new job ended `DONE`, and nothing in the database tells which of the two is
+the newer. The search leaves such a row out. If they did overlap, run the command once more after the
+old worker has stopped: only those windows are sent again.
+
+- **What leaves the server.** Before each call, after the wait for a slot, the job asks the switch
+  `ai.enabled` (`aiSwitchState`) and then reads the messages of the batch again. What goes out is what
+  this last read saw: a text it finds edited or deleted is not sent, and the batch is built again. A
+  change that is committed after the read can no longer stop that one call. Between the read and the
+  call the job waits for nothing: it asks the switch once more from memory (`aiSwitchNow`).
+- **Forwarded text.** Direct and group conversations never go to the provider, and neither does their
+  text that somebody forwarded to a channel: only the forwarder's note is indexed. The type of the
+  channel the text first came from decides, whoever still reads it, in every job that builds a window.
+  Text from a public or private channel of the workspace is indexed with the note. A copy is a message
+  of its own, so an edited or deleted original changes nothing. A source channel that is gone counts as
+  closed, but rows that are already stored do not follow by themselves: the text leaves the index when
+  the copy or a message in the same windows is edited or deleted, or with the next run for the
+  channel. The product has no way to delete a channel or to turn it into a conversation today; what
+  adds one must take care of these rows.
+- **The switch.** A worker that has seen AI switched off makes no further call: the job ends
+  `DISABLED`, and what earlier calls sent stays sent. It learns of the change through Redis, normally
+  within 2 s; if that notice is lost, it can go on sending for up to 60 s, as long as its copy of the
+  settings counts (ADR-0007). When the copy is older and cannot be read again, nothing more is sent,
+  and the job waits in the delayed set without spending an attempt. Without the `EMBED_*` variables
+  nothing is ever sent.
+- **What is stored.** The model runs outside any transaction. Before a write the windows are read
+  again under a lock on the channel, a vector whose text has changed is dropped, and the new text is
+  sent. A place whose text changes at each of 3 tries is left out (`unsettled`).
+- **Limits.** Calls go through `AiEmbedder` and the gate key `embed:shared`, whose day window counts
+  tokens (`AI_SHARED_EMBED_TPD`); a job that finds the gate closed moves to the delayed set.
+- **Refusals.** A text the provider refuses (400, 413, 422) or answers with an unusable vector is left
+  out (`refused`) and logged as `<window seq>:<part>`, and the rest of the channel is indexed. Every
+  run of the command sends such texts again, and those calls count against the day's tokens too.
+
+How the job ends:
+
+- `DONE`: every message up to `upToSeq` (in the log line and the result) was checked and is in the
+  index, made by the current model. `upToSeq` is no upper bound of what was sent or stored: a message
+  that comes while the last window is being read may be in it already. `DONE` does not promise that the
+  windows of a message that was edited or deleted behind the job's place are built again yet: the old
+  text is out of the index at once, and a job of their own builds them (UL-389, below). A long message
+  is cut: with its note and forwarded text it gets 2000 UTF-16 units, the `…` at the cut included
+  (`AI_CHUNK_MESSAGE_CHARS`), and the rest is not in the index. A channel without any text ends so too,
+  with an empty index.
+- `PARTIAL`: some chunks were left out, or a worker that still ran with another model wrote rows
+  meanwhile. Run the command again; after a change of the model, once the old worker has stopped.
+- failed, without a retry: some chunks were refused and the index has none of this channel made by the
+  current model (rows of another model do not count), or 20 were refused on one page of 50 windows.
+  Look at the worker's log first: `no usable vector for the chunks …` names the chunks and the reason,
+  a status or what was wrong with the answer. The same reason for every chunk points to the model name
+  or the provider, but 20 texts of one page can also be at fault themselves.
+- `SKIPPED`: the channel was deleted, or is not one that is indexed.
+
+Direct and group conversations are not indexed. A whole channel is indexed from the server CLI
+([docs/platform-admin.md](../../docs/platform-admin.md#index-a-channel-for-the-ai-search)). A new
+source is a handler in `AI_INDEX_JOBS`; its jobs carry ids only, and every one names a priority.
+
+**A deleted or edited message leaves the index at once (UL-389).** The transaction that deletes a
+message, or changes its text, also deletes the `ai_chunks` rows that name it. From its commit on no row
+holds the old text, whatever the worker, the switch or the provider do. An edit that leaves the plain
+text as it was keeps its rows. Both also write `ai.index.windows`, whose job builds the one or two
+windows around the message again at the priority `BACKGROUND`, with the same rules as above. It
+answers for these windows only: a text that was left out ends it `PARTIAL`, never as a failure because
+the rest of the channel is not indexed.
+
+The price: until that job has run, the other messages of those windows (up to 19 in each) are not
+found by the vector search, except through a neighbouring window. That takes seconds, or up to a day
+when the provider's quota is spent. When AI is off as the job runs, or the job fails for good, they
+stay out until another change nearby or `ai reindex-channel`. The job also runs in a channel nobody
+indexed yet and embeds only those windows. Names of people and channels in `content` can be old, so a
+search must show the text of the live messages, never `content`.
+
+All of this needs every api and every worker to run a version with UL-389, so set the `EMBED_*`
+variables only then. An older api accepts an edit or a deletion and leaves the old text in
+`ai_chunks`, without an event; an older worker can take a `reindex-windows` job from the shared queue
+and drop it. A later start of the newer version repairs neither. After a rollback, or a deploy that
+mixed the versions while something was indexed, run `ai reindex-channel` for every indexed channel
+once only the newer version runs
+([docs/platform-admin.md](../../docs/platform-admin.md#index-a-channel-for-the-ai-search)).
+
 **AI requests whose job is lost (UL-847).** Every minute `ai.request_sweep` looks at the open
 `ai_requests` older than 2 minutes. The state of the `ai.generate` job in Redis decides, not the
 age: a waiting, active or delayed job is alive, so a request held back by the provider's limits is
 not touched. A `QUEUED` row whose job is failed, completed or gone gets its job back; one that
-fails again after two repairs (`repairs` in the job's data) ends `ai.generation_failed`. A
+fails again after two repairs (counted in the job's `progress`) ends `ai.generation_failed`. A
 `RUNNING` row past the longest run (`AI_GENERATION_TIMEOUT_MS` plus 2 minutes) without a live job
 ends `ai.generation_failed` and never runs again. A Redis error stops the rest of the tick; what the
 tick has already changed stays, and the next tick goes on.
+
+**Searching `ai_chunks` for a user (UL-393).** `modules/ai/retrieval` holds the only query that reads
+the index for a person. The access rule is in its `WHERE`: a chunk of a channel needs that channel in
+`listReadableChannelIds`, and a project (`listContentReadableProjectIds`) opens only a chunk without a
+channel. The lists are read after the question is embedded and never kept. A hit is a pointer (ids and
+a distance), never text: read the live rows, as a message may be edited or deleted after the query.
+`search` asks its required `confirmSend` once the embedder has a slot, right before the question goes
+out: a handler passes its `confirmAccess`. A handler that builds a prompt from hits calls
+`AiRetrievalService.confirmReadable` right before it sends the prompt.
 
 **The AI assistant's handlers (UL-409).** Handlers live in `modules/ai/handlers`, at most one per
 `AiKind`, and are registered in `AI_HANDLERS`. So far only `TASKS` has one: a request of any other
@@ -548,9 +1116,24 @@ thread of a project channel (its root and the newest 100 replies, 20 000 charact
 10 task drafts; the user creates the tasks through the ordinary task API. Citations are stored
 without text (`storedMessageCitation`); `AiCitationAccess` fills them for the reader on every read. An
 author who can no longer read the scope gets the request with `result: null`. A handler passes
-`confirmAccess` to `AiProvider.chat` as `beforeSend` (it also stops a run whose request has ended
+`confirmAccess` to `AiModelChain.chat` as `beforeSend` (it also stops a run whose request has ended
 meanwhile, UL-847), wraps its queries in `untilAborted`, and throws
 `AiAfterAnswerError` for a failure after the model answered, so that the tokens are counted.
+
+**The switch `ai.enabled` (UL-868).** While the platform admin has it off, no text goes to a chat
+model. A new `POST /ai/requests` answers 503 `ai.disabled` and stores nothing; a queued request ends
+`ai.disabled` when its job next runs (a delayed one wakes at least every 10 minutes to look:
+`AI_MAX_SLEEP_MS`; the end of its whole wait is `notBefore` in the job's data). `confirmAccess` reads
+the switch right before every call, the next model of the chain included, and the request then ends the same
+way, without a retry. A worker whose copy of the settings is older than 60 s (ADR-0007), or was never
+read, reads it again at the start of a job; when that fails, it sends nothing and puts the job off by
+5 s without spending an attempt. Right before a call it only looks at its copy, so the text never
+waits for the settings; a copy that got too old in the middle of a run puts the request back into the
+queue the same way, or costs the attempt once tokens were spent. A call stopped at that last check
+gives its place in the day's count back; the one in the minute's count ends with the minute. Not
+stopped: a call already on its way (its answer is stored), and the sync of the model catalogue,
+which sends no user text. A worker of an older version does not know the switch: see
+[Switching AI off around a deploy](../../docs/prod-compose.md#switching-ai-off-around-a-deploy).
 
 **Stopping the worker (UL-255).** On SIGTERM (`docker stop`, a release) or SIGINT the worker
 takes no new job, waits for the active ones, then closes the queues, Redis and Postgres,
@@ -581,7 +1164,8 @@ effects idempotent, for example by keying them on `job.id` or on a `dedupeKey` i
 
 **Realtime events from a job (UL-259).** The worker has no sockets, but a processor injects
 `RealtimePublisher` as an api service does: `publish(userRoom(id), event, payload)` or
-`publishToChannel(channelId, event, payload)`. In the worker it publishes the event to the Redis
+`publishToChannel(channelId, event, payload)` (`publishToPeople` leaves out support sessions). In the
+worker it publishes the event to the Redis
 channel `rt:relay`; every api replica subscribes to it, parses the message (a personal
 `user:`/`session:` room or a channel id, an event of `SERVER_TO_CLIENT_EVENT_SCHEMAS` in
 `@app/contracts`, a payload of that event's schema) and emits it to its own sockets only
@@ -813,7 +1397,9 @@ e.g. `pnpm --filter @app/api start | pnpm dlx pino-pretty`.
   `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`.
 - `GET /api/health` writes no completion line: Docker and Traefik probe it every few seconds.
 - A request the body parser rejects (malformed JSON, a body over the size limit) is answered
-  before the logging middleware runs: it gets no `x-request-id` and no log line.
+  before the logging middleware runs: it gets no `x-request-id` and no log line. The GitHub webhook
+  is the exception: every refusal has the id, and a 413, a 415 or a 503 for too many bodies writes a warning
+  with the delivery id.
 - A failure before the logger exists (an invalid environment) is printed by Nest's text logger.
 
 ## Errors
@@ -946,8 +1532,9 @@ same shell still uses the dev database.
 
 `generate` and the contracts build are needed because the specs import the git-ignored Prisma
 client and `@app/contracts` (from its `dist`), and `test:integration` does not go through Turbo.
-The host, ports and password are the `.env.example` defaults. In CI the `integration` job runs the
-same commands against Postgres and Redis service containers and a SeaweedFS container.
+The host, ports and password are the `.env.example` defaults. In CI the `integration-shard` jobs run the
+same commands, each on a third of the files (`--shard`), against their own Postgres and Redis
+service containers and SeaweedFS container; `integration` is the check that all of them passed.
 
 #### The stand (`test/integration/support/`)
 

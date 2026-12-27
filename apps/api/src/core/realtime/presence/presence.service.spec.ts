@@ -11,6 +11,7 @@ import {
   PRESENCE_SETTLE_MARGIN_MS,
   PRESENCE_SWEEP_BATCH,
   PRESENCE_SWEEP_MAX_ROUNDS,
+  PRESENCE_SERVICE_TIMINGS,
   PRESENCE_SWEEP_MS,
 } from './presence.timings.js';
 
@@ -51,6 +52,7 @@ function setup() {
     connection as unknown as PresenceConnection,
     { listAudience } as unknown as PresenceRepository,
     { publishToUsers } as unknown as RealtimePublisher,
+    PRESENCE_SERVICE_TIMINGS,
   );
   return { service, store, connection, listAudience, publishToUsers };
 }

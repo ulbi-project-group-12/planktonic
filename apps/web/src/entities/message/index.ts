@@ -10,3 +10,4 @@ export { AttachmentIcon } from './ui/message-attachments';
 export { MessageImage } from './ui/message-image';
 export { ImageLightbox } from './ui/image-lightbox';
 export { downloadAttachment, downloadOriginal } from './api/download-attachment';
+export { PullRequestCard } from './ui/pull-request-card';

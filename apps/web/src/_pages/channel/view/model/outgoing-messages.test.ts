@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MessageResponse } from '@app/contracts';
-import { ApiError } from '@/shared/api';
+import { ApiError, SessionRefreshError } from '@/shared/api';
 import {
   addPendingOutgoing,
   buildFeedRows,
@@ -256,6 +256,13 @@ describe('nextOutgoingHistory', () => {
 });
 
 describe('classifySendError', () => {
+  it('knows that a send stopped by a failed session refresh was not stored', () => {
+    expect(classifySendError(new SessionRefreshError())).toEqual({
+      retryable: true,
+      reason: 'unavailable',
+    });
+  });
+
   it('treats an OfflineError as retryable offline with a certain outcome', () => {
     const failure = classifySendError(new OfflineError());
     expect(failure).toEqual({ retryable: true, reason: 'offline' });

@@ -9,6 +9,7 @@ import {
   getTaskListEventsQueryKey,
   getTaskListMineQueryKey,
   getTaskListQueryKey,
+  getTaskPullRequestsListQueryKey,
   hasApiStatus,
   taskGetByKey,
   useBoardColumnList,
@@ -36,6 +37,8 @@ export const taskKeys = {
   /** Every loaded page of a task's history (UL-282): invalidate it after an edit. */
   events: (slug: string, key: string, taskKey: string) =>
     getTaskListEventsQueryKey(slug, key, taskKey),
+  /** The pull requests linked to a task (UL-333). */
+  pullRequests: getTaskPullRequestsListQueryKey,
 };
 
 export function useTasks(slug: string, key: string) {

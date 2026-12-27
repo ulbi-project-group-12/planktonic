@@ -837,3 +837,60 @@ describe('RealtimeService.publishToTaskReaders (UL-285)', () => {
     }
   });
 });
+
+describe('RealtimeService.publishToPeople (UL-330)', () => {
+  const PERSON = '00000000-0000-7000-8000-0000000000b1';
+  const scope = {
+    channelId: CHANNEL_A,
+    projectRepoId: '00000000-0000-7000-8000-0000000000d1',
+  };
+  const payload = { workspaceSlug: WorkspaceSlug.parse('acme'), channelId: CHANNEL_A };
+
+  async function publisher(listPeopleSessionIds: () => Promise<string[]>) {
+    const access = {
+      listPeopleSessionIds: vi.fn(listPeopleSessionIds),
+      listReaderSessionIds: vi.fn(() => Promise.resolve(['a support session'])),
+    };
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        RealtimeService,
+        { provide: AccessService, useValue: access },
+        { provide: INSTANCE_ID, useValue: 'test-api-1' },
+        { provide: ConfigService, useValue: { get: () => undefined } },
+      ],
+    }).compile();
+    const to = vi.fn(() => ({ emit: vi.fn() }));
+    const server = { to, local: { to } };
+    moduleRef.get(RealtimeService).bindServer(server as unknown as Server);
+    return { moduleRef, realtime: moduleRef.get(RealtimeService), to, access };
+  }
+
+  it('sends to the sessions of the people, here and from the relay', async () => {
+    const { moduleRef, realtime, to, access } = await publisher(() => Promise.resolve([PERSON]));
+    try {
+      await realtime.publishToPeople(scope, 'channel:changed', payload);
+      await realtime.emitLocalToPeople(scope, 'channel:changed', payload);
+      expect(access.listPeopleSessionIds.mock.calls).toEqual([[scope], [scope]]);
+      expect(access.listReaderSessionIds).not.toHaveBeenCalled();
+      expect(to.mock.calls).toEqual([[[`session:${PERSON}`]], [[`session:${PERSON}`]]]);
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it.each([
+    ['there is nobody', () => Promise.resolve([])],
+    ['they cannot be read', () => Promise.reject(new Error('db down'))],
+  ])('sends nothing when %s', async (_, list) => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { moduleRef, realtime, to } = await publisher(list);
+    try {
+      // An emit to an empty list of rooms would go to every socket.
+      await realtime.publishToPeople(scope, 'channel:changed', payload);
+      await realtime.emitLocalToPeople(scope, 'channel:changed', payload);
+      expect(to).not.toHaveBeenCalled();
+    } finally {
+      await moduleRef.close();
+    }
+  });
+});

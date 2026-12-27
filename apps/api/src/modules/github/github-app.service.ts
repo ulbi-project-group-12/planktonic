@@ -6,6 +6,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { App } from '@octokit/app';
+import { z } from 'zod';
 import { canonicalGithubPrivateKey } from '../../core/config/github-private-key.js';
 import type { Env } from '../../core/config/env.js';
 import { apiError } from '../../core/errors/api-error.js';
@@ -20,9 +21,32 @@ export interface GithubAppInfo {
   htmlUrl: string;
 }
 
+export interface GithubRepository {
+  /** `owner/name`. */
+  fullName: string;
+  isPrivate: boolean;
+}
+
+const InstallationRepositoriesSchema = z.object({
+  repositories: z.array(z.object({ id: z.number(), full_name: z.string(), private: z.boolean() })),
+});
+
 /** 503 for every GitHub feature while the GITHUB_APP_* variables are unset. */
 function unavailable() {
   return apiError(503, 'service.unavailable', { message: 'GitHub integration is unavailable' });
+}
+
+/** Not through octokit's `request`: the App's client signs every request itself. */
+function getWithToken(path: string, token: string, signal: AbortSignal): Promise<Response> {
+  return fetch(`https://api.github.com${path}`, {
+    headers: {
+      accept: 'application/vnd.github+json',
+      authorization: `Bearer ${token}`,
+      'user-agent': 'app-api',
+    },
+    redirect: 'error',
+    signal,
+  });
 }
 
 type InstallationOctokit = Awaited<ReturnType<App['getInstallationOctokit']>>;
@@ -78,8 +102,8 @@ export class GithubAppService {
   }
 
   /** The App itself, authenticated with its JWT: proves the id and the key belong together. */
-  async getAppInfo(): Promise<GithubAppInfo> {
-    const { data } = await this.client.octokit.request('GET /app');
+  async getAppInfo(signal?: AbortSignal): Promise<GithubAppInfo> {
+    const { data } = await this.client.octokit.request('GET /app', { request: { signal } });
     if (!data) throw new Error('GitHub returned no App for GET /app');
     return { id: data.id, slug: data.slug ?? '', name: data.name, htmlUrl: data.html_url };
   }
@@ -91,6 +115,85 @@ export class GithubAppService {
    */
   async getInstallationOctokit(installationId: number): Promise<InstallationOctokit> {
     return this.client.getInstallationOctokit(installationId);
+  }
+
+  /**
+   * The repository as the installation itself sees it now, or null when it does not (any more).
+   * The token is issued for this repository alone, to read its metadata, and is dropped here;
+   * `GET /repositories/{id}` would prove nothing, since any token reads a public repository.
+   */
+  async findInstallationRepository(
+    installationId: number,
+    repoId: number,
+    signal: AbortSignal,
+  ): Promise<GithubRepository | null> {
+    const access = await this.openRepository(installationId, repoId, { metadata: 'read' }, signal);
+    return access?.repository ?? null;
+  }
+
+  /**
+   * A pull request of the repository as GitHub's REST API gives it, unchecked, with the repository
+   * as it is now; null when the installation has no such repository or that has no such number. The
+   * path is built from the name GitHub has just given for the id, so a renamed or transferred
+   * repository is still the connected one, and a new repository under its old name is not.
+   */
+  async findPullRequest(
+    installationId: number,
+    repoId: number,
+    number: number,
+    signal: AbortSignal,
+  ): Promise<{ repository: GithubRepository; pullRequest: unknown } | null> {
+    const permissions = { metadata: 'read', pull_requests: 'read' } as const;
+    const access = await this.openRepository(installationId, repoId, permissions, signal);
+    if (!access) return null;
+    const { token, repository } = access;
+    try {
+      const response = await getWithToken(
+        `/repos/${repository.fullName}/pulls/${String(number)}`,
+        token,
+        signal,
+      );
+      if (response.status === 404) return null;
+      if (response.ok) return { repository, pullRequest: await response.json() };
+    } catch {
+      // The cause may quote the request and its token, so it goes nowhere.
+    }
+    throw apiError(502, 'github.upstream_failed');
+  }
+
+  /** The repository with a token for it alone. Keep neither: the token is for this request. */
+  private async openRepository(
+    installationId: number,
+    repoId: number,
+    permissions: { metadata: 'read'; pull_requests?: 'read' },
+    signal: AbortSignal,
+  ): Promise<{ token: string; repository: GithubRepository } | null> {
+    const { octokit } = this.client;
+    try {
+      const { data: access } = await octokit.request(
+        'POST /app/installations/{installation_id}/access_tokens',
+        {
+          installation_id: installationId,
+          repository_ids: [repoId],
+          permissions,
+          request: { signal },
+        },
+      );
+      const response = await getWithToken('/installation/repositories', access.token, signal);
+      // An error status has no such list, so the schema refuses it.
+      const { repositories } = InstallationRepositoriesSchema.parse(await response.json());
+      const found = repositories.find(({ id }) => id === repoId);
+      if (!found) return null;
+      const repository = { fullName: found.full_name, isPrivate: found.private };
+      return { token: access.token, repository };
+    } catch (error) {
+      // 404: no such installation. 422: the repository is not one of the installation's.
+      const { status, message } = error as { status?: unknown; message?: unknown };
+      if (status === 404 || status === 422) return null;
+      if (status === 403 && /suspended/i.test(String(message))) return null;
+      // The cause may quote the request and its token, so it goes nowhere.
+      throw apiError(502, 'github.upstream_failed');
+    }
   }
 
   // Octokit's own log lines go to the app logger as their message only: the extra object it may

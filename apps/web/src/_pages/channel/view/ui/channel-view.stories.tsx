@@ -104,6 +104,49 @@ export const Default: Story = {
   ),
 };
 
+/** A notification channel with one pull request message (UL-332), signed by its stand-in. */
+export const WithPullRequest: Story = {
+  loaders: withApiMocks(
+    workspaceDetailsHandler,
+    membersHandler,
+    http.get(channelUrl, () =>
+      HttpResponse.json({
+        id: CHANNEL_ID,
+        name: 'pull-requests',
+        type: 'PUBLIC',
+        archivedAt: null,
+        canManageChannel: true,
+      }),
+    ),
+    http.get(`*/api/channels/${CHANNEL_ID}/messages`, () =>
+      HttpResponse.json({
+        messages: [
+          {
+            id: '019a8f00-0000-7000-8000-000000000303',
+            seq: '1',
+            channelId: CHANNEL_ID,
+            authorId: ADA_ID,
+            clientMsgId: '019a8f00-0000-7000-8000-000000000313',
+            body: 'Pull request #12',
+            createdAt: '2026-11-30T10:00:00.000Z',
+            pullRequest: {
+              number: 12,
+              title: 'Add the launch checklist to the onboarding page',
+              url: 'https://github.com/acme/web/pull/12',
+              authorLogin: 'octocat',
+              state: 'OPEN',
+              ciState: 'FAILURE',
+              reviewState: null,
+              reviewRequested: 2,
+            },
+          },
+        ],
+        hasMore: false,
+      }),
+    ),
+  ),
+};
+
 const LONG_HISTORY_SIZE = 5_000;
 
 export const LongHistory: Story = {

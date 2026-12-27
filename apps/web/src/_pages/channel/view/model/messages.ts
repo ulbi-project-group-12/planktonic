@@ -704,7 +704,8 @@ function applyMessage(
       // fifty newer messages): the row leaves only once its canonical copy is reachable.
       pages: [insertMessage(page, message, keepBoundary || ownSend), ...data.pages.slice(1)],
     };
-    if (!loadingHistory && message.authorId !== currentUserId) {
+    const foreign = message.authorId !== currentUserId || message.pullRequest !== undefined;
+    if (!loadingHistory && foreign) {
       const { isReadingHistory, addHistoryMessages } = getNewMessagesStore(
         queryClient,
         channelId,
@@ -770,7 +771,8 @@ export function applyMessageNewEvent(
     const store = getNewMessagesStore(queryClient, channelId);
     const { addHistoryMessages } = store.getState();
     if (isUnseenMessage(store.getState(), message)) {
-      if (message.authorId === currentUserId) {
+      // A pull request message is signed by a stand-in (UL-332): it is nobody's own send.
+      if (message.authorId === currentUserId && message.pullRequest === undefined) {
         store.getState().clear();
         returnToLatestMessages(queryClient, channelId);
         return;

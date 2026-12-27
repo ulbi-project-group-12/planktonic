@@ -1,0 +1,434 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../../core/prisma/prisma.service.js';
+import {
+  type ChannelRole,
+  type ChannelType,
+  Prisma,
+  type ProjectRole,
+  type WsRole,
+} from '../../generated/prisma/client.js';
+
+export interface VoiceAccessStateRow {
+  channelId: string;
+  userId: string;
+  generation: bigint;
+}
+
+export interface VoiceRevocationRow {
+  id: string;
+  channelId: string;
+  userId: string;
+  generation: bigint;
+  protocolVersion: number;
+  jobId: string;
+  createdAt: Date;
+  completedAt: Date | null;
+}
+
+export interface PendingVoiceRevocation {
+  id: string;
+  jobId: string;
+  createdAt: Date;
+}
+
+/** ACL facts of one `(channelId, userId)`, as `AccessService.canReadChannelFacts` takes them. */
+export interface VoiceAccessFacts {
+  channel: {
+    id: string;
+    type: ChannelType;
+    workspaceId: string;
+    projectId: string | null;
+    archivedAt: Date | null;
+  };
+  workspaceRole: WsRole | null;
+  projectRole: ProjectRole | null;
+  channelRole: ChannelRole | null;
+}
+
+const revocationSelect = {
+  id: true,
+  channelId: true,
+  userId: true,
+  generation: true,
+  protocolVersion: true,
+  jobId: true,
+  createdAt: true,
+  completedAt: true,
+} satisfies Prisma.VoiceRevocationSelect;
+
+function normalizedIds(channelIds: readonly string[]): string[] {
+  return [...new Set(channelIds.map((id) => id.toLowerCase()))].sort();
+}
+
+export function revocationGenerationKey(channelId: string, generation: bigint): string {
+  return `${channelId.toLowerCase()}:${generation.toString(10)}`;
+}
+
+/** Fresh DB clock cutoff: end of the current second (`floor(epoch)+1`). */
+async function queryCutoff(tx: Prisma.TransactionClient | PrismaService): Promise<bigint> {
+  const [row] = await tx.$queryRaw<{ cutoff: bigint }[]>`
+    SELECT floor(extract(epoch FROM clock_timestamp()))::bigint + 1 AS cutoff
+  `;
+  if (row === undefined) throw new Error('Database clock query returned no row');
+  return row.cutoff;
+}
+
+/**
+ * The only place with Prisma and SQL for voice access states and durable revocations (UL-767,
+ * ADR-0010). Callers open the transaction; methods that write states accept `tx` so the state
+ * change, the revocations and their outbox rows commit or roll back with the membership change.
+ */
+@Injectable()
+export class VoiceRevocationRepository {
+  constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * Ensures a state row exists for every channel and locks them `FOR UPDATE` in ascending
+   * `channel_id` order. Must be called after channel and membership locks (lock order:
+   * channel → memberships → voice_access_states). Also serializes all `record` writers, which
+   * are the ONLY production writers of `voice_access_revocations`.
+   */
+  async lockStatesForRecord(
+    tx: Prisma.TransactionClient,
+    channelIds: readonly string[],
+    userId: string,
+  ): Promise<VoiceAccessStateRow[]> {
+    const ids = normalizedIds(channelIds);
+    const userIdLower = userId.toLowerCase();
+    if (ids.length === 0) return [];
+    await tx.$executeRaw`
+      INSERT INTO voice_access_states (channel_id, user_id, generation)
+      SELECT x.channel_id, ${userIdLower}::uuid, 1
+      FROM unnest(${ids}::uuid[]) AS x(channel_id)
+      ORDER BY 1
+      ON CONFLICT (channel_id, user_id) DO NOTHING
+    `;
+    return tx.$queryRaw<VoiceAccessStateRow[]>`
+      SELECT channel_id AS "channelId", user_id AS "userId", generation
+      FROM voice_access_states
+      WHERE user_id = ${userIdLower}::uuid AND channel_id = ANY(${ids}::uuid[])
+      ORDER BY channel_id
+      FOR UPDATE
+    `;
+  }
+
+  /**
+   * Reads ONLY PENDING (`completed_at IS NULL`) revocations for the user and channels. Must be
+   * called AFTER `lockStatesForRecord` holds `FOR UPDATE` on the state rows. Every `completed_at`
+   * write also runs under the same state `FOR UPDATE` lock (`withLockedBareRevocation`), and in
+   * Postgres `READ COMMITTED` this new statement gets a fresh snapshot — so concurrent writers
+   * and completions are both serialized by the state lock and never double-insert pending rows.
+   */
+  async listPendingRevocationGenerations(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    channelIds: readonly string[],
+  ): Promise<Set<string>> {
+    const ids = normalizedIds(channelIds);
+    if (ids.length === 0) return new Set();
+    const rows = await tx.$queryRaw<{ channelId: string; generation: bigint }[]>`
+      SELECT channel_id AS "channelId", generation
+      FROM voice_access_revocations
+      WHERE user_id = ${userId.toLowerCase()}::uuid AND channel_id = ANY(${ids}::uuid[])
+        AND completed_at IS NULL
+    `;
+    return new Set(rows.map((row) => revocationGenerationKey(row.channelId, row.generation)));
+  }
+
+  /**
+   * Token signing only: reads channel and ACL membership facts under `FOR SHARE` in the canonical
+   * lock order (channel → workspace/project/channel memberships). The voice state comes after them
+   * (`lockStateForSigning`), and only for a caller whom these facts allow in.
+   */
+  async lockAccessFactsForSigning(
+    tx: Prisma.TransactionClient,
+    slug: string,
+    channelId: string,
+    userId: string,
+  ): Promise<VoiceAccessFacts | null> {
+    const channelIdLower = channelId.toLowerCase();
+    const userIdLower = userId.toLowerCase();
+    const [channel] = await tx.$queryRaw<
+      {
+        id: string;
+        type: ChannelType;
+        workspace_id: string;
+        project_id: string | null;
+        archived_at: Date | null;
+      }[]
+    >`
+      SELECT c.id, c.type, c.workspace_id, c.project_id, c.archived_at
+      FROM channels c
+      JOIN workspaces w ON w.id = c.workspace_id
+      WHERE c.id = ${channelIdLower}::uuid AND w.slug = ${slug}
+      FOR SHARE OF c
+    `;
+    if (!channel) return null;
+
+    const workspaceMembers = await tx.$queryRaw<{ role: WsRole }[]>`
+      SELECT wm.role
+      FROM workspace_members wm
+      JOIN users u ON u.id = wm.user_id AND u.deactivated_at IS NULL
+      WHERE wm.workspace_id = ${channel.workspace_id}::uuid AND wm.user_id = ${userIdLower}::uuid
+      FOR SHARE OF wm, u
+    `;
+    const workspaceRole = workspaceMembers[0]?.role ?? null;
+
+    let projectRole: ProjectRole | null = null;
+    let channelRole: ChannelRole | null = null;
+    if (workspaceRole !== null) {
+      if (channel.project_id !== null) {
+        const projectMembers = await tx.$queryRaw<{ role: ProjectRole }[]>`
+          SELECT pm.role
+          FROM project_members pm
+          JOIN projects p ON p.id = pm.project_id
+          WHERE pm.user_id = ${userIdLower}::uuid
+            AND pm.project_id = ${channel.project_id}::uuid
+            AND p.workspace_id = ${channel.workspace_id}::uuid
+          FOR SHARE OF pm
+        `;
+        projectRole = projectMembers[0]?.role ?? null;
+      }
+      if (channel.type !== 'PUBLIC') {
+        const channelMembers = await tx.$queryRaw<{ role: ChannelRole }[]>`
+          SELECT cm.role
+          FROM channel_members cm
+          JOIN users u ON u.id = cm.user_id AND u.deactivated_at IS NULL
+          WHERE cm.channel_id = ${channel.id}::uuid AND cm.user_id = ${userIdLower}::uuid
+          FOR SHARE OF cm
+        `;
+        channelRole = channelMembers[0]?.role ?? null;
+      }
+    }
+
+    return {
+      channel: {
+        id: channel.id,
+        type: channel.type,
+        workspaceId: channel.workspace_id,
+        projectId: channel.project_id,
+        archivedAt: channel.archived_at,
+      },
+      workspaceRole,
+      projectRole,
+      channelRole,
+    };
+  }
+
+  /**
+   * Ensures the state row and locks it `FOR SHARE`, the last lock of token signing: it waits for a
+   * bare removal in progress and holds off `record`, `rotate` and the worker until the token is
+   * signed. Returns the current generation.
+   */
+  async lockStateForSigning(
+    tx: Prisma.TransactionClient,
+    channelId: string,
+    userId: string,
+  ): Promise<bigint> {
+    const channelIdLower = channelId.toLowerCase();
+    const userIdLower = userId.toLowerCase();
+    await tx.$executeRaw`
+      INSERT INTO voice_access_states (channel_id, user_id, generation)
+      VALUES (${channelIdLower}::uuid, ${userIdLower}::uuid, 1)
+      ON CONFLICT (channel_id, user_id) DO NOTHING
+    `;
+    const [state] = await tx.$queryRaw<{ generation: bigint }[]>`
+      SELECT generation FROM voice_access_states
+      WHERE channel_id = ${channelIdLower}::uuid AND user_id = ${userIdLower}::uuid
+      FOR SHARE
+    `;
+    if (state === undefined) throw new Error('Voice access state missing after insert');
+    return state.generation;
+  }
+
+  /**
+   * The same facts as `lockAccessFactsForSigning`, in one plain `SELECT` without any row lock. The
+   * worker calls it while it holds the voice state `FOR UPDATE`; `READ COMMITTED` gives this
+   * statement a snapshot taken after that lock was granted.
+   */
+  private async readAccessFacts(
+    tx: Prisma.TransactionClient,
+    channelId: string,
+    userId: string,
+  ): Promise<VoiceAccessFacts | null> {
+    const [row] = await tx.$queryRaw<
+      {
+        id: string;
+        type: ChannelType;
+        workspaceId: string;
+        projectId: string | null;
+        archivedAt: Date | null;
+        workspaceRole: WsRole | null;
+        projectRole: ProjectRole | null;
+        channelRole: ChannelRole | null;
+      }[]
+    >`
+      SELECT c.id, c.type, c.workspace_id AS "workspaceId", c.project_id AS "projectId",
+             c.archived_at AS "archivedAt", wm.role AS "workspaceRole",
+             pm.role AS "projectRole", cm.role AS "channelRole"
+      FROM channels c
+      LEFT JOIN users u ON u.id = ${userId}::uuid AND u.deactivated_at IS NULL
+      LEFT JOIN workspace_members wm ON wm.workspace_id = c.workspace_id AND wm.user_id = u.id
+      LEFT JOIN project_members pm ON pm.project_id = c.project_id AND pm.user_id = u.id
+      LEFT JOIN channel_members cm ON cm.channel_id = c.id AND cm.user_id = u.id
+      WHERE c.id = ${channelId}::uuid
+    `;
+    if (row === undefined) return null;
+    const { workspaceRole, projectRole, channelRole, ...channel } = row;
+    return { channel, workspaceRole, projectRole, channelRole };
+  }
+
+  /**
+   * Runs `run` while holding ONE row lock: the voice state `FOR UPDATE`. It passes `tx`, the access
+   * facts read after that lock, and a fresh DB clock cutoff. If `run` succeeds, sets `completed_at`
+   * in the same transaction, then commits. So `record`, which dedups under the same lock, never
+   * races a half-finished completion.
+   *
+   * `run` waits for LiveKit, so nothing that other people's requests need may be locked here: the
+   * channel row (every message send takes it) and the membership rows are read with a plain
+   * `SELECT`. The state lock is enough: token signing takes it `FOR SHARE`, and `record` and
+   * `rotate` take it for writing, all as their LAST lock. This transaction waits for no other
+   * contended row once it holds the state, so it cannot be part of a deadlock (ADR-0010 §4).
+   */
+  async withLockedBareRevocation(
+    channelId: string,
+    userId: string,
+    revocationId: string,
+    run: (tx: Prisma.TransactionClient, facts: VoiceAccessFacts, cutoff: bigint) => Promise<void>,
+  ): Promise<void> {
+    await this.prisma.$transaction(
+      async (tx) => {
+        // The revocation's foreign key keeps the state row alive, so there is nothing to insert.
+        await tx.$queryRaw`
+          SELECT 1 AS locked FROM voice_access_states
+          WHERE channel_id = ${channelId}::uuid AND user_id = ${userId}::uuid
+          FOR UPDATE
+        `;
+        const facts = await this.readAccessFacts(tx, channelId, userId);
+        if (facts !== null) {
+          const cutoff = await queryCutoff(tx);
+          await run(tx, facts, cutoff);
+        }
+        await tx.$executeRaw`
+          UPDATE voice_access_revocations
+          SET completed_at = COALESCE(completed_at, clock_timestamp())
+          WHERE id = ${revocationId}::uuid
+        `;
+      },
+      // LiveKit RPC timeout is 3 s + cutoff wait ≤ ~1.1 s; 15 s bounds lock waits with margin.
+      { timeout: 15_000 },
+    );
+  }
+
+  /**
+   * Must run AFTER a bare `removeParticipant` RPC, successful or failed, inside `withLockedBareRevocation`,
+   * while the caller still holds the state `FOR UPDATE`.
+   *
+   * Cutoff is `S + 1` (end of second `S`), covering every old token with `nbf <= S`. A token signed
+   * AFTER locks are released gets whole-second `nbf = floor(t)`. This sleeps until the DB clock is
+   * past `cutoff + margin` (`+ 0.1` s safety margin for wake-up/clock skew), so any post-lock token
+   * has `nbf = floor(t) >= cutoff` and is never revoked by this bare cutoff. Never call when bare
+   * RPC was skipped (no revocation entry was written).
+   */
+  async waitForBareCutoff(tx: Prisma.TransactionClient, cutoffEpoch: bigint): Promise<void> {
+    await tx.$executeRaw`
+      SELECT pg_sleep(
+        GREATEST(
+          0.0,
+          (${cutoffEpoch}::float8 - extract(epoch FROM clock_timestamp())) + 0.1
+        )
+      )
+    `;
+  }
+
+  /**
+   * Rotates generations on an actual re-grant: generation 1 for a brand-new state, otherwise +1.
+   * Never decreases a generation and never touches memberships.
+   */
+  async rotateGenerations(
+    tx: Prisma.TransactionClient,
+    channelIds: readonly string[],
+    userId: string,
+  ): Promise<void> {
+    const ids = normalizedIds(channelIds);
+    if (ids.length === 0) return;
+    await tx.$executeRaw`
+      INSERT INTO voice_access_states (channel_id, user_id, generation)
+      SELECT x.channel_id, ${userId.toLowerCase()}::uuid, 1
+      FROM unnest(${ids}::uuid[]) AS x(channel_id)
+      ORDER BY 1
+      ON CONFLICT (channel_id, user_id)
+      DO UPDATE SET generation = voice_access_states.generation + 1
+    `;
+  }
+
+  /** `count` database-generated UUIDv7 ids, for rows that must know each other's id. */
+  async mintIds(tx: Prisma.TransactionClient, count: number): Promise<string[]> {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT uuidv7()::text AS id FROM generate_series(1, ${count}::int)
+    `;
+    return rows.map(({ id }) => id);
+  }
+
+  /**
+   * Inserts revocation rows. Invariant: the caller (`record`) holds `FOR UPDATE` on the matching
+   * `voice_access_states` rows and already verified via `listPendingRevocationGenerations` that no
+   * PENDING revocation for `(channelId, userId, generation)` exists — matching the partial unique
+   * index `voice_access_revocations_pending_generation_key`. Completed rows never block a new row.
+   */
+  async insertRevocations(
+    tx: Prisma.TransactionClient,
+    data: {
+      id: string;
+      channelId: string;
+      userId: string;
+      generation: bigint;
+      protocolVersion: number;
+      jobId: string;
+    }[],
+  ): Promise<void> {
+    await tx.voiceRevocation.createMany({ data });
+  }
+
+  findById(id: string): Promise<VoiceRevocationRow | null> {
+    return this.prisma.voiceRevocation.findUnique({ where: { id }, select: revocationSelect });
+  }
+
+  findState(channelId: string, userId: string): Promise<VoiceAccessStateRow | null> {
+    return this.prisma.voiceAccessState.findUnique({
+      where: {
+        channelId_userId: { channelId: channelId.toLowerCase(), userId: userId.toLowerCase() },
+      },
+      select: { channelId: true, userId: true, generation: true },
+    });
+  }
+
+  /**
+   * Fresh cutoff from the database clock for a `removeParticipant` RPC: end of the current second,
+   * so a token signed earlier in this second (`nbf` = whole current second) is strictly before it.
+   * LiveKit rejects cutoffs older than 60 s, so historical timestamps are never reused.
+   */
+  async freshRevokeCutoff(): Promise<bigint> {
+    return queryCutoff(this.prisma);
+  }
+
+  /** Unfinished revocations created before `olderThan`, keyset-paginated by `(createdAt, id)`. */
+  async listPendingBefore(
+    olderThan: Date,
+    limit: number,
+    after?: { createdAt: Date; id: string },
+  ): Promise<PendingVoiceRevocation[]> {
+    return this.prisma.$queryRaw<PendingVoiceRevocation[]>`
+      SELECT id::text AS id, job_id::text AS "jobId", created_at AS "createdAt"
+      FROM voice_access_revocations
+      WHERE completed_at IS NULL AND created_at < ${olderThan}
+        ${
+          after
+            ? Prisma.sql`AND (created_at, id) > (${after.createdAt}::timestamptz, ${after.id}::uuid)`
+            : Prisma.empty
+        }
+      ORDER BY created_at, id
+      LIMIT ${limit}
+    `;
+  }
+}

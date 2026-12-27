@@ -38,13 +38,14 @@
 Prisma этого не выражает. Делается raw SQL в файле миграции, в схеме колонка помечается `Unsupported(...)`, а индекс — комментарием рядом с моделью:
 
 - `UNIQUE (lower(email))` на `users`;
-- частичный `UNIQUE (channel_id, seq) WHERE seq IS NOT NULL` на `messages` (ответы в ветке без `seq`);
+- частичный `UNIQUE (channel_id, seq) WHERE seq IS NOT NULL` на `messages` (ответы в ветке без `seq`); с UL-576 объявлен и в схеме (`@@unique(…, where: …)`, preview `partialIndexes`), а SQL остаётся в миграции;
 - частичный `UNIQUE (workspace_id, lower(name)) WHERE type IN ('PUBLIC', 'PRIVATE')` на `channels` — если решение 7 подтвердят;
 - `tsvector` (`GENERATED … STORED`) + GIN и GIN по `pg_trgm` на `body_text`;
 - `vector(1024)` + HNSW на `ai_chunks`: колонка — UL-387, индекс — UL-396;
 - `CHECK` «есть канал или проект» и «`message_ids` не NULL» на `ai_chunks` (UL-387);
 - `CHECK` «заполнен ровно один владелец» на `attachments`;
 - частичный индекс `WHERE processed_at IS NULL` на `outbox`;
+- частичный индекс по коммиту из `payload` на `github_deliveries` для завершённых `check_suite` (UL-1033);
 - `COLLATE "C"` у `position` (канбан);
 - `CHECK` «актор-пользователь назван» и формат `action` на `audit_log`, триггер `audit_log_append_only`, запрещающий `UPDATE` и `DELETE` (UL-542).
 - триггер `push_devices_drop_on_session_revoke` на `sessions`: когда сессии ставят `revoked_at`, её строки `push_devices` удаляются в той же транзакции, каким бы путём сессия ни завершилась (UL-496);

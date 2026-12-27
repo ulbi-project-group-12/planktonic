@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { AdminUsersQuery } from '@app/contracts';
 import { FileStatus, Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
+import { limitedTransaction } from './limited-transaction.repository.js';
 
 /** A card shows the newest sessions and memberships only; no real account comes near these. */
 const CARD_SESSIONS_LIMIT = 100;
@@ -91,18 +92,23 @@ const USER_ORDER: Record<AdminUsersQuery['sort'], Prisma.Sql> = {
 export class AdminOverviewRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Runs `work` in one transaction: a read of personal data and its audit record commit together. */
+  /**
+   * Runs `work` in one transaction with a statement time limit: a read of personal data and its
+   * audit record commit together.
+   */
   transaction<T>(work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-    return this.prisma.$transaction(work);
+    return limitedTransaction(this.prisma, work);
   }
 
   /**
    * The counters, one query after another: all at once would take the whole connection pool on
-   * two refreshes.
+   * two refreshes. Each has its own transaction, so the time limit is per counter and Prisma's
+   * transaction limit does not cover their sum.
    */
   async stats(since: { day: Date; week: Date; month: Date }) {
     // Every user counter in one pass. `active` holds the users seen in the last 30 days.
-    const [users] = await this.prisma.$queryRaw<UserCounters[]>`
+    const [users] = await this.transaction(
+      (tx) => tx.$queryRaw<UserCounters[]>`
       SELECT count(*)::int AS total,
         count(active.seen)::int AS "active30d",
         (count(*) FILTER (WHERE active.seen >= ${since.week}))::int AS "active7d",
@@ -113,21 +119,26 @@ export class AdminOverviewRepository {
         SELECT user_id, max(last_used_at) AS seen FROM sessions
         WHERE impersonator_id IS NULL AND last_used_at >= ${since.month}
         GROUP BY user_id
-      ) active ON active.user_id = u.id`;
-    const workspaces = await this.prisma.workspace.count();
+      ) active ON active.user_id = u.id`,
+    );
+    const workspaces = await this.transaction((tx) => tx.workspace.count());
     // `created_at` has no index. Message ids are uuidv7, so the primary key bounds the scan to
     // the newest rows; `created_at` stays the exact filter.
-    const messages = await this.prisma.message.count({
-      where: {
-        id: { gte: firstUuidV7At(new Date(since.day.getTime() - CLOCK_MARGIN_MS)) },
-        createdAt: { gte: since.day },
-        deletedAt: null,
-      },
-    });
+    const messages = await this.transaction((tx) =>
+      tx.message.count({
+        where: {
+          id: { gte: firstUuidV7At(new Date(since.day.getTime() - CLOCK_MARGIN_MS)) },
+          createdAt: { gte: since.day },
+          deletedAt: null,
+        },
+      }),
+    );
     // Summed in SQL and read as text: the total of many files does not fit a JS number.
-    const [files] = await this.prisma.$queryRaw<{ bytes: string }[]>`
+    const [files] = await this.transaction(
+      (tx) => tx.$queryRaw<{ bytes: string }[]>`
       SELECT COALESCE(SUM(size), 0)::text AS bytes
-      FROM files WHERE status = ${FileStatus.READY}::file_status`;
+      FROM files WHERE status = ${FileStatus.READY}::file_status`,
+    );
     return {
       workspaces,
       users: users ?? { total: 0, active7d: 0, active30d: 0, deactivated: 0, unverifiedEmail: 0 },

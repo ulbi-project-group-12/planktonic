@@ -138,7 +138,7 @@ export type SearchHitChannel = z.infer<typeof SearchHitChannelSchema>;
 
 /**
  * One found message. Only messages of channels the caller may read right now are ever returned,
- * and never a deleted one (ADR-0002 §0, STACK §6).
+ * and never a deleted one (ADR-0002 §0, STACK §6). Thread replies are not searched yet (UL-916).
  */
 /**
  * A piece of a hit's text (UL-365): `match` marks a word the query matched, to show highlighted.
@@ -163,14 +163,17 @@ export const SearchMessageHitSchema = z.object({
   /** ISO 8601 timestamp of the last edit, or `null` for a message never edited. */
   editedAt: z.iso.datetime().nullable(),
   /**
-   * The message as plain text, without Markdown markup and link addresses: the text the search
-   * matched against. Render it as text, never as HTML.
+   * The message as plain text, without Markdown markup and link addresses, a mention as `@` with
+   * the person's current name (a bare `@` for someone who is not in the workspace). The search
+   * matched the text without names. Render it as text, never as HTML.
    */
   text: z.string(),
   /**
    * The text to show in the result, split around the matched words (UL-365). A short message is
    * whole; a long one is cut to the passages around the matches, joined with " … ". A
    * similarity-fallback hit (`approximate`) has one fragment, the whole text, with no match.
+   * When a mentioned person's name breaks a phrase match, the fragments stay those of the text
+   * without names, so they show a bare `@` while `text` has the name (UL-846).
    */
   fragments: z.array(SearchTextFragmentSchema),
 });

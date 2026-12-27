@@ -59,4 +59,25 @@ describe('task event contracts', () => {
       }).success,
     ).toBe(true);
   });
+
+  it('takes a GitHub event with a pull request, with null and without the field', () => {
+    const github = { ...event, actorType: 'GITHUB', actor: null } as const;
+    const pullRequest = { number: 12, title: 'Login', url: 'https://github.com/acme/web/pull/12' };
+    for (const sent of [{ ...github, pullRequest }, { ...github, pullRequest: null }, github]) {
+      expect(ListTaskEventsResponseSchema.parse({ events: [sent], nextCursor: null })).toEqual({
+        events: [sent],
+        nextCursor: null,
+      });
+    }
+  });
+
+  it('refuses a pull request without a positive whole number or a title', () => {
+    const pullRequest = { number: 12, title: 'Login', url: 'https://github.com/acme/web/pull/12' };
+    for (const wrong of [{ number: 0 }, { number: 1.5 }, { title: undefined }]) {
+      const sent = { ...event, pullRequest: { ...pullRequest, ...wrong } };
+      expect(
+        ListTaskEventsResponseSchema.safeParse({ events: [sent], nextCursor: null }).success,
+      ).toBe(false);
+    }
+  });
 });

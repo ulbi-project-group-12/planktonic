@@ -1,23 +1,43 @@
 // UL-237: presence across two replicas. Every case opens the user's sockets on different
 // instances, so a state kept in one process would fail it (STACK §4.5, §18).
+//
+// The grace cases never wait for the grace: a wall-clock window races the test's own database
+// and handshake latency on a loaded runner, and correct service behavior then fails the test.
+// Instead the stand injects a grace of ten minutes — beyond any test's lifetime — and the test
+// controls the passage of time itself, as presence-sweeper.int-spec.ts does: it reads the pending
+// deadline in Redis (`offlineAt` of the state hash) and spends it by hand, then runs the sweep.
+// Every assertion is either a positive expectation or a read of the state the scripts produce,
+// so no machine speed can change what is verified. The local grace timer never fires here: the unit
+// specs pin its delay with fake timers, and the last grace case runs its Redis check by hand.
 import { randomUUID } from 'node:crypto';
 import {
   PRESENCE_CHANGED_EVENT,
-  PRESENCE_OFFLINE_GRACE_MS,
   PresenceChangedEvent,
   WorkspacePresenceResponseSchema,
 } from '@app/contracts';
 import type { INestApplication } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
+import {
+  PRESENCE_INDEX_KEY,
+  presenceEntriesKey,
+  presenceStateKey,
+} from '../../src/core/realtime/presence/presence.store.js';
+import { PresenceConnection } from '../../src/core/realtime/presence/presence.connection.js';
+import { PresenceService } from '../../src/core/realtime/presence/presence.service.js';
+import { PRESENCE_SERVICE_TIMINGS } from '../../src/core/realtime/presence/presence.timings.js';
 import { recordEvents } from './support/events.js';
 import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
-import { WAIT } from './support/wait.js';
+import { WAIT, caseTimeout } from './support/wait.js';
 
-const stand = useStand({ instances: ['stand-1', 'stand-2'] });
+// The injected clocks (the stand applies them to every app): production values, except the grace.
+// Ten minutes is forever for a test — the local settle timer never fires inside one — so the
+// grace cases below advance time themselves and assert on state, never on wall clock.
+const stand = useStand({
+  instances: ['stand-1', 'stand-2'],
+  presenceTimings: { ...PRESENCE_SERVICE_TIMINGS, graceMs: 10 * 60 * 1000 },
+});
 
-/** Long enough for an offline that is due to have arrived. */
-const AFTER_GRACE_MS = PRESENCE_OFFLINE_GRACE_MS + 2_000;
 const CASE_TIMEOUT_MS = 30_000;
 
 async function createUser(name: string): Promise<string> {
@@ -59,6 +79,40 @@ function app(index: 0 | 1): INestApplication {
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Live socket entries of the user in Redis. */
+function entriesOf(userId: string): Promise<number> {
+  return stand.redis.zCard(presenceEntriesKey(userId));
+}
+
+/** The pending grace deadline of the user, or null when no offline is being waited out. */
+function graceDeadlineOf(userId: string): Promise<string | null> {
+  return stand.redis.hGet(presenceStateKey(userId), 'offlineAt');
+}
+
+/** Makes the user due for the next sweep, whatever their state says. */
+async function makeDue(userId: string): Promise<void> {
+  await stand.redis.zAdd(PRESENCE_INDEX_KEY, { score: 1, value: userId.toLowerCase() });
+}
+
+/** Moves the user's grace deadline into the past. */
+async function spendGrace(userId: string): Promise<void> {
+  await stand.redis.hSet(presenceStateKey(userId), 'offlineAt', 1);
+}
+
+/** What the local grace timer asks Redis when it fires, from both replicas at the same moment. */
+async function settleEverywhere(userId: string): Promise<boolean[]> {
+  return Promise.all(
+    stand.apps.map((instance) =>
+      instance.get(PresenceConnection).run((store) => store.settle(userId)),
+    ),
+  );
+}
+
+/** Both replicas sweep at the same moment. */
+async function sweepEverywhere(): Promise<number[]> {
+  return Promise.all(stand.apps.map((instance) => instance.get(PresenceService).sweep()));
 }
 
 async function getPresence(through: INestApplication, slug: string, userId: string) {
@@ -115,65 +169,123 @@ describe('presence on the two-instance stand', () => {
       const first = await stand.connect(app(0), 'ada-1', { as: ada });
       await stand.connect(app(1), 'ada-2', { as: ada });
       await expect.poll(() => of(ada), WAIT).toHaveLength(1);
+      // The handshake resolves before the presence write lands: arrange is done only once both
+      // entries are in Redis, or a close can race the second socket's touch and legitimately
+      // arm the grace for a moment — correct behavior the case is not about.
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(2);
 
       stand.disconnect(first);
-      await delay(AFTER_GRACE_MS);
+      // The close is processed once its entry is gone; the release is one script, so by then its
+      // effects are final: no grace is pending while the second socket lives.
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(1);
+      expect(await graceDeadlineOf(ada)).toBeNull();
+      expect(await sweepEverywhere()).toEqual([0, 0]);
+      await delay(500);
 
       expect(of(ada)).toEqual([{ userId: ada, status: 'online' }]);
       expect(await onlineIn(app(0), slug, bob)).toContain(ada);
     },
-    CASE_TIMEOUT_MS,
+    caseTimeout(3),
   );
 
   it(
-    'announces offline once the grace period after the last socket passes',
+    'announces offline once the grace period after the last socket passes, never before',
     async () => {
       const { ada, bob, slug } = await arrange();
       const { of } = await watchAsBob(bob);
       const first = await stand.connect(app(0), 'ada-1', { as: ada });
       const second = await stand.connect(app(1), 'ada-2', { as: ada });
       await expect.poll(() => of(ada), WAIT).toHaveLength(1);
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(2);
 
+      // The grace starts at the last close, not at any close: after the first one nothing is
+      // pending, after the second one the deadline is in the state.
       stand.disconnect(first);
-      await delay(1_000);
-      const closedAt = Date.now();
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(1);
+      expect(await graceDeadlineOf(ada)).toBeNull();
       stand.disconnect(second);
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(0);
+      await expect.poll(async () => (await graceDeadlineOf(ada)) !== null, WAIT).toBe(true);
 
-      // Still online during the grace period, in the snapshot as well.
-      await delay(PRESENCE_OFFLINE_GRACE_MS / 2);
+      // Before the deadline the user is online whatever looks: the sweeps settle nothing, and
+      // the snapshot agrees. No clock is involved — the deadline is ten minutes away.
+      await makeDue(ada);
+      expect(await sweepEverywhere()).toEqual([0, 0]);
       expect(of(ada)).toHaveLength(1);
       expect(await onlineIn(app(1), slug, bob)).toContain(ada);
 
+      // The grace passes — controlled by the test, not by a timer — and the next sweep announces.
+      await spendGrace(ada);
+      await makeDue(ada);
+      const swept = await sweepEverywhere();
       await expect
-        .poll(() => of(ada), { timeout: AFTER_GRACE_MS, interval: 100 })
+        .poll(() => of(ada), WAIT)
         .toEqual([
           { userId: ada, status: 'online' },
           { userId: ada, status: 'offline' },
         ]);
-      expect(Date.now() - closedAt).toBeGreaterThanOrEqual(PRESENCE_OFFLINE_GRACE_MS - 200);
+      // Once between the two sweeps (and any scheduled one).
+      expect(swept.reduce((sum, count) => sum + count, 0)).toBeLessThanOrEqual(1);
+      await delay(500);
+      expect(of(ada)).toHaveLength(2);
       expect(await onlineIn(app(1), slug, bob)).not.toContain(ada);
     },
-    CASE_TIMEOUT_MS,
+    caseTimeout(6),
   );
 
   it(
-    'announces nothing when the user reconnects to the other instance within the grace period',
+    'cancels the pending offline when the user reconnects to the other instance',
     async () => {
       const { ada, bob, slug } = await arrange();
       const { of } = await watchAsBob(bob);
       const before = await stand.connect(app(0), 'ada', { as: ada });
       await expect.poll(() => of(ada), WAIT).toHaveLength(1);
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(1);
 
-      // A page reload that lands on the other replica.
+      // A page reload that lands on the other replica. The grace is ten minutes, so the reconnect
+      // has all the time a loaded runner needs — what is verified is the cancellation itself.
       stand.disconnect(before);
-      await delay(2_000);
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(0);
+      await expect.poll(async () => (await graceDeadlineOf(ada)) !== null, WAIT).toBe(true);
+
       await stand.connect(app(1), 'ada-reloaded', { as: ada });
-      await delay(AFTER_GRACE_MS);
+
+      // The cancellation is a fact of the state: the entry is back and no deadline is pending,
+      // so no settle — whenever it fires — can announce anything.
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(1);
+      await expect.poll(() => graceDeadlineOf(ada), WAIT).toBeNull();
+      expect(await sweepEverywhere()).toEqual([0, 0]);
+      await delay(500);
 
       expect(of(ada)).toEqual([{ userId: ada, status: 'online' }]);
       expect(await onlineIn(app(0), slug, bob)).toContain(ada);
     },
-    CASE_TIMEOUT_MS,
+    caseTimeout(6),
+  );
+
+  it(
+    'settles a closed socket once, after its deadline and only while no socket is back',
+    async () => {
+      const { ada } = await arrange();
+      const first = await stand.connect(app(0), 'ada', { as: ada });
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(1);
+      stand.disconnect(first);
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(0);
+
+      expect(await settleEverywhere(ada)).toEqual([false, false]);
+
+      const second = await stand.connect(app(1), 'ada-reloaded', { as: ada });
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(1);
+      await spendGrace(ada);
+      expect(await settleEverywhere(ada)).toEqual([false, false]);
+
+      stand.disconnect(second);
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(0);
+      await spendGrace(ada);
+      expect((await settleEverywhere(ada)).sort()).toEqual([false, true]);
+      expect(await graceDeadlineOf(ada)).toBeNull();
+    },
+    caseTimeout(4),
   );
 
   it('lists only online members in the snapshot and hides it from non-members', async () => {

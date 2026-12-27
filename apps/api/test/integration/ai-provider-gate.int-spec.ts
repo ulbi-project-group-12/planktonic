@@ -18,6 +18,7 @@ import { MetricsService } from '../../src/core/metrics/metrics.service.js';
 import type { PrismaService } from '../../src/core/prisma/prisma.service.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
 import type { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
+import { SettingsService } from '../../src/core/settings/settings.service.js';
 import { settingsStub } from '../../src/core/settings/settings.testing.js';
 import { AiCancelBus } from '../../src/modules/ai/ai-cancel.bus.js';
 import { AiGenerateProcessor } from '../../src/modules/ai/ai-generate.processor.js';
@@ -156,6 +157,7 @@ function startWorker(providerGate: ProviderGate, concurrency: number) {
     ],
     providerGate,
     new MetricsService(),
+    app.get(SettingsService),
   );
   const worker = new Worker<AiGenerateJob>(
     QUEUES.aiGenerate,
@@ -347,7 +349,18 @@ describe('a provider 429', () => {
   );
 });
 
+const DAY_MS = 86_400_000;
+const nextMidnight = () => (Math.floor(Date.now() / DAY_MS) + 1) * DAY_MS;
+
+/** The gate forgets a spent day at midnight UTC: a test must not start right before it. */
+async function clearOfMidnight(): Promise<void> {
+  const leftMs = nextMidnight() - Date.now();
+  if (leftMs < 5_000) await new Promise((resolve) => setTimeout(resolve, leftMs + 100));
+}
+
 describe('a spent day', () => {
+  beforeEach(clearOfMidnight);
+
   it('lasts as long as a provider pause that crosses midnight', async () => {
     const limited = gate();
     await limited.cooldown(AI_CHAT_GATE_KEY, 48 * 3_600_000);
@@ -365,12 +378,18 @@ describe('a spent day', () => {
     await queue().obliterate({ force: true });
     // A pause this long is how the gate learns the provider's day is spent.
     const shared = gate();
-    await shared.cooldown(AI_CHAT_GATE_KEY, 6 * 60_000);
+    const pauseMs = 6 * 60_000;
+    const midnight = nextMidnight();
+    const pauseEnd = Date.now() + pauseMs;
+    await shared.cooldown(AI_CHAT_GATE_KEY, pauseMs);
 
     const refused = await call('POST', '', { ...stored, clientRequestId: randomUUID() });
     expect(refused.status).toBe(429);
     const body = AiQuotaExhaustedResponse.parse(refused.body);
-    expect(Date.parse(body.resetAt) % 86_400_000).toBe(0);
+    // Midnight UTC exactly, or the end of the pause when it lasts longer (a run after 23:54 UTC).
+    const slackMs = pauseEnd > midnight - 1_000 ? 2_000 : 0;
+    const lateMs = Date.parse(body.resetAt) - Math.max(midnight, pauseEnd);
+    expect(Math.abs(lateMs)).toBeLessThanOrEqual(slackMs);
     expect(refused.headers.get('retry-after')).toBe(String(Math.ceil(body.retryAfterMs / 1000)));
     // A retry of a stored request still gets it.
     expect((await call('POST', '', stored)).status).toBe(201);

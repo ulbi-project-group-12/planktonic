@@ -9,6 +9,7 @@ import {
   encodeRelayDisconnectSession,
   encodeRelayMessage,
   RT_RELAY_CHANNEL,
+  type PeopleScope,
   type RelayTarget,
 } from './relay-message.js';
 import { userRoom } from './rooms.js';
@@ -38,7 +39,7 @@ export const defaultRelayClientFactory: RelayClientFactory = (url, name) =>
  * At most once, as every realtime emit: the payload is checked against the contracts first (a
  * wrong one is a bug, logged and dropped), and a publish that fails (Redis unreachable, not yet
  * connected) is logged and dropped. Neither method throws into the job that called it.
- * `publishToChannel` and `publishToTaskReaders` leave the reader lookup to the api replicas, which
+ * `publishToChannel`, `publishToPeople` and `publishToTaskReaders` leave the reader lookup to the api replicas, which
  * have the sessions.
  */
 @Injectable()
@@ -103,6 +104,15 @@ export class RedisRelayPublisher
     return Promise.resolve();
   }
 
+  publishToPeople<E extends keyof ServerToClientEvents>(
+    scope: PeopleScope,
+    event: E,
+    ...args: Parameters<ServerToClientEvents[E]>
+  ): Promise<void> {
+    this.send({ people: scope }, event, args[0]);
+    return Promise.resolve();
+  }
+
   publishToTaskReaders<E extends keyof ServerToClientEvents>(
     scope: { projectId: string; channelId?: string },
     event: E,
@@ -156,7 +166,9 @@ export class RedisRelayPublisher
         ? target.room
         : 'projectId' in target
           ? `task readers of project ${target.projectId}`
-          : `channel ${target.channelId}`;
+          : 'people' in target
+            ? `people of channel ${target.people.channelId}`
+            : `channel ${target.channelId}`;
     // The api checks it too; checking here puts the error next to the code that made it.
     if (!SERVER_TO_CLIENT_EVENT_SCHEMAS[event].safeParse(payload).success) {
       this.logger.error(`Dropped ${event} to ${where}: the payload does not match the contract`);

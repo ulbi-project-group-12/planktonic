@@ -316,6 +316,7 @@ The servers use other files: `.env.prod.example` lists the variables of `compose
 | `AI_PANEL_ENABLED`                                                            | Show the AI panel (exactly `true`; UL-397 switches it on)                                                                                                                                                                                                                                     | empty (off)                                          | web server (shell env); compose `web`        |
 | `NEXT_PUBLIC_API_MOCKING`                                                     | `true` serves every REST request from MSW mocks in `next dev`                                                                                                                                                                                                                                 | not in `.env.example` (shell only)                   | web ([Mocks](apps/web/README.md#mocks))      |
 | `API_PORT`                                                                    | Port the api listens on; the web dev server proxies `/api` and `/socket.io` to it                                                                                                                                                                                                             | `3001`                                               | `@app/api`; web `next dev` (shell env)       |
+| `API_INTERNAL_URL`                                                            | Internal api base URL for the Next server's `/api/auth/web-providers` fetch; empty falls back to `http://127.0.0.1:<API_PORT or 3001>`, compose sets `http://api:3001`                                                                                                                        | empty                                                | web server (shell env, compose `web`)        |
 | `API_HOST`                                                                    | Interface the api binds to (the api image sets `0.0.0.0`)                                                                                                                                                                                                                                     | empty (`127.0.0.1`, loopback only)                   | `@app/api`                                   |
 | `API_BEHIND_TRAEFIK`                                                          | Behind Traefik; alone, trusts one Docker-network proxy's `X-Forwarded-For` for the per-IP limits                                                                                                                                                                                              | empty (`false`)                                      | `@app/api`; compose sets `true`              |
 | `API_TRUSTED_PROXIES`                                                         | Proxies that may name the visitor: addresses, CIDR ranges, `loopback`, `uniquelocal`, `linklocal`                                                                                                                                                                                             | empty (`loopback,uniquelocal` behind Traefik)        | `@app/api`; server: docs/server-setup.md     |
@@ -589,13 +590,17 @@ checklist:
   Storybook build), `integration`, `e2e-changes`, `e2e` and `e2e-multi`.
 - CodeRabbit reviews every non-draft PR in Russian as the AI first pass. Answer or resolve its
   comments before asking a teammate; it never approves, so the human approval stays required.
-- `integration` runs the api integration suite (`pnpm --filter @app/api test:integration`) on
-  Postgres and Redis service containers, after `pnpm db:migrate`.
-  Locally: `pnpm services:up`, then the commands in
+- `integration` covers the api integration suite (`pnpm --filter @app/api test:integration`), run
+  on Postgres and Redis service containers, after `pnpm db:migrate`, in three parallel jobs,
+  `integration-shard (1)` to `(3)`; `integration` itself only checks that all passed. On a pull
+  request that changes nothing the suite covers (`scripts/integration-changed.mjs`) they are
+  skipped, which counts as passed. Locally: `pnpm services:up`, then the commands in
   [apps/api/README.md](apps/api/README.md#integration-tests-real-services).
 - `e2e` and `e2e-multi` run the browser tests ([e2e/README.md](e2e/README.md)). `e2e-changes`
   decides whether a pull request changes anything they cover; if not, both are skipped, which
-  counts as passed.
+  counts as passed. The `e2e` tests run in two parallel jobs, `e2e-shard (1)` and `e2e-shard (2)`;
+  `e2e` itself only checks that both passed. A failed part uploads its report and traces as
+  `playwright-e2e-artifacts-1` or `-2`.
 - `pr-hygiene` only warns: a missing `UL-n` / `[no-ticket]` in the title, or more than 600 changed
   lines. It never blocks.
 - Each job restores the local Turbo cache (`.turbo/cache`) through `actions/cache`, so unchanged
@@ -622,8 +627,9 @@ older line would move it backwards, so deploys always name an explicit version (
   (`.github/rulesets/release-create.json`), and only a reviewed PR can change one, so a tag on a
   feature branch or an unmerged commit never becomes an image. Until then, any writer can push a
   `release/X.Y` branch, so check the branch before you publish.
-- **Release tags are immutable** once the rulesets are applied (`.github/rulesets/tags.json`): a
-  `v*` tag cannot be moved or deleted, except by an org admin.
+- **Release tags belong to org admins** once the rulesets are applied (`.github/rulesets/tags.json`):
+  nobody else can create, move or delete a `v*` tag. Publishing a release creates its tag, so an org
+  admin publishes it.
 - **A human publishes.** A release created by a workflow's `GITHUB_TOKEN` does not trigger
   `release.yml`, so publish in the UI or with `gh release create` and your own token.
 - **Hotfix:** fix it in a PR to `main`, cherry-pick the commit to `release/x.y` through a PR, then
@@ -631,17 +637,27 @@ older line would move it backwards, so deploys always name an explicit version (
 - **Rollback:** redeploy the previous known-good tag (the server layout is in
   [docs/server-setup.md](docs/server-setup.md#deploys)).
   1. **Through GitHub Actions (the usual way):** open **Actions → release**, pick the run of the
-     previous stable tag (e.g. `v0.1.0`) and click **Re-run all jobs**. `scripts/deploy.sh` pulls
-     the old images, skips migrations that are already applied, replaces the `api` and `web`
-     replicas one generation at a time and checks `/api/health` on every api replica.
+     previous stable tag (e.g. `v0.1.0`) and click **Re-run all jobs**. It builds the images of
+     that commit again and pushes them; `scripts/deploy.sh` then pulls them, skips migrations that
+     are already applied, replaces the `api` and `web` replicas one generation at a time and checks
+     `/api/health` on every api replica. GitHub allows a re-run only within 30 days of the first
+     run: for an older release use the manual run with a token (step 2), or publish a new tag.
   2. **By hand over SSH (when GitHub is down):**
 
      ```sh
      ssh deploy@<server-ip>
      cd /opt/app/prod
      git fetch --tags origin
-     DEPLOY_LOCKED=1 flock -w 900 ../.prod.deploy.lock sh -c 'set -e; git checkout -q --detach <previous-tag>; scripts/deploy.sh <previous-tag>'
+     DEPLOY_LOCKED=1 flock -w 900 ../.prod.deploy.lock sh -c 'set -e; git checkout -q --detach <previous-tag>; scripts/deploy.sh <previous-tag> --no-pull'
      ```
+
+     The previous version is normally still on the server, so `--no-pull` needs no registry. It
+     may be gone if the other stack cleaned up during a deploy that could not record it (a release
+     older than this cleanup, or a failed write). Then, and for an older version, use step 1 (within its 30 days), or pull it by hand with a token that has `read:packages`. Run
+     `read -rs TOKEN` alone and paste the token at its silent prompt (never type it into a
+     command), then run the command above without `--no-pull` and with `printf '%s' "$TOKEN" |`
+     in front of it, and `unset TOKEN`. `scripts/deploy.sh` reads it from stdin for one
+     `docker login` and does not store it.
 
   3. **The database (expand/contract):** `scripts/deploy.sh` runs the migrations as a gate before it
      touches the running replicas: if a migration fails, the deploy stops, `.env` keeps the old
@@ -692,8 +708,8 @@ The rules live as code in `.github/repo-settings.json` and `.github/rulesets/`, 
   the lead too.
 - **Secret scanning and push protection:** on, so GitHub flags committed secrets and rejects a
   push that contains a known token format.
-- **`release/*` and `v*` tags:** only an org admin creates a `release/*` branch; tags cannot be
-  moved or deleted except by an org admin.
+- **`release/*` and `v*` tags:** only an org admin creates a `release/*` branch, and only an org
+  admin creates, moves or deletes a `v*` tag.
 
 **Who approves.** The team is horizontal: every developer has write access through the org team
 `devs`, so any teammate's approval counts, on every path (the TZ asks for cross-review, not the

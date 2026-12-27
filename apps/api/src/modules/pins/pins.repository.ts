@@ -14,6 +14,8 @@ export interface PinRow {
 export interface PinResult {
   row: PinRow;
   created: boolean;
+  /** The connection a pull request message is about (UL-330); null without one. */
+  projectRepoId: string | null;
 }
 
 /** Data access of the channel pins (UL-248). Access decisions stay in `PinsService`. */
@@ -48,7 +50,12 @@ export class PinsRepository {
         where: { channelId_messageId: { channelId, messageId } },
         include: { message: true },
       });
-      return { row, created: count === 1 };
+      const about = await tx.pullRequestMessage.findUnique({
+        where: { messageId },
+        select: { pullRequest: { select: { projectRepoId: true } } },
+      });
+      const projectRepoId = about?.pullRequest.projectRepoId ?? null;
+      return { row, created: count === 1, projectRepoId };
     });
   }
 

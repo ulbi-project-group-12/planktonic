@@ -1,11 +1,12 @@
-import type { ConfigService } from '@nestjs/config';
 import { HttpException } from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
 import { VOICE_TOKEN_TTL_SECONDS, VoiceTokenResponseSchema } from '@app/contracts';
-import { TokenVerifier } from 'livekit-server-sdk';
+import { AccessToken, TokenVerifier } from 'livekit-server-sdk';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AccessService } from '../../core/access/access.service.js';
-import { apiError } from '../../core/errors/api-error.js';
+import { AccessService } from '../../core/access/access.service.js';
 import type { Env } from '../../core/config/env.js';
+import { generationVoiceIdentity, legacyVoiceIdentity } from './voice-identity.js';
+import type { VoiceAccessFacts } from './voice-revocation.repository.js';
 import type { VoiceRepository } from './voice.repository.js';
 import { VoiceService } from './voice.service.js';
 
@@ -21,32 +22,72 @@ const WORKSPACE_ID = '0193a4f2-0000-7000-8000-000000000001';
 const CHANNEL_ID = '0193A4F2-7C1D-7B3E-8F00-123456789ABC';
 const OTHER_CHANNEL_ID = '0193a4f2-7c1d-7b3e-8f00-999999999999';
 const USER = { id: '0193a4f2-0000-7000-8000-0000000000aa', name: 'Ada Lovelace' };
+/** What the locked transaction reads: the access facts and the voice generation. */
+type LockedFacts = VoiceAccessFacts & { generation: bigint };
 const NOW = new Date('2026-12-10T12:00:00.000Z');
 
-function channel(overrides: { archivedAt?: Date | null; workspaceId?: string } = {}) {
+function facts(overrides: Partial<LockedFacts> = {}): LockedFacts {
   return {
-    id: CHANNEL_ID.toLowerCase(),
-    type: 'PRIVATE' as const,
-    workspaceId: WORKSPACE_ID,
-    projectId: '0193a4f2-0000-7000-8000-0000000000bb',
-    name: 'secret',
-    description: null,
-    archivedAt: null,
+    channel: {
+      id: CHANNEL_ID.toLowerCase(),
+      type: 'PRIVATE',
+      workspaceId: WORKSPACE_ID,
+      projectId: '0193a4f2-0000-7000-8000-0000000000bb',
+      archivedAt: null,
+    },
+    workspaceRole: 'MEMBER',
+    projectRole: 'MEMBER',
+    channelRole: 'MEMBER',
+    generation: 1n,
     ...overrides,
   };
 }
 
-function setup(options: { env?: Partial<Record<keyof typeof LIVEKIT, string>> } = {}) {
+function setup(
+  options: {
+    env?: Partial<Record<keyof typeof LIVEKIT, string>>;
+    protocol?: 'legacy' | 'generation';
+    facts?: LockedFacts | null;
+    canRead?: boolean;
+  } = {},
+) {
   const env: Partial<Record<keyof typeof LIVEKIT, string>> = options.env ?? LIVEKIT;
-  const access = { assertCanRead: vi.fn().mockResolvedValue(channel()) };
-  const repository = { findWorkspaceIdBySlug: vi.fn().mockResolvedValue(WORKSPACE_ID) };
-  const config = { get: vi.fn((name: keyof typeof LIVEKIT) => env[name]) };
+  const locked = options.facts === undefined ? facts() : options.facts;
+  const canReadChannelFacts = vi.fn(
+    (input: Parameters<AccessService['canReadChannelFacts']>[0]) =>
+      options.canRead ??
+      AccessService.prototype.canReadChannelFacts.call({} as AccessService, input),
+  );
+  const access = { canReadChannelFacts };
+  /** Stands for the voice state lock, which the repository takes between `check` and `sign`. */
+  const lockState = vi.fn();
+  const repository = {
+    withTokenAccess: vi.fn(
+      async (
+        _slug: string,
+        _channelId: string,
+        _userId: string,
+        check: (input: VoiceAccessFacts) => void,
+        sign: (input: VoiceAccessFacts, generation: bigint) => Promise<unknown>,
+      ) => {
+        if (locked === null) return null;
+        check(locked);
+        lockState();
+        return sign(locked, locked.generation);
+      },
+    ),
+  };
+  const config = {
+    get: vi.fn((name: string) =>
+      name === 'VOICE_ACCESS_PROTOCOL' ? options.protocol : env[name as keyof typeof LIVEKIT],
+    ),
+  };
   const service = new VoiceService(
     access as unknown as AccessService,
     repository as unknown as VoiceRepository,
     config as unknown as ConfigService<Env>,
   );
-  return { service, access, repository };
+  return { service, access, repository, lockState };
 }
 
 /** The status and code of what `promise` rejects with. */
@@ -61,7 +102,7 @@ async function failure(promise: Promise<unknown>): Promise<{ status: number; cod
   return { status: error.getStatus(), code: (error.getResponse() as { code?: unknown }).code };
 }
 
-describe('VoiceService.issueToken (UL-441)', () => {
+describe('VoiceService.issueToken (UL-441, UL-767)', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(NOW);
@@ -69,33 +110,85 @@ describe('VoiceService.issueToken (UL-441)', () => {
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
-  it('checks channel read access before anything else, with the same rule as reading', async () => {
-    const { service, access } = setup();
-    access.assertCanRead.mockRejectedValue(apiError(404, 'channel.not_found'));
+  it('refuses a caller who cannot read the channel before the voice state is locked', async () => {
+    const { service, access, lockState } = setup({ canRead: false });
 
     expect(await failure(service.issueToken('team', CHANNEL_ID, USER))).toEqual({
       status: 404,
       code: 'channel.not_found',
     });
-    expect(access.assertCanRead).toHaveBeenCalledWith(USER, CHANNEL_ID);
+    expect(access.canReadChannelFacts).toHaveBeenCalledOnce();
+    // Queueing for that lock behind a running removal would keep the channel row locked.
+    expect(lockState).not.toHaveBeenCalled();
   });
 
-  it('answers 404 for a channel of another workspace than the slug', async () => {
-    const { service, repository } = setup();
-    repository.findWorkspaceIdBySlug.mockResolvedValue('0193a4f2-0000-7000-8000-00000000ffff');
+  it('applies the real ACL matrix to the locked membership facts (PUBLIC, PRIVATE, DM/GROUP)', async () => {
+    // PUBLIC: project member, no channel_members row needed.
+    const pub = setup({
+      facts: facts({ channel: { ...facts().channel, type: 'PUBLIC' }, channelRole: null }),
+    });
+    await expect(pub.service.issueToken('team', CHANNEL_ID, USER)).resolves.toBeDefined();
 
+    // PRIVATE without channel membership (even a project member) → 404.
+    const privMissing = setup({
+      facts: facts({ channel: { ...facts().channel, type: 'PRIVATE' }, channelRole: null }),
+    });
+    expect(await failure(privMissing.service.issueToken('team', CHANNEL_ID, USER))).toMatchObject({
+      status: 404,
+    });
+
+    // GROUP without workspace membership → 404 even with a channel_members row.
+    const groupNoWs = setup({
+      facts: facts({
+        channel: {
+          id: CHANNEL_ID.toLowerCase(),
+          type: 'GROUP',
+          workspaceId: WORKSPACE_ID,
+          projectId: null,
+          archivedAt: null,
+        },
+        workspaceRole: null,
+        projectRole: null,
+        channelRole: 'MEMBER',
+      }),
+    });
+    expect(await failure(groupNoWs.service.issueToken('team', CHANNEL_ID, USER))).toMatchObject({
+      status: 404,
+    });
+
+    // DM with workspace membership and channel membership → allowed.
+    const dmOk = setup({
+      facts: facts({
+        channel: {
+          id: CHANNEL_ID.toLowerCase(),
+          type: 'DM',
+          workspaceId: WORKSPACE_ID,
+          projectId: null,
+          archivedAt: null,
+        },
+        projectRole: null,
+        channelRole: 'MEMBER',
+      }),
+    });
+    await expect(dmOk.service.issueToken('team', CHANNEL_ID, USER)).resolves.toBeDefined();
+  });
+
+  it('answers 404 when no channel of this slug exists (null from withTokenAccess)', async () => {
+    const { service, access } = setup({ facts: null });
     expect(await failure(service.issueToken('other', CHANNEL_ID, USER))).toEqual({
       status: 404,
       code: 'channel.not_found',
     });
+    expect(access.canReadChannelFacts).not.toHaveBeenCalled();
   });
 
   it('refuses an archived channel with 403', async () => {
-    const { service, access } = setup();
-    access.assertCanRead.mockResolvedValue(channel({ archivedAt: new Date('2026-12-01') }));
-
+    const { service } = setup({
+      facts: facts({ channel: { ...facts().channel, archivedAt: new Date('2026-12-01') } }),
+    });
     expect(await failure(service.issueToken('team', CHANNEL_ID, USER))).toEqual({
       status: 403,
       code: 'voice.channel_archived',
@@ -118,32 +211,36 @@ describe('VoiceService.issueToken (UL-441)', () => {
     ],
   ])('answers 503 when %s', async (_case, env) => {
     const { service } = setup({ env });
-
     expect(await failure(service.issueToken('team', CHANNEL_ID, USER))).toEqual({
       status: 503,
       code: 'voice.unavailable',
     });
   });
 
-  it('checks read access after its other reads, right before signing', async () => {
-    const { service, access, repository } = setup();
-
-    await service.issueToken('team', CHANNEL_ID, USER);
-
-    const [slugLookup] = repository.findWorkspaceIdBySlug.mock.invocationCallOrder;
-    const [accessCheck] = access.assertCanRead.mock.invocationCallOrder;
-    expect(accessCheck).toBeGreaterThan(slugLookup ?? Infinity);
-  });
-
   it('does not reveal that voice is off to someone who cannot read the channel', async () => {
-    const { service, access } = setup({ env: {} });
-    access.assertCanRead.mockRejectedValue(apiError(404, 'channel.not_found'));
-
+    const { service } = setup({ env: {}, canRead: false });
     expect((await failure(service.issueToken('team', CHANNEL_ID, USER))).status).toBe(404);
   });
 
-  it('issues a 10-minute token for <env>:ch_<channelId> only, with explicit grants', async () => {
-    const { service } = setup();
+  it('issues a legacy 10-minute bare-identity token by default, signed before locks release', async () => {
+    const { service, repository } = setup();
+    let insideTransaction = false;
+    const originalToJwt = AccessToken.prototype.toJwt;
+    vi.spyOn(AccessToken.prototype, 'toJwt').mockImplementation(function (this: AccessToken) {
+      expect(insideTransaction).toBe(true);
+      return originalToJwt.call(this);
+    });
+    vi.mocked(repository.withTokenAccess).mockImplementationOnce(
+      async (_slug, _channelId, _userId, check, sign) => {
+        insideTransaction = true;
+        try {
+          check(facts());
+          return await sign(facts(), 1n);
+        } finally {
+          insideTransaction = false;
+        }
+      },
+    );
 
     const response = VoiceTokenResponseSchema.parse(
       await service.issueToken('team', CHANNEL_ID, USER),
@@ -151,11 +248,8 @@ describe('VoiceService.issueToken (UL-441)', () => {
     const room = `staging:ch_${CHANNEL_ID.toLowerCase()}`;
     expect(response).toMatchObject({ url: LIVEKIT.LIVEKIT_URL, room });
 
-    // Verifies the signature with the configured pair, as the LiveKit server does.
-    const claims = await new TokenVerifier(
-      LIVEKIT.LIVEKIT_API_KEY,
-      LIVEKIT.LIVEKIT_API_SECRET,
-    ).verify(response.token);
+    const verifier = new TokenVerifier(LIVEKIT.LIVEKIT_API_KEY, LIVEKIT.LIVEKIT_API_SECRET);
+    const claims = await verifier.verify(response.token);
 
     const issuedAt = Math.floor(NOW.getTime() / 1000);
     expect(claims.iss).toBe(LIVEKIT.LIVEKIT_API_KEY);
@@ -183,44 +277,68 @@ describe('VoiceService.issueToken (UL-441)', () => {
     expect(claims.video?.canPublishSources).not.toContain('camera');
   });
 
-  it('gives each channel its own room: a token for one never names another', async () => {
-    const { service, access } = setup();
-    const first = await service.issueToken('team', CHANNEL_ID, USER);
-    access.assertCanRead.mockResolvedValue({ ...channel(), id: OTHER_CHANNEL_ID });
-    const second = await service.issueToken('team', OTHER_CHANNEL_ID, USER);
-
+  it('issues generation identity in `generation` protocol and keeps it stable within one grant', async () => {
     const verifier = new TokenVerifier(LIVEKIT.LIVEKIT_API_KEY, LIVEKIT.LIVEKIT_API_SECRET);
-    const firstRoom = (await verifier.verify(first.token)).video?.room;
-    const secondRoom = (await verifier.verify(second.token)).video?.room;
-    expect(firstRoom).toBe(`staging:ch_${CHANNEL_ID.toLowerCase()}`);
-    expect(secondRoom).toBe(`staging:ch_${OTHER_CHANNEL_ID}`);
-    expect(firstRoom).not.toBe(secondRoom);
+    const first = await setup({
+      protocol: 'generation',
+      facts: facts({ generation: 7n }),
+    }).service.issueToken('team', CHANNEL_ID, { ...USER, id: USER.id.toUpperCase() });
+    const second = await setup({
+      protocol: 'generation',
+      facts: facts({ generation: 7n }),
+    }).service.issueToken('team', CHANNEL_ID, USER);
+
+    expect((await verifier.verify(first.token)).sub).toBe(`v2:${USER.id}:7`);
+    expect((await verifier.verify(second.token)).sub).toBe(`v2:${USER.id}:7`);
   });
 
-  it('puts the configured environment prefix into the room the token opens', async () => {
+  it('gives each channel its own room and includes generation identity for re-added members', async () => {
+    const verifier = new TokenVerifier(LIVEKIT.LIVEKIT_API_KEY, LIVEKIT.LIVEKIT_API_SECRET);
+    const first = await setup({
+      protocol: 'generation',
+      facts: facts({ generation: 3n }),
+    }).service.issueToken('team', CHANNEL_ID, USER);
+    const second = await setup({
+      protocol: 'generation',
+      facts: facts({ generation: 4n, channel: { ...facts().channel, id: OTHER_CHANNEL_ID } }),
+    }).service.issueToken('team', OTHER_CHANNEL_ID, USER);
+
+    const firstClaims = await verifier.verify(first.token);
+    const secondClaims = await verifier.verify(second.token);
+    expect(firstClaims.sub).toBe(`v2:${USER.id}:3`);
+    expect(secondClaims.sub).toBe(`v2:${USER.id}:4`);
+    expect(firstClaims.video?.room).toBe(`staging:ch_${CHANNEL_ID.toLowerCase()}`);
+    expect(secondClaims.video?.room).toBe(`staging:ch_${OTHER_CHANNEL_ID}`);
+  });
+
+  it('uses the configured environment prefix and rejects a wrong signing secret', async () => {
     const staging = await setup().service.issueToken('team', CHANNEL_ID, USER);
     const prod = await setup({
       env: { ...LIVEKIT, LIVEKIT_ROOM_PREFIX: 'prod' },
     }).service.issueToken('team', CHANNEL_ID, USER);
 
     const verifier = new TokenVerifier(LIVEKIT.LIVEKIT_API_KEY, LIVEKIT.LIVEKIT_API_SECRET);
-    const stagingRoom = (await verifier.verify(staging.token)).video?.room;
-    const prodRoom = (await verifier.verify(prod.token)).video?.room;
-    expect(stagingRoom).toBe(`staging:ch_${CHANNEL_ID.toLowerCase()}`);
-    expect(prodRoom).toBe(`prod:ch_${CHANNEL_ID.toLowerCase()}`);
-    expect(prod.room).toBe(prodRoom);
-    // The same channel on a shared LiveKit server: staging and prod never meet in one room.
-    expect(stagingRoom).not.toBe(prodRoom);
-  });
-
-  it('signs with the configured secret: another secret does not verify the token', async () => {
-    const { service } = setup();
-    const { token } = await service.issueToken('team', CHANNEL_ID, USER);
-
+    expect((await verifier.verify(staging.token)).video?.room).toBe(
+      `staging:ch_${CHANNEL_ID.toLowerCase()}`,
+    );
+    expect((await verifier.verify(prod.token)).video?.room).toBe(
+      `prod:ch_${CHANNEL_ID.toLowerCase()}`,
+    );
     await expect(
       new TokenVerifier(LIVEKIT.LIVEKIT_API_KEY, 'another-livekit-secret-of-32-chars!!').verify(
-        token,
+        staging.token,
       ),
     ).rejects.toThrow();
+  });
+});
+
+describe('voice identity helpers (UL-767)', () => {
+  it('builds legacy bare lowercase identity and generation v2 identity with decimal BigInt', () => {
+    const upper = '0193A4F2-0000-7000-8000-0000000000AA';
+    expect(legacyVoiceIdentity(upper)).toBe(USER.id);
+    expect(generationVoiceIdentity(upper, 1n)).toBe(`v2:${USER.id}:1`);
+    expect(generationVoiceIdentity(USER.id, 9007199254740993n)).toBe(
+      `v2:${USER.id}:9007199254740993`,
+    );
   });
 });

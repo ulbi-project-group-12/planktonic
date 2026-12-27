@@ -23,7 +23,8 @@ export const STALE_SENDING_MS = 10 * 60_000;
 /**
  * Worker side of scheduled messages (UL-201). A `send` job claims the version it was queued for
  * and sends it (ScheduledMessageSender); a stale job (the message was edited, moved, sent now or
- * deleted since) finds nothing to claim and does nothing. A refusal fails the message for good;
+ * deleted since) finds nothing to claim and does nothing, and one that loses its claim while it
+ * sends publishes nothing (UL-590). A refusal fails the message for good;
  * a transient error is thrown, so BullMQ retries it, and after the last attempt the message fails
  * with `server.internal` rather than staying "sending" forever.
  *
@@ -59,10 +60,11 @@ export class ScheduledMessagesProcessor extends QueueProcessor implements OnAppl
 
     const { scheduledMessageId, version } = job.data;
     const row = await this.repository.claimForJob(scheduledMessageId, version);
-    if (row === null) return { outcome: 'skipped' };
+    if (row === null) return this.unclaimed(scheduledMessageId, version);
 
     try {
       const result = await this.sender.send(row, { enforceLateness: true });
+      if (result.outcome === 'stale') return { outcome: 'skipped' };
       return result.outcome === 'sent'
         ? { outcome: 'sent', messageId: result.message.id }
         : { outcome: 'failed', code: result.code };
@@ -71,6 +73,17 @@ export class ScheduledMessagesProcessor extends QueueProcessor implements OnAppl
       if (job.attemptsMade + 1 >= attempts) await this.sender.giveUp(row);
       throw error;
     }
+  }
+
+  /**
+   * A job with nothing to claim. Normally stale; but if its own version is SENT, an earlier run
+   * committed the send and may have died before telling the author, so tell them now (UL-590).
+   */
+  private async unclaimed(id: string, version: number): Promise<ScheduledJobResult> {
+    const row = await this.repository.findSent(id, version);
+    if (!row?.messageId) return { outcome: 'skipped' };
+    this.sender.notify(row);
+    return { outcome: 'sent', messageId: row.messageId };
   }
 
   private async sweep(): Promise<ScheduledJobResult> {

@@ -7,6 +7,7 @@ import { routes } from '@/shared/config';
 import { Button, Skeleton, Typography } from '@/shared/ui';
 import { TaskActivity } from './task-activity';
 import { TaskCard } from './task-card';
+import { TaskPullRequests } from './task-pull-requests';
 import { useTask } from '@/entities/task';
 import { TaskLinkedMessages } from '@/features/link-message-to-task';
 
@@ -91,6 +92,11 @@ export function TaskView({ workspaceSlug, projectKey, taskKey }: TaskViewProps) 
       </nav>
       <TaskCard task={task.data} workspaceSlug={workspaceSlug} projectKey={projectKey} />
       <TaskLinkedMessages
+        workspaceSlug={workspaceSlug}
+        projectKey={projectKey}
+        taskKey={task.data.key}
+      />
+      <TaskPullRequests
         workspaceSlug={workspaceSlug}
         projectKey={projectKey}
         taskKey={task.data.key}

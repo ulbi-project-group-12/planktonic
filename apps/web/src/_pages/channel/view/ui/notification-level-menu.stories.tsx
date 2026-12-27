@@ -14,20 +14,28 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-const withLevel = (level: NotificationLevel): Story => ({
+/** `own`: the channel's level, if it has one; `project`: its project's. */
+const withLevel = (own?: NotificationLevel, project?: NotificationLevel): Story => ({
   loaders: [
     async () => {
       // What the story's "server" holds: a PUT changes what the next GET answers.
-      let stored: NotificationLevel = level;
+      let stored = own;
+      const answer = () => {
+        if (stored) return HttpResponse.json({ level: stored, source: 'CHANNEL' });
+        if (project) return HttpResponse.json({ level: project, source: 'PROJECT' });
+        return HttpResponse.json({ level: 'ALL', source: 'DEFAULT' });
+      };
       await startApiMocks({
         workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
         handlers: [
-          http.get('*/api/channels/:channelId/notification-level', () =>
-            HttpResponse.json({ level: stored }),
-          ),
+          http.get('*/api/channels/:channelId/notification-level', answer),
+          http.delete('*/api/channels/:channelId/notification-level', () => {
+            stored = undefined;
+            return new HttpResponse(null, { status: 204 });
+          }),
           http.put('*/api/channels/:channelId/notification-level', async ({ request }) => {
             ({ level: stored } = SetNotificationLevelRequestSchema.parse(await request.json()));
-            return HttpResponse.json({ level: stored });
+            return answer();
           }),
         ],
       });
@@ -45,3 +53,5 @@ const withLevel = (level: NotificationLevel): Story => ({
 export const All: Story = withLevel('ALL');
 export const Mentions: Story = withLevel('MENTIONS');
 export const Nothing: Story = withLevel('NONE');
+export const Default: Story = withLevel();
+export const FromProject: Story = withLevel(undefined, 'MENTIONS');

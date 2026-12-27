@@ -361,6 +361,13 @@ export const ChecklistItemParamsSchema = TaskKeyParamsSchema.extend({ itemId: z.
 
 export type ChecklistItemParams = z.infer<typeof ChecklistItemParamsSchema>;
 
+/** Path params of one pull request of a task (UL-334), by the `id` of the list. */
+export const TaskPullRequestParamsSchema = TaskKeyParamsSchema.extend({
+  pullRequestId: z.uuid(),
+});
+
+export type TaskPullRequestParams = z.infer<typeof TaskPullRequestParamsSchema>;
+
 /**
  * Path params of the task file routes (UL-286):
  * `/workspaces/:slug/projects/:key/tasks/:taskKey/files/:fileId`.
