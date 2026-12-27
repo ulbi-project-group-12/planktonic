@@ -11,6 +11,7 @@ import {
   MAX_PULL_REQUESTS_PER_SUITE,
   PullRequestStatusRepository,
 } from './pull-request-status.repository.js';
+import { TaskPullRequestsNotifier } from './task-pull-requests.notifier.js';
 import { withoutValues } from './without-values.js';
 
 /**
@@ -27,6 +28,7 @@ export class CheckSuiteHandler implements GithubEventHandler {
   constructor(
     private readonly statuses: PullRequestStatusRepository,
     private readonly messages: PullRequestMessageService,
+    private readonly tasks: TaskPullRequestsNotifier,
   ) {}
 
   async handle({ deliveryId, installationId, payload }: GithubDelivery): Promise<void> {
@@ -56,6 +58,7 @@ export class CheckSuiteHandler implements GithubEventHandler {
       `GitHub delivery ${deliveryId}: check suite ${String(suite.id)} of repository ` +
         `${String(repository.id)}, ${String(result.pullRequestIds.length)} pull requests`,
     );
+    await this.tasks.changed(result, result.changedIds);
     for (const pullRequestId of result.pullRequestIds) {
       await this.messages.sync({ ...result, pullRequestId });
     }

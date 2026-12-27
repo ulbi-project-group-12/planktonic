@@ -16,6 +16,7 @@ import {
 } from './pull-request-payload.js';
 import { PullRequestMessageService } from './pull-request-message.service.js';
 import { PullRequestsRepository } from './pull-requests.repository.js';
+import { TaskPullRequestsNotifier } from './task-pull-requests.notifier.js';
 import { withoutValues } from './without-values.js';
 
 /**
@@ -37,6 +38,7 @@ export class PullRequestEventsHandler implements GithubEventHandler {
     private readonly moves: AutomaticMovesRepository,
     private readonly messages: PullRequestMessageService,
     private readonly realtime: RealtimePublisher,
+    private readonly tasks: TaskPullRequestsNotifier,
   ) {}
 
   async handle({ deliveryId, action, installationId, payload }: GithubDelivery): Promise<void> {
@@ -85,6 +87,10 @@ export class PullRequestEventsHandler implements GithubEventHandler {
         `GitHub delivery ${deliveryId}: pull request ${String(pr.number)} of repository ` +
           `${String(repository.id)} names too many tasks, ${String(result.links.dropped)} not linked`,
       );
+    }
+    // An event that was not applied changed nothing, unless an earlier attempt applied it.
+    if (result.applied || result.retryOf) {
+      await this.tasks.changed(result, [result.pullRequestId], result.links?.changed);
     }
     // Also when the event was not applied: an earlier attempt may have stopped right before this.
     await this.messages.sync(result);

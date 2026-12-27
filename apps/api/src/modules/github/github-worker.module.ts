@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { DiscoveryModule } from '@nestjs/core';
+import { AccessModule } from '../../core/access/access.module.js';
 import { QueueModule } from '../../core/queue/queue.module.js';
 import { QUEUES } from '../../core/queue/queue-names.js';
 import { GithubDeliveryRepository } from './github-delivery.repository.js';
@@ -13,6 +14,8 @@ import { PullRequestMessageService } from './pull-requests/pull-request-message.
 import { PullRequestReviewHandler } from './pull-requests/pull-request-review.handler.js';
 import { PullRequestStatusRepository } from './pull-requests/pull-request-status.repository.js';
 import { PullRequestsRepository } from './pull-requests/pull-requests.repository.js';
+import { TaskPullRequestsNotifier } from './pull-requests/task-pull-requests.notifier.js';
+import { TaskPullRequestsRepository } from './pull-requests/task-pull-requests.repository.js';
 
 /**
  * The GitHub integration's worker side (UL-319): imported by `WorkerModule` only, never by the
@@ -20,7 +23,7 @@ import { PullRequestsRepository } from './pull-requests/pull-requests.repository
  * here; `GithubEventRouter` finds them.
  */
 @Module({
-  imports: [DiscoveryModule, QueueModule.forFeature(QUEUES.githubWebhook)],
+  imports: [AccessModule, DiscoveryModule, QueueModule.forFeature(QUEUES.githubWebhook)],
   providers: [
     AutomaticMovesRepository,
     CheckSuiteHandler,
@@ -33,6 +36,8 @@ import { PullRequestsRepository } from './pull-requests/pull-requests.repository
     PullRequestReviewHandler,
     PullRequestStatusRepository,
     PullRequestsRepository,
+    TaskPullRequestsNotifier,
+    TaskPullRequestsRepository,
   ],
 })
 export class GithubWorkerModule {}

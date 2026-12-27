@@ -26,6 +26,11 @@ export interface AppliedStatusEvent {
   projectRepoId: string;
   projectId: string;
   pullRequestIds: string[];
+  /**
+   * Those of them that may look different now (UL-333): their common result, verdict or requests
+   * changed. In a retry all of them, since what the first attempt changed is not known any more.
+   */
+  changedIds: string[];
   /** When the delivery reached us, if an earlier attempt of it has been here; else null. */
   retryOf: Date | null;
   /** The delivery reached us before the repository was connected (again). */
@@ -114,25 +119,28 @@ export class PullRequestStatusRepository {
         SELECT id FROM pull_requests
         WHERE project_repo_id = ${projectRepoId}::uuid AND number = ${number}
         FOR UPDATE`;
-      if (!locked) return [];
+      if (!locked) return { ids: [], changedIds: [] };
       const where = { id: locked.id };
       const stored = await tx.pullRequest.findUniqueOrThrow({
         where,
-        select: { reviews: true, githubUpdatedAt: true },
+        select: { reviews: true, reviewState: true, githubUpdatedAt: true },
       });
       const reviews = mergeReview(ReviewsSchema.parse(stored.reviews), review);
+      const reviewState = reviewStateOf(reviews);
       await tx.pullRequest.update({
         where,
-        data: { reviews, reviewState: reviewStateOf(reviews) },
+        data: { reviews, reviewState },
         select: { id: true },
       });
+      let changed = reviewState !== stored.reviewState;
       // A newer list than the review has the last word: the person can be asked again in it.
       if (review.submittedAt >= stored.githubUpdatedAt) {
-        await tx.pullRequestReviewRequest.deleteMany({
+        const { count } = await tx.pullRequestReviewRequest.deleteMany({
           where: { pullRequestId: locked.id, githubUserId: review.userId },
         });
+        changed ||= count > 0;
       }
-      return [locked.id];
+      return { ids: [locked.id], changedIds: changed ? [locked.id] : [] };
     });
   }
 
@@ -153,42 +161,49 @@ export class PullRequestStatusRepository {
       const ids = locked.map(({ id }) => id);
       const rows = await tx.pullRequest.findMany({
         where: { id: { in: ids } },
-        select: { id: true, headSha: true, ciSuites: true },
+        select: { id: true, headSha: true, ciSuites: true, ciState: true },
       });
       const known = rows.map((row) => ({ ...row, ciSuites: CiSuitesSchema.parse(row.ciSuites) }));
       // At the limit this suite may have been cut with a later result, which only its delivery has.
       const results = known.some(({ ciSuites }) => isFull(ciSuites, suite.headSha))
         ? [...(await readStoredSuites(tx, event, suite.headSha)), suite]
         : [suite];
-      for (const { id, headSha, ciSuites: stored } of known) {
+      const changedIds: string[] = [];
+      for (const { id, headSha, ciSuites: stored, ciState: before } of known) {
         const ciSuites = mergeSuites(stored, headSha, results);
+        const ciState = ciStateOf(ciSuites, headSha);
         await tx.pullRequest.update({
           where: { id },
-          data: { ciSuites, ciState: ciStateOf(ciSuites, headSha) },
+          data: { ciSuites, ciState },
           select: { id: true },
         });
+        if (ciState !== before) changedIds.push(id);
       }
-      return ids;
+      return { ids, changedIds };
     });
   }
 
   private apply(
     event: EventSource,
-    write: (tx: Prisma.TransactionClient, projectRepoId: string) => Promise<string[]>,
+    write: (
+      tx: Prisma.TransactionClient,
+      projectRepoId: string,
+    ) => Promise<{ ids: string[]; changedIds: string[] }>,
   ): Promise<AppliedStatusEvent | null> {
     return withDeadlockRetry(() =>
       this.prisma.$transaction(async (tx) => {
         const repo = await lockConnection(tx, event);
         if (!repo) return null;
-        const pullRequestIds = await write(tx, repo.id);
+        const { ids: pullRequestIds, changedIds } = await write(tx, repo.id);
         const result = { projectRepoId: repo.id, projectId: repo.projectId, pullRequestIds };
         // Without a record nothing was applied: such a delivery can be told by its missing mark.
         if (pullRequestIds.length === 0) {
-          return { ...result, retryOf: null, beforeConnection: false };
+          return { ...result, changedIds, retryOf: null, beforeConnection: false };
         }
         const { marked, receivedAt } = await markApplied(tx, event.deliveryId);
         return {
           ...result,
+          changedIds: marked ? pullRequestIds : changedIds,
           retryOf: marked ? receivedAt : null,
           beforeConnection: receivedAt < repo.createdAt,
         };

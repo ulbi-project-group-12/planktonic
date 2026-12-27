@@ -24,6 +24,15 @@ export interface RepoGuards {
   canReadChannel: (facts: ChannelAccessFacts) => boolean;
 }
 
+/**
+ * Called in the transaction that is about to change who sees the repository or to disconnect it,
+ * while the connection is locked and still as it was (UL-333).
+ */
+export type BeforeAccessChange = (
+  projectRepoId: string,
+  tx: Prisma.TransactionClient,
+) => Promise<void>;
+
 export interface NewProjectRepo extends GithubRepository {
   installationId: string;
   repoId: string;
@@ -125,12 +134,21 @@ export class ProjectReposRepository {
   update(
     scope: ManagerScope,
     { notifyChannelId, visibility, rules, repoId }: ConnectionChanges,
-    guards: RepoGuards,
+    guards: RepoGuards & { beforeAccessChange: BeforeAccessChange },
   ): Promise<'done' | ManageRefusal | 'not_connected' | 'repo_changed' | 'channel_invalid'> {
     const { projectId } = scope;
     return this.manage(scope, guards.canManage, async (tx, roles) => {
-      const [repo] = await tx.$queryRaw<{ id: string; repoId: bigint; rules: Prisma.JsonObject }[]>`
-        SELECT id, repo_id AS "repoId", rules FROM project_repos
+      const [repo] = await tx.$queryRaw<
+        {
+          id: string;
+          repoId: bigint;
+          rules: Prisma.JsonObject;
+          visibility: RepoVisibility;
+          notifyChannelId: string | null;
+        }[]
+      >`
+        SELECT id, repo_id AS "repoId", rules, visibility, notify_channel_id AS "notifyChannelId"
+        FROM project_repos
         WHERE project_id = ${projectId}::uuid FOR NO KEY UPDATE`;
       if (!repo) return 'not_connected';
       if (repoId !== undefined && repo.repoId !== BigInt(repoId)) return 'repo_changed';
@@ -139,6 +157,12 @@ export class ProjectReposRepository {
         !(await lockChannel(tx, scope, roles, notifyChannelId, guards))
       ) {
         return 'channel_invalid';
+      }
+      if (
+        (visibility ?? repo.visibility) !== repo.visibility ||
+        (notifyChannelId ?? repo.notifyChannelId) !== repo.notifyChannelId
+      ) {
+        await guards.beforeAccessChange(repo.id, tx);
       }
       await tx.projectRepo.update({
         where: { id: repo.id },
@@ -155,9 +179,19 @@ export class ProjectReposRepository {
   }
 
   /** Nothing connected is not an error: the caller wanted exactly that. */
-  disconnect(scope: ManagerScope, canManage: CanManage): Promise<'done' | ManageRefusal> {
+  disconnect(
+    scope: ManagerScope,
+    canManage: CanManage,
+    beforeAccessChange: BeforeAccessChange,
+  ): Promise<'done' | ManageRefusal> {
+    const { projectId } = scope;
     return this.manage(scope, canManage, async (tx) => {
-      await tx.projectRepo.deleteMany({ where: { projectId: scope.projectId } });
+      // The lock of the delete, taken first: nobody changes the connection between the two.
+      const [repo] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM project_repos WHERE project_id = ${projectId}::uuid FOR UPDATE`;
+      if (!repo) return 'done' as const;
+      await beforeAccessChange(repo.id, tx);
+      await tx.projectRepo.deleteMany({ where: { id: repo.id } });
       return 'done' as const;
     });
   }
