@@ -170,6 +170,10 @@ describe.each([{ compact: false }, { compact: true }])(
     let now = 0;
     beforeEach(() => {
       now = 1000;
+      vi.spyOn(performance, 'now').mockImplementation(() => now);
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
     });
 
     /** Rows a and b failed; a retried row uploads again, like in the composer. */
@@ -245,11 +249,41 @@ describe.each([{ compact: false }, { compact: true }])(
       expect(onRemove).not.toHaveBeenCalled();
     });
 
-    it('goes by the press on Retry, not by its release', () => {
+    // Retry all is in this list only in the composer.
+    it.each(['Retry uploading a.txt', ...(compact ? ['Retry all'] : [])])(
+      'counts from the release of a held "%s", when the rows change',
+      (name) => {
+        const { onRemove } = setUp();
+        now = 1450;
+        press(name, 1, 1000, 1450);
+        press('Remove a.txt', 2, 1550);
+        expect(onRemove).not.toHaveBeenCalled();
+        press('Remove a.txt', 1, 1960);
+        expect(onRemove).toHaveBeenCalledExactlyOnceWith('a');
+      },
+    );
+
+    it('counts from the change of the rows when a busy page handles Retry late', () => {
       const { onRemove } = setUp();
-      press('Retry uploading a.txt', 1, now, now + 400);
-      press('Remove a.txt', 1, 1520);
-      expect(onRemove).toHaveBeenCalledExactlyOnceWith('a');
+      now = 3000;
+      press('Retry uploading a.txt', 1, 1000);
+      press('Remove a.txt', 1, 3100);
+      expect(onRemove).not.toHaveBeenCalled();
+    });
+
+    it('keeps the second line of a row in every state', () => {
+      const { rerender } = renderWithIntl(<span />);
+      for (const upload of [uploading, failedRow('a'), ready]) {
+        rerender(<ComposerAttachments uploads={[upload]} onRemove={vi.fn()} compact={compact} />);
+        // jsdom has no layout: the height is kept by the element and its class.
+        expect(screen.getByRole('listitem').children).toHaveLength(2);
+        expect(screen.getByRole('listitem').lastElementChild).toHaveClass('min-h-5');
+      }
+      // The same live region in every state, or a screen reader does not hear "Uploaded".
+      const status = screen.getByRole('status');
+      expect(status).toHaveTextContent('Uploaded');
+      rerender(<ComposerAttachments uploads={[uploading]} onRemove={vi.fn()} compact={compact} />);
+      expect(screen.getByRole('status')).toHaveTextContent('Uploading 40%');
     });
 
     it.each(['dragged off the button', 'turned into a scroll'])(
@@ -287,7 +321,7 @@ describe.each([{ compact: false }, { compact: true }])(
       expect(onRemove).toHaveBeenCalledExactlyOnceWith('a');
     });
 
-    it('removes nothing after Retry all either', () => {
+    it.runIf(compact)('removes nothing after Retry all either', () => {
       const { onRemove } = setUp();
       press('Retry all', 1);
       now += 200;

@@ -18,7 +18,7 @@ import { MESSAGE_ATTACHMENTS_MAX, MESSAGE_BODY_MAX_LENGTH } from '@app/contracts
 import { useChannelMembers } from '@/entities/channel';
 import { getSessionStamp, useAuthMe } from '@/shared/api';
 import { cn, uuidv7 } from '@/shared/lib';
-import { ComposerAttachments, useFileUploads } from '@/features/upload-files';
+import { ComposerAttachments, RetryAllUploads, useFileUploads } from '@/features/upload-files';
 import { useApiErrorText } from '@/shared/api';
 import { Button, Tooltip } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
@@ -625,6 +625,14 @@ export function MessageComposer({
             </span>
           )}
           <div className="ml-auto flex items-center gap-2 max-desktop-s:order-4 max-desktop-s:gap-0.5">
+            {/* Beside the reason; on a narrow screen it is under the files. */}
+            {filesAllowed ? (
+              <RetryAllUploads
+                uploads={uploads}
+                onClick={retryAllUploads}
+                className="max-desktop-s:hidden"
+              />
+            ) : null}
             {showCounter ? (
               <span className={cn('text-caption text-fg-muted', overLimit && 'text-danger')}>
                 {String(length)}/{String(MESSAGE_BODY_MAX_LENGTH)}

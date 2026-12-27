@@ -1233,7 +1233,11 @@ describe('MessageComposer and files that did not upload (UL-867)', () => {
     expect(screen.queryByText(/Not added/)).not.toBeInTheDocument();
   });
 
-  it('retries every failed file with one press', async () => {
+  // CSS shows one of the two: under the files on a narrow screen, beside the reason on a wide one.
+  it.each([
+    ['under the files', 0],
+    ['in the footer', 1],
+  ])('retries every failed file with one press, %s', async (_place, index) => {
     const user = userEvent.setup();
     renderWithApi(view(CHANNEL_A));
     ['f1.txt', 'f2.txt', 'f3.txt'].forEach((name) => broken.add(name));
@@ -1243,7 +1247,9 @@ describe('MessageComposer and files that did not upload (UL-867)', () => {
     });
     broken.clear();
     links.length = 0;
-    await user.click(screen.getByRole('button', { name: 'Retry all' }));
+    const buttons = screen.getAllByRole('button', { name: 'Retry all' });
+    expect(buttons).toHaveLength(2);
+    await user.click(buttons[index]!);
     await waitFor(() => {
       expect(screen.getAllByText('Uploaded')).toHaveLength(3);
     });

@@ -15,7 +15,10 @@ interface ComposerAttachmentsProps {
   onRemove: (localId: string) => void;
   /** Uploads a failed file again (UL-272); offered only where a retry can help. */
   onRetry?: (localId: string) => void;
-  /** Uploads every failed file again (UL-867); offered when a retry can help two or more. */
+  /**
+   * Uploads every failed file again (UL-867), from the line under the list of a narrow screen. A
+   * wide one has no such line: the composer shows `RetryAllUploads` itself.
+   */
   onRetryAll?: () => void;
   /**
    * Below `desktop-s` the files scroll in a box of limited height, so that they do not push Send
@@ -141,64 +144,50 @@ function RetryButton({
   );
 }
 
+/** Of the files a retry can help: when each may be retried, 0 for at once. */
+function retryTimes(uploads: ComposerUpload[]): number[] {
+  return uploads.flatMap((upload) =>
+    upload.status === 'error' && canRetry(upload.failure) ? [upload.failure.retryAt ?? 0] : [],
+  );
+}
+
 /**
- * "Retry all" (UL-867), above the list, or next to the line of failed files under it on a narrow
- * screen, where the button itself names the wait: the texts around it are cut there. Waits only
- * while a rate limit holds every file; `retryAt` is the first to be free.
+ * "Retry all" (UL-867), offered when a retry can help two or more files: next to the reason why
+ * Send waits, so that it takes no line of its own. The button itself names the wait, as the texts
+ * around it may be cut. Waits only while a rate limit holds every file, until the first is free.
  */
-function RetryAll({
-  retryAt,
+export function RetryAllUploads({
+  uploads,
   onClick,
-  compact,
+  className,
 }: {
-  retryAt: number | undefined;
+  uploads: ComposerUpload[];
   onClick: (event: MouseEvent) => void;
-  compact: boolean;
+  className?: string;
 }) {
   const t = useTranslations('chat.composer');
-  const waitText = useWaitText();
-  const seconds = useSecondsUntil(retryAt);
-  const shortWait =
-    !compact || seconds <= 0
-      ? null
-      : seconds > 60
-        ? t('retryAllInMinutes', { minutes: Math.ceil(seconds / 60) })
-        : t('retryAllInSeconds', { seconds });
+  const times = retryTimes(uploads);
+  const seconds = useSecondsUntil(times.length > 1 ? Math.min(...times) : undefined);
+  if (times.length < 2) return null;
+  const wait =
+    seconds > 60
+      ? t('retryAllInMinutes', { minutes: Math.ceil(seconds / 60) })
+      : t('retryAllInSeconds', { seconds });
 
   return (
-    <>
-      {seconds > 0 ? (
-        <span
-          className={cn('min-w-0 text-caption text-fg-muted', compact && 'max-desktop-s:hidden')}
-        >
-          {waitText(seconds)}
-        </span>
-      ) : null}
-      <Button
-        type="button"
-        size="s"
-        variant="secondary"
-        // On a low screen no higher than the line next to it, or the list would lose its place.
-        className={cn(
-          'ml-auto',
-          compact && 'max-desktop-s:px-2.5 phone-short:-my-1 phone-short:h-7',
-        )}
-        disabled={seconds > 0}
-        // The short text of a narrow screen does not say what the button does.
-        aria-label={shortWait === null ? undefined : `${t('retryAll')}. ${shortWait}`}
-        onClick={onClick}
-      >
-        <RotateCw aria-hidden />
-        {shortWait === null ? (
-          t('retryAll')
-        ) : (
-          <>
-            <span className="max-desktop-s:hidden">{t('retryAll')}</span>
-            <span className="desktop-s:hidden">{shortWait}</span>
-          </>
-        )}
-      </Button>
-    </>
+    <Button
+      type="button"
+      size="s"
+      variant="secondary"
+      className={cn('shrink-0', className)}
+      disabled={seconds > 0}
+      // The wait alone does not say what the button does.
+      aria-label={seconds > 0 ? `${t('retryAll')}. ${wait}` : undefined}
+      onClick={onClick}
+    >
+      <RotateCw aria-hidden />
+      {seconds > 0 ? wait : t('retryAll')}
+    </Button>
   );
 }
 
@@ -301,8 +290,8 @@ export function ComposerAttachments({
 }: ComposerAttachmentsProps) {
   const t = useTranslations('chat.composer');
   const format = useFormatter();
-  // "Retry" goes away when pressed and a row may get lower: the second tap of a double one must
-  // not land on a "Remove" (UL-863).
+  // When "Retry" last changed the rows: it goes away, and the line under the list gets lower, so
+  // the second tap of a double one must not land on a "Remove" (UL-863).
   const retriedAtRef = useRef(-Infinity);
   // Where and when the pointer went down: a click itself comes with the release.
   const pressRef = useRef<{ target: Node; at: number } | null>(null);
@@ -317,7 +306,8 @@ export function ComposerAttachments({
     return press && event.currentTarget.contains(press.target) ? press.at : event.timeStamp;
   };
   const retryPressed = (event: MouseEvent, retry: () => void) => {
-    retriedAtRef.current = pressTime(event) ?? retriedAtRef.current;
+    // The time of the change, not of the press: a held "Retry" changes the rows on its release.
+    if (pressTime(event) !== null) retriedAtRef.current = performance.now();
     retry();
   };
   const removePressed = (event: MouseEvent, localId: string) => {
@@ -325,10 +315,7 @@ export function ComposerAttachments({
     if (at !== null && at - retriedAtRef.current < MOVED_PRESS_GUARD_MS) return;
     onRemove(localId);
   };
-  const retryable = uploads.flatMap((upload) =>
-    upload.status === 'error' && canRetry(upload.failure) ? [upload.failure.retryAt ?? 0] : [],
-  );
-  const showRetryAll = onRetryAll !== undefined && retryable.length > 1;
+  const showRetryAll = onRetryAll !== undefined && retryTimes(uploads).length > 1;
 
   return (
     <div
@@ -340,19 +327,14 @@ export function ComposerAttachments({
         pressRef.current = null;
       }}
     >
-      {compact || showRetryAll ? (
-        <div
-          className={cn(
-            'flex shrink-0 items-center gap-2 px-3 empty:hidden',
-            showRetryAll ? 'pb-1' : 'desktop-s:hidden',
-            compact && 'max-desktop-s:order-last max-desktop-s:py-0.5',
-          )}
-        >
-          {compact ? <SendWaitsLine uploads={uploads} besideRetryAll={showRetryAll} /> : null}
+      {compact ? (
+        <div className="order-last flex shrink-0 items-center gap-2 px-3 py-0.5 desktop-s:hidden">
+          <SendWaitsLine uploads={uploads} besideRetryAll={showRetryAll} />
           {showRetryAll ? (
-            <RetryAll
-              retryAt={Math.min(...retryable)}
-              compact={compact}
+            <RetryAllUploads
+              uploads={uploads}
+              // On a low screen no higher than the line next to it, or the list loses its place.
+              className="px-2.5 phone-short:-my-1 phone-short:h-7"
               onClick={(event) => {
                 retryPressed(event, onRetryAll);
               }}
@@ -384,24 +366,8 @@ export function ComposerAttachments({
             <div className={cn('flex items-center gap-2', compact && 'phone-short:contents')}>
               <FileText className="size-4 shrink-0 text-fg-muted" aria-hidden />
               <span className="min-w-0 truncate text-fg-primary">{upload.name}</span>
-              <span className="shrink-0 text-caption text-fg-muted">
+              <span className="mr-auto shrink-0 text-caption text-fg-muted">
                 {format.number(...fileSizeParts(upload.size))}
-              </span>
-              <span className="ml-auto flex shrink-0 items-center gap-1 text-caption" role="status">
-                {upload.status === 'uploading' ? (
-                  <>
-                    <LoaderCircle className="size-4 animate-spin text-fg-muted" aria-hidden />
-                    <span className="text-fg-muted tabular-nums">
-                      {t('uploadingPercent', { percent: upload.progress })}
-                    </span>
-                  </>
-                ) : null}
-                {upload.status === 'ready' ? (
-                  <>
-                    <Check className="size-4 text-fg-muted" aria-hidden />
-                    <span className="text-fg-muted">{t('uploaded')}</span>
-                  </>
-                ) : null}
               </span>
               {upload.status === 'error' && onRetry && canRetry(upload.failure) ? (
                 <RetryButton
@@ -428,31 +394,52 @@ export function ComposerAttachments({
                 <X />
               </Button>
             </div>
-            {/* One height for the reason and the bar: "Retry" moves nothing above it (UL-863). */}
-            {upload.status === 'error' ? (
-              <div
-                className={cn(
-                  'flex min-h-5 items-center gap-2 text-caption',
-                  compact && 'phone-short:order-1 phone-short:max-w-1/2 phone-short:min-w-0',
-                )}
+            {/* One line in every state, so a row keeps its height: neither "Retry" nor the end of
+                an upload moves a button (UL-863, UL-836). */}
+            <div
+              className={cn(
+                'flex min-h-5 items-center gap-2 text-caption',
+                compact && 'phone-short:order-1',
+                compact &&
+                  (upload.status === 'error'
+                    ? 'phone-short:max-w-1/2 phone-short:min-w-0'
+                    : 'phone-short:shrink-0'),
+              )}
+            >
+              {/* Always there, or a screen reader does not hear its text change. */}
+              <span
+                className="flex shrink-0 items-center gap-1 text-fg-muted empty:absolute"
+                role="status"
               >
+                {upload.status === 'uploading' ? (
+                  <>
+                    <LoaderCircle className="size-4 animate-spin" aria-hidden />
+                    <span className="tabular-nums">
+                      {t('uploadingPercent', { percent: upload.progress })}
+                    </span>
+                  </>
+                ) : null}
+                {upload.status === 'ready' ? (
+                  <>
+                    <Check className="size-4" aria-hidden />
+                    <span>{t('uploaded')}</span>
+                  </>
+                ) : null}
+              </span>
+              {upload.status === 'error' ? (
                 <UploadFailureReason failure={upload.failure} compact={compact} />
-              </div>
-            ) : null}
-            {upload.status === 'uploading' ? (
-              <div
-                className={cn(
-                  'flex min-h-5 items-center',
-                  compact && 'phone-short:order-1 phone-short:w-12 phone-short:shrink-0',
-                )}
-              >
+              ) : null}
+              {upload.status === 'uploading' ? (
                 <Progress
                   value={upload.progress}
                   aria-label={t('uploadProgress', { name: upload.name })}
-                  className="h-1"
+                  className={cn(
+                    'h-1 min-w-0 flex-1',
+                    compact && 'phone-short:w-12 phone-short:flex-none',
+                  )}
                 />
-              </div>
-            ) : null}
+              ) : null}
+            </div>
           </li>
         ))}
       </ul>

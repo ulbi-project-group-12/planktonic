@@ -13,7 +13,7 @@ export {
   uploadFile,
   useFileUploads,
 } from './model/file-uploads';
-export { ComposerAttachments } from './ui/composer-attachments';
+export { ComposerAttachments, RetryAllUploads } from './ui/composer-attachments';
 export {
   canRetry,
   UPLOAD_FAILURES,
