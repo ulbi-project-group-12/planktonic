@@ -5,20 +5,25 @@ import {
   type GithubEventHandler,
   HandlesGithubEvent,
 } from '../github-events.js';
+import { PullRequestMessageService } from './pull-request-message.service.js';
 import { parseReviewPayload } from './pull-request-payload.js';
 import { PullRequestStatusRepository } from './pull-request-status.repository.js';
 import { withoutValues } from './without-values.js';
 
 /**
- * Keeps the reviewers' verdicts (UL-323): a review that was submitted or dismissed. Whose event it
- * is, is decided as for `PullRequestEventsHandler`. The text of a review is never read.
+ * Keeps the reviewers' verdicts (UL-323), a review that was submitted or dismissed, and the message
+ * about the pull request current (UL-331). Whose event it is, is decided as for
+ * `PullRequestEventsHandler`. The text of a review is never read.
  */
 @Injectable()
 @HandlesGithubEvent('pull_request_review')
 export class PullRequestReviewHandler implements GithubEventHandler {
   private readonly logger = new Logger(PullRequestReviewHandler.name);
 
-  constructor(private readonly statuses: PullRequestStatusRepository) {}
+  constructor(
+    private readonly statuses: PullRequestStatusRepository,
+    private readonly messages: PullRequestMessageService,
+  ) {}
 
   async handle({ deliveryId, action, installationId, payload }: GithubDelivery): Promise<void> {
     const { repository, pull_request: pr, review } = parseReviewPayload(payload);
@@ -44,5 +49,8 @@ export class PullRequestReviewHandler implements GithubEventHandler {
         `${String(repository.id)}, ${String(action)}, ` +
         (result.pullRequestIds.length > 0 ? 'applied' : 'no record'),
     );
+    for (const pullRequestId of result.pullRequestIds) {
+      await this.messages.sync({ ...result, pullRequestId });
+    }
   }
 }

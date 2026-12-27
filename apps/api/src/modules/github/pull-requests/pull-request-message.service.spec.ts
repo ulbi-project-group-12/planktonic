@@ -1,4 +1,4 @@
-// UL-330: whom the worker tells about the message, and when it tells again.
+// UL-330, UL-331: whom the worker tells about the message, and when it tells again.
 import { Logger } from '@nestjs/common';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RealtimePublisher } from '../../../core/realtime/realtime-publisher.js';
@@ -44,15 +44,20 @@ const pullRequest = {
 };
 
 function setup(result: PullRequestMessageResult) {
-  const post = vi.fn(() => Promise.resolve(result));
+  const bringUpToDate = vi.fn(() => Promise.resolve(result));
   const publishToPeople = vi.fn(() => Promise.resolve());
   const service = new PullRequestMessageService(
-    { post } as unknown as PullRequestMessageRepository,
+    { bringUpToDate } as unknown as PullRequestMessageRepository,
     { publishToPeople } as unknown as RealtimePublisher,
   );
   const sync = (retryOf: Date | null = null, beforeConnection = false) =>
     service.sync({ projectRepoId: 'repo', pullRequestId: 'pr', retryOf, beforeConnection });
-  return { post, publishToPeople, sync };
+  /** Which events went out, each with the version it carries. */
+  const told = () =>
+    (publishToPeople.mock.calls as unknown as [object, string, { message: MessageRow }][]).map(
+      ([, event, { message }]) => [event, message.version],
+    );
+  return { bringUpToDate, publishToPeople, told, sync };
 }
 
 afterEach(() => {
@@ -70,14 +75,41 @@ describe('PullRequestMessageService', () => {
     );
   });
 
-  it.each([
-    ['another delivery finds the message', null, 0],
-    ['a retry finds the message of its earlier attempt', new Date(POSTED_AT.getTime() - 1), 1],
-    ['a retry finds a message from before the delivery', new Date(POSTED_AT.getTime() + 1), 0],
-  ])('when %s', async (_, retryOf, times) => {
-    const { publishToPeople, sync } = setup({ status: 'exists', row, pullRequest });
+  it('tells the same people of a change, with the pull request', async () => {
+    const changed = { ...row, version: 2 };
+    const { publishToPeople, sync } = setup({ status: 'updated', row: changed, pullRequest });
+    await sync();
+    expect(publishToPeople).toHaveBeenCalledExactlyOnceWith(
+      { channelId: 'channel', projectRepoId: 'repo' },
+      'message:updated',
+      {
+        message: expect.objectContaining({
+          id: 'message',
+          version: 2,
+          editedAt: null,
+          pullRequest,
+        }) as unknown,
+      },
+    );
+  });
+
+  const BEFORE = new Date(POSTED_AT.getTime() - 1);
+  const AFTER = new Date(POSTED_AT.getTime() + 1);
+  const NEW = 'message:new';
+  const UPDATED = 'message:updated';
+  it.each<[string, 'unchanged' | 'updated', number, Date | null, string[]]>([
+    ['another delivery finds nothing changed', 'unchanged', 1, null, []],
+    ['another delivery finds nothing changed since an update', 'unchanged', 3, null, []],
+    ['a retry finds the message of its earlier attempt', 'unchanged', 1, BEFORE, [NEW]],
+    ['a retry finds a message from before the delivery', 'unchanged', 1, AFTER, []],
+    ['a retry finds its update, or a later one', 'unchanged', 3, AFTER, [UPDATED]],
+    ['a retry finds its message changed since', 'unchanged', 2, BEFORE, [NEW, UPDATED]],
+    ['a retry changes the message of its earlier attempt', 'updated', 2, BEFORE, [NEW, UPDATED]],
+    ['a retry makes the change', 'updated', 2, AFTER, [UPDATED]],
+  ])('when %s', async (_, status, version, retryOf, events) => {
+    const { told, sync } = setup({ status, row: { ...row, version }, pullRequest });
     await sync(retryOf);
-    expect(publishToPeople).toHaveBeenCalledTimes(times);
+    expect(told()).toEqual(events.map((event) => [event, version]));
   });
 
   it('tells nothing when there is nothing to post, and warns when nobody can be its author', async () => {
@@ -90,16 +122,18 @@ describe('PullRequestMessageService', () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
-  it('posts nothing for a delivery from before the connection', async () => {
-    const { post, publishToPeople, sync } = setup({ status: 'posted', row, pullRequest });
-    await sync(null, true);
-    expect(post).not.toHaveBeenCalled();
-    expect(publishToPeople).not.toHaveBeenCalled();
+  it.each([
+    [false, true],
+    [true, false],
+  ])('with a delivery from before the connection: %s, may post: %s', async (before, mayPost) => {
+    const { bringUpToDate, sync } = setup({ status: 'none' });
+    await sync(null, before);
+    expect(bringUpToDate).toHaveBeenCalledExactlyOnceWith('repo', 'pr', { mayPost });
   });
 
   it('fails without the text of the error, which can quote the title', async () => {
-    const { post, sync } = setup({ status: 'none' });
-    post.mockRejectedValueOnce(new TypeError(`Invalid data: ${pullRequest.title}`));
+    const { bringUpToDate, sync } = setup({ status: 'none' });
+    bringUpToDate.mockRejectedValueOnce(new TypeError(`Invalid data: ${pullRequest.title}`));
     const error = await sync().catch((thrown: unknown) => thrown as Error);
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).stack).not.toContain(pullRequest.title);

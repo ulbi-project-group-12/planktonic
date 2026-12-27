@@ -626,7 +626,7 @@ since it undoes that move.
 - A pull request we have no record of, such as one from before the connection without an event since,
   cannot hold the task in Review.
 
-**The message in the notification channel** (UL-330, `pull-request-message*.ts`). An open pull request (a
+**The message in the notification channel** (UL-330, UL-331, `pull-request-message*.ts`). An open pull request (a
 draft too) has one message in the channel the connection names: `messages.kind = GITHUB`, linked through
 `pull_request_messages`. It is written in a transaction of its own after the one of the event. Locks:
 the `project_repos` row, the pull request's row, the channel (its `last_seq`), then the messages it has in
@@ -642,18 +642,30 @@ the deliveries of a repository through one at a time, so two of them never both 
   is disconnected and connected again announces its open pull requests anew, as their records are new,
   with their next event: a delivery that reached us before the connection posts nothing.
 - Once somebody has deleted a message of a pull request, in whichever channel, no other is posted. A
-  message that is live in the current channel stays. Later events do not change the text (UL-331).
+  message that is live in the current channel stays.
+- _It follows the pull request_ (UL-331). The text says everything `PullRequestSummary` holds: title,
+  author, link, state, checks, review and how many people are asked for one. After every event of the
+  pull request, a review or a finished check suite the worker builds the text from the record and
+  compares it with the stored one. If they differ, `body`, `body_text` and `version` (+ 1) change in one
+  statement, and `message:updated` goes out after the commit. If not, nothing is written or sent. So a
+  repeated or late delivery changes nothing, and twenty checks of one push change the message when
+  their common result does. **A new field of the summary must get words in `pullRequestMessageBody`**,
+  or clients would not hear of its changes.
+- An update leaves `edited_at` empty and takes no `seq`, so nothing becomes unread. Only the message in the
+  current channel changes, a closed pull request's too, but not in an archived channel: the first event
+  after it is unarchived makes up for that. A review or a check posts a missing message as any event does.
 - `author_id` needs a person, so it names a stand-in: who connected the repository, else a project admin,
   else a workspace owner; active members only. With none of them there is no message and a warning is
   logged. Nobody can edit the message (403); the stand-in and the moderators of the channel can delete
   it. It mentions nobody and sends no push.
 - _The event._ `message:new` goes out after the commit. If the worker stops in between, the message is in
   the history but no open client is told: it shows when a client next reads the channel. The retry of
-  the delivery sends the event again, and clients ignore one they have. There is no retry when only the
+  the delivery sends the event again, and clients ignore one they have. The same for `message:updated`:
+  a retry sends it for a message that ever changed, as it is by then. There is no retry when only the
   publish was lost (Redis was down); then the next read has to show it.
 - _Who sees it._ The message is read like any other of its channel, and those readers pass `canSeeRepo`
   while it is the notification channel (ADR-0011). `pullRequest`, the state as it is now, comes with
-  the history, the thread root and `message:new`, only there and only for them: not in a former
+  the history, the thread root, `message:new` and `message:updated`, only there and only for them: not in a former
   channel, a pin, a saved message or a forwarded copy. A support session gets neither `pullRequest` nor
   the text: a fixed line stands in for it (`support-view.ts`), and its search does not find these
   messages. A copy that a person forwarded is that person's message.
@@ -667,7 +679,10 @@ contain UL-330. No such message can exist before that: without the variables the
 itself, so taking them away does not stop deliveries that are queued already. Once a message exists, do
 not roll back below UL-330. Before a rollback to such a version **stop the worker first**, since a deploy
 replaces the api before it, then make sure that
-`SELECT count(*) FROM messages WHERE kind = 'GITHUB'` gives 0.
+`SELECT count(*) FROM messages WHERE kind = 'GITHUB'` gives 0. UL-331 adds nothing an api or a worker with
+UL-330 cannot read. A worker with UL-330 (a rollback, or the time of the deploy) leaves the text as it is,
+and the first event that the newer worker handles brings it up to date. A pull request without another
+event, one merged meanwhile for example, keeps the older text; `pullRequest` is right at every read.
 
 **Reviews, review requests and checks** (UL-323, `pull-request-status.ts`). Three streams without a
 common order write one record, so their rules give the same result in any order and when an event is

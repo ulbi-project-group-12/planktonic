@@ -23,8 +23,13 @@ export const MAX_PULL_REQUESTS_PER_SUITE = 100;
 
 /** The pull requests the event is about; empty when none has a record. */
 export interface AppliedStatusEvent {
+  projectRepoId: string;
   projectId: string;
   pullRequestIds: string[];
+  /** When the delivery reached us, if an earlier attempt of it has been here; else null. */
+  retryOf: Date | null;
+  /** The delivery reached us before the repository was connected (again). */
+  beforeConnection: boolean;
 }
 
 /**
@@ -91,7 +96,7 @@ export async function readStoredSuites(
  * the `project_repos` row, then the pull requests by id. Neither event can make a record: it does
  * not carry the whole pull request, whose own next event does.
  *
- * The mark of the delivery is set and not read. The rules in `pull-request-status.ts` do not depend
+ * The mark of the delivery decides nothing here (only which events are sent again). The rules in `pull-request-status.ts` do not depend
  * on the order, so a retry after the commit writes the same again; and a record that was made, or
  * whose head came to the commit, between the attempts gets a fact it would otherwise never have.
  */
@@ -176,9 +181,17 @@ export class PullRequestStatusRepository {
         const repo = await lockConnection(tx, event);
         if (!repo) return null;
         const pullRequestIds = await write(tx, repo.id);
+        const result = { projectRepoId: repo.id, projectId: repo.projectId, pullRequestIds };
         // Without a record nothing was applied: such a delivery can be told by its missing mark.
-        if (pullRequestIds.length > 0) await markApplied(tx, event.deliveryId);
-        return { projectId: repo.projectId, pullRequestIds };
+        if (pullRequestIds.length === 0) {
+          return { ...result, retryOf: null, beforeConnection: false };
+        }
+        const { marked, receivedAt } = await markApplied(tx, event.deliveryId);
+        return {
+          ...result,
+          retryOf: marked ? receivedAt : null,
+          beforeConnection: receivedAt < repo.createdAt,
+        };
       }),
     );
   }

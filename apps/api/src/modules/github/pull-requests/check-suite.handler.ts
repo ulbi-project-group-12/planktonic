@@ -5,6 +5,7 @@ import {
   type GithubEventHandler,
   HandlesGithubEvent,
 } from '../github-events.js';
+import { PullRequestMessageService } from './pull-request-message.service.js';
 import { finishedSuiteOf, parseCheckSuitePayload } from './pull-request-payload.js';
 import {
   MAX_PULL_REQUESTS_PER_SUITE,
@@ -13,15 +14,20 @@ import {
 import { withoutValues } from './without-values.js';
 
 /**
- * Keeps the results of the checks (UL-323): a check suite that has finished, for every pull request
- * it belongs to. Whose event it is, is decided as for `PullRequestEventsHandler`.
+ * Keeps the results of the checks (UL-323), a check suite that has finished, and the messages about
+ * the pull requests it belongs to current (UL-331). Whose event it is, is decided as for
+ * `PullRequestEventsHandler`. A commit has many suites; a message changes only when their common
+ * result does.
  */
 @Injectable()
 @HandlesGithubEvent('check_suite')
 export class CheckSuiteHandler implements GithubEventHandler {
   private readonly logger = new Logger(CheckSuiteHandler.name);
 
-  constructor(private readonly statuses: PullRequestStatusRepository) {}
+  constructor(
+    private readonly statuses: PullRequestStatusRepository,
+    private readonly messages: PullRequestMessageService,
+  ) {}
 
   async handle({ deliveryId, installationId, payload }: GithubDelivery): Promise<void> {
     const event = parseCheckSuitePayload(payload);
@@ -50,5 +56,8 @@ export class CheckSuiteHandler implements GithubEventHandler {
       `GitHub delivery ${deliveryId}: check suite ${String(suite.id)} of repository ` +
         `${String(repository.id)}, ${String(result.pullRequestIds.length)} pull requests`,
     );
+    for (const pullRequestId of result.pullRequestIds) {
+      await this.messages.sync({ ...result, pullRequestId });
+    }
   }
 }
