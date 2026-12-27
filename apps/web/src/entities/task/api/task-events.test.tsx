@@ -145,6 +145,15 @@ describe('useTaskEvents: a failed read that the client repeats (UL-329)', () => 
     },
   );
 
+  it('keeps them when only the last repeat succeeds', async () => {
+    const { state, result, numbers, taken } = await loadedWithRetries();
+    state.failures = 2;
+    await result.current.refetch();
+    expect(state.asked).toBe(3);
+    expect(taken).not.toContain(true);
+    expect(numbers()).not.toContain(null);
+  });
+
   it('takes them out after the last attempt', async () => {
     const { state, result, numbers } = await loadedWithRetries();
     state.failures = 10;

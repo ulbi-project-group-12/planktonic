@@ -1,6 +1,7 @@
 // UL-336: what the browser story sends and does before it runs in CI. The built deliveries pass
 // the api's own signature check and parser, move the task as the story expects, and the script
 // that connects the repository refuses every database but the e2e one. No database is needed.
+import { inspect } from 'node:util';
 import { RepoRulesSchema } from '@app/contracts';
 import { describe, expect, it } from 'vitest';
 import { requireE2eDatabase } from '../prisma/e2e-database.js';
@@ -136,5 +137,18 @@ describe('the database guard of the connect script', () => {
     'postgresql://app:pw@localhost/app_e2e?host=db.internal',
   ])('refuses %s', (url) => {
     expect(run(url)).toThrow();
+  });
+
+  // Node's own parse error carries the whole address in `input`, and an uncaught one is printed.
+  it('prints no password of an address it cannot read', () => {
+    let thrown: unknown;
+    try {
+      run('postgresql://app:hidden-password@127.0.0.1:bad/app_e2e')();
+    } catch (error) {
+      thrown = error;
+    }
+
+    expect(thrown).toBeInstanceOf(Error);
+    expect(inspect(thrown, { depth: null })).not.toContain('hidden-password');
   });
 });
