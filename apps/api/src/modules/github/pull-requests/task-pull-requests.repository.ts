@@ -24,7 +24,7 @@ export class TaskPullRequestsRepository {
         source: true,
         drives: true,
         manual: true,
-        pullRequest: { select: { ...PULL_REQUEST_SUMMARY, projectRepoId: true } },
+        pullRequest: { select: { ...PULL_REQUEST_SUMMARY, id: true, projectRepoId: true } },
       },
       orderBy: { pullRequest: { number: 'asc' } },
     });

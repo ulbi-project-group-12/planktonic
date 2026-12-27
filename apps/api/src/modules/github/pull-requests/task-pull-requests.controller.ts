@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Put } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { z } from 'zod';
 import {
   HttpErrorResponse,
   type LinkTaskPullRequestRequest,
@@ -59,8 +60,8 @@ export class TaskPullRequestsController {
   @ApiResponse({ status: 204, description: 'Linked' })
   @ApiZodResponse(
     400,
-    'Not the address of a pull request (`github.pull_request_url_invalid`), or one of another repository (`github.pull_request_other_repo`)',
-    HttpErrorResponse,
+    'Invalid body or route params, not the address of a pull request (`github.pull_request_url_invalid`), or one of another repository (`github.pull_request_other_repo`)',
+    z.union([ValidationErrorResponse, HttpErrorResponse]),
   )
   @ApiZodResponse(401, 'Authentication required', UNAUTHORIZED)
   @ApiZodResponse(403, 'Task update forbidden', HttpErrorResponse)
@@ -85,7 +86,7 @@ export class TaskPullRequestsController {
     return this.service.link(url, slug, key, taskKey, user.id);
   }
 
-  @Delete(':number')
+  @Delete(':pullRequestId')
   @HttpCode(204)
   @RequireAccess({ kind: 'authenticated' })
   @ApiOperation({
@@ -106,9 +107,9 @@ export class TaskPullRequestsController {
   )
   unlink(
     @Param({ schema: TaskPullRequestParamsSchema })
-    { slug, key, taskKey, number }: TaskPullRequestParams,
+    { slug, key, taskKey, pullRequestId }: TaskPullRequestParams,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<void> {
-    return this.service.unlink(Number(number), slug, key, taskKey, user.id);
+    return this.service.unlink(pullRequestId, slug, key, taskKey, user.id);
   }
 }

@@ -50,7 +50,8 @@ describe('the pull request of a message (UL-330)', () => {
 });
 
 describe('the pull requests of a task (UL-333)', () => {
-  const linked = { ...pullRequest, source: 'BRANCH', drives: true, manual: false };
+  const id = '01936f5e-7b2a-7c3d-8e4f-5a6b7c8d9e0f';
+  const linked = { ...pullRequest, id, source: 'BRANCH', drives: true, manual: false };
 
   it('adds how each is linked, and nothing of what is stored behind it', () => {
     for (const source of ['BODY_CLOSES', 'TITLE', 'BRANCH', 'BODY', 'MANUAL']) {
@@ -85,11 +86,11 @@ describe('linking a pull request by hand (UL-334)', () => {
     }
   });
 
-  it('names a pull request by its number', () => {
+  it('names a pull request to unlink by its id, not by a number another repository has too', () => {
     const route = { slug: 'acme', key: 'WEB', taskKey: 'WEB-1' };
-    const ok = (number: string) =>
-      TaskPullRequestParamsSchema.safeParse({ ...route, number }).success;
-    expect(['1', '999999999'].every(ok)).toBe(true);
-    expect(['0', '-1', '1.5', '01', 'a', '', '1234567890'].some(ok)).toBe(false);
+    const ok = (pullRequestId: string) =>
+      TaskPullRequestParamsSchema.safeParse({ ...route, pullRequestId }).success;
+    expect(ok('01936f5e-7b2a-7c3d-8e4f-5a6b7c8d9e0f')).toBe(true);
+    expect(['12', ''].some(ok)).toBe(false);
   });
 });

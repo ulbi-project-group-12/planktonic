@@ -208,9 +208,11 @@ export function nextSnapshot(
  *
  * A record made by hand is not the state before its first event: it can hold the very change the
  * event is about, whose move would then be lost. So that event counts as first sight, also when it is
- * older than GitHub's answer to the paste: the events after it are on their way. Two exceptions:
+ * older than GitHub's answer to the paste: the events after it are on their way. Three exceptions:
  * - The end of one that was stored open. Since the paste it has counted as open work on its tasks and
  *   may have held them back, so its end is judged as that of any pull request known to be open.
+ * - Another event than `closed` that shows a merge. Only `closed` says what the pull request named by
+ *   then: a key this one adds may be from after the merge, and when that is not certain, the task stays.
  * - An event older than both the record and the connection. Later ones may have been ignored before
  *   the connection, so this one must not turn the record back.
  */
@@ -232,5 +234,6 @@ export function placeEvent(
   const at = incoming.githubUpdatedAt;
   if (at < stored.githubUpdatedAt && at < event.connectedAt) return null;
   const isEnd = stored.state === 'OPEN' && incoming.state !== 'OPEN';
-  return { prev: isEnd ? stored : null, next: incoming };
+  const isAfterMerge = incoming.state === 'MERGED' && event.action !== 'closed';
+  return { prev: isEnd || isAfterMerge ? stored : null, next: incoming };
 }

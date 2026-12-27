@@ -361,9 +361,9 @@ export const ChecklistItemParamsSchema = TaskKeyParamsSchema.extend({ itemId: z.
 
 export type ChecklistItemParams = z.infer<typeof ChecklistItemParamsSchema>;
 
-/** Path params of one pull request of a task (UL-334), by the number people see. */
+/** Path params of one pull request of a task (UL-334), by the `id` of the list. */
 export const TaskPullRequestParamsSchema = TaskKeyParamsSchema.extend({
-  number: z.string().regex(/^[1-9]\d{0,8}$/),
+  pullRequestId: z.uuid(),
 });
 
 export type TaskPullRequestParams = z.infer<typeof TaskPullRequestParamsSchema>;

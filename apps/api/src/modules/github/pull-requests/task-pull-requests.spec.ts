@@ -83,6 +83,7 @@ const row = (number: number, change: object = {}) => ({
   drives: true,
   manual: false,
   pullRequest: {
+    id: `pr-${String(number)}`,
     projectRepoId: 'connection',
     number,
     title: 'Login',
@@ -143,6 +144,7 @@ describe('TaskPullRequestsService (UL-333)', () => {
     expect(canSeeRepo).toHaveBeenCalledExactlyOnceWith({ id: 'ann' }, 'connection');
     expect(pullRequests).toEqual([
       {
+        id: 'pr-2',
         number: 2,
         title: 'Login',
         url: 'https://github.com/acme/web/pull/2',
@@ -241,7 +243,7 @@ function linker({ writes = true, sees = true, connected = true } = {}) {
     );
   return {
     put: (url = ADDRESS) => refusal(service.link(url, 'acme', 'WEB', 'WEB-1', 'ann')),
-    remove: () => refusal(service.unlink(2, 'acme', 'WEB', 'WEB-1', 'ann')),
+    remove: () => refusal(service.unlink('pr', 'acme', 'WEB', 'WEB-1', 'ann')),
     link,
     unlink,
     findPullRequest,
@@ -257,14 +259,13 @@ const SCOPE = {
   userId: 'ann',
   taskId: 'task',
   projectRepoId: 'connection',
-  number: 2,
 };
 
 describe('linking a pull request by hand (UL-334)', () => {
   it('links a known one without asking GitHub, and tells the open cards', async () => {
     const { put, link, findPullRequest, enforce, changed } = linker();
     await expect(put(`${ADDRESS.toLowerCase()}/files`)).resolves.toBe('done');
-    expect(link).toHaveBeenCalledExactlyOnceWith(SCOPE, expect.anything(), undefined);
+    expect(link).toHaveBeenCalledExactlyOnceWith(SCOPE, 2, expect.anything(), undefined);
     expect(findPullRequest).not.toHaveBeenCalled();
     expect(enforce).toHaveBeenCalledExactlyOnceWith('github.pr_link', 'ann');
     expect(changed).toHaveBeenCalledExactlyOnceWith(SCOPE, ['pr'], ['task']);
@@ -276,7 +277,7 @@ describe('linking a pull request by hand (UL-334)', () => {
     await expect(put()).resolves.toBe('done');
     expect(findPullRequest).toHaveBeenCalledExactlyOnceWith(1, REPO, 2, expect.any(AbortSignal));
     expect(link).toHaveBeenCalledTimes(2);
-    expect(link.mock.calls[1]![2]).toMatchObject({
+    expect(link.mock.calls[1]![3]).toMatchObject({
       githubId: 279147437n,
       snapshot: { state: 'OPEN', headRef: 'changes' },
       body: expect.any(String) as unknown,
@@ -291,6 +292,12 @@ describe('linking a pull request by hand (UL-334)', () => {
     await put();
     expect(timeout).toHaveBeenCalledExactlyOnceWith(10_000);
     timeout.mockRestore();
+  });
+
+  it('unlinks the record that was named, in the repository connected now', async () => {
+    const { remove, unlink } = linker();
+    await expect(remove()).resolves.toBe('done');
+    expect(unlink).toHaveBeenCalledExactlyOnceWith(SCOPE, 'pr', expect.anything());
   });
 
   it('refuses in an order that tells nobody about a repository they do not see', async () => {
@@ -372,8 +379,8 @@ describe('linking a pull request by hand (UL-334)', () => {
     const { put, link, canSeeRepo } = linker();
     await put();
     canSeeRepo.mockClear();
-    const tx = {} as Parameters<Parameters<ManualLinksRepository['link']>[1]['canSeeRepo']>[1];
-    await link.mock.calls[0]![1].canSeeRepo('connection', tx);
+    const tx = {} as Parameters<Parameters<ManualLinksRepository['link']>[2]['canSeeRepo']>[1];
+    await link.mock.calls[0]![2].canSeeRepo('connection', tx);
     expect(canSeeRepo).toHaveBeenCalledExactlyOnceWith({ id: 'ann' }, 'connection', tx);
   });
 

@@ -21,6 +21,7 @@ const LINK = 'Link a pull request';
 const UNLINK = 'Unlink pull request #7';
 
 const pullRequest = (change: Partial<TaskPullRequest> = {}): TaskPullRequest => ({
+  id: `id-${String(change.number ?? 7)}`,
   number: 7,
   title: 'Sign in',
   url: ADDRESS,
@@ -56,8 +57,8 @@ function open(pullRequests: TaskPullRequest[] = [], canLink = true) {
       api.sent.push(await request.json());
       return api.answer();
     }),
-    http.delete(`${URL}/:number`, ({ params }) => {
-      api.sent.push(params.number);
+    http.delete(`${URL}/:id`, ({ params }) => {
+      api.sent.push(params.id);
       return api.answer();
     }),
   );
@@ -87,6 +88,7 @@ describe('linking a pull request by hand (UL-334)', () => {
   it('sends the address once, shows the new list and gives the focus back', async () => {
     const api = open();
     await openLinkDialog(`  ${ADDRESS} `);
+    expect(field()).toBeRequired();
     api.list.pullRequests = [pullRequest()];
     await userEvent.keyboard('{Enter}');
     expect(await screen.findByRole('link', { name: /Sign in/ })).toBeInTheDocument();
@@ -291,7 +293,7 @@ describe('taking a link by hand back (UL-334)', () => {
     await waitFor(() => {
       expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
     });
-    expect(api.sent).toEqual(['7']);
+    expect(api.sent).toEqual(['id-7']);
     expect(await button(LINK)).toHaveFocus();
     expect(toast).toHaveBeenCalledOnce();
   });
@@ -322,6 +324,24 @@ describe('taking a link by hand back (UL-334)', () => {
     });
     await settle();
     expect(dialog()).toHaveTextContent('#8 Other');
+  });
+
+  it('opens for another one without the error of the last, whose link went meanwhile', async () => {
+    const other = pullRequest({ number: 8, title: 'Other' });
+    const api = open([pullRequest(), other]);
+    api.answer = refuse(403, 'task.write_forbidden');
+    await userEvent.click(await button(UNLINK));
+    await userEvent.click(submit());
+    await waitFor(() => {
+      expect(within(dialog()!).getByRole('alert')).not.toBeEmptyDOMElement();
+    });
+    api.list.pullRequests = [other];
+    await act(() => api.queryClient.invalidateQueries());
+    await waitFor(() => {
+      expect(dialog()).not.toBeInTheDocument();
+    });
+    await userEvent.click(await button('Unlink pull request #8'));
+    expect(within(dialog()!).getByRole('alert')).toBeEmptyDOMElement();
   });
 
   it('closes when somebody else has taken the link back, and stays closed', async () => {

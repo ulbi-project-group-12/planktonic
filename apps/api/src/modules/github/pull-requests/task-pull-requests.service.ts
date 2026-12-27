@@ -58,6 +58,7 @@ export class TaskPullRequestsService {
       pullRequests: links
         .filter(({ pullRequest }) => pullRequest.projectRepoId === connection.id)
         .map(({ source, drives, manual, pullRequest }) => ({
+          id: pullRequest.id,
           ...pullRequestSummary(pullRequest),
           source,
           drives,
@@ -89,10 +90,9 @@ export class TaskPullRequestsService {
       userId: user.id,
       taskId: task.id,
       projectRepoId: connection.id,
-      number,
     };
     const write = (fetched?: FetchedPullRequest) =>
-      withoutValues(() => this.manual.link(link, this.guards(user), fetched));
+      withoutValues(() => this.manual.link(link, number, this.guards(user), fetched));
     let result = await write();
     if (result === 'unknown') result = await write(await this.fetch(connection, number));
     if (result === 'unknown') throw apiError(404, 'github.pull_request_not_found');
@@ -101,13 +101,16 @@ export class TaskPullRequestsService {
 
   /**
    * Takes back a link made by hand. The link stays, without that mark, while the text of the pull
-   * request names the task. No such link is not an error: the caller wanted exactly that.
+   * request names the task. No such link is not an error: the caller wanted exactly that. So a
+   * request about a repository that was replaced since changes nothing: its records are gone.
    */
-  async unlink(number: number, ...route: TaskRoute): Promise<void> {
+  async unlink(pullRequestId: string, ...route: TaskRoute): Promise<void> {
     const { user, task, scope } = await this.requireWritableTask(...route);
     const { id: projectRepoId } = await this.requireConnection(user, scope.projectId);
-    const link = { ...scope, userId: user.id, taskId: task.id, projectRepoId, number };
-    const result = await withoutValues(() => this.manual.unlink(link, this.guards(user)));
+    const link = { ...scope, userId: user.id, taskId: task.id, projectRepoId };
+    const result = await withoutValues(() =>
+      this.manual.unlink(link, pullRequestId, this.guards(user)),
+    );
     await this.settle(result, link);
   }
 

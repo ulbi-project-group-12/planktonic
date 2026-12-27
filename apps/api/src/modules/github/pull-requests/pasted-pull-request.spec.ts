@@ -19,6 +19,8 @@ interface Seen {
   state?: PrState;
   /** The text names the task. */
   key?: boolean;
+  /** The second of the merge, when it is not that of the event. */
+  mergedAt?: number;
 }
 
 const snapshot = ({ at, state = 'OPEN' }: Seen): PullRequestSnapshot => ({
@@ -57,7 +59,7 @@ class Board {
   }
 
   webhook(pr: 'A' | 'B', event: Seen): this {
-    const { action, at, state, key: drives = true } = event;
+    const { action, at, state, key: drives = true, mergedAt = at } = event;
     const connectedAt = second(this.connectedAt);
     const incoming = snapshot(event);
     const record = this.records.get(pr);
@@ -88,7 +90,7 @@ class Board {
         reviewPending: false,
         linksCurrent: record?.movesAt.getTime() === prev?.githubUpdatedAt.getTime(),
         createdAt: second(this.createdAt),
-        mergedAt: state === 'MERGED' ? second(at) : null,
+        mergedAt: state === 'MERGED' ? second(mergedAt) : null,
         connectedAt,
       },
       RULES,
@@ -136,7 +138,8 @@ interface Case {
   other: keyof typeof OTHERS;
   /** B ended before the paste, not after it. */
   otherFirst: boolean;
-  event: Omit<Seen, 'at'>;
+  /** Null: none comes. */
+  event: Omit<Seen, 'at'> | null;
   at: number;
   connectedAt: number;
   createdAt: number;
@@ -158,6 +161,7 @@ function play(way: 'pasted' | 'seen' | 'never', one: Case): ColumnCategory[] {
   if (way === 'pasted') board.paste(answer);
   if (way === 'seen') board.webhook('A', answer);
   if (!otherFirst) others();
+  if (event === null) return [board.column];
   const first = board.webhook('A', { ...event, at }).column;
   if ((event.state ?? 'OPEN') !== 'OPEN') return [first];
   const last = { action: 'closed', at: 40, state: 'CLOSED', key: event.key ?? true } as const;
@@ -185,12 +189,21 @@ const CASES = STATES.flatMap((stored) =>
 );
 
 describe('the first event after a paste (UL-334)', () => {
+  /**
+   * A merge finishes only what the pull request named by then (UL-327), and only `closed` says what
+   * that was. Both alternatives guess when another event shows them the merge first; after a paste
+   * the merge is known already, so such an event leaves the card where it was.
+   */
+  const isGuess = ({ stored, event }: Case) =>
+    stored === 'MERGED' && event?.state === 'MERGED' && event.action !== 'closed';
+
   it('leaves the card where one of the two alternatives does, whatever comes first', () => {
     const worse = CASES.flatMap(([name, one]) => {
       const [pasted, seen, never] = (['pasted', 'seen', 'never'] as const).map((way) =>
         play(way, one),
       );
-      const bad = pasted!.some((column, i) => column !== seen![i] && column !== never![i]);
+      const allowed = isGuess(one) ? [play('pasted', { ...one, event: null })] : [seen!, never!];
+      const bad = pasted!.some((column, i) => allowed.every((ends) => column !== ends[i]));
       return bad ? [{ name, pasted, seen, never }] : [];
     });
     expect(CASES).toHaveLength(5760);
@@ -241,6 +254,43 @@ describe('the first event after a paste (UL-334)', () => {
     ['a push to an old one does not', { other: 'none', event: EVENTS.synchronize! }, 'TODO'],
   ])('%s', (_, change, column) => {
     expect(play('pasted', { ...usual, ...change })[0]).toBe(column);
+  });
+
+  it.each([true, false])(
+    'finishes nothing with an edit of a merged one, key there before: %s',
+    (key) => {
+      const edit = { stored: 'MERGED', event: EVENTS['an edit that shows the merge']! } as const;
+      expect(play('pasted', { ...usual, ...edit, key, other: 'none' })).toEqual(['TODO']);
+      expect(play('pasted', { ...usual, ...edit, key, other: 'open' })).toEqual(['REVIEW']);
+    },
+  );
+
+  it('finishes nothing by a key that came with an edit of one stored closed', () => {
+    const edit = { stored: 'CLOSED', event: EVENTS['an edit that shows the merge']! } as const;
+    expect(play('pasted', { ...usual, ...edit, key: false, other: 'none' })).toEqual(['TODO']);
+  });
+
+  // On main too: a merge from before the connection moves nothing itself, but once a webhook has
+  // shown it, it counts among the pull requests of the task.
+  it('counts a merge from before the connection as a webhook that shows it does', () => {
+    const old = { action: 'edited', at: 20, state: 'MERGED', mergedAt: 1 } as const;
+    const after = (show: (board: Board) => void) => {
+      const board = new Board(3, 0);
+      show(board);
+      expect(board.column).toBe('TODO');
+      board.webhook('B', { action: 'opened', at: 21 });
+      return board.webhook('B', { action: 'closed', at: 22, state: 'CLOSED' }).column;
+    };
+    expect(
+      after((board) => {
+        board.paste(old);
+      }),
+    ).toBe('DONE');
+    expect(
+      after((board) => {
+        board.webhook('A', old);
+      }),
+    ).toBe('DONE');
   });
 
   it('changes nothing with an event older than the record and the connection', () => {

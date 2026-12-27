@@ -46,8 +46,8 @@ export function TaskPullRequests({ workspaceSlug, projectKey, taskKey }: TaskPul
   const { data } = pullRequests;
   // An older api does not say it, and has no route for it.
   const canLink = pullRequests.isSuccess && data?.canLink === true;
-  const isStillByHand = (number: number) =>
-    canLink && data.pullRequests.some((one) => one.number === number && one.manual);
+  const isStillByHand = (id: string) =>
+    canLink && data.pullRequests.some((one) => one.id === id && one.manual);
 
   const returnFocus = (event: Event) => {
     event.preventDefault();
@@ -166,7 +166,7 @@ export function TaskPullRequests({ workspaceSlug, projectKey, taskKey }: TaskPul
       <UnlinkPullRequestDialog
         taskKey={taskKey}
         pullRequest={unlinking?.pullRequest}
-        isShown={unlinking?.isShown === true && isStillByHand(unlinking.pullRequest.number)}
+        isShown={unlinking?.isShown === true && isStillByHand(unlinking.pullRequest.id)}
         byHand={byHand}
         onClose={() => {
           setUnlinking((now) => now && { ...now, isShown: false });

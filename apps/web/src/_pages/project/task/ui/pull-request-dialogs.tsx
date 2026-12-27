@@ -24,6 +24,12 @@ interface DialogProps {
  */
 function useDialogError(isShown: boolean, target: RefObject<HTMLElement | null>) {
   const [error, setError] = useState<string>();
+  // Also when the dialog went away by itself: it opens for another one without that error.
+  const [wasShown, setWasShown] = useState(isShown);
+  if (wasShown !== isShown) {
+    setWasShown(isShown);
+    setError(undefined);
+  }
   const openingRef = useRef(0);
   useEffect(() => {
     openingRef.current += 1;
@@ -116,7 +122,7 @@ export function LinkPullRequestDialog({
           void submit();
         }}
       >
-        <Field label={t('address')} hint={t('linkHint')}>
+        <Field label={t('address')} hint={t('linkHint')} required>
           <Input
             ref={inputRef}
             autoFocus
@@ -173,9 +179,9 @@ export function UnlinkPullRequestDialog({
     onClose();
   };
 
-  const confirm = async ({ number }: TaskPullRequest) => {
+  const confirm = async ({ id }: TaskPullRequest) => {
     const { isCurrent, fail } = ask();
-    const outcome = await byHand.unlink(number);
+    const outcome = await byHand.unlink(id);
     if (!outcome) return;
     if (outcome.error !== undefined) {
       fail(outcome.error);

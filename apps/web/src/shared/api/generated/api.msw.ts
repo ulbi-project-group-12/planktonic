@@ -10268,6 +10268,7 @@ export const getTaskPullRequestsListResponseMock = (
         null,
       ]),
       reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+      id: faker.string.uuid(),
       source: faker.helpers.arrayElement([
         'BODY_CLOSES',
         'TITLE',
@@ -10305,6 +10306,7 @@ export const getTaskPullRequestsListResponseMock200 = (
         null,
       ]),
       reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+      id: faker.string.uuid(),
       source: faker.helpers.arrayElement([
         'BODY_CLOSES',
         'TITLE',
@@ -10398,26 +10400,49 @@ export const getTaskPullRequestsListResponseMock404 = (
   ...overrideResponse,
 });
 
-export const getTaskPullRequestsLinkResponseMock400 = (
-  overrideResponse: Partial<Extract<TaskPullRequestsLink400, object>> = {},
-): TaskPullRequestsLink400 => ({
-  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
-  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-  params: faker.helpers.arrayElement([
+export const getTaskPullRequestsLinkResponseMock400 = (): TaskPullRequestsLink400 =>
+  faker.helpers.arrayElement([
     {
-      ...{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 10, max: 20 } }),
-          faker.number.float({ fractionDigits: 2 }),
-        ]),
-      },
+      statusCode: faker.helpers.arrayElement([400] as const),
+      code: faker.helpers.arrayElement(['validation.failed'] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+          params: faker.helpers.arrayElement([
+            {
+              ...{
+                [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+                  faker.string.alpha({ length: { min: 10, max: 20 } }),
+                  faker.number.float({ fractionDigits: 2 }),
+                ]),
+              },
+            },
+            undefined,
+          ]),
+          message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
     },
-    undefined,
-  ]),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
+    {
+      statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  ]);
 
 export const getTaskPullRequestsLinkResponseMock401 = (
   overrideResponse: Partial<Extract<TaskPullRequestsLink401, object>> = {},
@@ -37580,16 +37605,21 @@ export const getTaskPullRequestsUnlinkMockHandler = (
     | void
     | ((
         info: Parameters<
-          HttpResponseResolver<{ slug: string; key: string; taskKey: string; number: string }>
+          HttpResponseResolver<{
+            slug: string;
+            key: string;
+            taskKey: string;
+            pullRequestId: string;
+          }>
         >[0],
       ) => Promise<void> | void),
   options?: RequestHandlerOptions,
 ) => {
-  return http.delete<{ slug: string; key: string; taskKey: string; number: string }>(
-    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/pull-requests/:number',
+  return http.delete<{ slug: string; key: string; taskKey: string; pullRequestId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/pull-requests/:pullRequestId',
     async (
       info: Parameters<
-        HttpResponseResolver<{ slug: string; key: string; taskKey: string; number: string }>
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; pullRequestId: string }>
       >[0],
     ) => {
       if (typeof overrideResponse === 'function') {
@@ -37607,16 +37637,21 @@ export const getTaskPullRequestsUnlinkMockHandler204 = (
     | void
     | ((
         info: Parameters<
-          HttpResponseResolver<{ slug: string; key: string; taskKey: string; number: string }>
+          HttpResponseResolver<{
+            slug: string;
+            key: string;
+            taskKey: string;
+            pullRequestId: string;
+          }>
         >[0],
       ) => Promise<void> | void),
   options?: RequestHandlerOptions,
 ) => {
-  return http.delete<{ slug: string; key: string; taskKey: string; number: string }>(
-    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/pull-requests/:number',
+  return http.delete<{ slug: string; key: string; taskKey: string; pullRequestId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/pull-requests/:pullRequestId',
     async (
       info: Parameters<
-        HttpResponseResolver<{ slug: string; key: string; taskKey: string; number: string }>
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; pullRequestId: string }>
       >[0],
     ) => {
       if (typeof overrideResponse === 'function') {
@@ -37634,16 +37669,21 @@ export const getTaskPullRequestsUnlinkMockHandler400 = (
     | TaskPullRequestsUnlink400
     | ((
         info: Parameters<
-          HttpResponseResolver<{ slug: string; key: string; taskKey: string; number: string }>
+          HttpResponseResolver<{
+            slug: string;
+            key: string;
+            taskKey: string;
+            pullRequestId: string;
+          }>
         >[0],
       ) => Promise<TaskPullRequestsUnlink400> | TaskPullRequestsUnlink400),
   options?: RequestHandlerOptions,
 ) => {
-  return http.delete<{ slug: string; key: string; taskKey: string; number: string }>(
-    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/pull-requests/:number',
+  return http.delete<{ slug: string; key: string; taskKey: string; pullRequestId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/pull-requests/:pullRequestId',
     async (
       info: Parameters<
-        HttpResponseResolver<{ slug: string; key: string; taskKey: string; number: string }>
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; pullRequestId: string }>
       >[0],
     ) => {
       return HttpResponse.json(
@@ -37664,16 +37704,21 @@ export const getTaskPullRequestsUnlinkMockHandler401 = (
     | TaskPullRequestsUnlink401
     | ((
         info: Parameters<
-          HttpResponseResolver<{ slug: string; key: string; taskKey: string; number: string }>
+          HttpResponseResolver<{
+            slug: string;
+            key: string;
+            taskKey: string;
+            pullRequestId: string;
+          }>
         >[0],
       ) => Promise<TaskPullRequestsUnlink401> | TaskPullRequestsUnlink401),
   options?: RequestHandlerOptions,
 ) => {
-  return http.delete<{ slug: string; key: string; taskKey: string; number: string }>(
-    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/pull-requests/:number',
+  return http.delete<{ slug: string; key: string; taskKey: string; pullRequestId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/pull-requests/:pullRequestId',
     async (
       info: Parameters<
-        HttpResponseResolver<{ slug: string; key: string; taskKey: string; number: string }>
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; pullRequestId: string }>
       >[0],
     ) => {
       return HttpResponse.json(
@@ -37694,16 +37739,21 @@ export const getTaskPullRequestsUnlinkMockHandler403 = (
     | TaskPullRequestsUnlink403
     | ((
         info: Parameters<
-          HttpResponseResolver<{ slug: string; key: string; taskKey: string; number: string }>
+          HttpResponseResolver<{
+            slug: string;
+            key: string;
+            taskKey: string;
+            pullRequestId: string;
+          }>
         >[0],
       ) => Promise<TaskPullRequestsUnlink403> | TaskPullRequestsUnlink403),
   options?: RequestHandlerOptions,
 ) => {
-  return http.delete<{ slug: string; key: string; taskKey: string; number: string }>(
-    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/pull-requests/:number',
+  return http.delete<{ slug: string; key: string; taskKey: string; pullRequestId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/pull-requests/:pullRequestId',
     async (
       info: Parameters<
-        HttpResponseResolver<{ slug: string; key: string; taskKey: string; number: string }>
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; pullRequestId: string }>
       >[0],
     ) => {
       return HttpResponse.json(
@@ -37724,16 +37774,21 @@ export const getTaskPullRequestsUnlinkMockHandler404 = (
     | TaskPullRequestsUnlink404
     | ((
         info: Parameters<
-          HttpResponseResolver<{ slug: string; key: string; taskKey: string; number: string }>
+          HttpResponseResolver<{
+            slug: string;
+            key: string;
+            taskKey: string;
+            pullRequestId: string;
+          }>
         >[0],
       ) => Promise<TaskPullRequestsUnlink404> | TaskPullRequestsUnlink404),
   options?: RequestHandlerOptions,
 ) => {
-  return http.delete<{ slug: string; key: string; taskKey: string; number: string }>(
-    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/pull-requests/:number',
+  return http.delete<{ slug: string; key: string; taskKey: string; pullRequestId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/pull-requests/:pullRequestId',
     async (
       info: Parameters<
-        HttpResponseResolver<{ slug: string; key: string; taskKey: string; number: string }>
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; pullRequestId: string }>
       >[0],
     ) => {
       return HttpResponse.json(
@@ -37754,16 +37809,21 @@ export const getTaskPullRequestsUnlinkMockHandler409 = (
     | TaskPullRequestsUnlink409
     | ((
         info: Parameters<
-          HttpResponseResolver<{ slug: string; key: string; taskKey: string; number: string }>
+          HttpResponseResolver<{
+            slug: string;
+            key: string;
+            taskKey: string;
+            pullRequestId: string;
+          }>
         >[0],
       ) => Promise<TaskPullRequestsUnlink409> | TaskPullRequestsUnlink409),
   options?: RequestHandlerOptions,
 ) => {
-  return http.delete<{ slug: string; key: string; taskKey: string; number: string }>(
-    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/pull-requests/:number',
+  return http.delete<{ slug: string; key: string; taskKey: string; pullRequestId: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/pull-requests/:pullRequestId',
     async (
       info: Parameters<
-        HttpResponseResolver<{ slug: string; key: string; taskKey: string; number: string }>
+        HttpResponseResolver<{ slug: string; key: string; taskKey: string; pullRequestId: string }>
       >[0],
     ) => {
       return HttpResponse.json(

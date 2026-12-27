@@ -63,7 +63,7 @@ describe('pnpm openapi:export', () => {
       'delete /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/checklist/{itemId} TaskChecklist_delete',
       'delete /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/files/{fileId} TaskFiles_detach',
       'delete /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages/{messageId} TaskLinkedMessages_unlink',
-      'delete /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/pull-requests/{number} TaskPullRequests_unlink',
+      'delete /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/pull-requests/{pullRequestId} TaskPullRequests_unlink',
       'get /api/admin/audit Admin_audit',
       'get /api/admin/mode Admin_mode',
       'get /api/admin/settings Admin_settings',

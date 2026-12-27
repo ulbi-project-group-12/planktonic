@@ -526,7 +526,10 @@ Every change that adds a handler or a step raises the number by one. Workers fro
 not know the rule. **On a stack that has no GitHub App yet, first bring every api and worker replica
 to a version with UL-322, and only then set the `GITHUB_APP_*` variables.** An api rolled back to a
 version from before UL-322 refuses webhook bodies above its 100 kB with 413 and stores nothing:
-redeliver those by hand in the App's settings on GitHub once the newer api is back. After a full
+redeliver those by hand in the App's settings on GitHub once the newer api is back. **The same holds
+for UL-334: set the variables only once the running version and the one a rollback would bring back
+both have it (`GITHUB_EVENT_STEPS` of at least 12)**, since a job queued with a lower number lets an
+older worker take the record of a paste for one it has seen, and its move is lost. After a full
 rollback, jobs a newer api queued stay in the queue until a worker with their steps runs again. An
 older worker that handles an edit itself updates the record without the newer steps and settles it;
 that is not repeated later. So a step should work from the whole event, not from what changed,
@@ -574,10 +577,13 @@ the same order.
 
 **Links made by hand** (UL-334, `manual-links.repository.ts`).
 `PUT …/tasks/:taskKey/pull-requests { url }` links a pull request by its address, for whoever may
-write the task and sees the repository; everybody else gets 409 `github.not_connected`, as without a
-repository. The link has `manual` set, and `source = MANUAL` with `drives = false` unless the text
-names the task as well, so it moves nothing. `DELETE …/pull-requests/:number` takes back only that:
-a link the text supports loses `manual` and stays. Both answer 204 also when nothing had to change.
+write the task and sees the repository. A reader who may not write the task gets 403
+`task.write_forbidden`; who does not see the repository gets 409 `github.not_connected`, as without
+one. The link has `manual` set, and `source = MANUAL` with `drives = false` unless the text names
+the task as well, so it moves nothing. `DELETE …/pull-requests/:pullRequestId` (the `id` of the
+list) takes back only that: a link the text supports loses `manual` and stays. Both answer 204 also
+when nothing had to change: a request about a repository that was replaced since finds no record and
+touches nothing.
 
 - The address is parsed and never requested (`pull-request-url.ts`). Its `owner/name` must be the
   stored name of the connected repository, whatever the case. After a rename or a transfer the old
@@ -585,16 +591,17 @@ a link the text supports loses `manual` and stays. Both answer 204 also when not
 - A pull request without a record is asked from GitHub once, between two transactions, with 10 s for
   the whole: a token for the repository's stored id alone (`pull_requests: read`), then the pull
   request under the name GitHub gives for that id now. So a new repository under a former name is
-  never read. No number is 404, any failure 502.
+  never read. No number is 404, any failure 502, and 503 while the GitHub App is not configured.
 - The answer is stored as an event would store it, with the links of its text, the reviewers and
   the stored check results; earlier reviews are not asked for. It moves no task and posts no message.
 - `moves_at` of such a record is the epoch: no event of it has been seen. Its first event is then
-  treated as first sight (`placeEvent`), as if nobody had pasted the address, even when it is older than
-  GitHub's answer: that answer may hold the very change the event is about. Two exceptions: the end
-  (close or merge) of one that was stored open is judged as that of any open pull request, since it
-  has held its tasks back since the paste; and an event older than both the record and the
-  connection changes nothing. A worker from before
-  UL-334 does not know the mark, hence step 12 of `GITHUB_EVENT_STEPS`.
+  treated as first sight (`placeEvent`), as if nobody had pasted the address, even when it is older
+  than GitHub's answer: that answer may hold the very change the event is about. Three exceptions:
+  the end (close or merge) of one that was stored open is judged as that of any open pull request,
+  since it has held its tasks back since the paste; another event than `closed` that shows a merge
+  is judged against the record as well, since a key it adds may be from after the merge; and an
+  event older than both the record and the connection changes nothing. A worker from before UL-334
+  does not know the mark, hence step 12 of `GITHUB_EVENT_STEPS`.
 - After a change `task:pull-requests:changed` goes out. The limit is `github.pr_link`, counted before
   the repository is looked at.
 

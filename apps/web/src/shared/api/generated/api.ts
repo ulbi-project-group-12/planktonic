@@ -12429,9 +12429,9 @@ export const getTaskPullRequestsUnlinkUrl = (
   slug: string,
   key: string,
   taskKey: string,
-  number: string,
+  pullRequestId: string,
 ) => {
-  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}/pull-requests/${encodeURIComponent(String(number))}`;
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}/pull-requests/${encodeURIComponent(String(pullRequestId))}`;
 };
 
 /**
@@ -12442,10 +12442,10 @@ export const taskPullRequestsUnlink = async (
   slug: string,
   key: string,
   taskKey: string,
-  number: string,
+  pullRequestId: string,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<void> => {
-  return apiFetch<void>(getTaskPullRequestsUnlinkUrl(slug, key, taskKey, number), {
+  return apiFetch<void>(getTaskPullRequestsUnlinkUrl(slug, key, taskKey, pullRequestId), {
     ...options,
     method: 'DELETE',
   });
@@ -12487,9 +12487,9 @@ export const getTaskPullRequestsUnlinkMutationOptions = <
     Awaited<ReturnType<typeof taskPullRequestsUnlink>>,
     TaskPullRequestsUnlinkMutationVariables
   > = (props) => {
-    const { slug, key, taskKey, number } = props ?? {};
+    const { slug, key, taskKey, pullRequestId } = props ?? {};
 
-    return taskPullRequestsUnlink(slug, key, taskKey, number, requestOptions);
+    return taskPullRequestsUnlink(slug, key, taskKey, pullRequestId, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -12510,7 +12510,7 @@ export type TaskPullRequestsUnlinkMutationVariables = {
   slug: string;
   key: string;
   taskKey: string;
-  number: string;
+  pullRequestId: string;
 };
 
 /**

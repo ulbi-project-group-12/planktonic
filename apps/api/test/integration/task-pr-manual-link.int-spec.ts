@@ -176,8 +176,11 @@ const outcome = ({ status: code, text }: { status: number; text: string }) =>
 
 const send = (options: RequestOptions = {}, url = ADDRESS) => request('PUT', '', options, { url });
 const link = async (options?: RequestOptions, url?: string) => outcome(await send(options, url));
-const unlink = async (options: RequestOptions = {}, number = 2) =>
-  outcome(await request('DELETE', `/${String(number)}`, options));
+/** The id of pull request 2, or one of nothing. */
+const recordId = async () =>
+  (await stand.prisma.pullRequest.findFirst({ where: { number: 2 } }))?.id ?? randomUUID();
+const unlink = async (options: RequestOptions = {}, id?: string) =>
+  outcome(await request('DELETE', `/${id ?? (await recordId())}`, options));
 const list = async (options: RequestOptions = {}) => {
   const { text } = await request('GET', '', options);
   return ListTaskPullRequestsResponseSchema.parse(JSON.parse(text));
@@ -319,17 +322,18 @@ describe('linking a pull request by its address (UL-334)', () => {
 describe('who may link a pull request (UL-334)', () => {
   it('answers whoever does not see the repository as if none were connected', async () => {
     await deliver('opened', titled('Login'));
+    const path = `/${await recordId()}`;
     const seen = [
       await send({ who: 'member' }),
       await send({ who: 'member' }, 'https://github.com/acme/web/pull/2'),
-      await request('DELETE', '/2', { who: 'member' }),
+      await request('DELETE', path, { who: 'member' }),
       await request('GET', '', { who: 'member' }),
     ];
     await stand.prisma.projectRepo.deleteMany();
     expect([
       await send({ who: 'member' }),
       await send({ who: 'member' }, 'https://github.com/acme/web/pull/2'),
-      await request('DELETE', '/2', { who: 'member' }),
+      await request('DELETE', path, { who: 'member' }),
       await request('GET', '', { who: 'member' }),
     ]).toEqual(seen);
     expect(outcome(seen[0]!)).toEqual(NOT_CONNECTED);
@@ -519,6 +523,15 @@ describe('the first webhook after a paste (UL-334)', () => {
     expect(await status(2)).toEqual(['REVIEW', 1]);
   });
 
+  it('finishes nothing with a key added after a merge that GitHub had shown', async () => {
+    const merged = { ...MERGED, merged_at: second(4), closed_at: second(4), ...created() };
+    answer = () => rest({ title: 'Login', ...merged });
+    expect(await link()).toBe(204);
+    await deliver('edited', { at: 6, ...titled('WEB-2', merged) });
+    expect((await rows()).map(({ task }) => task)).toEqual([1, 2]);
+    expect(await status(2)).toEqual(['TODO', 0]);
+  });
+
   it('moves nothing with a push to one older than the connection', async () => {
     const old = { created_at: '2024-01-01T00:00:00Z' };
     await pasted(old);
@@ -607,8 +620,22 @@ describe('taking a link back (UL-334)', () => {
     expect(await unlink({ who: 'second' })).toBe(204);
     expect(await rows()).toEqual([]);
     expect(await unlink()).toBe(204);
-    expect(await unlink({}, 99)).toBe(204);
+    expect(await unlink({}, randomUUID())).toBe(204);
     expect(await stand.prisma.pullRequest.count()).toBe(1);
+  });
+
+  it('takes nothing from another repository with a request about the one before it', async () => {
+    await deliver('opened', titled('Login'));
+    await link();
+    const former = await recordId();
+    await stand.prisma.projectRepo.deleteMany();
+    await connectRepository(stand.prisma, board.project().id);
+    await stand.prisma.projectRepo.updateMany({ data: { visibility: 'PROJECT' } });
+    expect(await link()).toBe(204);
+    expect(await recordId()).not.toBe(former);
+    // The same number of the same task.
+    expect(await unlink({}, former)).toBe(204);
+    expect(await rows()).toEqual([byHand()]);
   });
 
   it('leaves what the text supports, without the mark', async () => {

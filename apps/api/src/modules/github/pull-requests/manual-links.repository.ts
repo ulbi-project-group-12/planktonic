@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { withDeadlockRetry } from '../../../core/prisma/deadlock.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
-import type { Prisma } from '../../../generated/prisma/client.js';
+import { Prisma } from '../../../generated/prisma/client.js';
 import {
   type CanManage,
   lockManager,
@@ -18,7 +18,6 @@ export interface ManualLinkScope extends ManagerScope {
   taskId: string;
   /** The connection the caller was allowed to see before the transaction. */
   projectRepoId: string;
-  number: number;
 }
 
 /** A pull request as GitHub has just described it. */
@@ -68,14 +67,15 @@ export class ManualLinksRepository {
    */
   link(
     scope: ManualLinkScope,
+    number: number,
     guards: ManualLinkGuards,
     fetched?: FetchedPullRequest,
   ): Promise<ManualLinkResult | 'unknown'> {
     const { taskId, userId } = scope;
     return this.write(scope, guards, async (tx, connection) => {
       const pullRequestId =
-        (await lockPullRequest(tx, scope)) ??
-        (fetched && (await this.store(tx, connection, scope, fetched)));
+        (await lockPullRequest(tx, scope, Prisma.sql`number = ${number}`)) ??
+        (fetched && (await this.store(tx, connection, scope, number, fetched)));
       if (!pullRequestId) return 'unknown';
       await lockTask(tx, scope);
       const where = { taskId_pullRequestId: { taskId, pullRequestId } };
@@ -92,10 +92,10 @@ export class ManualLinksRepository {
   }
 
   /** Takes back what a person linked; a link the text of the pull request supports as well stays. */
-  unlink(scope: ManualLinkScope, guards: ManualLinkGuards): Promise<ManualLinkResult> {
+  unlink(scope: ManualLinkScope, id: string, guards: ManualLinkGuards): Promise<ManualLinkResult> {
     const { taskId } = scope;
     return this.write(scope, guards, async (tx) => {
-      const pullRequestId = await lockPullRequest(tx, scope);
+      const pullRequestId = await lockPullRequest(tx, scope, Prisma.sql`id = ${id}::uuid`);
       if (!pullRequestId) return { status: 'unchanged', pullRequestId };
       await lockTask(tx, scope);
       const link = { taskId, pullRequestId, manual: true };
@@ -147,7 +147,8 @@ export class ManualLinksRepository {
   private async store(
     tx: Prisma.TransactionClient,
     connection: Connection,
-    { projectId, taskId, number }: ManualLinkScope,
+    { projectId, taskId }: ManualLinkScope,
+    number: number,
     { githubId, snapshot, body, requestedReviewers }: FetchedPullRequest,
   ): Promise<string> {
     const { headSha, headRef, githubUpdatedAt } = snapshot;
@@ -185,11 +186,12 @@ export class ManualLinksRepository {
 
 async function lockPullRequest(
   tx: Prisma.TransactionClient,
-  { projectRepoId, number }: ManualLinkScope,
+  { projectRepoId }: ManualLinkScope,
+  which: Prisma.Sql,
 ): Promise<string | null> {
   const [row] = await tx.$queryRaw<{ id: string }[]>`
     SELECT id FROM pull_requests
-    WHERE project_repo_id = ${projectRepoId}::uuid AND number = ${number}
+    WHERE project_repo_id = ${projectRepoId}::uuid AND ${which}
     FOR UPDATE`;
   return row?.id ?? null;
 }

@@ -7,6 +7,7 @@ import { TaskPullRequests } from './task-pull-requests';
 const project = { workspaceSlug: 'acme', projectKey: 'WEB' };
 
 const pullRequest = (number: number, change: Partial<TaskPullRequest> = {}): TaskPullRequest => ({
+  id: `id-${String(number)}`,
   number,
   title: 'WEB-12 Sign in with a passkey',
   url: `https://github.com/acme/web/pull/${String(number)}`,

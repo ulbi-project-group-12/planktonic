@@ -47,6 +47,8 @@ export type PullRequestLinkSource = z.infer<typeof PullRequestLinkSourceSchema>;
 
 /** A pull request linked to a task (UL-333). */
 export const TaskPullRequestSchema = PullRequestSummarySchema.extend({
+  /** Ours, not GitHub's: another repository connected later has other ids (UL-334). */
+  id: z.uuid(),
   source: PullRequestLinkSourceSchema,
   /** False: it only shows on the task and never moves it. */
   drives: z.boolean(),

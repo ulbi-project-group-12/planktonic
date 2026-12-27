@@ -24,6 +24,7 @@ const FAILED = 'Couldn’t load the pull requests.';
 const CHANNEL = '0198e99f-5b4d-7b3f-b58f-0e675c876ec9';
 
 const pullRequest = (change: Partial<TaskPullRequest> = {}): TaskPullRequest => ({
+  id: `id-${String(change.number ?? 7)}`,
   number: 7,
   title: 'WEB-12 Sign in',
   url: 'https://github.com/acme/web/pull/7',

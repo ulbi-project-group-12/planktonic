@@ -7,14 +7,26 @@
 import type { ErrorCode } from './errorCode';
 import type { ErrorParams } from './errorParams';
 
-export type TaskPullRequestsLink400 = {
-  /**
-   * @minimum -9007199254740991
-   * @maximum 9007199254740991
-   */
-  statusCode: number;
-  code: ErrorCode;
-  params?: ErrorParams;
-  message: string;
-  error: string;
-};
+export type TaskPullRequestsLink400 =
+  | {
+      statusCode: 400;
+      code: 'validation.failed';
+      message: string;
+      issues: {
+        path: string;
+        code: ErrorCode;
+        params?: ErrorParams;
+        message: string;
+      }[];
+    }
+  | {
+      /**
+       * @minimum -9007199254740991
+       * @maximum 9007199254740991
+       */
+      statusCode: number;
+      code: ErrorCode;
+      params?: ErrorParams;
+      message: string;
+      error: string;
+    };

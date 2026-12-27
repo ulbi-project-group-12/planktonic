@@ -56,8 +56,8 @@ export function useManualPullRequestLink(slug: string, key: string, taskKey: str
   return {
     isSending,
     link: (url: string) => send(() => sendLink({ slug, key, taskKey, data: { url } })),
-    unlink: (number: number) =>
-      send(() => sendUnlink({ slug, key, taskKey, number: String(number) })),
+    unlink: (pullRequestId: string) =>
+      send(() => sendUnlink({ slug, key, taskKey, pullRequestId })),
   };
 }
 
