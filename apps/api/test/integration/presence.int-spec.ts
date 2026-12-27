@@ -26,7 +26,7 @@ import { PresenceService } from '../../src/core/realtime/presence/presence.servi
 import { recordEvents } from './support/events.js';
 import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
-import { WAIT } from './support/wait.js';
+import { WAIT, caseTimeout } from './support/wait.js';
 
 // The injected clocks (the stand applies them to every app): production values, except the grace.
 // Ten minutes is forever for a test — the local settle timer never fires inside one — so the
@@ -177,7 +177,7 @@ describe('presence on the two-instance stand', () => {
       expect(of(ada)).toEqual([{ userId: ada, status: 'online' }]);
       expect(await onlineIn(app(0), slug, bob)).toContain(ada);
     },
-    CASE_TIMEOUT_MS,
+    caseTimeout(3),
   );
 
   it(
@@ -216,7 +216,7 @@ describe('presence on the two-instance stand', () => {
         ]);
       expect(await onlineIn(app(1), slug, bob)).not.toContain(ada);
     },
-    CASE_TIMEOUT_MS,
+    caseTimeout(6),
   );
 
   it(
@@ -246,7 +246,7 @@ describe('presence on the two-instance stand', () => {
       expect(of(ada)).toEqual([{ userId: ada, status: 'online' }]);
       expect(await onlineIn(app(0), slug, bob)).toContain(ada);
     },
-    CASE_TIMEOUT_MS,
+    caseTimeout(6),
   );
 
   it('lists only online members in the snapshot and hides it from non-members', async () => {
