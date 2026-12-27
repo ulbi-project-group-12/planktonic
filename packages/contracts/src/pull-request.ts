@@ -62,6 +62,19 @@ export type TaskPullRequest = z.infer<typeof TaskPullRequestSchema>;
  */
 export const ListTaskPullRequestsResponseSchema = z.object({
   pullRequests: z.array(TaskPullRequestSchema),
+  /**
+   * Whether the reader may link a pull request by hand (UL-334). False also without a repository;
+   * absent in the answer of an older server.
+   */
+  canLink: z.boolean().optional(),
 });
 
 export type ListTaskPullRequestsResponse = z.infer<typeof ListTaskPullRequestsResponseSchema>;
+
+/** `PUT …/tasks/:taskKey/pull-requests` (UL-334). */
+export const LinkTaskPullRequestRequestSchema = z.object({
+  /** The address of a pull request of the connected repository, as copied from the browser. */
+  url: z.string().trim().min(1).max(500),
+});
+
+export type LinkTaskPullRequestRequest = z.infer<typeof LinkTaskPullRequestRequestSchema>;

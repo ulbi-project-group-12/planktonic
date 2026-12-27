@@ -328,7 +328,7 @@ export class TasksService {
     const number = this.taskNumberForProject(project.key, taskKey);
     const task = await this.repository.findByNumber(project.id, number);
     if (!task) throw apiError(404, 'task.not_found');
-    return { user, task, projectId: project.id };
+    return { user, task, projectId: project.id, workspaceId: workspace.id };
   }
 
   /**

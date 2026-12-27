@@ -8,4 +8,5 @@ import type { TaskPullRequestsList200PullRequestsItem } from './taskPullRequests
 
 export type TaskPullRequestsList200 = {
   pullRequests: TaskPullRequestsList200PullRequestsItem[];
+  canLink?: boolean;
 };

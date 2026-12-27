@@ -8,7 +8,7 @@ export interface SignalTask {
   workspaceSlug: string;
 }
 
-/** The pull requests of tasks (UL-333), read only: the links are written by `syncTaskLinks`. */
+/** The pull requests of tasks (UL-333), read only. */
 @Injectable()
 export class TaskPullRequestsRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -30,9 +30,12 @@ export class TaskPullRequestsRepository {
     });
   }
 
-  /** The repository connected to the project now, by its connection. */
-  findConnection(projectId: string): Promise<{ id: string } | null> {
-    return this.prisma.projectRepo.findUnique({ where: { projectId }, select: { id: true } });
+  /** The repository connected to the project now. */
+  findConnection(projectId: string) {
+    return this.prisma.projectRepo.findUnique({
+      where: { projectId },
+      select: { id: true, repoId: true, installationId: true, fullName: true },
+    });
   }
 
   /** How the project is named in an event; null when it is gone. */

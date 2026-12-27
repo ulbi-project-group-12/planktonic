@@ -36,6 +36,19 @@ function unavailable() {
   return apiError(503, 'service.unavailable', { message: 'GitHub integration is unavailable' });
 }
 
+/** Not through octokit's `request`: the App's client signs every request itself. */
+function getWithToken(path: string, token: string, signal: AbortSignal): Promise<Response> {
+  return fetch(`https://api.github.com${path}`, {
+    headers: {
+      accept: 'application/vnd.github+json',
+      authorization: `Bearer ${token}`,
+      'user-agent': 'app-api',
+    },
+    redirect: 'error',
+    signal,
+  });
+}
+
 type InstallationOctokit = Awaited<ReturnType<App['getInstallationOctokit']>>;
 
 @Injectable()
@@ -114,6 +127,47 @@ export class GithubAppService {
     repoId: number,
     signal: AbortSignal,
   ): Promise<GithubRepository | null> {
+    const access = await this.openRepository(installationId, repoId, { metadata: 'read' }, signal);
+    return access?.repository ?? null;
+  }
+
+  /**
+   * A pull request of the repository as GitHub's REST API gives it, unchecked, with the repository
+   * as it is now; null when the installation has no such repository or that has no such number. The
+   * path is built from the name GitHub has just given for the id, so a renamed or transferred
+   * repository is still the connected one, and a new repository under its old name is not.
+   */
+  async findPullRequest(
+    installationId: number,
+    repoId: number,
+    number: number,
+    signal: AbortSignal,
+  ): Promise<{ repository: GithubRepository; pullRequest: unknown } | null> {
+    const permissions = { metadata: 'read', pull_requests: 'read' } as const;
+    const access = await this.openRepository(installationId, repoId, permissions, signal);
+    if (!access) return null;
+    const { token, repository } = access;
+    try {
+      const response = await getWithToken(
+        `/repos/${repository.fullName}/pulls/${String(number)}`,
+        token,
+        signal,
+      );
+      if (response.status === 404) return null;
+      if (response.ok) return { repository, pullRequest: await response.json() };
+    } catch {
+      // The cause may quote the request and its token, so it goes nowhere.
+    }
+    throw apiError(502, 'github.upstream_failed');
+  }
+
+  /** The repository with a token for it alone. Keep neither: the token is for this request. */
+  private async openRepository(
+    installationId: number,
+    repoId: number,
+    permissions: { metadata: 'read'; pull_requests?: 'read' },
+    signal: AbortSignal,
+  ): Promise<{ token: string; repository: GithubRepository } | null> {
     const { octokit } = this.client;
     try {
       const { data: access } = await octokit.request(
@@ -121,24 +175,17 @@ export class GithubAppService {
         {
           installation_id: installationId,
           repository_ids: [repoId],
-          permissions: { metadata: 'read' },
+          permissions,
           request: { signal },
         },
       );
-      // Not through `request`: the App's client signs every request itself, with another token.
-      const response = await fetch('https://api.github.com/installation/repositories', {
-        headers: {
-          accept: 'application/vnd.github+json',
-          authorization: `Bearer ${access.token}`,
-          'user-agent': 'app-api',
-        },
-        redirect: 'error',
-        signal,
-      });
+      const response = await getWithToken('/installation/repositories', access.token, signal);
       // An error status has no such list, so the schema refuses it.
       const { repositories } = InstallationRepositoriesSchema.parse(await response.json());
       const found = repositories.find(({ id }) => id === repoId);
-      return found ? { fullName: found.full_name, isPrivate: found.private } : null;
+      if (!found) return null;
+      const repository = { fullName: found.full_name, isPrivate: found.private };
+      return { token: access.token, repository };
     } catch (error) {
       // 404: no such installation. 422: the repository is not one of the installation's.
       const { status, message } = error as { status?: unknown; message?: unknown };

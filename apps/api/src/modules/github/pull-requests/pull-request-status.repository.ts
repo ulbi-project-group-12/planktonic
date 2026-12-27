@@ -46,7 +46,7 @@ export interface AppliedStatusEvent {
 export async function syncReviewRequests(
   tx: Prisma.TransactionClient,
   pullRequestId: string,
-  event: ReviewRequestsEvent,
+  { firstSight, ...event }: ReviewRequestsEvent & { firstSight: boolean },
 ): Promise<boolean> {
   const stored = await tx.pullRequestReviewRequest.findMany({
     where: { pullRequestId },
@@ -56,12 +56,14 @@ export async function syncReviewRequests(
   const unchanged = stored.filter((old) =>
     wanted.some((now) => now.githubUserId === old.githubUserId && now.login === old.login),
   );
-  if (unchanged.length === stored.length && stored.length === wanted.length) return false;
+  // On first sight every name is new, also one that a person's paste has stored (UL-334).
+  const added = addsReviewer(firstSight ? [] : stored, wanted);
+  if (unchanged.length === stored.length && stored.length === wanted.length) return added;
   await tx.pullRequestReviewRequest.deleteMany({ where: { pullRequestId } });
   await tx.pullRequestReviewRequest.createMany({
     data: wanted.map((reviewer) => ({ ...reviewer, pullRequestId })),
   });
-  return addsReviewer(stored, wanted);
+  return added;
 }
 
 /**
@@ -93,7 +95,7 @@ export const storedResultsQuery = (
  */
 export async function readStoredSuites(
   tx: Prisma.TransactionClient,
-  source: EventSource,
+  source: Pick<EventSource, 'repoId' | 'installationId'>,
   sha: string,
 ): Promise<FinishedSuite[]> {
   return storedSuites(sha, await tx.$queryRaw<StoredResult[]>(storedResultsQuery(source, sha)));

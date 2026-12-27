@@ -4,7 +4,7 @@ import { withDeadlockRetry } from '../../../core/prisma/deadlock.js';
 import { PrismaService } from '../../../core/prisma/prisma.service.js';
 import { type AutomaticMoveResult, moveTasks } from './automatic-moves.repository.js';
 import { lockConnection, markApplied } from './event-transaction.repository.js';
-import { nextSnapshot, type PullRequestSnapshot } from './pull-request-payload.js';
+import { nextSnapshot, type PullRequestSnapshot, sightOf } from './pull-request-payload.js';
 import type { TaskLinkChanges } from './pull-request-links.js';
 import { syncTaskLinks } from './pull-request-links.repository.js';
 import { automaticMoves } from './pull-request-rules.js';
@@ -48,7 +48,7 @@ export interface AppliedPullRequestEvent {
   projectRepoId: string;
   projectId: string;
   pullRequestId: string;
-  /** The record before this event; null when this event created it. */
+  /** The record before this event; null when this event is the first one seen. */
   prev: PullRequestSnapshot | null;
   /** The record now. */
   next: PullRequestSnapshot;
@@ -141,8 +141,8 @@ export class PullRequestsRepository {
         // Read under the lock of the record: another attempt of this delivery has ended or waits.
         const { marked, receivedAt } = await markApplied(tx, event.deliveryId);
         // An older event carries an older name, and a retry has written its own already.
+        const at = snapshot.githubUpdatedAt;
         if (!marked) {
-          const at = snapshot.githubUpdatedAt;
           await tx.projectRepo.updateMany({
             where: { id: projectRepoId, githubUpdatedAt: { lte: at } },
             data: { ...event.repository, githubUpdatedAt: at },
@@ -152,9 +152,10 @@ export class PullRequestsRepository {
         const beforeConnection = receivedAt < repo.createdAt;
         const ids = { projectRepoId, projectId: repo.projectId, pullRequestId };
         const result = { ...ids, retryOf, beforeConnection };
-        const prev = count === 1 ? null : stored;
-        const next = prev ? nextSnapshot(prev, snapshot, event.action, marked) : stored;
-        if (!next) {
+        const sight = count === 1 ? 'first' : sightOf({ ...stored, movesAt }, at, repo.createdAt);
+        const prev = sight === 'first' ? null : stored;
+        const next = prev ? nextSnapshot(prev, snapshot, event.action, marked) : snapshot;
+        if (!next || sight === 'outdated') {
           return { ...result, applied: false, prev, next: stored, links: null, moves: null };
         }
         // The checks of the commit it has now; they can have finished before this event came, or
@@ -175,6 +176,7 @@ export class PullRequestsRepository {
           select: { id: true },
         });
         const reviewerAdded = await syncReviewRequests(tx, pullRequestId, {
+          firstSight: prev === null,
           listed: event.requestedReviewers,
           unrequested: event.unrequested,
           at: next.githubUpdatedAt,

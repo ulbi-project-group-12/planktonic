@@ -226,6 +226,9 @@ export const ERROR_MESSAGES = {
   'github.repo_already_connected': 'This repository is already connected to another project',
   'github.repo_changed': 'Another repository is connected to this project now',
   'github.not_connected': 'No repository is connected to this project',
+  'github.pull_request_url_invalid': 'This is not the address of a GitHub pull request',
+  'github.pull_request_other_repo': 'This pull request is not of the repository connected here',
+  'github.pull_request_not_found': 'The connected repository has no such pull request',
   'github.notify_channel_invalid': 'Pick an active channel of this project that you can read',
 
   'standup.manage_forbidden': 'Standup settings change forbidden',

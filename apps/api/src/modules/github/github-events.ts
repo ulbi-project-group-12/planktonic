@@ -37,7 +37,7 @@ export const HANDLED_GITHUB_EVENTS: Readonly<Record<string, readonly string[]>> 
  * (UL-331). 10: the move to review on a review request (UL-204). 11: the signal to the open tasks
  * (UL-333).
  */
-export const GITHUB_EVENT_STEPS = 11;
+export const GITHUB_EVENT_STEPS = 12;
 
 /** Whether §8 lists this event and action. */
 export function isHandledGithubEvent(event: string, action: string | null): boolean {

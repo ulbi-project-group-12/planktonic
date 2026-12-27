@@ -4,13 +4,16 @@ import { UnrecoverableError } from 'bullmq';
 import { describe, expect, it } from 'vitest';
 import { fixtureBody, fixtureIndex } from '../../../../test/fixtures/github-webhooks/send.js';
 import {
+  NO_EVENT_SEEN,
   nextSnapshot,
   parseCheckSuitePayload,
   parsePullRequestPayload,
   parseReviewPayload,
   type PullRequestSnapshot,
+  readRestPullRequest,
   requestedReviewersOf,
   reviewPendingOf,
+  sightOf,
   snapshotOf,
 } from './pull-request-payload.js';
 
@@ -56,6 +59,44 @@ describe('parsePullRequestPayload', () => {
     );
     expect(() => parsePullRequestPayload({ action: 'opened' })).toThrow(UnrecoverableError);
     expect(() => parsePullRequestPayload(null)).toThrow(UnrecoverableError);
+  });
+});
+
+describe('readRestPullRequest (UL-334)', () => {
+  const REPOSITORY = { repoId: 186853002, fullName: 'Codertocat/Hello-World', isPrivate: false };
+
+  it('reads what an event of the same moment holds', () => {
+    const event = raw();
+    const read = readRestPullRequest(REPOSITORY, event.pull_request);
+    expect(read && snapshotOf(read)).toEqual(snapshotOf(parsePullRequestPayload(event)));
+  });
+
+  it('refuses another repository and another shape', () => {
+    const { pull_request: pr } = raw();
+    expect(readRestPullRequest({ ...REPOSITORY, repoId: 1 }, pr)).toBeUndefined();
+    expect(readRestPullRequest(REPOSITORY, { ...pr, title: null })).toBeUndefined();
+    expect(readRestPullRequest(REPOSITORY, null)).toBeUndefined();
+  });
+});
+
+describe('sightOf (UL-334)', () => {
+  const day = (date: number) => new Date(Date.UTC(2026, 0, date));
+  const pasted = { movesAt: NO_EVENT_SEEN, githubUpdatedAt: day(5) };
+
+  it('takes the first event of a pasted pull request for first sight, an older one too', () => {
+    for (const at of [day(4), day(5), day(6)]) expect(sightOf(pasted, at, day(3))).toBe('first');
+    // From before the connection, but nothing newer is known.
+    expect(sightOf(pasted, day(5), day(7))).toBe('first');
+  });
+
+  it('leaves out one that is older than the record and than the connection', () => {
+    expect(sightOf(pasted, day(4), day(5))).toBe('outdated');
+  });
+
+  it('knows a record an event has written, by an older worker too', () => {
+    for (const movesAt of [day(5), null]) {
+      expect(sightOf({ ...pasted, movesAt }, day(4), day(5))).toBe('known');
+    }
   });
 });
 

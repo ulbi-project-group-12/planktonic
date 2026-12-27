@@ -864,11 +864,24 @@ import type {
   TaskMove404,
   TaskMove409,
   TaskMoveBody,
+  TaskPullRequestsLink400,
+  TaskPullRequestsLink401,
+  TaskPullRequestsLink403,
+  TaskPullRequestsLink404,
+  TaskPullRequestsLink409,
+  TaskPullRequestsLink502,
+  TaskPullRequestsLink503,
+  TaskPullRequestsLinkBody,
   TaskPullRequestsList200,
   TaskPullRequestsList400,
   TaskPullRequestsList401,
   TaskPullRequestsList403,
   TaskPullRequestsList404,
+  TaskPullRequestsUnlink400,
+  TaskPullRequestsUnlink401,
+  TaskPullRequestsUnlink403,
+  TaskPullRequestsUnlink404,
+  TaskPullRequestsUnlink409,
   TaskUpdate200,
   TaskUpdate400,
   TaskUpdate401,
@@ -12265,6 +12278,273 @@ export function useTaskPullRequestsList<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getTaskPullRequestsLinkUrl = (slug: string, key: string, taskKey: string) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}/pull-requests`;
+};
+
+/**
+ * Only a pull request of the repository connected to the project. One that is not known yet is asked from GitHub. The link never moves the task by itself. A repeated call changes nothing.
+ * @summary Link a pull request to a task by its address
+ */
+export const taskPullRequestsLink = async (
+  slug: string,
+  key: string,
+  taskKey: string,
+  taskPullRequestsLinkBody: TaskPullRequestsLinkBody,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  const getHeaders = (
+    h?: NonNullable<RequestInit['headers']>,
+  ): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(
+          h as Iterable<Iterable<string>>,
+          (entry) => Array.from(entry) as [string, string],
+        ),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+  return apiFetch<void>(getTaskPullRequestsLinkUrl(slug, key, taskKey), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(taskPullRequestsLinkBody),
+  });
+};
+
+export const getTaskPullRequestsLinkMutationKey = () => ['taskPullRequestsLink'] as const;
+
+export const getTaskPullRequestsLinkMutationOptions = <
+  TError = ErrorType<
+    | TaskPullRequestsLink400
+    | TaskPullRequestsLink401
+    | TaskPullRequestsLink403
+    | TaskPullRequestsLink404
+    | TaskPullRequestsLink409
+    | RateLimitedResponse
+    | TaskPullRequestsLink502
+    | TaskPullRequestsLink503
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof taskPullRequestsLink>>,
+    TError,
+    TaskPullRequestsLinkMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof taskPullRequestsLink>>,
+  TError,
+  TaskPullRequestsLinkMutationVariables,
+  TContext
+> => {
+  const mutationKey = getTaskPullRequestsLinkMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof taskPullRequestsLink>>,
+    TaskPullRequestsLinkMutationVariables
+  > = (props) => {
+    const { slug, key, taskKey, data } = props ?? {};
+
+    return taskPullRequestsLink(slug, key, taskKey, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TaskPullRequestsLinkMutationResult = NonNullable<
+  Awaited<ReturnType<typeof taskPullRequestsLink>>
+>;
+export type TaskPullRequestsLinkMutationBody = TaskPullRequestsLinkBody;
+export type TaskPullRequestsLinkMutationError = ErrorType<
+  | TaskPullRequestsLink400
+  | TaskPullRequestsLink401
+  | TaskPullRequestsLink403
+  | TaskPullRequestsLink404
+  | TaskPullRequestsLink409
+  | RateLimitedResponse
+  | TaskPullRequestsLink502
+  | TaskPullRequestsLink503
+>;
+export type TaskPullRequestsLinkMutationVariables = {
+  slug: string;
+  key: string;
+  taskKey: string;
+  data: TaskPullRequestsLinkBody;
+};
+
+/**
+ * Only a pull request of the repository connected to the project. One that is not known yet is asked from GitHub. The link never moves the task by itself. A repeated call changes nothing.
+ * @summary Link a pull request to a task by its address
+ */
+export const useTaskPullRequestsLink = <
+  TError = ErrorType<
+    | TaskPullRequestsLink400
+    | TaskPullRequestsLink401
+    | TaskPullRequestsLink403
+    | TaskPullRequestsLink404
+    | TaskPullRequestsLink409
+    | RateLimitedResponse
+    | TaskPullRequestsLink502
+    | TaskPullRequestsLink503
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof taskPullRequestsLink>>,
+      TError,
+      TaskPullRequestsLinkMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof taskPullRequestsLink>>,
+  TError,
+  TaskPullRequestsLinkMutationVariables,
+  TContext
+> => {
+  return useMutation(getTaskPullRequestsLinkMutationOptions(options), queryClient);
+};
+
+export const getTaskPullRequestsUnlinkUrl = (
+  slug: string,
+  key: string,
+  taskKey: string,
+  number: string,
+) => {
+  return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks/${encodeURIComponent(String(taskKey))}/pull-requests/${encodeURIComponent(String(number))}`;
+};
+
+/**
+ * The pull request stays on the task while its own text names it. A link that is not there, or was never made by hand, is not an error and stays as it is.
+ * @summary Take back a link made by hand
+ */
+export const taskPullRequestsUnlink = async (
+  slug: string,
+  key: string,
+  taskKey: string,
+  number: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getTaskPullRequestsUnlinkUrl(slug, key, taskKey, number), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getTaskPullRequestsUnlinkMutationKey = () => ['taskPullRequestsUnlink'] as const;
+
+export const getTaskPullRequestsUnlinkMutationOptions = <
+  TError = ErrorType<
+    | TaskPullRequestsUnlink400
+    | TaskPullRequestsUnlink401
+    | TaskPullRequestsUnlink403
+    | TaskPullRequestsUnlink404
+    | TaskPullRequestsUnlink409
+  >,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof taskPullRequestsUnlink>>,
+    TError,
+    TaskPullRequestsUnlinkMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof taskPullRequestsUnlink>>,
+  TError,
+  TaskPullRequestsUnlinkMutationVariables,
+  TContext
+> => {
+  const mutationKey = getTaskPullRequestsUnlinkMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof taskPullRequestsUnlink>>,
+    TaskPullRequestsUnlinkMutationVariables
+  > = (props) => {
+    const { slug, key, taskKey, number } = props ?? {};
+
+    return taskPullRequestsUnlink(slug, key, taskKey, number, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type TaskPullRequestsUnlinkMutationResult = NonNullable<
+  Awaited<ReturnType<typeof taskPullRequestsUnlink>>
+>;
+
+export type TaskPullRequestsUnlinkMutationError = ErrorType<
+  | TaskPullRequestsUnlink400
+  | TaskPullRequestsUnlink401
+  | TaskPullRequestsUnlink403
+  | TaskPullRequestsUnlink404
+  | TaskPullRequestsUnlink409
+>;
+export type TaskPullRequestsUnlinkMutationVariables = {
+  slug: string;
+  key: string;
+  taskKey: string;
+  number: string;
+};
+
+/**
+ * The pull request stays on the task while its own text names it. A link that is not there, or was never made by hand, is not an error and stays as it is.
+ * @summary Take back a link made by hand
+ */
+export const useTaskPullRequestsUnlink = <
+  TError = ErrorType<
+    | TaskPullRequestsUnlink400
+    | TaskPullRequestsUnlink401
+    | TaskPullRequestsUnlink403
+    | TaskPullRequestsUnlink404
+    | TaskPullRequestsUnlink409
+  >,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof taskPullRequestsUnlink>>,
+      TError,
+      TaskPullRequestsUnlinkMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof taskPullRequestsUnlink>>,
+  TError,
+  TaskPullRequestsUnlinkMutationVariables,
+  TContext
+> => {
+  return useMutation(getTaskPullRequestsUnlinkMutationOptions(options), queryClient);
+};
 
 export const getTaskCreateUrl = (slug: string, key: string) => {
   return `/api/workspaces/${encodeURIComponent(String(slug))}/projects/${encodeURIComponent(String(key))}/tasks`;

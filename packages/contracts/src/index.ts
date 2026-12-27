@@ -159,6 +159,8 @@ export {
   TaskFileParamsSchema,
   type TaskKeyParams,
   TaskKeyParamsSchema,
+  type TaskPullRequestParams,
+  TaskPullRequestParamsSchema,
   type TaskLinkedMessage,
   type TaskLinkedMessageParams,
   TaskLinkedMessageParamsSchema,
@@ -914,6 +916,8 @@ export {
   LinkedAccountsResponseSchema,
 } from './auth/github.js';
 export {
+  type LinkTaskPullRequestRequest,
+  LinkTaskPullRequestRequestSchema,
   type ListTaskPullRequestsResponse,
   ListTaskPullRequestsResponseSchema,
   type PullRequestCiState,

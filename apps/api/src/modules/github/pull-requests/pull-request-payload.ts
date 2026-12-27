@@ -115,6 +115,19 @@ export const parseReviewPayload = (payload: unknown) =>
 export const parseCheckSuitePayload = (payload: unknown) =>
   parsePayload(CheckSuitePayloadSchema, 'check_suite', payload);
 
+/**
+ * A pull request as the REST API gives it (UL-334), read as an event of the repository `repoId`: the
+ * API uses the names of the webhook. Undefined when it is of another shape or another repository.
+ */
+export function readRestPullRequest(
+  { repoId, fullName, isPrivate }: { repoId: number; fullName: string; isPrivate: boolean },
+  pullRequest: unknown,
+): PullRequestPayload | undefined {
+  const repository = { id: repoId, full_name: fullName, private: isPrivate };
+  const { data } = PullRequestPayloadSchema.safeParse({ repository, pull_request: pullRequest });
+  return data?.pull_request.base.repo.id === BigInt(repoId) ? data : undefined;
+}
+
 /** A stored `check_suite` payload read again; undefined when it is of another shape. */
 export const readCheckSuitePayload = (payload: unknown): CheckSuitePayload | undefined =>
   CheckSuitePayloadSchema.safeParse(payload).data;
@@ -152,6 +165,28 @@ export function snapshotOf({ pull_request: pr }: PullRequestPayload): PullReques
     isBot: pr.user?.type === 'Bot',
     githubUpdatedAt: pr.updated_at,
   };
+}
+
+/**
+ * `pull_requests.moves_at` of a record that a person's paste made (UL-334): no event of it has been
+ * seen yet. Not null, which a record from before UL-326 has.
+ */
+export const NO_EVENT_SEEN = new Date(0);
+
+/**
+ * How an event of the time `at` finds the record. A record made by hand is not the state before the
+ * event: it can hold the very change the event is about, whose move would then be lost. So its first
+ * event counts as first sight, also when it is older than GitHub's answer to the paste: the events
+ * after it are on their way. `outdated`: not so before the connection, where later events may have
+ * been ignored, so that this one must not turn the record back.
+ */
+export function sightOf(
+  stored: { movesAt: Date | null; githubUpdatedAt: Date },
+  at: Date,
+  connectedAt: Date,
+): 'first' | 'known' | 'outdated' {
+  if (stored.movesAt?.getTime() !== NO_EVENT_SEEN.getTime()) return 'known';
+  return at < stored.githubUpdatedAt && at < connectedAt ? 'outdated' : 'first';
 }
 
 /**

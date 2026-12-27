@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { MessageResponse } from './message.js';
 import {
+  LinkTaskPullRequestRequestSchema,
   ListTaskPullRequestsResponseSchema,
   PullRequestSummarySchema,
   TaskPullRequestSchema,
 } from './pull-request.js';
+import { TaskPullRequestParamsSchema } from './task.js';
 
 const pullRequest = {
   number: 12,
@@ -66,5 +68,28 @@ describe('the pull requests of a task (UL-333)', () => {
       expect(ListTaskPullRequestsResponseSchema.parse({ pullRequests })).toEqual({ pullRequests });
     }
     expect(ListTaskPullRequestsResponseSchema.safeParse({}).success).toBe(false);
+  });
+
+  it('says whether one can be linked by hand, unless the server is older (UL-334)', () => {
+    const list = { pullRequests: [], canLink: true };
+    expect(ListTaskPullRequestsResponseSchema.parse(list)).toEqual(list);
+  });
+});
+
+describe('linking a pull request by hand (UL-334)', () => {
+  it('takes an address without the spaces around it, of a bounded length', () => {
+    const { url } = pullRequest;
+    expect(LinkTaskPullRequestRequestSchema.parse({ url: ` ${url}\n` })).toEqual({ url });
+    for (const wrong of ['', '  ', 'a'.repeat(501), 12]) {
+      expect(LinkTaskPullRequestRequestSchema.safeParse({ url: wrong }).success).toBe(false);
+    }
+  });
+
+  it('names a pull request by its number', () => {
+    const route = { slug: 'acme', key: 'WEB', taskKey: 'WEB-1' };
+    const ok = (number: string) =>
+      TaskPullRequestParamsSchema.safeParse({ ...route, number }).success;
+    expect(['1', '999999999'].every(ok)).toBe(true);
+    expect(['0', '-1', '1.5', '01', 'a', '', '1234567890'].some(ok)).toBe(false);
   });
 });

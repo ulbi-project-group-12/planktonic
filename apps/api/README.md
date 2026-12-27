@@ -274,7 +274,7 @@ read, as a `GET` that ran just before would have. What else follows such a chang
   per event for all its tasks, to those `listRepoViewerIds` names at that moment. It carries no pull
   request data: an open card reads `GET …/tasks/:taskKey/pull-requests` again, which answers a reader
   without the repository with an empty list. A check or a review that changes nothing on the card
-  sends nothing. A disconnect and a change of the visibility or the notification channel send it with
+  sends nothing. A link a person makes or takes back (UL-334) sends it from the api. A disconnect and a change of the visibility or the notification channel send it with
   `taskKeys: null`, to those who saw the repository before and those who see it now: their open cards
   drop the list first. So does the retry of a `pull_request` event, which cannot know any more whose
   link the first attempt took away, to those who see the repository. The signal goes after the
@@ -567,10 +567,34 @@ not only `edited`: a push that overtakes an edit carries the edited text, and th
 too old to be applied. The description is read from the event and not kept in `pull_requests`; the
 delivery's stored payload has it, as before. At most 50 existing tasks are linked by the text, mere
 mentions being dropped first. A task created after the pull request is linked by its next applied
-event (an `IGNORED` one, such as `labeled`, links nothing). A link with `manual` set is never removed. Lock order for every
-writer of these links: `project_repos`, the pull request, all its tasks in one statement by id
+event (an `IGNORED` one, such as `labeled`, links nothing). An event never removes a link with `manual` set. Lock order for every
+writer of these links: the caller's memberships (a person's request only), `project_repos`, the pull request, all its tasks in one statement by id
 (`FOR UPDATE`), then the links. Nothing deletes a project or a task today; code that does must take
 the same order.
+
+**Links made by hand** (UL-334, `manual-links.repository.ts`).
+`PUT …/tasks/:taskKey/pull-requests { url }` links a pull request by its address, for whoever may
+write the task and sees the repository; everybody else gets 409 `github.not_connected`, as without a
+repository. The link has `manual` set, and `source = MANUAL` with `drives = false` unless the text
+names the task as well, so it moves nothing. `DELETE …/pull-requests/:number` takes back only that:
+a link the text supports loses `manual` and stays. Both answer 204 also when nothing had to change.
+
+- The address is parsed and never requested (`pull-request-url.ts`). Its `owner/name` must be the
+  stored name of the connected repository, whatever the case. After a rename or a transfer the old
+  address keeps working, and the new one works from the repository's next applied event on.
+- A pull request without a record is asked from GitHub once, between two transactions, with 10 s for
+  the whole: a token for the repository's stored id alone (`pull_requests: read`), then the pull
+  request under the name GitHub gives for that id now. So a new repository under a former name is
+  never read. No number is 404, any failure 502.
+- The answer is stored as an event would store it, with the links of its text, the reviewers and
+  the stored check results; earlier reviews are not asked for. It moves no task and posts no message.
+- `moves_at` of such a record is the epoch: no event of it has been seen. Its first event is then
+  treated as first sight (`sightOf`), as if nobody had pasted the address, even when it is older than
+  GitHub's answer: that answer may hold the very change the event is about. The one exception is an
+  event older than both the record and the connection, which changes nothing. A worker from before
+  UL-334 does not know the mark, hence step 12 of `GITHUB_EVENT_STEPS`.
+- After a change `task:pull-requests:changed` goes out. The limit is `github.pr_link`, counted before
+  the repository is looked at.
 
 **The move to review** (UL-326, `pull-request-rules.ts`, `automatic-moves.repository.ts`). When a pull
 request becomes ready (open and not a draft), the tasks it drives go from a To do or In progress
@@ -749,7 +773,7 @@ At most 100 reviewers per pull request and 100 suites per commit are kept, reque
 failures first. A record at the limit may have lost one, so it never says `APPROVED` or `SUCCESS`.
 
 A review or a result of a pull request without a record is dropped (`DONE`): neither event can make
-the record, and nothing is asked from GitHub's REST API. A fork's suite names no pull request, so its
+the record, and an event asks nothing from GitHub's REST API. A fork's suite names no pull request, so its
 result is dropped too when it comes before the push it is for. Reviews from before the record stay
 lost; results do not:
 

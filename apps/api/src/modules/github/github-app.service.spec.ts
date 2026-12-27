@@ -301,6 +301,73 @@ describe('GithubAppService', () => {
     );
   });
 
+  describe('findPullRequest (UL-334)', () => {
+    const find = (signal = AbortSignal.timeout(5_000)) =>
+      configuredService().findPullRequest(INSTALLATION_ID, 1, 7, signal);
+    const pull = { number: 7, title: 'Login' };
+    /** The repository has been renamed since: only GitHub knows the new name. */
+    const github =
+      (answer: () => Response = () => json(200, pull)) =>
+      ({ url }: SeenRequest) => {
+        if (url.endsWith('/installation/repositories')) {
+          return json(200, { repositories: [{ id: 1, full_name: 'unit/new', private: true }] });
+        }
+        return url.includes('/pulls/') ? answer() : undefined;
+      };
+
+    it('asks for the number in the repository as it is named now, with a token for it alone', async () => {
+      const seen = stubGithub(github());
+      await expect(find()).resolves.toEqual({
+        repository: { fullName: 'unit/new', isPrivate: true },
+        pullRequest: pull,
+      });
+      const [input, init] = vi.mocked(fetch).mock.calls[0]!;
+      await expect(new Request(input, init).json()).resolves.toEqual({
+        repository_ids: [1],
+        permissions: { metadata: 'read', pull_requests: 'read' },
+      });
+      expect(seen).toHaveLength(3);
+      expect(seen[2]).toEqual({
+        method: 'GET',
+        url: 'https://api.github.com/repos/unit/new/pulls/7',
+        authorization: `Bearer ${INSTALLATION_TOKEN}`,
+      });
+      expect(vi.mocked(fetch).mock.calls[2]![1]).toMatchObject({ redirect: 'error' });
+    });
+
+    it('finds nothing without the repository or the number', async () => {
+      stubGithub(github(() => json(404, { message: 'Not Found' })));
+      await expect(find()).resolves.toBeNull();
+      const seen = stubGithub(({ url }) =>
+        url.endsWith('/access_tokens') ? json(422, { message: 'No' }) : undefined,
+      );
+      await expect(find()).resolves.toBeNull();
+      expect(seen).toHaveLength(1);
+    });
+
+    it.each([301, 403, 429, 500])('answers 502 to %d, quoting nothing', async (status) => {
+      stubGithub(github(() => json(status, { message: 'No' })));
+      const error: unknown = await find().catch((reason: unknown) => reason);
+      expect(error).toMatchObject({ status: 502 });
+      expect(JSON.stringify(error) + String((error as Error).cause)).not.toContain('ghs_');
+    });
+
+    it('answers 502 when GitHub does not answer in time', async () => {
+      stubGithub(github());
+      const answer = globalThis.fetch;
+      vi.stubGlobal('fetch', (input: string | URL | Request, init?: RequestInit) => {
+        const { url, signal } = new Request(input, init);
+        if (!url.includes('/pulls/')) return answer(input, init);
+        return new Promise((_, reject) => {
+          signal.addEventListener('abort', () => {
+            reject(signal.reason as Error);
+          });
+        });
+      });
+      await expect(find(AbortSignal.timeout(50))).rejects.toMatchObject({ status: 502 });
+    });
+  });
+
   it('answers 503 without the GITHUB_APP_* variables and calls nobody', async () => {
     const seen = stubGithub();
     const service = serviceFor({});
