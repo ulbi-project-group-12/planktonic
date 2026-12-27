@@ -154,10 +154,10 @@ class ClientBoard {
     }
   }
 
-  /** The version at which each card stands where this client shows it. */
-  versions(): Map<string, number> {
-    return new Map(
-      this.columns.flatMap(({ tasks }) => tasks).map((card) => [card.id, latestVersion(card)]),
+  /** Where each card stands on this client's board, and since which version. */
+  places(): Place[] {
+    return this.snapshot().flatMap(({ columnId, cards }) =>
+      cards.map(({ id, position, version }) => ({ taskId: id, columnId, position, version })),
     );
   }
 
@@ -229,21 +229,36 @@ async function fixture() {
     const { id, key } = TaskResponseSchema.parse(await created.json());
     cards.push({ id, key });
   }
-  return { projectId: workspace.projects[0]!.id, projectUrl, secondId: second.id, cards };
+  return { projectId: workspace.projects[0]!.id, slug, projectUrl, secondId: second.id, cards };
 }
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
+
+/** A move answered with a 400: the slot it asked for and what its client saw around the refusal. */
+interface RefusedSlot extends Pick<MoveTaskRequest, 'toColumnId' | 'beforeId' | 'afterId'> {
+  where: string;
+  taskId: string;
+  /** The client's board when it sent the move. */
+  sent: Place[];
+  /** The version of every card in the read right after the answer. */
+  read: Map<string, number>;
+}
 
 interface Mover {
   label: string;
   board: ClientBoard;
   events: EventRecorder<TaskMovedEvent>;
-  /** Events the board could not place. No card or column comes or goes here, so there are none. */
+  /**
+   * Events that name another board, or a card or column this one lacks. No card or column comes or
+   * goes here, so there are none.
+   */
   unplaced: TaskMovedEvent[];
   /** Every move the server accepted, as its answer described it. */
   accepted: Place[];
-  /** Refused for a stale version (409) and for a slot that is no longer there (400). */
-  refused: { conflict: number; slot: number };
+  /** Moves refused for a stale version (409). */
+  conflicts: number;
+  /** Moves refused because the slot is no longer there (400). */
+  refusedSlots: RefusedSlot[];
   readBoard(): Promise<BoardResponse>;
   sendMove(taskKey: string, body: MoveTaskRequest): Promise<Response>;
 }
@@ -253,7 +268,7 @@ async function openMover(
   app: INestApplication,
   label: string,
   userId: string,
-  { projectUrl }: Fixture,
+  { slug, projectUrl }: Fixture,
 ): Promise<Mover> {
   const url = `${await app.getUrl()}${projectUrl}`;
   const headers = {
@@ -264,7 +279,9 @@ async function openMover(
   const board = new ClientBoard();
   const unplaced: TaskMovedEvent[] = [];
   socket.on(TASK_MOVED_EVENT, (event: TaskMovedEvent) => {
-    if (!board.apply(event)) unplaced.push(event);
+    // The web client finds the board of an event by these two and ignores any other.
+    const ours = event.workspaceSlug === slug && event.projectKey === 'WEB';
+    if (!ours || !board.apply(event)) unplaced.push(event);
   });
   const mover: Mover = {
     label,
@@ -273,7 +290,8 @@ async function openMover(
     // Checks the payload against the contract; the listener above only applies it.
     events: recordEvents(socket, TASK_MOVED_EVENT, (payload) => TaskMovedEvent.parse(payload)),
     accepted: [],
-    refused: { conflict: 0, slot: 0 },
+    conflicts: 0,
+    refusedSlots: [],
     async readBoard() {
       const response = await fetch(`${url}/board`, { headers });
       expect(response.status, `${label} reads the board`).toBe(200);
@@ -315,13 +333,13 @@ async function walk(mover: Mover, seed: number, cards: Fixture['cards']): Promis
     if (!shown) throw new Error(`${where}: the card is not on this client's board`);
 
     // Taken now: what the client learns while the request is on its way still explains a refusal.
-    const known = board.versions();
-    const response = await mover.sendMove(moving.key, {
+    const sent = board.places();
+    const asked = {
       toColumnId,
       beforeId: others[slot - 1]?.id ?? null,
       afterId: others[slot]?.id ?? null,
-      version: shown.version,
-    });
+    };
+    const response = await mover.sendMove(moving.key, { ...asked, version: shown.version });
     const body: unknown = await response.json();
 
     if (response.status === 200) {
@@ -342,7 +360,7 @@ async function walk(mover: Mover, seed: number, cards: Fixture['cards']): Promis
       expect(task.version, `${where}: a 409 for a version that is current`).toBeGreaterThan(
         shown.version,
       );
-      mover.refused.conflict += 1;
+      mover.conflicts += 1;
       board.read(await mover.readBoard());
       continue;
     }
@@ -350,16 +368,57 @@ async function walk(mover: Mover, seed: number, cards: Fixture['cards']): Promis
       { status: response.status, body },
       `${where}: neither moved nor refused for a board that is behind`,
     ).toMatchObject({ status: 400, body: { code: expect.toBeOneOf(SLOT_GONE) as string } });
-    mover.refused.slot += 1;
     const current = await mover.readBoard();
-    // On the board as it was sent the slot existed, so only a move of another card can have taken
-    // it. The moving card itself does not count: were it the stale one, the answer would be a 409.
-    const newer = current.columns
-      .flatMap(({ tasks }) => tasks)
-      .filter(({ id, version }) => id !== moving.id && version > (known.get(id) ?? 0));
-    expect(newer.length, `${where}: a 400 though no other card has moved`).toBeGreaterThan(0);
+    const read = new Map(
+      current.columns.flatMap(({ tasks }) => tasks).map(({ id, version }) => [id, version]),
+    );
+    mover.refusedSlots.push({ ...asked, where, taskId: moving.id, sent, read });
     board.read(current);
   }
+}
+
+/**
+ * Whether other people's moves can explain a 400. The client named two cards that stood next to
+ * each other on its board, so the server may refuse only if one of them had left the column, they
+ * had changed order, or another card had come between them. When the server decided, each card
+ * stood where the client knew it or where a later move put it, up to the read after the answer.
+ *
+ * `accepted` is every accepted move of both clients, so this runs after the walks: that read alone
+ * is not enough, because the card that took the slot may have moved on before it.
+ */
+function slotWasGone(refused: RefusedSlot, accepted: readonly Place[]): boolean {
+  const { toColumnId, beforeId, afterId, taskId, sent, read } = refused;
+  const known = new Map(sent.map((place) => [place.taskId, place.version]));
+  const possible = [
+    ...sent,
+    ...accepted.filter(
+      (move) =>
+        move.version > (known.get(move.taskId) ?? 0) &&
+        move.version <= (read.get(move.taskId) ?? 0),
+    ),
+  ];
+  const inColumn = possible.filter(({ columnId }) => columnId === toColumnId);
+  const left = (id: string | null) =>
+    possible.some((place) => place.taskId === id && place.columnId !== toColumnId);
+  if (left(beforeId) || left(afterId)) return true;
+
+  // The keys a named neighbour may have had; the edge of the column has none and bounds nothing.
+  const keysOf = (id: string | null) =>
+    id === null
+      ? [null]
+      : inColumn.filter((place) => place.taskId === id).map(({ position }) => position);
+  // The moving card is no obstacle to itself: were its place the stale one, the answer is a 409.
+  const others = inColumn.filter((place) => ![taskId, beforeId, afterId].includes(place.taskId));
+  return keysOf(beforeId).some((before) =>
+    keysOf(afterId).some(
+      (after) =>
+        (before !== null && after !== null && before >= after) ||
+        others.some(
+          ({ position }) =>
+            (before === null || position > before) && (after === null || position < after),
+        ),
+    ),
+  );
 }
 
 const byCardAndVersion = (
@@ -426,6 +485,12 @@ async function run(seed: number): Promise<Mover[]> {
   for (const result of walks) if (result.status === 'rejected') throw result.reason;
 
   const accepted = placesOf([...a.accepted, ...b.accepted]);
+  for (const refused of movers.flatMap(({ refusedSlots }) => refusedSlots)) {
+    expect(
+      slotWasGone(refused, accepted),
+      `${refused.where}: a 400 though the slot was there`,
+    ).toBe(true);
+  }
   for (const mover of movers) await waitForEvents(mover, accepted);
 
   const truth = await databaseBoard(context.projectId);
@@ -464,7 +529,7 @@ async function run(seed: number): Promise<Mover[]> {
     expect(placesOf(events.events), `client ${label}: one event per accepted move`).toEqual(
       accepted,
     );
-    expect(unplaced, `client ${label}: events of an unknown card or column`).toEqual([]);
+    expect(unplaced, `client ${label}: events of another board, card or column`).toEqual([]);
     // The board it holds, before any new read: columns, order, keys and versions.
     expect(board.snapshot(), `client ${label}: its board against the database`).toEqual(truth);
     const fresh = new ClientBoard();
@@ -493,12 +558,15 @@ describe('two clients on two instances move cards at the same time (UL-301)', ()
       }
       refusals.set(
         seed,
-        movers.reduce((sum, { refused }) => sum + refused.conflict + refused.slot, 0),
+        movers.reduce(
+          (sum, { conflicts, refusedSlots }) => sum + conflicts + refusedSlots.length,
+          0,
+        ),
       );
       const counts = movers.map(
-        ({ label, accepted, refused }) =>
+        ({ label, accepted, conflicts, refusedSlots }) =>
           `${label} ${String(accepted.length)} moved, ` +
-          `${String(refused.conflict)} x 409, ${String(refused.slot)} x 400`,
+          `${String(conflicts)} x 409, ${String(refusedSlots.length)} x 400`,
       );
       console.log(`concurrent moves, seed ${String(seed)}: ${counts.join('; ')}`);
     },
