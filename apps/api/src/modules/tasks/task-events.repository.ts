@@ -10,6 +10,7 @@ export interface TaskEventRow {
   before: Prisma.JsonValue;
   after: Prisma.JsonValue;
   createdAt: Date;
+  pullRequest: { number: number; title: string; url: string; projectRepoId: string } | null;
 }
 
 /** Prisma access for a task's history (UL-282, STACK §3.1). */
@@ -34,6 +35,7 @@ export class TaskEventsRepository {
         before: true,
         after: true,
         createdAt: true,
+        pullRequest: { select: { number: true, title: true, url: true, projectRepoId: true } },
       },
     });
   }

@@ -1763,6 +1763,7 @@ export * from './taskListEvents200';
 export * from './taskListEvents200EventsItem';
 export * from './taskListEvents200EventsItemActor';
 export * from './taskListEvents200EventsItemActorType';
+export * from './taskListEvents200EventsItemPullRequest';
 export * from './taskListEvents400';
 export * from './taskListEvents400Code';
 export * from './taskListEvents400IssuesItem';

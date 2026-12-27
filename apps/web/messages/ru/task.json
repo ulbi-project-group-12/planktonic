@@ -179,6 +179,7 @@
     "before": "Было",
     "after": "Стало",
     "changedTo": "изменено на",
+    "pullRequest": "Пул-реквест #{number}: {title}",
     "actor": {
       "github": "GitHub",
       "system": "Система",

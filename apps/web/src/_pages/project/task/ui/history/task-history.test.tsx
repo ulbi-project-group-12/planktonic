@@ -260,4 +260,79 @@ describe('TaskHistory', () => {
     expect(await screen.findByText('2026-13-45')).toBeInTheDocument();
     expect(screen.getByText('2026-13-45 99:99 UTC')).toBeInTheDocument();
   });
+
+  const pullRequest = {
+    number: 12,
+    title: '<b>WEB-12</b> Sign in',
+    url: 'https://github.com/acme/web/pull/12',
+  };
+  const moved = (change: Partial<TaskEventResponse> = {}) =>
+    event('5', {
+      actorType: 'GITHUB',
+      actor: null,
+      kind: 'STATUS',
+      before: 'Code review 2',
+      after: 'Shipped',
+      pullRequest,
+      ...change,
+    });
+
+  it('links a GitHub move to its pull request, in a new tab (UL-329)', async () => {
+    useHistory({ first: { events: [moved()], nextCursor: null } });
+    renderWithApi(view());
+
+    const link = await screen.findByRole('link', {
+      name: 'Pull request #12: <b>WEB-12</b> Sign in',
+    });
+    expect(link).toHaveTextContent('#12');
+    expect(link).toHaveAttribute('href', pullRequest.url);
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(screen.getByText('GitHub')).toBeInTheDocument();
+    expect(screen.queryByText('Anonymous')).not.toBeInTheDocument();
+    // The names are those saved with the event: the board is not asked.
+    expect(screen.getByText('Code review 2')).toBeInTheDocument();
+    expect(screen.getByText('Shipped')).toBeInTheDocument();
+  });
+
+  it('names the link in Russian (UL-329)', async () => {
+    useHistory({ first: { events: [moved()], nextCursor: null } });
+    renderWithApi(view(), { locale: 'ru' });
+    expect(
+      await screen.findByRole('link', { name: 'Пул-реквест #12: <b>WEB-12</b> Sign in' }),
+    ).toBeInTheDocument();
+  });
+
+  it.each([null, undefined])(
+    'shows a GitHub move without a pull request (%s) without link or number (UL-329)',
+    async (none) => {
+      useHistory({ first: { events: [moved({ pullRequest: none })], nextCursor: null } });
+      renderWithApi(view());
+      expect(await screen.findByText('GitHub')).toBeInTheDocument();
+      expect(screen.queryByRole('link')).not.toBeInTheDocument();
+      expect(screen.queryByText(/#/)).not.toBeInTheDocument();
+    },
+  );
+
+  it.each(['javascript:alert(1)', 'https://github.com.example.com/a/b/pull/12'])(
+    'makes no link of %s (UL-329)',
+    async (url) => {
+      useHistory({
+        first: { events: [moved({ pullRequest: { ...pullRequest, url } })], nextCursor: null },
+      });
+      renderWithApi(view());
+      expect(await screen.findByText('#12')).toBeInTheDocument();
+      expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    },
+  );
+
+  it('leaves the row of a person as it was, whatever it carries (UL-329)', async () => {
+    useHistory({ first: { events: [event('1', { pullRequest })], nextCursor: null } });
+    renderWithApi(view());
+    await screen.findByText('Анна');
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(screen.queryByText(/#12/)).not.toBeInTheDocument();
+    const header = screen.getByText('Анна').closest('header')!;
+    expect(header.querySelector('svg')).toBeNull();
+  });
 });
