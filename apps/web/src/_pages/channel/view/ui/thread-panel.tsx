@@ -6,7 +6,7 @@ import { ArrowDown, Pencil, Trash2, X } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH, type ThreadReplyResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
 import { useWorkspaceMembers } from '@/entities/workspace';
-import { getApiErrorCode, hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
+import { getApiErrorCode, useApiErrorText, useAuthMe } from '@/shared/api';
 import { cn } from '@/shared/lib';
 import {
   Alert,
@@ -26,6 +26,7 @@ import {
 import { buildFeedRows, type FeedRow } from '../model/outgoing-messages';
 import {
   closeThread,
+  isThreadRefusal,
   threadDraftKey,
   useDeleteReply,
   useEditReply,
@@ -39,6 +40,7 @@ import {
   keepPresentPicks,
   type MentionPick,
 } from '../model/mention-input';
+import { useReadSince } from '../model/thread-read';
 import { useThreadFollow } from '../model/use-thread-follow';
 import { MessageComposer, type MentionSource } from './message-composer';
 
@@ -112,7 +114,10 @@ export function ThreadPanel({
     panelRef.current?.focus({ preventScroll: true });
   }, []);
   const [deleting, setDeleting] = useState<ThreadReplyResponse | null>(null);
-  const unavailable = hasApiStatus(thread.error, 404) || hasApiStatus(thread.error, 403);
+  const unavailable = isThreadRefusal(thread.error);
+  // A refusal takes the thread away, and a confirmation open for one of its replies with it: it must
+  // not come back with the thread.
+  if (unavailable && deleting) setDeleting(null);
   const memberNames = useMemo(
     () => new Map((members.data ?? []).map((member) => [member.userId, member.name])),
     [members.data],
@@ -129,7 +134,24 @@ export function ThreadPanel({
     shownId: highlightedId,
     isSeeking,
     missing: targetMissing,
-  } = useReplyTarget(thread, targetReplyId, panelRef);
+    dismissMissing,
+  } = useReplyTarget({ channelId, rootId, thread, targetId: targetReplyId, panelRef });
+  const isNoticeGone = !targetMissing;
+  useEffect(() => {
+    if (!unavailable && !isNoticeGone) return undefined;
+    // What had the focus (the composer, the notice's button) may have gone, and Escape would no
+    // longer close the panel. Not at once: a dialog that closes gives the focus back a moment later,
+    // to a row that is not there any more.
+    const timer = setTimeout(() => {
+      const active = document.activeElement;
+      if (active === null || active === document.body) {
+        panelRef.current?.focus({ preventScroll: true });
+      }
+    });
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [unavailable, isNoticeGone]);
   // The feed's merge, reused: confirmed replies, then this client's unconfirmed ones. The row
   // types only need the fields replies share with channel messages.
   const rows = useMemo(
@@ -331,8 +353,6 @@ export function ThreadPanel({
   };
 
   const root = thread.data?.root;
-  // A refusal replaces the thread; a confirmation that was open for one of its replies goes too.
-  const activeDeleting = unavailable ? null : deleting;
 
   return (
     <aside
@@ -429,7 +449,11 @@ export function ThreadPanel({
             ) : null}
           </div>
         </div>
-        {targetMissing ? <MissingReplyNotice key={targetReplyId} /> : null}
+        <MissingReplyNotice
+          missing={targetMissing}
+          held={follow.isPressed}
+          onDismiss={dismissMissing}
+        />
         {follow.newCount > 0 ? (
           // Over the list, not in it: it must not move a row as it comes and goes.
           <div className="absolute bottom-3 left-1/2 flex w-max max-w-full -translate-x-1/2 flex-col items-center gap-1">
@@ -480,11 +504,9 @@ export function ThreadPanel({
       <ReplyDeleteDialog
         channelId={channelId}
         rootId={rootId}
-        reply={activeDeleting}
+        reply={deleting}
         foreignAuthorName={
-          activeDeleting && activeDeleting.authorId !== currentUserId
-            ? nameOf(activeDeleting.authorId)
-            : undefined
+          deleting && deleting.authorId !== currentUserId ? nameOf(deleting.authorId) : undefined
         }
         onClose={() => {
           setDeleting(null);
@@ -495,29 +517,32 @@ export function ThreadPanel({
 }
 
 /** Why a linked reply is not highlighted, over the list so that its arrival moves no row. */
-function MissingReplyNotice() {
+function MissingReplyNotice({
+  missing,
+  held,
+  onDismiss,
+}: {
+  missing: boolean;
+  /** Something under it is being pressed: it waits, or it would take the click. */
+  held: boolean;
+  onDismiss: () => void;
+}) {
   const tFeed = useTranslations('chat.feed');
-  const [dismissed, setDismissed] = useState(false);
-  if (dismissed) return null;
+  const [shown, setShown] = useState(false);
+  if (shown !== missing && !(missing && held)) setShown(missing);
   return (
-    <div
-      role="status"
-      className="absolute top-3 right-3 left-3 z-10 flex items-start gap-2 rounded-button border border-line bg-surface px-3 py-2 shadow-md"
-    >
-      <Typography size="caption" color="text-secondary" className="min-w-0 flex-1">
-        {tFeed('linkNotFound')}
-      </Typography>
-      <Button
-        type="button"
-        size="s"
-        variant="subtle"
-        className="shrink-0"
-        onClick={() => {
-          setDismissed(true);
-        }}
-      >
-        {tFeed('linkNotFoundDismiss')}
-      </Button>
+    // Always there: a live region that appears already filled is not reliably announced.
+    <div role="status">
+      {shown && missing ? (
+        <div className="absolute top-3 right-3 left-3 z-10 flex items-start gap-2 rounded-button border border-line bg-surface px-3 py-2 shadow-md">
+          <Typography size="caption" color="text-secondary" className="min-w-0 flex-1">
+            {tFeed('linkNotFound')}
+          </Typography>
+          <Button type="button" size="s" variant="subtle" className="shrink-0" onClick={onDismiss}>
+            {tFeed('linkNotFoundDismiss')}
+          </Button>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -525,40 +550,66 @@ function MissingReplyNotice() {
 /**
  * Brings the reply a link names into view (UL-841): reads the thread's pages forward until it is
  * loaded, scrolls to it once and returns its id for the highlight, and whether it is still on the
- * way there. A failed page stops the search; a reply that is absent when the thread's last page has
- * been read is reported as missing. The keyboard focus moves to the reply only from the panel
- * itself, never away from where the user has put it.
+ * way there. A failed page stops the search. The keyboard focus moves to the reply only from the
+ * panel itself, never away from where the user has put it.
+ *
+ * A reply that is not there is reported as missing only after a read asked since the link was opened
+ * has reached the end of the thread: `threadSeq` has no gaps and a deleted reply keeps its place, so
+ * there is none. A cached thread is read once more for that. The verdict stays with its link,
+ * whatever is read later, until the reply does come or the thread is refused.
  */
-function useReplyTarget(
-  {
+function useReplyTarget({
+  channelId,
+  rootId,
+  thread: {
     data,
     hasNextPage,
-    isError,
+    fetchStatus,
     isFetching,
     isFetchNextPageError,
     fetchNextPage,
-  }: ReturnType<typeof useThread>,
-  targetId: string | null,
-  panelRef: RefObject<HTMLElement | null>,
-): { shownId: string | null; isSeeking: boolean; missing: boolean } {
+    refetch,
+  },
+  targetId,
+  panelRef,
+}: {
+  channelId: string;
+  rootId: string;
+  thread: ReturnType<typeof useThread>;
+  targetId: string | null;
+  panelRef: RefObject<HTMLElement | null>;
+}): {
+  shownId: string | null;
+  isSeeking: boolean;
+  missing: boolean;
+  dismissMissing: () => void;
+} {
   const [shownId, setShownId] = useState<string | null>(null);
   const found = data?.replies.some((reply) => reply.id === targetId) ?? false;
   const pending = targetId !== null && shownId !== targetId;
-  const missing =
-    targetId !== null &&
-    data != null &&
-    !isError &&
-    !found &&
-    !hasNextPage &&
-    !isFetching &&
-    !isFetchNextPageError;
+  const { reads, isAnswered } = useReadSince(channelId, rootId, targetId);
+  const isAbsent = targetId !== null && data != null && !found && !hasNextPage;
+  const [verdict, setVerdict] = useState({ targetId, missing: false, dismissed: false });
+  let current =
+    verdict.targetId === targetId ? verdict : { targetId, missing: false, dismissed: false };
+  const missing = data != null && !found && (current.missing || (isAbsent && isAnswered));
+  if (missing !== current.missing) current = { ...current, missing };
+  if (current !== verdict) setVerdict(current);
+
+  const askedForRef = useRef<typeof reads | null>(null);
+  useEffect(() => {
+    // Once for a link: a read that fails says nothing, and starts no loop.
+    if (!isAbsent || isAnswered || fetchStatus !== 'idle' || askedForRef.current === reads) return;
+    askedForRef.current = reads;
+    void refetch();
+  }, [isAbsent, isAnswered, fetchStatus, reads, refetch]);
 
   useEffect(() => {
-    if (!pending || found || !hasNextPage || isError || isFetching) return;
+    if (!pending || found || !hasNextPage || isFetching || isFetchNextPageError) return;
     void fetchNextPage();
     // `data`: on a fast answer the start and the end of a read reach React in one render, where
     // nothing but the new page tells that another one may be needed.
-  }, [pending, found, data, hasNextPage, isError, isFetching, fetchNextPage]);
+  }, [pending, found, data, hasNextPage, isFetching, isFetchNextPageError, fetchNextPage]);
 
   useEffect(() => {
     if (!pending || !found) return undefined;
@@ -582,7 +633,10 @@ function useReplyTarget(
     shownId: shownId === targetId ? shownId : null,
     // Not for ever: the reply may not be in the thread, or a page may not come.
     isSeeking: pending && (found || (hasNextPage && !isFetchNextPageError)),
-    missing,
+    missing: missing && !current.dismissed,
+    dismissMissing: () => {
+      setVerdict((previous) => ({ ...previous, dismissed: true }));
+    },
   };
 }
 
