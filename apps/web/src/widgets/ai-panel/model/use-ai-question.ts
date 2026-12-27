@@ -16,7 +16,7 @@ import {
   useConnectionStore,
   type AiRequest,
 } from '@/shared/api';
-import { keepAnswerPreview, useAnswerPreview } from './answer-preview';
+import { keepAnswerPreview, restartAnswerPreview, useAnswerPreview } from './answer-preview';
 import { getAskDraft, updateAskDraft, useAskDraft } from './ask-drafts';
 import { useAiLiveRequest } from './live-request';
 import { remainingWaitMs, startRateLimitWait, type RateLimitWait } from './rate-limit-wait';
@@ -73,20 +73,24 @@ interface Reads {
   /** Failed ones in a row. The query does not count them across polls itself. */
   failures: number;
   /** What the last failure asked to wait. Not from the query: an event clears its error. */
-  askedMs: number;
+  wait: RateLimitWait | null;
   status: AiRequest['status'] | null;
   /** Ones in a row that found the same status. */
   unchanged: number;
 }
 
-const NO_READS: Reads = { requestId: null, failures: 0, askedMs: 0, status: null, unchanged: 0 };
+const NO_READS: Reads = { requestId: null, failures: 0, wait: null, status: null, unchanged: 0 };
 
-function nextReadMs({ failures, askedMs, unchanged }: Reads, connected: boolean): number {
+/** `0` when nothing was asked, or the wait is over. */
+const askedWaitMs = ({ wait }: Reads) => (wait === null ? 0 : remainingWaitMs(wait));
+
+function nextReadMs(reads: Reads, connected: boolean): number {
+  const { failures, unchanged } = reads;
   // After a failed read the state is not known, connected or not.
   if (failures === 0 && connected) return AI_WATCHDOG_INTERVAL_MS;
   const usual = unchanged >= AI_POLL_SLOW_AFTER ? AI_POLL_SLOW_INTERVAL_MS : AI_POLL_INTERVAL_MS;
   const backoff = Math.min(usual * 2 ** failures, AI_POLL_MAX_INTERVAL_MS);
-  return Math.max(backoff, Math.min(askedMs, AI_POLL_MAX_WAIT_MS));
+  return Math.max(backoff, askedWaitMs(reads));
 }
 
 /**
@@ -118,7 +122,12 @@ export function useAiQuestion(workspaceSlug: string) {
       last.requestId === heardId && last.failures > 0 ? { requestId: heardId, failures: 0 } : last,
     );
   }, []);
-  useAiLiveRequest(workspaceSlug, onHeard);
+  const readsRef = useRef<Reads>(NO_READS);
+  const mayRead = useCallback(
+    (id: string) => readsRef.current.requestId !== id || askedWaitMs(readsRef.current) === 0,
+    [],
+  );
+  useAiLiveRequest(workspaceSlug, onHeard, mayRead);
 
   const put = (request: AiRequest) => {
     queryClient.setQueryData(getAiRequestGetQueryKey(request.id), request);
@@ -150,7 +159,11 @@ export function useAiQuestion(workspaceSlug: string) {
     },
   });
 
-  const readsRef = useRef<Reads>(NO_READS);
+  // The question on screen now, for a read that answers late.
+  const shownRef = useRef(requestId);
+  useEffect(() => {
+    shownRef.current = requestId;
+  }, [requestId]);
   const readsSoFar = (): Reads =>
     readsRef.current.requestId === requestId ? readsRef.current : { ...NO_READS, requestId };
   const noteReads = (reads: Reads) => {
@@ -168,21 +181,29 @@ export function useAiQuestion(workspaceSlug: string) {
       // The next poll is the retry, so the pauses below are the only ones.
       retry: false,
       queryFn: async ({ signal }) => {
+        // A read that was replaced, or whose question has left the screen, says nothing here.
+        const counts = () => !signal.aborted && shownRef.current === requestId;
         try {
           const read = await aiRequestGet(requestId ?? '', { signal });
-          const { status, unchanged } = readsSoFar();
-          noteReads({
-            requestId,
-            failures: 0,
-            askedMs: 0,
-            status: read.status,
-            unchanged: read.status === status ? unchanged + 1 : 0,
-          });
+          if (counts()) {
+            const { status, unchanged } = readsSoFar();
+            noteReads({
+              requestId,
+              failures: 0,
+              wait: null,
+              status: read.status,
+              unchanged: read.status === status ? unchanged + 1 : 0,
+            });
+            // As the event does, which may have got lost.
+            if (read.status === 'QUEUED') restartAnswerPreview(read.id);
+          }
           return read;
         } catch (error) {
-          if (!signal.aborted) {
+          if (counts()) {
             const reads = readsSoFar();
-            noteReads({ ...reads, failures: reads.failures + 1, askedMs: retryAfterMs(error) });
+            const asked = Math.min(retryAfterMs(error), AI_POLL_MAX_WAIT_MS);
+            const wait = asked > 0 ? startRateLimitWait(asked) : null;
+            noteReads({ ...reads, failures: reads.failures + 1, wait });
           }
           throw error;
         }

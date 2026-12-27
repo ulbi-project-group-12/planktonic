@@ -1,3 +1,4 @@
+import { QueryObserver } from '@tanstack/react-query';
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
@@ -23,6 +24,7 @@ import {
 } from '@/shared/lib/testing';
 import { getAnswerPreview } from '../model/answer-preview';
 import { resetAskDrafts } from '../model/ask-drafts';
+import { storeRequestId } from '../model/stored-request';
 import { AskAi } from './ask-ai';
 
 vi.mock('socket.io-client', () => ({ io: vi.fn() }));
@@ -152,6 +154,8 @@ describe('AskAi over the socket', () => {
     expect(screen.getByRole('status')).not.toContainElement(preview);
 
     drop();
+    expect(screen.queryByText(/Ship/)).not.toBeInTheDocument();
+    expect(screen.getByText('Preparing the answer')).toBeInTheDocument();
     // Piece 2 and `DONE` are never heard.
     store('done');
     const before = reads;
@@ -197,6 +201,94 @@ describe('AskAi over the socket', () => {
     expect(screen.getByText('Early bird')).toBeInTheDocument();
     expect(getAnswerPreview(OTHER)).toBeNull();
   });
+
+  it('does not continue the early pieces after a drop during the send', async () => {
+    const post = holdAnswer(() => HttpResponse.json(aiRequestMock('queued'), { status: 201 }));
+    server.use(http.post('*/api/ai/requests', post.handler));
+    render();
+    await connect();
+    await send();
+    await post.asked;
+    store('running');
+    delta(0, 'Old run');
+    drop();
+    await connect();
+    delta(1, ' and a new one');
+    expect(getAnswerPreview(ID)).toBeNull();
+    act(() => {
+      post.answer();
+    });
+    await screen.findByText('Preparing the answer');
+  });
+
+  it('drops the old text when a read finds the question back in the queue', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await openRunning();
+    delta(0, 'Old ');
+    delta(1, 'run');
+    // `QUEUED` got lost; the next read finds it.
+    store('queued');
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    await screen.findByText('Position in the queue: 3');
+    status('RUNNING');
+    expect(await screen.findByText('Preparing the answer')).toBeInTheDocument();
+    expect(screen.queryByText('Old run')).not.toBeInTheDocument();
+    delta(0, 'New');
+    expect(screen.getByText('New')).toBeInTheDocument();
+  });
+
+  it('keeps the text through an ordinary read', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await openRunning();
+    delta(0, 'Ship ');
+    const before = reads;
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    expect(reads).toBe(before + 1);
+    delta(1, 'it');
+    expect(screen.getByText('Ship it')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['answers', () => HttpResponse.json(aiRequestMock('running'))],
+    ['fails', () => new HttpResponse(null, { status: 503 })],
+  ])(
+    'keeps the pause of the new question when a read of the old one %s late',
+    async (_how, respond) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const old = holdAnswer(respond);
+      let newReads = 0;
+      server.use(
+        http.get(`*/api/ai/requests/${ID}`, old.handler),
+        http.get(`*/api/ai/requests/${OTHER}`, () => {
+          newReads += 1;
+          return new HttpResponse(null, { status: 503 });
+        }),
+      );
+      window.sessionStorage.setItem(KEY, ID);
+      const { queryClient } = render();
+      await connect();
+      await old.asked;
+      // Somebody else still looks at the old one, so its read is not aborted.
+      const queryKey = getAiRequestGetQueryKey(ID);
+      const stop = new QueryObserver(queryClient, { queryKey, enabled: false }).subscribe(() => {});
+      act(() => {
+        storeRequestId(SLUG, OTHER);
+      });
+      await waitFor(() => {
+        expect(newReads).toBe(1);
+      });
+      act(() => {
+        old.answer();
+      });
+      await waitFor(() => {
+        expect(queryClient.getQueryState(queryKey)?.fetchStatus).toBe('idle');
+      });
+      // 3 s after a failure, not the 30 s of a question that is fine.
+      await act(() => vi.advanceTimersByTimeAsync(4000));
+      expect(newReads).toBe(2);
+      stop();
+    },
+  );
 
   it('drops the early pieces when the send fails', async () => {
     const post = holdAnswer(() => HttpResponse.error());
@@ -322,6 +414,55 @@ describe('AskAi over the socket', () => {
     status('RUNNING');
     await act(() => vi.advanceTimersByTimeAsync(50_000));
     expect(reads).toBe(before);
+  });
+
+  it('does not take replaced reads for failed ones', async () => {
+    await openRunning();
+    server.use(
+      http.get('*/api/ai/requests/:requestId', () => {
+        reads += 1;
+        return new Promise<never>(() => {});
+      }),
+    );
+    const before = reads;
+    // Every `connect` replaces the read of the one before it.
+    for (let times = 1; times <= 5; times += 1) {
+      drop();
+      await connect();
+      await waitFor(() => {
+        expect(reads).toBe(before + times);
+      });
+    }
+    expect(screen.queryByText(/Can’t load the answer/)).not.toBeInTheDocument();
+  });
+
+  it('does not read for an event before the wait of a 429 is over', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await openRunning();
+    server.use(
+      http.get(
+        '*/api/ai/requests/:requestId',
+        () =>
+          HttpResponse.json(
+            { statusCode: 429, code: 'request.rate_limited', message: '', retryAfterMs: 60_000 },
+            { status: 429 },
+          ),
+        { once: true },
+      ),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(31_000));
+    const before = reads;
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    store('done');
+    status('DONE');
+    drop();
+    await connect();
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+    expect(reads).toBe(before);
+    // Neither the event nor the reconnect starts the wait anew.
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(reads).toBe(before + 1);
+    expect(await screen.findByText(FINAL)).toBeInTheDocument();
   });
 
   it('shows a cancelled question as cancelled, whatever comes late', async () => {

@@ -37,6 +37,7 @@ function follow(initialData?: AiRequest) {
     requestId: () => ID,
     isSending: () => false,
     onHeard,
+    mayRead: () => true,
   });
   onTestFinished(stop);
   return {
@@ -114,6 +115,17 @@ describe('ai:status', () => {
     await vi.waitFor(() => {
       expect(panel.shown()).toEqual(aiRequestMock('done'));
     });
+  });
+
+  it('starts the preview anew when a running question is said to start', () => {
+    const panel = follow(aiRequestMock('running'));
+    panel.delta(0, 'Old ');
+    panel.delta(1, 'run');
+    // `QUEUED` between the two runs got lost, and so does piece 0 of the new one.
+    panel.status('RUNNING');
+    expect(getAnswerPreview(ID)).toBeNull();
+    panel.delta(2, ' and the new one');
+    expect(getAnswerPreview(ID)).toBeNull();
   });
 
   // Late, or true: the api puts a request back after an error of the provider.

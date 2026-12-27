@@ -40,13 +40,12 @@ function put(requestId: string, preview: AnswerPreview): void {
 
 /**
  * The preview after one more piece. The api numbers the pieces from 0 again when it runs a request
- * once more (a retry after a provider error), so another text under a known number is another run
- * and not a repeat: from 0 it replaces the old text, from the middle nothing can be made of it.
+ * once more (a retry after a provider error) and does not say which run a piece belongs to. So
+ * piece 0 always starts the text anew, and another text under a known number breaks it. When piece 0
+ * was only a late copy, the next piece leaves a gap: rather no text than one of two runs.
  */
 function withPiece(preview: AnswerPreview, index: number, text: string): AnswerPreview {
-  if (index === 0 && (preview.broken || preview.pieces[0] !== text)) {
-    return { pieces: [text], text, broken: false };
-  }
+  if (index === 0) return { pieces: [text], text, broken: false };
   if (preview.broken || preview.pieces[index] === text) return preview;
   if (index !== preview.pieces.length) return BROKEN;
   return { pieces: [...preview.pieces, text], text: preview.text + text, broken: false };
@@ -66,12 +65,14 @@ export function addAnswerPiece(
   put(requestId, tooLong ? BROKEN : next);
 }
 
-/** Pieces may have been missed: the text so far can no longer be continued. */
-export function breakAnswerPreview(requestId: string): void {
-  put(requestId, BROKEN);
+/** Pieces may be missed from here on: no text so far can be continued. */
+export function breakAnswerPreviews(): void {
+  store.setState(({ previews }) => ({
+    previews: new Map([...previews.keys()].map((requestId) => [requestId, BROKEN])),
+  }));
 }
 
-/** The request is back in the queue; its next run starts from piece 0. */
+/** The request is back in the queue or starts again: its next run begins with piece 0. */
 export function restartAnswerPreview(requestId: string): void {
   if (store.getState().previews.has(requestId)) put(requestId, EMPTY);
 }

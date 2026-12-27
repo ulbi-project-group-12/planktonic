@@ -20,7 +20,7 @@ import {
 } from '@/shared/api';
 import {
   addAnswerPiece,
-  breakAnswerPreview,
+  breakAnswerPreviews,
   FOLLOWED_LIMITS,
   keepAnswerPreview,
   restartAnswerPreview,
@@ -37,15 +37,21 @@ export interface FollowedQuestion {
   isSending: () => boolean;
   /** A valid event of the question on screen came: the api can be heard, whatever the reads do. */
   onHeard: (requestId: string) => void;
+  /** `false` while the wait a `429` asked for lasts; the poll reads once it is over. */
+  mayRead: (requestId: string) => boolean;
 }
 
-/** Reads the request, whatever read is under way: that one may be older than what is known now. */
+/**
+ * Reads the request, whatever read is under way: that one may be older than what is known now. Not
+ * while the api has asked to wait.
+ */
 async function readAgain(
   queryClient: QueryClient,
   requestId: string,
   session: string,
+  followed: FollowedQuestion,
 ): Promise<void> {
-  if (session !== getSessionStamp()) return;
+  if (session !== getSessionStamp() || !followed.mayRead(requestId)) return;
   const filters = { queryKey: getAiRequestGetQueryKey(requestId), exact: true };
   await queryClient.cancelQueries(filters);
   // Again after the wait: the session may end during it.
@@ -62,7 +68,8 @@ async function readAgain(
  * | any                 | terminal            | ignored                                         |
  * | terminal            | anything else       | read: the event carries no answer               |
  * | `QUEUED`            | `RUNNING`           | read: a late event, or the api runs it again    |
- * | `QUEUED`, `RUNNING` | `QUEUED`, `RUNNING` | written; a read under way is replaced           |
+ * | `RUNNING`           | `RUNNING`           | written, preview anew: `QUEUED` may be lost     |
+ * | `QUEUED`, `RUNNING` | `QUEUED`            | written; a read under way is replaced           |
  * | `QUEUED`, `RUNNING` | first read under way| that read is replaced: it may be older          |
  * | `QUEUED`, `RUNNING` | first read failed   | ignored: the next poll reads                    |
  */
@@ -84,7 +91,10 @@ export function applyAiStatus(
   const query = queryClient.getQueryCache().find<AiRequest>({ queryKey });
   const cached = query?.state.data;
   if (cached && isAiTerminalStatus(cached.status)) return;
-  if (state.status === 'QUEUED') restartAnswerPreview(requestId);
+  // The api says `RUNNING` once per run.
+  if (state.status === 'QUEUED' || (state.status === 'RUNNING' && cached?.status === 'RUNNING')) {
+    restartAnswerPreview(requestId);
+  }
   if (!query) return;
 
   const isReading = query.state.fetchStatus !== 'idle';
@@ -95,7 +105,9 @@ export function applyAiStatus(
       request ? { ...request, etaMs: undefined, ...state } : undefined,
     );
   }
-  if (isNews || isReading) void runCatchUp(() => readAgain(queryClient, requestId, session));
+  if (isNews || isReading) {
+    void runCatchUp(() => readAgain(queryClient, requestId, session, followed));
+  }
 }
 
 /** `ai:delta`: a piece for the question on screen, or for one whose id is not known yet. */
@@ -123,8 +135,9 @@ export function applyAiDelta(
 }
 
 /**
- * Listens to the events of the session it is called in, and after every `connect` reads the
- * question on screen: what was sent meanwhile is never repeated.
+ * Listens to the events of the session it is called in. What is sent while the connection is down is
+ * never repeated: the preview goes with the connection, and every `connect` reads the question on
+ * screen.
  */
 export function subscribeToAiEvents(
   queryClient: QueryClient,
@@ -143,13 +156,14 @@ export function subscribeToAiEvents(
     if (requestId === null || session !== getSessionStamp()) return;
     const cached = queryClient.getQueryData<AiRequest>(getAiRequestGetQueryKey(requestId));
     if (cached && isAiTerminalStatus(cached.status)) return;
-    breakAnswerPreview(requestId);
-    await readAgain(queryClient, requestId, session);
+    await readAgain(queryClient, requestId, session, followed);
   });
+  socket.on('disconnect', breakAnswerPreviews);
   socket.on(AI_STATUS_EVENT, onStatus);
   socket.on(AI_DELTA_EVENT, onDelta);
   return () => {
     unregister();
+    socket.off('disconnect', breakAnswerPreviews);
     socket.off(AI_STATUS_EVENT, onStatus);
     socket.off(AI_DELTA_EVENT, onDelta);
     // Nobody hears the pieces from here on.
@@ -160,11 +174,12 @@ export function subscribeToAiEvents(
 /**
  * Follows the questions of a workspace over the socket while the panel is open and somebody is
  * signed in. Tied to the session and not only to "signed in": an account can follow another one
- * without a sign-out between them. `onHeard` must be stable.
+ * without a sign-out between them. `onHeard` and `mayRead` must be stable.
  */
 export function useAiLiveRequest(
   workspaceSlug: string,
   onHeard: FollowedQuestion['onHeard'],
+  mayRead: FollowedQuestion['mayRead'],
 ): void {
   const queryClient = useQueryClient();
   const signedIn = useStore(sessionStore, (state) => state.accessToken !== undefined);
@@ -176,8 +191,9 @@ export function useAiLiveRequest(
             requestId: () => readStoredRequestId(workspaceSlug),
             isSending: () => getAskDraft(workspaceSlug).sending,
             onHeard,
+            mayRead,
           })
         : undefined,
-    [queryClient, signedIn, session, workspaceSlug, onHeard],
+    [queryClient, signedIn, session, workspaceSlug, onHeard, mayRead],
   );
 }

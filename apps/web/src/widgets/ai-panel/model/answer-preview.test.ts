@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   addAnswerPiece,
-  breakAnswerPreview,
+  breakAnswerPreviews,
   FOLLOWED_LIMITS,
   getAnswerPreview,
   keepAnswerPreview,
@@ -52,6 +52,23 @@ describe('the answer preview', () => {
     // Another run that began the same way.
     add(0, 'Launch ');
     add(1, 'nothing');
+    expect(getAnswerPreview(ID)).toBe('Launch nothing');
+    // Piece 0 of one more run got lost.
+    add(1, 'soon');
+    expect(getAnswerPreview(ID)).toBeNull();
+  });
+
+  it('takes a repeated piece 0 for a new run, and hides the text when it was not', () => {
+    // The same beginning, and the way back to the queue was not heard.
+    add(0, 'Ship ');
+    add(1, 'on ');
+    add(2, 'Friday');
+    add(0, 'Ship ');
+    add(1, 'it ');
+    expect(getAnswerPreview(ID)).toBe('Ship it ');
+    // A late copy: the rest cannot be told from another run's.
+    add(0, 'Ship ');
+    add(2, 'now');
     expect(getAnswerPreview(ID)).toBeNull();
   });
 
@@ -66,7 +83,7 @@ describe('the answer preview', () => {
 
   it('is not continued once broken, but a new run is shown', () => {
     add(0, 'Ship ');
-    breakAnswerPreview(ID);
+    breakAnswerPreviews();
     add(1, 'on ');
     expect(getAnswerPreview(ID)).toBeNull();
     add(0, 'Ship ');
