@@ -30,6 +30,7 @@ import {
   type RateLimitPolicies,
 } from '../../../src/core/rate-limit/rate-limit.policies.js';
 import {
+  PRESENCE_SERVICE_TIMINGS,
   PRESENCE_TIMINGS_TOKEN,
   type PresenceServiceTimings,
 } from '../../../src/core/realtime/presence/presence.timings.js';
@@ -66,8 +67,7 @@ export interface StandOptions {
   rateLimits?: RateLimitPolicies;
   /**
    * The presence clocks of every app (UL-237). Default: the production ones. A spec whose point
-   * is the grace mechanism passes a compressed bundle and exercises the same Redis scripts and
-   * ordering in a second instead of twelve; the deadline math is unchanged, only faster.
+   * is the grace passes one no test outlives and moves the deadline in Redis itself.
    */
   presenceTimings?: PresenceServiceTimings;
 }
@@ -306,19 +306,16 @@ export function useStand(options: StandOptions): Stand {
 
     async startApp(instanceId, start = {}) {
       // INSTANCE_ID is a provider, not env: ConfigModule caches one process.env for both apps.
-      let moduleBuilder = Test.createTestingModule({
+      const moduleRef = await Test.createTestingModule({
         imports: [AppModule, ...(options.modules ?? [])],
       })
         .overrideProvider(INSTANCE_ID)
         .useValue(instanceId)
         .overrideProvider(RATE_LIMIT_POLICIES_TOKEN)
-        .useValue(options.rateLimits ?? RATE_LIMIT_POLICIES);
-      if (options.presenceTimings !== undefined) {
-        moduleBuilder = moduleBuilder
-          .overrideProvider(PRESENCE_TIMINGS_TOKEN)
-          .useValue(options.presenceTimings);
-      }
-      const moduleRef = await moduleBuilder.compile();
+        .useValue(options.rateLimits ?? RATE_LIMIT_POLICIES)
+        .overrideProvider(PRESENCE_TIMINGS_TOKEN)
+        .useValue(options.presenceTimings ?? PRESENCE_SERVICE_TIMINGS)
+        .compile();
       // rawBody as main.ts creates the app: the GitHub webhook signature is checked over it.
       const app = configureApp(moduleRef.createNestApplication({ logger: false, rawBody: true }));
       current.apps.push(app);

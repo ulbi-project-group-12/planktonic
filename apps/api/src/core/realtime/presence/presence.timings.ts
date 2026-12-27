@@ -43,10 +43,8 @@ export const PRESENCE_TIMINGS: PresenceTimings = {
 /**
  * Every clock the presence service lives by, in one injectable bundle: the store timings, the
  * heartbeat and sweep periods and the settle margin. Production values are the constants above;
- * the integration stand injects a faster bundle, so a spec exercises the real mechanism — the
- * same Redis scripts, the same ordering — in a second instead of twelve. The bundle is one token,
- * not four: the values are interdependent (the worst case of UL-238 is entryTtlMs + sweepMs), and
- * overriding one without the others would quietly break the budget math.
+ * the integration stand can inject its own, so a spec runs the real Redis scripts without waiting
+ * the grace out. It is one token, so the store and the service timers always read the same values.
  */
 export interface PresenceServiceTimings extends PresenceTimings {
   /** How often a replica refreshes the entries of its own live sockets. */
@@ -65,5 +63,5 @@ export const PRESENCE_SERVICE_TIMINGS: PresenceServiceTimings = {
   settleMarginMs: PRESENCE_SETTLE_MARGIN_MS,
 };
 
-/** DI token of the timings, so the integration stand can compress them (as RATE_LIMIT_POLICIES_TOKEN). */
+/** DI token of the timings, so the integration stand can replace them (as RATE_LIMIT_POLICIES_TOKEN). */
 export const PRESENCE_TIMINGS_TOKEN = Symbol('PRESENCE_TIMINGS');
