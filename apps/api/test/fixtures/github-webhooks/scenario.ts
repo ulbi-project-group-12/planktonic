@@ -42,7 +42,7 @@ interface Payload {
   };
 }
 
-/** The first whole second after `time`: GitHub's times have no fraction. */
+/** The first whole second after `time`: GitHub's times are whole seconds. */
 export function nextSecond(time: number): Date {
   return new Date((Math.floor(time / 1000) + 1) * 1000);
 }
