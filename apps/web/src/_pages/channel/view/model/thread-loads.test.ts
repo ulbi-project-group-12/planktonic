@@ -7,7 +7,13 @@ import {
   THREAD_REPLY_UPDATED_EVENT,
   type ThreadReplyResponse,
 } from '@app/contracts';
-import { createQueryClient, getSessionStamp, sessionStore, threadsList } from '@/shared/api';
+import {
+  ApiError,
+  createQueryClient,
+  getSessionStamp,
+  sessionStore,
+  threadsList,
+} from '@/shared/api';
 import { startTestSession } from '@/shared/lib/testing';
 import { noteMessageChange, READ_CHANGES_LIMIT, readUnderWay } from './message-copies';
 import {
@@ -85,7 +91,7 @@ function createWorld(total: number) {
     /** The api reads the thread: at once when it is asked, and with this once more, later. */
     readAgain: () => void;
     answer: () => Promise<void>;
-    fail: () => Promise<void>;
+    fail: (error?: Error) => Promise<void>;
   }
   const requests: Request[] = [];
   vi.mocked(threadsList).mockImplementation((_channelId, _rootId, params) => {
@@ -106,9 +112,9 @@ function createWorld(total: number) {
         done(() => {
           resolve(page);
         }),
-      fail: () =>
+      fail: (error = new Error('failed')) =>
         done(() => {
-          reject(new Error('failed'));
+          reject(error);
         }),
     };
     requests.push(request);
@@ -367,6 +373,32 @@ describe.each(LOADS)('$name', ({ total, at, prepare, load }) => {
 
     expect(world.view()?.replies.every((reply) => reply.body.startsWith('2: '))).toBe(true);
     expect(world.view()?.replies[at] ?? world.replies[at]).toMatchObject({ version: 2 });
+  });
+
+  it('leaves nothing of the thread when it is refused, until a later read succeeds', async () => {
+    const world = await start();
+    await world.requests[0]?.fail(new ApiError(404, { code: 'message.not_found' }));
+    expect(world.view()).toBeNull();
+    // Written into the cache by nobody; the event asks whether the thread is open again.
+    for (const request of [...world.requests]) await request.fail(new ApiError(404, {}));
+    world.add();
+    await settle();
+    expect(world.view()).toBeNull();
+    expect(world.requests).toHaveLength(1);
+    await answerAll(world);
+
+    expect(world.view()?.replies.length).toBeGreaterThan(0);
+  });
+
+  it('does not refuse the thread to the next person', async () => {
+    const world = await start();
+    const late = world.requests[0];
+    await world.changePerson();
+    await world.open();
+    await world.requests.at(-1)?.answer();
+    await late?.fail(new ApiError(404, {}));
+
+    expect(world.view()).not.toBeNull();
   });
 
   it('does not bring back a thread that is gone from the cache', async () => {
@@ -825,4 +857,17 @@ describe('any order of loads and events', () => {
     for (let seed = 1; seed <= 300; seed += 1) await run(seed);
     // About half a second; the limit is for a machine that is busy with much else.
   }, 30_000);
+});
+
+it('a refused catch-up has the open thread read again: it may be older than the access', async () => {
+  const world = createWorld(2);
+  await open(world);
+  void catchUpThread(world.queryClient, CHANNEL, ROOT).catch(() => undefined);
+  await settle();
+  await world.requests[0]?.fail(new ApiError(403, {}));
+
+  expect(world.view()).toBeNull();
+  expect(world.requests).toHaveLength(1);
+  await answerAll(world);
+  expect(seqs(world)).toEqual([1, 2]);
 });

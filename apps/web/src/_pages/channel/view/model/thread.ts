@@ -3,6 +3,7 @@ import {
   type InfiniteData,
   infiniteQueryOptions,
   type QueryClient,
+  type QueryKey,
   replaceEqualDeep,
   useInfiniteQuery,
   useMutation,
@@ -27,6 +28,7 @@ import {
   getSessionGeneration,
   getSessionStamp,
   getSocket,
+  hasApiStatus,
   registerCatchUp,
   runCatchUp,
   sessionStore,
@@ -272,6 +274,38 @@ function nextThreadSeq(
   return known > loaded && !isStuck ? loaded : undefined;
 }
 
+/** The api refused the thread: it is gone, or the reader may not see it any more. */
+export function isThreadRefusal(error: unknown): boolean {
+  return hasApiStatus(error, 403) || hasApiStatus(error, 404);
+}
+
+/**
+ * Takes a refused thread out of the cache. With no pages there, nothing that comes late (an event, a
+ * root's summary, the answer to an own reply or to an older read) can bring it back to the screen:
+ * only a later read of the whole thread does.
+ */
+function dropRefusedThread(queryClient: QueryClient, queryKey: QueryKey, error: unknown): void {
+  queryClient
+    .getQueryCache()
+    .find({ queryKey })
+    ?.setState({ data: undefined, status: 'error', error: error as Error });
+}
+
+/** The same for a refusal that a read outside the query has met: the query then asks for itself. */
+function refuseThread(queryClient: QueryClient, queryKey: QueryKey, error: unknown): void {
+  const query = queryClient.getQueryCache().find({ queryKey });
+  if (!query) return;
+  // Its read on the way was asked before the refusal.
+  void query.cancel({ silent: true });
+  query.setState({ fetchStatus: 'idle' });
+  dropRefusedThread(queryClient, queryKey, error);
+  void queryClient.invalidateQueries({ queryKey, exact: true });
+}
+
+/** Whether the last read of the thread was refused. */
+const isRefused = (queryClient: QueryClient, channelId: string, rootId: string) =>
+  isThreadRefusal(queryClient.getQueryState(threadQueryKey(channelId, rootId))?.error);
+
 /** Whether a changed message is the root of this thread or a reply in it. */
 const isInThread = (rootId: string) => (message: MessageCopy) =>
   message.id === rootId || ('parentId' in message && message.parentId === rootId);
@@ -306,6 +340,11 @@ async function readPage(
     }
     take(page, followed.changes());
     return page;
+  } catch (error) {
+    if (stamp === getSessionStamp() && isThreadRefusal(error)) {
+      refuseThread(queryClient, threadQueryKey(channelId, rootId), error);
+    }
+    throw error;
   } finally {
     followed.stop();
   }
@@ -324,7 +363,13 @@ export function threadQuery(queryClient: QueryClient, channelId: string, rootId:
         rootId,
         { afterThreadSeq: String(pageParam), limit: String(THREAD_REPLIES_LIMIT) },
         { signal },
-      );
+      ).catch((error: unknown) => {
+        // Not for a read that was given up: another one has taken its place, or another session.
+        if (!signal.aborted && isThreadRefusal(error)) {
+          dropRefusedThread(queryClient, queryKey, error);
+        }
+        throw error;
+      });
       return read.take(page);
     },
     structuralSharing: (previous, next) => {
@@ -625,7 +670,8 @@ function firstReadOf(queryClient: QueryClient, channelId: string, rootId: string
  * `clientMsgId`, see `hasReplyWithKey`), and the root's summary goes on the root in the thread and
  * in the feed. A root that is not loaded anywhere is left alone. Returns the root id when the caller
  * has to catch that thread up: the reply shows that the cached thread missed earlier ones (a dropped
- * event), or it came during the thread's first read, which may not have it. Otherwise null.
+ * event), it came during the thread's first read, which may not have it, or the thread was refused
+ * and may be open to the reader again. Otherwise null.
  */
 export function applyThreadReplyNewEvent(
   queryClient: QueryClient,
@@ -645,7 +691,8 @@ export function applyThreadReplyNewEvent(
   // until the hole is filled every later reply asks for the catch-up again.
   const gap =
     data === undefined
-      ? firstReadOf(queryClient, channelId, rootId) !== undefined
+      ? firstReadOf(queryClient, channelId, rootId) !== undefined ||
+        isRefused(queryClient, channelId, rootId)
       : data.pages.at(-1)?.hasMore === false && reply.threadSeq > loadedThreadSeq(data) + 1;
   applyReply(queryClient, channelId, reply);
   applyThreadRoot(queryClient, channelId, rootId, thread);
@@ -680,7 +727,7 @@ export function applyThreadReplyChangedEvent(
  * cache is complete as far as it goes: those pages come with "load more", and only the root's
  * summary is read, so that a page already on its way is not taken for the end. A first read on its
  * way is waited for: it may be older than what was missed. An uncached thread has nothing to catch
- * up: the panel reads it fresh.
+ * up: the panel reads it fresh. A refused one is read again, if it is open.
  */
 export async function catchUpThread(
   queryClient: QueryClient,
@@ -693,7 +740,12 @@ export async function catchUpThread(
   await firstReadOf(queryClient, channelId, rootId)?.catch(() => undefined);
   if (stamp !== getSessionStamp()) return;
   const data = queryClient.getQueryData<ThreadData>(queryKey);
-  if (!data) return;
+  if (!data) {
+    if (isRefused(queryClient, channelId, rootId)) {
+      await queryClient.invalidateQueries({ queryKey, exact: true });
+    }
+    return;
+  }
   const isLoaded = data.pages.at(-1)?.hasMore === false;
   let after = loadedThreadSeq(data);
   for (;;) {
