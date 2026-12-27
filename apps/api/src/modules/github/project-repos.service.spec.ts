@@ -8,7 +8,9 @@ import type { AccessRepository } from '../../core/access/access.repository.js';
 import { AccessService } from '../../core/access/access.service.js';
 import { ActorContext } from '../../core/access/actor-context.js';
 import type { Env } from '../../core/config/env.js';
+import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import type { RateLimiter } from '../../core/rate-limit/rate-limiter.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import type { GithubConnectConnection } from './connect/github-connect.connection.js';
 import type { GithubConnectRepository } from './connect/github-connect.repository.js';
 import { GithubConnectService } from './connect/github-connect.service.js';
@@ -35,7 +37,9 @@ const candidate = {
 
 function setup() {
   const store = new GithubConnectStore(new MemoryRedis());
+  const listRepoViewerIds = vi.fn((): Promise<{ id: string }[]> => Promise.resolve([]));
   const access = new AccessService({
+    listRepoViewerIds,
     findWorkspaceRole: () => Promise.resolve('MEMBER'),
     findProjectRole: (userId: string) => Promise.resolve(roles[userId] ?? null),
   } as unknown as AccessRepository);
@@ -61,13 +65,15 @@ function setup() {
   const find = vi.fn<GithubAppService['findInstallationRepository']>(() =>
     Promise.resolve<GithubRepository | null>({ fullName: 'acme/web', isPrivate: true }),
   );
+  const publishToUsers = vi.fn();
   const service = new ProjectReposService(
     access,
     repository as unknown as ProjectReposRepository,
     github,
     { findInstallationRepository: find } as unknown as GithubAppService,
+    { publishToUsers } as unknown as RealtimePublisher,
   );
-  return { service, store, repository, find };
+  return { listRepoViewerIds, publishToUsers, service, store, repository, find };
 }
 
 async function refusal(work: Promise<unknown>) {
@@ -224,5 +230,67 @@ describe('ProjectReposService (UL-314)', () => {
     const facts = { channel, workspaceRole: 'ADMIN' as const, projectRole: 'ADMIN' as const };
     expect(canReadChannel({ ...facts, channelRole: null })).toBe(false);
     expect(canReadChannel({ ...facts, channelRole: 'MEMBER' })).toBe(true);
+  });
+});
+
+describe('ProjectReposService and the open tasks (UL-333)', () => {
+  const TX = {} as Prisma.TransactionClient;
+  const EVENT = 'task:pull-requests:changed';
+  const ALL = { workspaceSlug: 'acme', projectKey: 'WEB', taskKeys: null };
+  const people = (...ids: string[]) => Promise.resolve(ids.map((id) => ({ id })));
+
+  it('sends one signal to each who saw the repository before a change or sees it now', async () => {
+    const { service, repository, listRepoViewerIds, publishToUsers } = test;
+    repository.update.mockImplementationOnce(async (_scope, _changes, { beforeAccessChange }) => {
+      listRepoViewerIds.mockReturnValueOnce(people('ann', 'ben'));
+      await beforeAccessChange('connection', TX);
+      expect(listRepoViewerIds).toHaveBeenLastCalledWith('connection', TX);
+      // Not before the commit.
+      expect(publishToUsers).not.toHaveBeenCalled();
+      listRepoViewerIds.mockReturnValueOnce(people('ben', 'cat'));
+      return 'done';
+    });
+    await service.update('acme', 'WEB', 'alice', { notifyChannelId: 'channel' });
+    expect(publishToUsers).toHaveBeenCalledExactlyOnceWith(['ann', 'ben', 'cat'], EVENT, ALL);
+  });
+
+  it('sends it to those who saw the repository before a disconnect', async () => {
+    const { service, repository, listRepoViewerIds, publishToUsers } = test;
+    repository.disconnect.mockImplementationOnce(async (_scope, _canManage, note) => {
+      listRepoViewerIds.mockReturnValueOnce(people('ann'));
+      await note('connection', TX);
+      return 'done';
+    });
+    await service.disconnect('acme', 'WEB', 'alice');
+    expect(publishToUsers).toHaveBeenCalledExactlyOnceWith(['ann'], EVENT, ALL);
+  });
+
+  it('sends nothing when nobody loses or gets the repository, or the change is refused', async () => {
+    const { service, repository, publishToUsers } = test;
+    await service.update('acme', 'WEB', 'alice', { rules: { prMergedToDone: false }, repoId: '7' });
+    await service.disconnect('acme', 'WEB', 'alice');
+    repository.update.mockImplementationOnce(async (_scope, _changes, { beforeAccessChange }) => {
+      await beforeAccessChange('connection', TX);
+      return 'not_connected';
+    });
+    await refusal(service.update('acme', 'WEB', 'alice', { notifyChannelId: 'channel' }));
+    expect(publishToUsers).not.toHaveBeenCalled();
+  });
+
+  it('still tells those from before, and answers, when the second list cannot be read', async () => {
+    const { service, repository, listRepoViewerIds, publishToUsers } = test;
+    const error = vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    repository.update.mockImplementationOnce(async (_scope, _changes, { beforeAccessChange }) => {
+      listRepoViewerIds.mockReturnValueOnce(people('ann'));
+      await beforeAccessChange('connection', TX);
+      listRepoViewerIds.mockRejectedValueOnce(new Error('down'));
+      return 'done';
+    });
+    await expect(
+      service.update('acme', 'WEB', 'alice', { notifyChannelId: 'channel' }),
+    ).resolves.toBeUndefined();
+    expect(publishToUsers).toHaveBeenCalledExactlyOnceWith(['ann'], EVENT, ALL);
+    expect(error).toHaveBeenCalledOnce();
+    error.mockRestore();
   });
 });

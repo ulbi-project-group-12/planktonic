@@ -9,6 +9,7 @@ import { type GithubDelivery, GithubDeliveryIgnored } from '../github-events.js'
 import type { PullRequestMessageService } from './pull-request-message.service.js';
 import { PullRequestEventsHandler } from './pull-request-events.handler.js';
 import type { PullRequestsRepository } from './pull-requests.repository.js';
+import type { TaskPullRequestsNotifier } from './task-pull-requests.notifier.js';
 
 const TITLE = 'Update the README';
 const BODY = 'This is a pretty simple change that we need to pull into master.';
@@ -24,7 +25,12 @@ const MOVED = {
   column: { id: 'review', name: 'Review', category: 'REVIEW' },
 };
 
-function setup(applied: boolean | null = true, dropped = 0, noColumn = false) {
+function setup(
+  applied: boolean | null = true,
+  dropped = 0,
+  noColumn = false,
+  retryOf: Date | null = null,
+) {
   const links = { driving: [], newlyDriving: [], changed: ['task'], dropped };
   const applyEvent = vi.fn(() =>
     Promise.resolve(
@@ -35,7 +41,7 @@ function setup(applied: boolean | null = true, dropped = 0, noColumn = false) {
             projectRepoId: 'connection',
             projectId: 'project-1',
             pullRequestId: 'record',
-            retryOf: null,
+            retryOf,
             beforeConnection: false,
             links,
             moves: { moved: ['task-1'], noColumn },
@@ -49,8 +55,13 @@ function setup(applied: boolean | null = true, dropped = 0, noColumn = false) {
   const realtime = { publishToTaskReaders: publish } as unknown as RealtimePublisher;
   const sync = vi.fn(() => Promise.resolve());
   const messages = { sync } as unknown as PullRequestMessageService;
+  const changed = vi.fn(() => Promise.resolve());
+  const allChanged = vi.fn(() => Promise.resolve());
+  const tasks = { changed, allChanged } as unknown as TaskPullRequestsNotifier;
   return {
-    handler: new PullRequestEventsHandler(repository, moves, messages, realtime),
+    handler: new PullRequestEventsHandler(repository, moves, messages, realtime, tasks),
+    changed,
+    allChanged,
     applyEvent,
     findMovedTasks,
     publish,
@@ -151,6 +162,45 @@ describe('PullRequestEventsHandler', () => {
     const { handler, sync } = setup(null);
     await expect(handler.handle(delivery())).rejects.toBeInstanceOf(GithubDeliveryIgnored);
     expect(sync).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['applied', true, null, 1],
+    ['older than the record', false, null, 0],
+    ['of a repository nobody connected', null, null, 0],
+  ])('tells the open tasks when the event is %s (UL-333)', async (_, applied, retryOf, times) => {
+    const { handler, applyEvent, changed, allChanged } = setup(applied, 0, false, retryOf);
+    await handler.handle(delivery()).catch((error: unknown) => {
+      expect(error).toBeInstanceOf(GithubDeliveryIgnored);
+    });
+    expect(allChanged).not.toHaveBeenCalled();
+    expect(changed).toHaveBeenCalledTimes(times);
+    if (times === 0) return;
+    expect(changed).toHaveBeenCalledWith(
+      expect.objectContaining({ projectRepoId: 'connection', projectId: 'project-1' }),
+      ['record'],
+      // The tasks it is not linked to any more are among them.
+      ['task'],
+    );
+    expect(changed.mock.invocationCallOrder[0]).toBeGreaterThan(
+      applyEvent.mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it('tells every open task of the project in a retry: which links it took away is not known', async () => {
+    const { handler, changed, allChanged } = setup(false, 0, false, new Date());
+    await handler.handle(delivery());
+    expect(changed).not.toHaveBeenCalled();
+    expect(allChanged).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ projectRepoId: 'connection', projectId: 'project-1' }),
+    );
+  });
+
+  it('changes the message first, and fails when the open tasks could not be told', async () => {
+    const { handler, changed, sync } = setup();
+    changed.mockRejectedValueOnce(new Error('stopped'));
+    await expect(handler.handle(delivery())).rejects.toThrow('stopped');
+    expect(sync).toHaveBeenCalledOnce();
   });
 
   it('rethrows a database error without its text, which can quote the title', async () => {

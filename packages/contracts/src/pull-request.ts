@@ -33,3 +33,35 @@ export const PullRequestSummarySchema = z.object({
 });
 
 export type PullRequestSummary = z.infer<typeof PullRequestSummarySchema>;
+
+/** Where a pull request names a task. `MANUAL`: its text does not, a person linked the two. */
+export const PullRequestLinkSourceSchema = z.enum([
+  'BODY_CLOSES',
+  'TITLE',
+  'BRANCH',
+  'BODY',
+  'MANUAL',
+]);
+
+export type PullRequestLinkSource = z.infer<typeof PullRequestLinkSourceSchema>;
+
+/** A pull request linked to a task (UL-333). */
+export const TaskPullRequestSchema = PullRequestSummarySchema.extend({
+  source: PullRequestLinkSourceSchema,
+  /** False: it only shows on the task and never moves it. */
+  drives: z.boolean(),
+  /** A person made the link, so it stays when the text does not name the task. */
+  manual: z.boolean(),
+});
+
+export type TaskPullRequest = z.infer<typeof TaskPullRequestSchema>;
+
+/**
+ * `GET …/tasks/:taskKey/pull-requests`, by number. Also empty for a reader of the task who may not
+ * see the repository, and nothing in the answer tells the two apart.
+ */
+export const ListTaskPullRequestsResponseSchema = z.object({
+  pullRequests: z.array(TaskPullRequestSchema),
+});
+
+export type ListTaskPullRequestsResponse = z.infer<typeof ListTaskPullRequestsResponseSchema>;

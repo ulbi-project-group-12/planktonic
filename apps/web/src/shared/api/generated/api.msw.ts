@@ -841,6 +841,11 @@ import type {
   TaskMove404,
   TaskMove409,
   TaskMoveBody,
+  TaskPullRequestsList200,
+  TaskPullRequestsList400,
+  TaskPullRequestsList401,
+  TaskPullRequestsList403,
+  TaskPullRequestsList404,
   TaskUpdate200,
   TaskUpdate400,
   TaskUpdate401,
@@ -10228,243 +10233,81 @@ export const getGithubDisconnectRepositoryResponseMock404 = (
   ...overrideResponse,
 });
 
-export const getHealthLiveResponseMock = (
-  overrideResponse: Partial<Extract<HealthLive200, object>> = {},
-): HealthLive200 => ({
-  status: faker.helpers.arrayElement(['ok'] as const),
-  info: {},
-  error: {},
-  details: {},
-  instanceId: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
-
-export const getHealthLiveResponseMock200 = (
-  overrideResponse: Partial<Extract<HealthLive200, object>> = {},
-): HealthLive200 => ({
-  status: faker.helpers.arrayElement(['ok'] as const),
-  info: {},
-  error: {},
-  details: {},
-  instanceId: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
-
-export const getHealthReadyResponseMock = (
-  overrideResponse: Partial<Extract<HealthReady200, object>> = {},
-): HealthReady200 => ({
-  status: faker.helpers.arrayElement([
-    faker.helpers.arrayElement(['ok', 'degraded'] as const),
-    undefined,
-  ]),
-  info: faker.helpers.arrayElement([
-    {
-      [faker.string.alphanumeric(5)]: {
-        status: faker.helpers.arrayElement(['up', 'degraded', 'down'] as const),
-        responseTime: faker.helpers.arrayElement([
-          faker.number.float({ fractionDigits: 2 }),
-          undefined,
-        ]),
-      },
-    },
-    null,
-  ]),
-  error: faker.helpers.arrayElement([
-    {
-      [faker.string.alphanumeric(5)]: {
-        status: faker.helpers.arrayElement(['up', 'degraded', 'down'] as const),
-        responseTime: faker.helpers.arrayElement([
-          faker.number.float({ fractionDigits: 2 }),
-          undefined,
-        ]),
-      },
-    },
-    null,
-  ]),
-  details: faker.helpers.arrayElement([
-    {
-      [faker.string.alphanumeric(5)]: {
-        status: faker.helpers.arrayElement(['up', 'degraded', 'down'] as const),
-        responseTime: faker.helpers.arrayElement([
-          faker.number.float({ fractionDigits: 2 }),
-          undefined,
-        ]),
-      },
-    },
-    undefined,
-  ]),
-  ...overrideResponse,
-});
-
-export const getHealthReadyResponseMock200 = (
-  overrideResponse: Partial<Extract<HealthReady200, object>> = {},
-): HealthReady200 => ({
-  status: faker.helpers.arrayElement([
-    faker.helpers.arrayElement(['ok', 'degraded'] as const),
-    undefined,
-  ]),
-  info: faker.helpers.arrayElement([
-    {
-      [faker.string.alphanumeric(5)]: {
-        status: faker.helpers.arrayElement(['up', 'degraded', 'down'] as const),
-        responseTime: faker.helpers.arrayElement([
-          faker.number.float({ fractionDigits: 2 }),
-          undefined,
-        ]),
-      },
-    },
-    null,
-  ]),
-  error: faker.helpers.arrayElement([
-    {
-      [faker.string.alphanumeric(5)]: {
-        status: faker.helpers.arrayElement(['up', 'degraded', 'down'] as const),
-        responseTime: faker.helpers.arrayElement([
-          faker.number.float({ fractionDigits: 2 }),
-          undefined,
-        ]),
-      },
-    },
-    null,
-  ]),
-  details: faker.helpers.arrayElement([
-    {
-      [faker.string.alphanumeric(5)]: {
-        status: faker.helpers.arrayElement(['up', 'degraded', 'down'] as const),
-        responseTime: faker.helpers.arrayElement([
-          faker.number.float({ fractionDigits: 2 }),
-          undefined,
-        ]),
-      },
-    },
-    undefined,
-  ]),
-  ...overrideResponse,
-});
-
-export const getHealthReadyResponseMock503 = (
-  overrideResponse: Partial<Extract<HealthReady503, object>> = {},
-): HealthReady503 => ({
-  status: faker.helpers.arrayElement([
-    faker.helpers.arrayElement(['error', 'shutting_down'] as const),
-    undefined,
-  ]),
-  info: faker.helpers.arrayElement([
-    {
-      [faker.string.alphanumeric(5)]: {
-        status: faker.helpers.arrayElement(['up', 'degraded', 'down'] as const),
-        responseTime: faker.helpers.arrayElement([
-          faker.number.float({ fractionDigits: 2 }),
-          undefined,
-        ]),
-      },
-    },
-    null,
-  ]),
-  error: faker.helpers.arrayElement([
-    {
-      [faker.string.alphanumeric(5)]: {
-        status: faker.helpers.arrayElement(['up', 'degraded', 'down'] as const),
-        responseTime: faker.helpers.arrayElement([
-          faker.number.float({ fractionDigits: 2 }),
-          undefined,
-        ]),
-      },
-    },
-    null,
-  ]),
-  details: faker.helpers.arrayElement([
-    {
-      [faker.string.alphanumeric(5)]: {
-        status: faker.helpers.arrayElement(['up', 'degraded', 'down'] as const),
-        responseTime: faker.helpers.arrayElement([
-          faker.number.float({ fractionDigits: 2 }),
-          undefined,
-        ]),
-      },
-    },
-    undefined,
-  ]),
-  ...overrideResponse,
-});
-
-export const getMentionListMineResponseMock = (
-  overrideResponse: Partial<Extract<MentionListMine200, object>> = {},
-): MentionListMine200 => ({
-  items: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-    id: faker.string.uuid(),
-    kind: faker.helpers.arrayElement(['USER', 'HERE'] as const),
-    createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    message: {
-      id: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      seq: faker.helpers.arrayElement([
-        (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
-        null,
-      ]),
-      threadRootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
-      excerpt: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      author: {
-        id: faker.string.uuid(),
-        name: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      },
-    },
-    channel: {
-      id: faker.string.uuid(),
-      name: faker.helpers.arrayElement([
+export const getTaskPullRequestsListResponseMock = (
+  overrideResponse: Partial<Extract<TaskPullRequestsList200, object>> = {},
+): TaskPullRequestsList200 => ({
+  pullRequests: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      number: faker.number.int({ min: 1, max: 9007199254740991 }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      url: faker.internet.url(),
+      authorLogin: faker.helpers.arrayElement([
         faker.string.alpha({ length: { min: 10, max: 20 } }),
         null,
       ]),
-      type: faker.helpers.arrayElement(['PUBLIC', 'PRIVATE', 'DM', 'GROUP'] as const),
-    },
-  })),
-  nextCursor: faker.helpers.arrayElement([
-    faker.string.alpha({ length: { min: 10, max: 20 } }),
-    null,
-  ]),
+      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+      ciState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+        null,
+      ]),
+      reviewState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+        null,
+      ]),
+      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+      source: faker.helpers.arrayElement([
+        'BODY_CLOSES',
+        'TITLE',
+        'BRANCH',
+        'BODY',
+        'MANUAL',
+      ] as const),
+      drives: faker.datatype.boolean(),
+      manual: faker.datatype.boolean(),
+    }),
+  ),
   ...overrideResponse,
 });
 
-export const getMentionListMineResponseMock200 = (
-  overrideResponse: Partial<Extract<MentionListMine200, object>> = {},
-): MentionListMine200 => ({
-  items: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-    id: faker.string.uuid(),
-    kind: faker.helpers.arrayElement(['USER', 'HERE'] as const),
-    createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    message: {
-      id: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      seq: faker.helpers.arrayElement([
-        (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
-        null,
-      ]),
-      threadRootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
-      excerpt: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      author: {
-        id: faker.string.uuid(),
-        name: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      },
-    },
-    channel: {
-      id: faker.string.uuid(),
-      name: faker.helpers.arrayElement([
+export const getTaskPullRequestsListResponseMock200 = (
+  overrideResponse: Partial<Extract<TaskPullRequestsList200, object>> = {},
+): TaskPullRequestsList200 => ({
+  pullRequests: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      number: faker.number.int({ min: 1, max: 9007199254740991 }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      url: faker.internet.url(),
+      authorLogin: faker.helpers.arrayElement([
         faker.string.alpha({ length: { min: 10, max: 20 } }),
         null,
       ]),
-      type: faker.helpers.arrayElement(['PUBLIC', 'PRIVATE', 'DM', 'GROUP'] as const),
-    },
-  })),
-  nextCursor: faker.helpers.arrayElement([
-    faker.string.alpha({ length: { min: 10, max: 20 } }),
-    null,
-  ]),
+      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+      ciState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+        null,
+      ]),
+      reviewState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+        null,
+      ]),
+      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+      source: faker.helpers.arrayElement([
+        'BODY_CLOSES',
+        'TITLE',
+        'BRANCH',
+        'BODY',
+        'MANUAL',
+      ] as const),
+      drives: faker.datatype.boolean(),
+      manual: faker.datatype.boolean(),
+    }),
+  ),
   ...overrideResponse,
 });
 
-export const getMentionListMineResponseMock400 = (
-  overrideResponse: Partial<Extract<MentionListMine400, object>> = {},
-): MentionListMine400 => ({
+export const getTaskPullRequestsListResponseMock400 = (
+  overrideResponse: Partial<Extract<TaskPullRequestsList400, object>> = {},
+): TaskPullRequestsList400 => ({
   statusCode: faker.helpers.arrayElement([400] as const),
   code: faker.helpers.arrayElement(['validation.failed'] as const),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
@@ -10489,271 +10332,18 @@ export const getMentionListMineResponseMock400 = (
   ...overrideResponse,
 });
 
-export const getMentionListMineResponseMock401 = (
-  overrideResponse: Partial<Extract<MentionListMine401, object>> = {},
-): MentionListMine401 => ({
+export const getTaskPullRequestsListResponseMock401 = (
+  overrideResponse: Partial<Extract<TaskPullRequestsList401, object>> = {},
+): TaskPullRequestsList401 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   ...overrideResponse,
 });
 
-export const getMentionListMineResponseMock404 = (
-  overrideResponse: Partial<Extract<MentionListMine404, object>> = {},
-): MentionListMine404 => ({
-  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
-  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-  params: faker.helpers.arrayElement([
-    {
-      ...{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 10, max: 20 } }),
-          faker.number.float({ fractionDigits: 2 }),
-        ]),
-      },
-    },
-    undefined,
-  ]),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
-
-export const getMessagesCreateResponseMock = (
-  overrideResponse: Partial<Extract<MessagesCreate201, object>> = {},
-): MessagesCreate201 => ({
-  id: faker.string.uuid(),
-  channelId: faker.string.uuid(),
-  authorId: faker.string.uuid(),
-  clientMsgId: faker.string.uuid(),
-  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-  version: faker.number.int({ min: 1, max: 9007199254740991 }),
-  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
-  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
-  deletedByModerator: faker.datatype.boolean(),
-  tasks: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
-    })),
-    undefined,
-  ]),
-  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
-  thread: faker.helpers.arrayElement([
-    {
-      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
-      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-      recentReplierIds: Array.from(
-        { length: faker.number.int({ min: 1, max: 3 }) },
-        (_, i) => i + 1,
-      ).map(() => faker.string.uuid()),
-    },
-    undefined,
-  ]),
-  attachments: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      fileId: faker.string.uuid(),
-      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      size: faker.number.int({ min: 0, max: 9007199254740991 }),
-      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
-      width: faker.helpers.arrayElement([
-        faker.number.int({ min: 1, max: 9007199254740991 }),
-        null,
-      ]),
-      height: faker.helpers.arrayElement([
-        faker.number.int({ min: 1, max: 9007199254740991 }),
-        null,
-      ]),
-    })),
-    undefined,
-  ]),
-  forwarded: faker.helpers.arrayElement([
-    {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    },
-    undefined,
-  ]),
-  reactions: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
-      count: faker.number.int({ min: 1, max: 9007199254740991 }),
-      mine: faker.datatype.boolean(),
-    })),
-    undefined,
-  ]),
-  pullRequest: faker.helpers.arrayElement([
-    {
-      number: faker.number.int({ min: 1, max: 9007199254740991 }),
-      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      url: faker.internet.url(),
-      authorLogin: faker.helpers.arrayElement([
-        faker.string.alpha({ length: { min: 10, max: 20 } }),
-        null,
-      ]),
-      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
-      ciState: faker.helpers.arrayElement([
-        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
-        null,
-      ]),
-      reviewState: faker.helpers.arrayElement([
-        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
-        null,
-      ]),
-      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
-    },
-    undefined,
-  ]),
-  ...overrideResponse,
-});
-
-export const getMessagesCreateResponseMock201 = (
-  overrideResponse: Partial<Extract<MessagesCreate201, object>> = {},
-): MessagesCreate201 => ({
-  id: faker.string.uuid(),
-  channelId: faker.string.uuid(),
-  authorId: faker.string.uuid(),
-  clientMsgId: faker.string.uuid(),
-  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-  version: faker.number.int({ min: 1, max: 9007199254740991 }),
-  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
-  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
-  deletedByModerator: faker.datatype.boolean(),
-  tasks: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
-    })),
-    undefined,
-  ]),
-  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
-  thread: faker.helpers.arrayElement([
-    {
-      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
-      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-      recentReplierIds: Array.from(
-        { length: faker.number.int({ min: 1, max: 3 }) },
-        (_, i) => i + 1,
-      ).map(() => faker.string.uuid()),
-    },
-    undefined,
-  ]),
-  attachments: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      fileId: faker.string.uuid(),
-      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      size: faker.number.int({ min: 0, max: 9007199254740991 }),
-      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
-      width: faker.helpers.arrayElement([
-        faker.number.int({ min: 1, max: 9007199254740991 }),
-        null,
-      ]),
-      height: faker.helpers.arrayElement([
-        faker.number.int({ min: 1, max: 9007199254740991 }),
-        null,
-      ]),
-    })),
-    undefined,
-  ]),
-  forwarded: faker.helpers.arrayElement([
-    {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    },
-    undefined,
-  ]),
-  reactions: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
-      count: faker.number.int({ min: 1, max: 9007199254740991 }),
-      mine: faker.datatype.boolean(),
-    })),
-    undefined,
-  ]),
-  pullRequest: faker.helpers.arrayElement([
-    {
-      number: faker.number.int({ min: 1, max: 9007199254740991 }),
-      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      url: faker.internet.url(),
-      authorLogin: faker.helpers.arrayElement([
-        faker.string.alpha({ length: { min: 10, max: 20 } }),
-        null,
-      ]),
-      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
-      ciState: faker.helpers.arrayElement([
-        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
-        null,
-      ]),
-      reviewState: faker.helpers.arrayElement([
-        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
-        null,
-      ]),
-      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
-    },
-    undefined,
-  ]),
-  ...overrideResponse,
-});
-
-export const getMessagesCreateResponseMock400 = (): MessagesCreate400 =>
-  faker.helpers.arrayElement([
-    {
-      statusCode: faker.helpers.arrayElement([400] as const),
-      code: faker.helpers.arrayElement(['validation.failed'] as const),
-      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
-        () => ({
-          path: faker.string.alpha({ length: { min: 10, max: 20 } }),
-          code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-          params: faker.helpers.arrayElement([
-            {
-              ...{
-                [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-                  faker.string.alpha({ length: { min: 10, max: 20 } }),
-                  faker.number.float({ fractionDigits: 2 }),
-                ]),
-              },
-            },
-            undefined,
-          ]),
-          message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-        }),
-      ),
-    },
-    {
-      statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
-      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-      params: faker.helpers.arrayElement([
-        {
-          ...{
-            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-              faker.string.alpha({ length: { min: 10, max: 20 } }),
-              faker.number.float({ fractionDigits: 2 }),
-            ]),
-          },
-        },
-        undefined,
-      ]),
-      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-    },
-  ]);
-
-export const getMessagesCreateResponseMock403 = (
-  overrideResponse: Partial<Extract<MessagesCreate403, object>> = {},
-): MessagesCreate403 => ({
+export const getTaskPullRequestsListResponseMock403 = (
+  overrideResponse: Partial<Extract<TaskPullRequestsList403, object>> = {},
+): TaskPullRequestsList403 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -10772,1308 +10362,9 @@ export const getMessagesCreateResponseMock403 = (
   ...overrideResponse,
 });
 
-export const getMessagesCreateResponseMock404 = (
-  overrideResponse: Partial<Extract<MessagesCreate404, object>> = {},
-): MessagesCreate404 => ({
-  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
-  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-  params: faker.helpers.arrayElement([
-    {
-      ...{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 10, max: 20 } }),
-          faker.number.float({ fractionDigits: 2 }),
-        ]),
-      },
-    },
-    undefined,
-  ]),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
-
-export const getMessagesCreateResponseMock409 = (
-  overrideResponse: Partial<Extract<MessagesCreate409, object>> = {},
-): MessagesCreate409 => ({
-  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
-  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-  params: faker.helpers.arrayElement([
-    {
-      ...{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 10, max: 20 } }),
-          faker.number.float({ fractionDigits: 2 }),
-        ]),
-      },
-    },
-    undefined,
-  ]),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
-
-export const getMessagesCreateResponseMock429 = (
-  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
-): RateLimitedResponse => ({
-  statusCode: faker.helpers.arrayElement([429] as const),
-  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
-  ...overrideResponse,
-});
-
-export const getMessagesListResponseMock = (
-  overrideResponse: Partial<Extract<MessagesList200, object>> = {},
-): MessagesList200 => ({
-  messages: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
-    () => ({
-      id: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      authorId: faker.string.uuid(),
-      clientMsgId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-      version: faker.number.int({ min: 1, max: 9007199254740991 }),
-      editedAt: faker.helpers.arrayElement([
-        faker.date.past().toISOString().slice(0, 19) + 'Z',
-        null,
-      ]),
-      deletedAt: faker.helpers.arrayElement([
-        faker.date.past().toISOString().slice(0, 19) + 'Z',
-        null,
-      ]),
-      deletedByModerator: faker.datatype.boolean(),
-      tasks: faker.helpers.arrayElement([
-        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-          key: faker.string.alpha({ length: { min: 10, max: 20 } }),
-          projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
-          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
-          status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
-        })),
-        undefined,
-      ]),
-      seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
-      thread: faker.helpers.arrayElement([
-        {
-          replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
-          lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-          recentReplierIds: Array.from(
-            { length: faker.number.int({ min: 1, max: 3 }) },
-            (_, i) => i + 1,
-          ).map(() => faker.string.uuid()),
-        },
-        undefined,
-      ]),
-      attachments: faker.helpers.arrayElement([
-        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-          fileId: faker.string.uuid(),
-          name: faker.string.alpha({ length: { min: 10, max: 20 } }),
-          mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
-          size: faker.number.int({ min: 0, max: 9007199254740991 }),
-          status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
-          width: faker.helpers.arrayElement([
-            faker.number.int({ min: 1, max: 9007199254740991 }),
-            null,
-          ]),
-          height: faker.helpers.arrayElement([
-            faker.number.int({ min: 1, max: 9007199254740991 }),
-            null,
-          ]),
-        })),
-        undefined,
-      ]),
-      forwarded: faker.helpers.arrayElement([
-        {
-          messageId: faker.string.uuid(),
-          channelId: faker.string.uuid(),
-          body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-          createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-        },
-        undefined,
-      ]),
-      reactions: faker.helpers.arrayElement([
-        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-          emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
-          count: faker.number.int({ min: 1, max: 9007199254740991 }),
-          mine: faker.datatype.boolean(),
-        })),
-        undefined,
-      ]),
-      pullRequest: faker.helpers.arrayElement([
-        {
-          number: faker.number.int({ min: 1, max: 9007199254740991 }),
-          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
-          url: faker.internet.url(),
-          authorLogin: faker.helpers.arrayElement([
-            faker.string.alpha({ length: { min: 10, max: 20 } }),
-            null,
-          ]),
-          state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
-          ciState: faker.helpers.arrayElement([
-            faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
-            null,
-          ]),
-          reviewState: faker.helpers.arrayElement([
-            faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
-            null,
-          ]),
-          reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
-        },
-        undefined,
-      ]),
-    }),
-  ),
-  hasMore: faker.datatype.boolean(),
-  hasMoreAfter: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
-  ...overrideResponse,
-});
-
-export const getMessagesListResponseMock200 = (
-  overrideResponse: Partial<Extract<MessagesList200, object>> = {},
-): MessagesList200 => ({
-  messages: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
-    () => ({
-      id: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      authorId: faker.string.uuid(),
-      clientMsgId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-      version: faker.number.int({ min: 1, max: 9007199254740991 }),
-      editedAt: faker.helpers.arrayElement([
-        faker.date.past().toISOString().slice(0, 19) + 'Z',
-        null,
-      ]),
-      deletedAt: faker.helpers.arrayElement([
-        faker.date.past().toISOString().slice(0, 19) + 'Z',
-        null,
-      ]),
-      deletedByModerator: faker.datatype.boolean(),
-      tasks: faker.helpers.arrayElement([
-        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-          key: faker.string.alpha({ length: { min: 10, max: 20 } }),
-          projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
-          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
-          status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
-        })),
-        undefined,
-      ]),
-      seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
-      thread: faker.helpers.arrayElement([
-        {
-          replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
-          lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-          recentReplierIds: Array.from(
-            { length: faker.number.int({ min: 1, max: 3 }) },
-            (_, i) => i + 1,
-          ).map(() => faker.string.uuid()),
-        },
-        undefined,
-      ]),
-      attachments: faker.helpers.arrayElement([
-        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-          fileId: faker.string.uuid(),
-          name: faker.string.alpha({ length: { min: 10, max: 20 } }),
-          mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
-          size: faker.number.int({ min: 0, max: 9007199254740991 }),
-          status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
-          width: faker.helpers.arrayElement([
-            faker.number.int({ min: 1, max: 9007199254740991 }),
-            null,
-          ]),
-          height: faker.helpers.arrayElement([
-            faker.number.int({ min: 1, max: 9007199254740991 }),
-            null,
-          ]),
-        })),
-        undefined,
-      ]),
-      forwarded: faker.helpers.arrayElement([
-        {
-          messageId: faker.string.uuid(),
-          channelId: faker.string.uuid(),
-          body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-          createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-        },
-        undefined,
-      ]),
-      reactions: faker.helpers.arrayElement([
-        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-          emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
-          count: faker.number.int({ min: 1, max: 9007199254740991 }),
-          mine: faker.datatype.boolean(),
-        })),
-        undefined,
-      ]),
-      pullRequest: faker.helpers.arrayElement([
-        {
-          number: faker.number.int({ min: 1, max: 9007199254740991 }),
-          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
-          url: faker.internet.url(),
-          authorLogin: faker.helpers.arrayElement([
-            faker.string.alpha({ length: { min: 10, max: 20 } }),
-            null,
-          ]),
-          state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
-          ciState: faker.helpers.arrayElement([
-            faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
-            null,
-          ]),
-          reviewState: faker.helpers.arrayElement([
-            faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
-            null,
-          ]),
-          reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
-        },
-        undefined,
-      ]),
-    }),
-  ),
-  hasMore: faker.datatype.boolean(),
-  hasMoreAfter: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
-  ...overrideResponse,
-});
-
-export const getMessagesListResponseMock400 = (
-  overrideResponse: Partial<Extract<MessagesList400, object>> = {},
-): MessagesList400 => ({
-  statusCode: faker.helpers.arrayElement([400] as const),
-  code: faker.helpers.arrayElement(['validation.failed'] as const),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
-    () => ({
-      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-      params: faker.helpers.arrayElement([
-        {
-          ...{
-            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-              faker.string.alpha({ length: { min: 10, max: 20 } }),
-              faker.number.float({ fractionDigits: 2 }),
-            ]),
-          },
-        },
-        undefined,
-      ]),
-      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-    }),
-  ),
-  ...overrideResponse,
-});
-
-export const getMessagesListResponseMock404 = (
-  overrideResponse: Partial<Extract<MessagesList404, object>> = {},
-): MessagesList404 => ({
-  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
-  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-  params: faker.helpers.arrayElement([
-    {
-      ...{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 10, max: 20 } }),
-          faker.number.float({ fractionDigits: 2 }),
-        ]),
-      },
-    },
-    undefined,
-  ]),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
-
-export const getMessagesForwardResponseMock = (
-  overrideResponse: Partial<Extract<MessagesForward201, object>> = {},
-): MessagesForward201 => ({
-  id: faker.string.uuid(),
-  channelId: faker.string.uuid(),
-  authorId: faker.string.uuid(),
-  clientMsgId: faker.string.uuid(),
-  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-  version: faker.number.int({ min: 1, max: 9007199254740991 }),
-  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
-  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
-  deletedByModerator: faker.datatype.boolean(),
-  tasks: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
-    })),
-    undefined,
-  ]),
-  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
-  thread: faker.helpers.arrayElement([
-    {
-      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
-      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-      recentReplierIds: Array.from(
-        { length: faker.number.int({ min: 1, max: 3 }) },
-        (_, i) => i + 1,
-      ).map(() => faker.string.uuid()),
-    },
-    undefined,
-  ]),
-  attachments: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      fileId: faker.string.uuid(),
-      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      size: faker.number.int({ min: 0, max: 9007199254740991 }),
-      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
-      width: faker.helpers.arrayElement([
-        faker.number.int({ min: 1, max: 9007199254740991 }),
-        null,
-      ]),
-      height: faker.helpers.arrayElement([
-        faker.number.int({ min: 1, max: 9007199254740991 }),
-        null,
-      ]),
-    })),
-    undefined,
-  ]),
-  forwarded: faker.helpers.arrayElement([
-    {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    },
-    undefined,
-  ]),
-  reactions: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
-      count: faker.number.int({ min: 1, max: 9007199254740991 }),
-      mine: faker.datatype.boolean(),
-    })),
-    undefined,
-  ]),
-  pullRequest: faker.helpers.arrayElement([
-    {
-      number: faker.number.int({ min: 1, max: 9007199254740991 }),
-      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      url: faker.internet.url(),
-      authorLogin: faker.helpers.arrayElement([
-        faker.string.alpha({ length: { min: 10, max: 20 } }),
-        null,
-      ]),
-      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
-      ciState: faker.helpers.arrayElement([
-        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
-        null,
-      ]),
-      reviewState: faker.helpers.arrayElement([
-        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
-        null,
-      ]),
-      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
-    },
-    undefined,
-  ]),
-  ...overrideResponse,
-});
-
-export const getMessagesForwardResponseMock201 = (
-  overrideResponse: Partial<Extract<MessagesForward201, object>> = {},
-): MessagesForward201 => ({
-  id: faker.string.uuid(),
-  channelId: faker.string.uuid(),
-  authorId: faker.string.uuid(),
-  clientMsgId: faker.string.uuid(),
-  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-  version: faker.number.int({ min: 1, max: 9007199254740991 }),
-  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
-  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
-  deletedByModerator: faker.datatype.boolean(),
-  tasks: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
-    })),
-    undefined,
-  ]),
-  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
-  thread: faker.helpers.arrayElement([
-    {
-      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
-      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-      recentReplierIds: Array.from(
-        { length: faker.number.int({ min: 1, max: 3 }) },
-        (_, i) => i + 1,
-      ).map(() => faker.string.uuid()),
-    },
-    undefined,
-  ]),
-  attachments: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      fileId: faker.string.uuid(),
-      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      size: faker.number.int({ min: 0, max: 9007199254740991 }),
-      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
-      width: faker.helpers.arrayElement([
-        faker.number.int({ min: 1, max: 9007199254740991 }),
-        null,
-      ]),
-      height: faker.helpers.arrayElement([
-        faker.number.int({ min: 1, max: 9007199254740991 }),
-        null,
-      ]),
-    })),
-    undefined,
-  ]),
-  forwarded: faker.helpers.arrayElement([
-    {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    },
-    undefined,
-  ]),
-  reactions: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
-      count: faker.number.int({ min: 1, max: 9007199254740991 }),
-      mine: faker.datatype.boolean(),
-    })),
-    undefined,
-  ]),
-  pullRequest: faker.helpers.arrayElement([
-    {
-      number: faker.number.int({ min: 1, max: 9007199254740991 }),
-      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      url: faker.internet.url(),
-      authorLogin: faker.helpers.arrayElement([
-        faker.string.alpha({ length: { min: 10, max: 20 } }),
-        null,
-      ]),
-      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
-      ciState: faker.helpers.arrayElement([
-        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
-        null,
-      ]),
-      reviewState: faker.helpers.arrayElement([
-        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
-        null,
-      ]),
-      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
-    },
-    undefined,
-  ]),
-  ...overrideResponse,
-});
-
-export const getMessagesForwardResponseMock400 = (
-  overrideResponse: Partial<Extract<MessagesForward400, object>> = {},
-): MessagesForward400 => ({
-  statusCode: faker.helpers.arrayElement([400] as const),
-  code: faker.helpers.arrayElement(['validation.failed'] as const),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
-    () => ({
-      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-      params: faker.helpers.arrayElement([
-        {
-          ...{
-            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-              faker.string.alpha({ length: { min: 10, max: 20 } }),
-              faker.number.float({ fractionDigits: 2 }),
-            ]),
-          },
-        },
-        undefined,
-      ]),
-      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-    }),
-  ),
-  ...overrideResponse,
-});
-
-export const getMessagesForwardResponseMock403 = (
-  overrideResponse: Partial<Extract<MessagesForward403, object>> = {},
-): MessagesForward403 => ({
-  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
-  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-  params: faker.helpers.arrayElement([
-    {
-      ...{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 10, max: 20 } }),
-          faker.number.float({ fractionDigits: 2 }),
-        ]),
-      },
-    },
-    undefined,
-  ]),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
-
-export const getMessagesForwardResponseMock404 = (
-  overrideResponse: Partial<Extract<MessagesForward404, object>> = {},
-): MessagesForward404 => ({
-  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
-  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-  params: faker.helpers.arrayElement([
-    {
-      ...{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 10, max: 20 } }),
-          faker.number.float({ fractionDigits: 2 }),
-        ]),
-      },
-    },
-    undefined,
-  ]),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
-
-export const getMessagesForwardResponseMock409 = (
-  overrideResponse: Partial<Extract<MessagesForward409, object>> = {},
-): MessagesForward409 => ({
-  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
-  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-  params: faker.helpers.arrayElement([
-    {
-      ...{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 10, max: 20 } }),
-          faker.number.float({ fractionDigits: 2 }),
-        ]),
-      },
-    },
-    undefined,
-  ]),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
-
-export const getMessagesUpdateResponseMock = (
-  overrideResponse: Partial<Extract<MessagesUpdate200, object>> = {},
-): MessagesUpdate200 => ({
-  id: faker.string.uuid(),
-  channelId: faker.string.uuid(),
-  authorId: faker.string.uuid(),
-  clientMsgId: faker.string.uuid(),
-  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-  version: faker.number.int({ min: 1, max: 9007199254740991 }),
-  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
-  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
-  deletedByModerator: faker.datatype.boolean(),
-  tasks: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
-    })),
-    undefined,
-  ]),
-  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
-  thread: faker.helpers.arrayElement([
-    {
-      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
-      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-      recentReplierIds: Array.from(
-        { length: faker.number.int({ min: 1, max: 3 }) },
-        (_, i) => i + 1,
-      ).map(() => faker.string.uuid()),
-    },
-    undefined,
-  ]),
-  attachments: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      fileId: faker.string.uuid(),
-      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      size: faker.number.int({ min: 0, max: 9007199254740991 }),
-      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
-      width: faker.helpers.arrayElement([
-        faker.number.int({ min: 1, max: 9007199254740991 }),
-        null,
-      ]),
-      height: faker.helpers.arrayElement([
-        faker.number.int({ min: 1, max: 9007199254740991 }),
-        null,
-      ]),
-    })),
-    undefined,
-  ]),
-  forwarded: faker.helpers.arrayElement([
-    {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    },
-    undefined,
-  ]),
-  reactions: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
-      count: faker.number.int({ min: 1, max: 9007199254740991 }),
-      mine: faker.datatype.boolean(),
-    })),
-    undefined,
-  ]),
-  pullRequest: faker.helpers.arrayElement([
-    {
-      number: faker.number.int({ min: 1, max: 9007199254740991 }),
-      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      url: faker.internet.url(),
-      authorLogin: faker.helpers.arrayElement([
-        faker.string.alpha({ length: { min: 10, max: 20 } }),
-        null,
-      ]),
-      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
-      ciState: faker.helpers.arrayElement([
-        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
-        null,
-      ]),
-      reviewState: faker.helpers.arrayElement([
-        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
-        null,
-      ]),
-      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
-    },
-    undefined,
-  ]),
-  ...overrideResponse,
-});
-
-export const getMessagesUpdateResponseMock200 = (
-  overrideResponse: Partial<Extract<MessagesUpdate200, object>> = {},
-): MessagesUpdate200 => ({
-  id: faker.string.uuid(),
-  channelId: faker.string.uuid(),
-  authorId: faker.string.uuid(),
-  clientMsgId: faker.string.uuid(),
-  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-  version: faker.number.int({ min: 1, max: 9007199254740991 }),
-  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
-  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
-  deletedByModerator: faker.datatype.boolean(),
-  tasks: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
-    })),
-    undefined,
-  ]),
-  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
-  thread: faker.helpers.arrayElement([
-    {
-      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
-      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-      recentReplierIds: Array.from(
-        { length: faker.number.int({ min: 1, max: 3 }) },
-        (_, i) => i + 1,
-      ).map(() => faker.string.uuid()),
-    },
-    undefined,
-  ]),
-  attachments: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      fileId: faker.string.uuid(),
-      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      size: faker.number.int({ min: 0, max: 9007199254740991 }),
-      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
-      width: faker.helpers.arrayElement([
-        faker.number.int({ min: 1, max: 9007199254740991 }),
-        null,
-      ]),
-      height: faker.helpers.arrayElement([
-        faker.number.int({ min: 1, max: 9007199254740991 }),
-        null,
-      ]),
-    })),
-    undefined,
-  ]),
-  forwarded: faker.helpers.arrayElement([
-    {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    },
-    undefined,
-  ]),
-  reactions: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
-      count: faker.number.int({ min: 1, max: 9007199254740991 }),
-      mine: faker.datatype.boolean(),
-    })),
-    undefined,
-  ]),
-  pullRequest: faker.helpers.arrayElement([
-    {
-      number: faker.number.int({ min: 1, max: 9007199254740991 }),
-      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      url: faker.internet.url(),
-      authorLogin: faker.helpers.arrayElement([
-        faker.string.alpha({ length: { min: 10, max: 20 } }),
-        null,
-      ]),
-      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
-      ciState: faker.helpers.arrayElement([
-        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
-        null,
-      ]),
-      reviewState: faker.helpers.arrayElement([
-        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
-        null,
-      ]),
-      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
-    },
-    undefined,
-  ]),
-  ...overrideResponse,
-});
-
-export const getMessagesUpdateResponseMock400 = (
-  overrideResponse: Partial<Extract<MessagesUpdate400, object>> = {},
-): MessagesUpdate400 => ({
-  statusCode: faker.helpers.arrayElement([400] as const),
-  code: faker.helpers.arrayElement(['validation.failed'] as const),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
-    () => ({
-      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-      params: faker.helpers.arrayElement([
-        {
-          ...{
-            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-              faker.string.alpha({ length: { min: 10, max: 20 } }),
-              faker.number.float({ fractionDigits: 2 }),
-            ]),
-          },
-        },
-        undefined,
-      ]),
-      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-    }),
-  ),
-  ...overrideResponse,
-});
-
-export const getMessagesUpdateResponseMock403 = (
-  overrideResponse: Partial<Extract<MessagesUpdate403, object>> = {},
-): MessagesUpdate403 => ({
-  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
-  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-  params: faker.helpers.arrayElement([
-    {
-      ...{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 10, max: 20 } }),
-          faker.number.float({ fractionDigits: 2 }),
-        ]),
-      },
-    },
-    undefined,
-  ]),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
-
-export const getMessagesUpdateResponseMock404 = (
-  overrideResponse: Partial<Extract<MessagesUpdate404, object>> = {},
-): MessagesUpdate404 => ({
-  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
-  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-  params: faker.helpers.arrayElement([
-    {
-      ...{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 10, max: 20 } }),
-          faker.number.float({ fractionDigits: 2 }),
-        ]),
-      },
-    },
-    undefined,
-  ]),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
-
-export const getMessagesUpdateResponseMock409 = (
-  overrideResponse: Partial<Extract<MessagesUpdate409, object>> = {},
-): MessagesUpdate409 => ({
-  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
-  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-  params: faker.helpers.arrayElement([
-    {
-      ...{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 10, max: 20 } }),
-          faker.number.float({ fractionDigits: 2 }),
-        ]),
-      },
-    },
-    undefined,
-  ]),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
-
-export const getMessagesDeleteResponseMock = (
-  overrideResponse: Partial<Extract<MessagesDelete200, object>> = {},
-): MessagesDelete200 => ({
-  id: faker.string.uuid(),
-  channelId: faker.string.uuid(),
-  authorId: faker.string.uuid(),
-  clientMsgId: faker.string.uuid(),
-  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-  version: faker.number.int({ min: 1, max: 9007199254740991 }),
-  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
-  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
-  deletedByModerator: faker.datatype.boolean(),
-  tasks: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
-    })),
-    undefined,
-  ]),
-  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
-  thread: faker.helpers.arrayElement([
-    {
-      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
-      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-      recentReplierIds: Array.from(
-        { length: faker.number.int({ min: 1, max: 3 }) },
-        (_, i) => i + 1,
-      ).map(() => faker.string.uuid()),
-    },
-    undefined,
-  ]),
-  attachments: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      fileId: faker.string.uuid(),
-      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      size: faker.number.int({ min: 0, max: 9007199254740991 }),
-      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
-      width: faker.helpers.arrayElement([
-        faker.number.int({ min: 1, max: 9007199254740991 }),
-        null,
-      ]),
-      height: faker.helpers.arrayElement([
-        faker.number.int({ min: 1, max: 9007199254740991 }),
-        null,
-      ]),
-    })),
-    undefined,
-  ]),
-  forwarded: faker.helpers.arrayElement([
-    {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    },
-    undefined,
-  ]),
-  reactions: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
-      count: faker.number.int({ min: 1, max: 9007199254740991 }),
-      mine: faker.datatype.boolean(),
-    })),
-    undefined,
-  ]),
-  pullRequest: faker.helpers.arrayElement([
-    {
-      number: faker.number.int({ min: 1, max: 9007199254740991 }),
-      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      url: faker.internet.url(),
-      authorLogin: faker.helpers.arrayElement([
-        faker.string.alpha({ length: { min: 10, max: 20 } }),
-        null,
-      ]),
-      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
-      ciState: faker.helpers.arrayElement([
-        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
-        null,
-      ]),
-      reviewState: faker.helpers.arrayElement([
-        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
-        null,
-      ]),
-      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
-    },
-    undefined,
-  ]),
-  ...overrideResponse,
-});
-
-export const getMessagesDeleteResponseMock200 = (
-  overrideResponse: Partial<Extract<MessagesDelete200, object>> = {},
-): MessagesDelete200 => ({
-  id: faker.string.uuid(),
-  channelId: faker.string.uuid(),
-  authorId: faker.string.uuid(),
-  clientMsgId: faker.string.uuid(),
-  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-  version: faker.number.int({ min: 1, max: 9007199254740991 }),
-  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
-  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
-  deletedByModerator: faker.datatype.boolean(),
-  tasks: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
-    })),
-    undefined,
-  ]),
-  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
-  thread: faker.helpers.arrayElement([
-    {
-      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
-      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-      recentReplierIds: Array.from(
-        { length: faker.number.int({ min: 1, max: 3 }) },
-        (_, i) => i + 1,
-      ).map(() => faker.string.uuid()),
-    },
-    undefined,
-  ]),
-  attachments: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      fileId: faker.string.uuid(),
-      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      size: faker.number.int({ min: 0, max: 9007199254740991 }),
-      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
-      width: faker.helpers.arrayElement([
-        faker.number.int({ min: 1, max: 9007199254740991 }),
-        null,
-      ]),
-      height: faker.helpers.arrayElement([
-        faker.number.int({ min: 1, max: 9007199254740991 }),
-        null,
-      ]),
-    })),
-    undefined,
-  ]),
-  forwarded: faker.helpers.arrayElement([
-    {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
-      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
-    },
-    undefined,
-  ]),
-  reactions: faker.helpers.arrayElement([
-    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
-      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
-      count: faker.number.int({ min: 1, max: 9007199254740991 }),
-      mine: faker.datatype.boolean(),
-    })),
-    undefined,
-  ]),
-  pullRequest: faker.helpers.arrayElement([
-    {
-      number: faker.number.int({ min: 1, max: 9007199254740991 }),
-      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      url: faker.internet.url(),
-      authorLogin: faker.helpers.arrayElement([
-        faker.string.alpha({ length: { min: 10, max: 20 } }),
-        null,
-      ]),
-      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
-      ciState: faker.helpers.arrayElement([
-        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
-        null,
-      ]),
-      reviewState: faker.helpers.arrayElement([
-        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
-        null,
-      ]),
-      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
-    },
-    undefined,
-  ]),
-  ...overrideResponse,
-});
-
-export const getMessagesDeleteResponseMock400 = (
-  overrideResponse: Partial<Extract<MessagesDelete400, object>> = {},
-): MessagesDelete400 => ({
-  statusCode: faker.helpers.arrayElement([400] as const),
-  code: faker.helpers.arrayElement(['validation.failed'] as const),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
-    () => ({
-      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-      params: faker.helpers.arrayElement([
-        {
-          ...{
-            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-              faker.string.alpha({ length: { min: 10, max: 20 } }),
-              faker.number.float({ fractionDigits: 2 }),
-            ]),
-          },
-        },
-        undefined,
-      ]),
-      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-    }),
-  ),
-  ...overrideResponse,
-});
-
-export const getMessagesDeleteResponseMock403 = (
-  overrideResponse: Partial<Extract<MessagesDelete403, object>> = {},
-): MessagesDelete403 => ({
-  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
-  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-  params: faker.helpers.arrayElement([
-    {
-      ...{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 10, max: 20 } }),
-          faker.number.float({ fractionDigits: 2 }),
-        ]),
-      },
-    },
-    undefined,
-  ]),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
-
-export const getMessagesDeleteResponseMock404 = (
-  overrideResponse: Partial<Extract<MessagesDelete404, object>> = {},
-): MessagesDelete404 => ({
-  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
-  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-  params: faker.helpers.arrayElement([
-    {
-      ...{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 10, max: 20 } }),
-          faker.number.float({ fractionDigits: 2 }),
-        ]),
-      },
-    },
-    undefined,
-  ]),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
-
-export const getReactionsAddResponseMock = (
-  overrideResponse: Partial<Extract<ReactionsAdd200, object>> = {},
-): ReactionsAdd200 => ({
-  messageId: faker.string.uuid(),
-  reactions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
-    () => ({
-      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
-      count: faker.number.int({ min: 1, max: 9007199254740991 }),
-      mine: faker.datatype.boolean(),
-    }),
-  ),
-  ...overrideResponse,
-});
-
-export const getReactionsAddResponseMock200 = (
-  overrideResponse: Partial<Extract<ReactionsAdd200, object>> = {},
-): ReactionsAdd200 => ({
-  messageId: faker.string.uuid(),
-  reactions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
-    () => ({
-      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
-      count: faker.number.int({ min: 1, max: 9007199254740991 }),
-      mine: faker.datatype.boolean(),
-    }),
-  ),
-  ...overrideResponse,
-});
-
-export const getReactionsAddResponseMock400 = (
-  overrideResponse: Partial<Extract<ReactionsAdd400, object>> = {},
-): ReactionsAdd400 => ({
-  statusCode: faker.helpers.arrayElement([400] as const),
-  code: faker.helpers.arrayElement(['validation.failed'] as const),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
-    () => ({
-      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-      params: faker.helpers.arrayElement([
-        {
-          ...{
-            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-              faker.string.alpha({ length: { min: 10, max: 20 } }),
-              faker.number.float({ fractionDigits: 2 }),
-            ]),
-          },
-        },
-        undefined,
-      ]),
-      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-    }),
-  ),
-  ...overrideResponse,
-});
-
-export const getReactionsAddResponseMock403 = (
-  overrideResponse: Partial<Extract<ReactionsAdd403, object>> = {},
-): ReactionsAdd403 => ({
-  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
-  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-  params: faker.helpers.arrayElement([
-    {
-      ...{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 10, max: 20 } }),
-          faker.number.float({ fractionDigits: 2 }),
-        ]),
-      },
-    },
-    undefined,
-  ]),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
-
-export const getReactionsAddResponseMock404 = (
-  overrideResponse: Partial<Extract<ReactionsAdd404, object>> = {},
-): ReactionsAdd404 => ({
-  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
-  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-  params: faker.helpers.arrayElement([
-    {
-      ...{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 10, max: 20 } }),
-          faker.number.float({ fractionDigits: 2 }),
-        ]),
-      },
-    },
-    undefined,
-  ]),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
-
-export const getReactionsRemoveResponseMock = (
-  overrideResponse: Partial<Extract<ReactionsRemove200, object>> = {},
-): ReactionsRemove200 => ({
-  messageId: faker.string.uuid(),
-  reactions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
-    () => ({
-      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
-      count: faker.number.int({ min: 1, max: 9007199254740991 }),
-      mine: faker.datatype.boolean(),
-    }),
-  ),
-  ...overrideResponse,
-});
-
-export const getReactionsRemoveResponseMock200 = (
-  overrideResponse: Partial<Extract<ReactionsRemove200, object>> = {},
-): ReactionsRemove200 => ({
-  messageId: faker.string.uuid(),
-  reactions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
-    () => ({
-      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
-      count: faker.number.int({ min: 1, max: 9007199254740991 }),
-      mine: faker.datatype.boolean(),
-    }),
-  ),
-  ...overrideResponse,
-});
-
-export const getReactionsRemoveResponseMock400 = (
-  overrideResponse: Partial<Extract<ReactionsRemove400, object>> = {},
-): ReactionsRemove400 => ({
-  statusCode: faker.helpers.arrayElement([400] as const),
-  code: faker.helpers.arrayElement(['validation.failed'] as const),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
-    () => ({
-      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
-      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-      params: faker.helpers.arrayElement([
-        {
-          ...{
-            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-              faker.string.alpha({ length: { min: 10, max: 20 } }),
-              faker.number.float({ fractionDigits: 2 }),
-            ]),
-          },
-        },
-        undefined,
-      ]),
-      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-    }),
-  ),
-  ...overrideResponse,
-});
-
-export const getReactionsRemoveResponseMock403 = (
-  overrideResponse: Partial<Extract<ReactionsRemove403, object>> = {},
-): ReactionsRemove403 => ({
-  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
-  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
-  params: faker.helpers.arrayElement([
-    {
-      ...{
-        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
-          faker.string.alpha({ length: { min: 10, max: 20 } }),
-          faker.number.float({ fractionDigits: 2 }),
-        ]),
-      },
-    },
-    undefined,
-  ]),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  ...overrideResponse,
-});
-
-export const getReactionsRemoveResponseMock404 = (
-  overrideResponse: Partial<Extract<ReactionsRemove404, object>> = {},
-): ReactionsRemove404 => ({
+export const getTaskPullRequestsListResponseMock404 = (
+  overrideResponse: Partial<Extract<TaskPullRequestsList404, object>> = {},
+): TaskPullRequestsList404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -14965,6 +13256,1870 @@ export const getTaskFilesDetachResponseMock403 = (
 export const getTaskFilesDetachResponseMock404 = (
   overrideResponse: Partial<Extract<TaskFilesDetach404, object>> = {},
 ): TaskFilesDetach404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getHealthLiveResponseMock = (
+  overrideResponse: Partial<Extract<HealthLive200, object>> = {},
+): HealthLive200 => ({
+  status: faker.helpers.arrayElement(['ok'] as const),
+  info: {},
+  error: {},
+  details: {},
+  instanceId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getHealthLiveResponseMock200 = (
+  overrideResponse: Partial<Extract<HealthLive200, object>> = {},
+): HealthLive200 => ({
+  status: faker.helpers.arrayElement(['ok'] as const),
+  info: {},
+  error: {},
+  details: {},
+  instanceId: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getHealthReadyResponseMock = (
+  overrideResponse: Partial<Extract<HealthReady200, object>> = {},
+): HealthReady200 => ({
+  status: faker.helpers.arrayElement([
+    faker.helpers.arrayElement(['ok', 'degraded'] as const),
+    undefined,
+  ]),
+  info: faker.helpers.arrayElement([
+    {
+      [faker.string.alphanumeric(5)]: {
+        status: faker.helpers.arrayElement(['up', 'degraded', 'down'] as const),
+        responseTime: faker.helpers.arrayElement([
+          faker.number.float({ fractionDigits: 2 }),
+          undefined,
+        ]),
+      },
+    },
+    null,
+  ]),
+  error: faker.helpers.arrayElement([
+    {
+      [faker.string.alphanumeric(5)]: {
+        status: faker.helpers.arrayElement(['up', 'degraded', 'down'] as const),
+        responseTime: faker.helpers.arrayElement([
+          faker.number.float({ fractionDigits: 2 }),
+          undefined,
+        ]),
+      },
+    },
+    null,
+  ]),
+  details: faker.helpers.arrayElement([
+    {
+      [faker.string.alphanumeric(5)]: {
+        status: faker.helpers.arrayElement(['up', 'degraded', 'down'] as const),
+        responseTime: faker.helpers.arrayElement([
+          faker.number.float({ fractionDigits: 2 }),
+          undefined,
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getHealthReadyResponseMock200 = (
+  overrideResponse: Partial<Extract<HealthReady200, object>> = {},
+): HealthReady200 => ({
+  status: faker.helpers.arrayElement([
+    faker.helpers.arrayElement(['ok', 'degraded'] as const),
+    undefined,
+  ]),
+  info: faker.helpers.arrayElement([
+    {
+      [faker.string.alphanumeric(5)]: {
+        status: faker.helpers.arrayElement(['up', 'degraded', 'down'] as const),
+        responseTime: faker.helpers.arrayElement([
+          faker.number.float({ fractionDigits: 2 }),
+          undefined,
+        ]),
+      },
+    },
+    null,
+  ]),
+  error: faker.helpers.arrayElement([
+    {
+      [faker.string.alphanumeric(5)]: {
+        status: faker.helpers.arrayElement(['up', 'degraded', 'down'] as const),
+        responseTime: faker.helpers.arrayElement([
+          faker.number.float({ fractionDigits: 2 }),
+          undefined,
+        ]),
+      },
+    },
+    null,
+  ]),
+  details: faker.helpers.arrayElement([
+    {
+      [faker.string.alphanumeric(5)]: {
+        status: faker.helpers.arrayElement(['up', 'degraded', 'down'] as const),
+        responseTime: faker.helpers.arrayElement([
+          faker.number.float({ fractionDigits: 2 }),
+          undefined,
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getHealthReadyResponseMock503 = (
+  overrideResponse: Partial<Extract<HealthReady503, object>> = {},
+): HealthReady503 => ({
+  status: faker.helpers.arrayElement([
+    faker.helpers.arrayElement(['error', 'shutting_down'] as const),
+    undefined,
+  ]),
+  info: faker.helpers.arrayElement([
+    {
+      [faker.string.alphanumeric(5)]: {
+        status: faker.helpers.arrayElement(['up', 'degraded', 'down'] as const),
+        responseTime: faker.helpers.arrayElement([
+          faker.number.float({ fractionDigits: 2 }),
+          undefined,
+        ]),
+      },
+    },
+    null,
+  ]),
+  error: faker.helpers.arrayElement([
+    {
+      [faker.string.alphanumeric(5)]: {
+        status: faker.helpers.arrayElement(['up', 'degraded', 'down'] as const),
+        responseTime: faker.helpers.arrayElement([
+          faker.number.float({ fractionDigits: 2 }),
+          undefined,
+        ]),
+      },
+    },
+    null,
+  ]),
+  details: faker.helpers.arrayElement([
+    {
+      [faker.string.alphanumeric(5)]: {
+        status: faker.helpers.arrayElement(['up', 'degraded', 'down'] as const),
+        responseTime: faker.helpers.arrayElement([
+          faker.number.float({ fractionDigits: 2 }),
+          undefined,
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getMentionListMineResponseMock = (
+  overrideResponse: Partial<Extract<MentionListMine200, object>> = {},
+): MentionListMine200 => ({
+  items: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    id: faker.string.uuid(),
+    kind: faker.helpers.arrayElement(['USER', 'HERE'] as const),
+    createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    message: {
+      id: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      seq: faker.helpers.arrayElement([
+        (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+        null,
+      ]),
+      threadRootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      excerpt: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      author: {
+        id: faker.string.uuid(),
+        name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      },
+    },
+    channel: {
+      id: faker.string.uuid(),
+      name: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      type: faker.helpers.arrayElement(['PUBLIC', 'PRIVATE', 'DM', 'GROUP'] as const),
+    },
+  })),
+  nextCursor: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getMentionListMineResponseMock200 = (
+  overrideResponse: Partial<Extract<MentionListMine200, object>> = {},
+): MentionListMine200 => ({
+  items: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+    id: faker.string.uuid(),
+    kind: faker.helpers.arrayElement(['USER', 'HERE'] as const),
+    createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    message: {
+      id: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      seq: faker.helpers.arrayElement([
+        (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+        null,
+      ]),
+      threadRootId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      excerpt: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      author: {
+        id: faker.string.uuid(),
+        name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      },
+    },
+    channel: {
+      id: faker.string.uuid(),
+      name: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      type: faker.helpers.arrayElement(['PUBLIC', 'PRIVATE', 'DM', 'GROUP'] as const),
+    },
+  })),
+  nextCursor: faker.helpers.arrayElement([
+    faker.string.alpha({ length: { min: 10, max: 20 } }),
+    null,
+  ]),
+  ...overrideResponse,
+});
+
+export const getMentionListMineResponseMock400 = (
+  overrideResponse: Partial<Extract<MentionListMine400, object>> = {},
+): MentionListMine400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getMentionListMineResponseMock401 = (
+  overrideResponse: Partial<Extract<MentionListMine401, object>> = {},
+): MentionListMine401 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getMentionListMineResponseMock404 = (
+  overrideResponse: Partial<Extract<MentionListMine404, object>> = {},
+): MentionListMine404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getMessagesCreateResponseMock = (
+  overrideResponse: Partial<Extract<MessagesCreate201, object>> = {},
+): MessagesCreate201 => ({
+  id: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  authorId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedByModerator: faker.datatype.boolean(),
+  tasks: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    })),
+    undefined,
+  ]),
+  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  thread: faker.helpers.arrayElement([
+    {
+      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      recentReplierIds: Array.from(
+        { length: faker.number.int({ min: 1, max: 3 }) },
+        (_, i) => i + 1,
+      ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
+  attachments: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      fileId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+    })),
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    undefined,
+  ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
+    undefined,
+  ]),
+  pullRequest: faker.helpers.arrayElement([
+    {
+      number: faker.number.int({ min: 1, max: 9007199254740991 }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      url: faker.internet.url(),
+      authorLogin: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+      ciState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+        null,
+      ]),
+      reviewState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+        null,
+      ]),
+      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+    },
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getMessagesCreateResponseMock201 = (
+  overrideResponse: Partial<Extract<MessagesCreate201, object>> = {},
+): MessagesCreate201 => ({
+  id: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  authorId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedByModerator: faker.datatype.boolean(),
+  tasks: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    })),
+    undefined,
+  ]),
+  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  thread: faker.helpers.arrayElement([
+    {
+      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      recentReplierIds: Array.from(
+        { length: faker.number.int({ min: 1, max: 3 }) },
+        (_, i) => i + 1,
+      ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
+  attachments: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      fileId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+    })),
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    undefined,
+  ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
+    undefined,
+  ]),
+  pullRequest: faker.helpers.arrayElement([
+    {
+      number: faker.number.int({ min: 1, max: 9007199254740991 }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      url: faker.internet.url(),
+      authorLogin: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+      ciState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+        null,
+      ]),
+      reviewState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+        null,
+      ]),
+      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+    },
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getMessagesCreateResponseMock400 = (): MessagesCreate400 =>
+  faker.helpers.arrayElement([
+    {
+      statusCode: faker.helpers.arrayElement([400] as const),
+      code: faker.helpers.arrayElement(['validation.failed'] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+          params: faker.helpers.arrayElement([
+            {
+              ...{
+                [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+                  faker.string.alpha({ length: { min: 10, max: 20 } }),
+                  faker.number.float({ fractionDigits: 2 }),
+                ]),
+              },
+            },
+            undefined,
+          ]),
+          message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+    },
+    {
+      statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  ]);
+
+export const getMessagesCreateResponseMock403 = (
+  overrideResponse: Partial<Extract<MessagesCreate403, object>> = {},
+): MessagesCreate403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getMessagesCreateResponseMock404 = (
+  overrideResponse: Partial<Extract<MessagesCreate404, object>> = {},
+): MessagesCreate404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getMessagesCreateResponseMock409 = (
+  overrideResponse: Partial<Extract<MessagesCreate409, object>> = {},
+): MessagesCreate409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getMessagesCreateResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
+export const getMessagesListResponseMock = (
+  overrideResponse: Partial<Extract<MessagesList200, object>> = {},
+): MessagesList200 => ({
+  messages: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      authorId: faker.string.uuid(),
+      clientMsgId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      version: faker.number.int({ min: 1, max: 9007199254740991 }),
+      editedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      deletedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      deletedByModerator: faker.datatype.boolean(),
+      tasks: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+        })),
+        undefined,
+      ]),
+      seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+      thread: faker.helpers.arrayElement([
+        {
+          replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+          lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+          recentReplierIds: Array.from(
+            { length: faker.number.int({ min: 1, max: 3 }) },
+            (_, i) => i + 1,
+          ).map(() => faker.string.uuid()),
+        },
+        undefined,
+      ]),
+      attachments: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          fileId: faker.string.uuid(),
+          name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          size: faker.number.int({ min: 0, max: 9007199254740991 }),
+          status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+          width: faker.helpers.arrayElement([
+            faker.number.int({ min: 1, max: 9007199254740991 }),
+            null,
+          ]),
+          height: faker.helpers.arrayElement([
+            faker.number.int({ min: 1, max: 9007199254740991 }),
+            null,
+          ]),
+        })),
+        undefined,
+      ]),
+      forwarded: faker.helpers.arrayElement([
+        {
+          messageId: faker.string.uuid(),
+          channelId: faker.string.uuid(),
+          body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+        },
+        undefined,
+      ]),
+      reactions: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+          count: faker.number.int({ min: 1, max: 9007199254740991 }),
+          mine: faker.datatype.boolean(),
+        })),
+        undefined,
+      ]),
+      pullRequest: faker.helpers.arrayElement([
+        {
+          number: faker.number.int({ min: 1, max: 9007199254740991 }),
+          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          url: faker.internet.url(),
+          authorLogin: faker.helpers.arrayElement([
+            faker.string.alpha({ length: { min: 10, max: 20 } }),
+            null,
+          ]),
+          state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+          ciState: faker.helpers.arrayElement([
+            faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+            null,
+          ]),
+          reviewState: faker.helpers.arrayElement([
+            faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+            null,
+          ]),
+          reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+        },
+        undefined,
+      ]),
+    }),
+  ),
+  hasMore: faker.datatype.boolean(),
+  hasMoreAfter: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
+  ...overrideResponse,
+});
+
+export const getMessagesListResponseMock200 = (
+  overrideResponse: Partial<Extract<MessagesList200, object>> = {},
+): MessagesList200 => ({
+  messages: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      id: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      authorId: faker.string.uuid(),
+      clientMsgId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      version: faker.number.int({ min: 1, max: 9007199254740991 }),
+      editedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      deletedAt: faker.helpers.arrayElement([
+        faker.date.past().toISOString().slice(0, 19) + 'Z',
+        null,
+      ]),
+      deletedByModerator: faker.datatype.boolean(),
+      tasks: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+        })),
+        undefined,
+      ]),
+      seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+      thread: faker.helpers.arrayElement([
+        {
+          replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+          lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+          recentReplierIds: Array.from(
+            { length: faker.number.int({ min: 1, max: 3 }) },
+            (_, i) => i + 1,
+          ).map(() => faker.string.uuid()),
+        },
+        undefined,
+      ]),
+      attachments: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          fileId: faker.string.uuid(),
+          name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          size: faker.number.int({ min: 0, max: 9007199254740991 }),
+          status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+          width: faker.helpers.arrayElement([
+            faker.number.int({ min: 1, max: 9007199254740991 }),
+            null,
+          ]),
+          height: faker.helpers.arrayElement([
+            faker.number.int({ min: 1, max: 9007199254740991 }),
+            null,
+          ]),
+        })),
+        undefined,
+      ]),
+      forwarded: faker.helpers.arrayElement([
+        {
+          messageId: faker.string.uuid(),
+          channelId: faker.string.uuid(),
+          body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+        },
+        undefined,
+      ]),
+      reactions: faker.helpers.arrayElement([
+        Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+          emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+          count: faker.number.int({ min: 1, max: 9007199254740991 }),
+          mine: faker.datatype.boolean(),
+        })),
+        undefined,
+      ]),
+      pullRequest: faker.helpers.arrayElement([
+        {
+          number: faker.number.int({ min: 1, max: 9007199254740991 }),
+          title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          url: faker.internet.url(),
+          authorLogin: faker.helpers.arrayElement([
+            faker.string.alpha({ length: { min: 10, max: 20 } }),
+            null,
+          ]),
+          state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+          ciState: faker.helpers.arrayElement([
+            faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+            null,
+          ]),
+          reviewState: faker.helpers.arrayElement([
+            faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+            null,
+          ]),
+          reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+        },
+        undefined,
+      ]),
+    }),
+  ),
+  hasMore: faker.datatype.boolean(),
+  hasMoreAfter: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]),
+  ...overrideResponse,
+});
+
+export const getMessagesListResponseMock400 = (
+  overrideResponse: Partial<Extract<MessagesList400, object>> = {},
+): MessagesList400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getMessagesListResponseMock404 = (
+  overrideResponse: Partial<Extract<MessagesList404, object>> = {},
+): MessagesList404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getMessagesForwardResponseMock = (
+  overrideResponse: Partial<Extract<MessagesForward201, object>> = {},
+): MessagesForward201 => ({
+  id: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  authorId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedByModerator: faker.datatype.boolean(),
+  tasks: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    })),
+    undefined,
+  ]),
+  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  thread: faker.helpers.arrayElement([
+    {
+      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      recentReplierIds: Array.from(
+        { length: faker.number.int({ min: 1, max: 3 }) },
+        (_, i) => i + 1,
+      ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
+  attachments: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      fileId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+    })),
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    undefined,
+  ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
+    undefined,
+  ]),
+  pullRequest: faker.helpers.arrayElement([
+    {
+      number: faker.number.int({ min: 1, max: 9007199254740991 }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      url: faker.internet.url(),
+      authorLogin: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+      ciState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+        null,
+      ]),
+      reviewState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+        null,
+      ]),
+      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+    },
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getMessagesForwardResponseMock201 = (
+  overrideResponse: Partial<Extract<MessagesForward201, object>> = {},
+): MessagesForward201 => ({
+  id: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  authorId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedByModerator: faker.datatype.boolean(),
+  tasks: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    })),
+    undefined,
+  ]),
+  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  thread: faker.helpers.arrayElement([
+    {
+      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      recentReplierIds: Array.from(
+        { length: faker.number.int({ min: 1, max: 3 }) },
+        (_, i) => i + 1,
+      ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
+  attachments: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      fileId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+    })),
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    undefined,
+  ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
+    undefined,
+  ]),
+  pullRequest: faker.helpers.arrayElement([
+    {
+      number: faker.number.int({ min: 1, max: 9007199254740991 }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      url: faker.internet.url(),
+      authorLogin: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+      ciState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+        null,
+      ]),
+      reviewState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+        null,
+      ]),
+      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+    },
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getMessagesForwardResponseMock400 = (
+  overrideResponse: Partial<Extract<MessagesForward400, object>> = {},
+): MessagesForward400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getMessagesForwardResponseMock403 = (
+  overrideResponse: Partial<Extract<MessagesForward403, object>> = {},
+): MessagesForward403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getMessagesForwardResponseMock404 = (
+  overrideResponse: Partial<Extract<MessagesForward404, object>> = {},
+): MessagesForward404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getMessagesForwardResponseMock409 = (
+  overrideResponse: Partial<Extract<MessagesForward409, object>> = {},
+): MessagesForward409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getMessagesUpdateResponseMock = (
+  overrideResponse: Partial<Extract<MessagesUpdate200, object>> = {},
+): MessagesUpdate200 => ({
+  id: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  authorId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedByModerator: faker.datatype.boolean(),
+  tasks: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    })),
+    undefined,
+  ]),
+  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  thread: faker.helpers.arrayElement([
+    {
+      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      recentReplierIds: Array.from(
+        { length: faker.number.int({ min: 1, max: 3 }) },
+        (_, i) => i + 1,
+      ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
+  attachments: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      fileId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+    })),
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    undefined,
+  ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
+    undefined,
+  ]),
+  pullRequest: faker.helpers.arrayElement([
+    {
+      number: faker.number.int({ min: 1, max: 9007199254740991 }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      url: faker.internet.url(),
+      authorLogin: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+      ciState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+        null,
+      ]),
+      reviewState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+        null,
+      ]),
+      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+    },
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getMessagesUpdateResponseMock200 = (
+  overrideResponse: Partial<Extract<MessagesUpdate200, object>> = {},
+): MessagesUpdate200 => ({
+  id: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  authorId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedByModerator: faker.datatype.boolean(),
+  tasks: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    })),
+    undefined,
+  ]),
+  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  thread: faker.helpers.arrayElement([
+    {
+      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      recentReplierIds: Array.from(
+        { length: faker.number.int({ min: 1, max: 3 }) },
+        (_, i) => i + 1,
+      ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
+  attachments: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      fileId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+    })),
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    undefined,
+  ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
+    undefined,
+  ]),
+  pullRequest: faker.helpers.arrayElement([
+    {
+      number: faker.number.int({ min: 1, max: 9007199254740991 }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      url: faker.internet.url(),
+      authorLogin: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+      ciState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+        null,
+      ]),
+      reviewState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+        null,
+      ]),
+      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+    },
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getMessagesUpdateResponseMock400 = (
+  overrideResponse: Partial<Extract<MessagesUpdate400, object>> = {},
+): MessagesUpdate400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getMessagesUpdateResponseMock403 = (
+  overrideResponse: Partial<Extract<MessagesUpdate403, object>> = {},
+): MessagesUpdate403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getMessagesUpdateResponseMock404 = (
+  overrideResponse: Partial<Extract<MessagesUpdate404, object>> = {},
+): MessagesUpdate404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getMessagesUpdateResponseMock409 = (
+  overrideResponse: Partial<Extract<MessagesUpdate409, object>> = {},
+): MessagesUpdate409 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getMessagesDeleteResponseMock = (
+  overrideResponse: Partial<Extract<MessagesDelete200, object>> = {},
+): MessagesDelete200 => ({
+  id: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  authorId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedByModerator: faker.datatype.boolean(),
+  tasks: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    })),
+    undefined,
+  ]),
+  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  thread: faker.helpers.arrayElement([
+    {
+      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      recentReplierIds: Array.from(
+        { length: faker.number.int({ min: 1, max: 3 }) },
+        (_, i) => i + 1,
+      ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
+  attachments: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      fileId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+    })),
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    undefined,
+  ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
+    undefined,
+  ]),
+  pullRequest: faker.helpers.arrayElement([
+    {
+      number: faker.number.int({ min: 1, max: 9007199254740991 }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      url: faker.internet.url(),
+      authorLogin: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+      ciState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+        null,
+      ]),
+      reviewState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+        null,
+      ]),
+      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+    },
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getMessagesDeleteResponseMock200 = (
+  overrideResponse: Partial<Extract<MessagesDelete200, object>> = {},
+): MessagesDelete200 => ({
+  id: faker.string.uuid(),
+  channelId: faker.string.uuid(),
+  authorId: faker.string.uuid(),
+  clientMsgId: faker.string.uuid(),
+  body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+  version: faker.number.int({ min: 1, max: 9007199254740991 }),
+  editedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]),
+  deletedByModerator: faker.datatype.boolean(),
+  tasks: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      key: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      projectKey: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      status: faker.helpers.arrayElement(['TODO', 'IN_PROGRESS', 'REVIEW', 'DONE'] as const),
+    })),
+    undefined,
+  ]),
+  seq: (() => faker.string.numeric({ length: { min: 1, max: 6 }, allowLeadingZeros: false }))(),
+  thread: faker.helpers.arrayElement([
+    {
+      replyCount: faker.number.int({ min: 1, max: 9007199254740991 }),
+      lastReplyAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+      recentReplierIds: Array.from(
+        { length: faker.number.int({ min: 1, max: 3 }) },
+        (_, i) => i + 1,
+      ).map(() => faker.string.uuid()),
+    },
+    undefined,
+  ]),
+  attachments: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      fileId: faker.string.uuid(),
+      name: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      mime: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      size: faker.number.int({ min: 0, max: 9007199254740991 }),
+      status: faker.helpers.arrayElement(['PENDING', 'READY', 'REJECTED'] as const),
+      width: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+      height: faker.helpers.arrayElement([
+        faker.number.int({ min: 1, max: 9007199254740991 }),
+        null,
+      ]),
+    })),
+    undefined,
+  ]),
+  forwarded: faker.helpers.arrayElement([
+    {
+      messageId: faker.string.uuid(),
+      channelId: faker.string.uuid(),
+      body: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    undefined,
+  ]),
+  reactions: faker.helpers.arrayElement([
+    Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(() => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    })),
+    undefined,
+  ]),
+  pullRequest: faker.helpers.arrayElement([
+    {
+      number: faker.number.int({ min: 1, max: 9007199254740991 }),
+      title: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      url: faker.internet.url(),
+      authorLogin: faker.helpers.arrayElement([
+        faker.string.alpha({ length: { min: 10, max: 20 } }),
+        null,
+      ]),
+      state: faker.helpers.arrayElement(['OPEN', 'DRAFT', 'CLOSED', 'MERGED'] as const),
+      ciState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['SUCCESS', 'FAILURE', 'NEUTRAL'] as const),
+        null,
+      ]),
+      reviewState: faker.helpers.arrayElement([
+        faker.helpers.arrayElement(['APPROVED', 'CHANGES_REQUESTED'] as const),
+        null,
+      ]),
+      reviewRequested: faker.number.int({ min: 0, max: 9007199254740991 }),
+    },
+    undefined,
+  ]),
+  ...overrideResponse,
+});
+
+export const getMessagesDeleteResponseMock400 = (
+  overrideResponse: Partial<Extract<MessagesDelete400, object>> = {},
+): MessagesDelete400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getMessagesDeleteResponseMock403 = (
+  overrideResponse: Partial<Extract<MessagesDelete403, object>> = {},
+): MessagesDelete403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getMessagesDeleteResponseMock404 = (
+  overrideResponse: Partial<Extract<MessagesDelete404, object>> = {},
+): MessagesDelete404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getReactionsAddResponseMock = (
+  overrideResponse: Partial<Extract<ReactionsAdd200, object>> = {},
+): ReactionsAdd200 => ({
+  messageId: faker.string.uuid(),
+  reactions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getReactionsAddResponseMock200 = (
+  overrideResponse: Partial<Extract<ReactionsAdd200, object>> = {},
+): ReactionsAdd200 => ({
+  messageId: faker.string.uuid(),
+  reactions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getReactionsAddResponseMock400 = (
+  overrideResponse: Partial<Extract<ReactionsAdd400, object>> = {},
+): ReactionsAdd400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getReactionsAddResponseMock403 = (
+  overrideResponse: Partial<Extract<ReactionsAdd403, object>> = {},
+): ReactionsAdd403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getReactionsAddResponseMock404 = (
+  overrideResponse: Partial<Extract<ReactionsAdd404, object>> = {},
+): ReactionsAdd404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getReactionsRemoveResponseMock = (
+  overrideResponse: Partial<Extract<ReactionsRemove200, object>> = {},
+): ReactionsRemove200 => ({
+  messageId: faker.string.uuid(),
+  reactions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getReactionsRemoveResponseMock200 = (
+  overrideResponse: Partial<Extract<ReactionsRemove200, object>> = {},
+): ReactionsRemove200 => ({
+  messageId: faker.string.uuid(),
+  reactions: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      emoji: (() => faker.helpers.arrayElement(['👍', '🎉', '🚀', '👀', '❤️']))(),
+      count: faker.number.int({ min: 1, max: 9007199254740991 }),
+      mine: faker.datatype.boolean(),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getReactionsRemoveResponseMock400 = (
+  overrideResponse: Partial<Extract<ReactionsRemove400, object>> = {},
+): ReactionsRemove400 => ({
+  statusCode: faker.helpers.arrayElement([400] as const),
+  code: faker.helpers.arrayElement(['validation.failed'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+    () => ({
+      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+      params: faker.helpers.arrayElement([
+        {
+          ...{
+            [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+              faker.string.alpha({ length: { min: 10, max: 20 } }),
+              faker.number.float({ fractionDigits: 2 }),
+            ]),
+          },
+        },
+        undefined,
+      ]),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    }),
+  ),
+  ...overrideResponse,
+});
+
+export const getReactionsRemoveResponseMock403 = (
+  overrideResponse: Partial<Extract<ReactionsRemove403, object>> = {},
+): ReactionsRemove403 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getReactionsRemoveResponseMock404 = (
+  overrideResponse: Partial<Extract<ReactionsRemove404, object>> = {},
+): ReactionsRemove404 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -36650,133 +36805,25 @@ export const getGithubDisconnectRepositoryMockHandler404 = (
   );
 };
 
-export const getHealthLiveMockHandler = (
+export const getTaskPullRequestsListMockHandler = (
   overrideResponse?:
-    | HealthLive200
-    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<HealthLive200> | HealthLive200),
-  options?: RequestHandlerOptions,
-) => {
-  return http.get(
-    '*/api/health',
-    async (info: Parameters<HttpResponseResolver>[0]) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getHealthLiveResponseMock(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
-export const getHealthLiveMockHandler200 = (
-  overrideResponse?:
-    | HealthLive200
-    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<HealthLive200> | HealthLive200),
-  options?: RequestHandlerOptions,
-) => {
-  return http.get(
-    '*/api/health',
-    async (info: Parameters<HttpResponseResolver>[0]) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getHealthLiveResponseMock200(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
-export const getHealthReadyMockHandler = (
-  overrideResponse?:
-    | HealthReady200
-    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<HealthReady200> | HealthReady200),
-  options?: RequestHandlerOptions,
-) => {
-  return http.get(
-    '*/api/health/ready',
-    async (info: Parameters<HttpResponseResolver>[0]) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getHealthReadyResponseMock(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
-export const getHealthReadyMockHandler200 = (
-  overrideResponse?:
-    | HealthReady200
-    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<HealthReady200> | HealthReady200),
-  options?: RequestHandlerOptions,
-) => {
-  return http.get(
-    '*/api/health/ready',
-    async (info: Parameters<HttpResponseResolver>[0]) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getHealthReadyResponseMock200(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
-export const getHealthReadyMockHandler503 = (
-  overrideResponse?:
-    | HealthReady503
-    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<HealthReady503> | HealthReady503),
-  options?: RequestHandlerOptions,
-) => {
-  return http.get(
-    '*/api/health/ready',
-    async (info: Parameters<HttpResponseResolver>[0]) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getHealthReadyResponseMock503(),
-        { status: 503 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMentionListMineMockHandler = (
-  overrideResponse?:
-    | MentionListMine200
+    | TaskPullRequestsList200
     | ((
-        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
-      ) => Promise<MentionListMine200> | MentionListMine200),
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskPullRequestsList200> | TaskPullRequestsList200),
   options?: RequestHandlerOptions,
 ) => {
-  return http.get<{ slug: string }>(
-    '*/api/workspaces/:slug/my-mentions',
-    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/pull-requests',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
       return HttpResponse.json(
         overrideResponse !== undefined
           ? typeof overrideResponse === 'function'
             ? await overrideResponse(info)
             : overrideResponse
-          : getMentionListMineResponseMock(),
+          : getTaskPullRequestsListResponseMock(),
         { status: 200 },
       );
     },
@@ -36784,23 +36831,25 @@ export const getMentionListMineMockHandler = (
   );
 };
 
-export const getMentionListMineMockHandler200 = (
+export const getTaskPullRequestsListMockHandler200 = (
   overrideResponse?:
-    | MentionListMine200
+    | TaskPullRequestsList200
     | ((
-        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
-      ) => Promise<MentionListMine200> | MentionListMine200),
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskPullRequestsList200> | TaskPullRequestsList200),
   options?: RequestHandlerOptions,
 ) => {
-  return http.get<{ slug: string }>(
-    '*/api/workspaces/:slug/my-mentions',
-    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/pull-requests',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
       return HttpResponse.json(
         overrideResponse !== undefined
           ? typeof overrideResponse === 'function'
             ? await overrideResponse(info)
             : overrideResponse
-          : getMentionListMineResponseMock200(),
+          : getTaskPullRequestsListResponseMock200(),
         { status: 200 },
       );
     },
@@ -36808,23 +36857,25 @@ export const getMentionListMineMockHandler200 = (
   );
 };
 
-export const getMentionListMineMockHandler400 = (
+export const getTaskPullRequestsListMockHandler400 = (
   overrideResponse?:
-    | MentionListMine400
+    | TaskPullRequestsList400
     | ((
-        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
-      ) => Promise<MentionListMine400> | MentionListMine400),
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskPullRequestsList400> | TaskPullRequestsList400),
   options?: RequestHandlerOptions,
 ) => {
-  return http.get<{ slug: string }>(
-    '*/api/workspaces/:slug/my-mentions',
-    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/pull-requests',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
       return HttpResponse.json(
         overrideResponse !== undefined
           ? typeof overrideResponse === 'function'
             ? await overrideResponse(info)
             : overrideResponse
-          : getMentionListMineResponseMock400(),
+          : getTaskPullRequestsListResponseMock400(),
         { status: 400 },
       );
     },
@@ -36832,23 +36883,25 @@ export const getMentionListMineMockHandler400 = (
   );
 };
 
-export const getMentionListMineMockHandler401 = (
+export const getTaskPullRequestsListMockHandler401 = (
   overrideResponse?:
-    | MentionListMine401
+    | TaskPullRequestsList401
     | ((
-        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
-      ) => Promise<MentionListMine401> | MentionListMine401),
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskPullRequestsList401> | TaskPullRequestsList401),
   options?: RequestHandlerOptions,
 ) => {
-  return http.get<{ slug: string }>(
-    '*/api/workspaces/:slug/my-mentions',
-    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/pull-requests',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+    ) => {
       return HttpResponse.json(
         overrideResponse !== undefined
           ? typeof overrideResponse === 'function'
             ? await overrideResponse(info)
             : overrideResponse
-          : getMentionListMineResponseMock401(),
+          : getTaskPullRequestsListResponseMock401(),
         { status: 401 },
       );
     },
@@ -36856,127 +36909,25 @@ export const getMentionListMineMockHandler401 = (
   );
 };
 
-export const getMentionListMineMockHandler404 = (
+export const getTaskPullRequestsListMockHandler403 = (
   overrideResponse?:
-    | MentionListMine404
+    | TaskPullRequestsList403
     | ((
-        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
-      ) => Promise<MentionListMine404> | MentionListMine404),
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskPullRequestsList403> | TaskPullRequestsList403),
   options?: RequestHandlerOptions,
 ) => {
-  return http.get<{ slug: string }>(
-    '*/api/workspaces/:slug/my-mentions',
-    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMentionListMineResponseMock404(),
-        { status: 404 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesCreateMockHandler = (
-  overrideResponse?:
-    | MessagesCreate201
-    | ((
-        info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
-      ) => Promise<MessagesCreate201> | MessagesCreate201),
-  options?: RequestHandlerOptions,
-) => {
-  return http.post<{ channelId: string }, MessagesCreateBody>(
-    '*/api/channels/:channelId/messages',
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/pull-requests',
     async (
-      info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
     ) => {
       return HttpResponse.json(
         overrideResponse !== undefined
           ? typeof overrideResponse === 'function'
             ? await overrideResponse(info)
             : overrideResponse
-          : getMessagesCreateResponseMock(),
-        { status: 201 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesCreateMockHandler201 = (
-  overrideResponse?:
-    | MessagesCreate201
-    | ((
-        info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
-      ) => Promise<MessagesCreate201> | MessagesCreate201),
-  options?: RequestHandlerOptions,
-) => {
-  return http.post<{ channelId: string }, MessagesCreateBody>(
-    '*/api/channels/:channelId/messages',
-    async (
-      info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesCreateResponseMock201(),
-        { status: 201 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesCreateMockHandler400 = (
-  overrideResponse?:
-    | MessagesCreate400
-    | ((
-        info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
-      ) => Promise<MessagesCreate400> | MessagesCreate400),
-  options?: RequestHandlerOptions,
-) => {
-  return http.post<{ channelId: string }, MessagesCreateBody>(
-    '*/api/channels/:channelId/messages',
-    async (
-      info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesCreateResponseMock400(),
-        { status: 400 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesCreateMockHandler403 = (
-  overrideResponse?:
-    | MessagesCreate403
-    | ((
-        info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
-      ) => Promise<MessagesCreate403> | MessagesCreate403),
-  options?: RequestHandlerOptions,
-) => {
-  return http.post<{ channelId: string }, MessagesCreateBody>(
-    '*/api/channels/:channelId/messages',
-    async (
-      info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesCreateResponseMock403(),
+          : getTaskPullRequestsListResponseMock403(),
         { status: 403 },
       );
     },
@@ -36984,953 +36935,25 @@ export const getMessagesCreateMockHandler403 = (
   );
 };
 
-export const getMessagesCreateMockHandler404 = (
+export const getTaskPullRequestsListMockHandler404 = (
   overrideResponse?:
-    | MessagesCreate404
+    | TaskPullRequestsList404
     | ((
-        info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
-      ) => Promise<MessagesCreate404> | MessagesCreate404),
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
+      ) => Promise<TaskPullRequestsList404> | TaskPullRequestsList404),
   options?: RequestHandlerOptions,
 ) => {
-  return http.post<{ channelId: string }, MessagesCreateBody>(
-    '*/api/channels/:channelId/messages',
+  return http.get<{ slug: string; key: string; taskKey: string }>(
+    '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/pull-requests',
     async (
-      info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string; taskKey: string }>>[0],
     ) => {
       return HttpResponse.json(
         overrideResponse !== undefined
           ? typeof overrideResponse === 'function'
             ? await overrideResponse(info)
             : overrideResponse
-          : getMessagesCreateResponseMock404(),
-        { status: 404 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesCreateMockHandler409 = (
-  overrideResponse?:
-    | MessagesCreate409
-    | ((
-        info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
-      ) => Promise<MessagesCreate409> | MessagesCreate409),
-  options?: RequestHandlerOptions,
-) => {
-  return http.post<{ channelId: string }, MessagesCreateBody>(
-    '*/api/channels/:channelId/messages',
-    async (
-      info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesCreateResponseMock409(),
-        { status: 409 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesCreateMockHandler429 = (
-  overrideResponse?:
-    | RateLimitedResponse
-    | ((
-        info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
-      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
-  options?: RequestHandlerOptions,
-) => {
-  return http.post<{ channelId: string }, MessagesCreateBody>(
-    '*/api/channels/:channelId/messages',
-    async (
-      info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesCreateResponseMock429(),
-        { status: 429 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesListMockHandler = (
-  overrideResponse?:
-    | MessagesList200
-    | ((
-        info: Parameters<HttpResponseResolver<{ channelId: string }>>[0],
-      ) => Promise<MessagesList200> | MessagesList200),
-  options?: RequestHandlerOptions,
-) => {
-  return http.get<{ channelId: string }>(
-    '*/api/channels/:channelId/messages',
-    async (info: Parameters<HttpResponseResolver<{ channelId: string }>>[0]) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesListResponseMock(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesListMockHandler200 = (
-  overrideResponse?:
-    | MessagesList200
-    | ((
-        info: Parameters<HttpResponseResolver<{ channelId: string }>>[0],
-      ) => Promise<MessagesList200> | MessagesList200),
-  options?: RequestHandlerOptions,
-) => {
-  return http.get<{ channelId: string }>(
-    '*/api/channels/:channelId/messages',
-    async (info: Parameters<HttpResponseResolver<{ channelId: string }>>[0]) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesListResponseMock200(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesListMockHandler400 = (
-  overrideResponse?:
-    | MessagesList400
-    | ((
-        info: Parameters<HttpResponseResolver<{ channelId: string }>>[0],
-      ) => Promise<MessagesList400> | MessagesList400),
-  options?: RequestHandlerOptions,
-) => {
-  return http.get<{ channelId: string }>(
-    '*/api/channels/:channelId/messages',
-    async (info: Parameters<HttpResponseResolver<{ channelId: string }>>[0]) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesListResponseMock400(),
-        { status: 400 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesListMockHandler404 = (
-  overrideResponse?:
-    | MessagesList404
-    | ((
-        info: Parameters<HttpResponseResolver<{ channelId: string }>>[0],
-      ) => Promise<MessagesList404> | MessagesList404),
-  options?: RequestHandlerOptions,
-) => {
-  return http.get<{ channelId: string }>(
-    '*/api/channels/:channelId/messages',
-    async (info: Parameters<HttpResponseResolver<{ channelId: string }>>[0]) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesListResponseMock404(),
-        { status: 404 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesForwardMockHandler = (
-  overrideResponse?:
-    | MessagesForward201
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
-        >[0],
-      ) => Promise<MessagesForward201> | MessagesForward201),
-  options?: RequestHandlerOptions,
-) => {
-  return http.post<{ channelId: string; messageId: string }, MessagesForwardBody>(
-    '*/api/channels/:channelId/messages/:messageId/forward',
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesForwardResponseMock(),
-        { status: 201 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesForwardMockHandler201 = (
-  overrideResponse?:
-    | MessagesForward201
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
-        >[0],
-      ) => Promise<MessagesForward201> | MessagesForward201),
-  options?: RequestHandlerOptions,
-) => {
-  return http.post<{ channelId: string; messageId: string }, MessagesForwardBody>(
-    '*/api/channels/:channelId/messages/:messageId/forward',
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesForwardResponseMock201(),
-        { status: 201 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesForwardMockHandler400 = (
-  overrideResponse?:
-    | MessagesForward400
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
-        >[0],
-      ) => Promise<MessagesForward400> | MessagesForward400),
-  options?: RequestHandlerOptions,
-) => {
-  return http.post<{ channelId: string; messageId: string }, MessagesForwardBody>(
-    '*/api/channels/:channelId/messages/:messageId/forward',
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesForwardResponseMock400(),
-        { status: 400 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesForwardMockHandler403 = (
-  overrideResponse?:
-    | MessagesForward403
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
-        >[0],
-      ) => Promise<MessagesForward403> | MessagesForward403),
-  options?: RequestHandlerOptions,
-) => {
-  return http.post<{ channelId: string; messageId: string }, MessagesForwardBody>(
-    '*/api/channels/:channelId/messages/:messageId/forward',
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesForwardResponseMock403(),
-        { status: 403 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesForwardMockHandler404 = (
-  overrideResponse?:
-    | MessagesForward404
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
-        >[0],
-      ) => Promise<MessagesForward404> | MessagesForward404),
-  options?: RequestHandlerOptions,
-) => {
-  return http.post<{ channelId: string; messageId: string }, MessagesForwardBody>(
-    '*/api/channels/:channelId/messages/:messageId/forward',
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesForwardResponseMock404(),
-        { status: 404 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesForwardMockHandler409 = (
-  overrideResponse?:
-    | MessagesForward409
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
-        >[0],
-      ) => Promise<MessagesForward409> | MessagesForward409),
-  options?: RequestHandlerOptions,
-) => {
-  return http.post<{ channelId: string; messageId: string }, MessagesForwardBody>(
-    '*/api/channels/:channelId/messages/:messageId/forward',
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesForwardResponseMock409(),
-        { status: 409 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesUpdateMockHandler = (
-  overrideResponse?:
-    | MessagesUpdate200
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
-        >[0],
-      ) => Promise<MessagesUpdate200> | MessagesUpdate200),
-  options?: RequestHandlerOptions,
-) => {
-  return http.patch<{ channelId: string; messageId: string }, MessagesUpdateBody>(
-    '*/api/channels/:channelId/messages/:messageId',
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesUpdateResponseMock(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesUpdateMockHandler200 = (
-  overrideResponse?:
-    | MessagesUpdate200
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
-        >[0],
-      ) => Promise<MessagesUpdate200> | MessagesUpdate200),
-  options?: RequestHandlerOptions,
-) => {
-  return http.patch<{ channelId: string; messageId: string }, MessagesUpdateBody>(
-    '*/api/channels/:channelId/messages/:messageId',
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesUpdateResponseMock200(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesUpdateMockHandler400 = (
-  overrideResponse?:
-    | MessagesUpdate400
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
-        >[0],
-      ) => Promise<MessagesUpdate400> | MessagesUpdate400),
-  options?: RequestHandlerOptions,
-) => {
-  return http.patch<{ channelId: string; messageId: string }, MessagesUpdateBody>(
-    '*/api/channels/:channelId/messages/:messageId',
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesUpdateResponseMock400(),
-        { status: 400 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesUpdateMockHandler403 = (
-  overrideResponse?:
-    | MessagesUpdate403
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
-        >[0],
-      ) => Promise<MessagesUpdate403> | MessagesUpdate403),
-  options?: RequestHandlerOptions,
-) => {
-  return http.patch<{ channelId: string; messageId: string }, MessagesUpdateBody>(
-    '*/api/channels/:channelId/messages/:messageId',
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesUpdateResponseMock403(),
-        { status: 403 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesUpdateMockHandler404 = (
-  overrideResponse?:
-    | MessagesUpdate404
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
-        >[0],
-      ) => Promise<MessagesUpdate404> | MessagesUpdate404),
-  options?: RequestHandlerOptions,
-) => {
-  return http.patch<{ channelId: string; messageId: string }, MessagesUpdateBody>(
-    '*/api/channels/:channelId/messages/:messageId',
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesUpdateResponseMock404(),
-        { status: 404 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesUpdateMockHandler409 = (
-  overrideResponse?:
-    | MessagesUpdate409
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
-        >[0],
-      ) => Promise<MessagesUpdate409> | MessagesUpdate409),
-  options?: RequestHandlerOptions,
-) => {
-  return http.patch<{ channelId: string; messageId: string }, MessagesUpdateBody>(
-    '*/api/channels/:channelId/messages/:messageId',
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesUpdateResponseMock409(),
-        { status: 409 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesDeleteMockHandler = (
-  overrideResponse?:
-    | MessagesDelete200
-    | ((
-        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
-      ) => Promise<MessagesDelete200> | MessagesDelete200),
-  options?: RequestHandlerOptions,
-) => {
-  return http.delete<{ channelId: string; messageId: string }>(
-    '*/api/channels/:channelId/messages/:messageId',
-    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesDeleteResponseMock(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesDeleteMockHandler200 = (
-  overrideResponse?:
-    | MessagesDelete200
-    | ((
-        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
-      ) => Promise<MessagesDelete200> | MessagesDelete200),
-  options?: RequestHandlerOptions,
-) => {
-  return http.delete<{ channelId: string; messageId: string }>(
-    '*/api/channels/:channelId/messages/:messageId',
-    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesDeleteResponseMock200(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesDeleteMockHandler400 = (
-  overrideResponse?:
-    | MessagesDelete400
-    | ((
-        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
-      ) => Promise<MessagesDelete400> | MessagesDelete400),
-  options?: RequestHandlerOptions,
-) => {
-  return http.delete<{ channelId: string; messageId: string }>(
-    '*/api/channels/:channelId/messages/:messageId',
-    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesDeleteResponseMock400(),
-        { status: 400 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesDeleteMockHandler403 = (
-  overrideResponse?:
-    | MessagesDelete403
-    | ((
-        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
-      ) => Promise<MessagesDelete403> | MessagesDelete403),
-  options?: RequestHandlerOptions,
-) => {
-  return http.delete<{ channelId: string; messageId: string }>(
-    '*/api/channels/:channelId/messages/:messageId',
-    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesDeleteResponseMock403(),
-        { status: 403 },
-      );
-    },
-    options,
-  );
-};
-
-export const getMessagesDeleteMockHandler404 = (
-  overrideResponse?:
-    | MessagesDelete404
-    | ((
-        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
-      ) => Promise<MessagesDelete404> | MessagesDelete404),
-  options?: RequestHandlerOptions,
-) => {
-  return http.delete<{ channelId: string; messageId: string }>(
-    '*/api/channels/:channelId/messages/:messageId',
-    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getMessagesDeleteResponseMock404(),
-        { status: 404 },
-      );
-    },
-    options,
-  );
-};
-
-export const getReactionsAddMockHandler = (
-  overrideResponse?:
-    | ReactionsAdd200
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
-        >[0],
-      ) => Promise<ReactionsAdd200> | ReactionsAdd200),
-  options?: RequestHandlerOptions,
-) => {
-  return http.put<{ channelId: string; messageId: string; emoji: string }>(
-    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getReactionsAddResponseMock(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
-export const getReactionsAddMockHandler200 = (
-  overrideResponse?:
-    | ReactionsAdd200
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
-        >[0],
-      ) => Promise<ReactionsAdd200> | ReactionsAdd200),
-  options?: RequestHandlerOptions,
-) => {
-  return http.put<{ channelId: string; messageId: string; emoji: string }>(
-    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getReactionsAddResponseMock200(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
-export const getReactionsAddMockHandler400 = (
-  overrideResponse?:
-    | ReactionsAdd400
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
-        >[0],
-      ) => Promise<ReactionsAdd400> | ReactionsAdd400),
-  options?: RequestHandlerOptions,
-) => {
-  return http.put<{ channelId: string; messageId: string; emoji: string }>(
-    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getReactionsAddResponseMock400(),
-        { status: 400 },
-      );
-    },
-    options,
-  );
-};
-
-export const getReactionsAddMockHandler403 = (
-  overrideResponse?:
-    | ReactionsAdd403
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
-        >[0],
-      ) => Promise<ReactionsAdd403> | ReactionsAdd403),
-  options?: RequestHandlerOptions,
-) => {
-  return http.put<{ channelId: string; messageId: string; emoji: string }>(
-    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getReactionsAddResponseMock403(),
-        { status: 403 },
-      );
-    },
-    options,
-  );
-};
-
-export const getReactionsAddMockHandler404 = (
-  overrideResponse?:
-    | ReactionsAdd404
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
-        >[0],
-      ) => Promise<ReactionsAdd404> | ReactionsAdd404),
-  options?: RequestHandlerOptions,
-) => {
-  return http.put<{ channelId: string; messageId: string; emoji: string }>(
-    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getReactionsAddResponseMock404(),
-        { status: 404 },
-      );
-    },
-    options,
-  );
-};
-
-export const getReactionsRemoveMockHandler = (
-  overrideResponse?:
-    | ReactionsRemove200
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
-        >[0],
-      ) => Promise<ReactionsRemove200> | ReactionsRemove200),
-  options?: RequestHandlerOptions,
-) => {
-  return http.delete<{ channelId: string; messageId: string; emoji: string }>(
-    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getReactionsRemoveResponseMock(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
-export const getReactionsRemoveMockHandler200 = (
-  overrideResponse?:
-    | ReactionsRemove200
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
-        >[0],
-      ) => Promise<ReactionsRemove200> | ReactionsRemove200),
-  options?: RequestHandlerOptions,
-) => {
-  return http.delete<{ channelId: string; messageId: string; emoji: string }>(
-    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getReactionsRemoveResponseMock200(),
-        { status: 200 },
-      );
-    },
-    options,
-  );
-};
-
-export const getReactionsRemoveMockHandler400 = (
-  overrideResponse?:
-    | ReactionsRemove400
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
-        >[0],
-      ) => Promise<ReactionsRemove400> | ReactionsRemove400),
-  options?: RequestHandlerOptions,
-) => {
-  return http.delete<{ channelId: string; messageId: string; emoji: string }>(
-    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getReactionsRemoveResponseMock400(),
-        { status: 400 },
-      );
-    },
-    options,
-  );
-};
-
-export const getReactionsRemoveMockHandler403 = (
-  overrideResponse?:
-    | ReactionsRemove403
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
-        >[0],
-      ) => Promise<ReactionsRemove403> | ReactionsRemove403),
-  options?: RequestHandlerOptions,
-) => {
-  return http.delete<{ channelId: string; messageId: string; emoji: string }>(
-    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getReactionsRemoveResponseMock403(),
-        { status: 403 },
-      );
-    },
-    options,
-  );
-};
-
-export const getReactionsRemoveMockHandler404 = (
-  overrideResponse?:
-    | ReactionsRemove404
-    | ((
-        info: Parameters<
-          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
-        >[0],
-      ) => Promise<ReactionsRemove404> | ReactionsRemove404),
-  options?: RequestHandlerOptions,
-) => {
-  return http.delete<{ channelId: string; messageId: string; emoji: string }>(
-    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
-    async (
-      info: Parameters<
-        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
-      >[0],
-    ) => {
-      return HttpResponse.json(
-        overrideResponse !== undefined
-          ? typeof overrideResponse === 'function'
-            ? await overrideResponse(info)
-            : overrideResponse
-          : getReactionsRemoveResponseMock404(),
+          : getTaskPullRequestsListResponseMock404(),
         { status: 404 },
       );
     },
@@ -41093,6 +40116,1294 @@ export const getTaskFilesDetachMockHandler404 = (
             ? await overrideResponse(info)
             : overrideResponse
           : getTaskFilesDetachResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getHealthLiveMockHandler = (
+  overrideResponse?:
+    | HealthLive200
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<HealthLive200> | HealthLive200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/health',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getHealthLiveResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getHealthLiveMockHandler200 = (
+  overrideResponse?:
+    | HealthLive200
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<HealthLive200> | HealthLive200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/health',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getHealthLiveResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getHealthReadyMockHandler = (
+  overrideResponse?:
+    | HealthReady200
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<HealthReady200> | HealthReady200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/health/ready',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getHealthReadyResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getHealthReadyMockHandler200 = (
+  overrideResponse?:
+    | HealthReady200
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<HealthReady200> | HealthReady200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/health/ready',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getHealthReadyResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getHealthReadyMockHandler503 = (
+  overrideResponse?:
+    | HealthReady503
+    | ((info: Parameters<HttpResponseResolver>[0]) => Promise<HealthReady503> | HealthReady503),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get(
+    '*/api/health/ready',
+    async (info: Parameters<HttpResponseResolver>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getHealthReadyResponseMock503(),
+        { status: 503 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMentionListMineMockHandler = (
+  overrideResponse?:
+    | MentionListMine200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<MentionListMine200> | MentionListMine200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/my-mentions',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMentionListMineResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMentionListMineMockHandler200 = (
+  overrideResponse?:
+    | MentionListMine200
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<MentionListMine200> | MentionListMine200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/my-mentions',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMentionListMineResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMentionListMineMockHandler400 = (
+  overrideResponse?:
+    | MentionListMine400
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<MentionListMine400> | MentionListMine400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/my-mentions',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMentionListMineResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMentionListMineMockHandler401 = (
+  overrideResponse?:
+    | MentionListMine401
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<MentionListMine401> | MentionListMine401),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/my-mentions',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMentionListMineResponseMock401(),
+        { status: 401 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMentionListMineMockHandler404 = (
+  overrideResponse?:
+    | MentionListMine404
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<MentionListMine404> | MentionListMine404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/my-mentions',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMentionListMineResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesCreateMockHandler = (
+  overrideResponse?:
+    | MessagesCreate201
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
+      ) => Promise<MessagesCreate201> | MessagesCreate201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, MessagesCreateBody>(
+    '*/api/channels/:channelId/messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesCreateResponseMock(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesCreateMockHandler201 = (
+  overrideResponse?:
+    | MessagesCreate201
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
+      ) => Promise<MessagesCreate201> | MessagesCreate201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, MessagesCreateBody>(
+    '*/api/channels/:channelId/messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesCreateResponseMock201(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesCreateMockHandler400 = (
+  overrideResponse?:
+    | MessagesCreate400
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
+      ) => Promise<MessagesCreate400> | MessagesCreate400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, MessagesCreateBody>(
+    '*/api/channels/:channelId/messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesCreateResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesCreateMockHandler403 = (
+  overrideResponse?:
+    | MessagesCreate403
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
+      ) => Promise<MessagesCreate403> | MessagesCreate403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, MessagesCreateBody>(
+    '*/api/channels/:channelId/messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesCreateResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesCreateMockHandler404 = (
+  overrideResponse?:
+    | MessagesCreate404
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
+      ) => Promise<MessagesCreate404> | MessagesCreate404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, MessagesCreateBody>(
+    '*/api/channels/:channelId/messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesCreateResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesCreateMockHandler409 = (
+  overrideResponse?:
+    | MessagesCreate409
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
+      ) => Promise<MessagesCreate409> | MessagesCreate409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, MessagesCreateBody>(
+    '*/api/channels/:channelId/messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesCreateResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesCreateMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string }, MessagesCreateBody>(
+    '*/api/channels/:channelId/messages',
+    async (
+      info: Parameters<HttpResponseResolver<{ channelId: string }, MessagesCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesCreateResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesListMockHandler = (
+  overrideResponse?:
+    | MessagesList200
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }>>[0],
+      ) => Promise<MessagesList200> | MessagesList200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ channelId: string }>(
+    '*/api/channels/:channelId/messages',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesListResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesListMockHandler200 = (
+  overrideResponse?:
+    | MessagesList200
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }>>[0],
+      ) => Promise<MessagesList200> | MessagesList200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ channelId: string }>(
+    '*/api/channels/:channelId/messages',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesListResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesListMockHandler400 = (
+  overrideResponse?:
+    | MessagesList400
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }>>[0],
+      ) => Promise<MessagesList400> | MessagesList400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ channelId: string }>(
+    '*/api/channels/:channelId/messages',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesListResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesListMockHandler404 = (
+  overrideResponse?:
+    | MessagesList404
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string }>>[0],
+      ) => Promise<MessagesList404> | MessagesList404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ channelId: string }>(
+    '*/api/channels/:channelId/messages',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesListResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesForwardMockHandler = (
+  overrideResponse?:
+    | MessagesForward201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+        >[0],
+      ) => Promise<MessagesForward201> | MessagesForward201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string; messageId: string }, MessagesForwardBody>(
+    '*/api/channels/:channelId/messages/:messageId/forward',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesForwardResponseMock(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesForwardMockHandler201 = (
+  overrideResponse?:
+    | MessagesForward201
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+        >[0],
+      ) => Promise<MessagesForward201> | MessagesForward201),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string; messageId: string }, MessagesForwardBody>(
+    '*/api/channels/:channelId/messages/:messageId/forward',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesForwardResponseMock201(),
+        { status: 201 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesForwardMockHandler400 = (
+  overrideResponse?:
+    | MessagesForward400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+        >[0],
+      ) => Promise<MessagesForward400> | MessagesForward400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string; messageId: string }, MessagesForwardBody>(
+    '*/api/channels/:channelId/messages/:messageId/forward',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesForwardResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesForwardMockHandler403 = (
+  overrideResponse?:
+    | MessagesForward403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+        >[0],
+      ) => Promise<MessagesForward403> | MessagesForward403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string; messageId: string }, MessagesForwardBody>(
+    '*/api/channels/:channelId/messages/:messageId/forward',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesForwardResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesForwardMockHandler404 = (
+  overrideResponse?:
+    | MessagesForward404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+        >[0],
+      ) => Promise<MessagesForward404> | MessagesForward404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string; messageId: string }, MessagesForwardBody>(
+    '*/api/channels/:channelId/messages/:messageId/forward',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesForwardResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesForwardMockHandler409 = (
+  overrideResponse?:
+    | MessagesForward409
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+        >[0],
+      ) => Promise<MessagesForward409> | MessagesForward409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ channelId: string; messageId: string }, MessagesForwardBody>(
+    '*/api/channels/:channelId/messages/:messageId/forward',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesForwardBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesForwardResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesUpdateMockHandler = (
+  overrideResponse?:
+    | MessagesUpdate200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
+        >[0],
+      ) => Promise<MessagesUpdate200> | MessagesUpdate200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ channelId: string; messageId: string }, MessagesUpdateBody>(
+    '*/api/channels/:channelId/messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesUpdateResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesUpdateMockHandler200 = (
+  overrideResponse?:
+    | MessagesUpdate200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
+        >[0],
+      ) => Promise<MessagesUpdate200> | MessagesUpdate200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ channelId: string; messageId: string }, MessagesUpdateBody>(
+    '*/api/channels/:channelId/messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesUpdateResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesUpdateMockHandler400 = (
+  overrideResponse?:
+    | MessagesUpdate400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
+        >[0],
+      ) => Promise<MessagesUpdate400> | MessagesUpdate400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ channelId: string; messageId: string }, MessagesUpdateBody>(
+    '*/api/channels/:channelId/messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesUpdateResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesUpdateMockHandler403 = (
+  overrideResponse?:
+    | MessagesUpdate403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
+        >[0],
+      ) => Promise<MessagesUpdate403> | MessagesUpdate403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ channelId: string; messageId: string }, MessagesUpdateBody>(
+    '*/api/channels/:channelId/messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesUpdateResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesUpdateMockHandler404 = (
+  overrideResponse?:
+    | MessagesUpdate404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
+        >[0],
+      ) => Promise<MessagesUpdate404> | MessagesUpdate404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ channelId: string; messageId: string }, MessagesUpdateBody>(
+    '*/api/channels/:channelId/messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesUpdateResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesUpdateMockHandler409 = (
+  overrideResponse?:
+    | MessagesUpdate409
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
+        >[0],
+      ) => Promise<MessagesUpdate409> | MessagesUpdate409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ channelId: string; messageId: string }, MessagesUpdateBody>(
+    '*/api/channels/:channelId/messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesUpdateResponseMock409(),
+        { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesDeleteMockHandler = (
+  overrideResponse?:
+    | MessagesDelete200
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<MessagesDelete200> | MessagesDelete200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/messages/:messageId',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesDeleteResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesDeleteMockHandler200 = (
+  overrideResponse?:
+    | MessagesDelete200
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<MessagesDelete200> | MessagesDelete200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/messages/:messageId',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesDeleteResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesDeleteMockHandler400 = (
+  overrideResponse?:
+    | MessagesDelete400
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<MessagesDelete400> | MessagesDelete400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/messages/:messageId',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesDeleteResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesDeleteMockHandler403 = (
+  overrideResponse?:
+    | MessagesDelete403
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<MessagesDelete403> | MessagesDelete403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/messages/:messageId',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesDeleteResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getMessagesDeleteMockHandler404 = (
+  overrideResponse?:
+    | MessagesDelete404
+    | ((
+        info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0],
+      ) => Promise<MessagesDelete404> | MessagesDelete404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string }>(
+    '*/api/channels/:channelId/messages/:messageId',
+    async (info: Parameters<HttpResponseResolver<{ channelId: string; messageId: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesDeleteResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsAddMockHandler = (
+  overrideResponse?:
+    | ReactionsAdd200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsAdd200> | ReactionsAdd200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsAddResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsAddMockHandler200 = (
+  overrideResponse?:
+    | ReactionsAdd200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsAdd200> | ReactionsAdd200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsAddResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsAddMockHandler400 = (
+  overrideResponse?:
+    | ReactionsAdd400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsAdd400> | ReactionsAdd400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsAddResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsAddMockHandler403 = (
+  overrideResponse?:
+    | ReactionsAdd403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsAdd403> | ReactionsAdd403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsAddResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsAddMockHandler404 = (
+  overrideResponse?:
+    | ReactionsAdd404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsAdd404> | ReactionsAdd404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.put<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsAddResponseMock404(),
+        { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsRemoveMockHandler = (
+  overrideResponse?:
+    | ReactionsRemove200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsRemove200> | ReactionsRemove200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsRemoveResponseMock(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsRemoveMockHandler200 = (
+  overrideResponse?:
+    | ReactionsRemove200
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsRemove200> | ReactionsRemove200),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsRemoveResponseMock200(),
+        { status: 200 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsRemoveMockHandler400 = (
+  overrideResponse?:
+    | ReactionsRemove400
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsRemove400> | ReactionsRemove400),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsRemoveResponseMock400(),
+        { status: 400 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsRemoveMockHandler403 = (
+  overrideResponse?:
+    | ReactionsRemove403
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsRemove403> | ReactionsRemove403),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsRemoveResponseMock403(),
+        { status: 403 },
+      );
+    },
+    options,
+  );
+};
+
+export const getReactionsRemoveMockHandler404 = (
+  overrideResponse?:
+    | ReactionsRemove404
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+        >[0],
+      ) => Promise<ReactionsRemove404> | ReactionsRemove404),
+  options?: RequestHandlerOptions,
+) => {
+  return http.delete<{ channelId: string; messageId: string; emoji: string }>(
+    '*/api/channels/:channelId/messages/:messageId/reactions/:emoji',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string; emoji: string }>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getReactionsRemoveResponseMock404(),
         { status: 404 },
       );
     },
@@ -51412,16 +51723,7 @@ export const getApiMock = () => [
   getGithubCompleteConnectMockHandler(),
   getGithubConnectRepositoryMockHandler(),
   getGithubDisconnectRepositoryMockHandler(),
-  getHealthLiveMockHandler(),
-  getHealthReadyMockHandler(),
-  getMentionListMineMockHandler(),
-  getMessagesCreateMockHandler(),
-  getMessagesListMockHandler(),
-  getMessagesForwardMockHandler(),
-  getMessagesUpdateMockHandler(),
-  getMessagesDeleteMockHandler(),
-  getReactionsAddMockHandler(),
-  getReactionsRemoveMockHandler(),
+  getTaskPullRequestsListMockHandler(),
   getTaskCreateMockHandler(),
   getTaskListMockHandler(),
   getTaskMentionsMockHandler(),
@@ -51441,6 +51743,16 @@ export const getApiMock = () => [
   getTaskLinkedMessagesUnlinkMockHandler(),
   getTaskFilesAttachMockHandler(),
   getTaskFilesDetachMockHandler(),
+  getHealthLiveMockHandler(),
+  getHealthReadyMockHandler(),
+  getMentionListMineMockHandler(),
+  getMessagesCreateMockHandler(),
+  getMessagesListMockHandler(),
+  getMessagesForwardMockHandler(),
+  getMessagesUpdateMockHandler(),
+  getMessagesDeleteMockHandler(),
+  getReactionsAddMockHandler(),
+  getReactionsRemoveMockHandler(),
   getDndGetMockHandler(),
   getDndSetMockHandler(),
   getDndClearMockHandler(),

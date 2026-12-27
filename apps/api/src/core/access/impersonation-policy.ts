@@ -65,6 +65,9 @@ export const READABLE_GET: ReadonlySet<string> = new Set([
   'GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}',
   'GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events',
   'GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages',
+  // Always empty for an impersonation session: AccessService.canSeeRepo answers it no, whoever it
+  // acts as (UL-333, ADR-0011). The task card asks, and a refusal would show as an error there.
+  'GET /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/pull-requests',
   // Search reads through AccessService.listReadableChannelIds, which keeps PUBLIC channels only
   // for an impersonation session (UL-363).
   'GET /api/workspaces/{slug}/search/messages',

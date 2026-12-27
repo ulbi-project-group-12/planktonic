@@ -11,6 +11,7 @@ import {
   MAX_PULL_REQUESTS_PER_SUITE,
   PullRequestStatusRepository,
 } from './pull-request-status.repository.js';
+import { TaskPullRequestsNotifier } from './task-pull-requests.notifier.js';
 import { withoutValues } from './without-values.js';
 
 /**
@@ -27,6 +28,7 @@ export class CheckSuiteHandler implements GithubEventHandler {
   constructor(
     private readonly statuses: PullRequestStatusRepository,
     private readonly messages: PullRequestMessageService,
+    private readonly tasks: TaskPullRequestsNotifier,
   ) {}
 
   async handle({ deliveryId, installationId, payload }: GithubDelivery): Promise<void> {
@@ -59,5 +61,7 @@ export class CheckSuiteHandler implements GithubEventHandler {
     for (const pullRequestId of result.pullRequestIds) {
       await this.messages.sync({ ...result, pullRequestId });
     }
+    // Last: a signal that fails does not hold back the message, and the retry sends it again.
+    await this.tasks.changed(result, result.changedIds);
   }
 }

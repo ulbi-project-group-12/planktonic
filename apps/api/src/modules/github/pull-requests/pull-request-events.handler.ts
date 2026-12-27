@@ -17,6 +17,7 @@ import {
 } from './pull-request-payload.js';
 import { PullRequestMessageService } from './pull-request-message.service.js';
 import { PullRequestsRepository } from './pull-requests.repository.js';
+import { TaskPullRequestsNotifier } from './task-pull-requests.notifier.js';
 import { withoutValues } from './without-values.js';
 
 /**
@@ -38,6 +39,7 @@ export class PullRequestEventsHandler implements GithubEventHandler {
     private readonly moves: AutomaticMovesRepository,
     private readonly messages: PullRequestMessageService,
     private readonly realtime: RealtimePublisher,
+    private readonly tasks: TaskPullRequestsNotifier,
   ) {}
 
   async handle({ deliveryId, action, installationId, payload }: GithubDelivery): Promise<void> {
@@ -90,6 +92,13 @@ export class PullRequestEventsHandler implements GithubEventHandler {
     }
     // Also when the event was not applied: an earlier attempt may have stopped right before this.
     await this.messages.sync(result);
+    // Last: a signal that fails does not hold back the message, and the retry sends it again.
+    if (result.retryOf) {
+      // Which links the earlier attempt took away is not known any more.
+      await this.tasks.allChanged(result);
+    } else if (result.applied) {
+      await this.tasks.changed(result, [result.pullRequestId], result.links?.changed);
+    }
   }
 
   /** Tells the open boards as a move by a person does (`TasksService.moveTask`). */

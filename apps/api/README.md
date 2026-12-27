@@ -269,6 +269,16 @@ read, as a `GET` that ran just before would have. What else follows such a chang
   repository, nobody once the channel is not its notification channel any more. Today that is
   `message:new` of a pull request message and `pin:added` of one (it can be pinned in a former channel
   too; the next read of the pins shows it);
+- a pull request linked to tasks changed (UL-333): after the commit `TaskPullRequestsNotifier` sends
+  `task:pull-requests:changed { workspaceSlug, projectKey, taskKeys }` through `publishToUsers`, once
+  per event for all its tasks, to those `listRepoViewerIds` names at that moment. It carries no pull
+  request data: an open card reads `GET …/tasks/:taskKey/pull-requests` again, which answers a reader
+  without the repository with an empty list. A check or a review that changes nothing on the card
+  sends nothing. A disconnect and a change of the visibility or the notification channel send it with
+  `taskKeys: null`, to those who saw the repository before and those who see it now: their open cards
+  drop the list first. So does the retry of a `pull_request` event, which cannot know any more whose
+  link the first attempt took away, to those who see the repository. The signal goes after the
+  channel message, so its failure does not hold that back. A signal that is lost is made up for by the read after a reconnect;
 - a new direct message sends `direct-messages:changed { workspaceSlug, channelId }` through
   `publishToChannel` of that DM, so only its two participants get it and refetch their DM list
   and that DM. Removing a member from the workspace and their joining back (an accepted invite)

@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { MessageResponse } from './message.js';
-import { PullRequestSummarySchema } from './pull-request.js';
+import {
+  ListTaskPullRequestsResponseSchema,
+  PullRequestSummarySchema,
+  TaskPullRequestSchema,
+} from './pull-request.js';
 
 const pullRequest = {
   number: 12,
@@ -40,5 +44,27 @@ describe('the pull request of a message (UL-330)', () => {
     };
     expect(MessageResponse.parse(message)).toEqual(message);
     expect(MessageResponse.parse({ ...message, pullRequest })).toEqual({ ...message, pullRequest });
+  });
+});
+
+describe('the pull requests of a task (UL-333)', () => {
+  const linked = { ...pullRequest, source: 'BRANCH', drives: true, manual: false };
+
+  it('adds how each is linked, and nothing of what is stored behind it', () => {
+    for (const source of ['BODY_CLOSES', 'TITLE', 'BRANCH', 'BODY', 'MANUAL']) {
+      expect(TaskPullRequestSchema.parse({ ...linked, source, ciSuites: {} })).toEqual({
+        ...linked,
+        source,
+      });
+    }
+    expect(TaskPullRequestSchema.safeParse({ ...linked, source: 'title' }).success).toBe(false);
+    expect(TaskPullRequestSchema.safeParse(pullRequest).success).toBe(false);
+  });
+
+  it('is a list that can be empty', () => {
+    for (const pullRequests of [[], [linked]]) {
+      expect(ListTaskPullRequestsResponseSchema.parse({ pullRequests })).toEqual({ pullRequests });
+    }
+    expect(ListTaskPullRequestsResponseSchema.safeParse({}).success).toBe(false);
   });
 });

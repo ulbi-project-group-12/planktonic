@@ -482,10 +482,12 @@ export {
   TASK_CREATED_EVENT,
   TASK_UPDATED_EVENT,
   TASK_MOVED_EVENT,
+  TASK_PULL_REQUESTS_CHANGED_EVENT,
   BOARD_COLUMNS_CHANGED_EVENT,
   TaskCreatedEvent,
   TaskUpdatedEvent,
   TaskMovedEvent,
+  TaskPullRequestsChangedEvent,
   BoardColumnsChangedEvent,
   ChannelChangedEvent,
   DIRECT_MESSAGES_CHANGED_EVENT,
@@ -912,14 +914,20 @@ export {
   LinkedAccountsResponseSchema,
 } from './auth/github.js';
 export {
+  type ListTaskPullRequestsResponse,
+  ListTaskPullRequestsResponseSchema,
   type PullRequestCiState,
   PullRequestCiStateSchema,
+  type PullRequestLinkSource,
+  PullRequestLinkSourceSchema,
   type PullRequestReviewState,
   PullRequestReviewStateSchema,
   type PullRequestState,
   PullRequestStateSchema,
   type PullRequestSummary,
   PullRequestSummarySchema,
+  type TaskPullRequest,
+  TaskPullRequestSchema,
 } from './pull-request.js';
 export {
   EMAIL_MAX_LENGTH,

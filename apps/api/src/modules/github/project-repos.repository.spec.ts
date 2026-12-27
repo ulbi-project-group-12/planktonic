@@ -1,15 +1,26 @@
 // UL-316: what a change of the move rules writes over what is stored, and which column each move is
 // said to use. The row lock and two admins at once are in test/integration/project-repos.int-spec.ts.
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaService } from '../../core/prisma/prisma.service.js';
 import { ProjectReposRepository } from './project-repos.repository.js';
 
 const SCOPE = { projectId: 'project', workspaceId: 'workspace', userId: 'alice' };
-const GUARDS = { canManage: () => true, canReadChannel: () => true };
+const beforeAccessChange = vi.fn(() => Promise.resolve());
+const GUARDS = { canManage: () => true, canReadChannel: () => true, beforeAccessChange };
 
-function setup(rules: object) {
-  const update = vi.fn(() => Promise.resolve({}));
-  const answers = [[{ role: 'MEMBER' }], [{ role: 'ADMIN' }], [{ id: 'repo', repoId: 7n, rules }]];
+function setup(rules: object, order: string[] = []) {
+  const update = vi.fn(() => {
+    order.push('update');
+    return Promise.resolve({});
+  });
+  const repo = { id: 'repo', repoId: 7n, rules, visibility: 'CHANNEL', notifyChannelId: 'prs' };
+  const channel = {
+    workspaceId: 'workspace',
+    projectId: 'project',
+    type: 'PUBLIC',
+    archivedAt: null,
+  };
+  const answers = [[{ role: 'MEMBER' }], [{ role: 'ADMIN' }], [repo], [channel], []];
   const tx = {
     $queryRaw: () => Promise.resolve(answers.shift()),
     projectRepo: { update },
@@ -17,8 +28,12 @@ function setup(rules: object) {
   const repository = new ProjectReposRepository({
     $transaction: (work: (client: typeof tx) => unknown) => work(tx),
   } as unknown as PrismaService);
-  return { repository, update };
+  return { repository, update, tx };
 }
+
+beforeEach(() => {
+  beforeAccessChange.mockReset().mockResolvedValue(undefined);
+});
 
 describe('ProjectReposRepository, move rules (UL-316)', () => {
   it('writes the switch over the stored ones and keeps a key it does not know', async () => {
@@ -54,5 +69,57 @@ describe('ProjectReposRepository, move rules (UL-316)', () => {
     expect(findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ orderBy: { position: 'asc' } }),
     );
+  });
+});
+
+describe('ProjectReposRepository, who sees the repository (UL-333)', () => {
+  it.each([
+    ['a visibility', { visibility: 'PROJECT' as const }],
+    ['a channel', { notifyChannelId: 'other' }],
+  ])('announces %s before it is written, in the transaction', async (_, changes) => {
+    const order: string[] = [];
+    const { repository, tx } = setup({}, order);
+    beforeAccessChange.mockImplementationOnce(() => {
+      order.push('announced');
+      return Promise.resolve();
+    });
+    await expect(repository.update(SCOPE, changes, GUARDS)).resolves.toBe('done');
+    expect(order).toEqual(['announced', 'update']);
+    expect(beforeAccessChange).toHaveBeenCalledExactlyOnceWith('repo', tx);
+  });
+
+  it.each([
+    ['rules', { rules: { prMergedToDone: false }, repoId: '7' }],
+    ['the same visibility and channel', { visibility: 'CHANNEL' as const, notifyChannelId: 'prs' }],
+    ['a choice made for another repository', { visibility: 'PROJECT' as const, repoId: '8' }],
+  ])('says nothing for %s', async (_, changes) => {
+    await setup({}).repository.update(SCOPE, changes, GUARDS);
+    expect(beforeAccessChange).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['announces a disconnect before the delete, in the transaction', [{ id: 'repo' }], 1],
+    ['says nothing when no repository is connected', [], 0],
+  ])('%s', async (_, connected, times) => {
+    const order: string[] = [];
+    const answers = [[{ role: 'MEMBER' }], [{ role: 'ADMIN' }], connected];
+    const deleteMany = vi.fn(() => {
+      order.push('delete');
+      return Promise.resolve({ count: 1 });
+    });
+    const tx = { $queryRaw: () => Promise.resolve(answers.shift()), projectRepo: { deleteMany } };
+    const repository = new ProjectReposRepository({
+      $transaction: (work: (client: typeof tx) => unknown) => work(tx),
+    } as unknown as PrismaService);
+    beforeAccessChange.mockImplementation(() => {
+      order.push('announced');
+      return Promise.resolve();
+    });
+    await expect(repository.disconnect(SCOPE, GUARDS.canManage, beforeAccessChange)).resolves.toBe(
+      'done',
+    );
+    expect(order).toEqual(times === 0 ? [] : ['announced', 'delete']);
+    expect(beforeAccessChange).toHaveBeenCalledTimes(times);
+    if (times === 1) expect(beforeAccessChange).toHaveBeenCalledWith('repo', tx);
   });
 });

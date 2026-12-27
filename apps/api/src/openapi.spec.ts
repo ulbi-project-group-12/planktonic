@@ -130,6 +130,7 @@ describe('pnpm openapi:export', () => {
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey} Task_getByKey',
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/events Task_listEvents',
       'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/linked-messages TaskLinkedMessages_list',
+      'get /api/workspaces/{slug}/projects/{key}/tasks/{taskKey}/pull-requests TaskPullRequests_list',
       'get /api/workspaces/{slug}/saved-messages SavedMessage_list',
       'get /api/workspaces/{slug}/search/messages Search_messages',
       'patch /api/channels/{channelId}/messages/{messageId} Messages_update',

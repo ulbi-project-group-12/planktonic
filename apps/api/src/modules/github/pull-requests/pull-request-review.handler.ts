@@ -8,6 +8,7 @@ import {
 import { PullRequestMessageService } from './pull-request-message.service.js';
 import { parseReviewPayload } from './pull-request-payload.js';
 import { PullRequestStatusRepository } from './pull-request-status.repository.js';
+import { TaskPullRequestsNotifier } from './task-pull-requests.notifier.js';
 import { withoutValues } from './without-values.js';
 
 /**
@@ -23,6 +24,7 @@ export class PullRequestReviewHandler implements GithubEventHandler {
   constructor(
     private readonly statuses: PullRequestStatusRepository,
     private readonly messages: PullRequestMessageService,
+    private readonly tasks: TaskPullRequestsNotifier,
   ) {}
 
   async handle({ deliveryId, action, installationId, payload }: GithubDelivery): Promise<void> {
@@ -52,5 +54,7 @@ export class PullRequestReviewHandler implements GithubEventHandler {
     for (const pullRequestId of result.pullRequestIds) {
       await this.messages.sync({ ...result, pullRequestId });
     }
+    // Last: a signal that fails does not hold back the message, and the retry sends it again.
+    await this.tasks.changed(result, result.changedIds);
   }
 }

@@ -8,17 +8,19 @@ import { CheckSuiteHandler } from './check-suite.handler.js';
 import type { PullRequestMessageService } from './pull-request-message.service.js';
 import { PullRequestReviewHandler } from './pull-request-review.handler.js';
 import type { PullRequestStatusRepository } from './pull-request-status.repository.js';
+import type { TaskPullRequestsNotifier } from './task-pull-requests.notifier.js';
 
 const RECEIVED_AT = new Date('2026-12-26T10:00:00Z');
 const SHA = 'ec26c3e57ca3a959ca5aad62de7213c562f8c821';
 
-function setup(pullRequestIds: string[] | null = ['record']) {
+function setup(pullRequestIds: string[] | null = ['record'], changedIds = pullRequestIds) {
   const apply = vi.fn(() =>
     Promise.resolve(
       pullRequestIds && {
         projectRepoId: 'connection',
         projectId: 'project',
         pullRequestIds,
+        changedIds,
         retryOf: RECEIVED_AT,
         beforeConnection: true,
       },
@@ -26,6 +28,8 @@ function setup(pullRequestIds: string[] | null = ['record']) {
   );
   const sync = vi.fn(() => Promise.resolve());
   const messages = { sync } as unknown as PullRequestMessageService;
+  const changed = vi.fn(() => Promise.resolve());
+  const tasks = { changed } as unknown as TaskPullRequestsNotifier;
   const repository = {
     applyReview: apply,
     applyCheckSuite: apply,
@@ -33,9 +37,10 @@ function setup(pullRequestIds: string[] | null = ['record']) {
   return {
     apply,
     sync,
+    changed,
     handlers: {
-      review: new PullRequestReviewHandler(repository, messages),
-      suite: new CheckSuiteHandler(repository, messages),
+      review: new PullRequestReviewHandler(repository, messages, tasks),
+      suite: new CheckSuiteHandler(repository, messages, tasks),
     },
   };
 }
@@ -128,6 +133,31 @@ describe('the review and check suite handlers', () => {
         ]),
       );
       expect(sync.mock.invocationCallOrder[0]).toBeGreaterThan(apply.mock.invocationCallOrder[0]!);
+    },
+  );
+
+  it.each<Kind>(['review', 'suite'])(
+    'tells the open tasks once of all the pull requests a %s changed, after its commit (UL-333)',
+    async (kind) => {
+      const { handlers, apply, changed } = setup(['one', 'two', 'three'], ['one', 'three']);
+      await handlers[kind].handle(delivery(kind));
+      expect(changed).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ projectRepoId: 'connection', projectId: 'project' }),
+        ['one', 'three'],
+      );
+      expect(changed.mock.invocationCallOrder[0]).toBeGreaterThan(
+        apply.mock.invocationCallOrder[0]!,
+      );
+    },
+  );
+
+  it.each<Kind>(['review', 'suite'])(
+    'changes the messages of a %s first, and fails when the open tasks could not be told',
+    async (kind) => {
+      const { handlers, changed, sync } = setup(['one', 'two']);
+      changed.mockRejectedValueOnce(new Error('stopped'));
+      await expect(handlers[kind].handle(delivery(kind))).rejects.toThrow('stopped');
+      expect(sync).toHaveBeenCalledTimes(2);
     },
   );
 
