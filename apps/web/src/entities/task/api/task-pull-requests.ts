@@ -5,6 +5,7 @@ import {
   type TaskPullRequestsList200PullRequestsItem,
   useTaskPullRequestsList,
 } from '@/shared/api';
+import { withoutPullRequests } from './task-events';
 import { refreshTaskQuery, taskKeys } from './tasks';
 
 /** A pull request linked to a task, with how it was linked. */
@@ -61,16 +62,7 @@ async function dropFromHistories(
   await queryClient.cancelQueries({ predicate });
   queryClient.setQueriesData<InfiniteData<ListTaskEventsResponse>>(
     { predicate },
-    (history) =>
-      history && {
-        ...history,
-        pages: history.pages.map((page) => ({
-          ...page,
-          events: page.events.map((event) =>
-            event.pullRequest ? { ...event, pullRequest: null } : event,
-          ),
-        })),
-      },
+    withoutPullRequests,
   );
   await queryClient.invalidateQueries({ predicate });
 }
