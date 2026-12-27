@@ -857,6 +857,7 @@ describe('RealtimeService.publishToPeople (UL-330)', () => {
         { provide: AccessService, useValue: access },
         { provide: INSTANCE_ID, useValue: 'test-api-1' },
         { provide: ConfigService, useValue: { get: () => undefined } },
+        MetricsService,
       ],
     }).compile();
     const to = vi.fn(() => ({ emit: vi.fn() }));
