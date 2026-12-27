@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Job } from 'bullmq';
 import { beforeEach, vi } from 'vitest';
+import { AccessService } from '../../../src/core/access/access.service.js';
 import { PrismaService } from '../../../src/core/prisma/prisma.service.js';
 import type { Prisma, PrismaClient } from '../../../src/generated/prisma/client.js';
 import { GithubDeliveryRepository } from '../../../src/modules/github/github-delivery.repository.js';
@@ -29,6 +30,8 @@ import {
   type AppliedPullRequestEvent,
   PullRequestsRepository,
 } from '../../../src/modules/github/pull-requests/pull-requests.repository.js';
+import { TaskPullRequestsNotifier } from '../../../src/modules/github/pull-requests/task-pull-requests.notifier.js';
+import { TaskPullRequestsRepository } from '../../../src/modules/github/pull-requests/task-pull-requests.repository.js';
 import { fixtureBody } from '../../fixtures/github-webhooks/send.js';
 import { waitingOn } from './locks.js';
 import type { Stand } from './stand.js';
@@ -132,6 +135,13 @@ export interface Announced {
   committed: number;
 }
 
+/** An event sent to the rooms of these users. */
+export interface Signalled {
+  userIds: readonly string[];
+  event: string;
+  payload: unknown;
+}
+
 /** Call it after `useStand`: it builds the processor anew before each test. */
 export function useGithubDeliveries(stand: Stand) {
   let deliveries: GithubDeliveryRepository;
@@ -143,6 +153,7 @@ export function useGithubDeliveries(stand: Stand) {
   const applied: (AppliedPullRequestEvent | null)[] = [];
   const published: Published[] = [];
   const announced: Announced[] = [];
+  const signalled: Signalled[] = [];
 
   beforeEach(() => {
     const prisma = stand.apps[0]!.get(PrismaService);
@@ -152,6 +163,7 @@ export function useGithubDeliveries(stand: Stand) {
     applied.length = 0;
     published.length = 0;
     announced.length = 0;
+    signalled.length = 0;
     const counted = (count: () => void) =>
       ({
         $transaction: (write: (tx: Prisma.TransactionClient) => Promise<unknown>) => {
@@ -181,9 +193,17 @@ export function useGithubDeliveries(stand: Stand) {
         const committed = await stand.prisma.message.count({ where: { kind: 'GITHUB' } });
         announced.push({ scope, event, payload, committed });
       },
+      publishToUsers: (userIds: readonly string[], event: string, payload: unknown) => {
+        signalled.push({ userIds, event, payload });
+      },
     } as unknown as RealtimePublisher;
     const messages = new PullRequestMessageService(
       new PullRequestMessageRepository(counted(() => (messageTransactions += 1))),
+      realtime,
+    );
+    const tasks = new TaskPullRequestsNotifier(
+      new TaskPullRequestsRepository(prisma),
+      stand.apps[0]!.get(AccessService),
       realtime,
     );
     const handlers: Record<string, GithubEventHandler> = {
@@ -192,9 +212,10 @@ export function useGithubDeliveries(stand: Stand) {
         new AutomaticMovesRepository(prisma),
         messages,
         realtime,
+        tasks,
       ),
-      pull_request_review: new PullRequestReviewHandler(statuses, messages),
-      check_suite: new CheckSuiteHandler(statuses, messages),
+      pull_request_review: new PullRequestReviewHandler(statuses, messages, tasks),
+      check_suite: new CheckSuiteHandler(statuses, messages, tasks),
     };
     deliveries = new GithubDeliveryRepository(prisma);
     processor = new GithubWebhookProcessor(deliveries, {
@@ -345,6 +366,8 @@ export function useGithubDeliveries(stand: Stand) {
     published: () => published,
     /** What was sent to the people of a channel in this test so far. */
     announced: () => announced,
+    /** What was sent to people by name in this test so far (UL-333). */
+    signalled: () => signalled,
     /** What the last event did. */
     lastApplied: () => applied.at(-1) ?? null,
   };
