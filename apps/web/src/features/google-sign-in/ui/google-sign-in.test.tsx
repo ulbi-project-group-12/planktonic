@@ -7,7 +7,7 @@ import { sessionStore, setAccessTokenProvider } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import type { GoogleAccountsId, GsiCredentialResponse } from '../model/google-identity';
-import { resetGoogleNonceCache } from '../model/google-nonce';
+import { GOOGLE_NONCE_MAX_AGE_MS, resetGoogleNonceCache } from '../model/google-nonce';
 import { type TwoFactorStep, TwoFactorStepProvider } from '@/shared/lib';
 import { GoogleSignIn } from './google-sign-in';
 
@@ -86,7 +86,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   delete window.google;
+  document.querySelectorAll('script[src*="gsi"]').forEach((script) => {
+    script.remove();
+  });
 });
 
 async function signInWith(credential: string) {
@@ -97,6 +101,36 @@ async function signInWith(credential: string) {
     callback?.({ credential });
     await Promise.resolve();
   });
+}
+
+const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+/** Shows the button with the first nonce on a test clock; `advance` then reaches the swap. */
+async function renderWithFirstNonce() {
+  // Only what the swap reads is faked, and the clock still runs, so `waitFor` and MSW work.
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  renderWithApi(<GoogleSignIn next="/ok" mode="signin" />, { locale: 'en' });
+  await screen.findByRole('button', { name: 'Google' });
+  expect(nonces).toBe(1);
+  if (!callback) throw new Error('GIS was not initialized');
+  return callback;
+}
+
+/** Collects the tokens the api gets; the first `refusals` of them are refused. */
+function recordSignIns(refusals = 0) {
+  const sent: string[] = [];
+  server.use(
+    http.post('*/api/auth/google', async ({ request }) => {
+      sent.push(((await request.json()) as { idToken: string }).idToken);
+      return sent.length <= refusals
+        ? HttpResponse.json(
+            { statusCode: 401, code: 'auth.external_token_invalid', message: 'x', error: 'x' },
+            { status: 401 },
+          )
+        : HttpResponse.json({ accessToken: 'a' });
+    }),
+  );
+  return sent;
 }
 
 function answerTwoFactorRequired() {
@@ -257,50 +291,260 @@ describe('GoogleSignIn', () => {
     expect(calls).toBe(1);
   });
 
-  it('keeps the block with a retry when the nonce request fails for a passing reason', async () => {
+  it.each([429, 500, 503])('keeps the block on nonce %i with Retry', async (status) => {
+    const user = userEvent.setup();
+    server.use(
+      http.post('*/api/auth/google/nonce', () => new HttpResponse('', { status }), { once: true }),
+      http.post('*/api/auth/google', () => HttpResponse.json({ accessToken: 'a' })),
+    );
+    const { container } = renderWithApi(<GoogleSignIn next="/invite/abc" mode="signin" />, {
+      locale: 'en',
+    });
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(container.querySelector('[aria-busy]')).toHaveAttribute('aria-busy', 'false');
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(gis.renderButton).toHaveBeenCalledTimes(1);
+    });
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByTestId('google-sign-in')).toBeVisible();
+    // The failed request issued no nonce; the first successfully issued nonce is #1.
+    expect(gis.initialize).toHaveBeenLastCalledWith(
+      expect.objectContaining({ nonce: nonceFor(1) }),
+    );
+
+    await signInWith('id.token.jwt');
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith('/invite/abc');
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps its block with Retry when nonce has no web client', async () => {
+    server.use(
+      http.post('*/api/auth/google/nonce', () => HttpResponse.json({ nonce: nonceFor(1) })),
+    );
+    renderWithApi(<GoogleSignIn mode="signin" />, { locale: 'en' });
+    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+  });
+
+  it('retires the spent button and its callback while a retried nonce is in flight', async () => {
+    const deferred = Promise.withResolvers<Response>();
+    let nonceCalls = 0;
+    const sent: string[] = [];
+    server.use(
+      http.post('*/api/auth/google/nonce', async () => {
+        nonceCalls += 1;
+        if (nonceCalls === 2) return new HttpResponse('x', { status: 503 });
+        if (nonceCalls === 3) return await deferred.promise;
+        return HttpResponse.json({ nonce: nonceFor(nonceCalls), webClientId: CLIENT_ID });
+      }),
+      http.post('*/api/auth/google', async ({ request }) => {
+        const body = (await request.json()) as { idToken: string };
+        sent.push(body.idToken);
+        return sent.length === 1
+          ? HttpResponse.json(
+              { statusCode: 503, code: 'auth.external_unavailable', message: 'x', error: 'x' },
+              { status: 503 },
+            )
+          : HttpResponse.json({ accessToken: 'a' });
+      }),
+    );
+    renderWithApi(<GoogleSignIn next="/ok" mode="signin" />, { locale: 'en' });
+    await waitFor(() => {
+      expect(gis.renderButton).toHaveBeenCalledTimes(1);
+    });
+    const firstCallback = callback;
+
+    // Callback 1 spends nonce A; the api refuses; automatic nonce refresh (call 2) fails with 503.
+    await signInWith('id.token.first');
+    expect(firstCallback).toBeDefined();
+    await screen.findByRole('button', { name: 'Retry' });
+    expect(screen.queryByRole('button', { name: 'Google' })).not.toBeInTheDocument();
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(nonceCalls).toBe(3);
+    });
+
+    // Nonce 3 is still in flight: slot keeps its height, but the old button DOM is not back.
+    expect(screen.getByTestId('google-sign-in')).toBeVisible();
+    expect(screen.getByTestId('google-sign-in')).toBeEmptyDOMElement();
+    expect(screen.queryByRole('button', { name: 'Google' })).not.toBeInTheDocument();
+    act(() => {
+      firstCallback?.({ credential: 'stale.token' });
+    });
+    expect(sent).toEqual(['id.token.first']);
+
+    deferred.resolve(HttpResponse.json({ nonce: nonceFor(3), webClientId: CLIENT_ID }));
+    await screen.findByRole('button', { name: 'Google' });
+    await waitFor(() => {
+      expect(gis.initialize).toHaveBeenLastCalledWith(
+        expect.objectContaining({ nonce: nonceFor(3) }),
+      );
+    });
+    expect(screen.getByTestId('google-sign-in')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+
+    // Even after recovery, the retired callback stays inert; the new callback signs in.
+    act(() => {
+      firstCallback?.({ credential: 'stale-again.token' });
+    });
+    await signInWith('id.token.fresh');
+
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith('/ok');
+    });
+    expect(sent).toEqual(['id.token.first', 'id.token.fresh']);
+  });
+
+  it('sends a sign-in whose popup was opened before the nonce swap and finished after it', async () => {
+    const sent = recordSignIns();
+    const oldCallback = await renderWithFirstNonce();
+    await advance(GOOGLE_NONCE_MAX_AGE_MS);
+    await waitFor(() => {
+      expect(gis.renderButton).toHaveBeenCalledTimes(2);
+    });
+    await advance(1_000);
+
+    act(() => {
+      oldCallback({ credential: 'late.token' });
+    });
+
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith('/ok');
+    });
+    expect(sent).toEqual(['late.token']);
+  });
+
+  it('keeps the old button and its callback while the swap is in flight', async () => {
+    const swap = Promise.withResolvers<Response>();
+    const sent = recordSignIns(1);
+    const oldCallback = await renderWithFirstNonce();
+    const asked = vi.fn(() => swap.promise);
+    server.use(http.post('*/api/auth/google/nonce', asked));
+    await advance(GOOGLE_NONCE_MAX_AGE_MS);
+    await waitFor(() => {
+      expect(asked).toHaveBeenCalledTimes(1);
+    });
+
+    expect(screen.getByRole('button', { name: 'Google' })).toBeVisible();
+    act(() => {
+      oldCallback({ credential: 'mid-swap.token' });
+    });
+    // Refused: the nonce is spent, so the old button goes and its callback stays silent.
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t sign in with Google');
+    expect(screen.queryByRole('button', { name: 'Google' })).not.toBeInTheDocument();
+    act(() => {
+      oldCallback({ credential: 'spent.token' });
+    });
+
+    swap.resolve(HttpResponse.json({ nonce: nonceFor(2), webClientId: CLIENT_ID }));
+    await screen.findByRole('button', { name: 'Google' });
+    act(() => {
+      oldCallback({ credential: 'spent-again.token' });
+    });
+    await signInWith('fresh.token');
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith('/ok');
+    });
+    expect(sent).toEqual(['mid-swap.token', 'fresh.token']);
+    // The effect re-ran after the refusal, but shared the pending request.
+    expect(asked).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a running sign-in finish when the swap fails', async () => {
+    const sent = recordSignIns();
+    const oldCallback = await renderWithFirstNonce();
+    server.use(http.post('*/api/auth/google/nonce', () => new HttpResponse('', { status: 503 })));
+    await advance(GOOGLE_NONCE_MAX_AGE_MS);
+    await screen.findByRole('button', { name: 'Retry' });
+
+    act(() => {
+      oldCallback({ credential: 'late.token' });
+    });
+
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith('/ok');
+    });
+    expect(sent).toEqual(['late.token']);
+  });
+
+  it('says a 503 nonce could not load and keeps the keyboard focus on Retry', async () => {
     const user = userEvent.setup();
     server.use(
       http.post(
         '*/api/auth/google/nonce',
         () =>
           HttpResponse.json(
-            {
-              statusCode: 429,
-              code: 'auth.too_many_external_requests',
-              message: 'x',
-              retryAfterSeconds: 30,
-            },
-            { status: 429 },
+            { statusCode: 503, code: 'auth.external_unavailable', message: 'x', error: 'x' },
+            { status: 503 },
           ),
         { once: true },
       ),
     );
     renderWithApi(<GoogleSignIn mode="signin" />, { locale: 'en' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load Google sign-in');
 
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    screen.getByRole('button', { name: 'Retry' }).focus();
+    await user.keyboard('{Enter}');
 
-    await waitFor(() => {
-      expect(gis.renderButton).toHaveBeenCalled();
-    });
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(document.activeElement).toContainElement(screen.getByTestId('google-sign-in'));
+    expect(document.body).not.toHaveFocus();
+    // The next Tab goes on from the block, not from the top of the page.
+    await screen.findByRole('button', { name: 'Google' });
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Google' })).toHaveFocus();
   });
 
-  it('turns invisible, keeping its place, when the server has no Google sign-in', async () => {
+  it('re-inserts GIS on script Retry and signs in without reload', async () => {
+    const sent: string[] = [];
+    delete window.google;
+    renderWithApi(<GoogleSignIn next="/ok" mode="signin" />, { locale: 'en' });
     server.use(
-      http.post('*/api/auth/google/nonce', () =>
-        HttpResponse.json(
-          { statusCode: 503, code: 'auth.external_unavailable', message: 'x', error: 'x' },
-          { status: 503 },
-        ),
-      ),
+      http.post('*/api/auth/google', async ({ request }) => {
+        sent.push(((await request.json()) as { idToken: string }).idToken);
+        return HttpResponse.json({ accessToken: 'a' });
+      }),
     );
-    const { container } = renderWithApi(<GoogleSignIn mode="signin" />, { locale: 'en' });
+    const sel = 'script[src*="gsi"]';
+    await waitFor(() => {
+      expect(document.querySelectorAll(sel)).toHaveLength(1);
+    });
+    const firstScript = document.querySelector<HTMLScriptElement>(sel)!;
+    act(() => {
+      firstScript.dispatchEvent(new Event('error'));
+    });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load Google sign-in');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => {
+      expect(document.querySelectorAll(sel)).toHaveLength(2);
+    });
+    const secondScript = document.querySelectorAll<HTMLScriptElement>(sel)[1]!;
+    expect(secondScript).not.toBe(firstScript);
+    expect(window.google).toBeUndefined();
+
+    window.google = { accounts: { id: gis } };
+    await act(async () => {
+      secondScript.dispatchEvent(new Event('load'));
+      await Promise.resolve();
+    });
 
     await waitFor(() => {
-      expect(container.firstElementChild).toHaveClass('invisible');
+      expect(gis.renderButton).toHaveBeenCalledTimes(1);
     });
-    expect(screen.queryByRole('link')).not.toBeInTheDocument();
-    expect(gis.initialize).not.toHaveBeenCalled();
+    expect(screen.getByTestId('google-sign-in')).toBeVisible();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    await signInWith('fresh.google.token');
+    await waitFor(() => {
+      expect(push).toHaveBeenCalledWith('/ok');
+    });
+    expect(sent).toEqual(['fresh.google.token']);
+    expect(nonces).toBe(1);
   });
 });

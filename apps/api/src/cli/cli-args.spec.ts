@@ -30,6 +30,19 @@ describe('parseCliArgs', () => {
     });
   });
 
+  it('parses ai reindex-channel (UL-387)', () => {
+    const id = '0198c1a2-0000-7000-8000-00000000000a';
+    expect(parseCliArgs(['ai', 'reindex-channel', id.toUpperCase()])).toEqual({
+      kind: 'ai.reindex-channel',
+      channelId: id,
+      reason: null,
+    });
+    expect(parseCliArgs(['ai', 'reindex-channel', '--reason', 'first run', id])).toMatchObject({
+      channelId: id,
+      reason: 'first run',
+    });
+  });
+
   it('parses list', () => {
     expect(parseCliArgs(['platform-admin', 'list'])).toEqual({ kind: 'platform-admin.list' });
   });
@@ -46,6 +59,11 @@ describe('parseCliArgs', () => {
     [['platform-admin', 'grant', 'a@b.c', '--reason=']],
     [['platform-admin', 'grant', 'a@b.c', '--reason', 'x'.repeat(2001)]],
     [['platform-admin', 'list', 'a@b.c']],
+    [['ai']],
+    [['ai', 'reindex']],
+    [['ai', 'reindex-channel']],
+    [['ai', 'reindex-channel', 'general']],
+    [['ai', 'reindex-channel', '0198c1a2-0000-7000-8000-00000000000a', '--all']],
   ])('refuses %j as a usage error', (argv) => {
     expect(() => parseCliArgs(argv)).toThrow(CliUsageError);
   });

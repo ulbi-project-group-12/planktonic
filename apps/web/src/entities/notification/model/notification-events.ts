@@ -4,8 +4,12 @@ import { useStore } from 'zustand';
 import {
   type ListNotificationsResponse,
   NOTIFICATION_NEW_EVENT,
+  NOTIFICATION_READ_EVENT,
   type NotificationItem,
   NotificationNewEvent,
+  NotificationReadEvent,
+  type NotificationReadEvent as NotificationReadEventPayload,
+  type NotificationReadResponse,
 } from '@app/contracts';
 import {
   type AppSocket,
@@ -29,18 +33,48 @@ function isNotificationListQuery(query: { queryKey: readonly unknown[] }): boole
 const COUNT_RELOAD_DELAY_MS = 300;
 
 /**
+ * Single reads this tab knows of, by notification id: a committed `readAt` never changes, so it is
+ * a fact that outlives any older copy of the row. The new and read events of one user can cross: a
+ * row may be read from a REST copy on one api replica while its worker's `notification:new` is
+ * still crossing the relay to another. A list answer read before the commit is older too. Kept per
+ * client, so the event and the answer of this tab's own PATCH share it. A read-all is not
+ * remembered: its cutoff does not prove that a row was read (see {@link applyNotificationRead}).
+ * The cap is only a memory bound: events cross in milliseconds, never a thousand reads later.
+ */
+const MAX_REMEMBERED_READS = 1_000;
+
+const knownReads = new WeakMap<QueryClient, Map<string, string>>();
+
+function rememberRead(queryClient: QueryClient, { id, readAt }: NotificationReadResponse): void {
+  const reads = knownReads.get(queryClient) ?? new Map<string, string>();
+  knownReads.set(queryClient, reads);
+  reads.set(id.toLowerCase(), readAt);
+  const oldest = reads.keys().next().value;
+  if (reads.size > MAX_REMEMBERED_READS && oldest !== undefined) reads.delete(oldest);
+}
+
+/** The item with its read mark when this tab knows it was read, otherwise the item itself. */
+function withKnownRead(queryClient: QueryClient, item: NotificationItem): NotificationItem {
+  if (item.readAt !== null) return item;
+  const readAt = knownReads.get(queryClient)?.get(item.id.toLowerCase());
+  return readAt === undefined ? item : { ...item, readAt };
+}
+
+/**
  * Adds the item to the cached pages where the server lists it: newest id first. Events may arrive
  * out of order. Nothing changes when no page is cached, a page already holds the item, or it is
  * older than every loaded row while more pages exist: then it comes with a page not loaded yet.
+ * A read that overtook the item keeps its mark.
  */
-function insertNotification(queryClient: QueryClient, notification: NotificationItem): void {
+function insertNotification(queryClient: QueryClient, item: NotificationItem): void {
+  const notification = withKnownRead(queryClient, item);
   queryClient.setQueriesData<InfiniteData<ListNotificationsResponse>>(
     { predicate: isNotificationListQuery },
     (data) => {
       const last = data?.pages.at(-1);
       if (!data || last === undefined) return data;
       const id = notification.id.toLowerCase();
-      const isNext = (item: NotificationItem) => item.id.toLowerCase() <= id;
+      const isNext = (listed: NotificationItem) => listed.id.toLowerCase() <= id;
       const target = data.pages.find((page) => page.items.some(isNext));
       if (target === undefined && last.nextCursor !== null) return data;
       const { items } = target ?? last;
@@ -58,8 +92,36 @@ function insertNotification(queryClient: QueryClient, notification: Notification
   );
 }
 
+/** The item with the read mark of `event` when the event transitions it, otherwise the item itself. */
+function withReadMark(
+  item: NotificationItem,
+  event: NotificationReadEventPayload,
+): NotificationItem {
+  if (item.readAt !== null) return item;
+  if ('id' in event) {
+    return item.id.toLowerCase() === event.id.toLowerCase()
+      ? { ...item, readAt: event.readAt }
+      : item;
+  }
+  return Date.parse(item.createdAt) <= Date.parse(event.upTo)
+    ? { ...item, readAt: event.upTo }
+    : item;
+}
+
+/** The list with `change` applied to its items; the same object when no item changes. */
+function mapItems(
+  data: InfiniteData<ListNotificationsResponse>,
+  change: (item: NotificationItem) => NotificationItem,
+): InfiniteData<ListNotificationsResponse> {
+  const pages = data.pages.map((page) => {
+    const items = page.items.map(change);
+    return page.items.some((item, index) => item !== items[index]) ? { ...page, items } : page;
+  });
+  return pages.some((page, index) => page !== data.pages[index]) ? { ...data, pages } : data;
+}
+
 /**
- * Reloads the unread count: never incremented by hand, because a count read after the commit
+ * Reloads the unread count: never changed by hand, because a count read after the commit
  * already includes the row its event is still carrying, and the event stream is at most once —
  * only the server count is a fact. The in-flight read is cancelled first: it may have read
  * before the commit, and its late answer would overwrite the fresh one.
@@ -98,6 +160,33 @@ export function applyNotificationNew(
 }
 
 /**
+ * `notification:read` (UL-343): the one handler for the event, in every tab, and for the answer of
+ * this tab's own PATCH, which covers an event that was lost. Both may come, in any order: nothing
+ * here is added or subtracted, so applying a read twice changes nothing. The loaded rows change at
+ * once; the badge is the server's count, reread right after the commit, because the list may be
+ * older or newer than the cached count and cannot tell whether that count includes the row.
+ *
+ * A single read is a fact and is remembered. A read-all is applied by its cutoff only until the
+ * list is read again, which starts at once: a notification gets its `createdAt` before its
+ * transaction commits, so one at or before `upTo` can become visible after the read-all and stay
+ * unread. That fresh read also replaces one in flight, which may predate the read-all.
+ */
+export function applyNotificationRead(queryClient: QueryClient, payload: unknown): void {
+  const parsed = NotificationReadEvent.safeParse(payload);
+  if (!parsed.success) {
+    console.warn('notification:read: ignored an invalid payload', parsed.error);
+    return;
+  }
+  const event = parsed.data;
+  if ('id' in event) rememberRead(queryClient, event);
+  queryClient.setQueriesData<InfiniteData<ListNotificationsResponse>>(
+    { predicate: isNotificationListQuery },
+    (data) => data && mapItems(data, (item) => withReadMark(item, event)),
+  );
+  void ('id' in event ? refetchUnreadCount(queryClient) : refetchNotifications(queryClient));
+}
+
+/**
  * Keeps the items that arrive while the list is being read (first load, reopen, "load more"): that
  * answer may predate them and replaces the cached pages, so they are added again once it settles.
  * No extra read: the event already carries the item.
@@ -106,9 +195,17 @@ function holdDuringListRead(queryClient: QueryClient) {
   const cache = queryClient.getQueryCache();
   let held: NotificationItem[] = [];
   const stop = cache.subscribe(({ type, query }) => {
-    if (held.length === 0 || !isNotificationListQuery(query)) return;
+    if (!isNotificationListQuery(query)) return;
     if (type === 'removed') held = [];
     if (type !== 'updated' || query.state.fetchStatus !== 'idle') return;
+    // The answer itself may predate a single read too: its SQL read ran before the commit, while
+    // the read reached this tab first. Repair those rows before the stale answer becomes visible.
+    const data = query.state.data as InfiniteData<ListNotificationsResponse> | undefined;
+    if (data) {
+      const repaired = mapItems(data, (item) => withKnownRead(queryClient, item));
+      if (repaired !== data) queryClient.setQueryData(query.queryKey, repaired);
+    }
+    if (held.length === 0) return;
     // Emptied first: adding an item updates the query and runs this listener again.
     const settled = held;
     held = [];
@@ -146,7 +243,7 @@ function refetchNotifications(queryClient: QueryClient): Promise<void> {
     .then(() => undefined);
 }
 
-/** One `notification:new` listener per app, with its reconnect catch-up (UL-342). */
+/** One listener per app for the notification events, with their reconnect catch-up (UL-342). */
 export function subscribeToNotifications(
   queryClient: QueryClient,
   socket: Pick<AppSocket, 'on' | 'off'> & Partial<Pick<AppSocket, 'connected'>>,
@@ -163,15 +260,20 @@ export function subscribeToNotifications(
     const notification = applyNotificationNew(queryClient, payload, reloadCountSoon);
     if (notification) list.hold(notification);
   };
+  const onRead = (payload: unknown) => {
+    applyNotificationRead(queryClient, payload);
+  };
   const catchUp = () => refetchNotifications(queryClient);
   const unregisterCatchUp = registerCatchUp(catchUp);
   socket.on(NOTIFICATION_NEW_EVENT, onNew);
+  socket.on(NOTIFICATION_READ_EVENT, onRead);
   if (socket.connected) void runCatchUp(catchUp);
   return () => {
     unregisterCatchUp();
     list.stop();
     clearTimeout(countTimer);
     socket.off(NOTIFICATION_NEW_EVENT, onNew);
+    socket.off(NOTIFICATION_READ_EVENT, onRead);
   };
 }
 

@@ -6,8 +6,10 @@
 # separate gate, replace the replicas one generation at a time, check /api/health. Runbook:
 # docs/server-setup.md, "Deploys".
 #
-# Secrets (repository secrets; the repository is public, so the GitHub environments named
-# below exist on GitHub Free and record every deploy):
+# Secrets live in the GitHub environments `staging` (runs from main only) and `production` (runs
+# from v* tags only), never at the repository level. The job's `environment:` selects them; the
+# callers still need `secrets: inherit`, or they arrive empty. The environments also record every
+# deploy. Setup and rotation: docs/server-setup.md, "Deploy secrets".
 #   DEPLOY_HOST         the server address
 #   DEPLOY_KNOWN_HOSTS  the server's host key line(s), as `ssh-keyscan` prints them
 #   DEPLOY_SSH_KEY      private key of the `deploy` user, used only by this workflow

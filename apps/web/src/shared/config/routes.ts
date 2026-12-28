@@ -144,4 +144,8 @@ export const routes = {
   admin: () => '/admin',
   adminSettings: () => '/admin/settings',
   adminJournal: () => '/admin/journal',
+  adminUsers: () => '/admin/users',
+  adminUser: (userId: string) => `/admin/users/${encodeURIComponent(userId)}`,
+  adminWorkspaces: () => '/admin/workspaces',
+  adminWorkspace: (workspaceId: string) => `/admin/workspaces/${encodeURIComponent(workspaceId)}`,
 } as const;

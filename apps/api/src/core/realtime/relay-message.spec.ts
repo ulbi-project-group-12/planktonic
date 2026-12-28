@@ -4,6 +4,7 @@ import {
   encodeRelayDisconnectSession,
   encodeRelayMessage,
   parseRelayMessage,
+  type RelayTarget,
 } from './relay-message.js';
 
 const USER = '01936b2e-0000-7000-8000-0000000000aa';
@@ -49,6 +50,17 @@ describe('relay messages', () => {
       const parsed = parseRelayMessage(encodeRelayMessage(target, CHANNEL_CHANGED_EVENT, payload));
       expect(parsed.ok && 'event' in parsed.message && parsed.message.target).toEqual(target);
     }
+  });
+
+  it('round-trips an event for the people of a channel (UL-330), and never widens it', () => {
+    const encode = (target: object) =>
+      encodeRelayMessage(target as RelayTarget, CHANNEL_CHANGED_EVENT, payload);
+    const { channelId } = payload;
+    for (const people of [{ channelId }, { channelId, projectRepoId: USER }]) {
+      const parsed = parseRelayMessage(encode({ people }));
+      expect(parsed.ok && 'event' in parsed.message && parsed.message.target).toEqual({ people });
+    }
+    expect(parseRelayMessage(encode({ channelId, people: { channelId } })).ok).toBe(false);
   });
 
   it('keeps only the payload fields of the contract', () => {

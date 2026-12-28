@@ -5,7 +5,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CHANNEL_REMOVED_EVENT, CHANNEL_UPDATED_EVENT } from '@app/contracts';
 import { subscribeToChannelAccess } from '@/entities/channel';
 import { server } from '@/shared/api-mocks-node';
-import { type AppSocket, ensureSessionHandlers, sessionStore } from '@/shared/api';
+import {
+  type AppSocket,
+  ensureSessionHandlers,
+  getWorkspaceGetBySlugQueryKey,
+  sessionStore,
+} from '@/shared/api';
 import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
 import { AppSidebar } from './app-sidebar';
 
@@ -734,5 +739,37 @@ describe('channel section', () => {
       renderWithApi(<AppSidebar />);
       expect(await screen.findByText('No projects yet')).toBeInTheDocument();
     });
+  });
+});
+
+describe('settings link (UL-747)', () => {
+  it('links an owner to the workspace settings and marks it active', async () => {
+    await postWorkspace({ name: 'Settings Team', slug: 'settings-team' });
+    params = { workspaceSlug: 'settings-team' };
+    pathname = '/workspaces/settings-team/settings';
+    renderRu(<AppSidebar />);
+
+    const link = await screen.findByRole('link', { name: 'Настройки пространства' });
+    expect(link).toHaveAttribute('href', '/workspaces/settings-team/settings');
+    expect(link).toHaveAttribute('aria-current', 'page');
+    // Outside the scrolling nav: the lists that load there must not move it (UL-836).
+    expect(
+      screen.getByRole('navigation', { name: 'Навигация по пространству' }),
+    ).not.toContainElement(link);
+  });
+
+  it('hides the settings link from a member', async () => {
+    await postWorkspace({ name: 'Member Team', slug: 'member-team' });
+    ensureSessionHandlers();
+    sessionStore.setState({ accessToken: 'msw-member-token' });
+    params = { workspaceSlug: 'member-team' };
+    const { queryClient } = renderRu(<AppSidebar />);
+
+    await waitFor(() => {
+      expect(queryClient.getQueryState(getWorkspaceGetBySlugQueryKey('member-team'))?.status).toBe(
+        'success',
+      );
+    });
+    expect(screen.queryByRole('link', { name: 'Настройки пространства' })).not.toBeInTheDocument();
   });
 });

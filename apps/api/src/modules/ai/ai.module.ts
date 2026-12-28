@@ -12,6 +12,9 @@ import { AiCitationAccess } from './ai-citation-access.js';
 import { AiEmbedder, aiEmbedderConfigFromEnv } from './ai-embedder.js';
 import { AiGenerateProcessor } from './ai-generate.processor.js';
 import { AI_HANDLERS, type AiHandler } from './ai-handler.js';
+import { AiModelBreaker } from './ai-model-breaker.js';
+import { AiModelChain } from './ai-model-chain.js';
+import { AiModelChainRepository } from './ai-model-chain.repository.js';
 import { AiProvider, aiProviderConfigFromEnv } from './ai-provider.js';
 import { AiRequestsController } from './ai-requests.controller.js';
 import { AiRequestsRepository } from './ai-requests.repository.js';
@@ -19,7 +22,14 @@ import { AiRequestsService } from './ai-requests.service.js';
 import { AiScopeAccess } from './ai-scope-access.js';
 import { AiSourcesRepository } from './ai-sources.repository.js';
 import { TaskDraftsHandler } from './handlers/task-drafts.handler.js';
+import { AiChunkRepository } from './index/ai-chunk.repository.js';
+import { AI_INDEX_JOBS, type AiIndexJobHandler } from './index/ai-index-job.js';
+import { AiIndexProcessor } from './index/ai-index.processor.js';
+import { ChannelIndexHandler } from './index/channel-index.handler.js';
+import { ChannelWindowsHandler } from './index/channel-windows.handler.js';
 import { ProviderGate } from './provider-gate.js';
+import { AiRetrievalRepository } from './retrieval/ai-retrieval.repository.js';
+import { AiRetrievalService } from './retrieval/ai-retrieval.service.js';
 
 /** The api reads the gate (quota, queue estimate), the worker also takes its slots. */
 const providerGate = {
@@ -100,6 +110,28 @@ export class AiModule {}
     AiScopeAccess,
     AiCancelBus,
     AiGenerateProcessor,
+    // The model chain (UL-548): what the handlers call.
+    {
+      provide: AiModelBreaker,
+      inject: [ConfigService, SettingsService],
+      useFactory: (config: ConfigService<WorkerEnv, true>, settings: SettingsService) =>
+        new AiModelBreaker(config.get('REDIS_URL', { infer: true }), settings),
+    },
+    AiModelChainRepository,
+    AiModelChain,
+    // The search index (UL-387): a new source adds its handler to both places.
+    AiChunkRepository,
+    ChannelIndexHandler,
+    ChannelWindowsHandler,
+    {
+      provide: AI_INDEX_JOBS,
+      inject: [ChannelIndexHandler, ChannelWindowsHandler],
+      useFactory: (...handlers: AiIndexJobHandler[]) => handlers,
+    },
+    AiIndexProcessor,
+    // The search over ai_chunks (UL-393), for the handlers of this module only.
+    AiRetrievalRepository,
+    AiRetrievalService,
   ],
   exports: [AiProvider, AiEmbedder],
 })

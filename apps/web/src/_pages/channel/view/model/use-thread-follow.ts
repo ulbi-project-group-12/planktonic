@@ -51,6 +51,8 @@ interface ThreadFollow {
   /** Replies of other people below a reader who is not at the end; 0 while the panel follows. */
   newCount: number;
   endLoad: 'idle' | 'loading' | 'failed';
+  /** The reader is pressing something in the list: nothing may come over it. */
+  isPressed: boolean;
   /** To the end of the thread, reading what is not loaded; the focus goes to the last reply. */
   goToEnd: () => void;
   /** The reader has just sent a reply here: it is shown, wherever they were. */
@@ -425,6 +427,7 @@ export function useThreadFollow({
     endButtonRef,
     newCount: isPressed ? shownCount : count,
     endLoad,
+    isPressed,
     goToEnd,
     followOwnSend,
     stayInPlace,

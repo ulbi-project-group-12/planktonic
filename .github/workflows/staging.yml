@@ -13,10 +13,10 @@
 #
 # workflow_dispatch (with a full `sha`) redeploys a commit when the workflow_run event never
 # arrived, e.g. during a GitHub Actions outage (CONTRIBUTING "When GitHub Actions is down"). It
-# must be started from main, and the commit must be on main and green: its `ci` run concluded
-# success, or else every required check of the `main` ruleset passed on it
-# (scripts/staging-green.mjs says how the browser jobs count). It then builds and
-# deploys exactly that commit, the same way the workflow_run path does.
+# must be started from main, and the commit must be on main and green: the `ci` run of its push
+# concluded success, or else every required check of the `main` ruleset passed on it
+# (scripts/staging-green.mjs says how the browser jobs and the integration parts count). It then
+# builds and deploys exactly that commit, the same way the workflow_run path does.
 name: staging
 
 on:
@@ -92,9 +92,10 @@ jobs:
             *) fail "commit $sha is not on main (main is '$status' of it)" ;;
           esac
 
-          # Green: a successful ci run on that commit, or else every required check passed. An
-          # error from the Actions API falls through to the check-runs, which may still answer.
-          ci=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$sha&status=success&per_page=1" \
+          # Green: a successful ci run of a push of that commit (not of a pull request or the merge
+          # queue), or else every required check passed. An error from the Actions API falls
+          # through to the check-runs, which may still answer.
+          ci=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$sha&event=push&status=success&per_page=1" \
             --jq '.workflow_runs[0].html_url // empty') \
             || { echo "::warning::could not list ci runs; checking the required checks instead"; ci=""; }
           if [ -n "$ci" ]; then
@@ -119,6 +120,11 @@ jobs:
     needs: resolve
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # For SENTRY_AUTH_TOKEN only. Both triggers run on refs/heads/main, which the environment allows.
+    # `deployment: false`: building images is not a deploy, so none is recorded here.
+    environment:
+      name: staging
+      deployment: false
     # One of the two places that can write packages (the other is release.yml).
     permissions:
       contents: read
@@ -186,7 +192,7 @@ jobs:
             SENTRY_ORG=${{ matrix.app == 'web' && vars.SENTRY_ORG || '' }}
             SENTRY_PROJECT=${{ matrix.app == 'web' && vars.SENTRY_WEB_PROJECT || '' }}
             SENTRY_BUILD_ATTEMPT=${{ matrix.app == 'web' && format('{0}-{1}', github.run_id, github.run_attempt) || '' }}
-          # UL-177: browser source maps go to GlitchTip only when the SENTRY_AUTH_TOKEN secret exists;
+          # UL-177: browser source maps go to GlitchTip only when the environment has SENTRY_AUTH_TOKEN;
           # empty otherwise, and the web build then skips the upload. SENTRY_BUILD_ATTEMPT changes on
           # every run, so the build step reruns instead of a cached build that skipped the upload.
           secrets: |

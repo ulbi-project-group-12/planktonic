@@ -83,3 +83,126 @@ describe('who has answered a standup day (UL-374)', () => {
     expect(run.participation).toBeNull();
   });
 });
+
+describe('who learns the configured standup channel (UL-856)', () => {
+  const otherChannel = '019a8f00-0000-7000-8000-000000000006';
+  const foreignProject = '019a8f00-0000-7000-8000-000000000007';
+  const archivedAt = new Date('2026-12-10T12:00:00.000Z');
+  const open = {
+    id: otherChannel,
+    name: 'open',
+    type: 'PUBLIC',
+    workspaceId: ids.workspace,
+    projectId: ids.project,
+    archivedAt: null,
+  };
+  const daily = { ...open, id: ids.channel, name: 'daily' };
+  const listed = (channel: typeof daily, archived: string | null = null) => ({
+    id: channel.id,
+    name: channel.name,
+    archivedAt: archived,
+  });
+
+  interface Caller {
+    workspaceRole?: 'ADMIN' | 'MEMBER';
+    projectRole?: 'ADMIN' | 'MEMBER' | null;
+    inChannel?: boolean;
+  }
+
+  function settingsService(
+    channel: object | null,
+    { workspaceRole = 'MEMBER', projectRole = 'MEMBER', inChannel = false }: Caller = {},
+  ) {
+    const config = {
+      id: ids.run,
+      channelId: ids.channel,
+      questions: [],
+      localTime: '10:00',
+      days: [1],
+      tz: 'UTC',
+      enabled: true,
+      updatedAt: archivedAt,
+    };
+    return new StandupsService(
+      {
+        findWorkspaceBySlug: () => ({ id: ids.workspace }),
+        findProjectByKey: () => ({ id: ids.project }),
+        findConfig: () => config,
+        listChannels: () => [...(channel ? [channel] : []), open],
+        saveConfig: () => ({ status: 'saved', config }),
+      } as never,
+      new AccessService({
+        findWorkspaceRole: () => workspaceRole,
+        // Roles are per project: nobody here belongs to the foreign one.
+        findProjectRole: (_user: string, _workspace: string, projectId: string) =>
+          projectId === ids.project ? projectRole : null,
+        findChannelRole: () => (inChannel ? 'MEMBER' : null),
+      } as never),
+      { sync: () => undefined } as never,
+      {} as never,
+    );
+  }
+
+  const workspaceAdmin: Caller = { workspaceRole: 'ADMIN', projectRole: null };
+  const PRIVATE = { ...daily, type: 'PRIVATE' };
+  const ARCHIVED = { ...daily, archivedAt };
+  const FOREIGN = { ...daily, projectId: foreignProject };
+
+  it.each<[string, object, Caller, ReturnType<typeof listed> | null]>([
+    ['public, a project member', daily, {}, listed(daily)],
+    ['public, a workspace admin outside the project', daily, workspaceAdmin, listed(daily)],
+    ['archived public, a project member', ARCHIVED, {}, listed(daily, archivedAt.toISOString())],
+    [
+      'archived public, a workspace admin outside the project',
+      ARCHIVED,
+      workspaceAdmin,
+      listed(daily, archivedAt.toISOString()),
+    ],
+    ['private, a member of it', PRIVATE, { inChannel: true }, listed(daily)],
+    ['private, a project member outside it', PRIVATE, {}, null],
+    ['private, a project admin outside it', PRIVATE, { projectRole: 'ADMIN' }, null],
+    ['private, a workspace admin outside the project', PRIVATE, workspaceAdmin, null],
+    ['public in another project', FOREIGN, {}, null],
+  ])('%s', async (_name, channel, caller, expected) => {
+    const answer = await settingsService(channel, caller).getSettings('team', 'WEB', ada.id);
+
+    expect(answer.config?.channelId).toBe(expected?.id ?? null);
+    expect(answer.channels).toEqual([...(expected ? [expected] : []), listed(open)]);
+  });
+
+  it.each<[string, object, boolean]>([
+    ['a private channel its user is in', PRIVATE, false],
+    ['a public channel', daily, true],
+  ])('%s, an impersonation session', async (_name, channel, named) => {
+    const service = settingsService(channel, { inChannel: true });
+
+    const answer = await ActorContext.run(() => service.getSettings('team', 'WEB', ada.id), {
+      id: 'impersonation',
+      impersonatorId: 'support',
+    } as never);
+
+    expect(answer.config?.channelId).toBe(named ? ids.channel : null);
+    expect(answer.channels.map(({ id }) => id)).toEqual(
+      named ? [ids.channel, otherChannel] : [otherChannel],
+    );
+  });
+
+  // The channel may be closed between the commit and the reading of the answer.
+  it('hides it in the answer of a save too', async () => {
+    const answer = await settingsService(PRIVATE, { projectRole: 'ADMIN' }).updateSettings(
+      'team',
+      'WEB',
+      {} as never,
+      ada.id,
+    );
+
+    expect(answer.config?.channelId).toBeNull();
+    expect(answer.channels).toEqual([listed(open)]);
+  });
+
+  it('names no channel that is gone by the time the list is read', async () => {
+    const answer = await settingsService(null).getSettings('team', 'WEB', ada.id);
+
+    expect(answer.config?.channelId).toBeNull();
+  });
+});

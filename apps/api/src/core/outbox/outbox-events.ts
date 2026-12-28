@@ -1,4 +1,4 @@
-import type { JobsOptions } from 'bullmq';
+import type { DeduplicationOptions, JobsOptions } from 'bullmq';
 import { z } from 'zod';
 import { QUEUES, type QueueName } from '../queue/queue-names.js';
 
@@ -9,18 +9,19 @@ export interface OutboxRoute<Schema extends z.ZodType = z.ZodType> {
   /** Checked by OutboxService.add, so a malformed payload fails the writer's transaction. */
   payload: Schema;
   /** Job options the relay adds with (attempts, backoff); `jobId` is always the outbox id. */
-  options?: Omit<JobsOptions, 'jobId'>;
+  options?: Omit<JobsOptions, 'jobId' | 'deduplication'>;
+  /** Rows with the same id share a job while it waits. Without it every row gets its own. */
+  deduplication?(payload: z.output<Schema>): DeduplicationOptions;
 }
 
 const person = z.object({ id: z.uuid(), name: z.string() });
 
 /**
- * `task.assigned` (UL-292): everything the assignment notification (UL-345) needs, so it never
- * reads the task back. `version` is the task version the change produced: one change, one
- * version, so `dedupeKey` (`task.assigned:<taskId>:<version>`) names this assignment and nothing
- * else — UL-345 deduplicates the notification on it. Self-assignment is written too
- * (`assignedBy.id === assignee.id`); whether to notify is UL-345's rule (architecture §11: an
- * author is not notified of their own action).
+ * `task.assigned` (UL-292): who gave the task to whom. `version` is the task version the change
+ * produced: one change, one version, so `dedupeKey` (`task.assigned:<taskId>:<version>`) names this
+ * assignment and nothing else. The notification (UL-345) has a key of its own, made of the outbox
+ * id (docs/notifications.md), and reads the task again: it may have changed since. Self-assignment
+ * is written too (`assignedBy.id === assignee.id`); `notify()` drops it (rule A1).
  */
 export const TaskAssignedPayloadSchema = z.object({
   dedupeKey: z.string().min(1),
@@ -39,6 +40,30 @@ export const TaskAssignedPayloadSchema = z.object({
 });
 
 export type TaskAssignedPayload = z.infer<typeof TaskAssignedPayloadSchema>;
+
+/**
+ * `task.blocked` (UL-305): a task that was not blocked became blocked, and its assignee is not the
+ * one who blocked it; what the `task_blocked` notification (UL-345) needs. No blocking reason: an
+ * outbox row and a Redis job would keep it after the person lost the project. `dedupeKey`
+ * (`task.blocked:<taskId>:<version>`) names one block: blocking again is a new version. The
+ * notification's own key is made of the outbox id, as for `task.assigned`.
+ */
+export const TaskBlockedPayloadSchema = z.object({
+  dedupeKey: z.string().min(1),
+  task: z.object({
+    id: z.uuid(),
+    key: z.string().min(1),
+    title: z.string(),
+    version: z.number().int().positive(),
+  }),
+  project: z.object({ id: z.uuid(), key: z.string().min(1) }),
+  workspaceId: z.uuid(),
+  assignee: person,
+  blockedBy: person,
+  blockedAt: z.iso.datetime(),
+});
+
+export type TaskBlockedPayload = z.infer<typeof TaskBlockedPayloadSchema>;
 
 /**
  * `task.due_soon` (UL-309): the task is due within 24 hours; `assignee` is who had it at scan time.
@@ -122,6 +147,28 @@ function route<Schema extends z.ZodType>(r: OutboxRoute<Schema>): OutboxRoute<Sc
 }
 
 /**
+ * A task notification (UL-345) is tried again after a database hiccup, like `mention.created`; the
+ * unique `(user_id, dedupe_key)` makes a retry write nothing twice.
+ */
+const TASK_NOTIFICATION_OPTIONS = {
+  attempts: 3,
+  backoff: { type: 'exponential', delay: 5_000 },
+} satisfies OutboxRoute['options'];
+
+/** Job name and BullMQ retry options of voice access revocations (UL-767, ADR-0010). */
+export const VOICE_REVOKE_JOB = 'revoke';
+export const VOICE_ACCESS_REVOKE_OPTIONS = {
+  attempts: 5,
+  backoff: { type: 'exponential', delay: 2_000 },
+} satisfies OutboxRoute['options'];
+
+/**
+ * `AI_WINDOW_STEP` of modules/ai, which core does not import (channel-windows.spec.ts compares them):
+ * all messages of a block of this many `seq` are in the same one or two index windows.
+ */
+export const AI_INDEX_BLOCK = 10n;
+
+/**
  * Event type → queue, in one place (UL-256). A new reliable side effect:
  * 1. add its type here with the queue, the job name and the payload schema (the queue in `QUEUES`);
  * 2. write it with `OutboxService.add(tx, type, payload)` inside the transaction of the change;
@@ -143,12 +190,21 @@ export const OUTBOX_EVENTS = {
     queue: QUEUES.taskAssigned,
     job: 'assigned',
     payload: TaskAssignedPayloadSchema,
+    options: TASK_NOTIFICATION_OPTIONS,
+  }),
+  /** A task became blocked (UL-305), written in the transaction of the change. */
+  'task.blocked': route({
+    queue: QUEUES.taskBlocked,
+    job: 'blocked',
+    payload: TaskBlockedPayloadSchema,
+    options: TASK_NOTIFICATION_OPTIONS,
   }),
   /** A task is due within 24 hours (UL-309), written with its `task_due_reminders` row. */
   'task.due_soon': route({
     queue: QUEUES.taskDueSoon,
     job: 'due-soon',
     payload: TaskDueSoonPayloadSchema,
+    options: TASK_NOTIFICATION_OPTIONS,
   }),
   /**
    * A message mentioned people (UL-341): their notifications. Retried with backoff for a database
@@ -199,6 +255,55 @@ export const OUTBOX_EVENTS = {
     job: 'preview',
     payload: z.object({ fileId: z.uuid() }),
     options: { attempts: 3, backoff: { type: 'exponential', delay: 5_000 } },
+  }),
+  /**
+   * An operator asked to index a channel for the AI search (UL-387). The priority is
+   * AI_PRIORITY.BULK of modules/ai: without one the job would overtake every prioritized job.
+   */
+  'ai.index.channel': route({
+    queue: QUEUES.aiIndex,
+    job: 'reindex-channel',
+    payload: z.object({ channelId: z.uuid() }),
+    options: { priority: 20, attempts: 5, backoff: { type: 'exponential', delay: 5_000 } },
+  }),
+  /**
+   * A message of a public or private channel was sent (UL-388), edited or deleted (UL-389): the
+   * worker builds the index windows around its `seq` again. Written by the api, which does not know
+   * if indexing is on: without a provider the job ends at once. The priority is
+   * AI_PRIORITY.BACKGROUND.
+   *
+   * One job per block, 30 s after its first change. A change while that job waits adds nothing: the
+   * job reads the texts when it runs. A change while it runs gives one more job after it
+   * (`keepLastIfActive`). No `ttl`: it would drop a change made after the job. No `replace`: every
+   * message of a busy channel would push the job back. Retried for about an hour, because the
+   * changes made meanwhile hang on this job.
+   */
+  'ai.index.windows': route({
+    queue: QUEUES.aiIndex,
+    job: 'reindex-windows',
+    // `seq` is a bigint: a string on the way.
+    payload: z.object({ channelId: z.uuid(), seq: z.string().regex(/^[1-9]\d{0,18}$/) }),
+    options: {
+      priority: 10,
+      delay: 30_000,
+      attempts: 8,
+      backoff: { type: 'exponential', delay: 30_000 },
+    },
+    deduplication: ({ channelId, seq }) => {
+      const blockStart = ((BigInt(seq) - 1n) / AI_INDEX_BLOCK) * AI_INDEX_BLOCK + 1n;
+      return { id: `ai-windows:${channelId}:${String(blockStart)}`, keepLastIfActive: true };
+    },
+  }),
+  /**
+   * Voice access ended (UL-767): recorded in the membership removal's transaction. `processedAt`
+   * on outbox only means enqueued; `voice_access_revocations.completed_at` is set by the worker only
+   * after LiveKit confirms (or answers 404 not_found), and recovery re-queues unfinished rows.
+   */
+  'voice.access_revoke_requested': route({
+    queue: QUEUES.voiceAccess,
+    job: VOICE_REVOKE_JOB,
+    payload: z.object({ revocationId: z.uuid() }),
+    options: VOICE_ACCESS_REVOKE_OPTIONS,
   }),
 } as const;
 

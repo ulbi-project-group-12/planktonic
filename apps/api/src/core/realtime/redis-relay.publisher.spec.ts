@@ -79,6 +79,13 @@ describe('RedisRelayPublisher', () => {
     });
   });
 
+  it('publishes an event for the people of a channel as such (UL-330)', async () => {
+    const { client, publisher } = setup();
+    const people = { channelId: payload.channelId };
+    await publisher.publishToPeople(people, CHANNEL_CHANGED_EVENT, payload);
+    expect(JSON.parse(client.publish.mock.calls[0]![1])).toMatchObject({ target: { people } });
+  });
+
   it('publishes a task event for the api replicas to resolve (UL-285)', async () => {
     const { client, publisher } = setup();
     await publisher.publishToTaskReaders(

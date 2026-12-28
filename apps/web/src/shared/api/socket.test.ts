@@ -350,6 +350,25 @@ describe('recovery: what socket.io does not retry by itself', () => {
     expect(socket.connect).toHaveBeenCalledTimes(2);
   });
 
+  it('connects at once when the refresh gets through after an outage', async () => {
+    const socket = connected();
+    socket.drop();
+    refresh.mockResolvedValue('unavailable');
+    for (let round = 0; round < 6; round += 1) {
+      handshake();
+      socket.refuse('auth.unauthorized');
+      await vi.advanceTimersByTimeAsync(round < 5 ? 30_000 : 0);
+    }
+    const calls = socket.connect.mock.calls.length;
+
+    // The session's own retry brought the token; the socket does not wait out its 30 s.
+    signIn(token('s1', 2));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(socket.connect).toHaveBeenCalledTimes(calls + 1);
+    expect(handshake()).toEqual({ token: token('s1', 2) });
+  });
+
   it('backs off when a fresh token is refused again, instead of spinning', async () => {
     const socket = connected();
     socket.drop();
