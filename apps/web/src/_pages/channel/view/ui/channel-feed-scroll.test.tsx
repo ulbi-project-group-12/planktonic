@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { Ref } from 'react';
 import { type VirtuosoHandle, VirtuosoMockContext, type VirtuosoProps } from 'react-virtuoso';
@@ -8,7 +8,11 @@ import { server } from '@/shared/api-mocks-node';
 import { createQueryClient, sessionStore } from '@/shared/api';
 import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
-import { applyMessageNewEvent, messagesQueryKey } from '../model/messages';
+import {
+  applyMessageNewEvent,
+  applyMessageUpdatedEvent,
+  messagesQueryKey,
+} from '../model/messages';
 import { getNewMessagesStore } from '../model/new-messages';
 import { ChannelMessages } from './channel-messages';
 
@@ -1139,5 +1143,118 @@ describe('ChannelMessages scroll (UL-830)', () => {
     renderWithApi(subject(channel.id), { queryClient: createQueryClient({ retry: false }) });
     expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
     expect(screen.queryByRole('log', { name: 'Channel messages' })).not.toBeInTheDocument();
+  });
+});
+
+describe('ChannelMessages with a pull request message (UL-332)', () => {
+  beforeEach(async () => {
+    sessionStore.setState({ accessToken: undefined });
+    await postWorkspace();
+    await postProject();
+  });
+
+  const pullRequest = {
+    number: 12,
+    title: 'Add the launch checklist',
+    url: 'https://github.com/acme/web/pull/12',
+    authorLogin: 'octocat',
+    state: 'OPEN' as const,
+    ciState: null,
+    reviewState: null,
+    reviewRequested: 0,
+  };
+
+  /** A read-to-the-end feed of 20 rows whose last one is signed by the signed-in stand-in. */
+  async function openWithStandIn() {
+    const me = (await (await fetch('http://api.example.invalid/api/auth/me')).json()) as {
+      id: string;
+    };
+    const { channel, rows } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const card = { ...rows[19]!, authorId: me.id, pullRequest };
+    rows[19] = card;
+    let now = 1_000_000;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const viewport = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300);
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
+    const { queryClient } = renderWithApi(
+      <VirtuosoMockContext value={{ viewportHeight: 300, itemHeight: 60 }}>
+        <ChannelMessages workspaceSlug={SLUG} channelId={channel.id} channelProjectKey={KEY} />
+      </VirtuosoMockContext>,
+      { queryClient: createQueryClient({ retry: false }) },
+    );
+    const feed = await screen.findByRole('log', { name: 'Channel messages' });
+    await screen.findByRole('link', { name: pullRequest.title });
+    feed.scrollTop = 700;
+    fireEvent.scroll(feed);
+    now += 1_000;
+    return {
+      channel,
+      card,
+      me,
+      feed,
+      queryClient,
+      restore: () => {
+        for (const spy of [clock, viewport, height]) spy.mockRestore();
+      },
+    };
+  }
+
+  it('replaces the card in place on message:updated and holds the scroll position', async () => {
+    const view = await openWithStandIn();
+    try {
+      view.feed.scrollTop = 660;
+      fireEvent.wheel(view.feed, { deltaY: -40 });
+      fireEvent.scroll(view.feed);
+      act(() => {
+        applyMessageUpdatedEvent(view.queryClient, view.channel.id, {
+          message: {
+            ...view.card,
+            version: 2,
+            pullRequest: { ...pullRequest, state: 'MERGED', ciState: 'SUCCESS' },
+          },
+        });
+      });
+
+      expect(await screen.findByText('Merged')).toBeInTheDocument();
+      expect(screen.getByText('Checks passed')).toBeInTheDocument();
+      expect(screen.getAllByTestId('pull-request-card')).toHaveLength(1);
+      expect(view.feed.scrollTop).toBe(660);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('does not pull the stand-in from old history when a pull request message arrives', async () => {
+    const view = await openWithStandIn();
+    try {
+      view.feed.scrollTop = 200;
+      fireEvent.wheel(view.feed, { deltaY: -500 });
+      fireEvent.scroll(view.feed);
+      act(() => {
+        const arrived = { ...message(21, view.channel.id), authorId: view.me.id, pullRequest };
+        applyMessageNewEvent(view.queryClient, view.channel.id, { message: arrived }, view.me.id);
+      });
+
+      expect(await screen.findByRole('button', { name: /new message/ })).toBeInTheDocument();
+      expect(view.feed.scrollTop).toBe(200);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('offers the stand-in no Edit on a card, and keeps Delete', async () => {
+    const view = await openWithStandIn();
+    try {
+      // jsdom has no scrollIntoView, which a focus inside the feed ends in.
+      (Element.prototype as { scrollIntoView?: () => void }).scrollIntoView ??= vi.fn();
+      const user = userEvent.setup();
+      const row = screen.getByTestId('pull-request-card').closest('article')!;
+      await user.click(within(row).getByRole('button', { name: 'Message actions' }));
+
+      expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Edit' })).not.toBeInTheDocument();
+    } finally {
+      view.restore();
+    }
   });
 });

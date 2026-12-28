@@ -42,6 +42,8 @@ import {
   ProjectResponseSchema,
   type UpdateProjectRequest,
   UpdateProjectRequestSchema,
+  type UpdateWorkspaceRequest,
+  UpdateWorkspaceRequestSchema,
   ValidationErrorResponse,
   type WorkspaceDetailsResponse,
   WorkspaceDetailsResponseSchema,
@@ -97,6 +99,26 @@ export class WorkspaceController {
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<WorkspaceDetailsResponse> {
     return this.workspaceService.getBySlugForUser(slug, user.id);
+  }
+
+  @Patch(':slug')
+  @RequireAccess({ kind: 'authenticated' })
+  @ApiOperation({ summary: 'Update a workspace', operationId: 'Workspace_update' })
+  @ApiZodResponse(200, 'Updated workspace', WorkspaceResponseSchema)
+  @ApiZodResponse(400, 'Invalid workspace slug or name', ValidationErrorResponse)
+  @ApiZodResponse(
+    401,
+    'Authentication required',
+    HttpErrorResponse.pick({ statusCode: true, code: true, message: true }),
+  )
+  @ApiZodResponse(403, 'Workspace update forbidden', HttpErrorResponse)
+  @ApiZodResponse(404, 'Workspace not found', HttpErrorResponse)
+  update(
+    @Param({ schema: WorkspaceSlugParamsSchema }) { slug }: WorkspaceSlugParams,
+    @Body({ schema: UpdateWorkspaceRequestSchema }) body: UpdateWorkspaceRequest,
+    @CurrentUser() user: AuthenticatedUser,
+  ): Promise<WorkspaceResponse> {
+    return this.workspaceService.update(slug, body, user.id);
   }
 
   @Get(':slug/members')

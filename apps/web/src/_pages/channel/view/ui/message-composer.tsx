@@ -3,6 +3,7 @@
 import { useFormatter, useTranslations } from 'next-intl';
 import {
   type RefObject,
+  useCallback,
   useEffect,
   useId,
   useImperativeHandle,
@@ -13,22 +14,34 @@ import {
   type SubmitEvent,
 } from 'react';
 import { LoaderCircle, Lock, Paperclip, Send } from 'lucide-react';
-import { MESSAGE_BODY_MAX_LENGTH } from '@app/contracts';
+import {
+  MESSAGE_ATTACHMENTS_MAX,
+  MESSAGE_BODY_MAX_LENGTH,
+  type ScheduledMessageResponse,
+} from '@app/contracts';
 import { useChannelMembers } from '@/entities/channel';
-import { getSessionStamp, useAuthMe } from '@/shared/api';
+import { getSessionStamp, SessionRefreshError, useAuthMe } from '@/shared/api';
 import { cn, uuidv7 } from '@/shared/lib';
-import { ComposerAttachments, useFileUploads } from '@/features/upload-files';
+import { ComposerAttachments, RetryAllUploads, useFileUploads } from '@/features/upload-files';
 import { useApiErrorText } from '@/shared/api';
-import { Button, Tooltip } from '@/shared/ui';
+import { Button, Modal, Tooltip, Typography } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import {
   addPendingChannelSend,
   clearChannelDraftIf,
+  getScheduleAttempt,
+  hasDraftFiles,
+  isSameMessage,
+  noteDraftFiles,
+  requestToName,
+  type ScheduleAttempt,
   setChannelDraft,
   setChannelMentions,
+  setScheduleAttempt,
   useComposerDraft,
   useComposerMentions,
   usePendingChannelSends,
+  useScheduleAttempt,
 } from '../model/composer-drafts';
 import { applyMarkdownFormat, type MarkdownFormat } from '../model/markdown-format';
 import {
@@ -42,7 +55,15 @@ import {
   withMentionLabels,
 } from '../model/mention-input';
 import { useSendMessage } from '../model/messages';
-import { browserTimeZone, useScheduleMessage } from '../model/scheduled-messages';
+import { OfflineError } from '../model/outgoing-messages';
+import {
+  askForScheduled,
+  browserTimeZone,
+  findInScheduledList,
+  mayBeScheduled,
+  useInvalidateScheduled,
+  useScheduleMessage,
+} from '../model/scheduled-messages';
 import { isTypingChange, useTypingSender } from '../model/typing';
 import { ComposerToolbar } from './composer-toolbar';
 import { MentionSuggestions, mentionOptionId } from './mention-suggestions';
@@ -53,6 +74,24 @@ const COUNTER_THRESHOLD = Math.floor(MESSAGE_BODY_MAX_LENGTH * 0.8);
 const MAX_HEIGHT_PX = 160;
 // The `@` suggestions reuse a roster read this recent instead of fetching it for every `@`.
 const ROSTER_STALE_MS = 60_000;
+
+/**
+ * Gives the focus of a closed window to the message field. If that is gone or read-only by then (the
+ * channel was archived, or closed to the user), to the heading of the page, so that the keyboard and
+ * a screen reader go on from there. Focus that somebody else has taken meanwhile stays.
+ */
+function returnFocus(field: HTMLTextAreaElement | null): void {
+  if (document.activeElement !== null && document.activeElement !== document.body) return;
+  if (field && !field.disabled) {
+    field.focus();
+    return;
+  }
+  const target =
+    document.querySelector<HTMLElement>('main h1') ?? document.querySelector<HTMLElement>('main');
+  if (target === null) return;
+  if (!target.hasAttribute('tabindex')) target.tabIndex = -1;
+  target.focus();
+}
 
 /**
  * Who the `@` suggestions offer (UL-253). A project channel loads its roster (the whole project
@@ -106,6 +145,8 @@ export function MessageComposer({
   const send = useSendMessage();
   const schedule = useScheduleMessage(channelId);
   const tSchedule = useTranslations('chat.schedule');
+  const tCommon = useTranslations('common.actions');
+  const tConnection = useTranslations('chat.connection.banner');
   const format = useFormatter();
   const errorText = useApiErrorText();
   const typing = useTypingSender(channelId);
@@ -113,26 +154,41 @@ export function MessageComposer({
   const isSending = pendingSends.some((row) => row.status === 'pending');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const pendingSelectionRef = useRef<{ start: number; end: number } | null>(null);
-  // The last scheduling that did not succeed, to retry it under the same key.
-  const scheduleAttemptRef = useRef<{ draftKey: string; body: string; clientMsgId: string } | null>(
-    null,
-  );
+  const invalidateScheduled = useInvalidateScheduled(channelId);
+  // From the store, not from the mutation: the request may have been started before the channel was
+  // left and opened again.
+  const scheduleBusy = useScheduleAttempt(draftKey)?.busy ?? false;
   const [focused, setFocused] = useState(false);
   const [activeFormat, setActiveFormat] = useState<MarkdownFormat | null>(null);
   const textareaId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const {
     uploads,
-    add: addFiles,
+    add: addUploads,
     remove: removeUpload,
     retry: retryUpload,
+    retryAll: retryAllUploads,
     clear: clearUploads,
-  } = useFileUploads({ channelId });
-  // Files go with the message once uploaded (UL-263); a send waits while any is still uploading.
+  } = useFileUploads({ channelId }, undefined, { max: MESSAGE_ATTACHMENTS_MAX });
+  // How many files of the last pick or drop did not fit into the message (UL-867), per channel:
+  // the composer is not remounted when the channel changes.
+  const [skipped, setSkipped] = useState({ channelId, count: 0, pick: 0 });
+  // Not over an empty list: a channel left and opened again has no files any more.
+  const skippedCount = skipped.channelId === channelId && uploads.length > 0 ? skipped.count : 0;
+  const addFiles = useCallback(
+    (files: Iterable<File>) => {
+      const { skipped: count } = addUploads(files);
+      setSkipped(({ pick }) => ({ channelId, count, pick: pick + 1 }));
+    },
+    [addUploads, channelId],
+  );
+  // Files go with the message once uploaded (UL-263); a send waits while any is still uploading,
+  // and while any failed: the message must not go out without it unnoticed (UL-867).
   const readyFileIds = uploads.flatMap((upload) =>
     upload.status === 'ready' ? [upload.file.id] : [],
   );
   const uploading = uploads.some((upload) => upload.status === 'uploading');
+  const failedCount = uploads.filter((upload) => upload.status === 'error').length;
   useImperativeHandle(addFilesRef, () => addFiles, [addFiles]);
   // A thread reply carries no files (UL-242), so a composer with its own send shows no file UI.
   const filesAllowed = onSubmitMessage === undefined;
@@ -182,14 +238,31 @@ export function MessageComposer({
   const showCounter = length >= COUNTER_THRESHOLD;
   const trimmed = draft.trim();
   const sendDisabled =
-    isArchived || (trimmed === '' && readyFileIds.length === 0) || overLimit || uploading;
+    isArchived ||
+    (trimmed === '' && readyFileIds.length === 0) ||
+    overLimit ||
+    uploading ||
+    failedCount > 0;
+  const sendWaitText = isArchived
+    ? null
+    : failedCount > 0
+      ? t('sendWaitsForFiles', { count: failedCount })
+      : uploading
+        ? t('sendWaitsForUploads')
+        : scheduleBusy
+          ? t(scheduleBusy === 'asking' ? 'sendWaitsForCheck' : 'sendWaitsForSchedule')
+          : null;
   const inputDisabled = isArchived;
   // A scheduled message is text only (UL-201: no attachments), so files in the composer, ready or
   // not, keep it off until they are sent or removed.
   const scheduleDisabled = sendDisabled || trimmed === '' || uploads.length > 0;
 
   const lengthErrorId = `${textareaId}-length`;
-  const describedBy = overLimit ? lengthErrorId : undefined;
+  const sendWaitId = `${textareaId}-send-wait`;
+  const describedBy =
+    [overLimit ? lengthErrorId : null, sendWaitText === null ? null : sendWaitId]
+      .filter((id) => id !== null)
+      .join(' ') || undefined;
 
   const adjustHeight = () => {
     const textarea = textareaRef.current;
@@ -265,8 +338,18 @@ export function MessageComposer({
   const handleSubmit = (event?: SubmitEvent<HTMLFormElement>) => {
     event?.preventDefault();
     if (sendDisabled) return;
-    // One key per logical message; Retry on the failed row reuses it.
-    const clientMsgId = uuidv7();
+    const attempt = getScheduleAttempt(draftKey);
+    if (attempt?.busy) return;
+    if (attempt === undefined || (attempt.told && !isSameMessage(attempt, body, readyFileIds))) {
+      submit(uuidv7());
+    } else void submitInDoubt(attempt);
+  };
+
+  /**
+   * One key per logical message; Retry on the failed row reuses it. `uncertain`: an earlier request
+   * under this key may still go through, so a failure of this one does not mean "not sent".
+   */
+  const submit = (clientMsgId: string, uncertain = false) => {
     // A message of files alone has no text; text with only spaces is still sent as typed, with
     // its mentions encoded (UL-253).
     const sentBody = trimmed === '' ? '' : body;
@@ -279,6 +362,7 @@ export function MessageComposer({
       ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
       createdAt: Date.now(),
       status: 'pending',
+      ...(uncertain ? { uncertain } : {}),
     });
     if (onSubmitMessage) onSubmitMessage(clientMsgId, sentBody);
     else {
@@ -291,6 +375,7 @@ export function MessageComposer({
         },
       });
       clearUploads();
+      setSkipped({ channelId, count: 0, pick: 0 });
     }
     // Receivers drop the indicator on this message's `message:new`; the next keystroke starts anew.
     typing.sent();
@@ -299,47 +384,215 @@ export function MessageComposer({
     onSend?.();
   };
 
+  // What the composer holds now, for a request that answers later. The visit is a new object each
+  // time a channel is opened, so leaving and coming back is seen too; null once the composer is gone.
+  const visitRef = useRef<object | null>(null);
+  useLayoutEffect(() => {
+    visitRef.current = {};
+    return () => {
+      visitRef.current = null;
+    };
+  }, [draftKey]);
+  const hasFiles = uploads.length > 0;
+  useLayoutEffect(() => {
+    noteDraftFiles(draftKey, hasFiles);
+    return () => {
+      noteDraftFiles(draftKey, false);
+    };
+  }, [draftKey, hasFiles]);
+  const currentRef = useRef({ body, files: '', sendDisabled, submit });
+  useLayoutEffect(() => {
+    currentRef.current = {
+      body,
+      files: readyFileIds.join(),
+      sendDisabled,
+      submit,
+    };
+  });
+  // The question whether to send the draft although an earlier text may still go out. It names that
+  // text, which stays while the window fades out.
+  const [question, setQuestion] = useState({ isShown: false, text: '', time: '', others: 0 });
+  const closeQuestion = () => {
+    setQuestion((asked) => ({ ...asked, isShown: false }));
+  };
+  // The composer is not remounted when the channel changes: the question must not come back with it.
+  const [questionKey, setQuestionKey] = useState(draftKey);
+  if (questionKey !== draftKey) {
+    setQuestionKey(draftKey);
+    closeQuestion();
+  }
+
+  /**
+   * Send while the draft may be scheduled already (UL-1039): asks the server first. If it has the
+   * message, nothing is sent. "Not there" may change a moment later, so the same message goes out
+   * under the same key: the server then makes one of the two. Another text or files must not share
+   * the key (the earlier text could be taken for it), so the author decides. Without a clear answer
+   * nothing is sent and the text stays.
+   */
+  const submitInDoubt = async (attempt: ScheduleAttempt) => {
+    const visit = visitRef.current;
+    const files = readyFileIds.join();
+    const stamp = getSessionStamp();
+    setScheduleAttempt(draftKey, { ...attempt, busy: 'asking' });
+    let stored;
+    try {
+      stored = await askForScheduled(channelId, attempt);
+    } catch (error) {
+      if (stamp !== getSessionStamp()) return;
+      setScheduleAttempt(draftKey, { ...attempt, busy: false });
+      toast({
+        palette: 'danger',
+        title: tSchedule('notSent'),
+        description: withReason(error, tSchedule('notSentUnclear')),
+      });
+      return;
+    }
+    if (stamp !== getSessionStamp()) return;
+    if (stored !== undefined) {
+      void invalidateScheduled();
+      settleScheduled(stored, 'send');
+      return;
+    }
+    setScheduleAttempt(draftKey, { ...attempt, busy: false });
+    const current = currentRef.current;
+    const left = visitRef.current !== visit;
+    if (left || current.sendDisabled || current.body !== body || current.files !== files) {
+      toast({
+        palette: 'warning',
+        title: tSchedule('notSent'),
+        description: tSchedule(left ? 'notSentLeft' : 'notSentChanged'),
+      });
+    } else if (isSameMessage(attempt, body, readyFileIds)) {
+      // The outgoing row carries the key and the doubt from here on.
+      setScheduleAttempt(draftKey, undefined);
+      current.submit(attempt.clientMsgId, true);
+    } else {
+      const { named, others } = requestToName(attempt, body);
+      setQuestion({
+        isShown: true,
+        text: named?.text.trim() ?? '',
+        // A time that has passed is no longer the time it would go out.
+        time: named && Date.parse(named.sendAt) > Date.now() ? sendTime(named) : '',
+        others,
+      });
+    }
+  };
+
+  /** The author sends another text knowing that the earlier one may still go out. */
+  const submitAnyway = () => {
+    closeQuestion();
+    const attempt = getScheduleAttempt(draftKey);
+    if (sendDisabled || attempt?.busy) return;
+    if (attempt) setScheduleAttempt(draftKey, { ...attempt, told: true });
+    submit(uuidv7());
+  };
+
+  /**
+   * Clears the field if the channel's draft, as it is now, is exactly the stored message: no other
+   * text, no files beside it. The channel may have been left and opened again since.
+   */
+  const clearStored = (stored: ScheduledMessageResponse): boolean => {
+    if (hasDraftFiles(draftKey) || !clearChannelDraftIf(draftKey, stored.body)) return false;
+    typing.sent();
+    return true;
+  };
+
+  /**
+   * The server has the message of an earlier request: says what became of it and clears the field if
+   * that is what it holds now. Anything else (a corrected typo, more typed since, a file) stays.
+   */
+  const settleScheduled = (stored: ScheduledMessageResponse, action: 'send' | 'schedule') => {
+    setScheduleAttempt(draftKey, undefined);
+    const cleared = clearStored(stored);
+    const waits = stored.status === 'pending' || stored.status === 'sending';
+    const details = [
+      stored.status === 'failed'
+        ? errorText({ code: stored.failureCode ?? 'server.internal' })
+        : null,
+      cleared ? null : tSchedule('textStays'),
+      cleared || stored.status === 'sent' ? null : tSchedule('changeHint'),
+      cleared && stored.status === 'failed' ? tSchedule('textInList') : null,
+      cleared && waits && action === 'send' ? tSchedule('sendNowHint') : null,
+    ].filter((text) => text !== null);
+    toast({
+      palette: stored.status === 'failed' ? 'danger' : 'info',
+      title: waits
+        ? tSchedule('alreadyScheduled', { time: sendTime(stored) })
+        : tSchedule(stored.status === 'sent' ? 'alreadySent' : 'notSentInTime'),
+      description: details.join(' ') || undefined,
+    });
+  };
+
+  /** A refusal of the last request has a reason to name; a lost answer has none. */
+  const withReason = (error: unknown, text: string) =>
+    mayBeScheduled(error, false) ? text : `${reasonText(error)} ${text}`;
+
+  const reasonText = (error: unknown) => {
+    if (error instanceof OfflineError) return `${tConnection('offline.title')}.`;
+    // The api was not reached with a valid token: it did not answer with an error of its own.
+    if (error instanceof SessionRefreshError) return errorText({ code: 'service.unavailable' });
+    return errorText(error);
+  };
+
+  const sendTime = ({ sendAt }: Pick<ScheduledMessageResponse, 'sendAt'>) =>
+    format.dateTime(new Date(sendAt), 'dateTime', { timeZone: browserTimeZone() });
+
   /**
    * Schedules the draft (UL-201). The draft is cleared only once the server has it, so a refusal
    * (archived channel, a time that passed meanwhile) loses no text.
    */
   const handleSchedule = async (sendAt: Date): Promise<boolean> => {
-    if (scheduleDisabled || schedule.isPending) return false;
-    // Scheduling the same text again after a failure is a retry: the same key, so a request the
-    // server stored but whose answer was lost gives that one back instead of a second message.
-    const last = scheduleAttemptRef.current;
-    const clientMsgId =
-      last !== null && last.draftKey === draftKey && last.body === body
-        ? last.clientMsgId
-        : uuidv7();
-    scheduleAttemptRef.current = { draftKey, body, clientMsgId };
-    const sentDraft = draft;
+    const last = getScheduleAttempt(draftKey);
+    if (scheduleDisabled || last?.busy) return false;
+    // After a lost answer the same key again, whatever the text and the time are now: the server
+    // gives the stored message back, or stores this one if it has none (UL-1039).
+    const attempt = {
+      clientMsgId: last?.clientMsgId ?? uuidv7(),
+      requests: [...(last?.requests ?? []), { body, text: draft, sendAt: sendAt.toISOString() }],
+    };
+    setScheduleAttempt(draftKey, { ...attempt, busy: 'scheduling' });
     const stamp = getSessionStamp();
     let stored;
     try {
       stored = await schedule.mutateAsync({
         channelId,
-        data: { clientMsgId, body, sendAt: sendAt.toISOString() },
+        data: { clientMsgId: attempt.clientMsgId, body, sendAt: sendAt.toISOString() },
       });
     } catch (error) {
       if (stamp !== getSessionStamp()) return false;
-      toast({ palette: 'danger', title: tSchedule('failed'), description: errorText(error) });
+      if (!mayBeScheduled(error, last !== undefined)) {
+        setScheduleAttempt(draftKey, undefined);
+        toast({ palette: 'danger', title: tSchedule('failed'), description: reasonText(error) });
+        return false;
+      }
+      const found = await findInScheduledList(channelId, attempt.clientMsgId);
+      if (stamp !== getSessionStamp()) return false;
+      if (found !== undefined) {
+        settleScheduled(found, 'schedule');
+        return true;
+      }
+      setScheduleAttempt(draftKey, { ...attempt, busy: false });
+      toast({
+        palette: 'warning',
+        title: tSchedule('unconfirmed'),
+        description: withReason(error, tSchedule('unconfirmedHint')),
+      });
       return false;
     }
     // The draft and the screen are the next person's by now.
     if (stamp !== getSessionStamp()) return false;
-    scheduleAttemptRef.current = null;
-    clearChannelDraftIf(draftKey, sentDraft);
-    typing.sent();
-    toast({
-      palette: 'success',
-      // The stored time: a retry gets the first request's.
-      title: tSchedule('scheduled', {
-        time: format.dateTime(new Date(stored.sendAt), 'dateTime', {
-          timeZone: browserTimeZone(),
-        }),
-      }),
-    });
+    const isEarlier =
+      last !== undefined &&
+      (stored.status !== 'pending' ||
+        stored.body !== body ||
+        Date.parse(stored.sendAt) !== sendAt.getTime());
+    if (isEarlier) {
+      settleScheduled(stored, 'schedule');
+      return true;
+    }
+    setScheduleAttempt(draftKey, undefined);
+    clearStored(stored);
+    toast({ palette: 'success', title: tSchedule('scheduled', { time: sendTime(stored) }) });
     return true;
   };
 
@@ -506,10 +759,29 @@ export function MessageComposer({
           <div className="max-desktop-s:order-1 max-desktop-s:min-w-0 max-desktop-s:basis-full">
             <ComposerAttachments
               uploads={uploads}
-              onRemove={removeUpload}
+              onRemove={(localId) => {
+                removeUpload(localId);
+                setSkipped({ channelId, count: 0, pick: 0 });
+              }}
               onRetry={retryUpload}
+              onRetryAll={retryAllUploads}
               compact
             />
+            {/* Mounted before it has a text, and the text anew for every pick: a screen reader
+                also reads out the same count twice. */}
+            <p
+              role="status"
+              className={cn(
+                'px-3 text-caption text-warning-hover dark:text-warning',
+                skippedCount > 0 && 'pb-1',
+              )}
+            >
+              {skippedCount > 0 ? (
+                <span key={skipped.pick}>
+                  {t('tooManyFiles', { max: MESSAGE_ATTACHMENTS_MAX, count: skippedCount })}
+                </span>
+              ) : null}
+            </p>
           </div>
         ) : null}
         <div className="flex items-center justify-between gap-2 px-3 py-2 max-desktop-s:contents">
@@ -545,10 +817,43 @@ export function MessageComposer({
               />
             </>
           ) : null}
-          <span className="hidden text-caption text-fg-muted desktop-s:inline">
-            {t('keyboardHint')}
-          </span>
+          {/* On a narrow screen the line under the files says why Send waits. */}
+          {sendWaitText !== null && failedCount > 0 ? (
+            // With the names: the failed rows may be scrolled out of the list.
+            <span
+              aria-hidden
+              data-testid="send-waits"
+              className="hidden min-w-0 flex-col text-caption text-danger desktop-s:flex"
+            >
+              <span className="truncate">
+                {t('filesNotUploaded', {
+                  failed: failedCount,
+                  total: uploads.length,
+                  names: uploads
+                    .filter((upload) => upload.status === 'error')
+                    .map((upload) => upload.name)
+                    .join(', '),
+                })}
+              </span>
+              <span className="truncate">{t('retryOrRemove')}</span>
+            </span>
+          ) : (
+            <span
+              aria-hidden={sendWaitText === null ? undefined : true}
+              className="hidden min-w-0 text-caption text-fg-muted desktop-s:inline"
+            >
+              {sendWaitText ?? t('keyboardHint')}
+            </span>
+          )}
           <div className="ml-auto flex items-center gap-2 max-desktop-s:order-4 max-desktop-s:gap-0.5">
+            {/* Beside the reason; on a narrow screen it is under the files. */}
+            {filesAllowed ? (
+              <RetryAllUploads
+                uploads={uploads}
+                onClick={retryAllUploads}
+                className="max-desktop-s:hidden"
+              />
+            ) : null}
             {showCounter ? (
               <span className={cn('text-caption text-fg-muted', overLimit && 'text-danger')}>
                 {String(length)}/{String(MESSAGE_BODY_MAX_LENGTH)}
@@ -560,10 +865,15 @@ export function MessageComposer({
               className="w-10 px-0 desktop-s:w-auto desktop-s:px-4"
               disabled={sendDisabled}
               data-loading={isSending || undefined}
-              aria-busy={isSending || undefined}
+              aria-busy={isSending || scheduleBusy !== false || undefined}
               aria-label={isSending ? t('sending') : t('send')}
+              aria-describedby={sendWaitText === null ? undefined : sendWaitId}
             >
-              {isSending ? <LoaderCircle className="animate-spin" /> : <Send className="inline" />}
+              {isSending || scheduleBusy ? (
+                <LoaderCircle className="animate-spin" />
+              ) : (
+                <Send className="inline" />
+              )}
               <span className="hidden desktop-s:inline">
                 {isSending ? t('sending') : t('send')}
               </span>
@@ -573,13 +883,45 @@ export function MessageComposer({
               <ScheduleSendMenu
                 disabled={scheduleDisabled}
                 disabledReason={uploads.length > 0 ? tSchedule('noFiles') : undefined}
-                pending={schedule.isPending}
+                pending={scheduleBusy !== false}
                 onSchedule={handleSchedule}
               />
             ) : null}
           </div>
         </div>
       </div>
+      <Modal
+        isShown={question.isShown}
+        size="s"
+        title={tSchedule('sendAnywayTitle')}
+        primaryAction={{ label: tSchedule('sendAnyway'), onClick: submitAnyway }}
+        secondaryAction={{
+          label: tCommon('cancel'),
+          onClick: closeQuestion,
+        }}
+        onClose={closeQuestion}
+        // No trigger opened it: without this the focus falls to the page.
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          returnFocus(textareaRef.current);
+        }}
+      >
+        <div className="flex flex-col gap-2">
+          <Typography className="wrap-anywhere line-clamp-6">
+            {question.time === ''
+              ? tSchedule('sendAnywayTextNoTime', { text: question.text })
+              : tSchedule('sendAnywayText', { time: question.time, text: question.text })}
+          </Typography>
+          {question.others > 0 ? (
+            <Typography>{tSchedule('sendAnywayOthers', { count: question.others })}</Typography>
+          ) : null}
+        </div>
+      </Modal>
+      {filesAllowed ? (
+        <p id={sendWaitId} role="status" className="sr-only">
+          {sendWaitText}
+        </p>
+      ) : null}
       {overLimit ? (
         <p id={lengthErrorId} className="text-caption text-danger">
           {t('tooLong', { max: MESSAGE_BODY_MAX_LENGTH })}

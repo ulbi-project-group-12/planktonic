@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
 import { AppShell } from './app-layout';
 
@@ -21,6 +21,12 @@ vi.mock('next/navigation', () => ({
 }));
 
 describe('AppShell', () => {
+  // Compile the lazy chunk before the interaction tests: transforming it is machine work, not
+  // the behaviour under test, and must not decide whether a one-second query is in time.
+  beforeAll(async () => {
+    await import('@/widgets/ai-panel');
+  });
+
   const aiSlot = () => document.querySelector('[data-slot="ai-panel-slot"]');
 
   it('keeps the place of the AI button until its code is there', async () => {
@@ -110,9 +116,10 @@ describe('AppShell', () => {
       </AppShell>,
     );
 
-    // The connection banner's; the bell in the header has a status of its own (UL-342).
-    const header = screen.getByRole('banner');
-    const status = screen.getAllByRole('status').find((element) => !header.contains(element))!;
+    // The connection banner's own region: other widgets can have status regions of their own
+    // (the sidebar has one while its projects load), so their order in the document is not stable.
+    const status = document.querySelector<HTMLElement>('[data-slot="connection-banner"]');
+    if (status === null) throw new Error('no connection banner region');
     const content = screen.getByRole('main').parentElement;
     const column = status.parentElement;
     expect(content?.parentElement).toBe(column);

@@ -1,5 +1,10 @@
 export { useNotifications } from './api/notifications';
-export { applyNotificationNew, useNotificationEvents } from './model/notification-events';
+export {
+  applyNotificationNew,
+  applyNotificationRead,
+  useNotificationEvents,
+} from './model/notification-events';
+export { notificationHref } from './model/notification-href';
 export { NotificationRow } from './ui/notification-row';
 export {
   fallbackNotificationView,

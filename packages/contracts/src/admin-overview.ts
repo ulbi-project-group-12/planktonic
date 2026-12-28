@@ -45,12 +45,24 @@ export type AdminUserSort = z.infer<typeof AdminUserSort>;
 
 const booleanText = z.enum(['true', 'false']).transform((value) => value === 'true');
 
-const integerText = (max: number) =>
+/** A whole number written in a query string, no longer than `max` is. */
+export const integerText = (max: number) =>
   z
     .string()
     .regex(/^(0|[1-9][0-9]*)$/, 'must be a whole number')
     .max(String(max).length)
     .transform(Number);
+
+/** The search text of an admin list, trimmed. */
+export const AdminSearchTextSchema = z
+  .string()
+  .trim()
+  .min(ADMIN_USERS_QUERY_MIN_LENGTH)
+  .max(ADMIN_USERS_QUERY_MAX_LENGTH)
+  .refine((value) => !value.includes('\u0000'), {
+    error: 'Search text must not contain a null character',
+    params: { code: 'validation.null_character' },
+  });
 
 /**
  * Query of `GET /api/admin/users`. Every field arrives as a string; unknown keys are dropped.
@@ -63,16 +75,7 @@ const integerText = (max: number) =>
  * Every answered page is journaled (`admin.user.list`): the ids shown, never the search text.
  */
 export const AdminUsersQuerySchema = z.object({
-  q: z
-    .string()
-    .trim()
-    .min(ADMIN_USERS_QUERY_MIN_LENGTH)
-    .max(ADMIN_USERS_QUERY_MAX_LENGTH)
-    .refine((value) => !value.includes('\u0000'), {
-      error: 'Search text must not contain a null character',
-      params: { code: 'validation.null_character' },
-    })
-    .optional(),
+  q: AdminSearchTextSchema.optional(),
   status: z.enum(['active', 'deactivated']).optional(),
   emailVerified: booleanText.optional(),
   twoFactor: booleanText.optional(),

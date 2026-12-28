@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
+import { http, HttpResponse } from 'msw';
 import { onTestFinished, vi } from 'vitest';
 import {
   clearSignedOutFlag,
@@ -9,10 +10,12 @@ import {
   SIGNED_OUT_FLAG_KEY,
   signIn,
 } from '../../api';
+import { COOKIE_USER_KEY } from '../../api/session';
 
 /** Test-only: this tab is signed in, as one of its pages is. Undone when the test ends. */
 export function startTestSession(): void {
   clearSignedOutFlag();
+  localStorage.removeItem(COOKIE_USER_KEY);
   sessionStore.setState({ accessToken: 'first-token', restoreStatus: 'done', signedOut: false });
   ensureSessionHandlers();
   onTestFinished(() => {
@@ -21,6 +24,34 @@ export function startTestSession(): void {
     setRefreshHandler(undefined);
     clearSignedOutFlag();
   });
+}
+
+/**
+ * Test-only: the token of `startTestSession` has run out and the refresh answers 503, until
+ * `end()`. Give `handlers` to MSW: they answer 401 to the old token and let the rest through.
+ */
+export function testRefreshOutage() {
+  let over = false;
+  const handlers = [
+    http.post('*/api/auth/refresh', () =>
+      over
+        ? HttpResponse.json({ accessToken: 'second-token' })
+        : new HttpResponse(null, { status: 503 }),
+    ),
+    http.all('*/api/*', ({ request }) =>
+      request.headers.get('authorization') === 'Bearer first-token'
+        ? new HttpResponse(null, { status: 401 })
+        : undefined,
+    ),
+  ];
+  const end = async () => {
+    over = true;
+    window.dispatchEvent(new Event('online'));
+    await vi.waitFor(() => {
+      if (sessionStore.getState().accessToken !== 'second-token') throw new Error('No new token');
+    });
+  };
+  return { handlers, end };
 }
 
 /**

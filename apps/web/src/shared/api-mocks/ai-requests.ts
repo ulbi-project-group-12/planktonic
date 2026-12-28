@@ -1,16 +1,18 @@
-import { errorMessage } from '@app/contracts';
+import { type AiTaskDraft, errorMessage } from '@app/contracts';
 import type { RequestHandler } from 'msw';
 import {
   getAiRequestCancelMockHandler200,
   getAiRequestCancelMockHandler409,
   getAiRequestCreateMockHandler201,
   getAiRequestCreateMockHandler429,
+  getAiRequestCreateMockHandler503,
   getAiRequestGetMockHandler200,
 } from '../api/generated/api.msw';
 import type {
   AiQuotaExhaustedResponse,
   AiRequest,
   AiRequestCancel409,
+  AiRequestCreate503,
 } from '../api/generated/models';
 
 /**
@@ -25,6 +27,7 @@ import type {
  * | `error`           | `201` queued        | `ERROR` `ai.queue_timeout`            | `409`         |
  * | `cancelled`       | `201` queued        | `CANCELLED`                           | `409`         |
  * | `quota-exhausted` | `429` quota         | (none: nothing was created)           | (none)        |
+ * | `disabled`        | `503` switched off  | (none: nothing was created)           | (none)        |
  *
  * ```ts
  * export const Queued: Story = { loaders: withApiMocks(...aiRequestHandlers('queued')) };
@@ -40,11 +43,12 @@ export const AI_REQUEST_MOCK_SCENARIOS = [
   'error',
   'cancelled',
   'quota-exhausted',
+  'disabled',
 ] as const;
 
 export type AiRequestMockScenario = (typeof AI_REQUEST_MOCK_SCENARIOS)[number];
 
-type AiRequestMockState = Exclude<AiRequestMockScenario, 'quota-exhausted'>;
+type AiRequestMockState = Exclude<AiRequestMockScenario, 'quota-exhausted' | 'disabled'>;
 
 export const AI_REQUEST_MOCK_ID = '019a8f00-0000-7000-8000-000000000a01';
 
@@ -125,11 +129,32 @@ export function aiQuotaExhaustedMock(): AiQuotaExhaustedResponse {
   };
 }
 
+/** What the assistant found in a thread (`TASKS`, UL-409); an assignee is a member of the project. */
+export function aiTaskDraftsMock(assigneeId: string | null = null): AiTaskDraft[] {
+  return [
+    {
+      title: 'Перенести запуск на пятницу',
+      description: 'Предупредить команду и поправить дату в плане.',
+      assigneeId,
+    },
+    { title: 'Дождаться ревью миграции', description: '', assigneeId: null },
+    { title: 'Обновить инструкцию', description: 'Раздел про откат.', assigneeId: null },
+  ];
+}
+
 const alreadyFinished: AiRequestCancel409 = {
   statusCode: 409,
   code: 'ai.request_already_finished',
   message: errorMessage('ai.request_already_finished'),
   error: 'Conflict',
+};
+
+/** The `503` while the platform admin has the assistant switched off. */
+const switchedOff: AiRequestCreate503 = {
+  statusCode: 503,
+  code: 'ai.disabled',
+  message: errorMessage('ai.disabled'),
+  error: 'Service Unavailable',
 };
 
 /**
@@ -140,6 +165,7 @@ export function aiRequestHandlers(scenario: AiRequestMockScenario): RequestHandl
   if (scenario === 'quota-exhausted') {
     return [getAiRequestCreateMockHandler429(aiQuotaExhaustedMock())];
   }
+  if (scenario === 'disabled') return [getAiRequestCreateMockHandler503(switchedOff)];
   const finished = scenario === 'done' || scenario === 'error' || scenario === 'cancelled';
   return [
     getAiRequestCreateMockHandler201(async ({ request }) => {
@@ -156,5 +182,27 @@ export function aiRequestHandlers(scenario: AiRequestMockScenario): RequestHandl
           ...aiRequestMock('cancelled'),
           id: params.requestId,
         })),
+  ];
+}
+
+/**
+ * The handlers of a finished `TASKS` request: `[]` when the thread holds no work, `null` when its
+ * author can no longer read the thread, so the api hides the result.
+ */
+export function aiTaskDraftsHandlers(drafts: AiTaskDraft[] | null): RequestHandler[] {
+  return [
+    getAiRequestGetMockHandler200(({ params }) => ({
+      ...aiRequestMock('done'),
+      id: params.requestId,
+      kind: 'TASKS',
+      // The api's own English line, as `ai-requests` answers it; a screen shows its own words.
+      result: drafts && {
+        text: 'Task drafts',
+        sufficient: drafts.length > 0,
+        citations: [],
+        taskDrafts: drafts,
+      },
+    })),
+    ...aiRequestHandlers('queued'),
   ];
 }

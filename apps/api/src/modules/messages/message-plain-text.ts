@@ -16,6 +16,8 @@ import { MENTION_PATTERN } from '@app/contracts';
  * - quote, list, heading and table markup goes; each line stays a line;
  * - mention tokens lose their id: `<@userId>` gives `@` (the name is not known here, and an id is
  *   not a word anyone searches), `<!here>` gives `@here`; inside code they stay as written.
+ *   An answer that shows the text to a reader passes `mentionName` to get `@Name` instead
+ *   (UL-846); the stored column never does, so a rename cannot leave an old name in it.
  *
  * Why not the renderer's own parser (`mdast-util-from-markdown` + GFM): it is superlinear on
  * crafted input, and this runs on every send and edit in the API process. Measured on a
@@ -35,9 +37,32 @@ import { MENTION_PATTERN } from '@app/contracts';
  *
  * Every place that writes `body` must write `bodyText` through this function.
  */
-export function messagePlainText(body: string): string {
+export function messagePlainText(body: string, { mentionName }: PlainTextOptions = {}): string {
   const lines: string[] = [];
   let fence: string | null = null;
+  // A name is put in after all the markup steps, so that they cannot eat a part of it. Until then
+  // one private-use character holds its place: one, like the `@` of the stored text, so that no
+  // length limit below sees a difference, and one that the body does not have, so the body's own
+  // characters stay as they are and none can point at a name.
+  const names = new Map<string, string>();
+  let candidate = PRIVATE_USE_FIRST;
+  const placeholderFor = (name: string): string => {
+    for (; candidate <= PRIVATE_USE_LAST; candidate += 1) {
+      const placeholder = String.fromCharCode(candidate);
+      if (body.includes(placeholder)) continue;
+      candidate += 1;
+      names.set(placeholder, `@${name}`);
+      return placeholder;
+    }
+    return '@';
+  };
+  const mention =
+    mentionName === undefined
+      ? () => '@'
+      : (_token: string, id: string) => {
+          const name = mentionName(id.toLowerCase());
+          return name === undefined ? '@' : placeholderFor(name);
+        };
   for (const raw of body.split(/\r\n?|\n/)) {
     const line = raw.replace(QUOTE_PREFIX, '');
     const marker = FENCE.exec(line)?.[1];
@@ -55,13 +80,30 @@ export function messagePlainText(body: string): string {
       fence = marker;
       continue;
     }
-    lines.push(lineText(blockText(raw)));
+    lines.push(lineText(blockText(raw), mention));
   }
-  return lines
+  const text = lines
     .map((line) => line.replace(/[ \t]+/g, ' ').trim())
     .filter((line) => line !== '')
     .join('\n');
+  if (names.size === 0) return text;
+  return text.replace(PRIVATE_USE, (character) => names.get(character) ?? character);
 }
+
+export interface PlainTextOptions {
+  /**
+   * The name to show for a mentioned user id (lower-cased), or `undefined` for a person the reader
+   * must not be told about, who stays a bare `@`.
+   */
+  mentionName?: (userId: string) => string | undefined;
+}
+
+type MentionReplacer = (token: string, id: string) => string;
+
+/** The private use area of the BMP: 6400 characters, more than a message body can hold. */
+const PRIVATE_USE_FIRST = 0xe000;
+const PRIVATE_USE_LAST = 0xf8ff;
+const PRIVATE_USE = /[\uE000-\uF8FF]/g;
 
 /** `>` quote markers at the start of a line, nested or not. */
 const QUOTE_PREFIX = /^(?:[ \t]*>)+[ \t]?/;
@@ -110,7 +152,7 @@ const CLOSING_HASHES = /[ \t]+#+[ \t]*$/;
  * rest loses its inline markup. A span opens with a run of backticks and closes with the next run
  * of the same length; a run with no partner is literal. One pass over the runs, so it is linear.
  */
-function lineText(line: string): string {
+function lineText(line: string, mention: MentionReplacer): string {
   const runs = [...line.matchAll(/`+/g)].map((match) => ({
     start: match.index,
     end: match.index + match[0].length,
@@ -129,18 +171,21 @@ function lineText(line: string): string {
   for (const run of runs) {
     // A run inside a span already taken is code, and an unpaired run is literal markup.
     if (run.start < textStart || run.next === null) continue;
-    parts.push(inlineText(line.slice(textStart, run.start)), line.slice(run.end, run.next.start));
+    parts.push(
+      inlineText(line.slice(textStart, run.start), mention),
+      line.slice(run.end, run.next.start),
+    );
     textStart = run.next.end;
   }
-  parts.push(inlineText(line.slice(textStart)));
+  parts.push(inlineText(line.slice(textStart), mention));
   return parts.join('');
 }
 
 /** Strips the inline markup of text outside code spans: images, links, HTML, emphasis, escapes. */
-function inlineText(line: string): string {
+function inlineText(line: string, mention: MentionReplacer): string {
   return line
     .replace(ESCAPE, '$1')
-    .replace(MENTION_PATTERN, '@')
+    .replace(MENTION_PATTERN, mention)
     .replace(HERE_MENTION, '@here')
     .replace(IMAGE, '$1')
     .replace(INLINE_LINK, '$1')

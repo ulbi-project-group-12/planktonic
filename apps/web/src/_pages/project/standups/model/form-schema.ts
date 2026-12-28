@@ -70,7 +70,8 @@ export function toFormValues(
   }
   return {
     enabled: config.enabled,
-    channelId: config.channelId,
+    // A channel hidden from the caller leaves the field empty: saving takes choosing another.
+    channelId: config.channelId ?? '',
     localTime: config.localTime,
     days: config.days,
     tz: config.tz,
