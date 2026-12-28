@@ -20,7 +20,7 @@ import {
   type ScheduledMessageResponse,
 } from '@app/contracts';
 import { useChannelMembers } from '@/entities/channel';
-import { getSessionStamp, useAuthMe } from '@/shared/api';
+import { getSessionStamp, SessionRefreshError, useAuthMe } from '@/shared/api';
 import { cn, uuidv7 } from '@/shared/lib';
 import { ComposerAttachments, RetryAllUploads, useFileUploads } from '@/features/upload-files';
 import { useApiErrorText } from '@/shared/api';
@@ -30,7 +30,9 @@ import {
   addPendingChannelSend,
   clearChannelDraftIf,
   getScheduleAttempt,
+  hasDraftFiles,
   isSameMessage,
+  noteDraftFiles,
   requestToName,
   type ScheduleAttempt,
   setChannelDraft,
@@ -391,19 +393,25 @@ export function MessageComposer({
       visitRef.current = null;
     };
   }, [draftKey]);
-  const currentRef = useRef({ body, files: '', hasFiles: false, sendDisabled, submit });
+  const hasFiles = uploads.length > 0;
+  useLayoutEffect(() => {
+    noteDraftFiles(draftKey, hasFiles);
+    return () => {
+      noteDraftFiles(draftKey, false);
+    };
+  }, [draftKey, hasFiles]);
+  const currentRef = useRef({ body, files: '', sendDisabled, submit });
   useLayoutEffect(() => {
     currentRef.current = {
       body,
       files: readyFileIds.join(),
-      hasFiles: uploads.length > 0,
       sendDisabled,
       submit,
     };
   });
   // The question whether to send the draft although an earlier text may still go out. It names that
   // text, which stays while the window fades out.
-  const [question, setQuestion] = useState({ isShown: false, text: '', time: '' });
+  const [question, setQuestion] = useState({ isShown: false, text: '', time: '', others: 0 });
   const closeQuestion = () => {
     setQuestion((asked) => ({ ...asked, isShown: false }));
   };
@@ -442,7 +450,7 @@ export function MessageComposer({
     if (stamp !== getSessionStamp()) return;
     if (stored !== undefined) {
       void invalidateScheduled();
-      settleScheduled(stored, visit, 'send');
+      settleScheduled(stored, 'send');
       return;
     }
     setScheduleAttempt(draftKey, { ...attempt, busy: false });
@@ -459,12 +467,13 @@ export function MessageComposer({
       setScheduleAttempt(draftKey, undefined);
       current.submit(attempt.clientMsgId, true);
     } else {
-      const named = requestToName(attempt, body);
+      const { named, others } = requestToName(attempt, body);
       setQuestion({
         isShown: true,
         text: named?.text.trim() ?? '',
         // A time that has passed is no longer the time it would go out.
         time: named && Date.parse(named.sendAt) > Date.now() ? sendTime(named) : '',
+        others,
       });
     }
   };
@@ -478,11 +487,12 @@ export function MessageComposer({
     submit(uuidv7());
   };
 
-  /** Clears the field if it holds exactly the stored message: no other text, no files beside it. */
-  const clearStored = (stored: ScheduledMessageResponse, visit: object | null): boolean => {
-    // Files are gone with the visit they were added in.
-    if (visitRef.current === visit && currentRef.current.hasFiles) return false;
-    if (!clearChannelDraftIf(draftKey, stored.body)) return false;
+  /**
+   * Clears the field if the channel's draft, as it is now, is exactly the stored message: no other
+   * text, no files beside it. The channel may have been left and opened again since.
+   */
+  const clearStored = (stored: ScheduledMessageResponse): boolean => {
+    if (hasDraftFiles(draftKey) || !clearChannelDraftIf(draftKey, stored.body)) return false;
     typing.sent();
     return true;
   };
@@ -491,13 +501,9 @@ export function MessageComposer({
    * The server has the message of an earlier request: says what became of it and clears the field if
    * that is what it holds now. Anything else (a corrected typo, more typed since, a file) stays.
    */
-  const settleScheduled = (
-    stored: ScheduledMessageResponse,
-    visit: object | null,
-    action: 'send' | 'schedule',
-  ) => {
+  const settleScheduled = (stored: ScheduledMessageResponse, action: 'send' | 'schedule') => {
     setScheduleAttempt(draftKey, undefined);
-    const cleared = clearStored(stored, visit);
+    const cleared = clearStored(stored);
     const waits = stored.status === 'pending' || stored.status === 'sending';
     const details = [
       stored.status === 'failed'
@@ -521,8 +527,12 @@ export function MessageComposer({
   const withReason = (error: unknown, text: string) =>
     mayBeScheduled(error, false) ? text : `${reasonText(error)} ${text}`;
 
-  const reasonText = (error: unknown) =>
-    error instanceof OfflineError ? `${tConnection('offline.title')}.` : errorText(error);
+  const reasonText = (error: unknown) => {
+    if (error instanceof OfflineError) return `${tConnection('offline.title')}.`;
+    // The api was not reached with a valid token: it did not answer with an error of its own.
+    if (error instanceof SessionRefreshError) return errorText({ code: 'service.unavailable' });
+    return errorText(error);
+  };
 
   const sendTime = ({ sendAt }: Pick<ScheduledMessageResponse, 'sendAt'>) =>
     format.dateTime(new Date(sendAt), 'dateTime', { timeZone: browserTimeZone() });
@@ -540,7 +550,6 @@ export function MessageComposer({
       clientMsgId: last?.clientMsgId ?? uuidv7(),
       requests: [...(last?.requests ?? []), { body, text: draft, sendAt: sendAt.toISOString() }],
     };
-    const visit = visitRef.current;
     setScheduleAttempt(draftKey, { ...attempt, busy: 'scheduling' });
     const stamp = getSessionStamp();
     let stored;
@@ -559,7 +568,7 @@ export function MessageComposer({
       const found = await findInScheduledList(channelId, attempt.clientMsgId);
       if (stamp !== getSessionStamp()) return false;
       if (found !== undefined) {
-        settleScheduled(found, visit, 'schedule');
+        settleScheduled(found, 'schedule');
         return true;
       }
       setScheduleAttempt(draftKey, { ...attempt, busy: false });
@@ -578,11 +587,11 @@ export function MessageComposer({
         stored.body !== body ||
         Date.parse(stored.sendAt) !== sendAt.getTime());
     if (isEarlier) {
-      settleScheduled(stored, visit, 'schedule');
+      settleScheduled(stored, 'schedule');
       return true;
     }
     setScheduleAttempt(draftKey, undefined);
-    clearStored(stored, visit);
+    clearStored(stored);
     toast({ palette: 'success', title: tSchedule('scheduled', { time: sendTime(stored) }) });
     return true;
   };
@@ -897,11 +906,16 @@ export function MessageComposer({
           returnFocus(textareaRef.current);
         }}
       >
-        <Typography className="wrap-anywhere line-clamp-6">
-          {question.time === ''
-            ? tSchedule('sendAnywayTextNoTime', { text: question.text })
-            : tSchedule('sendAnywayText', { time: question.time, text: question.text })}
-        </Typography>
+        <div className="flex flex-col gap-2">
+          <Typography className="wrap-anywhere line-clamp-6">
+            {question.time === ''
+              ? tSchedule('sendAnywayTextNoTime', { text: question.text })
+              : tSchedule('sendAnywayText', { time: question.time, text: question.text })}
+          </Typography>
+          {question.others > 0 ? (
+            <Typography>{tSchedule('sendAnywayOthers', { count: question.others })}</Typography>
+          ) : null}
+        </div>
       </Modal>
       {filesAllowed ? (
         <p id={sendWaitId} role="status" className="sr-only">

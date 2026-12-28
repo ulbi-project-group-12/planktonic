@@ -387,15 +387,38 @@ export function isSameMessage(
 /**
  * The request to name when the author sends `body` although an earlier one may still be stored:
  * rather another text than this one, and rather one whose time has not passed, since a request that
- * comes after its time is refused.
+ * comes after its time is refused. `others` counts the other versions that may be stored instead:
+ * another text or another time, to the minute, as the author sees it.
  */
 export function requestToName(
   { requests }: ScheduleAttempt,
   body: string,
-): ScheduleRequest | undefined {
+): { readonly named: ScheduleRequest | undefined; readonly others: number } {
   const ahead = requests.filter((request) => Date.parse(request.sendAt) > Date.now());
   const possible = ahead.length > 0 ? ahead : requests;
-  return possible.findLast((request) => request.body !== body) ?? possible.at(-1);
+  const versions = new Set(
+    possible.map(
+      (request) => `${request.sendAt.slice(0, 'YYYY-MM-DDTHH:mm'.length)} ${request.body}`,
+    ),
+  );
+  return {
+    named: possible.findLast((request) => request.body !== body) ?? possible.at(-1),
+    others: Math.max(0, versions.size - 1),
+  };
+}
+
+/** The drafts that have files beside the text in an open composer. The files themselves live there. */
+const draftsWithFiles = new Set<string>();
+
+/** Notes whether the open composer of this draft holds files, whatever their state. */
+export function noteDraftFiles(draftKey: string, hasFiles: boolean): void {
+  if (hasFiles) draftsWithFiles.add(draftKey);
+  else draftsWithFiles.delete(draftKey);
+}
+
+/** Whether the draft has files now, also in a composer opened after the asking one was closed. */
+export function hasDraftFiles(draftKey: string): boolean {
+  return draftsWithFiles.has(draftKey);
 }
 
 /** The unsettled scheduling of one draft, if any. */

@@ -189,6 +189,7 @@
     "sendAnywayTitle": "Send this one anyway?",
     "sendAnywayText": "A message you tried to schedule may still go out {time}: “{text}”",
     "sendAnywayTextNoTime": "A message you tried to schedule may still go out: “{text}”",
+    "sendAnywayOthers": "{count, plural, one {One other version may go out instead.} other {One of # other versions may go out instead.}}",
     "sendAnyway": "Send anyway",
     "isOut": "Already in the channel",
     "changeHint": "You can change the scheduled message under “Scheduled”.",

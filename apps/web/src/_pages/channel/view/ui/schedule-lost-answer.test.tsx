@@ -680,6 +680,87 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
     expect(field()).toHaveValue('Hello');
   });
 
+  it.each([
+    ['a new composer', true, true],
+    ['the same composer', false, true],
+    ['a new composer', true, false],
+    ['the same composer', false, false],
+  ])(
+    'compares with the draft of the channel after leaving and coming back (%s, remounted: %s, file: %s)',
+    async (_name, remounted, withFile) => {
+      const api = fakeServer();
+      const toasts = spyOnToasts();
+      const user = userEvent.setup();
+      const shown = (channelId: string) => (
+        <MessageComposer
+          key={remounted ? channelId : 'one'}
+          channelId={channelId}
+          channelName="general"
+          isArchived={false}
+        />
+      );
+      const { rerender } = renderWithApi(shown(CHANNEL));
+      api.next.push('storedAndLost');
+      const held = holdAnswer(() => HttpResponse.json({ scheduledMessages: [api.only()] }));
+      api.list = held.handler;
+      await user.type(field(), 'Hello');
+      await pickTime(user);
+      await held.asked;
+      rerender(shown(OTHER_CHANNEL));
+      rerender(shown(CHANNEL));
+      if (withFile) {
+        const file = new File(['x'], 'huge.bin');
+        Object.defineProperty(file, 'size', { value: 25 * 1024 * 1024 + 1 });
+        await user.upload(screen.getByTestId('composer-file-input'), file);
+      }
+      held.answer();
+      await waitFor(() => {
+        expect(toasts.last()?.title).toMatch(/^Already scheduled for /);
+      });
+      expect(field()).toHaveValue(withFile ? 'Hello' : '');
+    },
+  );
+
+  it('is not held back by a file that is gone with the composer, or is in another channel', async () => {
+    const api = fakeServer();
+    const toasts = spyOnToasts();
+    const user = userEvent.setup();
+    const { rerender } = renderWithApi(composer());
+    api.next.push('storedAndLost');
+    const held = holdAnswer(() => HttpResponse.json({ scheduledMessages: [api.only()] }));
+    api.list = held.handler;
+    await user.type(field(), 'Hello');
+    await pickTime(user);
+    await held.asked;
+    const file = new File(['x'], 'huge.bin');
+    Object.defineProperty(file, 'size', { value: 25 * 1024 * 1024 + 1 });
+    await user.upload(screen.getByTestId('composer-file-input'), file);
+    rerender(composer(OTHER_CHANNEL));
+    await user.upload(screen.getByTestId('composer-file-input'), file);
+    held.answer();
+    await waitFor(() => {
+      expect(toasts.last()?.title).toMatch(/^Already scheduled for /);
+    });
+    rerender(composer());
+    expect(field()).toHaveValue('');
+  });
+
+  it('says that the service is unavailable when the token cannot be refreshed', async () => {
+    startTestSession();
+    const api = fakeServer();
+    const toasts = spyOnToasts();
+    const user = userEvent.setup();
+    renderWithApi(composer());
+    await leaveInDoubt(user, api, toasts, { stored: false });
+    setRefreshHandler(() => Promise.resolve('unavailable'));
+    api.next.push(() => refusal(401, 'auth.unauthorized'));
+    await user.click(sendButton());
+    await waitFor(() => {
+      expect(toasts.last()?.title).toBe('The message was not sent');
+    });
+    expect(toasts.last()?.description).toMatch(/^The service is temporarily unavailable/);
+  });
+
   it('sends nothing when a picked mention became plain text while it asked', async () => {
     const api = fakeServer();
     const toasts = spyOnToasts();
@@ -981,11 +1062,11 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
       renderWithApi(composer());
       await leaveInDoubt(user, api, toasts, { stored: false });
-      let refreshed: (result: 'refreshed') => void = () => undefined;
+      const waiting: ((result: 'refreshed') => void)[] = [];
       setRefreshHandler(
         () =>
           new Promise((resolve) => {
-            refreshed = resolve;
+            waiting.push(resolve);
           }),
       );
       api.next.push(() => refusal(401, 'auth.unauthorized'));
@@ -1005,8 +1086,9 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
         clientMsgId: api.posts[0]?.clientMsgId,
         busy: false,
       });
-      // The other tab is done at last: the abandoned request does not go out after all.
-      refreshed('refreshed');
+      // The other tab is done at last: no abandoned request goes out after all.
+      expect(waiting).toHaveLength(action === 'Send' ? 1 : 2);
+      for (const refreshed of waiting) refreshed('refreshed');
       await settle();
       expect(api.posts).toHaveLength(2);
       await user.click(sendButton());
@@ -1225,8 +1307,41 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
       const past = { body: 'past', text: 'past', sendAt: '2020-01-01T00:00:00.000Z' };
       const ahead = { body: 'ahead', text: 'ahead', sendAt: '2099-01-01T00:00:00.000Z' };
       const attempt = { clientMsgId: 'key', busy: false } as const;
-      expect(requestToName({ ...attempt, requests: [ahead, past] }, 'new')).toBe(ahead);
-      expect(requestToName({ ...attempt, requests: [past] }, 'new')).toBe(past);
+      const name = (...requests: (typeof past)[]) => requestToName({ ...attempt, requests }, 'new');
+      expect(name(ahead, past)).toEqual({ named: ahead, others: 0 });
+      expect(name(past)).toEqual({ named: past, others: 0 });
+    });
+
+    it('counts every other version that may go out: another text or another time', () => {
+      const first = { body: 'a', text: 'a', sendAt: '2099-01-01T10:00:00.000Z' };
+      const again = { ...first, sendAt: '2099-01-01T10:00:30.000Z' };
+      const later = { ...first, sendAt: '2099-01-01T11:00:00.000Z' };
+      const other = { ...first, body: 'b', text: 'b' };
+      const attempt = { clientMsgId: 'key', busy: false } as const;
+      const others = (...requests: (typeof first)[]) =>
+        requestToName({ ...attempt, requests }, 'new').others;
+      // The author sees minutes: a repeat within one is no other version.
+      expect(others(first, again)).toBe(0);
+      expect(others(first, later)).toBe(1);
+      expect(others(first, later, other)).toBe(2);
+    });
+
+    it('does not name one of two different texts as the only one', async () => {
+      const { api, user } = await openQuestion('Second');
+      expect(question()).not.toHaveTextContent('other version');
+      await user.keyboard('{Escape}');
+      api.next.push('lost');
+      api.list = () => HttpResponse.error();
+      await pickTime(user);
+      await waitFor(() => {
+        expect(getScheduleAttempt(CHANNEL)?.requests).toHaveLength(2);
+        expect(getScheduleAttempt(CHANNEL)?.busy).toBe(false);
+      });
+      await user.clear(field());
+      await user.type(field(), 'Third{Enter}');
+      await screen.findByRole('dialog', { name: 'Send this one anyway?' });
+      expect(question()).toHaveTextContent('“Second”');
+      expect(question()).toHaveTextContent('One other version may go out instead.');
     });
   });
 
