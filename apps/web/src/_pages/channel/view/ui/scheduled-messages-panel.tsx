@@ -19,33 +19,26 @@ import {
 import { toast } from '@/shared/ui/toast';
 import {
   browserTimeZone,
-  readScheduled,
   useChannelScheduledMessages,
   useDeleteScheduledMessage,
-  useInvalidateScheduled,
   useIsLeftOver,
   useNotePublishedKeys,
   useSendScheduledMessageNow,
   useUpdateScheduledMessage,
 } from '../model/scheduled-messages';
 import { useIsKeyPublished } from '../model/composer-drafts';
-import { toastOfChannel, useCopyTypedText } from '../model/edit-notices';
+import { useCopyTypedText } from '../model/edit-notices';
 import {
   bodyOf,
   getScheduledEdit,
   nextKeptId,
-  scheduledSlot,
   type ScheduledEdits,
   setScheduledEdit,
-  settleSave,
-  startSave,
   useScheduledEdits,
 } from '../model/kept-texts';
 import { decodeMentions, keepPresentPicks } from '../model/mention-input';
+import { useSaveScheduledEdit } from '../model/scheduled-editing';
 import { ScheduleTimeDialog } from './schedule-time-dialog';
-
-/** How much of a text changed elsewhere a toast quotes. */
-const QUOTE_MAX_LENGTH = 200;
 
 /**
  * Where the message of a row is: in the list; not in it any more (sent or deleted), so only its edit is
@@ -66,13 +59,19 @@ function withKeptEdits(
   list: readonly ScheduledMessageResponse[] | undefined,
   edits: ScheduledEdits,
 ): PanelRow[] {
-  const rows: PanelRow[] = (list ?? []).map((item) => ({ item, place: 'listed' }));
+  const rows: PanelRow[] = (list ?? []).map((item) => ({
+    item,
+    place: edits[item.id]?.isGone ? 'left' : 'listed',
+  }));
   const isBefore = (a: ScheduledMessageResponse, b: ScheduledMessageResponse) =>
     a.sendAt === b.sendAt ? a.id < b.id : Date.parse(a.sendAt) < Date.parse(b.sendAt);
-  for (const { item } of Object.values(edits)) {
+  for (const { item, isGone } of Object.values(edits)) {
     if (list?.some(({ id }) => id === item.id)) continue;
     const next = rows.findIndex((row) => isBefore(item, row.item));
-    rows.splice(next === -1 ? rows.length : next, 0, { item, place: list ? 'left' : 'unknown' });
+    rows.splice(next === -1 ? rows.length : next, 0, {
+      item,
+      place: list || isGone ? 'left' : 'unknown',
+    });
   }
   return rows;
 }
@@ -179,7 +178,6 @@ function ScheduledMessageItem({
   const update = useUpdateScheduledMessage(channelId);
   const sendNow = useSendScheduledMessageNow(channelId);
   const remove = useDeleteScheduledMessage(channelId);
-  const readListAgain = useInvalidateScheduled(channelId);
   const edit = useScheduledEdits(channelId)[item.id] ?? null;
   const copy = useCopyTypedText();
   const [moving, setMoving] = useState(false);
@@ -221,47 +219,7 @@ function ScheduledMessageItem({
   const closeEdit = () => {
     setScheduledEdit(channelId, item.id, null);
   };
-  /** Its outcome counts after the list or the channel has been left too, for the edit that sent it. */
-  const save = async () => {
-    const slot = scheduledSlot(channelId, item.id);
-    const started = startSave(slot);
-    if (!started) return;
-    const { edit: sent, attempt } = started;
-    const body = bodyOf(sent);
-    const settle = (change?: Partial<typeof sent>) =>
-      settleSave(slot, attempt, (current) => ({ ...current, ...change }));
-    try {
-      // The api takes the last text without a word about an earlier one: ask before replacing a text
-      // that was written elsewhere. The list on screen may be older than that text, so it is read
-      // anew; what is written between this read and the save is still replaced.
-      const stored = await readScheduled(channelId, item.id);
-      if (slot.get()?.saving !== attempt) return;
-      if (!stored) {
-        // Sent or deleted meanwhile: the row says so once the list has been read.
-        await readListAgain();
-        settle();
-        return;
-      }
-      if (stored.body !== sent.base && stored.body !== body) {
-        settle({ base: stored.body });
-        void readListAgain();
-        const { text } = decodeMentions(stored.body, nameOf);
-        toastOfChannel(channelId, {
-          palette: 'warning',
-          title: t('changedElsewhere'),
-          description: t('changedText', {
-            text: text.length > QUOTE_MAX_LENGTH ? `${text.slice(0, QUOTE_MAX_LENGTH)}…` : text,
-          }),
-        });
-        return;
-      }
-      await update.mutateAsync({ ...id, data: { body } });
-      settleSave(slot, attempt, () => null);
-    } catch (error) {
-      // Nothing is told of an edit that has gone with the session or the access to its channel.
-      if (settle()) report(error);
-    }
-  };
+  const save = useSaveScheduledEdit(channelId, item.id, nameOf);
 
   return (
     <li className="flex flex-col gap-2 py-3" aria-busy={busy || undefined}>
@@ -406,7 +364,8 @@ function ScheduledMessageItem({
               setScheduledEdit(channelId, item.id, {
                 session: nextKeptId(),
                 item,
-                base: item.body,
+                seen: [item.body],
+                isGone: false,
                 ...decoded,
                 saving: null,
               });

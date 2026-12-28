@@ -217,6 +217,8 @@
     "noFiles": "Files cannot be scheduled: send them now or remove them first.",
     "sentKept": "Already sent. Your text is here.",
     "goneKept": "No longer scheduled. Your text is here.",
+    "goneTitle": "Not saved: the message is no longer scheduled",
+    "goneText": "Your text is still under “Scheduled”: copy it there.",
     "unknownKept": "The list is not loaded. Your text is here.",
     "keptButton": "Unsaved text",
     "copy": "Copy",

@@ -6,14 +6,21 @@ import { dismissToast, toast, type ToastInput } from '@/shared/ui/toast';
 import { onKeptTextsErased } from './kept-texts';
 import { classifySendError } from './outgoing-messages';
 
+/** The edit a toast is about. */
+interface EditRef {
+  channelId: string;
+  session: number;
+}
+
 /** As long as any other toast. */
 const CHANNEL_TOAST_MS = 15_000;
 
 /**
- * A toast that holds a text of a channel, or says that one is kept there. It goes, and its action does nothing any more, once the
- * session has ended or the channel's texts are erased: it must not give out what the page would not.
+ * A toast that holds a text of a channel, or says that one is kept there. It is about the edit with
+ * the id `session` and goes when that edit would: once the user's session has ended or the channel's
+ * texts are erased. Its action does nothing from then on.
  */
-export function toastOfChannel(channelId: string, input: ToastInput): void {
+export function toastOfEdit({ channelId, session }: EditRef, input: ToastInput): void {
   const { action } = input;
   const stamp = getSessionStamp();
   let isOver = false;
@@ -24,7 +31,8 @@ export function toastOfChannel(channelId: string, input: ToastInput): void {
       action: {
         ...action,
         onClick: () => {
-          if (!isOver) action.onClick();
+          // A sign-out under way has changed the stamp already and tells its listeners at its end.
+          if (!isOver && stamp === getSessionStamp()) action.onClick();
         },
       },
     }),
@@ -39,8 +47,8 @@ export function toastOfChannel(channelId: string, input: ToastInput): void {
     end();
     dismissToast(id);
   };
-  const stopErased = onKeptTextsErased((erased) => {
-    if (erased === channelId.toLowerCase()) withdraw();
+  const stopErased = onKeptTextsErased((erased, lastSession) => {
+    if (erased === channelId.toLowerCase() && session <= lastSession) withdraw();
   });
   const stopSession = sessionStore.subscribe(() => {
     if (stamp !== getSessionStamp()) withdraw();
@@ -73,17 +81,17 @@ export function useEditNotices() {
   const errorText = useApiErrorText();
   const copy = useCopyTypedText();
   const tell = {
-    notSaved: (channelId: string, error: unknown, isConflict: boolean) => {
+    notSaved: (edit: EditRef, error: unknown, isConflict: boolean) => {
       const reason = isConflict ? t('versionConflict') : errorText(error, 'server.internal');
-      toastOfChannel(channelId, {
+      toastOfEdit(edit, {
         palette: 'danger',
         // After a lost answer the edit may be saved all the same.
         title: classifySendError(error).outcomeUnknown ? t('unconfirmed') : t('notSaved'),
         description: `${reason} ${t('textKept')}`,
       });
     },
-    closed: (channelId: string, text: string) => {
-      toastOfChannel(channelId, {
+    closed: (edit: EditRef, text: string) => {
+      toastOfEdit(edit, {
         palette: 'warning',
         title: t('closed'),
         action: {
@@ -100,12 +108,12 @@ export function useEditNotices() {
     tellRef.current = tell;
   });
   /** A save failed: why, and that the text is still there. */
-  const tellNotSaved = useCallback((channelId: string, error: unknown, isConflict: boolean) => {
-    tellRef.current.notSaved(channelId, error, isConflict);
+  const tellNotSaved = useCallback((edit: EditRef, error: unknown, isConflict: boolean) => {
+    tellRef.current.notSaved(edit, error, isConflict);
   }, []);
   /** The message is gone and its edit with it: the last chance to take the text. */
-  const tellClosed = useCallback((channelId: string, text: string) => {
-    tellRef.current.closed(channelId, text);
+  const tellClosed = useCallback((edit: EditRef, text: string) => {
+    tellRef.current.closed(edit, text);
   }, []);
   return { tellNotSaved, tellClosed };
 }

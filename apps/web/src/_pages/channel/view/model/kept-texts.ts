@@ -14,7 +14,7 @@ import { encodeMentions, type MentionPick } from './mention-input';
  * survive the way to another channel and back, and go with the session. Unlike a draft they also go
  * once access to the channel is lost (`useKeptTextsOf`).
  *
- * Each has an id of its own from its opening, and an edit names the try of its save (`saving`). The
+ * Each has an id of its own from its opening, and an edit holds the try of its save (`saving`). The
  * answer to a save changes only an edit that still waits for that very try (`settleSave`): one that was
  * cancelled, or erased and opened anew, is another edit, though it is of the same message.
  *
@@ -27,11 +27,16 @@ export interface LatestVersion {
   version: number;
 }
 
+/** One try to save an edit, compared as an object, and the session it was made in. */
+export interface SaveTry {
+  readonly stamp: string;
+}
+
 interface KeptEdit {
   /** Its own from its opening: another edit of the same message has another one. */
   session: number;
   /** The try of its save that has no answer yet, whichever screen sent it. */
-  saving: number | null;
+  saving: SaveTry | null;
 }
 
 /** One edit of a message: what the user typed and the version that text is based on. */
@@ -59,6 +64,8 @@ export interface ReplyEdit extends KeptEdit {
   reply: ThreadReplyResponse;
   text: string;
   picks: MentionPick[];
+  /** As in `MessageEdit`. */
+  initialText: string;
   error: unknown;
 }
 
@@ -66,8 +73,10 @@ export interface ReplyEdit extends KeptEdit {
 export interface ScheduledEdit extends KeptEdit {
   /** The message as the edit began: it keeps its place in the list after it has left it. */
   item: ScheduledMessageResponse;
-  /** The stored text the author has seen: another one in the list was written elsewhere. */
-  base: string;
+  /** The stored texts the author has seen, in the list or in a toast: any other is news to them. */
+  seen: readonly string[];
+  /** The api has said that the message is not scheduled any more: no list read says otherwise. */
+  isGone: boolean;
   text: string;
   picks: MentionPick[];
 }
@@ -83,7 +92,7 @@ export type CallSummaries = Record<string, KeptSummary>;
 
 let lastId = 0;
 
-/** A number that no other kept text and no other try of a save has had in this tab. */
+/** A number that no other kept text has had in this tab. */
 export function nextKeptId(): number {
   lastId += 1;
   return lastId;
@@ -127,13 +136,18 @@ export const scheduledSlot = (channelId: string, id: string): EditSlot<Scheduled
 export function startSave<T extends KeptEdit>(
   slot: EditSlot<T>,
   change?: Partial<T>,
-): { edit: T; attempt: number } | null {
+): { edit: T; attempt: SaveTry } | null {
   const current = slot.get();
   if (!current || current.saving !== null) return null;
-  const attempt = nextKeptId();
+  const attempt = { stamp: getSessionStamp() };
   const edit = { ...current, ...change, saving: attempt };
   slot.set(edit);
   return { edit, attempt };
+}
+
+/** Whether the edit still waits for this try. The start of a sign-out ends that for every try. */
+export function isWaitingFor<T extends KeptEdit>(slot: EditSlot<T>, attempt: SaveTry): boolean {
+  return slot.get()?.saving === attempt && attempt.stamp === getSessionStamp();
 }
 
 /**
@@ -142,11 +156,11 @@ export function startSave<T extends KeptEdit>(
  */
 export function settleSave<T extends KeptEdit>(
   slot: EditSlot<T>,
-  attempt: number,
+  attempt: SaveTry,
   settle: (edit: T) => T | null,
 ): boolean {
   const current = slot.get();
-  if (current?.saving !== attempt) return false;
+  if (!current || !isWaitingFor(slot, attempt)) return false;
   slot.set(settle({ ...current, saving: null }));
   return true;
 }
@@ -221,10 +235,11 @@ export function setCallSummary(channelId: string, text: string): void {
   });
 }
 
-const erasedListeners = new Set<(channelId: string) => void>();
+type ErasedListener = (channelId: string, lastSession: number) => void;
+const erasedListeners = new Set<ErasedListener>();
 
-/** Calls `listener` with the (lower-case) id of each channel whose texts are erased. */
-export function onKeptTextsErased(listener: (channelId: string) => void): () => void {
+/** Calls `listener` with what `eraseKeptTexts` erases: the (lower-case) channel and the same limit. */
+export function onKeptTextsErased(listener: ErasedListener): () => void {
   erasedListeners.add(listener);
   return () => {
     erasedListeners.delete(listener);
@@ -255,7 +270,7 @@ export function eraseKeptTexts(channelId: string, lastSession = Infinity): void 
       Object.entries(callSummaries).filter(([of, summary]) => isKept(of, summary.session)),
     ),
   }));
-  for (const listener of [...erasedListeners]) listener(id);
+  for (const listener of [...erasedListeners]) listener(id, lastSession);
 }
 
 /** The channels something is kept of. */

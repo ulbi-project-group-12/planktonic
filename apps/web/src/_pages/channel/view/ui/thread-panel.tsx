@@ -48,7 +48,7 @@ import {
   useShowsEditOf,
 } from '../model/kept-texts';
 import { decodeMentions, keepPresentPicks } from '../model/mention-input';
-import { useSaveReplyEdit } from '../model/reply-editing';
+import { useCloseDeletedReplyEdit, useSaveReplyEdit } from '../model/reply-editing';
 import { useReadSince } from '../model/thread-read';
 import { useThreadFollow } from '../model/use-thread-follow';
 import { MessageComposer, type MentionSource } from './message-composer';
@@ -139,6 +139,7 @@ export function ThreadPanel({
   const nameOf = (userId: string) => memberNames.get(userId) ?? tFeed('unknownAuthor');
 
   const replies = thread.data?.replies;
+  useCloseDeletedReplyEdit(rootId, editing, replies ?? NO_REPLIES);
   const {
     shownId: highlightedId,
     isSeeking,
@@ -195,11 +196,13 @@ export function ThreadPanel({
         onSelect: ({ message }) => {
           const reply = replies?.find((item) => item.id === message.id);
           if (!reply || getReplyEdit(rootId)) return;
+          const decoded = decodeMentions(reply.body, mentionDirectory.nameOf);
           setReplyEdit(rootId, {
             session: nextKeptId(),
             channelId,
             reply,
-            ...decodeMentions(reply.body, mentionDirectory.nameOf),
+            ...decoded,
+            initialText: decoded.text,
             saving: null,
             error: null,
           });

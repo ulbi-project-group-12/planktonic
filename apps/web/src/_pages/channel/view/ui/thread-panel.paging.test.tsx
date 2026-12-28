@@ -88,6 +88,7 @@ describe('ThreadPanel: reading on to a linked reply (UL-841)', () => {
         reply: edited,
         text: 'draft',
         picks: [],
+        initialText: edited.body,
         saving: null,
         error: null,
       });

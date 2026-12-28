@@ -259,6 +259,7 @@ async function openThread(lastLoaded: number, targetReplyId: string | null = nul
         reply: edited,
         text: edited.body,
         picks: [],
+        initialText: edited.body,
         saving: null,
         error: null,
       });

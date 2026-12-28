@@ -274,6 +274,77 @@ describe('useMessageEditing', () => {
     },
   );
 
+  it('is not closed by an older answer with its text once a newer version is known', async () => {
+    const first = deferred<MessageResponse | null>();
+    vi.mocked(fetchLatestMessage)
+      .mockReset()
+      .mockReturnValueOnce(first.promise)
+      .mockResolvedValueOnce({ ...MESSAGE, body: 'third', version: 3 });
+    server.use(http.patch(`*/api/channels/${CHANNEL}/messages/${MESSAGE.id}`, conflict));
+    renderWithApi(createElement(Probe, { channelId: CHANNEL }));
+    act(() => {
+      editing?.start(MESSAGE);
+    });
+    act(() => {
+      editing?.setText('mine');
+    });
+    act(() => {
+      editing?.save();
+    });
+    await waitFor(() => {
+      expect(fetchLatestMessage).toHaveBeenCalledTimes(1);
+    });
+    act(() => {
+      editing?.save();
+    });
+    await waitFor(() => {
+      expect(editing?.draft?.latest?.version).toBe(3);
+    });
+    await act(async () => {
+      first.resolve({ ...MESSAGE, body: 'mine', version: 2 });
+      await first.promise;
+    });
+
+    expect(editing?.draft).toMatchObject({ text: 'mine', latest: { body: 'third', version: 3 } });
+  });
+
+  it.each(['another text', 'a deletion'])(
+    'goes by a newer version that an event brought during the read: %s',
+    async (event) => {
+      const read = deferred<MessageResponse | null>();
+      vi.mocked(fetchLatestMessage).mockReset().mockReturnValueOnce(read.promise);
+      server.use(http.patch(`*/api/channels/${CHANNEL}/messages/${MESSAGE.id}`, conflict));
+      const { queryClient } = renderWithApi(createElement(Probe, { channelId: CHANNEL }));
+      act(() => {
+        editing?.start(MESSAGE);
+      });
+      act(() => {
+        editing?.setText('mine');
+      });
+      act(() => {
+        editing?.save();
+      });
+      await waitFor(() => {
+        expect(fetchLatestMessage).toHaveBeenCalledTimes(1);
+      });
+      const newest =
+        event === 'a deletion'
+          ? { ...MESSAGE, body: '', version: 3, deletedAt: MESSAGE.createdAt }
+          : { ...MESSAGE, body: 'third', version: 3 };
+      queryClient.setQueryData(messagesQueryKey(CHANNEL), {
+        pages: [{ messages: [newest], hasMore: false }],
+        pageParams: [null],
+      });
+      await act(async () => {
+        read.resolve({ ...MESSAGE, body: 'mine', version: 2 });
+        await read.promise;
+      });
+
+      if (event === 'a deletion') expect(editing?.draft).toBeNull();
+      else expect(editing?.draft?.latest).toEqual({ body: 'third', version: 3 });
+    },
+  );
+
   it('closes the draft and refreshes the feed when the message was deleted elsewhere (404)', async () => {
     vi.mocked(fetchLatestMessage).mockReset();
     server.use(http.patch(`*/api/channels/${CHANNEL}/messages/${MESSAGE.id}`, notFound));

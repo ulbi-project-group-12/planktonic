@@ -1600,6 +1600,16 @@ export function useDeleteMessage(callbacks: DeleteMessageCallbacks = {}) {
   });
 }
 
+/** The cached copy of a message of the feed, live events included. */
+export function getCachedMessage(
+  queryClient: QueryClient,
+  channelId: string,
+  messageId: string,
+): MessageResponse | null {
+  const data = queryClient.getQueryData<ChannelMessagesData>(messagesQueryKey(channelId));
+  return data?.pages.flatMap((page) => page.messages).find(({ id }) => id === messageId) ?? null;
+}
+
 /**
  * Reads the stored version of one message by its `seq` (the page right after `seq - 1`, one row),
  * without touching the feed cache. The editor uses it after a version conflict to show the text
