@@ -302,7 +302,7 @@ describe('SearchRepository within its limits (UL-907)', () => {
     );
   });
 
-  it('closes its connections in the last shutdown phase, after a search in flight', async () => {
+  it('closes its connections in the last shutdown phase', async () => {
     const { postgres, client, repository, budget } = await open();
     postgres.answer = after(() => sleep(200));
     const search = repository.searchMessages(SEARCH, budget());
