@@ -1,8 +1,9 @@
+import { onlineManager } from '@tanstack/react-query';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { useState } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { sessionStore } from '@/shared/api';
 import { uuidv7 } from '@/shared/lib';
@@ -21,6 +22,9 @@ const MESSAGE = {
   id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec1',
   body: '**Use PostgreSQL** for the main DB\nwe need JSONB',
 };
+
+// jsdom has no layout to scroll.
+HTMLElement.prototype.scrollIntoView = vi.fn();
 
 const pushMock = vi.fn();
 vi.mock('next/navigation', () => ({
@@ -371,7 +375,8 @@ describe('saving again after a lost answer (UL-1037)', () => {
     await dialog.save();
     await doubt();
     await dialog.save();
-    expect(await screen.findByText('Couldn’t save the decision')).toBeVisible();
+    // Two texts, one of them hidden: the reason goes with the warning.
+    expect(await screen.findAllByText('Couldn’t save the decision')).toHaveLength(2);
     expect(screen.getByText(SAME)).toBeVisible();
     await dialog.save();
     await dialog.closed();
@@ -393,6 +398,56 @@ describe('saving again after a lost answer (UL-1037)', () => {
     await dialog.save();
     await dialog.closed();
     expect(api.titles()).toEqual(['PostgreSQL it is']);
+  });
+
+  it('keeps the height of the form, and the warning while it saves again', async () => {
+    // jsdom has no layout: 400 stands for the height of the form without a message.
+    const height = vi.spyOn(HTMLFormElement.prototype, 'offsetHeight', 'get').mockReturnValue(400);
+    const api = useDecisionsApi(['stored, answer lost']);
+    const dialog = openDialog();
+    const form = dialog.title().closest('form');
+    expect(form).not.toHaveAttribute('style');
+    await dialog.save();
+    await doubt();
+    expect(form).toHaveStyle({ height: '400px' });
+
+    height.mockReturnValue(460);
+    const held = holdAnswer(() => api.respond(api.sent[0]!));
+    server.use(http.post(`/api/workspaces/${SLUG}/projects/WEB/decisions`, held.handler));
+    await dialog.save();
+    await held.asked;
+    expect(screen.getByText(SAME)).toBeVisible();
+    expect(form).toHaveStyle({ height: '400px' });
+    held.answer();
+    await dialog.closed();
+    height.mockRestore();
+  });
+
+  it('keeps the height of a form opened while the save is running', async () => {
+    const held = holdAnswer(() => HttpResponse.error());
+    server.use(http.post(`/api/workspaces/${SLUG}/projects/WEB/decisions`, held.handler));
+    const dialog = openDialog();
+    await dialog.save();
+    await held.asked;
+    await dialog.cancel();
+    const height = vi.spyOn(HTMLFormElement.prototype, 'offsetHeight', 'get').mockReturnValue(400);
+    await dialog.reopen();
+    held.answer();
+    await doubt();
+    expect(dialog.title().closest('form')).toHaveStyle({ height: '400px' });
+    height.mockRestore();
+  });
+
+  it('sends at once when the browser is taken for offline, and never later by itself', async () => {
+    onlineManager.setOnline(false);
+    onTestFinished(() => {
+      onlineManager.setOnline(true);
+    });
+    const api = useDecisionsApi([]);
+    const dialog = openDialog();
+    await dialog.save();
+    await dialog.closed();
+    expect(api.titles()).toEqual(['Use PostgreSQL']);
   });
 
   it('starts anew after a refusal that was seen', async () => {

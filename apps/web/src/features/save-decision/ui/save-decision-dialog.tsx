@@ -3,7 +3,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useForm, useWatch, type FieldError } from 'react-hook-form';
 import { DECISION_BODY_MAX_LENGTH, DECISION_TITLE_MAX_LENGTH } from '@app/contracts';
 import { useSaveDecision } from '@/entities/decision';
@@ -73,7 +73,6 @@ export function SaveDecisionDialog({
   const [title, body] = useWatch({ control, name: ['title', 'body'] });
 
   const unanswered = attempt?.unanswered ?? [];
-  const isInDoubt = !submitting && unanswered.length > 0;
   // Something other than these fields may be stored.
   const isEdited = unanswered.some((sent) => !isSameDecision({ title, body }, sent));
 
@@ -93,11 +92,31 @@ export function SaveDecisionDialog({
     if (isShown) onClose();
   }, [attempt, submitting, isShown, onClose, reset, sourceMessage.body]);
 
+  // A message must not move the buttons (UL-836): from the first save on the form keeps its height,
+  // and the message takes its room from the fields, which then scroll.
+  const [formHeight, setFormHeight] = useState<number>();
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const setForm = useCallback(
+    (form: HTMLFormElement | null) => {
+      formRef.current = form;
+      // Opened while an earlier window's save is still under way.
+      if (form && saveAttempts.get(sourceMessage.id)?.sending) setFormHeight(form.offsetHeight);
+    },
+    [sourceMessage.id],
+  );
+  const actionsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Sent with Enter on a phone: the buttons and the message may be below the edge of the window.
+    if (failure) actionsRef.current?.scrollIntoView({ block: 'nearest' });
+  }, [failure]);
+
   const keyUsedAtRef = useRef(Number.NEGATIVE_INFINITY);
 
   const onSubmit = handleSubmit(async (values) => {
     // From now on a press saves a second decision: not the second press of a double click.
     if (performance.now() - keyUsedAtRef.current < MOVED_PRESS_GUARD_MS) return;
+    // Not the rectangle: the opening animation scales it.
+    setFormHeight((height) => height ?? formRef.current?.offsetHeight);
     const outcome = await saveAttempts.run(sourceMessage.id, values, (clientRequestId) =>
       saveDecision.mutateAsync({
         slug: workspaceSlug,
@@ -149,6 +168,8 @@ export function SaveDecisionDialog({
   const reasonText = (error: unknown) =>
     isApiError(error) ? errorText(error) : tCommon('errors.network');
 
+  const refusal = failure?.status === 'refused' ? reasonText(failure.error) : undefined;
+
   const fieldError = (error: FieldError | undefined) => {
     if (!error?.message) return undefined;
     switch (error.message as DecisionValidationKey) {
@@ -167,61 +188,58 @@ export function SaveDecisionDialog({
 
   return (
     <Modal isShown={isShown} onClose={close} title={t('save.title')} size="m">
-      {failure?.status === 'refused' ? (
-        <Alert
-          palette="danger"
-          title={t('save.failed')}
-          description={reasonText(failure.error)}
-          className="mb-4"
-        />
-      ) : null}
-      {failure?.status === 'keyUsed' ? (
-        <Alert
-          palette="warning"
-          role="alert"
-          title={t('save.earlierSavedTitle')}
-          description={t('save.earlierSaved')}
-          className="mb-4"
-        />
-      ) : null}
-      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
-        <Field label={t('form.title')} error={fieldError(errors.title)}>
-          <Input
-            placeholder={t('form.titlePlaceholder')}
-            autoFocus
-            readOnly={submitting}
-            {...register('title')}
-          />
-        </Field>
-        <Field label={t('form.body')} hint={t('form.bodyHint')} error={fieldError(errors.body)}>
-          <Textarea
-            placeholder={t('form.bodyPlaceholder')}
-            rows={6}
-            readOnly={submitting}
-            {...register('body')}
-          />
-        </Field>
-        {/* One place for both texts, as tall as the taller one: typing switches them, and the
-            fields and the buttons stay where they are. */}
-        {isInDoubt ? (
+      <form
+        ref={setForm}
+        onSubmit={onSubmit}
+        noValidate
+        style={{ height: formHeight }}
+        className="flex flex-col gap-5"
+      >
+        {/* The padding leaves room for the focus rings, which a scrolling box cuts off. */}
+        <div className="-m-1 flex min-h-28 flex-auto flex-col gap-5 overflow-y-auto p-1">
+          <Field label={t('form.title')} error={fieldError(errors.title)}>
+            <Input
+              placeholder={t('form.titlePlaceholder')}
+              autoFocus
+              readOnly={submitting}
+              {...register('title')}
+            />
+          </Field>
+          <Field label={t('form.body')} hint={t('form.bodyHint')} error={fieldError(errors.body)}>
+            <Textarea
+              placeholder={t('form.bodyPlaceholder')}
+              rows={6}
+              readOnly={submitting}
+              {...register('body')}
+            />
+          </Field>
+        </div>
+        {unanswered.length > 0 ? (
+          // One place for both texts, as tall as the taller one: typing switches them.
           <div role="alert" className="grid grid-cols-1">
-            <Alert
-              palette="warning"
-              role={null}
-              title={t('save.unclearTitle')}
-              description={t('save.unclear')}
-              className={cn('col-start-1 row-start-1', isEdited && 'invisible')}
-            />
-            <Alert
-              palette="warning"
-              role={null}
-              title={t('save.unclearTitle')}
-              description={t('save.unclearEdited')}
-              className={cn('col-start-1 row-start-1', !isEdited && 'invisible')}
-            />
+            {[false, true].map((isForEdited) => (
+              <Alert
+                key={String(isForEdited)}
+                palette={refusal === undefined ? 'warning' : 'danger'}
+                role={null}
+                title={t(refusal === undefined ? 'save.unclearTitle' : 'save.failed')}
+                description={[refusal, t(isForEdited ? 'save.unclearEdited' : 'save.unclear')]
+                  .filter(Boolean)
+                  .join(' ')}
+                className={cn('col-start-1 row-start-1', isForEdited !== isEdited && 'invisible')}
+              />
+            ))}
           </div>
+        ) : refusal !== undefined ? (
+          <Alert palette="danger" title={t('save.failed')} description={refusal} />
+        ) : failure?.status === 'keyUsed' ? (
+          <Alert
+            palette="warning"
+            title={t('save.earlierSavedTitle')}
+            description={t('save.earlierSaved')}
+          />
         ) : null}
-        <div className="flex justify-end gap-3 pt-1">
+        <div ref={actionsRef} className="flex justify-end gap-3 pt-1">
           <Button type="button" variant="secondary" onClick={close}>
             {tCommon('actions.cancel')}
           </Button>

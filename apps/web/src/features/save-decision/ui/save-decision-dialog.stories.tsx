@@ -1,0 +1,108 @@
+import type { Meta, StoryObj } from '@storybook/nextjs-vite';
+import { HttpResponse, http } from 'msw';
+import { useState } from 'react';
+import { fn, screen, userEvent } from 'storybook/test';
+import { startApiMocks } from '@/shared/api-mocks';
+import { uuidv7 } from '@/shared/lib';
+import { SaveDecisionDialog } from './save-decision-dialog';
+
+/** The answers to the saves of a story, in turn; the last one repeats. */
+const answering = (...answers: (() => Response)[]) => [
+  async () => {
+    let asked = 0;
+    await startApiMocks({
+      workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
+      handlers: [
+        http.post('*/api/workspaces/:slug/projects/:key/decisions', () => {
+          const answer = answers[Math.min(asked, answers.length - 1)];
+          asked += 1;
+          return answer?.();
+        }),
+      ],
+    });
+    return {};
+  },
+];
+const lost = () => HttpResponse.error();
+const refused = (statusCode: number, code: string) => () =>
+  HttpResponse.json(
+    { statusCode, code, message: 'Refused', error: 'Error' },
+    { status: statusCode },
+  );
+
+// Both languages: the stories also run in Russian.
+const save = async () => {
+  await userEvent.click(
+    await screen.findByRole('button', { name: /^(Save decision|Сохранить решение)$/ }),
+  );
+  await screen.findByRole('alert');
+};
+const editTitle = async () => {
+  await userEvent.type(await screen.findByLabelText(/^(Decision|Решение)/), ', version 18');
+};
+
+const meta = {
+  title: 'Features/SaveDecision/SaveDecisionDialog',
+  component: SaveDecisionDialog,
+  parameters: { layout: 'fullscreen', nextjs: { appDirectory: true } },
+  args: {
+    workspaceSlug: 'team',
+    projectKey: 'WEB',
+    sourceMessage: {
+      id: '0198e99f-5b4d-7b3f-b58f-0e675c876ec1',
+      body: 'Use PostgreSQL for the main database\nWe need transactions and JSON.',
+    },
+    isShown: true,
+    onClose: fn(),
+  },
+  // A save is remembered by its message: each story has its own.
+  render: function Render(args, { id }) {
+    const [messageId] = useState(uuidv7);
+    return (
+      <SaveDecisionDialog
+        key={id}
+        {...args}
+        sourceMessage={{ ...args.sourceMessage, id: messageId }}
+      />
+    );
+  },
+} satisfies Meta<typeof SaveDecisionDialog>;
+
+export default meta;
+type Story = StoryObj<typeof meta>;
+
+export const Default: Story = {};
+
+/** The answer was lost: the decision may be saved. */
+export const Unclear: Story = { loaders: answering(lost), play: save };
+
+export const UnclearRussian: Story = { ...Unclear, globals: { locale: 'ru' } };
+
+/** The same, and the text was changed since. */
+export const UnclearEdited: Story = {
+  loaders: answering(lost),
+  play: async () => {
+    await save();
+    await editTitle();
+  },
+};
+
+/** The changed text was refused: an earlier version is saved. */
+export const EarlierSaved: Story = {
+  loaders: answering(lost, refused(409, 'decision.client_request_id_reused')),
+  play: async () => {
+    await save();
+    await editTitle();
+    await save();
+  },
+};
+
+/** A refusal while an earlier save is still unclear: the longest message. */
+export const RefusedInDoubtRussian: Story = {
+  loaders: answering(lost, refused(403, 'decision.source_message_forbidden')),
+  play: async () => {
+    await save();
+    await save();
+  },
+  globals: { locale: 'ru' },
+};

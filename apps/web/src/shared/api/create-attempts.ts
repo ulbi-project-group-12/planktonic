@@ -1,3 +1,5 @@
+'use client';
+
 import { useEffect } from 'react';
 import { createStore, useStore } from 'zustand';
 import { uuidv7 } from '../lib/uuidv7';
