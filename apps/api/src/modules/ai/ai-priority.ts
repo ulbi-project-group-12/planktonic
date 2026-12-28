@@ -1,5 +1,6 @@
 import type { JobsOptions } from 'bullmq';
 import type { AiKind } from '@app/contracts';
+import { FAILED_JOB_AGE_S } from '../../core/queue/queue.module.js';
 
 /**
  * The one priority scale of `ai.generate` (lead's decision 2026-12-09); a lower number runs first.
@@ -34,6 +35,13 @@ export const AI_GENERATION_TIMEOUT_MS = 190_000;
 
 export const AI_GENERATE_JOB = 'generate';
 
+/**
+ * Failed `ai.generate` jobs kept, more than the 1000 of the other queues: the job holds the count of
+ * its repairs, and without the job the sweep (UL-847, every minute) starts that count again. So a
+ * job has to outlive the failures of one round: as many as the open requests a round looks at.
+ */
+export const AI_FAILED_JOBS_KEPT = 10_000;
+
 export interface AiGenerateJob {
   requestId: string;
   /** A job that sleeps in steps (UL-868): when its whole wait ends, in ms since the epoch. */
@@ -51,5 +59,6 @@ export function aiGenerateJobOptions(requestId: string, priority: AiPriority): J
     priority,
     attempts: 2,
     backoff: { type: 'exponential', delay: 2_000, jitter: 0.5 },
+    removeOnFail: { age: FAILED_JOB_AGE_S, count: AI_FAILED_JOBS_KEPT },
   };
 }

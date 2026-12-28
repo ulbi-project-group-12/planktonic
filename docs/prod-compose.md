@@ -275,6 +275,11 @@ a time and check `/api/health`.
   stays; the older limits still apply. Nor does such a replica know a request key that only the newer
   api takes (saving a decision, UL-1037; creating a group conversation, UL-1038): a repeat after a
   lost answer can make a second one.
+- **The first deploy with UL-906** shortens the shared Socket.IO stream from about 10 000 entries to
+  1 000 as soon as a new api replica publishes. An old replica that is more than 1 000 entries behind
+  then skips events without noticing. Its clients catch up when it stops and they reconnect, so the
+  gap lasts at most until the end of the deploy. No step is needed. The same holds while a rollback
+  below UL-906 replaces the replicas.
 - A bare `up -d` recreates both replicas at once. `scripts/deploy.sh` starts the new replicas
   next to the old ones and stops the old ones only when the new ones are healthy; this file
   guarantees that Traefik routes only to a replica that is healthy (`/api/health` every 5 s, and
@@ -423,7 +428,7 @@ listener.
   `exporters`, out of the api's reach. Neither network has a route out. A process on the
   server itself can still reach the containers' addresses; the tunnel below relies on it.
 
-The api's own series (UL-173, UL-174, UL-818), on every replica:
+The api's own series (UL-173, UL-174, UL-818, UL-906), on every replica:
 
 - `http_request_duration_seconds` (histogram; `method`, `route` template, `status`): every
   HTTP response except Socket.IO's. Its `_count` is the request rate.
@@ -438,11 +443,15 @@ The api's own series (UL-173, UL-174, UL-818), on every replica:
   check for sockets of ended sessions that got no answer from Postgres. One now and then is made up
   by the next round. While it keeps growing, a socket whose disconnect signal was lost may stay open;
   growth alone does not prove that one is, since rounds that did get an answer may have closed it.
+- `realtime_stream_lapped_total` (counter, no labels): reads of the Socket.IO stream that found their
+  offset already trimmed (UL-906). The replica had fallen more than about 1 000 entries behind and
+  closed its sockets, so that the clients catch up. One right after Redis lost its data is a false
+  alarm; steady growth means that the replica is too slow or keeps losing Redis.
 
 The dashboard "App by instance" (`infra/grafana/dashboards/app.json`) shows the first three per
 replica, with an `instance` variable: up, open connections, request rate, request p95, 5xx share,
-send p95 and send rate. The counter of failed session checks has no panel yet: query it in
-Prometheus.
+send p95 and send rate. The counters of failed session checks and of stream laps have no panel yet:
+query them in Prometheus.
 
 `scripts/check-metrics.sh` asks Prometheus from inside its container and exits 0 only when
 every target is UP, `EXPECTED_API_REPLICAS` (default 2) api replicas are scraped as separate
