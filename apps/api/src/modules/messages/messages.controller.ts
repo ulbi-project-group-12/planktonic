@@ -113,6 +113,11 @@ export class MessagesController {
   @ApiZodResponse(403, 'Editing this message is forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'No such channel or message', HttpErrorResponse)
   @ApiZodResponse(409, 'The message has been edited by someone else', HttpErrorResponse)
+  @ApiZodResponse(
+    429,
+    'Over the per-user edit limit; `Retry-After` and `retryAfterMs` say when to retry',
+    RateLimitedResponse,
+  )
   async update(
     @Param({ schema: ChannelMessageParams }) { channelId, messageId }: ChannelMessageParams,
     @Body({ schema: UpdateMessageBody }) body: UpdateMessageBody,

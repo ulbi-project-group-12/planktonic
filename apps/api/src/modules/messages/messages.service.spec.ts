@@ -924,6 +924,31 @@ describe('MessagesService', () => {
     });
   });
 
+  describe('the edit limit (UL-388)', () => {
+    it('counts an edit apart from the sends, and stores and publishes nothing over it', async () => {
+      const update = vi.fn();
+      const service = await setup({ update });
+      enforce.mockRejectedValue(rateLimitedException(1_000));
+
+      await expect(service.update(CHANNEL, row.id, AUTHOR, 'edited', 1)).rejects.toMatchObject({
+        status: 429,
+      });
+
+      expect(enforce).toHaveBeenCalledExactlyOnceWith('message.edit', AUTHOR);
+      expect(update).not.toHaveBeenCalled();
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('counts nothing for somebody who may not edit there', async () => {
+      const service = await setup({}, { can: vi.fn().mockResolvedValue(false) });
+
+      await expect(service.update(CHANNEL, row.id, AUTHOR, 'edited', 1)).rejects.toMatchObject({
+        status: 404,
+      });
+      expect(enforce).not.toHaveBeenCalled();
+    });
+  });
+
   describe('delete', () => {
     const deletedRow: MessageRow = {
       ...row,

@@ -38,6 +38,13 @@ describe('UserRateLimits', () => {
     expect(RATE_LIMIT_POLICIES.typing).toEqual([{ limit: 1, windowMs: 2_000 }]);
   });
 
+  it('limits edits to 30 per minute and 300 per hour (UL-388)', () => {
+    expect(RATE_LIMIT_POLICIES['message.edit']).toEqual([
+      { limit: 30, windowMs: 60_000 },
+      { limit: 300, windowMs: 3_600_000 },
+    ]);
+  });
+
   it('limits upload links to 60 per minute and 300 per hour', () => {
     expect(RATE_LIMIT_POLICIES.upload).toEqual([
       { limit: 60, windowMs: 60_000 },

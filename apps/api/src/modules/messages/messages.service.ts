@@ -606,6 +606,8 @@ export class MessagesService {
    *
    * The edit re-syncs the message's mentions to the new text in its transaction (UL-235) and, after
    * the commit, sends `mention:new` only to the people it newly mentions.
+   *
+   * Over the per-user edit limit (UL-388) the answer is `429`, and nothing is stored.
    */
   async update(
     channelId: string,
@@ -624,6 +626,7 @@ export class MessagesService {
       }
       throw apiError(403, 'message.edit_forbidden');
     }
+    await this.limits.enforce('message.edit', userId);
     const result = await this.repository.update(
       channelId,
       messageId,

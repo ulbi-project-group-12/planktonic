@@ -5,6 +5,7 @@ import {
   GetThreadQuery,
   GetThreadResponse,
   HttpErrorResponse,
+  RateLimitedResponse,
   ThreadReplyParams,
   ThreadReplyResponse,
   UpdateMessageBody,
@@ -69,6 +70,11 @@ export class ThreadsController {
   @ApiZodResponse(403, 'Editing this reply is forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'No such channel, root or reply', HttpErrorResponse)
   @ApiZodResponse(409, 'The reply has been edited by someone else', HttpErrorResponse)
+  @ApiZodResponse(
+    429,
+    'Over the per-user edit limit; `Retry-After` and `retryAfterMs` say when to retry',
+    RateLimitedResponse,
+  )
   update(
     @Param({ schema: ThreadReplyParams }) { channelId, messageId, replyId }: ThreadReplyParams,
     @Body({ schema: UpdateMessageBody }) body: UpdateMessageBody,

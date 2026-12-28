@@ -14999,6 +14999,17 @@ export const getMessagesUpdateResponseMock409 = (
   ...overrideResponse,
 });
 
+export const getMessagesUpdateResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
+  ...overrideResponse,
+});
+
 export const getMessagesDeleteResponseMock = (
   overrideResponse: Partial<Extract<MessagesDelete200, object>> = {},
 ): MessagesDelete200 => ({
@@ -19736,6 +19747,17 @@ export const getThreadsUpdateResponseMock409 = (
   ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getThreadsUpdateResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
   ...overrideResponse,
 });
 
@@ -41920,6 +41942,36 @@ export const getMessagesUpdateMockHandler409 = (
   );
 };
 
+export const getMessagesUpdateMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
+        >[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ channelId: string; messageId: string }, MessagesUpdateBody>(
+    '*/api/channels/:channelId/messages/:messageId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ channelId: string; messageId: string }, MessagesUpdateBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getMessagesUpdateResponseMock429(),
+        { status: 429 },
+      );
+    },
+    options,
+  );
+};
+
 export const getMessagesDeleteMockHandler = (
   overrideResponse?:
     | MessagesDelete200
@@ -47185,6 +47237,42 @@ export const getThreadsUpdateMockHandler409 = (
             : overrideResponse
           : getThreadsUpdateResponseMock409(),
         { status: 409 },
+      );
+    },
+    options,
+  );
+};
+
+export const getThreadsUpdateMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<
+          HttpResponseResolver<
+            { channelId: string; messageId: string; replyId: string },
+            ThreadsUpdateBody
+          >
+        >[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.patch<{ channelId: string; messageId: string; replyId: string }, ThreadsUpdateBody>(
+    '*/api/channels/:channelId/messages/:messageId/replies/:replyId',
+    async (
+      info: Parameters<
+        HttpResponseResolver<
+          { channelId: string; messageId: string; replyId: string },
+          ThreadsUpdateBody
+        >
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getThreadsUpdateResponseMock429(),
+        { status: 429 },
       );
     },
     options,
