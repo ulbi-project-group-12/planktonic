@@ -269,7 +269,10 @@ a time and check `/api/health`.
 - **Rollback after a successful deploy** is the same steps with the previous tag. Migrations are
   expand/contract, so the previous api still works on the newer schema, and `migrate` from the
   older image finds nothing to apply. The previous images are normally still on the server, so skip
-  the pull; an older version has to be pulled again ("Disk space and old images").
+  the pull; an older version has to be pulled again ("Disk space and old images"). A limit that only
+  the newer api knows (for example the daily one for sign-in codes, UL-924) does not count while a
+  replica of the previous version answers: for the minutes of a deploy, or for as long as a rollback
+  stays; the older limits still apply.
 - A bare `up -d` recreates both replicas at once. `scripts/deploy.sh` starts the new replicas
   next to the old ones and stops the old ones only when the new ones are healthy; this file
   guarantees that Traefik routes only to a replica that is healthy (`/api/health` every 5 s, and
