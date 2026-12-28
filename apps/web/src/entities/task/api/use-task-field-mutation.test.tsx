@@ -223,6 +223,113 @@ describe('useTaskFieldMutation with two fields of one card', () => {
   });
 });
 
+describe('the source message in the answer to a save (UL-884)', () => {
+  beforeEach(() => {
+    sessionStore.setState({ accessToken: undefined });
+  });
+
+  const ID = '0198e99f-5b4d-7b3f-b58f-0e675c876ed1';
+  const named = {
+    sourceMessage: {
+      messageId: ID,
+      channelId: ID,
+      authorName: 'Ann',
+      preview: 'text',
+      deleted: false,
+      channelReadable: true,
+    },
+    thread: { readable: true as const, rootId: ID, channelId: ID },
+  };
+  const hidden = {
+    sourceMessage: {
+      messageId: null,
+      channelId: null,
+      authorName: null,
+      preview: null,
+      deleted: false,
+      channelReadable: false,
+    },
+    thread: { readable: false as const },
+  };
+  const conflict = (current: object) =>
+    HttpResponse.json(
+      {
+        statusCode: 409,
+        code: 'task.version_conflict',
+        message: 'Changed',
+        error: 'Conflict',
+        task: current,
+      },
+      { status: 409 },
+    );
+
+  /** Saves a title over a card that shows `shown`; `meanwhile` runs before the answer. */
+  async function save(shown: object, answer: () => Response, meanwhile?: object) {
+    const held = deferred();
+    server.use(
+      http.patch(URL, async () => {
+        await held.promise;
+        return answer();
+      }),
+    );
+    const { queryClient, wrapper, options } = setup();
+    queryClient.setQueryData(detailKey, { ...task, ...shown });
+    const { result } = renderHook(
+      () => useTaskFieldMutation({ ...options, field: taskTitleField }),
+      { wrapper },
+    );
+    act(() => {
+      result.current.save('Mine', { version: 4, value: 'Ship it' });
+    });
+    await waitFor(() => {
+      expect(cached(queryClient)?.title).toBe('Mine');
+    });
+    if (meanwhile) {
+      queryClient.setQueryData<TaskResponse>(
+        detailKey,
+        (card) => card && { ...card, ...meanwhile },
+      );
+    }
+    held.resolve();
+    await waitFor(() => {
+      expect(cached(queryClient)?.version).toBe(5);
+    });
+    return { queryClient, result };
+  }
+
+  it.each([
+    ['success', () => HttpResponse.json({ ...task, ...named, title: 'Mine', version: 5 })],
+    ['conflict', () => conflict({ ...task, ...named, title: 'Theirs', version: 5 })],
+  ])('is not brought back by a %s after its channel was lost', async (_case, answer) => {
+    const { queryClient } = await save(named, answer, hidden);
+    expect(cached(queryClient)).toMatchObject(hidden);
+  });
+
+  it('goes when the answer is the first to tell of the loss', async () => {
+    const { queryClient } = await save(named, () =>
+      HttpResponse.json({ ...task, ...hidden, title: 'Mine', version: 5 }),
+    );
+    expect(cached(queryClient)).toMatchObject(hidden);
+  });
+
+  it('may still have its ids in a conflict of an older server, and never on the card', async () => {
+    const older = { ...named.sourceMessage, authorName: null, preview: null, deleted: true };
+    const { queryClient, result } = await save(hidden, () =>
+      conflict({
+        ...task,
+        ...hidden,
+        sourceMessage: { ...older, channelReadable: false },
+        title: 'Theirs',
+        version: 5,
+      }),
+    );
+    await waitFor(() => {
+      expect(result.current.state).toEqual({ status: 'conflict', value: 'Mine' });
+    });
+    expect(cached(queryClient)).toMatchObject({ ...hidden, title: 'Theirs' });
+  });
+});
+
 describe('useTaskFieldMutation rollback', () => {
   beforeEach(() => {
     sessionStore.setState({ accessToken: undefined });

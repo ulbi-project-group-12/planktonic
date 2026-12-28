@@ -674,11 +674,11 @@ ${'x'.repeat(300)}`;
     });
   });
 
-  it('reports a deleted source in an unreadable channel as not channelReadable', async () => {
+  it('says nothing of a deleted source in an unreadable channel (UL-884)', async () => {
     const { workspace, project } = await fixture();
     // A private-channel message becomes a task, then its text is erased; a project member
-    // outside the channel must not get the channel link either (the card hides it).
-    const { channel, message } = await addChannelMessage({
+    // outside the channel learns neither which message it was nor that it is gone.
+    const { message } = await addChannelMessage({
       workspaceId: workspace.id,
       projectId: project.id,
       type: 'PRIVATE',
@@ -704,11 +704,11 @@ ${'x'.repeat(300)}`;
     const card = await getTask(workspace.slug, task.key, member.id);
     expect(card.status).toBe(200);
     expect(TaskResponseSchema.parse(await card.json()).sourceMessage).toEqual({
-      messageId: message.id,
-      channelId: channel.id,
+      messageId: null,
+      channelId: null,
       authorName: null,
       preview: null,
-      deleted: true,
+      deleted: false,
       channelReadable: false,
     });
   });
@@ -716,7 +716,7 @@ ${'x'.repeat(300)}`;
   it('hides the source text from a project member who cannot read the source channel', async () => {
     const { workspace, project } = await fixture();
     // The author discusses in a private channel and turns a message into a task.
-    const { channel, message } = await addChannelMessage({
+    const { message } = await addChannelMessage({
       workspaceId: workspace.id,
       projectId: project.id,
       type: 'PRIVATE',
@@ -739,8 +739,8 @@ ${'x'.repeat(300)}`;
     const card = await getTask(workspace.slug, task.key, member.id);
     expect(card.status).toBe(200);
     expect(TaskResponseSchema.parse(await card.json()).sourceMessage).toEqual({
-      messageId: message.id,
-      channelId: channel.id,
+      messageId: null,
+      channelId: null,
       authorName: null,
       preview: null,
       deleted: false,

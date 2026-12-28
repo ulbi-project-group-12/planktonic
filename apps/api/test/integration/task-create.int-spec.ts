@@ -211,7 +211,13 @@ describe('creating a task again after a lost answer (UL-1022)', () => {
     const closed = await created({ sourceMessageId: message.id });
     expect(closed).toMatchObject({
       id: first.id,
-      sourceMessage: { authorName: null, preview: null, channelReadable: false },
+      sourceMessage: {
+        messageId: null,
+        channelId: null,
+        authorName: null,
+        preview: null,
+        channelReadable: false,
+      },
       thread: { readable: false },
     });
 
@@ -219,8 +225,9 @@ describe('creating a task again after a lost answer (UL-1022)', () => {
       where: { id: message.id },
       data: { deletedAt: new Date(), body: '', bodyText: '' },
     });
+    // Nor does the closed channel tell of the deletion (UL-884).
     const deleted = await created({ sourceMessageId: message.id });
-    expect(deleted).toMatchObject({ id: first.id, sourceMessage: { deleted: true } });
+    expect(deleted).toMatchObject({ id: first.id, sourceMessage: closed.sourceMessage });
     expect(await countTasks()).toBe(1);
   });
 

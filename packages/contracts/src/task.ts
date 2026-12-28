@@ -167,31 +167,46 @@ export const TASK_KEY_PATTERN = /^[A-Z][A-Z0-9]{1,9}-[1-9]\d*$/;
 
 /**
  * The source discussion of a task created from a message (UL-283), as the requesting user may
- * see it. `authorName` and `preview` are `null` when the message is soft-deleted or the user's
- * access to its channel ended after the task was created: the link target stays, the text does
- * not leak. `deleted` tells the card which of the two placeholders to show.
+ * see it. `authorName` and `preview` are `null` when the message is soft-deleted, which `deleted`
+ * says; the link then lands on a tombstone.
+ *
+ * To a reader who may not read the channel now the block says only that there is a source: both ids,
+ * the author and the text are `null` and `deleted` is `false`, whatever became of the message
+ * (UL-884), as for a decision (`DecisionSourceMessageSchema`).
  */
-export const TaskSourceMessageSchema = z.object({
-  messageId: z.uuidv7(),
-  channelId: z.uuidv7(),
-  authorName: z.string().nullable(),
-  preview: z.string().nullable(),
-  deleted: z.boolean(),
-  /**
-   * Whether the requesting user may read the source channel right now. The card offers the
-   * channel link only when this is true: a deleted message still sits in a readable channel,
-   * but without access the link would land on a dead end.
-   */
-  channelReadable: z.boolean(),
-});
+export const TaskSourceMessageSchema = z
+  .object({
+    /** `null` exactly when `channelReadable` is false. */
+    messageId: z.uuidv7().nullable(),
+    /** `null` exactly when `channelReadable` is false. */
+    channelId: z.uuidv7().nullable(),
+    authorName: z.string().nullable(),
+    preview: z.string().nullable(),
+    deleted: z.boolean(),
+    /**
+     * Whether the requesting user may read the source channel right now. The card offers the
+     * channel link only when this is true.
+     */
+    channelReadable: z.boolean(),
+  })
+  .refine(
+    ({ channelReadable, messageId, channelId, authorName, preview, deleted }) =>
+      channelReadable
+        ? messageId !== null && channelId !== null
+        : messageId === null &&
+          channelId === null &&
+          authorName === null &&
+          preview === null &&
+          !deleted,
+    { error: 'A source has its ids exactly when its channel is readable' },
+  );
 
 export type TaskSourceMessage = z.infer<typeof TaskSourceMessageSchema>;
 
 /**
  * The discussion thread of a task (UL-288), as the requesting user may see it. A thread lives in
  * a channel, so it follows the channel's read rule: without it the card gets only `readable: false`
- * and offers neither reading nor replying. The ids are not secrets (the source block names the
- * message and channel since UL-283); the thread api's own channel check is what keeps it closed.
+ * and offers neither reading nor replying.
  */
 export const TaskThreadSchema = z.discriminatedUnion('readable', [
   z.object({ readable: z.literal(true), rootId: z.uuidv7(), channelId: z.uuidv7() }),

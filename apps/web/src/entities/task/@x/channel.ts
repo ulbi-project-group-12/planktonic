@@ -3,3 +3,5 @@
 export { taskMentionKeys } from '../api/task-mentions';
 // Losing a channel may mean losing the project's repository with it (UL-333).
 export { dropTaskPullRequests } from '../api/task-pull-requests';
+// A card names the message its task came from and those linked to it (UL-884).
+export { dropTaskSources } from '../api/task-sources';

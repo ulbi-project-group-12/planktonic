@@ -12,7 +12,8 @@ import {
   type UpdateTaskRequest,
 } from '@app/contracts';
 import { hasApiStatus, isApiError, taskUpdate } from '@/shared/api';
-import { withBlockedReason } from '../model/conflict-body';
+import { asCurrentConflict } from '../model/conflict-body';
+import { keepHidden } from '../model/source-access';
 import type { TaskFieldConfig, TaskPatchKey, TaskPatchValue } from '../model/task-fields';
 import {
   addPendingEdit,
@@ -59,7 +60,7 @@ const MAX_MERGE_ATTEMPTS = 3;
 /** The current task a version-conflict answer carries, or `undefined` for any other failure. */
 export function conflictTask(error: unknown): TaskResponse | undefined {
   if (!isApiError(error) || error.status !== 409) return undefined;
-  const parsed = TaskVersionConflictResponseSchema.safeParse(withBlockedReason(error.body));
+  const parsed = TaskVersionConflictResponseSchema.safeParse(asCurrentConflict(error.body));
   return parsed.success ? parsed.data.task : undefined;
 }
 
@@ -151,15 +152,16 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
   /**
    * Writes a server task into the cache unless a newer one is already there, with the pending
    * optimistic values of the card's other fields put back over it. Returns whether it was
-   * written. A card without a task stays so: the answer of a save sent before a refused read does
-   * not say that the user may still see the task, only a new read does.
+   * written. A source the card hides stays hidden (`keepHidden`). A card without a task stays so: the
+   * answer of a save sent before a refused read does not say that the user may still see the task,
+   * only a new read does.
    */
   const putServerTask = (task: TaskResponse): boolean => {
     const current = shownTask();
     if (!current || current.version > task.version) return false;
     queryClient.setQueryData<TaskResponse>(
       detailKey,
-      withPendingEdits(queryClient, detailKey, task),
+      withPendingEdits(queryClient, detailKey, keepHidden(current, task)),
     );
     return true;
   };
