@@ -3,7 +3,13 @@ import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { Toast, ToastProvider } from './toast';
-import { dismissToast, DEFAULT_TOAST_DURATION_MS, toast } from './toast-store';
+import {
+  dismissToast,
+  DEFAULT_TOAST_DURATION_MS,
+  getToasts,
+  resetToasts,
+  toast,
+} from './toast-store';
 import { Toaster } from './toaster';
 import { renderWithIntl, type RenderWithIntlOptions } from '@/shared/lib/testing';
 
@@ -178,5 +184,32 @@ describe('Toaster (стек)', () => {
     expect(viewport).not.toBeNull();
     expect(viewport?.children).toHaveLength(3);
     expect(await screen.findByText('Третий тост')).toBeInTheDocument();
+  });
+});
+
+describe('resetToasts', () => {
+  it('leaves no toast and no timer', () => {
+    vi.useFakeTimers();
+    try {
+      toast({ title: 'open' });
+      dismissToast(toast({ title: 'closing' }));
+      expect(vi.getTimerCount()).toBe(3);
+      resetToasts();
+
+      expect(getToasts()).toEqual([]);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // The set-up of all tests does it after each one: a timer left at the end of a file would run
+  // without a `window` and fail the whole run.
+  it('is called after each test: a toast is shown', () => {
+    toast({ title: 'left behind' });
+    expect(getToasts()).toHaveLength(1);
+  });
+  it('is called after each test: it is gone in the next one', () => {
+    expect(getToasts()).toEqual([]);
   });
 });

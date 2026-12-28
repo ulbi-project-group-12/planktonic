@@ -3,6 +3,7 @@ import { cleanup } from '@testing-library/react';
 import { faker } from '@faker-js/faker';
 import { afterAll, afterEach, beforeAll, beforeEach, vi } from 'vitest';
 import { server } from './src/shared/api-mocks-node';
+import { resetToasts } from './src/shared/ui/toast/toast-store';
 
 beforeAll(() => {
   server.listen({ onUnhandledFrame: 'error' });
@@ -41,4 +42,6 @@ Object.defineProperty(window, 'matchMedia', {
 afterEach(() => {
   cleanup();
   server.resetHandlers();
+  // A toast closes by a timer of 15 s. Left pending at the end of a file, it runs without a `window`.
+  resetToasts();
 });
