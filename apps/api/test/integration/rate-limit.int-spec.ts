@@ -5,12 +5,17 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { describe, expect, it } from 'vitest';
-import { MessageResponse, RateLimitedAck, RateLimitedResponse } from '@app/contracts';
+import {
+  MessageResponse,
+  RateLimitedAck,
+  RateLimitedResponse,
+  ThreadReplyResponse,
+} from '@app/contracts';
 import { bucketKey } from '../../src/core/rate-limit/rate-limit.store.js';
 import { RATE_LIMIT_POLICIES } from '../../src/core/rate-limit/rate-limit.policies.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { withTimeout } from './support/events.js';
-import { createChannel, postMessage } from './support/http.js';
+import { createChannel, patchMessage, patchReply, postMessage, postReply } from './support/http.js';
 import { useStand } from './support/stand.js';
 import { WAIT } from './support/wait.js';
 
@@ -90,6 +95,39 @@ describe('message send limit across two instances', () => {
     expect(MessageResponse.parse(await again.json())).toEqual(stored);
     expect(await stand.prisma.message.count({ where: { clientMsgId: key } })).toBe(1);
   }, 20_000);
+});
+
+describe('message edit limit (UL-388)', () => {
+  it('refuses the 31st edit of a minute, a reply included, and writes nothing for it', async () => {
+    const [MINUTE] = RATE_LIMIT_POLICIES['message.edit'];
+    const channelId = await createChannel(stand.prisma);
+    const sent = MessageResponse.parse(await (await postMessage(apps[0]!, channelId, 'v1')).json());
+    const answer = await postReply(apps[0]!, channelId, sent.id, 'reply');
+    const reply = ThreadReplyResponse.parse(await answer.json());
+    const started = Date.now();
+    for (let version = 1; version < MINUTE.limit; version += 1) {
+      const body = `v${String(version + 1)}`;
+      const edited = await patchMessage(apps[version % 2]!, channelId, sent.id, body, version);
+      expect(edited.status).toBe(200);
+    }
+    expect((await patchReply(apps[0]!, channelId, sent.id, reply.id, 'edited', 1)).status).toBe(
+      200,
+    );
+    const events = await stand.prisma.outbox.count();
+
+    const refused = await patchMessage(apps[1]!, channelId, sent.id, 'no more', MINUTE.limit);
+    const refusedReply = await patchReply(apps[0]!, channelId, sent.id, reply.id, 'no more', 2);
+    expect(Date.now() - started, 'the edits took longer than the window').toBeLessThan(
+      MINUTE.windowMs,
+    );
+
+    expect([refused.status, refusedReply.status]).toEqual([429, 429]);
+    expect(RateLimitedResponse.parse(await refused.json()).code).toBe('request.rate_limited');
+    expect(await stand.prisma.outbox.count()).toBe(events);
+    expect(await stand.prisma.message.count({ where: { channelId, body: 'no more' } })).toBe(0);
+    // Sending is counted apart.
+    expect((await postMessage(apps[0]!, channelId, 'still sent')).status).toBe(201);
+  }, 60_000);
 });
 
 describe('retries under the limit', () => {

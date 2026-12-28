@@ -51,6 +51,9 @@ Decided in [ADR-0002](../../docs/adr/0002-permission-model.md): deny by default,
 permissions and never for roles.
 
 - A resource the user may not see answers `404`; one they may see but not change answers `403`.
+- Anything of a connected GitHub repository (its name, pull requests, checks): ask
+  `AccessService.canSeeRepo` ([ADR-0011](../../docs/adr/0011-repository-visibility.md)), never the
+  project role alone.
 - A route handler is not the only path. Sockets, search, files, the AI assistant, background
   jobs and exports each need their own check.
 - A write checks access **twice**: `AccessService.can(...)` before the transaction, then the same
@@ -64,8 +67,9 @@ permissions and never for roles.
   touch Prisma (ESLint enforces it). When a service must add an outbox or audit row in the same
   transaction, it passes the repository a callback that receives `tx`: see `completeImage` called
   from `files.service.ts`, or `tasks.repository.ts`, which writes its own outbox row.
-- Idempotent client actions carry a client id (`clientMsgId`); a retry returns the stored result
-  and changes nothing.
+- Idempotent client actions carry a client id (`clientMsgId`, `clientRequestId`); a retry returns
+  the stored result and changes nothing. For a new one follow `createDecision` in
+  `src/modules/decisions` and, in web, `createAttemptStore` in `@/shared/api`.
 - **Publish to sockets after the commit, never inside the transaction.** Use
   `RealtimePublisher` (`publishToChannel`, `publishToUsers`, and `publishToTaskReaders` for task events), never the gateway. Delivery is at
   most once; the client heals gaps from `seq`, so an event must never be the only way to learn

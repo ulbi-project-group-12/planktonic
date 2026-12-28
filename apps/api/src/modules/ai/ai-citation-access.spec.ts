@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AiCitation } from '@app/contracts';
 import type { AccessService } from '../../core/access/access.service.js';
+import { ActorContext } from '../../core/access/actor-context.js';
 import {
   AI_CITATION_TEXT_MAX_LENGTH,
   AiCitationAccess,
@@ -21,6 +22,7 @@ function message(messageId: string, change: object = {}) {
     channelId: OPEN,
     parentId: null,
     deletedAt: null,
+    kind: 'USER',
     bodyText: 'Move the launch',
     channel: { workspace: { slug: 'team' } },
     ...change,
@@ -65,6 +67,16 @@ describe('AiCitationAccess', () => {
     for (const citation of citations) expect(AiCitation.safeParse(citation).success).toBe(true);
     expect(can).toHaveBeenCalledTimes(1);
     expect(can).toHaveBeenCalledWith({ id: 'user-1' }, 'channel.read', { channelId: OPEN });
+  });
+
+  it('hides the text of a pull request message from a support session (UL-330)', async () => {
+    const { access } = setup([message(ROOT, { kind: 'GITHUB' })]);
+    const read = () => access.forReader('user-1', [storedMessageCitation(1, ROOT)]);
+    const support = { id: 'i', adminUserId: 'a', parentSessionId: 's' };
+    await expect(ActorContext.run(read, support)).resolves.toMatchObject([
+      { state: 'AVAILABLE', text: 'Not shown in a support session.' },
+    ]);
+    await expect(read()).resolves.toMatchObject([{ text: 'Move the launch' }]);
   });
 
   it('shows nothing of a closed, a missing or a deleted source', async () => {

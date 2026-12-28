@@ -3,8 +3,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import {
+  assertNotedSession,
   getSessionStamp,
   isBrowserSignedOut,
+  noteSessionStamp,
+  pushSubscribe,
+  queuePushSave,
   usePushConfig,
   usePushSubscribe,
   usePushTest,
@@ -76,7 +80,20 @@ export function usePushSubscription() {
     retry: false,
   });
   const config = usePushConfig({ query: { enabled: browser.data?.support === 'supported' } });
-  const subscribe = usePushSubscribe();
+  // In one queue with the saves of a session start (`rebindPushSubscription`). The wait can outlive
+  // the session, and the request would then bind this browser to the next account.
+  const subscribe = usePushSubscribe({
+    mutation: {
+      onMutate: (variables) => {
+        noteSessionStamp(variables);
+      },
+      mutationFn: (variables) =>
+        queuePushSave(() => {
+          assertNotedSession(variables);
+          return pushSubscribe(variables.data);
+        }),
+    },
+  });
   const unsubscribe = usePushUnsubscribe();
   const test = usePushTest();
   const [busy, setBusy] = useState(false);

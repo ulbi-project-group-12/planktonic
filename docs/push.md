@@ -72,6 +72,10 @@ Rows saved before UL-810 have no session. They are still sent to until any web s
 that existed when the row was saved ends; then the row may be the signed-out browser's, so it is
 skipped until that browser opens the app and binds it. Such a row has no last day: a session in use
 is extended by every refresh (UL-874), and a tab that stays open refreshes without sending its
-subscription again. So the time since the release alone does not make these rows safe to delete.
-Delete only those `listForUser` skips. Making the column `NOT NULL` means deleting the rest too:
-their browsers then get no web push until they next load the app, which saves the subscription again.
+subscription again.
+
+The worker's hourly `auth.expired-links-sweep` deletes a row without a session 180 days after its
+browser last sent it (`KEEP_UNBOUND_SUBSCRIPTION_MS`, UL-818), by age alone. This accepts one rare
+loss: a tab kept open for all that time without a reload loses its row while it is still sent to,
+and gets no web push until the app is next loaded there, which saves the subscription again. Once no
+row without a session is left, the column can be made `NOT NULL`.

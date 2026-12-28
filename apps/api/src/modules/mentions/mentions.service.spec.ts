@@ -22,6 +22,7 @@ function row(id: string, message: Partial<MentionRow['message']> = {}): MentionR
       id: MESSAGE,
       seq: 7n,
       parentId: null,
+      body: 'hello',
       bodyText: 'hello',
       author: { id: AUTHOR, name: 'Ann' },
       ...message,
@@ -35,25 +36,29 @@ function setup({
   workspace = { id: WORKSPACE },
   role = 'MEMBER',
   readable = [CHANNEL],
+  names = new Map<string, string>(),
 }: {
   rows?: MentionRow[];
   workspace?: { id: string } | null;
   role?: string | null;
   readable?: string[];
+  names?: Map<string, string>;
 } = {}) {
   const listInChannels = vi.fn().mockResolvedValue(rows);
+  const findMentionNames = vi.fn().mockResolvedValue(names);
   const listReadableChannelIds = vi.fn().mockResolvedValue(readable);
   const service = new MentionsService(
     {
       findWorkspaceBySlug: vi.fn().mockResolvedValue(workspace),
       listInChannels,
+      findMentionNames,
     } as unknown as MentionsRepository,
     {
       getWorkspaceRole: vi.fn().mockResolvedValue(role),
       listReadableChannelIds,
     } as unknown as AccessService,
   );
-  return { service, listInChannels, listReadableChannelIds };
+  return { service, listInChannels, listReadableChannelIds, findMentionNames };
 }
 
 describe('MentionsService (UL-311)', () => {
@@ -88,6 +93,21 @@ describe('MentionsService (UL-311)', () => {
     });
     const page = await service.listMine('team', USER, { limit: 1 });
     expect(page.items[0]?.message.excerpt).toBe('🙂'.repeat(MY_MENTION_EXCERPT_LENGTH));
+  });
+
+  it('names the people of the page in one query, and cuts the excerpt after that', async () => {
+    const ann = '0193a6f2-7c1e-7d4b-9a2f-3e5c8b1d0f42';
+    const body = `<@${ann}> ${'x'.repeat(MY_MENTION_EXCERPT_LENGTH)}`;
+    const name = 'N'.repeat(60);
+    const { service, findMentionNames } = setup({
+      rows: [row(NEWER, { body }), row(OLDER, { body: 'beyond the page' })],
+      names: new Map([[ann, name]]),
+    });
+    const page = await service.listMine('team', USER, { limit: 1 });
+    expect(findMentionNames).toHaveBeenCalledExactlyOnceWith(WORKSPACE, [body]);
+    const excerpt = page.items[0]!.message.excerpt;
+    expect(excerpt).toBe(`@${name} ${'x'.repeat(MY_MENTION_EXCERPT_LENGTH)}`.slice(0, 140));
+    expect(Array.from(excerpt)).toHaveLength(MY_MENTION_EXCERPT_LENGTH);
   });
 
   it('describes a thread reply by its root, without a channel number', async () => {

@@ -1,7 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { expect, it, vi } from 'vitest';
+import { subscribeToChannelAccess } from '@/entities/channel';
+import { createQueryClient } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { StandupSettings } from './standup-settings';
@@ -333,4 +335,301 @@ it('locks the fields while a save is in flight, so nothing typed meanwhile is lo
   await waitFor(() => {
     expect(screen.getByDisplayValue('Что сделал?')).toBeEnabled();
   });
+});
+
+it.each([
+  [503, true],
+  [403, false],
+  [404, false],
+])('keeps the typed question after a later %i only if access is not lost', async (status, kept) => {
+  let fail = false;
+  server.use(
+    http.get(url, () =>
+      fail
+        ? HttpResponse.json({ statusCode: status, message: 'no' }, { status })
+        : HttpResponse.json({ config: savedConfig, channels, canManage: true }),
+    ),
+  );
+  const user = userEvent.setup();
+  const { queryClient } = renderWithApi(<StandupSettings workspaceSlug={slug} projectKey={key} />, {
+    locale: 'ru',
+  });
+  await screen.findByRole('heading', { name: 'Стендап' });
+  const question = questionInputs()[0]!;
+  await user.type(question, ' черновик');
+
+  fail = true;
+  await act(async () => {
+    await queryClient.invalidateQueries();
+    // The screen follows the answer by a timer tick.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
+
+  if (kept) {
+    expect(question).toBeInTheDocument();
+    expect(question).toHaveValue('Что сделал? черновик');
+  } else {
+    await waitFor(() => {
+      expect(question).not.toBeInTheDocument();
+    });
+  }
+});
+
+it('stays closed after a refusal through a 5xx until a read succeeds (UL-845)', async () => {
+  let status = 200;
+  server.use(
+    http.get(url, () =>
+      status === 200
+        ? HttpResponse.json({ config: savedConfig, channels, canManage: true })
+        : HttpResponse.json({ statusCode: status, message: 'no' }, { status }),
+    ),
+  );
+  const queryClient = createQueryClient({ retry: false });
+  const stop = subscribeToChannelAccess(queryClient, { on: vi.fn(), off: vi.fn() } as never);
+  renderWithApi(<StandupSettings workspaceSlug={slug} projectKey={key} />, {
+    locale: 'ru',
+    queryClient,
+  });
+  await screen.findByRole('heading', { name: 'Стендап' });
+  const readAs = async (next: number) => {
+    status = next;
+    await act(async () => {
+      await queryClient.invalidateQueries();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    });
+  };
+
+  await readAs(404);
+  expect(screen.queryByRole('group', { name: 'Вопросы' })).not.toBeInTheDocument();
+  await readAs(500);
+  expect(screen.queryByRole('group', { name: 'Вопросы' })).not.toBeInTheDocument();
+  await readAs(200);
+  expect(screen.getByRole('group', { name: 'Вопросы' })).toBeInTheDocument();
+  stop();
+});
+
+const hiddenConfig = { ...savedConfig, channelId: null };
+const publicOnly = [channels[1]!];
+const channelField = () => screen.getByRole('button', { name: 'Канал' });
+
+it('asks an admin who may not know the standup channel for another one (UL-856)', async () => {
+  const sent: unknown[] = [];
+  server.use(
+    http.get(url, () =>
+      HttpResponse.json({ config: hiddenConfig, channels: publicOnly, canManage: true }),
+    ),
+    http.put(url, async ({ request }) => {
+      sent.push(await request.json());
+      return HttpResponse.json({
+        config: { ...savedConfig, channelId: random, updatedAt: '2026-12-10T11:00:00.000Z' },
+        channels: publicOnly,
+        canManage: true,
+      });
+    }),
+  );
+  const user = userEvent.setup();
+  renderWithApi(<StandupSettings workspaceSlug={slug} projectKey={key} />, { locale: 'ru' });
+
+  expect(await screen.findByText(/Канал стендапа скрыт от вас/)).toBeInTheDocument();
+  expect(channelField()).toHaveTextContent('Выберите канал');
+
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+  await waitFor(() => {
+    expect(channelField()).toBeInvalid();
+  });
+  expect(sent).toEqual([]);
+
+  await user.click(channelField());
+  await user.click(screen.getByRole('option', { name: '# random' }));
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+
+  expect(await screen.findByText('Настройки стендапа сохранены')).toBeInTheDocument();
+  expect(sent).toMatchObject([{ channelId: random }]);
+  expect(screen.queryByText(/Канал стендапа скрыт от вас/)).not.toBeInTheDocument();
+});
+
+it('tells a member that the standup channel is hidden, and nothing more', async () => {
+  server.use(
+    http.get(url, () =>
+      HttpResponse.json({ config: hiddenConfig, channels: publicOnly, canManage: false }),
+    ),
+  );
+  renderWithApi(<StandupSettings workspaceSlug={slug} projectKey={key} />, { locale: 'ru' });
+
+  await screen.findByRole('heading', { name: 'Стендап' });
+  expect(channelField()).toBeDisabled();
+  expect(channelField()).toHaveTextContent('Скрыт от вас');
+  // Choosing another channel is for the admins.
+  expect(screen.queryByText(/Выберите другой канал/)).not.toBeInTheDocument();
+});
+
+it('lets go of the channel once a later read hides it, and keeps the typed question', async () => {
+  let hidden = false;
+  server.use(
+    http.get(url, () =>
+      HttpResponse.json(
+        hidden
+          ? { config: hiddenConfig, channels: publicOnly, canManage: true }
+          : { config: savedConfig, channels, canManage: true },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+  const { queryClient, container } = renderWithApi(
+    <StandupSettings workspaceSlug={slug} projectKey={key} />,
+    { locale: 'ru' },
+  );
+  await screen.findByRole('heading', { name: 'Стендап' });
+  await user.type(questionInputs()[0]!, ' черновик');
+  expect(channelField()).toHaveTextContent('# daily');
+
+  hidden = true;
+  await act(() => queryClient.invalidateQueries());
+
+  await waitFor(() => {
+    expect(channelField()).toHaveTextContent('Выберите канал');
+  });
+  expect(container.innerHTML).not.toContain(daily);
+  expect(container.innerHTML).not.toContain('# daily');
+  expect(questionInputs()[0]).toHaveValue('Что сделал? черновик');
+});
+
+it('keeps the channel the admin has just chosen when a later read hides the saved one', async () => {
+  let hidden = false;
+  server.use(
+    http.get(url, () =>
+      HttpResponse.json(
+        hidden
+          ? { config: hiddenConfig, channels: publicOnly, canManage: true }
+          : { config: savedConfig, channels, canManage: true },
+      ),
+    ),
+  );
+  const user = userEvent.setup();
+  const { queryClient } = renderWithApi(<StandupSettings workspaceSlug={slug} projectKey={key} />, {
+    locale: 'ru',
+  });
+  await screen.findByRole('heading', { name: 'Стендап' });
+  await user.click(channelField());
+  await user.click(screen.getByRole('option', { name: '# random' }));
+
+  hidden = true;
+  await act(() => queryClient.invalidateQueries());
+
+  expect(await screen.findByText(/Канал стендапа скрыт от вас/)).toBeInTheDocument();
+  expect(channelField()).toHaveTextContent('# random');
+});
+
+it.each([
+  ['a saved standup', savedConfig],
+  ['a new standup', null],
+])('empties an unsaved choice that left the list, %s', async (_name, config) => {
+  let gone = false;
+  const put = vi.fn();
+  server.use(
+    http.get(url, () =>
+      HttpResponse.json({
+        config,
+        channels: gone ? [channels[0]] : channels,
+        canManage: true,
+      }),
+    ),
+    http.put(url, () => {
+      put();
+      return HttpResponse.json({ config: savedConfig, channels, canManage: true });
+    }),
+  );
+  const user = userEvent.setup();
+  const { queryClient, container } = renderWithApi(
+    <StandupSettings workspaceSlug={slug} projectKey={key} />,
+    { locale: 'ru' },
+  );
+  await screen.findByRole('heading', { name: 'Стендап' });
+  await user.type(questionInputs()[0]!, ' черновик');
+  await user.click(channelField());
+  await user.click(screen.getByRole('option', { name: '# random' }));
+
+  gone = true;
+  await act(() => queryClient.invalidateQueries());
+
+  expect(await screen.findByText(/Выбранный канал больше недоступен/)).toBeInTheDocument();
+  expect(channelField()).toHaveTextContent('Выберите канал');
+  expect(container.innerHTML).not.toContain(random);
+  expect(questionInputs()[0]).toHaveValue('Что сделал? черновик');
+
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+  await waitFor(() => {
+    expect(channelField()).toBeInvalid();
+  });
+  expect(put).not.toHaveBeenCalled();
+
+  await user.click(channelField());
+  await user.click(screen.getByRole('option', { name: '# daily' }));
+  expect(screen.queryByText(/Выбранный канал больше недоступен/)).not.toBeInTheDocument();
+});
+
+it('leaves the field empty after an unsaved choice is lost, until the admin chooses again', async () => {
+  const [a, b] = channels;
+  const third = { id: '019a8f00-0000-7000-8000-000000000103', name: 'third', archivedAt: null };
+  let answer: unknown = { config: hiddenConfig, channels: [b, third], canManage: true };
+  const put = vi.fn();
+  server.use(
+    http.get(url, () => HttpResponse.json(answer as object)),
+    http.put(url, async ({ request }) => {
+      put(await request.json());
+      return HttpResponse.json({
+        config: { ...savedConfig, channelId: third.id, updatedAt: '2026-12-10T11:00:00.000Z' },
+        channels: [a, b, third],
+        canManage: true,
+      });
+    }),
+  );
+  const user = userEvent.setup();
+  const { queryClient } = renderWithApi(<StandupSettings workspaceSlug={slug} projectKey={key} />, {
+    locale: 'ru',
+  });
+  const reread = async (next: unknown) => {
+    answer = next;
+    await act(async () => {
+      await queryClient.invalidateQueries();
+      // The screen follows the answer by a timer tick.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+  };
+  const expectEmpty = () => {
+    expect(screen.getByText(/Выбранный канал больше недоступен/)).toBeInTheDocument();
+    expect(channelField()).toHaveTextContent('Выберите канал');
+  };
+  await screen.findByRole('heading', { name: 'Стендап' });
+  await user.click(channelField());
+  await user.click(screen.getByRole('option', { name: '# random' }));
+
+  // The saved channel is shown now, the chosen one is gone: neither is put in for the admin.
+  await reread({ config: savedConfig, channels: [a, third], canManage: true });
+  expectEmpty();
+  // Read once more with a change elsewhere in the list, then with the chosen channel back.
+  await reread({ config: savedConfig, channels: [a], canManage: true });
+  expectEmpty();
+  await reread({ config: savedConfig, channels: [a, b, third], canManage: true });
+  expectEmpty();
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+  await waitFor(() => {
+    expect(channelField()).toBeInvalid();
+  });
+  expect(put).not.toHaveBeenCalled();
+
+  await user.click(channelField());
+  await user.click(screen.getByRole('option', { name: '# third' }));
+  await user.click(screen.getByRole('button', { name: 'Сохранить' }));
+  expect(await screen.findByText('Настройки стендапа сохранены')).toBeInTheDocument();
+  expect(put).toHaveBeenCalledWith(expect.objectContaining({ channelId: third.id }));
+
+  // The saved state starts over: a later read moves the field again.
+  await reread({
+    config: { ...hiddenConfig, updatedAt: '2026-12-10T11:00:00.000Z' },
+    channels: [a, b],
+    canManage: true,
+  });
+  expect(channelField()).toHaveTextContent('Выберите канал');
+  expect(screen.getByText(/Канал стендапа скрыт от вас/)).toBeInTheDocument();
 });

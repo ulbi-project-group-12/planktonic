@@ -1,13 +1,10 @@
 import { type MouseEvent, useCallback, useEffect, useId, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { ArrowUp, CheckCheck } from 'lucide-react';
-import { cn } from '@/shared/lib';
+import { cn, MOVED_PRESS_GUARD_MS } from '@/shared/lib';
 import { Button, Typography } from '@/shared/ui';
 
 const MARKED_TEXT = { all: 'marked', part: 'markedPart', unknown: 'markedUnknown' } as const;
-
-/** How long after the bar appeared or moved a pointer press on "Mark all read" is ignored. */
-export const MOVED_PRESS_GUARD_MS = 500;
 
 interface UnreadAboveBarProps {
   /** Foreign unread messages above the first visible row; zero hides the bar. */

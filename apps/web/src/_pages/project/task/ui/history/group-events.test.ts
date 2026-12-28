@@ -48,4 +48,38 @@ describe('groupTaskEvents', () => {
   it('returns no groups for no events', () => {
     expect(groupTaskEvents([])).toEqual([]);
   });
+
+  const moved = (id: string, number: number | null, kind = 'STATUS') =>
+    event(id, {
+      kind,
+      actorType: 'GITHUB',
+      actor: null,
+      pullRequest:
+        number === null
+          ? null
+          : { number, title: 'T', url: `https://github.com/acme/web/pull/${String(number)}` },
+    });
+  const shape = (events: TaskEventResponse[]) =>
+    groupTaskEvents(events).map((group) => [
+      group.pullRequest?.number ?? null,
+      group.events.map((e) => e.id),
+    ]);
+
+  it('keeps two pull requests of one moment apart, and the fields of one together', () => {
+    expect(shape([moved('2', 13), moved('1', 12)])).toEqual([
+      [13, ['2']],
+      [12, ['1']],
+    ]);
+    expect(shape([moved('2', 12, 'TITLE'), moved('1', 12)])).toEqual([[12, ['2', '1']]]);
+  });
+
+  // Rows of one save lack it only when the right ended between the reads of two pages.
+  it('does not split a save over a row that lost its pull request', () => {
+    expect(shape([moved('2', null, 'TITLE'), moved('1', 12)])).toEqual([[12, ['2', '1']]]);
+    expect(shape([moved('2', 12, 'TITLE'), moved('1', null)])).toEqual([[12, ['2', '1']]]);
+    expect(shape([moved('3', 13), moved('2', null), moved('1', 12)])).toEqual([
+      [13, ['3', '2']],
+      [12, ['1']],
+    ]);
+  });
 });

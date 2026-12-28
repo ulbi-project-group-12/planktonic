@@ -64,7 +64,11 @@ function writer() {
   const prisma = stand.prisma as unknown as PrismaService;
   const repository = new NotificationsRepository(prisma);
   const service = new NotificationService(repository, new NotificationLevelRepository(prisma));
-  const center = new NotificationCenterService(repository, stand.apps[0]!.get(AccessService));
+  const center = new NotificationCenterService(
+    repository,
+    stand.apps[0]!.get(AccessService),
+    publisher,
+  );
   const events = new NotificationEventsService(center, repository, publisher);
   return { service, processor: new MentionNotificationProcessor(service, repository, events) };
 }

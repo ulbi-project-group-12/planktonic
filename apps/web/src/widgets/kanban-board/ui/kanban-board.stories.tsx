@@ -1,5 +1,11 @@
+import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import type { BoardResponse } from '@app/contracts';
+import { delay, HttpResponse, http } from 'msw';
+import type { BoardResponse, MoveTaskRequest } from '@app/contracts';
+import { useBoard } from '@/entities/task';
+import { mockMoveTask, startApiMocks } from '@/shared/api-mocks';
+import { Button } from '@/shared/ui';
+import { Toaster } from '@/shared/ui/toast';
 import { KanbanBoard } from './kanban-board';
 
 const base = [
@@ -19,7 +25,7 @@ function task(
     key: `WEB-${String(number)}`,
     number,
     title,
-    position: 'a0',
+    position: `a${String(number)}`,
     priority: 'MEDIUM' as const,
     assignee: null,
     dueAt: null,
@@ -87,4 +93,66 @@ export const DraggingOver: Story = {
       target?.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
     }
   },
+};
+
+function LiveBoard({ workspaceSlug, projectKey }: { workspaceSlug: string; projectKey: string }) {
+  const { data } = useBoard(workspaceSlug, projectKey);
+  return data ? (
+    <KanbanBoard board={data} workspaceSlug={workspaceSlug} projectKey={projectKey} />
+  ) : null;
+}
+
+/** The page of the board, which can be left while moves are on their way. */
+function LeavableBoard(props: { workspaceSlug: string; projectKey: string }) {
+  const [isOpen, setIsOpen] = useState(true);
+  return (
+    <div className="flex flex-col items-start gap-4">
+      <Button
+        variant="secondary"
+        onClick={() => {
+          setIsOpen(!isOpen);
+        }}
+      >
+        {isOpen ? 'Leave the board' : 'Open the board'}
+      </Button>
+      {isOpen ? <LiveBoard {...props} /> : null}
+      <Toaster />
+    </div>
+  );
+}
+
+/**
+ * Drag the cards: the server takes 2 seconds, moves WEB-4, fails on WEB-7 and answers that
+ * somebody else has changed WEB-2. A move that fails after the board was left is told in a toast.
+ */
+export const SlowServer: Story = {
+  render: ({ workspaceSlug, projectKey }) => (
+    <LeavableBoard workspaceSlug={workspaceSlug} projectKey={projectKey} />
+  ),
+  loaders: [
+    async () => {
+      let current = meta.args.board;
+      const refuse = (status: number, code: string) =>
+        HttpResponse.json({ statusCode: status, code, message: code, error: code }, { status });
+      await startApiMocks({
+        workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
+        handlers: [
+          http.get('*/api/workspaces/:slug/projects/:key/board', () => HttpResponse.json(current)),
+          http.post<{ taskKey: string }, MoveTaskRequest>(
+            '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/move',
+            async ({ params, request }) => {
+              const body = await request.json();
+              await delay(2000);
+              if (params.taskKey === 'WEB-7') return refuse(503, 'server.internal');
+              const done = mockMoveTask(current, params.taskKey, body);
+              if (!done || params.taskKey === 'WEB-2') return refuse(409, 'task.version_conflict');
+              current = done.board;
+              return HttpResponse.json(done.answer);
+            },
+          ),
+        ],
+      });
+      return {};
+    },
+  ],
 };

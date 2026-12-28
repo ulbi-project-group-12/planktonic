@@ -153,6 +153,7 @@ describe('createLogRedaction', () => {
       privateKey: 'unit-github-app-private-key-5e18',
       webhookSecret: 'unit-github-webhook-secret-5e18',
       nestedWebhookSecret: 'unit-github-nested-webhook-secret-5e18',
+      clientSecret: 'unit-github-client-secret-5e18',
     };
     const { logger, output, line } = captureLogger();
 
@@ -160,6 +161,7 @@ describe('createLogRedaction', () => {
       app: {
         appId: '123',
         privateKey: secrets.privateKey,
+        clientSecret: secrets.clientSecret,
         webhooks: { secret: secrets.nestedWebhookSecret },
       },
       webhooks: { secret: secrets.webhookSecret },

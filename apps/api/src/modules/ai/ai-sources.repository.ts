@@ -78,6 +78,7 @@ export class AiSourcesRepository {
         channelId: true,
         parentId: true,
         deletedAt: true,
+        kind: true,
         bodyText: true,
         channel: { select: { workspace: { select: { slug: true } } } },
       },

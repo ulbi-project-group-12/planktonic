@@ -156,6 +156,7 @@ describe('TaskView', () => {
     expect(screen.getByText('В работе')).toBeInTheDocument();
     // next-intl 'dateTime' format, Russian: 30 нояб. 2026 г., 14:05 (UTC-shifted per tz).
     expect(screen.getByText(/2026/)).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Пул-реквесты' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'К списку задач' })).toHaveAttribute(
       'href',
       `/workspaces/${SLUG}/projects/${KEY}/tasks`,

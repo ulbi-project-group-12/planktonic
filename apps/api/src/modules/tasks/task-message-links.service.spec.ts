@@ -1,6 +1,8 @@
 import { HttpException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AccessService } from '../../core/access/access.service.js';
+import { ActorContext } from '../../core/access/actor-context.js';
+import type { MessageKind } from '../../generated/prisma/client.js';
 import type { TaskMessageLinksRepository } from './task-message-links.repository.js';
 import { TaskMessageLinksService } from './task-message-links.service.js';
 import type { TasksRepository } from './tasks.repository.js';
@@ -41,6 +43,7 @@ function message(overrides: { deletedAt?: Date | null; workspaceId?: string } = 
     channelId: CHANNEL,
     deletedAt: overrides.deletedAt ?? null,
     parentId: null,
+    kind: 'USER' as MessageKind,
     bodyText: 'We agreed on the API shape',
     author: { id: USER, name: 'Ann' },
     channel: { workspaceId: overrides.workspaceId ?? WORKSPACE },
@@ -54,6 +57,7 @@ function linkRow(deletedAt: Date | null = null) {
       id: MESSAGE,
       channelId: CHANNEL,
       deletedAt,
+      kind: 'USER' as MessageKind,
       bodyText: deletedAt ? '' : 'We agreed on the API shape',
       author: { name: 'Ann' },
     },
@@ -111,6 +115,17 @@ describe('list', () => {
     links.listReadable.mockResolvedValue([linkRow(new Date())]);
     const [row] = await service.list('acme', 'WEB', 'WEB-1', USER);
     expect(row).toMatchObject({ authorName: null, preview: null, deleted: true });
+  });
+
+  it('hides the text of a pull request message from a support session only (UL-330)', async () => {
+    const row = linkRow();
+    row.message.kind = 'GITHUB';
+    links.listReadable.mockResolvedValue([row]);
+    const list = () => service.list('acme', 'WEB', 'WEB-1', USER);
+    const support = { id: 'i', adminUserId: 'a', parentSessionId: 's' };
+    const [hidden] = await ActorContext.run(list, support);
+    expect(hidden!.preview).toBe('Not shown in a support session.');
+    await expect(list()).resolves.toMatchObject([{ preview: 'We agreed on the API shape' }]);
   });
 
   it('cuts the preview at 200 code points', async () => {

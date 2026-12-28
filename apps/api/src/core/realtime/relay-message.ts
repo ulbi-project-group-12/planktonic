@@ -9,15 +9,24 @@ import { z } from 'zod';
  */
 export const RT_RELAY_CHANNEL = 'rt:relay';
 
+/** The people who read a channel, their support sessions left out (`publishToPeople`, UL-330). */
+export interface PeopleScope {
+  channelId: string;
+  /** Only while the channel is the notification channel of this connection. */
+  projectRepoId?: string;
+}
+
 /**
- * Where an event goes: one room, the live sessions of a channel's readers (ADR-0006), or those of
- * a project's task readers, narrowed to the readers of `channelId` when given (UL-285).
+ * Where an event goes: one room, the live sessions of a channel's readers (ADR-0006), only the
+ * people among them, or those of a project's task readers, narrowed to the readers of `channelId`
+ * when given (UL-285).
  */
 export interface TaskReadersScope {
   projectId: string;
   channelId?: string;
 }
-export type RelayTarget = { room: string } | { channelId: string } | TaskReadersScope;
+export type RelayTarget =
+  { room: string } | { channelId: string } | { people: PeopleScope } | TaskReadersScope;
 
 export interface RelayEventMessage {
   v: 1;
@@ -48,6 +57,9 @@ const Envelope = z.object({
   target: z.union([
     z.strictObject({ room: z.string().regex(ROOM) }),
     z.strictObject({ channelId: z.uuid() }),
+    z.strictObject({
+      people: z.strictObject({ channelId: z.uuid(), projectRepoId: z.uuid().optional() }),
+    }),
     z.strictObject({ projectId: z.uuid(), channelId: z.uuid().optional() }),
   ]),
   event: z.string(),

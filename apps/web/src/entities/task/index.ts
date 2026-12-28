@@ -33,8 +33,9 @@ export {
 export { TaskFieldSaveStatus } from './ui/task-field-save-status';
 export type { TaskFieldBase } from './api/failed-task-saves';
 export { taskAssigneeField } from './model/assignee-field';
+export { type TaskPullRequest, useTaskPullRequests } from './api/task-pull-requests';
 export { useTaskEvents } from './api/task-events';
-export { useTaskRealtimeEvents } from './api/use-task-realtime-events';
+export { applyTaskMoved, useTaskRealtimeEvents } from './api/use-task-realtime-events';
 export { applyBoardEvent, type BoardEvent } from './model/apply-board-event';
 export type { TaskSummary } from './model/types';
 export { taskFormSchema, type TaskFormValues, type TaskValidationKey } from './model/form-schema';

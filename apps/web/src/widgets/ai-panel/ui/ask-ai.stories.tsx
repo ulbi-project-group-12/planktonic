@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { AI_REQUEST_MOCK_ID, aiRequestHandlers, startApiMocks } from '@/shared/api-mocks';
 import type { AiRequestMockScenario } from '@/shared/api-mocks';
+import { addAnswerPiece, FOLLOWED_LIMITS } from '../model/answer-preview';
 import { updateAskDraft } from '../model/ask-drafts';
 import { startRateLimitWait } from '../model/rate-limit-wait';
 import { clearStoredRequestId, storeRequestId } from '../model/stored-request';
@@ -55,6 +56,20 @@ const id = (suffix: string) => AI_REQUEST_MOCK_ID.slice(0, -suffix.length) + suf
 export const Empty: Story = state('queued', null);
 export const Queued: Story = state('queued', id('1'));
 export const Running: Story = state('running', id('2'));
+/** The answer being written; the text comes over the socket, which is not mocked. */
+export const RunningWithPreview: Story = {
+  args: { workspaceSlug: 'story-preview' },
+  loaders: [
+    async () => {
+      await mockApi('running');
+      const requestId = id('5');
+      storeRequestId('story-preview', requestId);
+      const text = 'The launch moved to **Friday** [1]. The migration task is ';
+      addAnswerPiece(requestId, { index: 0, text }, FOLLOWED_LIMITS);
+      return {};
+    },
+  ],
+};
 export const Done: Story = state('done', id('3'));
 export const Failed: Story = state('error', id('4'));
 

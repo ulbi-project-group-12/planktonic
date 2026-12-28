@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
+import { findMentionNames } from '../messages/mention-names.repository.js';
 
 export interface MentionRow {
   id: string;
@@ -9,6 +10,7 @@ export interface MentionRow {
     id: string;
     seq: bigint | null;
     parentId: string | null;
+    body: string;
     bodyText: string;
     author: { id: string; name: string };
   };
@@ -22,6 +24,10 @@ export class MentionsRepository {
 
   findWorkspaceBySlug(slug: string) {
     return this.prisma.workspace.findUnique({ where: { slug }, select: { id: true } });
+  }
+
+  findMentionNames(workspaceId: string, bodies: readonly string[]) {
+    return findMentionNames(this.prisma, workspaceId, bodies);
   }
 
   /**
@@ -58,6 +64,7 @@ export class MentionsRepository {
             id: true,
             seq: true,
             parentId: true,
+            body: true,
             bodyText: true,
             author: { select: { id: true, name: true } },
           },

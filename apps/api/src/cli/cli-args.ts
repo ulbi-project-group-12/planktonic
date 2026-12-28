@@ -7,7 +7,8 @@ export type CliCommand =
   | { kind: 'platform-admin.grant'; email: string; reason: string | null }
   | { kind: 'platform-admin.revoke'; email: string; reason: string | null }
   | { kind: 'platform-admin.reset-2fa'; email: string; reason: string | null }
-  | { kind: 'platform-admin.list' };
+  | { kind: 'platform-admin.list' }
+  | { kind: 'ai.reindex-channel'; channelId: string; reason: string | null };
 
 export class CliUsageError extends Error {
   constructor(message: string) {
@@ -30,6 +31,9 @@ Commands:
       keep the role and set up 2FA again before they can open the admin area.
   platform-admin list
       Print every platform admin.
+  ai reindex-channel <channel id> [--reason <text>]
+      Index the messages of a public or private channel for the AI search. The worker does it in
+      the background; what is already indexed and unchanged is not sent to the model again.
   help
       Print this text.
 
@@ -38,12 +42,14 @@ the OS user. Exit codes: 0 done, 1 refused or failed, 2 wrong usage.`;
 
 const MAX_EMAIL = 320;
 const MAX_REASON = 2000;
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
-/** `[--reason <text>]` around one positional email; anything else is a usage error. */
-function emailAndReason(
-  sub: string,
+/** `[--reason <text>]` around one positional argument; anything else is a usage error. */
+function oneAndReason(
+  command: string,
+  what: string,
   rest: readonly string[],
-): { email: string; reason: string | null } {
+): { given: string; reason: string | null } {
   const positional: string[] = [];
   let reason: string | null = null;
   const args = [...rest];
@@ -65,16 +71,33 @@ function emailAndReason(
   }
   const [given] = positional;
   if (given === undefined || positional.length !== 1) {
-    throw new CliUsageError(`platform-admin ${sub} takes exactly one email`);
-  }
-  const email = given.trim();
-  if (email.length > MAX_EMAIL || !/^[^\s@]+@[^\s@]+$/.test(email)) {
-    throw new CliUsageError(`not an email address: ${given}`);
+    throw new CliUsageError(`${command} takes exactly one ${what}`);
   }
   if (reason !== null && reason.length > MAX_REASON) {
     throw new CliUsageError(`--reason is longer than ${String(MAX_REASON)} characters`);
   }
+  return { given, reason };
+}
+
+function emailAndReason(
+  sub: string,
+  rest: readonly string[],
+): { email: string; reason: string | null } {
+  const { given, reason } = oneAndReason(`platform-admin ${sub}`, 'email', rest);
+  const email = given.trim();
+  if (email.length > MAX_EMAIL || !/^[^\s@]+@[^\s@]+$/.test(email)) {
+    throw new CliUsageError(`not an email address: ${given}`);
+  }
   return { email, reason };
+}
+
+function parseAiCommand(sub: string | undefined, rest: readonly string[]): CliCommand {
+  if (sub === undefined) throw new CliUsageError('ai needs a subcommand: reindex-channel');
+  if (sub !== 'reindex-channel') throw new CliUsageError(`unknown ai subcommand ${sub}`);
+  const { given, reason } = oneAndReason('ai reindex-channel', 'channel id', rest);
+  const channelId = given.trim().toLowerCase();
+  if (!UUID.test(channelId)) throw new CliUsageError(`not a channel id: ${given}`);
+  return { kind: 'ai.reindex-channel', channelId, reason };
 }
 
 /** Parses `process.argv.slice(2)`. Throws CliUsageError on anything it does not know. */
@@ -83,6 +106,7 @@ export function parseCliArgs(argv: readonly string[]): CliCommand {
   if (group === undefined || group === 'help' || group === '--help' || group === '-h') {
     return { kind: 'help' };
   }
+  if (group === 'ai') return parseAiCommand(sub, rest);
   if (group !== 'platform-admin') throw new CliUsageError(`unknown command ${group}`);
 
   switch (sub) {

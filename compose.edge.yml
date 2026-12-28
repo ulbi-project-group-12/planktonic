@@ -50,6 +50,10 @@ services:
       - --ping.entrypoint=internal
       - --accesslog=true
       - --accesslog.format=json
+      # The access log holds paths only: a query can carry an email address or search text, and a
+      # Referer header carries an address too (UL-842).
+      - --accesslog.fields.queryparameters.defaultmode=drop
+      - --accesslog.fields.headers.defaultmode=drop
     # The stacks and their hosts: EDGE_STACKS, <NAME>_HOSTS, <NAME>_UPSTREAM (infra/edge/routes.yml).
     env_file:
       - path: .env

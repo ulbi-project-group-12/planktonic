@@ -129,7 +129,8 @@ export const MyMentionSchema = z.object({
     threadRootId: z.uuid().nullable(),
     /**
      * The start of the message as plain text, without Markdown and link addresses: at most
-     * `MY_MENTION_EXCERPT_LENGTH` characters, cut without a mark.
+     * `MY_MENTION_EXCERPT_LENGTH` characters, cut without a mark. A mention reads as `@` with the
+     * person's current name; someone who is not in the workspace stays a bare `@`.
      */
     excerpt: z.string(),
     author: z.object({ id: z.uuid(), name: z.string() }),

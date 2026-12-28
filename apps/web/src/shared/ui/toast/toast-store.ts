@@ -26,6 +26,16 @@ const TOAST_EXIT_MS = 180;
 /** Default auto-dismiss: the toast goes away on its own unless explicitly closed. */
 const DEFAULT_TOAST_DURATION_MS = 15000;
 
+const timers = new Set<number>();
+
+function after(ms: number, run: () => void): void {
+  const timer = window.setTimeout(() => {
+    timers.delete(timer);
+    run();
+  }, ms);
+  timers.add(timer);
+}
+
 function emit() {
   listeners.forEach((listener) => {
     listener();
@@ -40,9 +50,9 @@ function toast(input: ToastInput): string {
   emit();
   // own auto-dismiss timer: the Radix timer is unreliable in controlled mode,
   // so it is disabled in Toaster (duration={Infinity}) and only the store closes the toast
-  window.setTimeout(() => {
+  after(input.duration ?? DEFAULT_TOAST_DURATION_MS, () => {
     dismissToast(id);
-  }, input.duration ?? DEFAULT_TOAST_DURATION_MS);
+  });
   return id;
 }
 
@@ -50,10 +60,20 @@ function toast(input: ToastInput): string {
 function dismissToast(id: string): void {
   toasts = toasts.map((record) => (record.id === id ? { ...record, open: false } : record));
   emit();
-  window.setTimeout(() => {
+  after(TOAST_EXIT_MS, () => {
     toasts = toasts.filter((record) => record.id !== id);
     emit();
-  }, TOAST_EXIT_MS);
+  });
+}
+
+/** For the test set-up only: no toast and no timer outlives the test that showed it. */
+function resetToasts(): void {
+  timers.forEach((timer) => {
+    window.clearTimeout(timer);
+  });
+  timers.clear();
+  toasts = [];
+  emit();
 }
 
 /** Subscription for useSyncExternalStore. */
@@ -82,6 +102,7 @@ export {
   dismissToast,
   getServerToasts,
   getToasts,
+  resetToasts,
   subscribeToasts,
   toast,
   type ToastInput,
