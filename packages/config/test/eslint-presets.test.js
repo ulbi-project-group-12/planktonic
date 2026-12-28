@@ -65,6 +65,7 @@ test('nest(): adapters and services stay off Prisma', async () => {
   const handlers = 'src/messages/messages.gateway-handlers.ts';
   const tasks = 'src/tasks/tasks.service.ts';
   const direct = 'src/tasks/direct.service.mts';
+  const directSearch = 'src/tasks/direct-search.service.mts';
   const bypass = 'src/tasks/bypass.service.ts';
   const alias = 'src/core/prisma/alias.ts';
   const hidden = 'src/tasks/tasks.gateway-handlers.ts';
@@ -78,6 +79,7 @@ test('nest(): adapters and services stay off Prisma', async () => {
     handlers,
     tasks,
     direct,
+    directSearch,
     bypass,
     alias,
     hidden,
@@ -103,11 +105,13 @@ test('nest(): adapters and services stay off Prisma', async () => {
   assert.ok(taskHits.some((m) => m.message.includes('Raw SQL')));
 
   // .mts: a value import of the prisma.service path and the PrismaService name.
-  const directHits = messages.get(direct) ?? [];
-  assert.deepEqual(ruleIds(directHits), [
-    '@typescript-eslint/no-restricted-imports',
-    'no-restricted-syntax',
-  ]);
+  // The same for the client of the search pool (UL-907).
+  for (const file of [direct, directSearch]) {
+    assert.deepEqual(ruleIds(messages.get(file) ?? []), [
+      '@typescript-eslint/no-restricted-imports',
+      'no-restricted-syntax',
+    ]);
+  }
 
   // Namespace import, export *, dynamic import. The import() type (line 3) and the
   // namespace type (line 6) are types only, so they are allowed in a service.

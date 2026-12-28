@@ -328,6 +328,9 @@
       "handoff_invalid": "This sign-in ticket has expired or was already used.",
       "not_found": "There is no such active sign-in as a user."
     },
+    "search": {
+      "timeout": "The search took too long. Add a word, or choose a channel or dates."
+    },
     "ai": {
       "request_not_found": "This AI request was not found.",
       "request_already_finished": "This AI request has already finished.",

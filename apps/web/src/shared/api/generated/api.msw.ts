@@ -734,6 +734,7 @@ import type {
   SearchMessages400,
   SearchMessages401,
   SearchMessages404,
+  SearchMessages422,
   SetNotificationLevelRequest,
   StandupAnswer,
   StandupGetRun400,
@@ -20038,6 +20039,38 @@ export const getSearchMessagesResponseMock404 = (
   ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getSearchMessagesResponseMock422 = (
+  overrideResponse: Partial<Extract<SearchMessages422, object>> = {},
+): SearchMessages422 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getSearchMessagesResponseMock429 = (
+  overrideResponse: Partial<Extract<RateLimitedResponse, object>> = {},
+): RateLimitedResponse => ({
+  statusCode: faker.helpers.arrayElement([429] as const),
+  code: faker.helpers.arrayElement(['request.rate_limited'] as const),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
   ...overrideResponse,
 });
 
@@ -47572,6 +47605,54 @@ export const getSearchMessagesMockHandler404 = (
             : overrideResponse
           : getSearchMessagesResponseMock404(),
         { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getSearchMessagesMockHandler422 = (
+  overrideResponse?:
+    | SearchMessages422
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<SearchMessages422> | SearchMessages422),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/search/messages',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSearchMessagesResponseMock422(),
+        { status: 422 },
+      );
+    },
+    options,
+  );
+};
+
+export const getSearchMessagesMockHandler429 = (
+  overrideResponse?:
+    | RateLimitedResponse
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string }>>[0],
+      ) => Promise<RateLimitedResponse> | RateLimitedResponse),
+  options?: RequestHandlerOptions,
+) => {
+  return http.get<{ slug: string }>(
+    '*/api/workspaces/:slug/search/messages',
+    async (info: Parameters<HttpResponseResolver<{ slug: string }>>[0]) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getSearchMessagesResponseMock429(),
+        { status: 429 },
       );
     },
     options,

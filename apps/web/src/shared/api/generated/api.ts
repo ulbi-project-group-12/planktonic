@@ -753,6 +753,7 @@ import type {
   SearchMessages400,
   SearchMessages401,
   SearchMessages404,
+  SearchMessages422,
   SearchMessagesParams,
   SetNotificationLevelRequest,
   StandupAnswer,
@@ -21051,7 +21052,13 @@ export const getSearchMessagesQueryKey = (slug: string, params?: SearchMessagesP
 
 export const getSearchMessagesQueryOptions = <
   TData = Awaited<ReturnType<typeof searchMessages>>,
-  TError = ErrorType<SearchMessages400 | SearchMessages401 | SearchMessages404>,
+  TError = ErrorType<
+    | SearchMessages400
+    | SearchMessages401
+    | SearchMessages404
+    | SearchMessages422
+    | RateLimitedResponse
+  >,
 >(
   slug: string,
   params: SearchMessagesParams,
@@ -21079,13 +21086,23 @@ export const getSearchMessagesQueryOptions = <
 
 export type SearchMessagesQueryResult = NonNullable<Awaited<ReturnType<typeof searchMessages>>>;
 export type SearchMessagesQueryError = ErrorType<
-  SearchMessages400 | SearchMessages401 | SearchMessages404
+  | SearchMessages400
+  | SearchMessages401
+  | SearchMessages404
+  | SearchMessages422
+  | RateLimitedResponse
 >;
 
 /** @summary Search messages */
 export function useSearchMessages<
   TData = Awaited<ReturnType<typeof searchMessages>>,
-  TError = ErrorType<SearchMessages400 | SearchMessages401 | SearchMessages404>,
+  TError = ErrorType<
+    | SearchMessages400
+    | SearchMessages401
+    | SearchMessages404
+    | SearchMessages422
+    | RateLimitedResponse
+  >,
 >(
   slug: string,
   params: SearchMessagesParams,
@@ -21106,7 +21123,13 @@ export function useSearchMessages<
 /** @summary Search messages */
 export function useSearchMessages<
   TData = Awaited<ReturnType<typeof searchMessages>>,
-  TError = ErrorType<SearchMessages400 | SearchMessages401 | SearchMessages404>,
+  TError = ErrorType<
+    | SearchMessages400
+    | SearchMessages401
+    | SearchMessages404
+    | SearchMessages422
+    | RateLimitedResponse
+  >,
 >(
   slug: string,
   params: SearchMessagesParams,
@@ -21127,7 +21150,13 @@ export function useSearchMessages<
 /** @summary Search messages */
 export function useSearchMessages<
   TData = Awaited<ReturnType<typeof searchMessages>>,
-  TError = ErrorType<SearchMessages400 | SearchMessages401 | SearchMessages404>,
+  TError = ErrorType<
+    | SearchMessages400
+    | SearchMessages401
+    | SearchMessages404
+    | SearchMessages422
+    | RateLimitedResponse
+  >,
 >(
   slug: string,
   params: SearchMessagesParams,
@@ -21140,7 +21169,13 @@ export function useSearchMessages<
 /** @summary Search messages */
 export function useSearchMessages<
   TData = Awaited<ReturnType<typeof searchMessages>>,
-  TError = ErrorType<SearchMessages400 | SearchMessages401 | SearchMessages404>,
+  TError = ErrorType<
+    | SearchMessages400
+    | SearchMessages401
+    | SearchMessages404
+    | SearchMessages422
+    | RateLimitedResponse
+  >,
 >(
   slug: string,
   params: SearchMessagesParams,

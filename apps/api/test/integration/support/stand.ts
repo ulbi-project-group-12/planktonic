@@ -25,6 +25,11 @@ import { AppModule } from '../../../src/app.module.js';
 import { configureApp } from '../../../src/app.setup.js';
 import { INSTANCE_ID } from '../../../src/core/instance/instance-id.provider.js';
 import {
+  SEARCH_LIMITS,
+  SEARCH_LIMITS_TOKEN,
+  type SearchLimits,
+} from '../../../src/core/prisma/search-limits.js';
+import {
   RATE_LIMIT_POLICIES,
   RATE_LIMIT_POLICIES_TOKEN,
   type RateLimitPolicies,
@@ -70,6 +75,8 @@ export interface StandOptions {
    * is the grace passes one no test outlives and moves the deadline in Redis itself.
    */
   presenceTimings?: PresenceServiceTimings;
+  /** What a message search may take from the database (UL-907). Default: the production limits. */
+  searchLimits?: SearchLimits;
 }
 
 /** Limits no test reaches: for specs whose point is not the limit. */
@@ -79,6 +86,7 @@ export const NO_RATE_LIMITS: RateLimitPolicies = {
   'message.edit': UNREACHABLE,
   typing: UNREACHABLE,
   upload: UNREACHABLE,
+  search: UNREACHABLE,
   'github.connect': UNREACHABLE,
   'github.pr_link': UNREACHABLE,
 };
@@ -318,6 +326,8 @@ export function useStand(options: StandOptions): Stand {
         .useValue(options.rateLimits ?? RATE_LIMIT_POLICIES)
         .overrideProvider(PRESENCE_TIMINGS_TOKEN)
         .useValue(options.presenceTimings ?? PRESENCE_SERVICE_TIMINGS)
+        .overrideProvider(SEARCH_LIMITS_TOKEN)
+        .useValue(options.searchLimits ?? SEARCH_LIMITS)
         .compile();
       // rawBody as main.ts creates the app: the GitHub webhook signature is checked over it.
       const app = configureApp(moduleRef.createNestApplication({ logger: false, rawBody: true }));

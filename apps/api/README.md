@@ -79,6 +79,20 @@ opaque `cursor` (the rank and id of the previous page's last hit). Messages sent
 searchable right after the migration; `pnpm --filter @app/api db:backfill:body-text` re-projects
 their `bodyText` (idempotent, safe next to a running app).
 
+A search is limited three ways (UL-907), so it cannot take the database away from the rest of the app:
+
+- **Time.** All its queries share 3 s (`SEARCH_LIMITS` in `core/prisma/search-limits.ts`). Each runs
+  in a transaction whose `statement_timeout` is what is left. Past it the answer is
+  `422 search.timeout`, never an empty page, and `search_timeouts_total` counts it. It is not a 5xx,
+  because the web repeats those by itself.
+- **Connections.** The queries run on `SearchPrismaService`, a pool of 3 per process. Only
+  `SearchRepository` uses it; access checks and names stay on the pool of the app. No free connection
+  within 1 s is `429 request.rate_limited`.
+- **Rate.** The policy `search`: 10 per 5 s and 30 per minute for one user, every page counted.
+
+A search the browser has cancelled still runs in Postgres until it ends or its time is up: Prisma has
+no way to cancel a statement.
+
 Rows that existed before the migration got their own `id` as the key.
 
 Two compiled replicas behind Traefik start only with the compose profile `realtime`:
@@ -96,7 +110,7 @@ src/app.setup.ts          configureApp(): global prefix `api`, shutdown hooks (a
 src/core/config/          env schema (zod) and validation
 src/core/logging/         pino JSON logging: request record, requestId, redaction
 src/core/metrics/         Prometheus registry, HTTP histogram, separate metrics listener
-src/core/prisma/          PrismaService, PrismaHealthIndicator, global PrismaModule
+src/core/prisma/          PrismaService, PrismaHealthIndicator, global PrismaModule, the search pool
 src/core/queue/           BullMQ: QueueModule, queue names, the processor base class
 src/core/realtime/        Redis Streams IoAdapter and Redis connection lifecycle
 src/modules/realtime/     Socket.IO gateway and server-managed debug room

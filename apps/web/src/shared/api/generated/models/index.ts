@@ -1571,6 +1571,7 @@ export * from './searchMessages400IssuesItem';
 export * from './searchMessages400StatusCode';
 export * from './searchMessages401';
 export * from './searchMessages404';
+export * from './searchMessages422';
 export * from './searchMessagesParams';
 export * from './setNotificationLevelRequest';
 export * from './setNotificationLevelRequestLevel';

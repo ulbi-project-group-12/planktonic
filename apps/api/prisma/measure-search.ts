@@ -2,7 +2,10 @@ import { existsSync } from 'node:fs';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import type { PrismaService } from '../src/core/prisma/prisma.service.js';
+import { SEARCH_LIMITS } from '../src/core/prisma/search-limits.js';
+import type { SearchPrismaService } from '../src/core/prisma/search-prisma.service.js';
 import { mayReadEnvFile, ROOT_ENV_FILE } from '../src/core/config/env-file.js';
+import { SearchBudget } from '../src/modules/search/search-budget.js';
 import {
   type MessageHitRow,
   type MessageSearch,
@@ -66,7 +69,14 @@ async function main(): Promise<void> {
     log.push({ sql: event.query, params: event.params });
   });
   // The repository needs only the client's query methods; PrismaService adds lifecycle hooks.
-  const repository = new SearchRepository(prisma as unknown as PrismaService);
+  // One client for both pools: this script runs one search at a time.
+  const repository = new SearchRepository(
+    prisma as unknown as PrismaService,
+    prisma as unknown as SearchPrismaService,
+    SEARCH_LIMITS,
+  );
+  // Without the api's time limit (UL-907): a slow search is measured, not cut off.
+  const unlimited = (): SearchBudget => new SearchBudget({ budgetMs: 10 * 60_000, minStepMs: 0 });
 
   try {
     // A reader of every channel of the workspace: the widest readable set, the slowest case.
@@ -121,9 +131,9 @@ async function main(): Promise<void> {
         take: PAGE + 1,
         ...filters,
       };
-      const rows = await repository.searchMessages(search);
+      const rows = await repository.searchMessages(search, unlimited());
       if (rows.length > 0 || !hasTrigrams(q)) return rows;
-      return repository.searchMessagesBySimilarity(search);
+      return repository.searchMessagesBySimilarity(search, unlimited());
     };
 
     const queries = measuredQueries();
@@ -192,8 +202,8 @@ async function main(): Promise<void> {
         take: PAGE + 1,
         ...plan.filters,
       };
-      if (plan.fallback) await repository.searchMessagesBySimilarity(search);
-      else await repository.searchMessages(search);
+      if (plan.fallback) await repository.searchMessagesBySimilarity(search, unlimited());
+      else await repository.searchMessages(search, unlimited());
       const captured = log.find((entry) => entry.sql.includes('WITH hit AS'));
       if (!captured) {
         console.log(

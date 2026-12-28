@@ -17,10 +17,10 @@ const PRISMA_OWNERS = [`src/**/*.repository.${EXT}`, 'src/core/prisma/**'];
 // Files the Prisma CLI runs: prisma/ (seeds) and prisma.config.ts.
 const PRISMA_TOOLING = ['prisma/**', `prisma.config.${EXT}`];
 
-// Import paths: the Prisma packages and Prisma 7 generated output, PrismaService, the core
-// prisma module, any repository.
+// Import paths: the Prisma packages and Prisma 7 generated output, PrismaService and
+// SearchPrismaService, the core prisma module, any repository.
 const PRISMA_CLIENT = '^@prisma/|^\\.prisma/|(^|/)generated/prisma(/|$)';
-const PRISMA_SERVICE = '(^|/)prisma\\.service(\\.[cm]?[jt]s)?$';
+const PRISMA_SERVICE = '(^|/)(search-)?prisma\\.service(\\.[cm]?[jt]s)?$';
 const CORE_PRISMA = '(^|/)core/prisma(/|$)';
 const REPOSITORY = '(^|/)[^/]+\\.repository(\\.[cm]?[jt]s)?$';
 // This app's own modules: relative, `#` subpath imports, `@/`, `~/` or `src/` aliases.
@@ -28,7 +28,7 @@ const LOCAL = '^(\\.|#|~/|@/|src/)';
 const TEST_CODE = '(^|/)(test|tests|__tests__)/|\\.(test|spec|e2e-spec)(\\.[cm]?[jt]sx?)?$';
 
 // Imported names, matched from any module (barrels and aliases included).
-const PRISMA_NAMES = '^Prisma(Service|Client)$';
+const PRISMA_NAMES = '^(Search)?Prisma(Service|Client)$';
 
 const OWNER_MESSAGE =
   'Only *.repository.ts and src/core/prisma may use Prisma (STACK §3.1). Call a repository; `import type` of Prisma models is fine.';

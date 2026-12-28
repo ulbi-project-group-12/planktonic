@@ -254,6 +254,7 @@ export const ErrorCode = {
   inviteaccept_forbidden: 'invite.accept_forbidden',
   voiceunavailable: 'voice.unavailable',
   voicechannel_archived: 'voice.channel_archived',
+  searchtimeout: 'search.timeout',
   airequest_not_found: 'ai.request_not_found',
   airequest_already_finished: 'ai.request_already_finished',
   aiquota_exhausted: 'ai.quota_exhausted',
