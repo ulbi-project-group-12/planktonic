@@ -864,6 +864,22 @@ describe('an edit of a scheduled message', () => {
     else expect(field()).toBeNull();
   });
 
+  it('is erased with the access to the channel', async () => {
+    db.scheduled = [scheduled()];
+    const { user, goTo, queryClient } = openApp();
+    await user.click(await screen.findByRole('button', { name: '1 scheduled' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    await user.type(field()!, ' all');
+    await user.keyboard('{Escape}');
+    await enter(goTo, B);
+    await act(() => applyChannelRemoved(queryClient, { channelIds: [A] }));
+    await enter(goTo, A);
+    await user.click(await screen.findByRole('button', { name: '1 scheduled' }));
+
+    expect(await screen.findByText('good morning')).toBeInTheDocument();
+    expect(field()).toBeNull();
+  });
+
   it.each(['Cancel', 'a sign-out'])('is erased by %s', async (end) => {
     const { user, goTo, queryClient } = await startEdit();
     if (end === 'Cancel') await user.click(screen.getByRole('button', { name: 'Cancel' }));

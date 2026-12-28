@@ -101,6 +101,29 @@ describe('useMessageEditing', () => {
     expect(bodies).toEqual([{ body: `hello ${token}`, version: 1 }]);
   });
 
+  it('sends one save for two clicks in one frame', async () => {
+    let saves = 0;
+    server.use(
+      http.patch(`*/api/channels/${CHANNEL}/messages/${MESSAGE.id}`, () => {
+        saves += 1;
+        return HttpResponse.json({ ...MESSAGE, version: 2 });
+      }),
+    );
+    renderWithApi(createElement(Probe, { channelId: CHANNEL }));
+    act(() => {
+      editing?.start(MESSAGE);
+    });
+    act(() => {
+      editing?.save();
+      editing?.save();
+    });
+
+    await waitFor(() => {
+      expect(editing?.draft).toBeNull();
+    });
+    expect(saves).toBe(1);
+  });
+
   it('keeps a name typed by hand as text once its mention was deleted', () => {
     renderWithApi(createElement(Probe, { channelId: CHANNEL }));
     const type = (text: string) => {

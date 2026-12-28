@@ -697,7 +697,6 @@ function ReplyEditor({ rootId, edit, isInList = false }: ReplyEditorProps) {
         onKeyDown={(event) => {
           // Not the Escape that ends an input method's composition.
           if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
-          event.preventDefault();
           cancel();
         }}
       />
