@@ -579,16 +579,16 @@ describe('the form', () => {
     });
 
     it('stays above the new suggestions, with its text and warning', async () => {
-      const api = useApi([draft('One'), draft('Two')], (_body, attempt) =>
-        attempt === 1 ? HttpResponse.error() : undefined,
+      const api = useApi([draft('One'), draft('Two')], ({ title }, attempt) =>
+        title === 'One edited' && attempt === 1 ? HttpResponse.error() : undefined,
       );
       renderThread();
       await openForm();
       await user.type(titleOf(1), ' edited');
-      expect(screen.queryByText(/without an answer stay/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/need checking stay/)).not.toBeInTheDocument();
       await user.click(createButton());
       await screen.findByText('No tasks confirmed yet. No answer: 1. Not sent yet: 1.');
-      expect(screen.getByText(/Tasks without an answer stay/)).toBeInTheDocument();
+      expect(screen.getByText(/Tasks that need checking stay/)).toBeInTheDocument();
 
       await user.click(screen.getByRole('button', { name: 'Suggest again' }));
       await screen.findByRole('group', { name: 'Task 3' });
@@ -597,12 +597,27 @@ describe('the form', () => {
       expect(titleOf(2)).toHaveValue('One');
       expect(titleOf(3)).toHaveValue('Two');
       expect(within(row(1)).getByRole('status')).toHaveTextContent('may have been created');
-      expect(status()).toHaveTextContent('No answer: 1. Not sent yet: 2.');
+      // One of the new ones may be the same task: the person decides.
+      expect(screen.getByText(/The new tasks are not ticked/)).toBeInTheDocument();
+      expect(within(row(2)).getByRole('checkbox')).not.toBeChecked();
+      expect(within(row(3)).getByRole('checkbox')).not.toBeChecked();
+      expect(createButton()).toBeDisabled();
 
       letSettle();
       await user.click(again());
-      expect(await screen.findByText('1 task created. Not sent yet: 2.')).toBeInTheDocument();
+      expect(await screen.findByText('1 task created.')).toBeInTheDocument();
       expect(api.titles()).toEqual(['One edited', 'One edited']);
+      expect(screen.getByText(/The new tasks are not ticked/)).toBeInTheDocument();
+
+      // Nobody has said no to them: they are there the next time.
+      await close();
+      await reopenForm();
+      expect(titleOf(3)).toHaveValue('Two');
+      expect(api.requests).toHaveLength(2);
+      await user.click(within(row(3)).getByRole('checkbox'));
+      await user.click(createButton());
+      expect(await screen.findByText('2 tasks created.')).toBeInTheDocument();
+      expect(api.titles()).toEqual(['One edited', 'One edited', 'Two']);
     });
 
     it('is not called "not created" by the toast when its repeat is refused after closing', async () => {
@@ -785,8 +800,8 @@ describe('the form', () => {
   it.each([
     ['refused', () => refusal(409, 'task.version_conflict'), 'The assignee wasn’t set.'],
     ['refused', () => refusal(403, 'task.write_forbidden'), 'The assignee wasn’t set.'],
-    ['lost', () => HttpResponse.error(), 'No answer about the assignee.'],
-    ['lost', () => refusal(500, 'server.internal'), 'No answer about the assignee.'],
+    ['lost', () => HttpResponse.error(), 'The assignee isn’t confirmed.'],
+    ['lost', () => refusal(500, 'server.internal'), 'The assignee isn’t confirmed.'],
   ])('keeps a task whose assignee was %s as created', async (_name, answer, text) => {
     const api = useApi([draft('One', ANN.id)]);
     server.use(http.patch(`${TASKS}/:key`, answer));
@@ -797,6 +812,35 @@ describe('the form', () => {
     expect(within(row(1)).getByRole('status')).toHaveTextContent(text);
     expect(createButton()).toBeDisabled();
     expect(api.created).toHaveLength(1);
+  });
+
+  it.each([
+    ['refused', () => refusal(403, 'task.write_forbidden'), 'The assignee wasn’t set.'],
+    ['lost', () => HttpResponse.error(), 'The assignee isn’t confirmed.'],
+  ])('keeps a task whose assignee was %s above new suggestions', async (_name, answer, text) => {
+    const api = useApi([draft('One', ANN.id)]);
+    server.use(http.patch(`${TASKS}/:key`, answer, { once: true }));
+    renderThread();
+    await openForm();
+    await user.click(createButton());
+    await screen.findByText('1 task created.');
+    await user.click(screen.getByRole('button', { name: 'Suggest again' }));
+    await screen.findByRole('group', { name: 'Task 2' });
+    expect(within(row(1)).getByRole('status')).toHaveTextContent(text);
+    expect(within(row(1)).getByRole('link', { name: 'WEB-1' })).toBeInTheDocument();
+    // It exists for certain, so the new one is ticked as always.
+    expect(within(row(2)).getByRole('checkbox')).toBeChecked();
+    expect(screen.queryByText(/The new tasks are not ticked/)).not.toBeInTheDocument();
+
+    // With its assignee set, a created task has nothing to check and goes.
+    await user.click(createButton());
+    await screen.findByText('2 tasks created.');
+    await user.click(screen.getByRole('button', { name: 'Suggest again' }));
+    await waitFor(() => {
+      expect(titleOf(2)).not.toHaveAttribute('readonly');
+    });
+    expect(screen.queryByRole('group', { name: 'Task 3' })).not.toBeInTheDocument();
+    expect(api.created).toHaveLength(2);
   });
 
   it('sends no more tasks after an assignee request without an answer', async () => {
@@ -844,16 +888,17 @@ describe('the form', () => {
   });
 
   it('keeps a task as created when the connection goes before its assignee is sent', async () => {
-    useApi([draft('One', ANN.id)], () => {
+    const api = useApi([draft('One', ANN.id), draft('Two')], () => {
       setOnline(false);
       return undefined;
     });
-    server.use(http.patch(`${TASKS}/:key`, () => HttpResponse.error()));
     renderThread();
     await openForm();
     await user.click(createButton());
-    expect(await screen.findByText('1 task created.')).toBeInTheDocument();
-    expect(within(row(1)).getByRole('status')).toHaveTextContent('No answer about the assignee.');
+    expect(await screen.findByText('1 task created. Not sent yet: 1.')).toBeInTheDocument();
+    expect(within(row(1)).getByRole('status')).toHaveTextContent('The assignee isn’t confirmed.');
+    expect(api.patched).toEqual([]);
+    expect(api.titles()).toEqual(['One']);
   });
 
   it('opens without the names when they cannot be loaded, and says what that means', async () => {
@@ -1087,7 +1132,7 @@ describe('what outlives the window', () => {
 
   it.each([
     ['refused', () => refusal(403, 'task.write_forbidden'), 'The assignee wasn’t set: WEB-1.'],
-    ['lost', () => HttpResponse.error(), 'No answer about the assignee, check it: WEB-1.'],
+    ['lost', () => HttpResponse.error(), 'The assignee isn’t confirmed, check it: WEB-1.'],
   ])(
     'names the task whose assignee was %s after the window has closed',
     async (_n, answer, text) => {

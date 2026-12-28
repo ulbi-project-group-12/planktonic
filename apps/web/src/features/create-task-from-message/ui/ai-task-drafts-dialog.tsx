@@ -18,6 +18,7 @@ import {
 import {
   getThreadDrafts,
   keepEdits,
+  needsCheck,
   returnToPreviousDrafts,
   rowsToSend,
   threadDraftsKey,
@@ -168,7 +169,7 @@ function AiTaskDrafts({
           <div className="flex flex-col items-start gap-2 pt-1">
             <p>
               {t('againHint', {
-                unknown: edited.results.filter((result) => result?.status === 'unknown').length,
+                kept: edited.results.filter(needsCheck).length,
               })}
             </p>
             <Button
@@ -424,6 +425,8 @@ function DraftsForm({
         // The padding is room for the focus rings, which the box would cut.
         className="relative -m-1 min-h-0 flex-1 overflow-y-auto p-1"
       >
+        {/* For as long as the list is there, so that nothing moves. */}
+        {edited?.startedUnticked ? <p className="pb-3">{t('unticked')}</p> : null}
         <ol className="flex flex-col gap-3">
           {fields.map((field, index) => (
             <DraftTaskRow
@@ -442,7 +445,9 @@ function DraftsForm({
         </ol>
         {children}
       </div>
-      {shownTo === null ? null : <p className="shrink-0">{t('shownTo', { project: shownTo })}</p>}
+      {shownTo === null ? null : (
+        <p className="shrink-0 wrap-anywhere">{t('shownTo', { project: shownTo })}</p>
+      )}
       {/* No <form>: only this button creates anything, never an Enter in a field. */}
       <div className="flex shrink-0 justify-between gap-3">
         <Button type="button" variant="secondary" onClick={onClose}>

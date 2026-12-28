@@ -152,7 +152,7 @@ test('a sign-out in another tab stops the tasks being created and leaves no draf
     expect(sent).toHaveLength(1);
     // A toast stays for 15 seconds: one about the other person's tasks would still be here.
     await expect(page.getByText(`${PROJECT_KEY}-999999`)).toHaveCount(0);
-    await expect(page.getByText(/tasks? created/)).toHaveCount(0);
+    await expect(page.getByText(t('task.aiDrafts.stopped', { created: '1' }))).toHaveCount(0);
   } finally {
     await api.dispose();
   }

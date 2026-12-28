@@ -33,6 +33,9 @@ function isRefused(error: unknown): boolean {
   return isApiError(error) && error.status < 500;
 }
 
+/** Asked anew before every request: the connection may go between two of them. */
+const isOffline = () => !navigator.onLine;
+
 interface UseCreateDraftTasksOptions {
   key: string;
   /** Whether the window is open. A closed one stays mounted until its animation has ended. */
@@ -112,7 +115,7 @@ export function useCreateDraftTasks({
     };
     // Only what was not sent is known not to have arrived: once it has left, a network failure
     // says nothing, whatever `onLine` was before and after it.
-    if (!navigator.onLine) return notCreated(null, false);
+    if (isOffline()) return notCreated(null, false);
     let created: Awaited<ReturnType<typeof createTask.mutateAsync>>;
     try {
       created = await createTask.mutateAsync({
@@ -127,6 +130,7 @@ export function useCreateDraftTasks({
     const { key: taskKey, title, status, version } = created;
     onCreated?.({ key: taskKey, projectKey, title, status });
     if (task.assigneeId === null) return { status: 'created', taskKey, assignee: 'done' };
+    if (isOffline()) return { status: 'created', taskKey, assignee: 'unconfirmed' };
     try {
       await updateTask.mutateAsync({
         slug: workspaceSlug,

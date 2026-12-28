@@ -27,6 +27,8 @@ interface EditedDrafts {
   requestId: string;
   tasks: DraftTask[];
   results: (DraftTaskResult | null)[];
+  /** The new drafts came unticked: one of them may be a task above that has no answer yet. */
+  startedUnticked: boolean;
 }
 
 export interface ThreadDrafts {
@@ -112,32 +114,36 @@ export function acceptRequest(key: string, requestId: string): void {
   updateThreadDrafts(key, ({ edited, previous }) => ({
     ...EMPTY,
     requestId,
-    previous: edited && !isFinished(edited) ? edited : previous,
+    previous:
+      edited && (!isFinished(edited) || edited.results.some(needsCheck)) ? edited : previous,
   }));
 }
 
 /**
  * Opens the form on the drafts of `requestId`, once: from then on they are the person's text. The
- * rows of the form before that may exist as tasks stay above them: nothing else remembers those.
+ * rows of the form before that are to be checked stay above them: nothing else remembers those.
  */
 export function openForm(key: string, requestId: string, drafts: readonly AiTaskDraft[]): void {
   const current = getThreadDrafts(key);
   if (current?.requestId !== requestId || current.edited || drafts.length === 0) return;
   updateThreadDrafts(key, ({ previous }) => {
-    const isUnknown = (_: unknown, index: number) => previous?.results[index]?.status === 'unknown';
+    const isKept = (_: unknown, index: number) => needsCheck(previous?.results[index]);
+    const startedUnticked =
+      previous?.results.some((result) => result?.status === 'unknown') ?? false;
     return {
       edited: {
         requestId,
         tasks: [
-          ...(previous?.tasks.filter(isUnknown) ?? []),
+          ...(previous?.tasks.filter(isKept) ?? []),
           ...drafts.map(({ title, description, assigneeId }) => ({
-            create: true,
+            create: !startedUnticked,
             title,
             description,
             assigneeId,
           })),
         ],
-        results: [...(previous?.results.filter(isUnknown) ?? []), ...drafts.map(() => null)],
+        results: [...(previous?.results.filter(isKept) ?? []), ...drafts.map(() => null)],
+        startedUnticked,
       },
       previous: null,
     };
@@ -173,15 +179,24 @@ export function setTaskResult(key: string, index: number, result: DraftTaskResul
   );
 }
 
+/** Whether the person still has to look at the project: the task or its assignee is uncertain. */
+export function needsCheck(result: DraftTaskResult | null | undefined): boolean {
+  return (
+    result?.status === 'unknown' || (result?.status === 'created' && result.assignee !== 'done')
+  );
+}
+
 /**
  * Whether every task the person kept exists: nothing is left to come back to. A task that may exist
- * is, ticked or not: nothing else remembers it.
+ * is, ticked or not: nothing else remembers it. So are drafts that nobody but the form unticked.
  */
-export function isFinished({ tasks, results }: EditedDrafts): boolean {
+export function isFinished({ tasks, results, startedUnticked }: EditedDrafts): boolean {
   return (
     results.some((result) => result?.status === 'created') &&
     results.every((result) => result?.status !== 'unknown') &&
-    tasks.every((task, index) => !task.create || results[index]?.status === 'created')
+    tasks.every(
+      (task, index) => (!task.create && !startedUnticked) || results[index]?.status === 'created',
+    )
   );
 }
 
