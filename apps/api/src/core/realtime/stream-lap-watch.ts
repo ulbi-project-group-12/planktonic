@@ -45,8 +45,10 @@ export class StreamLapWatch implements OnApplicationShutdown {
   private pending?: () => void;
   private timer?: NodeJS.Timeout;
   private pauseMs = LAP_DROP_PAUSE_MS;
-  private nextDropAt = 0;
-  private lastTroubleAt = 0;
+  private lastLapAt = -Infinity;
+  private lastDropAt = -Infinity;
+  private nextDropAt = -Infinity;
+  private closed = false;
 
   constructor(metrics: MetricsService) {
     this.laps = new Counter({
@@ -80,6 +82,7 @@ export class StreamLapWatch implements OnApplicationShutdown {
   }
 
   onApplicationShutdown(): void {
+    this.closed = true;
     clearTimeout(this.timer);
     this.pending = undefined;
   }
@@ -102,10 +105,16 @@ export class StreamLapWatch implements OnApplicationShutdown {
   }
 
   private lapped(offset: string): void {
+    // The answer of a check may come after the shutdown.
+    if (this.closed) return;
     this.laps.inc();
     const now = performance.now();
-    if (now - this.lastTroubleAt >= LAP_DROP_MAX_PAUSE_MS) this.pauseMs = LAP_DROP_PAUSE_MS;
-    this.lastTroubleAt = now;
+    if (now - this.lastLapAt >= LAP_DROP_MAX_PAUSE_MS) {
+      // The pause that already runs is cut short too, or it would hold this drop for minutes.
+      this.pauseMs = LAP_DROP_PAUSE_MS;
+      this.nextDropAt = Math.min(this.nextDropAt, this.lastDropAt + LAP_DROP_PAUSE_MS);
+    }
+    this.lastLapAt = now;
 
     const alreadyWaiting = this.pending !== undefined;
     this.pending = this.prepareDrop?.();
@@ -127,8 +136,8 @@ export class StreamLapWatch implements OnApplicationShutdown {
   private drop(): void {
     const drop = this.pending;
     this.pending = undefined;
-    this.lastTroubleAt = performance.now();
-    this.nextDropAt = this.lastTroubleAt + this.pauseMs;
+    this.lastDropAt = performance.now();
+    this.nextDropAt = this.lastDropAt + this.pauseMs;
     this.pauseMs = Math.min(this.pauseMs * 2, LAP_DROP_MAX_PAUSE_MS);
     drop?.();
   }

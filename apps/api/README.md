@@ -313,7 +313,8 @@ than that (a long stall, a lost Redis connection) loses the trimmed entries, and
 nothing. `StreamLapWatch` notices it (a full batch whose starting offset is no longer in the stream),
 counts it in `realtime_stream_lapped_total` and closes the sockets this replica had at that moment,
 spread over at most 10 s; the clients reconnect and catch up over REST. Two drops are at least 30 s
-apart, and the pause doubles up to 5 minutes while the laps go on.
+apart, and the pause doubles up to 5 minutes while the laps go on; 5 minutes without a lap make it
+short again.
 
 On shutdown `RedisConnectionLifecycle` closes the publishing client within 5 seconds and destroys
 it after that. It also tracks the adapter's read and sub duplicates and destroys any still open
@@ -874,10 +875,12 @@ resumes after the reconnect. Every job keeps BullMQ's defaults (one attempt) unl
 says otherwise.
 
 Finished jobs are trimmed by `DEFAULT_JOB_OPTIONS`: at most 1000 completed ones, none older than a
-day; at most 1000 failed ones per queue, none older than 14 days. BullMQ has no timer for this: it
-applies the limits when the next job of the same queue finishes with the same status. So on an idle
-queue (or one where nothing fails any more) old jobs stay in Redis past those limits until the next
-completion or failure.
+day; at most 1000 failed ones per queue (10 000 for `ai.generate`, whose jobs count their repairs),
+none older than 14 days. BullMQ has no timer for this: it applies the limits when the next job of
+the same queue finishes with the same status. So on an idle queue (or one where nothing fails any
+more) old jobs stay in Redis past those limits until the next completion or failure. A job carries
+the limits it was added with: one queued before the deploy of UL-906 trims by age only, and the
+first job added after it that fails applies the count to every failed job of its queue.
 
 **No worker running.** A job stays `waiting` in Redis and runs once a worker starts
 (`test/integration/queue.int-spec.ts` checks both).
@@ -1119,7 +1122,8 @@ once only the newer version runs
 `ai_requests` older than 2 minutes. The state of the `ai.generate` job in Redis decides, not the
 age: a waiting, active or delayed job is alive, so a request held back by the provider's limits is
 not touched. A `QUEUED` row whose job is failed, completed or gone gets its job back; one that
-fails again after two repairs (counted in the job's `progress`) ends `ai.generation_failed`. A
+fails again after two repairs (counted in the job's `progress`) ends `ai.generation_failed`. The count
+goes with the job: it starts again if 10 000 later failures push the job out within a minute. A
 `RUNNING` row past the longest run (`AI_GENERATION_TIMEOUT_MS` plus 2 minutes) without a live job
 ends `ai.generation_failed` and never runs again. A Redis error stops the rest of the tick; what the
 tick has already changed stays, and the next tick goes on.

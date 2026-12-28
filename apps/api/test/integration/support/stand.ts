@@ -35,6 +35,7 @@ import {
   type PresenceServiceTimings,
 } from '../../../src/core/realtime/presence/presence.timings.js';
 import { configureRealtime } from '../../../src/core/realtime/realtime.setup.js';
+import { STREAM_NAME } from '../../../src/core/realtime/redis-streams.adapter.js';
 import { PrismaClient } from '../../../src/generated/prisma/client.js';
 import { cancelWaits, describeAs, EVENT_TIMEOUT_MS } from './events.js';
 import { accessToken } from './http.js';
@@ -204,7 +205,6 @@ async function closeLinksAndApps(scope: Scope): Promise<void> {
   if (errors.length > 0) throw new AggregateError(errors, 'Failed to close test links and apps');
 }
 
-const STREAM_NAME = 'socket.io'; // the adapter's default; realtime.setup.ts does not change it
 const READER_TIMEOUT_MS = 5_000;
 
 const sleep = (ms: number): Promise<void> =>

@@ -10,6 +10,8 @@ import { queueConnection, type QueueRole } from './queue-connection.js';
 import { disconnectWhenCloseFails } from './queue-shutdown.js';
 
 const DAY_S = 24 * 60 * 60;
+/** How long a failed job is kept, whatever the count of its queue. */
+export const FAILED_JOB_AGE_S = 14 * DAY_S;
 
 /**
  * Applied to every job unless its `add()` says otherwise. Finished jobs are trimmed so Redis does
@@ -20,7 +22,7 @@ const DAY_S = 24 * 60 * 60;
  */
 export const DEFAULT_JOB_OPTIONS: DefaultJobOptions = {
   removeOnComplete: { age: DAY_S, count: 1000 },
-  removeOnFail: { age: 14 * DAY_S, count: 1000 },
+  removeOnFail: { age: FAILED_JOB_AGE_S, count: 1000 },
 };
 
 /**
