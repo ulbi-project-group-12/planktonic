@@ -4,12 +4,7 @@ import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { getTaskListQueryKey, sessionStore } from '@/shared/api';
-import {
-  leaveFromAnotherTab,
-  renderWithApi,
-  startTestSession,
-  testRefreshOutage,
-} from '@/shared/lib/testing';
+import { renderWithApi, startTestSession, testRefreshOutage } from '@/shared/lib/testing';
 import { ProjectTasks } from './project-tasks';
 import { ProjectTasksPage } from './project-tasks-page';
 
@@ -70,12 +65,7 @@ describe('ProjectTasks', () => {
     sessionStore.setState({ accessToken: undefined });
   });
 
-  afterEach(async () => {
-    vi.unstubAllGlobals();
-    // The next test is another session: a press right after a creation is ignored.
-    startTestSession();
-    await leaveFromAnotherTab();
-  });
+  afterEach(() => vi.unstubAllGlobals());
 
   it('shows priority and deadline, marking an overdue one with text (UL-279)', async () => {
     useTasksApi([

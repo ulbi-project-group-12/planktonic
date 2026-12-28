@@ -259,10 +259,11 @@ describe('creating a task again after a lost answer (UL-1022)', () => {
     );
     open.mockRestore();
 
-    // The second press of a double click.
-    await page.create();
-    expect(api.sent).toHaveLength(2);
+    // The second press of a double click, validated only after the pause.
+    fireEvent.submit(page.title().closest('form')!);
     clock.pass();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(api.sent).toHaveLength(2);
     await page.create();
     await page.closed();
     expect(api.sent.map(({ project }) => project)).toEqual(['WEB', 'OPS', 'OPS']);
@@ -351,21 +352,34 @@ describe('creating a task again after a lost answer (UL-1022)', () => {
     },
   );
 
-  it('ignores a press right after the creation, also in a window opened again', async () => {
+  it.each([true, false])(
+    'creates a separate task at once from a window opened again (unmounted: %s)',
+    async (isUnmounted) => {
+      const api = useTasksApi();
+      const page = openWindow({ isUnmounted });
+      // The clock stands still: however fast the person is.
+      stopClock();
+      for (const title of ['One', 'Two', 'Three']) {
+        await page.retitle(title);
+        await page.create();
+        await page.closed();
+        await page.reopen();
+      }
+      expect(api.titles()).toEqual(['One', 'Two', 'Three']);
+    },
+  );
+
+  it('creates one task for two presses before the first is validated', async () => {
     const api = useTasksApi();
     const page = openWindow();
-    const clock = stopClock();
-    await page.create();
+    const form = page.title().closest('form')!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
     await page.closed();
-    await page.reopen();
-    await page.create();
-    expect(page.queryClient.isMutating()).toBe(0);
+    await waitFor(() => {
+      expect(page.queryClient.isMutating()).toBe(0);
+    });
     expect(api.sent).toHaveLength(1);
-    // Later it is a separate task, made on purpose.
-    clock.pass();
-    await page.create();
-    await page.closed();
-    expect(api.titles()).toHaveLength(2);
   });
 
   it('cannot be submitted while the window closes', async () => {

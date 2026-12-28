@@ -101,8 +101,10 @@ export function CreateGroupConversation({ workspaceSlug }: { workspaceSlug: stri
   async function submit() {
     if (!canSubmit) return;
     const pathname = window.location.pathname;
-    const outcome = await groupAttempts.run(workspaceSlug, selectedIds, (clientRequestId) =>
-      create.mutateAsync({ userIds: selectedIds, clientRequestId }),
+    const outcome = await groupAttempts.run(
+      groupAttempts.press(workspaceSlug),
+      selectedIds,
+      (clientRequestId) => create.mutateAsync({ userIds: selectedIds, clientRequestId }),
     );
     if (outcome === null) return;
     const openAction = (channelId: string) => ({

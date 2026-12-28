@@ -3,13 +3,13 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useForm, useWatch, type FieldError } from 'react-hook-form';
 import { DECISION_BODY_MAX_LENGTH, DECISION_TITLE_MAX_LENGTH } from '@app/contracts';
 import { useSaveDecision } from '@/entities/decision';
-import { isApiError, useApiErrorText } from '@/shared/api';
+import { type FormPress, isApiError, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
-import { cn } from '@/shared/lib';
+import { cn, ignoreHeldEnter } from '@/shared/lib';
 import { Alert, Button, Field, Input, Modal, Textarea } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import { decisionDraftFromMessage } from '../model/draft';
@@ -110,10 +110,10 @@ export function SaveDecisionDialog({
     if (failure) actionsRef.current?.scrollIntoView({ block: 'nearest' });
   }, [failure]);
 
-  const onSubmit = handleSubmit(async (values) => {
+  const send = async (press: FormPress | null, values: DecisionFormValues) => {
     // Not the rectangle: the opening animation scales it.
     setFormHeight((height) => height ?? formRef.current?.offsetHeight);
-    const outcome = await saveAttempts.run(sourceMessage.id, values, (clientRequestId) =>
+    const outcome = await saveAttempts.run(press, values, (clientRequestId) =>
       saveDecision.mutateAsync({
         slug: workspaceSlug,
         key: projectKey,
@@ -158,7 +158,13 @@ export function SaveDecisionDialog({
           description: t('save.failedClosed', { reason: reasonText(outcome.error) }),
         });
     }
-  });
+  };
+
+  const onSubmit = (event: SyntheticEvent) => {
+    // Now: after the validation the window may be another one.
+    const press = saveAttempts.press(sourceMessage.id);
+    void handleSubmit((values) => send(press, values))(event);
+  };
 
   const reasonText = (error: unknown) =>
     isApiError(error) ? errorText(error) : tCommon('errors.network');
@@ -195,6 +201,7 @@ export function SaveDecisionDialog({
       <form
         ref={setForm}
         onSubmit={onSubmit}
+        onKeyDown={ignoreHeldEnter}
         noValidate
         style={{ height: formHeight }}
         className="flex flex-col gap-5"

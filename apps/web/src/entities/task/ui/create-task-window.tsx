@@ -3,16 +3,16 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
-import { type KeyboardEvent, type ReactElement, useEffect, useRef } from 'react';
+import { type ReactElement, type SyntheticEvent, useEffect, useRef } from 'react';
 import { type FieldError, useForm, useWatch } from 'react-hook-form';
 import {
   TASK_DESCRIPTION_MAX_LENGTH,
   TASK_TITLE_MAX_LENGTH,
   type TaskResponse,
 } from '@app/contracts';
-import { isApiError, useApiErrorText } from '@/shared/api';
+import { type FormPress, isApiError, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
-import { cn } from '@/shared/lib';
+import { cn, ignoreHeldEnter } from '@/shared/lib';
 import { Alert, Button, Field, Input, Modal, Spinner, Textarea } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import { useCreateTask } from '../api/tasks';
@@ -136,70 +136,70 @@ export function CreateTaskWindow({
     isApiError(error) ? errorText(error) : tCommon('errors.network');
 
   const fieldsRef = useRef<HTMLDivElement>(null);
-  const onSubmit = handleSubmit(
-    async (values) => {
-      const outcome = await createTaskAttempts.run(attemptId, values, (clientRequestId) =>
-        createTask.mutateAsync({
-          slug: workspaceSlug,
-          key: values.projectKey,
-          data: {
-            title: values.title,
-            description: values.description,
-            sourceMessageId,
-            clientRequestId,
-          },
-        }),
-      );
-      if (outcome === null) return;
-      if (outcome.status === 'created') {
-        const task = outcome.created;
-        onCreated?.(task, values.projectKey);
-        // In the task list the new row is the sign of it, unless the window was closed before.
-        if (sourceMessageId !== undefined || !outcome.isShown) {
-          toast({
-            title: t('create.created', { key: task.key }),
-            action: openAction({ key: task.key, projectKey: values.projectKey }),
-          });
-        }
-        return;
+  const send = async (press: FormPress | null, values: NewTaskFormValues) => {
+    const outcome = await createTaskAttempts.run(press, values, (clientRequestId) =>
+      createTask.mutateAsync({
+        slug: workspaceSlug,
+        key: values.projectKey,
+        data: {
+          title: values.title,
+          description: values.description,
+          sourceMessageId,
+          clientRequestId,
+        },
+      }),
+    );
+    if (outcome === null) return;
+    if (outcome.status === 'created') {
+      const task = outcome.created;
+      onCreated?.(task, values.projectKey);
+      // In the task list the new row is the sign of it, unless the window was closed before.
+      if (sourceMessageId !== undefined || !outcome.isShown) {
+        toast({
+          title: t('create.created', { key: task.key }),
+          action: openAction({ key: task.key, projectKey: values.projectKey }),
+        });
       }
-      if (outcome.isShown) return;
-      switch (outcome.status) {
-        case 'lost':
-          toast({
-            palette: 'warning',
-            title: t('create.unclearTitle'),
-            description: `${t('create.unclearClosed')} ${keptHint}`,
-          });
-          break;
-        case 'keyUsed': {
-          const task = earlierTask(outcome.error);
-          toast({
-            palette: 'warning',
-            title: t('create.earlierTitle'),
-            description: `${t('create.earlierClosed')} ${keptHint}`,
-            action: task ? openAction(task) : undefined,
-          });
-          break;
-        }
-        case 'refused':
-          toast({
-            palette: 'danger',
-            title: t('create.failed'),
-            description: `${reasonText(outcome.error)} ${keptHint}`,
-          });
+      return;
+    }
+    if (outcome.isShown) return;
+    switch (outcome.status) {
+      case 'lost':
+        toast({
+          palette: 'warning',
+          title: t('create.unclearTitle'),
+          description: `${t('create.unclearClosed')} ${keptHint}`,
+        });
+        break;
+      case 'keyUsed': {
+        const task = earlierTask(outcome.error);
+        toast({
+          palette: 'warning',
+          title: t('create.earlierTitle'),
+          description: `${t('create.earlierClosed')} ${keptHint}`,
+          action: task ? openAction(task) : undefined,
+        });
+        break;
       }
-    },
-    (invalid) => {
-      // The project is no input the form could focus: its error may be scrolled out of sight.
-      if (invalid.projectKey && fieldsRef.current) fieldsRef.current.scrollTop = 0;
-    },
-  );
+      case 'refused':
+        toast({
+          palette: 'danger',
+          title: t('create.failed'),
+          description: `${reasonText(outcome.error)} ${keptHint}`,
+        });
+    }
+  };
 
-  /** Enter held down would send again and again, and after a refused key make a separate task. */
-  const ignoreHeldEnter = (event: KeyboardEvent) => {
-    if (event.key !== 'Enter' || !event.repeat) return;
-    if (!(event.target instanceof HTMLTextAreaElement)) event.preventDefault();
+  const onSubmit = (event: SyntheticEvent) => {
+    // Now: after the validation the window may be another one.
+    const press = createTaskAttempts.press(attemptId);
+    void handleSubmit(
+      (values) => send(press, values),
+      (invalid) => {
+        // The project is no input the form could focus: its error may be scrolled out of sight.
+        if (invalid.projectKey && fieldsRef.current) fieldsRef.current.scrollTop = 0;
+      },
+    )(event);
   };
 
   // A refusal belongs to the project it came from: it says nothing about another one.

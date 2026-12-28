@@ -1,15 +1,10 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { sessionStore } from '@/shared/api';
-import {
-  holdAnswer,
-  leaveFromAnotherTab,
-  renderWithApi,
-  startTestSession,
-} from '@/shared/lib/testing';
+import { holdAnswer, renderWithApi } from '@/shared/lib/testing';
 import { CreateTaskFromMessageDialog } from './create-task-from-message-dialog';
 vi.mock('@/shared/ui/toast', () => ({ toast: vi.fn() }));
 
@@ -75,12 +70,6 @@ function renderDialog(props: Partial<Parameters<typeof CreateTaskFromMessageDial
   );
   return { onClose };
 }
-
-// The next test is another session: a press right after a creation is ignored.
-afterEach(async () => {
-  startTestSession();
-  await leaveFromAnotherTab();
-});
 
 describe('CreateTaskFromMessageDialog', () => {
   beforeEach(() => {

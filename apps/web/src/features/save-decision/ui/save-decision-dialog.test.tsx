@@ -1,5 +1,5 @@
 import { onlineManager } from '@tanstack/react-query';
-import { screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { useState } from 'react';
@@ -360,12 +360,13 @@ describe('saving again after a lost answer (UL-1037)', () => {
     expect(await screen.findByText('An earlier version is already saved')).toBeVisible();
     expect(dialog.title()).toHaveValue('Use MySQL');
     expect(screen.queryByText(EDITED)).not.toBeInTheDocument();
-    // The second press of a double click.
-    await dialog.save();
+    // The second press of a double click, validated only after the pause.
+    fireEvent.submit(dialog.title().closest('form')!);
+    clock.mockReturnValue(now + 1_000);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
     expect(api.titles()).toEqual(['Use PostgreSQL']);
     expect(api.sent).toHaveLength(2);
 
-    clock.mockReturnValue(now + 1_000);
     await dialog.save();
     await dialog.closed();
     clock.mockRestore();
@@ -495,26 +496,41 @@ describe('saving again after a lost answer (UL-1037)', () => {
     expect(api.titles()).toEqual([]);
   });
 
-  it('ignores a press right after the save, also in a window opened again', async () => {
+  it('saves a separate decision at once from a window opened again', async () => {
     const api = useDecisionsApi([]);
     const dialog = openDialog();
-    // The clock stands still: a slow machine must not run past the guard.
-    const now = performance.now();
-    const clock = vi.spyOn(performance, 'now').mockReturnValue(now);
+    // The clock stands still: however fast the person is.
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(performance.now());
     onTestFinished(() => {
       clock.mockRestore();
     });
-    await dialog.save();
+    for (const count of [1, 2, 3]) {
+      await dialog.save();
+      await dialog.closed();
+      expect(api.sent).toHaveLength(count);
+      await dialog.reopen();
+    }
+    expect(api.titles()).toHaveLength(3);
+  });
+
+  it('saves once for two presses before the first is validated', async () => {
+    const api = useDecisionsApi([]);
+    const dialog = openDialog();
+    const form = dialog.title().closest('form')!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
     await dialog.closed();
-    await dialog.reopen();
-    await dialog.save();
-    expect(dialog.queryClient.isMutating()).toBe(0);
+    await waitFor(() => {
+      expect(dialog.queryClient.isMutating()).toBe(0);
+    });
     expect(api.sent).toHaveLength(1);
-    // Later it is a separate decision, made on purpose.
-    clock.mockReturnValue(now + 1_000);
-    await dialog.save();
-    await dialog.closed();
-    expect(api.sent).toHaveLength(2);
+  });
+
+  it('does not save for Enter held down', () => {
+    useDecisionsApi([]);
+    const dialog = openDialog();
+    // `false`: the default action, the submit, is prevented.
+    expect(fireEvent.keyDown(dialog.title(), { key: 'Enter', repeat: true })).toBe(false);
   });
 
   it('cannot be submitted while the window closes', () => {

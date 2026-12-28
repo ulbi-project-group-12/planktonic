@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { fn, screen, userEvent } from 'storybook/test';
 import { startApiMocks } from '@/shared/api-mocks';
 import { uuidv7 } from '@/shared/lib';
-import { Select } from '@/shared/ui';
+import { Button, Select } from '@/shared/ui';
 import { CreateTaskWindow } from './create-task-window';
 
 /** The answers to the requests of a story, in turn; the last one repeats. */
@@ -77,16 +77,25 @@ const meta = {
     const [attemptId] = useState(uuidv7);
     const [isOpen, setIsOpen] = useState(true);
     return (
-      <CreateTaskWindow
-        key={id}
-        {...args}
-        attemptId={attemptId}
-        isShown={isOpen}
-        onClose={() => {
-          setIsOpen(false);
-          args.onClose();
-        }}
-      />
+      <>
+        <Button
+          onClick={() => {
+            setIsOpen(true);
+          }}
+        >
+          Open
+        </Button>
+        <CreateTaskWindow
+          key={id}
+          {...args}
+          attemptId={attemptId}
+          isShown={isOpen}
+          onClose={() => {
+            setIsOpen(false);
+            args.onClose();
+          }}
+        />
+      </>
     );
   },
 } satisfies Meta<typeof CreateTaskWindow>;
