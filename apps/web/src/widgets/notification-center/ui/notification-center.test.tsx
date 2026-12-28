@@ -1,5 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
@@ -463,6 +463,97 @@ describe('NotificationCenter (UL-341)', () => {
       ).toBeInTheDocument();
     } finally {
       access.stop();
+    }
+  });
+
+  /** An open center with an older page to load, its reread held until `answer` is called. */
+  async function pressDuringReread() {
+    const newer = mention('00000000-0000-7000-8000-00000000010e');
+    const older = mention('00000000-0000-7000-8000-00000000010a', {
+      actor: { id: ANN, name: 'Olga' },
+    });
+    const reread = Promise.withResolvers<number>();
+    const asked = { first: 0, older: 0 };
+    server.use(
+      http.get('*/api/notifications', async ({ request }) => {
+        if (new URL(request.url).searchParams.has('cursor')) {
+          asked.older += 1;
+          return HttpResponse.json({ items: [older], nextCursor: null });
+        }
+        asked.first += 1;
+        const status = asked.first === 2 ? await reread.promise : 200;
+        return HttpResponse.json({ items: [newer], nextCursor: newer.id }, { status });
+      }),
+    );
+    startTestSession();
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(<NotificationCenter />);
+    await user.click(screen.getByRole('button', { name: /^Notifications/ }));
+    const more = await screen.findByRole('menuitem', { name: 'Show older' });
+    const access = accessEvents(queryClient);
+    access.emit(CHANNEL_REMOVED_EVENT, { channelIds: [CHANNEL] });
+    await waitFor(() => {
+      expect(asked.first).toBe(2);
+    });
+    act(() => {
+      more.focus();
+    });
+    await user.keyboard('{Enter}');
+    return {
+      user,
+      more,
+      asked,
+      stop: access.stop,
+      answer: async (status = 200) => {
+        reread.resolve(status);
+        await waitFor(() => {
+          expect(queryClient.isFetching()).toBe(0);
+        });
+      },
+    };
+  }
+
+  it('loads the older page once for two presses during a reread (UL-1043)', async () => {
+    const { user, more, asked, stop, answer } = await pressDuringReread();
+    try {
+      expect(more).toHaveAttribute('aria-disabled', 'true');
+      expect(within(more).getByLabelText('Loading')).toBeInTheDocument();
+      expect(more).toHaveFocus();
+      await user.keyboard('{Enter}');
+      await answer();
+
+      expect(await screen.findByText('Olga mentioned you in #general')).toBeInTheDocument();
+      expect(asked.older).toBe(1);
+    } finally {
+      stop();
+    }
+  });
+
+  it('asks for no older page after a sign-out during the reread (UL-1043)', async () => {
+    const { asked, stop, answer } = await pressDuringReread();
+    try {
+      await leaveFromAnotherTab();
+      await answer();
+      // A next page asked for after the wait would arrive by now.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(asked.older).toBe(0);
+    } finally {
+      stop();
+    }
+  });
+
+  it('loads the older page on a second try after a failed reread (UL-1043)', async () => {
+    const { user, asked, stop, answer } = await pressDuringReread();
+    try {
+      await answer(500);
+      expect(asked.older).toBe(0);
+      await user.click(await screen.findByRole('menuitem', { name: 'Try again' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Show older' }));
+
+      expect(await screen.findByText('Olga mentioned you in #general')).toBeInTheDocument();
+    } finally {
+      stop();
     }
   });
 

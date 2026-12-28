@@ -23,6 +23,7 @@ import {
   getDecisionListQueryKey,
   getMentionListMineQueryKey,
   getMessagesListQueryKey,
+  getNotificationListQueryKey,
   getPinsListQueryKey,
   getProjectGetByKeyQueryKey,
   getProjectListMembersQueryKey,
@@ -502,6 +503,41 @@ describe('applyProjectRemoved', () => {
       expect(visible.length).toBeGreaterThan(0);
       expect(visible.every((data) => data === undefined)).toBe(true);
       expect(observer.getCurrentResult()).toMatchObject({ status: 'error', data: undefined });
+    } finally {
+      stop();
+    }
+  });
+
+  it('reads the lost project lists again while the notification reread hangs (UL-1043)', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const lists = [
+      getProjectListQueryKey('team'),
+      getProjectGetByKeyQueryKey('team', 'WEB'),
+      getChannelListQueryKey('team', 'WEB'),
+    ];
+    for (const key of lists) queryClient.setQueryData(key, { cached: true });
+    const queryFn = vi
+      .fn<() => Promise<unknown>>()
+      .mockResolvedValueOnce({ pages: [], pageParams: [] })
+      .mockReturnValue(new Promise(() => undefined));
+    const observer = new QueryObserver(queryClient, {
+      queryKey: getNotificationListQueryKey(),
+      queryFn,
+    });
+    const stop = observer.subscribe(() => undefined);
+    try {
+      await vi.waitFor(() => {
+        expect(observer.getCurrentResult().status).toBe('success');
+      });
+
+      void applyProjectRemoved(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+
+      await vi.waitFor(() => {
+        for (const key of lists) {
+          expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true);
+        }
+      });
+      expect(queryFn).toHaveBeenCalledTimes(2);
     } finally {
       stop();
     }

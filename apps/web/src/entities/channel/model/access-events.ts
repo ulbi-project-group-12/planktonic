@@ -747,20 +747,20 @@ export function applyProjectRemoved(queryClient: QueryClient, payload: unknown):
   ])
     .then(() => {
       queryClient.removeQueries({ predicate: isInactiveProtected });
+      // The lists below do not wait for it: a slow read would keep the project in the sidebar.
       const notifications = dropNotificationsOfProject(queryClient, parsed.data);
       return Promise.all([
         queryClient.resetQueries({ predicate: isActiveProtected }),
         queryClient.invalidateQueries({ predicate: (query) => asked.has(query) }),
-        notifications,
-      ]);
+      ]).then(() =>
+        Promise.all([
+          queryClient.invalidateQueries({ queryKey: listKey }),
+          queryClient.invalidateQueries({ queryKey: detailKey }),
+          queryClient.invalidateQueries({ queryKey: channelListKey }),
+          notifications,
+        ]),
+      );
     })
-    .then(() =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: listKey }),
-        queryClient.invalidateQueries({ queryKey: detailKey }),
-        queryClient.invalidateQueries({ queryKey: channelListKey }),
-      ]),
-    )
     .then(() => undefined);
 }
 

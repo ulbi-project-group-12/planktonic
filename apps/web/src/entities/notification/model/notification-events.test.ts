@@ -15,6 +15,8 @@ import {
 import {
   applyNotificationNew,
   applyNotificationRead,
+  dropNotificationsOfChannels,
+  dropNotificationsOfProject,
   refetchNotificationList,
   subscribeToNotifications,
 } from './notification-events';
@@ -625,6 +627,47 @@ function watchedCount(queryClient: ReturnType<typeof createQueryClient>, unreadC
     });
   return { server, shown, reads, close };
 }
+
+describe('hiding the loaded rows after lost access (UL-1043)', () => {
+  function cached(items: NotificationItem[]) {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(getNotificationListQueryKey(), {
+      pages: [{ items, nextCursor: null }],
+      pageParams: [undefined],
+    });
+    return queryClient;
+  }
+
+  it('keeps only the channel and the thread of a hidden digest', async () => {
+    const thread = { channelId: CHANNEL, rootMessageId: MESSAGE };
+    const queryClient = cached([
+      mention('019a8f00-0000-7000-8000-000000000041', {
+        type: 'thread_replies',
+        payload: { ...thread, count: 3, authorIds: [ANN] },
+      }),
+    ]);
+
+    await dropNotificationsOfChannels(queryClient, [CHANNEL]);
+
+    expect(listedItems(queryClient)[0]?.payload).toStrictEqual(thread);
+  });
+
+  it('leaves the task of a project with the same key in another workspace', async () => {
+    const task = (id: string, workspaceSlug: string) =>
+      mention(id, {
+        type: 'task_assigned',
+        message: null,
+        task: { id, key: 'WEB-7', title: 'Fix', projectKey: 'WEB', workspaceSlug },
+      });
+    const other = task('019a8f00-0000-7000-8000-000000000042', 'other-team');
+    const queryClient = cached([task('019a8f00-0000-7000-8000-000000000043', 'team'), other]);
+
+    await dropNotificationsOfProject(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+
+    expect(listedItems(queryClient)[0]?.task).toBeNull();
+    expect(listedItems(queryClient)[1]).toEqual(other);
+  });
+});
 
 describe('applyNotificationRead (UL-343)', () => {
   const readAt = '2026-12-21T10:00:00.000Z';
