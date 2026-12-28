@@ -1342,6 +1342,8 @@ part of the tag after `sha-`), this prints `ok`:
 git merge-base --is-ancestor c24325033 <commit> && echo ok
 ```
 
+Production also needs UL-1067 first.
+
 ### Register the App and switch it on
 
 1. In the organisation: **Settings → Developer settings → GitHub Apps → New GitHub App**.
@@ -1359,10 +1361,12 @@ git merge-base --is-ancestor c24325033 <commit> && echo ok
 7. **Only on this account**, then **Create GitHub App**.
 8. Note the **App ID** and **Client ID**, **Generate a new client secret** (shown once) and
    **Generate a private key** (a `.pem` download).
-9. Add the five lines to the stack's `.env` (mode 600). This prints the key's line:
+9. Add the five lines to the stack's `.env` (mode 600). Send the key's line from the machine that
+   has the `.pem`, straight into the file, so that it is never shown on screen:
 
    ```bash
-   printf 'GITHUB_APP_PRIVATE_KEY="%s"\n' "$(awk '{printf "%s\\n", $0}' <key>.pem)"
+   printf '\nGITHUB_APP_PRIVATE_KEY="%s"\n' "$(awk '{printf "%s\\n", $0}' <key>.pem)" \
+     | ssh <user>@<server> 'cat >> /opt/app/<stack>/.env'
    ```
 
 10. Recreate the api and the worker from the stack's directory, with the tag that runs
@@ -1391,15 +1395,16 @@ A rollback by the workflows also checks out the older `compose.prod.yml`: below 
 none of these variables, and the webhook route answers 503. Deliveries already queued are still
 processed, so emptying the variables does not stop the worker either. Staying at or above UL-334
 needs no other step. Below it, read "Webhook" and "Switching the App on, and rollback" in the api
-README first; in short:
-
-The commands run in the stack's directory, where `COMPOSE_FILE` in `.env` picks the files; without
-it add `-f compose.prod.yml -f compose.prod.server.yml` after `docker compose`.
+README first. The commands below run in the stack's directory, where `COMPOSE_FILE` in `.env` picks
+the files; without it add `-f compose.prod.yml -f compose.prod.server.yml` after `docker compose`.
+In short:
 
 - **Below UL-334:** a job queued by the older version can lose the first move of a pull request
   linked by hand; move that card by hand.
-- **Below UL-330:** an api cannot read a channel with a pull request message. **Stop the worker
-  first** (`docker compose stop worker`), then roll back only if this gives 0:
+- **Below UL-330:** an api cannot read a channel with a pull request message. **Remove the worker
+  first** (`docker compose rm -sf worker`; `scripts/deploy.sh` would start a stopped one again), then
+  roll back only if this gives 0; otherwise stay on this version and bring the worker back with
+  `docker compose up -d --no-deps worker`:
 
   ```bash
   docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
