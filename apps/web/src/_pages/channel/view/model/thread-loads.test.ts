@@ -7,9 +7,16 @@ import {
   THREAD_REPLY_UPDATED_EVENT,
   type ThreadReplyResponse,
 } from '@app/contracts';
-import { createQueryClient, getSessionStamp, sessionStore, threadsList } from '@/shared/api';
+import {
+  ApiError,
+  createQueryClient,
+  getSessionStamp,
+  sessionStore,
+  threadsList,
+} from '@/shared/api';
 import { startTestSession } from '@/shared/lib/testing';
 import { noteMessageChange, READ_CHANGES_LIMIT, readUnderWay } from './message-copies';
+import { appendTaskToMessage, applyTaskCreatedEvent } from './messages';
 import {
   applyAnswer,
   catchUpThread,
@@ -85,7 +92,7 @@ function createWorld(total: number) {
     /** The api reads the thread: at once when it is asked, and with this once more, later. */
     readAgain: () => void;
     answer: () => Promise<void>;
-    fail: () => Promise<void>;
+    fail: (error?: Error) => Promise<void>;
   }
   const requests: Request[] = [];
   vi.mocked(threadsList).mockImplementation((_channelId, _rootId, params) => {
@@ -106,9 +113,9 @@ function createWorld(total: number) {
         done(() => {
           resolve(page);
         }),
-      fail: () =>
+      fail: (error = new Error('failed')) =>
         done(() => {
-          reject(new Error('failed'));
+          reject(error);
         }),
     };
     requests.push(request);
@@ -211,6 +218,23 @@ function createWorld(total: number) {
       if (old?.deletedAt !== null) return;
       const { tasks, ...rest } = old;
       replies[index] = tasks ? rest : { ...rest, tasks: [TASK] };
+    },
+    /** A task is made from the root, here or by somebody else: the event and the answer both come. */
+    makeTask: () => {
+      root = { ...root, tasks: [...(root.tasks ?? []), TASK] };
+      void applyTaskCreatedEvent(queryClient, CHANNEL, {
+        workspaceSlug: 'team',
+        channelId: CHANNEL,
+        messageId: ROOT,
+        task: TASK,
+        version: 1,
+      });
+      void appendTaskToMessage(queryClient, CHANNEL, ROOT, TASK);
+    },
+    /** The task of the root is deleted; the thread hears nothing. */
+    removeTask: () => {
+      const { tasks, ...rest } = root;
+      if (tasks) root = rest;
     },
     /** Signs out, and another person comes; they open the thread later. */
     changePerson: async () => {
@@ -336,6 +360,19 @@ describe.each(LOADS)('$name', ({ total, at, prepare, load }) => {
         world.editRoot({ deleted: true });
       },
     },
+    {
+      what: 'a task made from the root',
+      change: (world: World) => {
+        world.makeTask();
+      },
+    },
+    {
+      what: 'a task made from the root and an edit of it',
+      change: (world: World) => {
+        world.makeTask();
+        world.editRoot();
+      },
+    },
   ])('keeps $what that comes while it is on its way', async ({ change }) => {
     const world = await start();
     change(world);
@@ -369,6 +406,32 @@ describe.each(LOADS)('$name', ({ total, at, prepare, load }) => {
     expect(world.view()?.replies[at] ?? world.replies[at]).toMatchObject({ version: 2 });
   });
 
+  it('leaves nothing of the thread when it is refused, until a later read succeeds', async () => {
+    const world = await start();
+    await world.requests[0]?.fail(new ApiError(404, { code: 'message.not_found' }));
+    expect(world.view()).toBeNull();
+    // Written into the cache by nobody; the event asks whether the thread is open again.
+    for (const request of [...world.requests]) await request.fail(new ApiError(404, {}));
+    world.add();
+    await settle();
+    expect(world.view()).toBeNull();
+    expect(world.requests).toHaveLength(1);
+    await answerAll(world);
+
+    expect(world.view()?.replies.length).toBeGreaterThan(0);
+  });
+
+  it('does not refuse the thread to the next person', async () => {
+    const world = await start();
+    const late = world.requests[0];
+    await world.changePerson();
+    await world.open();
+    await world.requests.at(-1)?.answer();
+    await late?.fail(new ApiError(404, {}));
+
+    expect(world.view()).not.toBeNull();
+  });
+
   it('does not bring back a thread that is gone from the cache', async () => {
     const world = await start();
     await world.close();
@@ -376,6 +439,49 @@ describe.each(LOADS)('$name', ({ total, at, prepare, load }) => {
     await answerAll(world);
 
     expect(world.cached()).toBeUndefined();
+  });
+});
+
+describe('a task made from the root', () => {
+  it('shows under it at once, and once for the event and the own answer', async () => {
+    const world = createWorld(6);
+    await open(world);
+    void world.observer.fetchNextPage();
+    await answerAll(world);
+    world.makeTask();
+    expect(world.requests).toEqual([]);
+    expect(world.cached()?.pages.map((page) => page.root.tasks)).toEqual([[TASK], [TASK]]);
+  });
+
+  it('goes with the next read once the task is deleted', async () => {
+    const world = createWorld(3);
+    await open(world);
+    world.makeTask();
+    world.removeTask();
+    void world.observer.refetch();
+    await answerAll(world);
+    expect(world.view()?.root).toEqual(world.truth().root);
+  });
+
+  it('brings nothing back into a refused thread', async () => {
+    const world = createWorld(3);
+    await open(world);
+    void world.observer.refetch();
+    await settle();
+    await world.requests[0]!.fail(new ApiError(404, { code: 'message.not_found' }));
+    world.makeTask();
+    expect(world.cached()).toBeUndefined();
+  });
+
+  it('is not remembered past the read or the session', async () => {
+    const world = createWorld(3);
+    void world.open();
+    await settle();
+    world.makeTask();
+    const { tasks } = readUnderWay(world.queryClient, KEY)!;
+    expect(tasks()).toHaveLength(2);
+    sessionStore.setState({ accessToken: undefined });
+    expect(tasks()).toEqual([]);
   });
 });
 
@@ -826,3 +932,38 @@ describe('any order of loads and events', () => {
     // About half a second; the limit is for a machine that is busy with much else.
   }, 30_000);
 });
+
+it('a refused catch-up has the open thread read again: it may be older than the access', async () => {
+  const world = createWorld(2);
+  await open(world);
+  void catchUpThread(world.queryClient, CHANNEL, ROOT).catch(() => undefined);
+  await settle();
+  await world.requests[0]?.fail(new ApiError(403, {}));
+
+  expect(world.view()).toBeNull();
+  expect(world.requests).toHaveLength(1);
+  await answerAll(world);
+  expect(seqs(world)).toEqual([1, 2]);
+});
+
+it.each(['a reconnect', 'a new reply'])(
+  'a refused thread is asked for again by %s after a read that failed otherwise',
+  async (what) => {
+    const world = createWorld(2);
+    await open(world);
+    void world.queryClient.invalidateQueries({ queryKey: KEY });
+    await world.requests[0]?.fail(new ApiError(404, {}));
+    void world.queryClient.invalidateQueries({ queryKey: KEY });
+    await world.requests[0]?.fail(new ApiError(500, {}));
+    // By itself it asks nothing: no loop.
+    expect(world.requests).toHaveLength(0);
+
+    if (what === 'a new reply') world.add();
+    else void catchUpThread(world.queryClient, CHANNEL, ROOT);
+    await settle();
+    expect(world.requests).toHaveLength(1);
+    await answerAll(world);
+
+    expect(seqs(world)).toEqual(world.replies.map((reply) => reply.threadSeq));
+  },
+);

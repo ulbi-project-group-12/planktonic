@@ -247,19 +247,26 @@ describe('TaskChecklist', () => {
   it('keeps a deleted item off the card when a refetch read it before the deletion', async () => {
     const api = useChecklistApi();
     let deleted = false;
+    const patchStarted = Promise.withResolvers<undefined>();
+    const finishPatch = Promise.withResolvers<undefined>();
+    const deleteStarted = Promise.withResolvers<undefined>();
+    const finishDelete = Promise.withResolvers<undefined>();
     server.use(
       // The mark fails only after the deletion is queued behind it, so the deletion's optimistic
       // change is already made when the failure reads the task again.
       http.patch(`${CHECKLIST_PATH}/:itemId`, async () => {
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        patchStarted.resolve(undefined);
+        await finishPatch.promise;
         return HttpResponse.json(
           { statusCode: 500, code: 'server.internal', message: 'boom', error: 'boom' },
           { status: 500 },
         );
       }),
       http.delete(`${CHECKLIST_PATH}/:itemId`, async ({ params }) => {
-        // That read answers while this deletion is still running.
-        await new Promise((resolve) => setTimeout(resolve, 150));
+        deleteStarted.resolve(undefined);
+        // The test lets the deletion finish only after the failed mark's refetch has answered,
+        // so that read really ran while the item still existed on the server.
+        await finishDelete.promise;
         api.items = api.items.filter(({ id }) => id !== params.itemId);
         deleted = true;
         return new HttpResponse(null, { status: 204 });
@@ -270,11 +277,17 @@ describe('TaskChecklist', () => {
     const checklist = await findChecklist();
 
     await user.click(checklist.getAllByRole('checkbox')[0]!);
+    await patchStarted.promise;
     await user.click(checklist.getByRole('button', { name: 'Удалить пункт «Добавить эндпоинты»' }));
+    // The checklist mutations are serialised: the delete is already queued, and starts as soon as
+    // this answer lets the failed mark finish.
+    finishPatch.resolve(undefined);
+    await deleteStarted.promise;
     await screen.findByRole('alert');
     // The refetch answered before the deletion, so it put the row back for a moment.
     expect(await checklist.findByText('Добавить эндпоинты')).toBeInTheDocument();
     expect(deleted).toBe(false);
+    finishDelete.resolve(undefined);
     await waitFor(() => {
       expect(deleted).toBe(true);
     });

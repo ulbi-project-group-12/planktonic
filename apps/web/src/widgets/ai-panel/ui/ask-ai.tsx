@@ -17,6 +17,7 @@ export function AskAi({ workspaceSlug }: { workspaceSlug: string }) {
       <AiRequestView
         requestId={ai.requestId}
         request={ai.request}
+        preview={ai.preview}
         unreachable={ai.unreachable}
         cancelling={ai.cancelling}
         cancelError={ai.cancelError}

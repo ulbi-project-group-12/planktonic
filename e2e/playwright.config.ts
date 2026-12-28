@@ -79,7 +79,9 @@ export default defineConfig({
       command: `pnpm --filter @app/web exec next dev -H 127.0.0.1 -p ${webPort}`,
       url: `http://127.0.0.1:${webPort}/login`,
       // The Next server reads sign-in availability from this api (UL-749).
-      env: { API_INTERNAL_URL: `http://127.0.0.1:${apiPort}` },
+      // "Suggest tasks" is hidden without the flag (UL-410). The stand has no AI provider: a test
+      // that asks the assistant answers for it (task-drafts-sign-out.spec.ts).
+      env: { API_INTERNAL_URL: `http://127.0.0.1:${apiPort}`, AI_PANEL_ENABLED: 'true' },
       timeout: 180_000,
       reuseExistingServer,
       stdout: 'pipe',

@@ -1,12 +1,15 @@
 'use client';
 
 import { type KeyboardEvent, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { ArrowDown, Pencil, Trash2, X } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH, type ThreadReplyResponse } from '@app/contracts';
 import { MessageRow, type MessageRowAction } from '@/entities/message';
+import { useLoadedProjects } from '@/entities/project';
 import { useWorkspaceMembers } from '@/entities/workspace';
-import { getApiErrorCode, hasApiStatus, useApiErrorText, useAuthMe } from '@/shared/api';
+import { SuggestTasks } from '@/features/create-task-from-message';
+import { getApiErrorCode, useApiErrorText, useAuthMe } from '@/shared/api';
 import { cn } from '@/shared/lib';
 import {
   Alert,
@@ -32,13 +35,16 @@ import {
   useSendReply,
   useThread,
   useThreadCatchUp,
+  useThreadUnavailable,
 } from '../model/thread';
+import { appendTaskToMessage } from '../model/messages';
 import {
   decodeMentions,
   encodeMentions,
   keepPresentPicks,
   type MentionPick,
 } from '../model/mention-input';
+import { useReadSince } from '../model/thread-read';
 import { useThreadFollow } from '../model/use-thread-follow';
 import { MessageComposer, type MentionSource } from './message-composer';
 
@@ -68,6 +74,13 @@ interface ThreadPanelProps {
   targetReplyId?: string | null;
   /** Whom the `@` suggestions of the reply composer offer: the channel's own (UL-841). */
   mentionSource?: MentionSource;
+  /**
+   * The project "Suggest tasks" creates in (UL-410); `null` where it is not offered: a DM, a group,
+   * or a deployment without the assistant.
+   */
+  suggestTasksIn?: string | null;
+  /** A private channel: the tasks show its discussion to the whole project. */
+  isPrivate?: boolean;
   /** The unfinished edit in this thread; `onEditChange` also works after the panel has closed. */
   editing: ReplyEdit | null;
   onEditChange: (change: (current: ReplyEdit | null) => ReplyEdit | null) => void;
@@ -89,9 +102,12 @@ export function ThreadPanel({
   canModerate,
   targetReplyId = null,
   mentionSource,
+  suggestTasksIn = null,
+  isPrivate = false,
   editing,
   onEditChange,
 }: ThreadPanelProps) {
+  const queryClient = useQueryClient();
   const t = useTranslations('chat.thread');
   const tFeed = useTranslations('chat.feed');
   const tCommon = useTranslations('common.actions');
@@ -112,6 +128,10 @@ export function ThreadPanel({
     panelRef.current?.focus({ preventScroll: true });
   }, []);
   const [deleting, setDeleting] = useState<ThreadReplyResponse | null>(null);
+  const unavailable = useThreadUnavailable(channelId, rootId, thread.error);
+  // A refusal takes the thread away, and a confirmation open for one of its replies with it: it must
+  // not come back with the thread.
+  if (unavailable && deleting) setDeleting(null);
   const memberNames = useMemo(
     () => new Map((members.data ?? []).map((member) => [member.userId, member.name])),
     [members.data],
@@ -124,7 +144,28 @@ export function ThreadPanel({
   const nameOf = (userId: string) => memberNames.get(userId) ?? tFeed('unknownAuthor');
 
   const replies = thread.data?.replies;
-  const { shownId: highlightedId, isSeeking } = useReplyTarget(thread, targetReplyId, panelRef);
+  const {
+    shownId: highlightedId,
+    isSeeking,
+    missing: targetMissing,
+    dismissMissing,
+  } = useReplyTarget({ channelId, rootId, thread, targetId: targetReplyId, panelRef });
+  const isNoticeGone = !targetMissing;
+  useEffect(() => {
+    if (!unavailable && !isNoticeGone) return undefined;
+    // What had the focus (the composer, the notice's button) may have gone, and Escape would no
+    // longer close the panel. Not at once: a dialog that closes gives the focus back a moment later,
+    // to a row that is not there any more.
+    const timer = setTimeout(() => {
+      const active = document.activeElement;
+      if (active === null || active === document.body) {
+        panelRef.current?.focus({ preventScroll: true });
+      }
+    });
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [unavailable, isNoticeGone]);
   // The feed's merge, reused: confirmed replies, then this client's unconfirmed ones. The row
   // types only need the fields replies share with channel messages.
   const rows = useMemo(
@@ -325,8 +366,12 @@ export function ThreadPanel({
     closeThread();
   };
 
+  // As in "Task from message": the flag marks project membership, the same people who may create
+  // tasks. A reader of the channel would spend an AI request on drafts the api then refuses.
+  const project = useLoadedProjects(workspaceSlug)?.find(({ key }) => key === suggestTasksIn);
+  const canCreateTasks = project?.canCreateChannel === true;
+
   const root = thread.data?.root;
-  const notFound = hasApiStatus(thread.error, 404) || hasApiStatus(thread.error, 403);
 
   return (
     <aside
@@ -344,6 +389,24 @@ export function ThreadPanel({
         <Typography as="h2" size="h4">
           {t('title')}
         </Typography>
+        {suggestTasksIn !== null ? (
+          <div className="ml-auto">
+            <SuggestTasks
+              workspaceSlug={workspaceSlug}
+              channelId={channelId}
+              rootId={rootId}
+              projectKey={suggestTasksIn}
+              shownTo={isPrivate ? (project?.name ?? suggestTasksIn) : null}
+              // As "Create task" in the feed: not for a deleted message or an archived channel. Nor
+              // once the thread is refused.
+              isOffered={canCreateTasks && root?.deletedAt === null && !isArchived && !unavailable}
+              onCreated={(task) => {
+                void appendTaskToMessage(queryClient, channelId, rootId, task);
+              }}
+              onClosed={() => panelRef.current?.focus({ preventScroll: true })}
+            />
+          </div>
+        ) : null}
         <Button
           type="button"
           variant="subtle"
@@ -366,16 +429,16 @@ export function ThreadPanel({
         >
           {/* Its own box, so that a reply that gets taller is noticed (`useThreadFollow`). */}
           <div ref={follow.contentRef} className="flex shrink-0 flex-col gap-1">
-            {thread.isPending ? (
+            {thread.isPending && !unavailable ? (
               <div className="flex justify-center py-6" role="status" aria-label={t('loading')}>
                 <Spinner />
               </div>
-            ) : thread.isError && !thread.data ? (
+            ) : unavailable || (thread.isError && !thread.data) ? (
               <div className="flex flex-col items-start gap-2 py-4">
                 <Typography color="text-secondary">
-                  {notFound ? t('notFound') : t('loadFailed')}
+                  {unavailable ? t('notFound') : t('loadFailed')}
                 </Typography>
-                {notFound ? null : (
+                {unavailable ? null : (
                   <Button
                     type="button"
                     variant="secondary"
@@ -423,6 +486,11 @@ export function ThreadPanel({
             ) : null}
           </div>
         </div>
+        <MissingReplyNotice
+          missing={targetMissing}
+          held={follow.isPressed}
+          onDismiss={dismissMissing}
+        />
         {follow.newCount > 0 ? (
           // Over the list, not in it: it must not move a row as it comes and goes.
           <div className="absolute bottom-3 left-1/2 flex w-max max-w-full -translate-x-1/2 flex-col items-center gap-1">
@@ -455,7 +523,7 @@ export function ThreadPanel({
           </div>
         ) : null}
       </div>
-      {root ? (
+      {root && !unavailable ? (
         <MessageComposer
           channelId={channelId}
           channelName=""
@@ -485,27 +553,93 @@ export function ThreadPanel({
   );
 }
 
+/** Why a linked reply is not highlighted, over the list so that its arrival moves no row. */
+function MissingReplyNotice({
+  missing,
+  held,
+  onDismiss,
+}: {
+  missing: boolean;
+  /** Something under it is being pressed: it waits, or it would take the click. */
+  held: boolean;
+  onDismiss: () => void;
+}) {
+  const tFeed = useTranslations('chat.feed');
+  const [shown, setShown] = useState(false);
+  if (shown !== missing && !(missing && held)) setShown(missing);
+  return (
+    // Always there: a live region that appears already filled is not reliably announced.
+    <div role="status">
+      {shown && missing ? (
+        <div className="absolute top-3 right-3 left-3 z-10 flex items-start gap-2 rounded-button border border-line bg-surface px-3 py-2 shadow-md">
+          <Typography size="caption" color="text-secondary" className="min-w-0 flex-1">
+            {tFeed('linkNotFound')}
+          </Typography>
+          <Button type="button" size="s" variant="subtle" className="shrink-0" onClick={onDismiss}>
+            {tFeed('linkNotFoundDismiss')}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 /**
  * Brings the reply a link names into view (UL-841): reads the thread's pages forward until it is
  * loaded, scrolls to it once and returns its id for the highlight, and whether it is still on the
- * way there. A failed page stops the search, and a reply that is not in the thread leaves the panel
- * as it is. The keyboard focus moves to the reply only from the panel itself, never away from where
- * the user has put it.
+ * way there. A failed page stops the search. The keyboard focus moves to the reply only from the
+ * panel itself, never away from where the user has put it.
+ *
+ * A reply that is not there is reported as missing only after a read asked since the link was opened
+ * has reached the end of the thread: `threadSeq` has no gaps and a deleted reply keeps its place, so
+ * there is none. A cached thread is read once more for that. The verdict stays with its link,
+ * whatever is read later, until the reply does come or the thread is refused.
  */
-function useReplyTarget(
-  {
+function useReplyTarget({
+  channelId,
+  rootId,
+  thread: {
     data,
     hasNextPage,
+    fetchStatus,
     isFetching,
     isFetchNextPageError,
     fetchNextPage,
-  }: ReturnType<typeof useThread>,
-  targetId: string | null,
-  panelRef: RefObject<HTMLElement | null>,
-): { shownId: string | null; isSeeking: boolean } {
+    refetch,
+  },
+  targetId,
+  panelRef,
+}: {
+  channelId: string;
+  rootId: string;
+  thread: ReturnType<typeof useThread>;
+  targetId: string | null;
+  panelRef: RefObject<HTMLElement | null>;
+}): {
+  shownId: string | null;
+  isSeeking: boolean;
+  missing: boolean;
+  dismissMissing: () => void;
+} {
   const [shownId, setShownId] = useState<string | null>(null);
   const found = data?.replies.some((reply) => reply.id === targetId) ?? false;
   const pending = targetId !== null && shownId !== targetId;
+  const { reads, isAnswered } = useReadSince(channelId, rootId, targetId);
+  const isAbsent = targetId !== null && data != null && !found && !hasNextPage;
+  const [verdict, setVerdict] = useState({ targetId, missing: false, dismissed: false });
+  let current =
+    verdict.targetId === targetId ? verdict : { targetId, missing: false, dismissed: false };
+  const missing = data != null && !found && (current.missing || (isAbsent && isAnswered));
+  if (missing !== current.missing) current = { ...current, missing };
+  if (current !== verdict) setVerdict(current);
+
+  const askedForRef = useRef<typeof reads | null>(null);
+  useEffect(() => {
+    // Once for a link: a read that fails says nothing, and starts no loop.
+    if (!isAbsent || isAnswered || fetchStatus !== 'idle' || askedForRef.current === reads) return;
+    askedForRef.current = reads;
+    void refetch();
+  }, [isAbsent, isAnswered, fetchStatus, reads, refetch]);
 
   useEffect(() => {
     if (!pending || found || !hasNextPage || isFetching || isFetchNextPageError) return;
@@ -536,6 +670,10 @@ function useReplyTarget(
     shownId: shownId === targetId ? shownId : null,
     // Not for ever: the reply may not be in the thread, or a page may not come.
     isSeeking: pending && (found || (hasNextPage && !isFetchNextPageError)),
+    missing: missing && !current.dismissed,
+    dismissMissing: () => {
+      setVerdict((previous) => ({ ...previous, dismissed: true }));
+    },
   };
 }
 
@@ -638,16 +776,21 @@ function ReplyDeleteDialog({
   const tCommon = useTranslations('common.actions');
   const errorText = useApiErrorText();
   const remove = useDeleteReply();
+  const isShown = reply !== null;
+  const { reset } = remove;
+  // Closed by a refusal of the thread: what came of this deletion is not told in the next dialog.
+  useEffect(() => {
+    if (!isShown) reset();
+  }, [isShown, reset]);
 
   const close = () => {
     if (remove.isPending) return;
-    remove.reset();
     onClose();
   };
 
   return (
     <Modal
-      isShown={reply !== null}
+      isShown={isShown}
       onClose={close}
       title={foreignAuthorName === undefined ? t('title') : t('othersTitle')}
       primaryAction={{
@@ -659,10 +802,7 @@ function ReplyDeleteDialog({
           remove.mutate(
             { channelId, rootId, replyId: reply.id },
             {
-              onSuccess: () => {
-                remove.reset();
-                onClose();
-              },
+              onSuccess: onClose,
             },
           );
         },

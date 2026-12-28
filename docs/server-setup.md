@@ -235,7 +235,7 @@ drop or edit a key once users have enrolled: change keys only by rotation, as de
 | `STICKY_COOKIE_SECURE`  | `true`                                                       | `true`                          |
 | `DOCKER_GID`            | `stat -c %g /var/run/docker.sock`                            | the same                        |
 | `ENABLE_PROTOTYPES`     | `true` (prototype and demo pages, UL-471)                    | empty: they answer 404          |
-| `AI_PANEL_ENABLED`      | empty (the AI panel, UL-401) until UL-397 sets `true`        | the same                        |
+| `AI_PANEL_ENABLED`      | empty (AI panel, thread tasks) until UL-397 sets `true`      | the same                        |
 | `APPLE_TEAM_ID`         | the Apple Team ID (UL-494, app links)                        | the same                        |
 | `ANDROID_CERT_SHA256`   | upload + Play App Signing + debug keys, comma-separated      | upload + Play App Signing keys  |
 | `MOBILE_LINKS_DEV_APPS` | `true` (also lists the `.staging` and `.dev` builds)         | empty                           |

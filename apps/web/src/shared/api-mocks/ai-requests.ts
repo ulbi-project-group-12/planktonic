@@ -1,4 +1,4 @@
-import { errorMessage } from '@app/contracts';
+import { type AiTaskDraft, errorMessage } from '@app/contracts';
 import type { RequestHandler } from 'msw';
 import {
   getAiRequestCancelMockHandler200,
@@ -129,6 +129,19 @@ export function aiQuotaExhaustedMock(): AiQuotaExhaustedResponse {
   };
 }
 
+/** What the assistant found in a thread (`TASKS`, UL-409); an assignee is a member of the project. */
+export function aiTaskDraftsMock(assigneeId: string | null = null): AiTaskDraft[] {
+  return [
+    {
+      title: 'Перенести запуск на пятницу',
+      description: 'Предупредить команду и поправить дату в плане.',
+      assigneeId,
+    },
+    { title: 'Дождаться ревью миграции', description: '', assigneeId: null },
+    { title: 'Обновить инструкцию', description: 'Раздел про откат.', assigneeId: null },
+  ];
+}
+
 const alreadyFinished: AiRequestCancel409 = {
   statusCode: 409,
   code: 'ai.request_already_finished',
@@ -169,5 +182,27 @@ export function aiRequestHandlers(scenario: AiRequestMockScenario): RequestHandl
           ...aiRequestMock('cancelled'),
           id: params.requestId,
         })),
+  ];
+}
+
+/**
+ * The handlers of a finished `TASKS` request: `[]` when the thread holds no work, `null` when its
+ * author can no longer read the thread, so the api hides the result.
+ */
+export function aiTaskDraftsHandlers(drafts: AiTaskDraft[] | null): RequestHandler[] {
+  return [
+    getAiRequestGetMockHandler200(({ params }) => ({
+      ...aiRequestMock('done'),
+      id: params.requestId,
+      kind: 'TASKS',
+      // The api's own English line, as `ai-requests` answers it; a screen shows its own words.
+      result: drafts && {
+        text: 'Task drafts',
+        sufficient: drafts.length > 0,
+        citations: [],
+        taskDrafts: drafts,
+      },
+    })),
+    ...aiRequestHandlers('queued'),
   ];
 }

@@ -7,8 +7,8 @@ import { Bell, Check, CheckCheck } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import {
   applyNotificationRead,
+  notificationHref,
   NotificationRow,
-  notificationView,
   useNotifications,
 } from '@/entities/notification';
 import {
@@ -150,13 +150,13 @@ export function NotificationCenter({ className }: { className?: string }) {
       <>
         <ul aria-label={t('title')} className="flex flex-col">
           {items.map((item) => {
-            const href = notificationView(item.type).href(item);
+            const href = notificationHref(item);
             return (
               <li key={item.id} className="flex items-start gap-1">
                 {href === undefined ? (
                   // Still a menu item: arrows reach it and Radix scrolls it into view, so a
-                  // keyboard user can read every row. Selecting it does nothing; UL-344 decides
-                  // what opening a row does, while this ticket's check button reads it.
+                  // keyboard user can read every row. Selecting it does nothing: there is nowhere
+                  // safe to open, and the check button remains the explicit read action.
                   <DropdownItem
                     id={`${rowId}-${item.id}`}
                     className="h-auto min-w-0 flex-1 cursor-default items-start py-2"
@@ -173,7 +173,18 @@ export function NotificationCenter({ className }: { className?: string }) {
                     id={`${rowId}-${item.id}`}
                     className="h-auto min-w-0 flex-1 items-start py-2"
                   >
-                    <Link href={href}>
+                    <Link
+                      href={href}
+                      onClick={() => {
+                        // Opening must not wait for the read answer; the answer or the realtime
+                        // event extinguishes the row and the badge when it arrives (UL-343/344).
+                        readOne(item);
+                      }}
+                      onAuxClick={(event) => {
+                        // A middle click opens it in a new tab and sends no `click`.
+                        if (event.button === 1) readOne(item);
+                      }}
+                    >
                       <NotificationRow item={item} />
                       {item.readAt === null ? <span className="sr-only">{t('unread')}</span> : null}
                     </Link>
