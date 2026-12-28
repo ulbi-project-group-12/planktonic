@@ -787,7 +787,7 @@ describe('MessagesRepository.delete', () => {
   });
 });
 
-describe('the AI search index (UL-389)', () => {
+describe('the AI search index (UL-388, UL-389)', () => {
   const access = {
     canRead: () => true,
     canSend: () => true,
@@ -811,7 +811,7 @@ describe('the AI search index (UL-389)', () => {
         { user_id: PROJECT, role: 'MEMBER' },
       ],
       [{ role: 'MEMBER' }],
-      [{ user_id: PROJECT }],
+      ...(type === 'DM' ? [[{ user_id: PROJECT }]] : []),
     ];
     const deleteMany = vi.fn().mockResolvedValue({ count: 0 });
     const $executeRaw = vi.fn().mockResolvedValue(0);
@@ -819,10 +819,12 @@ describe('the AI search index (UL-389)', () => {
       $queryRaw: mockQueryRaw([
         [{ ...channels?.[0], type, project_id: type === 'PUBLIC' ? PROJECT : null }],
         ...(type === 'PUBLIC' ? rest : direct),
-        [{ body: before, body_text: before }],
+        // The next read of an edit, and of a send.
+        [{ body: before, body_text: before, last_seq: stored.seq ?? 1n }],
       ]),
       $executeRaw,
       message: {
+        create: vi.fn().mockResolvedValue({ ...row, ...stored }),
         updateMany: vi.fn().mockResolvedValue({ count }),
         findUnique: vi.fn().mockResolvedValue({ ...row, ...stored }),
       },
@@ -831,7 +833,7 @@ describe('the AI search index (UL-389)', () => {
       standupAnswer: { deleteMany },
     };
     const repository = setup(
-      vi.fn(),
+      vi.fn().mockResolvedValue(null),
       vi.fn((callback: (tx: unknown) => Promise<unknown>) => callback(tx)),
     );
     return { tx, $executeRaw, repository };
@@ -839,6 +841,42 @@ describe('the AI search index (UL-389)', () => {
 
   beforeEach(() => {
     outbox.add.mockClear();
+  });
+
+  it.each(['PUBLIC', 'PRIVATE'])(
+    'queues the windows of a new message of a %s channel with it',
+    async (type) => {
+      const { tx, repository } = transaction(type, { seq: 9007199254740993n });
+
+      await expect(
+        repository.create(CHANNEL, AUTHOR, KEY, 'hello', () => true),
+      ).resolves.toMatchObject({ created: true });
+
+      expect(outbox.add.mock.calls).toEqual([
+        [tx, 'ai.index.windows', { channelId: CHANNEL, seq: '9007199254740993' }],
+      ]);
+    },
+  );
+
+  it.each(['DM', 'GROUP'])('queues nothing for a new message of a %s', async (type) => {
+    await expect(
+      transaction(type).repository.create(CHANNEL, AUTHOR, KEY, 'hello', () => true),
+    ).resolves.toMatchObject({ created: true });
+    expect(outbox.add).not.toHaveBeenCalled();
+  });
+
+  it('queues nothing for a refused send and for a retry of a stored one', async () => {
+    await expect(
+      transaction('PUBLIC').repository.create(CHANNEL, AUTHOR, KEY, 'hello', () => false),
+    ).resolves.toBe('forbidden');
+    const retry = setup(
+      vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce(row),
+      vi.fn().mockRejectedValue(uniqueViolation),
+    );
+    await expect(retry.create(CHANNEL, AUTHOR, KEY, 'hello', () => true)).resolves.toMatchObject({
+      created: false,
+    });
+    expect(outbox.add).not.toHaveBeenCalled();
   });
 
   it('removes the rows and queues the windows with the delete', async () => {

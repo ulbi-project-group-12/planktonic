@@ -614,6 +614,8 @@ describe('a message edited or deleted after indexing (UL-389)', () => {
 
     const event = await stand.prisma.outbox.findFirstOrThrow({
       where: { type: 'ai.index.windows' },
+      // The one of the change: each send wrote one, too.
+      orderBy: { id: 'desc' },
     });
     await run('reindex-windows', event.payload as Data);
     const after = await search(f, DEFAULT_AUTHOR_ID);

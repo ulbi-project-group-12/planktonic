@@ -288,6 +288,24 @@ describe('ThreadsService.update and delete', () => {
     expect(result).toMatchObject({ id: reply.id, parentId: ROOT, threadSeq: 1, version: 2 });
   });
 
+  it('spends the edit limit it shares with channel messages, and stores nothing over it (UL-388)', async () => {
+    enforce.mockRejectedValue(new HttpException('rate_limited', 429));
+    const service = await setup();
+
+    await expect(
+      service.update(CHANNEL, ROOT, reply.id, AUTHOR, 'edited', 1),
+    ).rejects.toMatchObject({ status: 429 });
+    expect(enforce).toHaveBeenCalledExactlyOnceWith('message.edit', AUTHOR);
+    expect(update).not.toHaveBeenCalled();
+
+    enforce.mockClear();
+    can.mockResolvedValue(false);
+    await expect(
+      service.update(CHANNEL, ROOT, reply.id, AUTHOR, 'edited', 1),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(enforce).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['not_found', NotFoundException],
     ['forbidden', ForbiddenException],

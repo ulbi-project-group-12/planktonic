@@ -134,7 +134,7 @@ export class ThreadsService {
    * Edits one of the caller's own replies under `rootId`, atomically on `version`, with the same
    * access rules and answers as a channel message edit (`MessagesService.update`): `404` for an
    * unreadable channel or a reply that is not under this root, `403 message.edit_forbidden`, `409`
-   * on a stale version.
+   * on a stale version, `429` over the edit limit that both share.
    */
   async update(
     channelId: string,
@@ -152,6 +152,7 @@ export class ThreadsService {
       }
       throw apiError(403, 'message.edit_forbidden');
     }
+    await this.limits.enforce('message.edit', userId);
     const result = await this.messages.update(
       channelId,
       replyId,

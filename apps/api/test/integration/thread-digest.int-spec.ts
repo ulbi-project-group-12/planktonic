@@ -132,7 +132,8 @@ async function reply({ channelId, rootId }: Team, userId: string, body = 'hello'
 async function relay() {
   const { mention, digest } = processors();
   const rows = await stand.prisma.outbox.findMany({
-    where: { processedAt: null },
+    // The root wrote an event for the AI search index as well.
+    where: { processedAt: null, type: { not: 'ai.index.windows' } },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
   });
   for (const { id, type, payload } of rows) {
@@ -472,7 +473,10 @@ describe('thread digests (UL-347)', () => {
     };
     await send();
     await send();
-    const events = await stand.prisma.outbox.findMany({ orderBy: { id: 'desc' } });
+    const events = await stand.prisma.outbox.findMany({
+      where: { type: 'thread.reply.created' },
+      orderBy: { id: 'desc' },
+    });
     expect(events).toHaveLength(2);
     const { digest } = processors();
     for (const { id, payload } of events) {

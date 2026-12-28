@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { AI_INDEX_BLOCK, OUTBOX_EVENTS } from '../../../core/outbox/outbox-events.js';
 import { AI_EMBED_MAX_INPUT_CHARS } from '../ai-embedder.js';
 import {
   AI_CHUNK_MESSAGE_CHARS,
+  AI_WINDOW_STEP,
   buildChannelChunks,
   windowEnd,
   type WindowMessage,
@@ -44,6 +46,20 @@ describe('windowSeqs', () => {
 });
 
 describe('windowsOfSeq', () => {
+  it('gives the same windows to all messages whose events share a job (UL-388)', () => {
+    expect(AI_INDEX_BLOCK).toBe(BigInt(AI_WINDOW_STEP));
+    const idOf = OUTBOX_EVENTS['ai.index.windows'].deduplication!;
+    for (let lastSeq = 1n; lastSeq <= 45n; lastSeq += 1n) {
+      const windows = new Map<string, bigint[]>();
+      for (let seq = 1n; seq <= lastSeq; seq += 1n) {
+        const { id } = idOf({ channelId: 'c', seq: String(seq) });
+        expect(windowsOfSeq(seq, lastSeq)).toEqual(windows.get(id) ?? windowsOfSeq(seq, lastSeq));
+        windows.set(id, windowsOfSeq(seq, lastSeq));
+      }
+      expect(windows.size).toBe(Math.ceil(Number(lastSeq) / AI_WINDOW_STEP));
+    }
+  });
+
   it.each([
     [1, 1, [1n]],
     [5, 5, [1n]],

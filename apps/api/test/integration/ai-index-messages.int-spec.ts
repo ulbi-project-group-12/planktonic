@@ -112,13 +112,15 @@ async function post(channelId: string, body: string, userId?: string): Promise<s
   return ((await response.json()) as { id: string }).id;
 }
 
-/** A channel with `count` messages, all of them in the index. */
+/** A channel with `count` messages, all of them in the index, and no event. */
 async function indexed(count: number): Promise<{ channelId: string; ids: string[] }> {
   const channelId = await createChannel(stand.prisma);
   const ids: string[] = [];
   for (let n = 1; n <= count; n += 1) ids.push(await post(channelId, textOf(n)));
   await index(channelId);
   for (const [at, id] of ids.entries()) await expectIndexed(id, textOf(at + 1));
+  // Those of the sends (UL-388, ai-index-queue.int-spec.ts).
+  await stand.prisma.outbox.deleteMany();
   return { channelId, ids };
 }
 

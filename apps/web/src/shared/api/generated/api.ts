@@ -15833,7 +15833,13 @@ export const messagesUpdate = async (
 export const getMessagesUpdateMutationKey = () => ['messagesUpdate'] as const;
 
 export const getMessagesUpdateMutationOptions = <
-  TError = ErrorType<MessagesUpdate400 | MessagesUpdate403 | MessagesUpdate404 | MessagesUpdate409>,
+  TError = ErrorType<
+    | MessagesUpdate400
+    | MessagesUpdate403
+    | MessagesUpdate404
+    | MessagesUpdate409
+    | RateLimitedResponse
+  >,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -15871,7 +15877,11 @@ export const getMessagesUpdateMutationOptions = <
 export type MessagesUpdateMutationResult = NonNullable<Awaited<ReturnType<typeof messagesUpdate>>>;
 export type MessagesUpdateMutationBody = MessagesUpdateBody;
 export type MessagesUpdateMutationError = ErrorType<
-  MessagesUpdate400 | MessagesUpdate403 | MessagesUpdate404 | MessagesUpdate409
+  | MessagesUpdate400
+  | MessagesUpdate403
+  | MessagesUpdate404
+  | MessagesUpdate409
+  | RateLimitedResponse
 >;
 export type MessagesUpdateMutationVariables = {
   channelId: string;
@@ -15880,7 +15890,13 @@ export type MessagesUpdateMutationVariables = {
 };
 
 export const useMessagesUpdate = <
-  TError = ErrorType<MessagesUpdate400 | MessagesUpdate403 | MessagesUpdate404 | MessagesUpdate409>,
+  TError = ErrorType<
+    | MessagesUpdate400
+    | MessagesUpdate403
+    | MessagesUpdate404
+    | MessagesUpdate409
+    | RateLimitedResponse
+  >,
   TContext = unknown,
 >(
   options?: {
@@ -20827,7 +20843,9 @@ export const threadsUpdate = async (
 export const getThreadsUpdateMutationKey = () => ['threadsUpdate'] as const;
 
 export const getThreadsUpdateMutationOptions = <
-  TError = ErrorType<ThreadsUpdate400 | ThreadsUpdate403 | ThreadsUpdate404 | ThreadsUpdate409>,
+  TError = ErrorType<
+    ThreadsUpdate400 | ThreadsUpdate403 | ThreadsUpdate404 | ThreadsUpdate409 | RateLimitedResponse
+  >,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -20865,7 +20883,7 @@ export const getThreadsUpdateMutationOptions = <
 export type ThreadsUpdateMutationResult = NonNullable<Awaited<ReturnType<typeof threadsUpdate>>>;
 export type ThreadsUpdateMutationBody = ThreadsUpdateBody;
 export type ThreadsUpdateMutationError = ErrorType<
-  ThreadsUpdate400 | ThreadsUpdate403 | ThreadsUpdate404 | ThreadsUpdate409
+  ThreadsUpdate400 | ThreadsUpdate403 | ThreadsUpdate404 | ThreadsUpdate409 | RateLimitedResponse
 >;
 export type ThreadsUpdateMutationVariables = {
   channelId: string;
@@ -20875,7 +20893,9 @@ export type ThreadsUpdateMutationVariables = {
 };
 
 export const useThreadsUpdate = <
-  TError = ErrorType<ThreadsUpdate400 | ThreadsUpdate403 | ThreadsUpdate404 | ThreadsUpdate409>,
+  TError = ErrorType<
+    ThreadsUpdate400 | ThreadsUpdate403 | ThreadsUpdate404 | ThreadsUpdate409 | RateLimitedResponse
+  >,
   TContext = unknown,
 >(
   options?: {

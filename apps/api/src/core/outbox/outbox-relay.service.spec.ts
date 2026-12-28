@@ -71,6 +71,39 @@ describe('OutboxRelayService.relay', () => {
     ]);
   });
 
+  it("adds with the route's deduplication, or without it when the payload does not parse", async () => {
+    const channelId = '0193a4f2-7c1d-7b3e-8f00-123456789abc';
+    const change = (id: string, payload: unknown): OutboxRow => ({
+      id,
+      type: 'ai.index.windows',
+      payload,
+    });
+    const { addBulk, service } = setup([
+      [change('a', { channelId, seq: '12' }), change('b', { channelId, seq: 'twelve' })],
+    ]);
+
+    await expect(service.relay()).resolves.toBe(2);
+
+    const { options } = OUTBOX_EVENTS['ai.index.windows'];
+    expect(options).toMatchObject({ delay: 30_000 });
+    expect(addBulk).toHaveBeenCalledExactlyOnceWith([
+      {
+        name: 'reindex-windows',
+        data: { channelId, seq: '12' },
+        opts: {
+          ...options,
+          deduplication: { id: `ai-windows:${channelId}:11`, keepLastIfActive: true },
+          jobId: 'a',
+        },
+      },
+      {
+        name: 'reindex-windows',
+        data: { channelId, seq: 'twelve' },
+        opts: { ...options, jobId: 'b' },
+      },
+    ]);
+  });
+
   it('runs another batch while a full one came back, and stops at a short one', async () => {
     const full = Array.from({ length: OUTBOX_RELAY_BATCH }, (_, i) => row(`r${String(i)}`));
     const { relayBatch, service } = setup([full, [row('last')]]);
