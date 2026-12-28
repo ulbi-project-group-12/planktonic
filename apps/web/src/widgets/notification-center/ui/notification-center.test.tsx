@@ -10,7 +10,7 @@ import {
   PROJECT_REMOVED_EVENT,
 } from '@app/contracts';
 import { subscribeToChannelAccess } from '@/entities/channel';
-import { applyNotificationNew } from '@/entities/notification';
+import { applyNotificationNew, applyNotificationRead } from '@/entities/notification';
 import { type AppSocket } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import {
@@ -384,6 +384,86 @@ describe('NotificationCenter (UL-341)', () => {
       visibleText: 'Ann assigned you WEB-7: Fix {login}',
       hiddenText: 'A task you can no longer see',
     });
+  });
+
+  it.each([
+    [
+      'a channel',
+      CHANNEL_REMOVED_EVENT,
+      { channelIds: [CHANNEL] },
+      mention('00000000-0000-7000-8000-00000000010b'),
+      'Ann mentioned you in #general',
+    ],
+    [
+      'a project',
+      PROJECT_REMOVED_EVENT,
+      { workspaceSlug: 'team', projectKey: 'WEB', removedAt: '2026-12-28T10:00:00.000Z' },
+      taskItem('task_assigned', { id: '00000000-0000-7000-8000-00000000010c' }),
+      'Ann assigned you WEB-7: Fix {login}',
+    ],
+  ])(
+    'keeps the names of %s hidden when the reread fails and a read event follows (UL-1043)',
+    async (_case, event, payload, visible, visibleText) => {
+      serve({ items: [visible], nextCursor: null });
+      const user = userEvent.setup();
+      const { queryClient } = renderWithApi(<NotificationCenter />);
+      await user.click(screen.getByRole('button', { name: 'Notifications' }));
+      expect(await screen.findByText(visibleText)).toBeInTheDocument();
+      const access = accessEvents(queryClient);
+      try {
+        serve('error');
+        access.emit(event, payload);
+        expect(await screen.findByText('Could not load notifications.')).toBeInTheDocument();
+
+        act(() => {
+          applyNotificationRead(queryClient, { id: visible.id, readAt: new Date().toISOString() });
+        });
+
+        expect(await screen.findByText(/you can no longer see/)).toBeInTheDocument();
+        expect(screen.queryByText(visibleText)).not.toBeInTheDocument();
+      } finally {
+        access.stop();
+      }
+    },
+  );
+
+  it('reads the older page after a reread that is still running (UL-1043)', async () => {
+    const visible = mention('00000000-0000-7000-8000-00000000010d');
+    // A name only the reread knows: the row hidden in place would still say Ann.
+    const hidden = { ...visible, message: null, actor: { id: ANN, name: 'Anna' } };
+    const older = mention('00000000-0000-7000-8000-00000000010a', {
+      actor: { id: ANN, name: 'Olga' },
+    });
+    const reread = Promise.withResolvers<undefined>();
+    let first = true;
+    server.use(
+      http.get('*/api/notifications', async ({ request }) => {
+        if (new URL(request.url).searchParams.has('cursor')) {
+          return HttpResponse.json({ items: [older], nextCursor: null });
+        }
+        if (!first) await reread.promise;
+        const items = [first ? visible : hidden];
+        first = false;
+        return HttpResponse.json({ items, nextCursor: visible.id });
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(<NotificationCenter />);
+    await user.click(screen.getByRole('button', { name: 'Notifications' }));
+    expect(await screen.findByText('Ann mentioned you in #general')).toBeInTheDocument();
+    const access = accessEvents(queryClient);
+    try {
+      access.emit(CHANNEL_REMOVED_EVENT, { channelIds: [CHANNEL] });
+      await user.click(screen.getByRole('menuitem', { name: 'Show older' }));
+      reread.resolve(undefined);
+
+      expect(await screen.findByText('Olga mentioned you in #general')).toBeInTheDocument();
+      expect(
+        screen.getByText('Anna mentioned you in a channel you can no longer see'),
+      ).toBeInTheDocument();
+    } finally {
+      access.stop();
+    }
   });
 
   it('lists the rows of an api that does not know `task` yet (UL-345)', async () => {

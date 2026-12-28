@@ -104,6 +104,14 @@ export function NotificationCenter({ className }: { className?: string }) {
   };
 
   const label = count > 0 ? t('triggerUnread', { count }) : t('trigger');
+  // A press during a reread waits for it: a next page would cancel it and keep the older rows.
+  const loadMore = async () => {
+    if (notifications.isRefetching) {
+      const { isSuccess } = await notifications.refetch({ cancelRefetch: false });
+      if (!isSuccess) return;
+    }
+    await notifications.fetchNextPage();
+  };
   const items = notifications.data?.pages.flatMap((page) => page.items) ?? [];
   const readOne = (item: (typeof items)[number]) => {
     if (item.readAt === null) markRead.mutate({ id: item.id });
@@ -218,7 +226,7 @@ export function NotificationCenter({ className }: { className?: string }) {
               onSelect={(event) => {
                 // Keep the center open while the older page loads.
                 event.preventDefault();
-                void notifications.fetchNextPage();
+                void loadMore();
               }}
             >
               {notifications.isFetchingNextPage ? <Spinner size="s" /> : null}

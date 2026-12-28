@@ -235,6 +235,58 @@ export function refetchNotificationList(queryClient: QueryClient): Promise<void>
     .then(() => undefined);
 }
 
+/** The lost project, named as its task rows name it. */
+interface LostProject {
+  workspaceSlug: string;
+  projectKey: string;
+}
+
+/** The row as the server lists it once its message is closed to the reader. */
+function withoutMessage(item: NotificationItem): NotificationItem {
+  const { channelId, rootMessageId } = item.payload;
+  const payload = item.type === 'thread_replies' ? { channelId, rootMessageId } : item.payload;
+  return { ...item, payload, message: null };
+}
+
+/**
+ * Hides at once what the loaded rows name of these channels (lower-case ids), then reads the list
+ * again. Not the reread alone: it may fail or be replaced by "load more", and the next live change
+ * of the list would show the old names again (UL-1043).
+ */
+export function dropNotificationsOfChannels(
+  queryClient: QueryClient,
+  channelIds: readonly string[],
+): Promise<void> {
+  return hideRows(queryClient, (item) =>
+    item.message && channelIds.includes(item.message.channelId.toLowerCase())
+      ? withoutMessage(item)
+      : item,
+  );
+}
+
+/** The same for the task rows of a project; its channels come with `channel:removed`. */
+export function dropNotificationsOfProject(
+  queryClient: QueryClient,
+  { workspaceSlug, projectKey }: LostProject,
+): Promise<void> {
+  return hideRows(queryClient, (item) =>
+    item.task?.workspaceSlug === workspaceSlug && item.task.projectKey === projectKey
+      ? { ...item, payload: {}, actor: null, task: null }
+      : item,
+  );
+}
+
+function hideRows(
+  queryClient: QueryClient,
+  hide: (item: NotificationItem) => NotificationItem,
+): Promise<void> {
+  queryClient.setQueriesData<InfiniteData<ListNotificationsResponse>>(
+    { predicate: isNotificationListQuery },
+    (data) => data && mapItems(data, hide),
+  );
+  return refetchNotificationList(queryClient);
+}
+
 /**
  * Every connect invalidates the count and the list: events missed while the socket was down are
  * lost (at most once), so only a fresh read knows what came in. The count read is cancelled first,

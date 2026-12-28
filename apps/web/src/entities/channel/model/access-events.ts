@@ -42,7 +42,10 @@ import {
   sessionStore,
   type StandupRunDetail,
 } from '@/shared/api';
-import { refetchNotificationList } from '@/entities/notification/@x/channel';
+import {
+  dropNotificationsOfChannels,
+  dropNotificationsOfProject,
+} from '@/entities/notification/@x/channel';
 import { dropTaskPullRequests, taskMentionKeys } from '@/entities/task/@x/channel';
 
 const CONVERSATION_LIST_KEY = /^\/api\/workspaces\/[^/]+\/(direct-messages|group-conversations)$/;
@@ -260,7 +263,7 @@ export function onChannelsLost(queryClient: QueryClient, listener: LostListener)
  * results (UL-854) at once, and so do the names and the count of their standup days (UL-374); a
  * closed thread of a standup day goes too. The pull requests of open task cards are dropped and read
  * again (UL-333): a lost channel may be the one that decides who sees the repository. The open
- * notification center reads again too: its rows hide what the server no longer returns (UL-1043).
+ * notification center lets go of their names at once and reads again too (UL-1043).
  * The server already stopped sending their messages; this only tidies the UI.
  */
 export function applyChannelRemoved(queryClient: QueryClient, payload: unknown): Promise<void> {
@@ -270,7 +273,7 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
     return Promise.resolve();
   }
   const ids = parsed.data.channelIds.map((id) => id.toLowerCase());
-  const notifications = refetchNotificationList(queryClient);
+  const notifications = dropNotificationsOfChannels(queryClient, ids);
   for (const listener of lostListeners.get(queryClient) ?? []) listener(ids);
   const isLostChannel = (key: string) =>
     ids.some((id) => key.toLowerCase().endsWith(`/channels/${id}`));
@@ -693,8 +696,8 @@ export function applyProjectChanged(queryClient: QueryClient, payload: unknown):
  * this tab opened after that (UL-300). So the open pages of the project itself, which may hold typed
  * text, ask first. Only a success keeps them: a refusal, any other failure, or no answer within
  * `ACCESS_ANSWER_LIMIT_MS` clears them; a later `project:added` proves the removal past and ends the
- * check. Everything else is cleared at once. The open notification center reads again too: the
- * server decides which task and message rows it may still fill in (UL-1043).
+ * check. Everything else is cleared at once. The task rows of the open notification center let go of
+ * their names at once and are read again too (UL-1043).
  */
 export function applyProjectRemoved(queryClient: QueryClient, payload: unknown): Promise<void> {
   const parsed = ProjectRemovedEvent.safeParse(payload);
@@ -744,7 +747,7 @@ export function applyProjectRemoved(queryClient: QueryClient, payload: unknown):
   ])
     .then(() => {
       queryClient.removeQueries({ predicate: isInactiveProtected });
-      const notifications = refetchNotificationList(queryClient);
+      const notifications = dropNotificationsOfProject(queryClient, parsed.data);
       return Promise.all([
         queryClient.resetQueries({ predicate: isActiveProtected }),
         queryClient.invalidateQueries({ predicate: (query) => asked.has(query) }),
