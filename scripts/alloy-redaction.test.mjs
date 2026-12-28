@@ -65,9 +65,12 @@ function problems(text) {
   const services = new Map();
   let section = '';
   let service = '';
+  let inCommand = false;
   for (const line of text.split('\n').map((raw) => raw.replace(/(^|\s)#.*$/, ''))) {
     section = /^([\w-]+):/.exec(line)?.[1] ?? section;
-    service = /^ {2}([\w.-]+):/.exec(line)?.[1] ?? service;
+    // A line at a service's indent or above ends the service: a name not read here is no name.
+    if (/^ {0,2}\S/.test(line)) service = /^ {2}(['"]?)([\w.-]+)\1:/.exec(line)?.[2] ?? '';
+    if (/^ {0,4}[^\s-]/.test(line)) inCommand = /^ {4}command:\s*$/.test(line);
     if (/TRAEFIK_ACCESSLOG/i.test(line)) {
       found.push(`${service}: set the access log by command flags, not by the environment`);
     }
@@ -76,11 +79,13 @@ function problems(text) {
     }
     if (!/--accesslog/i.test(line)) continue;
     const flag = FLAG_LINE.exec(line)?.[2];
-    if (!flag || section !== 'services') {
-      found.push(`${service}: write each access log flag as its own "- --…" line of the service`);
+    if (!flag || section !== 'services' || !service || !inCommand) {
+      found.push(`${service}: write each access log flag as its own "- --…" line of a command`);
       continue;
     }
-    services.set(service, [...(services.get(service) ?? []), flag.toLowerCase()]);
+    // Flag names ignore case; a value is taken as written.
+    const read = flag.replace(/^[^=]+/, (name) => name.toLowerCase());
+    services.set(service, [...(services.get(service) ?? []), read]);
   }
   for (const [name, flags] of services) {
     // Any access log option turns the log on, `--accesslog.format=json` alone too.
@@ -143,6 +148,7 @@ describe("Traefik's access log in the compose files", () => {
       command('--accesslog=true', ...drop, '--accesslog.fields.headers.names.Referer=keep'),
       // The pair of one service does not cover another.
       `${command('--accesslog=true', ...drop)}  other:\n    command:\n      - --accesslog=true\n`,
+      `${command('--accesslog=true', ...drop)}  '123':\n    command:\n      - --accesslog=true\n`,
       compose('    command: ["--accesslog=true"]'),
       compose('    command: --accesslog=true'),
       compose('    environment:', '      TRAEFIK_ACCESSLOG: "true"'),
@@ -150,6 +156,18 @@ describe("Traefik's access log in the compose files", () => {
       command('--configfile=/etc/traefik/static.yml'),
       compose('    volumes:', '      - ./traefik.yml:/etc/traefik/traefik.yml:ro'),
       compose('    volumes:', '      - ./infra/traefik:/etc/traefik:ro'),
+      // Only `drop` as documented: the value's case is not assumed to be free.
+      command('--accesslog=true', drop[0].replace('=drop', '=DROP'), drop[1]),
+      // A service whose name this reader does not know, after one that is set up well.
+      `${command('--accesslog=true', ...drop)}  ? other\n  :\n    command:\n      - --accesslog=true\n`,
+      // Flags outside `command` reach no Traefik.
+      [
+        command('--accesslog=true'),
+        '    x-log-flags:',
+        ...drop.map((flag) => `      - ${flag}`),
+        '',
+      ].join('\n'),
+      `x-log-flags:\n  - ${drop[0]}\n${command('--accesslog=true', ...drop)}`,
     ]) {
       assert.notDeepEqual(problems(text), [], text);
     }

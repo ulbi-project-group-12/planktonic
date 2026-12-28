@@ -495,8 +495,9 @@ so the commands of "Metrics" start them, and `scripts/check-logs.sh` checks them
 - **Structured metadata**, not labels: `requestId` and `userId` of the api's request record
   (`req.requestId`, `req.userId`). They are stored with each line, are not indexed, and are
   filtered after the selector. Never make them labels: every value would be a new stream.
-- **The line is kept as written** (Alloy only cuts a query string from Traefik's `RequestPath`,
-  as a second layer: Traefik already writes none, see below), so LogQL's `| json` reaches every field (`msg`,
+- **The line is kept as written** (except that Alloy cuts a query string from Traefik's
+  `RequestPath`; a Traefik recreated with the flags of [Traefik's access log](#traefiks-access-log)
+  writes none, and Alloy stays as a second layer), so LogQL's `| json` reaches every field (`msg`,
   `res_statusCode`, `responseTime`, `req_url`, ...).
 - **Retention:** 14 days (`limits_config.retention_period`); the compactor deletes older chunks
   every 10 minutes, with a 2-hour delay. Loki keeps logs forever without it. There is no size
@@ -510,12 +511,14 @@ so the commands of "Metrics" start them, and `scripts/check-logs.sh` checks them
 
 Both Traefiks (the edge's and each stack's) run with
 `--accesslog.fields.queryparameters.defaultmode=drop` and
-`--accesslog.fields.headers.defaultmode=drop` (UL-842).
+`--accesslog.fields.headers.defaultmode=drop` (UL-842). A running Traefik gets them only when it
+is recreated (below). Until then its own log still records the query, and Alloy cuts it before
+Loki.
 
 `scripts/alloy-redaction.test.mjs` reads every compose file of the repository and fails when a
 service that sets an access log flag (other than `--accesslog=false` alone) lacks one of the two,
-gives one of them another value or keeps a header by name; when such a flag is not on its own
-`- --…` line; and when Traefik is set up by a `TRAEFIK_ACCESSLOG…` variable in the file,
+gives one of them a value other than `drop` or keeps a header by name; when such a flag is not on
+its own `- --…` line of the service's `command`; and when Traefik is set up by a `TRAEFIK_ACCESSLOG…` variable in the file,
 `--configfile` or a mounted static config. It does not see what a server's `.env` or a file
 outside the repository adds.
 
@@ -1337,7 +1340,8 @@ Not done in the repository: these steps need the server, DNS and the firewall.
   Traefik could reach them (it already holds the Docker socket, see above).
 - The S3 CORS rule (`-s3.allowedOrigins`) allows every method for the app's origin, not only
   `PUT` and `GET`; each still needs a signed URL.
-- Traefik's access log holds no query strings or headers ("Logs" → "Traefik's access log"), but
+- Once recreated with the drop flags ([Traefik's access log](#traefiks-access-log)), Traefik logs
+  no query strings or headers, but
   Cloudflare sees every address in full and the api's own log keeps most query parameters. Never
   put a token in a query string.
 - No TLS, rate limit or security headers at the edge yet: UL-163 and later tickets.

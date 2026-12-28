@@ -118,7 +118,7 @@ user and link ids, never the token, the code or the address.
   own log and the proxy in front of the server). The web checks it once more before following it.
 - The letter has a link `APP_PUBLIC_URL/login/link#<token>` and a 6-digit code. The token sits in
   the URL **fragment**, which browsers never send to a server, so it reaches no access log
-  (Traefik logs the path only, see [prod-compose.md](prod-compose.md#logs)), no `Referer` and no
+  ([Traefik's log](prod-compose.md#traefiks-access-log) keeps the path only once recreated), no `Referer` and no
   analytics. The page reads it, removes it from the address bar and spends it only when the user
   presses **Sign in** (`POST /api/auth/email-link/verify {token}`), so a mail scanner that opens links cannot use it.
 - The code goes to the same route as `{email, code}`.
