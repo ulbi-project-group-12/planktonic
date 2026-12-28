@@ -5,7 +5,8 @@
     "validation": {
       "titleRequired": "Enter a task title",
       "titleTooLong": "Title must be {max} characters or fewer",
-      "descriptionTooLong": "Description must be {max} characters or fewer"
+      "descriptionTooLong": "Description must be {max} characters or fewer",
+      "projectRequired": "Select a project for the task"
     }
   },
   "create": {
@@ -14,7 +15,20 @@
     "failed": "Couldn’t create the task",
     "titlePlaceholder": "What needs to be done",
     "descriptionPlaceholder": "Details, links or acceptance criteria",
-    "submit": "Create task"
+    "submit": "Create task",
+    "created": "Task {key} created",
+    "openTask": "Open",
+    "creating": "Creating the task",
+    "unclearTitle": "The task may already be created",
+    "unclear": "No clear answer came. You can create it again: until this page is reloaded, the same task won’t be created twice.",
+    "unclearEdited": "No clear answer came about the earlier version. If it is already created, this one won’t be, and you will see that here.",
+    "unclearClosed": "No clear answer came. If you create it again, there won’t be a second one.",
+    "earlierTitle": "An earlier version is already created",
+    "earlier": "It is {key}. This version was not created. To change the task, open it. If you create now, this becomes a separate task.",
+    "openEarlier": "Open {key} in a new tab",
+    "earlierHidden": "You can’t open that task any more. This version was not created. If you create now, it becomes a separate task.",
+    "earlierClosed": "The changed version was not created.",
+    "kept": "Your text is kept: choose “New task” in the tasks of {project}."
   },
   "list": {
     "loading": "Loading tasks",
@@ -97,13 +111,10 @@
     "title": "Task from message",
     "project": "Project",
     "projectPlaceholder": "Select a project",
-    "projectRequired": "Select a project for the task",
     "noProjects": "There is no project in this workspace where you can create tasks.",
     "loadingProjects": "Loading projects",
-    "failed": "Couldn’t create the task",
-    "created": "Task {key} created",
-    "openTask": "Open",
-    "projectsFailed": "Couldn’t load projects"
+    "projectsFailed": "Couldn’t load projects",
+    "kept": "Your text is kept: choose “Create task” on that message."
   },
   "aiDrafts": {
     "open": "Suggest tasks",

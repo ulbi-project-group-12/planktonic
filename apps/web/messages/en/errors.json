@@ -299,7 +299,8 @@
       "move_neighbor_invalid": "The place where the card should land changed. Reload the board.",
       "move_neighbors_not_adjacent": "The place where the card should land changed. Reload the board.",
       "attachment_invalid": "This file cannot be attached: it was not uploaded by you for this task, is not ready yet or is already attached.",
-      "attachment_not_found": "The file is not attached to the task."
+      "attachment_not_found": "The file is not attached to the task.",
+      "client_request_id_reused": "This task was already created with other content."
     },
     "voice": {
       "unavailable": "Voice rooms are not available on this server.",

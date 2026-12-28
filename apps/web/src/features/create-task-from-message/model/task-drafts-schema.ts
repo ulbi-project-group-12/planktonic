@@ -3,7 +3,6 @@ import { taskFormSchema } from '@/entities/task';
 
 /** One row of the drafts form: the fields of any other new task, plus whether to create it. */
 export const draftTaskSchema = taskFormSchema.extend({
-  description: taskFormSchema.shape.description.unwrap(),
   create: z.boolean(),
   assigneeId: z.uuid().nullable(),
 });
