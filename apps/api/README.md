@@ -1087,9 +1087,10 @@ hour (`message.edit`), replies included.
 
 These changes are not indexed until another change in the block or `ai reindex-channel`: those of a
 job that failed for good (an outage of over an hour, a refused key, a spent quota, more than 3
-crashes) or ended `DISABLED`, and a new name of a person or a channel, which writes no event. The edit
-limit does not bound the bill, `AI_SHARED_EMBED_TPD` does: one busy person can use up the day's share
-of the indexing, and what is left waits for the next UTC day.
+crashes, a text still changing at the 8th attempt) or ended `DISABLED`, and a new name of a person or
+a channel, which writes no event. The edit limit does not bound the bill, `AI_SHARED_EMBED_TPD` does:
+one busy person can use up the day's share of the indexing, and what is left waits for the next UTC
+day.
 
 The price: until that job has run, the other messages of those windows (up to 19 in each) are not
 found by the vector search, except through a neighbouring window. That takes half a minute, or up to a
@@ -1101,7 +1102,7 @@ search must show the text of the live messages, never `content`.
 All of this needs every api and every worker to run a version with UL-389, so set the `EMBED_*`
 variables only then. An older api accepts an edit or a deletion and leaves the old text in
 `ai_chunks`, without an event; an older worker can take a `reindex-windows` job from the shared queue
-and drop it. A later start of the newer version repairs neither. After a rollback, or a deploy that
+and drop it, or (before UL-388) end it `PARTIAL` while a text is still changing. A later start of the newer version repairs neither. After a rollback, or a deploy that
 mixed the versions while something was indexed, run `ai reindex-channel` for every indexed channel
 once only the newer version runs
 ([docs/platform-admin.md](../../docs/platform-admin.md#index-a-channel-for-the-ai-search)).
