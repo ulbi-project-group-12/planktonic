@@ -447,11 +447,17 @@ The api's own series (UL-173, UL-174, UL-818, UL-906), on every replica:
   offset already trimmed (UL-906). The replica had fallen more than about 1 000 entries behind and
   closed its sockets, so that the clients catch up. One right after Redis lost its data is a false
   alarm; steady growth means that the replica is too slow or keeps losing Redis.
+- `search_timeouts_total` (counter, no labels): message searches ended by their 3 s limit and
+  answered `422 search.timeout` (UL-907).
+
+Postgres runs with its default of 100 connections. An api replica opens at most 13 (10, and 3 for
+the message search only), the worker 10: 36 in all, 72 while a deploy runs the old and the new
+containers side by side. GlitchTip has its own on the same server.
 
 The dashboard "App by instance" (`infra/grafana/dashboards/app.json`) shows the first three per
 replica, with an `instance` variable: up, open connections, request rate, request p95, 5xx share,
-send p95 and send rate. The counters of failed session checks and of stream laps have no panel yet:
-query them in Prometheus.
+send p95 and send rate. The counters of failed session checks, of stream laps and of search
+timeouts have no panel yet: query them in Prometheus.
 
 `scripts/check-metrics.sh` asks Prometheus from inside its container and exits 0 only when
 every target is UP, `EXPECTED_API_REPLICAS` (default 2) api replicas are scraped as separate

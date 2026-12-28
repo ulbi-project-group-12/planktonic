@@ -19,9 +19,13 @@ import {
   postReply,
 } from './support/http.js';
 import { searchHelpers } from './support/search.js';
-import { useStand } from './support/stand.js';
+import { NO_RATE_LIMITS, useStand } from './support/stand.js';
 
-const stand = useStand({ instances: ['test-api-1'], realtime: false });
+const stand = useStand({
+  instances: ['test-api-1'],
+  realtime: false,
+  rateLimits: NO_RATE_LIMITS,
+});
 
 const { fixture, member, privateChannel, send, searchRaw, search, foundIds } = searchHelpers(stand);
 

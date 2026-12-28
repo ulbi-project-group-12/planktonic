@@ -1,7 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { type ChannelType, Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
+import { isPoolWaitTimeout, isQueryTimeout } from '../../core/prisma/query-limits.js';
+import { SEARCH_LIMITS_TOKEN, type SearchLimits } from '../../core/prisma/search-limits.js';
+import { SearchPrismaService } from '../../core/prisma/search-prisma.service.js';
 import { findMentionNames } from '../messages/mention-names.repository.js';
+import { type SearchBudget, SearchBusyError, SearchTimeoutError } from './search-budget.js';
 
 /** One found message with what a result row shows: its channel and author. */
 
@@ -70,6 +74,9 @@ function headlineOf(text: Prisma.Sql, query: string): Prisma.Sql {
   END, ${ANGLE_STAND_INS}, ${ANGLE_BRACKETS})`;
 }
 
+/** How much later than the real limits Prisma's own transaction limits end. */
+const BACKSTOP_MS = 1000;
+
 /** Where the previous page ended: its last hit's rank and id. */
 export interface SearchKeyset {
   rank: number;
@@ -102,7 +109,48 @@ export interface MessageSearch {
  */
 @Injectable()
 export class SearchRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    /** Only for the queries of `bounded`; lookups stay on the pool of the app. */
+    private readonly searchPrisma: SearchPrismaService,
+    @Inject(SEARCH_LIMITS_TOKEN) private readonly limits: Pick<SearchLimits, 'poolWaitMs'>,
+  ) {}
+
+  /**
+   * Runs one search query on the search pool, cut off by Postgres when the budget ends (UL-907).
+   * The limit is local to the transaction, so the connection goes back to the pool without it.
+   * The time spent waiting for a connection counts too: the budget is read again once it is there.
+   * `settings` (more `set_config` columns) go into the same statement, so they take no time of
+   * their own between the reading of the budget and the query.
+   */
+  private async bounded<T>(
+    budget: SearchBudget,
+    run: (tx: Prisma.TransactionClient) => Promise<T>,
+    settings: Prisma.Sql = Prisma.empty,
+  ): Promise<T> {
+    // Both limits of Prisma are only a backstop, so they end later than the ones that matter.
+    const options = {
+      maxWait: this.limits.poolWaitMs + BACKSTOP_MS,
+      timeout: budget.next() + BACKSTOP_MS,
+    };
+    try {
+      const result = await this.searchPrisma.$transaction(async (tx) => {
+        await tx.$queryRaw`
+          SELECT set_config('statement_timeout', ${String(budget.next())}, true)${settings}`;
+        return run(tx);
+      }, options);
+      budget.check();
+      return result;
+    } catch (error) {
+      if (isQueryTimeout(error)) {
+        throw new SearchTimeoutError('The database did not finish the search', { cause: error });
+      }
+      if (isPoolWaitTimeout(error)) {
+        throw new SearchBusyError('No free search connection', { cause: error });
+      }
+      throw error;
+    }
+  }
 
   findWorkspaceBySlug(slug: string) {
     return this.prisma.workspace.findUnique({ where: { slug }, select: { id: true } });
@@ -148,11 +196,11 @@ export class SearchRepository {
    * the expensive part, so it must never run for rows the `LIMIT` drops.
    */
   private page(
+    client: Pick<Prisma.TransactionClient, '$queryRaw'>,
     hits: Prisma.Sql,
     after: SearchKeyset | null,
     take: number,
     headlineQuery: string | null,
-    client: Pick<Prisma.TransactionClient, '$queryRaw'> = this.prisma,
   ) {
     const afterKeyset =
       after === null
@@ -193,11 +241,15 @@ export class SearchRepository {
   async headlines(
     hits: readonly { id: string; text: string }[],
     query: string,
+    budget: SearchBudget,
   ): Promise<Map<string, string>> {
-    const rows = await this.prisma.$queryRaw<{ id: string; headline: string }[]>`
-      SELECT t.id, ${headlineOf(Prisma.sql`t.text`, query)} AS headline
-      FROM unnest(${hits.map((hit) => hit.id)}::uuid[], ${hits.map((hit) => hit.text)}::text[])
-        AS t(id, text)`;
+    const rows = await this.bounded(
+      budget,
+      (tx) => tx.$queryRaw<{ id: string; headline: string }[]>`
+        SELECT t.id, ${headlineOf(Prisma.sql`t.text`, query)} AS headline
+        FROM unnest(${hits.map((hit) => hit.id)}::uuid[], ${hits.map((hit) => hit.text)}::text[])
+          AS t(id, text)`,
+    );
     return new Map(rows.map(({ id, headline }) => [id, headline]));
   }
 
@@ -213,21 +265,24 @@ export class SearchRepository {
    * `@@`. A query of stop words only gives an empty tsquery, which matches nothing: an empty page,
    * not an error.
    */
-  async searchMessages(search: MessageSearch): Promise<MessageHitRow[]> {
+  async searchMessages(search: MessageSearch, budget: SearchBudget): Promise<MessageHitRow[]> {
     const { readableChannelIds, text, after, take } = search;
     if (readableChannelIds.length === 0) return [];
-    return this.page(
-      Prisma.sql`
-        SELECT m.id, m.seq, m.channel_id, m.author_id, m.body, m.body_text, m.created_at, m.edited_at,
-               ts_rank_cd(m.search_tsv, query.tsquery) AS rank
-        FROM messages m,
-             (SELECT websearch_to_tsquery('russian', ${text}) AS tsquery) query
-        WHERE ${this.accessible(search)}
-          ${this.filters(search)}
-          AND m.search_tsv @@ query.tsquery`,
-      after,
-      take,
-      text,
+    return this.bounded(budget, (tx) =>
+      this.page(
+        tx,
+        Prisma.sql`
+          SELECT m.id, m.seq, m.channel_id, m.author_id, m.body, m.body_text, m.created_at, m.edited_at,
+                 ts_rank_cd(m.search_tsv, query.tsquery) AS rank
+          FROM messages m,
+               (SELECT websearch_to_tsquery('russian', ${text}) AS tsquery) query
+          WHERE ${this.accessible(search)}
+            ${this.filters(search)}
+            AND m.search_tsv @@ query.tsquery`,
+        after,
+        take,
+        text,
+      ),
     );
   }
 
@@ -253,15 +308,18 @@ export class SearchRepository {
    *
    * Same access conditions as the full-text branch, first (`accessible`).
    */
-  async searchMessagesBySimilarity(search: MessageSearch): Promise<MessageHitRow[]> {
+  async searchMessagesBySimilarity(
+    search: MessageSearch,
+    budget: SearchBudget,
+  ): Promise<MessageHitRow[]> {
     const { readableChannelIds, text, after, take } = search;
     if (readableChannelIds.length === 0) return [];
-    return this.prisma.$transaction(async (tx) => {
-      // `true`: local to this transaction, so no other query on the pooled connection sees it.
-      await tx.$queryRaw`
-        SELECT set_config('pg_trgm.word_similarity_threshold', ${WORD_SIMILARITY_THRESHOLD}, true)`;
-      return this.page(
-        Prisma.sql`
+    return this.bounded(
+      budget,
+      (tx) =>
+        this.page(
+          tx,
+          Prisma.sql`
           SELECT m.id, m.seq, m.channel_id, m.author_id, m.body, m.body_text, m.created_at, m.edited_at,
                  word_similarity(${text}::text, m.body_text) AS rank
           FROM messages m
@@ -269,11 +327,12 @@ export class SearchRepository {
             ${this.filters(search)}
             AND numnode(websearch_to_tsquery('russian', ${text})) > 0
             AND ${text}::text <% m.body_text`,
-        after,
-        take,
-        null,
-        tx,
-      );
-    });
+          after,
+          take,
+          null,
+        ),
+      // `true`: local to this transaction, so no other query on the pooled connection sees it.
+      Prisma.sql`, set_config('pg_trgm.word_similarity_threshold', ${WORD_SIMILARITY_THRESHOLD}, true)`,
+    );
   }
 }

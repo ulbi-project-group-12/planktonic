@@ -39,14 +39,15 @@ export default nest({ tsconfigRootDir: import.meta.dirname });
 
 nest() keys on file names, so follow them. `.ts` stands for any module extension here.
 
-| File                                                       | Role                                   | May import                   |
-| ---------------------------------------------------------- | -------------------------------------- | ---------------------------- |
-| `*.controller.ts`, `*.gateway-handlers.ts`, `*.gateway.ts` | HTTP / WS adapter                      | services, contracts          |
-| `*.service.ts` (and all other code, `scripts/` too)        | business rules                         | repositories, other services |
-| `*.repository.ts`                                          | the only Prisma access and raw SQL     | Prisma, `src/core/prisma`    |
-| `src/core/prisma/prisma.service.ts`                        | `PrismaService` (extends PrismaClient) | the generated client         |
+| File                                                       | Role                                                  | May import                   |
+| ---------------------------------------------------------- | ----------------------------------------------------- | ---------------------------- |
+| `*.controller.ts`, `*.gateway-handlers.ts`, `*.gateway.ts` | HTTP / WS adapter                                     | services, contracts          |
+| `*.service.ts` (and all other code, `scripts/` too)        | business rules                                        | repositories, other services |
+| `*.repository.ts`                                          | the only Prisma access and raw SQL                    | Prisma, `src/core/prisma`    |
+| `src/core/prisma/prisma.service.ts`                        | `PrismaService` (extends PrismaClient)                | the generated client         |
+| `src/core/prisma/search-prisma.service.ts`                 | `SearchPrismaService`, the pool of the message search | the generated client         |
 
-What is rejected:
+What is rejected (every rule for `PrismaService` holds for `SearchPrismaService` too):
 
 - In adapters: any import of `@prisma/*`, `.prisma/*`, a `generated/prisma` path, `prisma.service`,
   `src/core/prisma` or a `*.repository` module, any imported name `PrismaService` or

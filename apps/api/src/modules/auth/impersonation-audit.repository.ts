@@ -1,7 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import type { ImpersonationActor } from '../../core/access/actor-context.js';
+import { ActorContext, type ImpersonationActor } from '../../core/access/actor-context.js';
+import type { ImpersonationRefusals } from '../../core/access/impersonation-refusals.js';
 import { AuditService } from '../../core/audit/audit.service.js';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
+import type { AuthRequest } from './auth.request.js';
+import { impersonatedRequest } from './impersonated-request.js';
 
 export interface ImpersonatedRequest {
   method: string;
@@ -22,11 +25,19 @@ export interface ImpersonatedRequest {
  * fails the request). Records name the route template and the resource ids, never texts.
  */
 @Injectable()
-export class ImpersonationAuditor {
+export class ImpersonationAuditor implements ImpersonationRefusals {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
   ) {}
+
+  /** For guards of core, which know the request only as the session AuthGuard admitted. */
+  async refused(request: AuthRequest, code: string): Promise<void> {
+    const impersonation = ActorContext.impersonation();
+    if (!impersonation || !request.user) return;
+    const facts = impersonatedRequest(request);
+    await this.record(impersonation, request.user.id, 'refused', facts, code);
+  }
 
   async record(
     impersonation: ImpersonationActor,

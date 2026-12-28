@@ -301,6 +301,9 @@ export const ERROR_MESSAGES = {
   'voice.unavailable': 'Voice rooms are unavailable',
   'voice.channel_archived': 'The channel is archived: its voice room is closed',
 
+  // The search was cut off by its time limit (UL-907): a narrower one may finish.
+  'search.timeout': 'The search took too long',
+
   // The AI assistant (UL-383). `ai.queue_timeout`, `ai.generation_failed` and `ai.provider_*` end
   // a request in ERROR (`AiRequest.error`); the others are answers of the `/ai/requests` routes.
   // `ai.disabled` (the admin's switch `ai.enabled`, UL-868) is both.

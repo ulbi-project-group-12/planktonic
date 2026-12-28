@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 import type { SearchMessagesResponse } from '@app/contracts';
 import { applyChannelRemoved } from '@/entities/channel';
+import { createQueryClient } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { SearchResults } from './search-results';
@@ -140,6 +141,34 @@ describe('SearchResults', () => {
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
+
+  it.each([
+    [422, 'search.timeout', 'The search took too long. Add a word, or choose a channel or dates.'],
+    [429, 'request.rate_limited', 'You are going too fast. Try again in a few seconds.'],
+  ])(
+    'says why a %i refused the search and repeats it only on a press',
+    async (status, code, text) => {
+      const request = vi.fn();
+      server.use(
+        http.get(URL_PATTERN, () => {
+          request();
+          return request.mock.calls.length === 1
+            ? HttpResponse.json({ statusCode: status, code, message: 'refused' }, { status })
+            : HttpResponse.json(page({ items: [hit(1)] }));
+        }),
+      );
+      // The app's own client, which repeats a 5xx by itself.
+      renderWithApi(<SearchResults workspaceSlug={SLUG} q="deploy" />, {
+        queryClient: createQueryClient(),
+      });
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(request).toHaveBeenCalledTimes(1);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      expect(await screen.findByText('deploy note 1')).toBeInTheDocument();
+      expect(request).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it('loads the next page with the cursor of the previous one', async () => {
     const cursors: (string | null)[] = [];
