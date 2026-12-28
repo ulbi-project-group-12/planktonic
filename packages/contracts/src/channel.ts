@@ -92,6 +92,12 @@ export type OpenDirectMessageResponse = z.infer<typeof OpenDirectMessageResponse
  */
 export const GROUP_CONVERSATION_MAX_OTHER_PARTICIPANTS = 49;
 
+/**
+ * `clientRequestId` makes the call idempotent (UL-1038): a repeat with the same id and people returns
+ * the group made by the first call, and the same id with other people is refused
+ * (`GroupConversationKeyUsedResponseSchema`). Without it, or with `null`, which generated clients may
+ * send for an unset field, every call makes a new group: two groups of the same people are fine.
+ */
 export const CreateGroupConversationRequestSchema = z.object({
   userIds: z
     .array(z.uuid())
@@ -100,6 +106,7 @@ export const CreateGroupConversationRequestSchema = z.object({
     .refine((ids) => new Set(ids.map((id) => id.toLowerCase())).size === ids.length, {
       message: 'Select distinct participants',
     }),
+  clientRequestId: z.uuid().nullish(),
 });
 
 export type CreateGroupConversationRequest = z.infer<typeof CreateGroupConversationRequestSchema>;
@@ -107,6 +114,21 @@ export type CreateGroupConversationRequest = z.infer<typeof CreateGroupConversat
 export const CreateGroupConversationResponseSchema = OpenDirectMessageResponseSchema;
 
 export type CreateGroupConversationResponse = z.infer<typeof CreateGroupConversationResponseSchema>;
+
+/**
+ * The key of the request has already made a group, and not one this request can open: it was made of
+ * other people, or its author has left it since. `channelId` is that group while the author can read
+ * it, so that a client can say which one exists.
+ */
+export const GroupConversationKeyUsedResponseSchema = HttpErrorResponse.extend({
+  statusCode: z.literal(409),
+  code: z.literal('channel.client_request_id_reused'),
+  channelId: z.uuidv7().nullable(),
+});
+
+export type GroupConversationKeyUsedResponse = z.infer<
+  typeof GroupConversationKeyUsedResponseSchema
+>;
 
 /** `GET /api/workspaces/:slug/direct-messages`: the caller's DMs in the workspace, newest first. */
 export const ListDirectMessagesResponseSchema = z.array(

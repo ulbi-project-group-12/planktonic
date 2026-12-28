@@ -45,9 +45,15 @@ describe('createAttemptStore', () => {
     await fail('two', error);
     expect(attempts.get('message')).toMatchObject({ content: 'two', unanswered: ['one', 'two'] });
 
-    expect(await succeed('two')).toEqual({ status: 'created', created: 'stored' });
+    expect(await succeed('two')).toEqual({
+      status: 'created',
+      created: 'stored',
+      isShown: false,
+    });
     expect(new Set(keys).size).toBe(1);
     expect(attempts.get('message')).toBeUndefined();
+    const now = performance.now();
+    vi.spyOn(performance, 'now').mockReturnValue(now + 1_000);
     await succeed('two');
     expect(new Set(keys).size).toBe(2);
   });
@@ -98,6 +104,23 @@ describe('createAttemptStore', () => {
     expect(keys).toHaveLength(2);
     clock.mockReturnValue(now + 1_000);
     expect(await succeed('two')).toMatchObject({ status: 'created' });
+  });
+
+  it('ignores a press right after a success, and makes another thing on a later one', async () => {
+    const { attempts, keys, save, succeed } = setup();
+    const now = performance.now();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(now);
+    expect(await succeed('one')).toMatchObject({ status: 'created' });
+    // The form is still there while it closes, and the attempt is gone.
+    expect(attempts.get('message')).toBeUndefined();
+    expect(await succeed('one')).toBeNull();
+    expect(keys).toHaveLength(1);
+    // Another form is not held back.
+    await save('one', () => Promise.resolve('stored'), 'another message');
+    expect(keys).toHaveLength(2);
+    clock.mockReturnValue(now + 1_000);
+    expect(await succeed('one')).toMatchObject({ status: 'created' });
+    expect(new Set(keys).size).toBe(3);
   });
 
   it('does not hold back a press of the next session', async () => {

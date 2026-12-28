@@ -387,6 +387,8 @@ describe('SearchService.searchMessages', () => {
         'deploy',
         BUDGET,
       );
+      // The very budget of the search before it, not a new 3 s (UL-907).
+      expect(headlines.mock.calls[0]?.[2]).toBe(searchMessages.mock.calls[0]?.[1]);
       expect(page.items.map((hit) => [hit.id, hit.text])).toEqual([
         [first.id, 'deploy @Ann'],
         [plain.id, 'deploy 2'],

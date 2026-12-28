@@ -302,6 +302,19 @@ describe('SearchRepository within its limits (UL-907)', () => {
     );
   });
 
+  it('does not take a transaction that could not start for a time limit', async () => {
+    const { postgres, repository, budget } = await open();
+    // The connection is there, but BEGIN gets no answer within Prisma's `maxWait`.
+    postgres.answer = async ({ sql }) => {
+      if (sql.startsWith('BEGIN')) await sleep(1500);
+      return 'ok';
+    };
+    const error: unknown = await repository
+      .searchMessages(SEARCH, budget())
+      .catch((e: unknown) => e);
+    expect(error).toMatchObject({ code: 'P2028' });
+  });
+
   it('closes its connections in the last shutdown phase', async () => {
     const { postgres, client, repository, budget } = await open();
     postgres.answer = after(() => sleep(200));

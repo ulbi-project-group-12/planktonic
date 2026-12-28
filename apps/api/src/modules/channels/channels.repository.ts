@@ -20,6 +20,15 @@ export interface ChannelRow {
   archivedAt: Date | null;
 }
 
+/** A group found by the client's key of its creation (UL-1038). */
+export interface KeyedGroupRow {
+  id: string;
+  type: ChannelType;
+  workspaceId: string;
+  projectId: string | null;
+  clientRequestHash: string | null;
+}
+
 /** The caller's read pointer, unread count and unread mentions of a listed channel (UL-229/236). */
 export interface UnreadRow {
   lastReadSeq: bigint;
@@ -209,10 +218,31 @@ export class ChannelsRepository {
     }
   }
 
+  /**
+   * The group this author made under the client's key (UL-1038), in whichever workspace. Never call it
+   * inside the transaction that failed on the key: Postgres has aborted that one.
+   */
+  findGroupByClientRequestId(
+    createdById: string,
+    clientRequestId: string,
+  ): Promise<KeyedGroupRow | null> {
+    return this.prisma.channel.findUnique({
+      where: { createdById_clientRequestId: { createdById, clientRequestId } },
+      select: { id: true, type: true, workspaceId: true, projectId: true, clientRequestHash: true },
+    });
+  }
+
+  /**
+   * Creates a group of the author and the chosen people. Of two simultaneous requests with one
+   * `clientRequestId` the second waits at the unique index and, once the first commits, rejects with
+   * its violation and stores nothing. The service then reads the group of the first
+   * (`findGroupByClientRequestId`).
+   */
   createGroupConversation(
     workspaceId: string,
     actorId: string,
     selectedUserIds: readonly string[],
+    key?: { clientRequestId: string; clientRequestHash: string },
   ) {
     const creatorId = actorId.toLowerCase();
     const participants = [
@@ -232,6 +262,7 @@ export class ChannelsRepository {
           workspaceId,
           createdById: creatorId,
           type: ChannelType.GROUP,
+          ...key,
           members: {
             create: participants.map((userId) => ({ userId, role: ChannelRole.MEMBER })),
           },

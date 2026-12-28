@@ -218,6 +218,7 @@ export const ErrorCode = {
   channelmember_role_change_forbidden: 'channel.member_role_change_forbidden',
   channellast_admin: 'channel.last_admin',
   channelupdate_forbidden: 'channel.update_forbidden',
+  channelclient_request_id_reused: 'channel.client_request_id_reused',
   messageclient_msg_id_reused: 'message.client_msg_id_reused',
   messagesend_forbidden: 'message.send_forbidden',
   messagenot_found: 'message.not_found',

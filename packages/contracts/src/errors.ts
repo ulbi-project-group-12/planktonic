@@ -255,6 +255,8 @@ export const ERROR_MESSAGES = {
   'channel.member_role_change_forbidden': 'Changing this channel member role is forbidden',
   'channel.last_admin': 'The last channel admin cannot be demoted',
   'channel.update_forbidden': 'Channel update forbidden',
+  'channel.client_request_id_reused':
+    'clientRequestId was already used to create a group conversation',
 
   'message.client_msg_id_reused': 'clientMsgId was already used in another channel',
   'message.send_forbidden': 'Message sending forbidden',

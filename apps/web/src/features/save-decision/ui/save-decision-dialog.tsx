@@ -258,7 +258,8 @@ export function SaveDecisionDialog({
           <Button type="button" variant="secondary" onClick={close}>
             {tCommon('actions.cancel')}
           </Button>
-          <Button type="submit" loading={submitting}>
+          {/* A closed window stays for its animation: a press in it must not save another decision. */}
+          <Button type="submit" loading={submitting} disabled={!isShown}>
             {t('save.submit')}
           </Button>
         </div>

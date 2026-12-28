@@ -11,6 +11,7 @@ import {
   ChannelDetailsResponseSchema,
   CreateChannelRequestSchema,
   CreateGroupConversationRequestSchema,
+  GroupConversationKeyUsedResponseSchema,
   GROUP_CONVERSATION_MAX_OTHER_PARTICIPANTS,
   ListChannelInvitesResponseSchema,
   ListDirectMessagesResponseSchema,
@@ -188,6 +189,37 @@ describe('group conversation creation (UL-182)', () => {
   it('accepts at least two distinct participant UUIDs', () => {
     const body = { userIds: [borisId, veraId] };
     expect(CreateGroupConversationRequestSchema.parse(body)).toEqual(body);
+  });
+
+  it('takes a request key, and its absence from older clients', () => {
+    const request = { userIds: [borisId, veraId] };
+    const clientRequestId = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+    expect(CreateGroupConversationRequestSchema.parse({ ...request, clientRequestId })).toEqual({
+      ...request,
+      clientRequestId,
+    });
+    expect(
+      CreateGroupConversationRequestSchema.safeParse({ ...request, clientRequestId: null }).success,
+    ).toBe(true);
+    expect(
+      CreateGroupConversationRequestSchema.safeParse({ ...request, clientRequestId: 'again' })
+        .success,
+    ).toBe(false);
+  });
+
+  it('names the earlier group in the refusal of a used key, or none', () => {
+    const refusal = {
+      statusCode: 409,
+      code: 'channel.client_request_id_reused',
+      message: 'Used',
+      error: 'Conflict',
+    };
+    for (const channelId of [borisId, null]) {
+      expect(
+        GroupConversationKeyUsedResponseSchema.safeParse({ ...refusal, channelId }).success,
+      ).toBe(true);
+    }
+    expect(GroupConversationKeyUsedResponseSchema.safeParse(refusal).success).toBe(false);
   });
 
   it.each([
