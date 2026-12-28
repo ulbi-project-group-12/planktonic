@@ -121,7 +121,7 @@ export const SlowServer: Story = {
             async ({ params, request }) => {
               const { toColumnId, beforeId, version } = await request.json();
               await delay(2000);
-              if (params.taskKey === 'WEB-7') return refuse(503, 'server.unavailable');
+              if (params.taskKey === 'WEB-7') return refuse(503, 'server.internal');
               const cards = current.columns.flatMap(({ tasks }) => tasks);
               const card = cards.find(({ key }) => key === params.taskKey);
               if (!card || params.taskKey === 'WEB-2') return refuse(409, 'task.version_conflict');

@@ -1310,7 +1310,7 @@ describe('moving without waiting for the server (UL-298)', () => {
   });
 
   const noAnswer: MoveAnswer = () => HttpResponse.error();
-  const unavailable = refusal(503, 'server.unavailable');
+  const unavailable = refusal(503, 'server.internal');
   const conflict = refusal(409, 'task.version_conflict');
   /** Done, but the answer never comes. */
   const lostAnswer: MoveAnswer = async (sent, api) => {
@@ -1824,10 +1824,11 @@ describe('moving without waiting for the server (UL-298)', () => {
       // The right comes back before the first move is answered.
       await act(() => queryClient.invalidateQueries());
       await shows('To do', ['Task 1', 'Task 2']);
+      // Only a read asked from now on may show more: this one is not answered.
+      server.use(http.get(boardUrl, () => new Promise<never>(() => undefined)));
       await answerNext(late);
 
-      await settled(queryClient);
-      expect(titles('To do')).toEqual(late === accepted ? ['Task 2'] : ['Task 1', 'Task 2']);
+      expect(titles('To do')).toEqual(['Task 1', 'Task 2']);
       expect(sentKeys(api)).toEqual(['WEB-1']);
       expect(alerts()).toEqual([]);
       expect(screen.getByRole('status')).toBeEmptyDOMElement();
