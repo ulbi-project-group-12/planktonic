@@ -273,8 +273,8 @@ a time and check `/api/health`.
   the newer api knows (for example the daily one for sign-in codes, UL-924) does not count while a
   replica of the previous version answers: for the minutes of a deploy, or for as long as a rollback
   stays; the older limits still apply. Nor does such a replica know a request key that only the newer
-  api takes (saving a decision, UL-1037; creating a group conversation, UL-1038): a repeat after a
-  lost answer can make a second one.
+  api takes (saving a decision, UL-1037; creating a group conversation, UL-1038; creating a task,
+  UL-1022): a repeat after a lost answer can make a second one.
 - **The first deploy with UL-906** shortens the shared Socket.IO stream from about 10 000 entries to
   1 000 as soon as a new api replica publishes. An old replica that is more than 1 000 entries behind
   then skips events without noticing. Its clients catch up when it stops and they reconnect, so the

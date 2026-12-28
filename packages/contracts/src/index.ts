@@ -197,6 +197,8 @@ export {
   TaskTitleSchema,
   type TaskVersionConflictResponse,
   TaskVersionConflictResponseSchema,
+  type TaskKeyUsedResponse,
+  TaskKeyUsedResponseSchema,
   UPDATE_TASK_FIELDS,
   type UpdateTaskRequest,
   UpdateTaskRequestSchema,

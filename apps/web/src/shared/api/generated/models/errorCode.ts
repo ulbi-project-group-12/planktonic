@@ -163,6 +163,7 @@ export const ErrorCode = {
   taskread_forbidden: 'task.read_forbidden',
   taskwrite_forbidden: 'task.write_forbidden',
   taskversion_conflict: 'task.version_conflict',
+  taskclient_request_id_reused: 'task.client_request_id_reused',
   tasksource_message_forbidden: 'task.source_message_forbidden',
   taskchecklist_item_not_found: 'task.checklist_item_not_found',
   taskchecklist_full: 'task.checklist_full',

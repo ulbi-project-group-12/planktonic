@@ -805,6 +805,7 @@ import type {
   TaskCreate401,
   TaskCreate403,
   TaskCreate404,
+  TaskCreate409,
   TaskCreateBody,
   TaskFilesAttach201,
   TaskFilesAttach400,
@@ -12597,7 +12598,7 @@ export const taskCreate = async (
 export const getTaskCreateMutationKey = () => ['taskCreate'] as const;
 
 export const getTaskCreateMutationOptions = <
-  TError = ErrorType<TaskCreate400 | TaskCreate401 | TaskCreate403 | TaskCreate404>,
+  TError = ErrorType<TaskCreate400 | TaskCreate401 | TaskCreate403 | TaskCreate404 | TaskCreate409>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -12635,13 +12636,13 @@ export const getTaskCreateMutationOptions = <
 export type TaskCreateMutationResult = NonNullable<Awaited<ReturnType<typeof taskCreate>>>;
 export type TaskCreateMutationBody = TaskCreateBody;
 export type TaskCreateMutationError = ErrorType<
-  TaskCreate400 | TaskCreate401 | TaskCreate403 | TaskCreate404
+  TaskCreate400 | TaskCreate401 | TaskCreate403 | TaskCreate404 | TaskCreate409
 >;
 export type TaskCreateMutationVariables = { slug: string; key: string; data: TaskCreateBody };
 
 /** @summary Create a task in a project */
 export const useTaskCreate = <
-  TError = ErrorType<TaskCreate400 | TaskCreate401 | TaskCreate403 | TaskCreate404>,
+  TError = ErrorType<TaskCreate400 | TaskCreate401 | TaskCreate403 | TaskCreate404 | TaskCreate409>,
   TContext = unknown,
 >(
   options?: {

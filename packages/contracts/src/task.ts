@@ -68,11 +68,21 @@ export const TaskDueAtSchema = z.iso.datetime({ offset: true }).refine(
  * Body of `POST /workspaces/:slug/projects/:key/tasks`. `sourceMessageId` links the task to the
  * message it was created from (UL-283): the creator must be able to read that message's channel,
  * and the server — not the client — decides what the link means.
+ *
+ * `assigneeId` (UL-1022) follows the rule of the PATCH: an active member of the project, or a 400
+ * `task.assignee_not_member`.
+ *
+ * `clientRequestId` makes the call idempotent (UL-1022): a repeat with the same id and content
+ * returns the task made by the first call, as it is now, and the same id with other content is
+ * refused (`TaskKeyUsedResponseSchema`). Without it every call makes a new task. Both take `null`
+ * too, which generated clients may send for an unset field.
  */
 export const CreateTaskRequestSchema = z.object({
   title: TaskTitleSchema,
   description: TaskDescriptionSchema.default(''),
   sourceMessageId: z.uuidv7().optional(),
+  assigneeId: z.uuid().nullish(),
+  clientRequestId: z.uuid().nullish(),
 });
 
 export type CreateTaskRequest = z.infer<typeof CreateTaskRequestSchema>;
@@ -342,6 +352,19 @@ export const TaskVersionConflictResponseSchema = HttpErrorResponse.extend({
 });
 
 export type TaskVersionConflictResponse = z.infer<typeof TaskVersionConflictResponseSchema>;
+
+/**
+ * `409` of the task creation when its `clientRequestId` has already made a task that this request
+ * may not get back: it was made of other content, or its author cannot read it any more. `taskKey`
+ * is that task while the author can read it, so that a client can say which one exists.
+ */
+export const TaskKeyUsedResponseSchema = HttpErrorResponse.extend({
+  statusCode: z.literal(409),
+  code: z.literal('task.client_request_id_reused'),
+  taskKey: z.string().regex(TASK_KEY_PATTERN).nullable(),
+});
+
+export type TaskKeyUsedResponse = z.infer<typeof TaskKeyUsedResponseSchema>;
 
 /**
  * Path params of `GET /workspaces/:slug/projects/:key/tasks/:taskKey` (UL-276). The task key

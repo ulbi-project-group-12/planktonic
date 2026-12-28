@@ -72,6 +72,12 @@ model Task {
   /// UL-293: the task's place in its column, a fractional-indexing key collated as "C" (see
   /// `BoardColumn.position`). Every write that puts a task into a column also writes its key.
   position        String
+  /// UL-1022: the client's key of the creation: a repeat with it finds this row. Null when the client
+  /// sent none; nulls do not conflict.
+  clientRequestId   String?    @map("client_request_id") @db.Uuid
+  /// SHA-256 of what was sent with that key: a task changes after its creation, so the row does not
+  /// tell. Null exactly when clientRequestId is.
+  clientRequestHash String?    @map("client_request_hash")
 
   project       Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
   author        User         @relation("TaskAuthor", fields: [authorId], references: [id], onDelete: Restrict)
@@ -91,6 +97,7 @@ model Task {
 
   @@unique([projectId, number])
   @@unique([columnId, position])
+  @@unique([authorId, clientRequestId])
   @@index([sourceMessageId])
   @@index([threadRootId])
   @@index([assigneeId])

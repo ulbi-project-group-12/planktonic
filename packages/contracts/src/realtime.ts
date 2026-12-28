@@ -525,7 +525,8 @@ export type TaskCreatedEvent = z.infer<typeof TaskCreatedEvent>;
 
 /**
  * `task:updated`: the title, status, assignee, priority or deadline of a task changed and
- * committed (UL-285, UL-817); an edit of the description alone sends nothing. The payload carries
+ * committed (UL-285, UL-817); an edit of the description alone sends nothing. A new task sends it
+ * too (UL-1022), so that open lists and boards show it. The payload carries
  * only what a plaque shows, so `task` may equal the one already shown: a client that shows more
  * (a list, a board, the card) reads the task again. Sent after the commit to the live
  * sessions of the users who may read the tasks of the project at that moment (ADR-0006), never to
