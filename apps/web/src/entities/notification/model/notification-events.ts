@@ -221,23 +221,34 @@ function holdDuringListRead(queryClient: QueryClient) {
 }
 
 /**
+ * Reads the open list again after a fact outside the notification stream may have changed what its
+ * rows may show. A first load still in flight is cancelled first: it may have read before that
+ * fact, and an invalidation would join it instead of replacing it. The invalidation itself cancels
+ * a reread of cached pages, so no answer that may predate the fact survives either.
+ */
+export function refetchNotificationList(queryClient: QueryClient): Promise<void> {
+  return queryClient
+    .cancelQueries({
+      predicate: (query) => isNotificationListQuery(query) && query.state.data === undefined,
+    })
+    .then(() => queryClient.invalidateQueries({ predicate: isNotificationListQuery }))
+    .then(() => undefined);
+}
+
+/**
  * Every connect invalidates the count and the list: events missed while the socket was down are
  * lost (at most once), so only a fresh read knows what came in. The count read is cancelled first,
- * as in {@link refetchUnreadCount}, and so is a first load of the list: without data an invalidate
- * would join that older read instead of starting a new one. Subscribing on a live connection (a remount) runs the catch-up
- * quietly (`runCatchUp`), without the syncing banner.
+ * as in {@link refetchUnreadCount}, and the list goes through {@link refetchNotificationList}.
+ * Subscribing on a live connection (a remount) runs the catch-up quietly (`runCatchUp`), without
+ * the syncing banner.
  */
 function refetchNotifications(queryClient: QueryClient): Promise<void> {
   return queryClient
-    .cancelQueries({
-      predicate: (query) =>
-        isUnreadCountQuery(query) ||
-        (isNotificationListQuery(query) && query.state.data === undefined),
-    })
+    .cancelQueries({ predicate: isUnreadCountQuery })
     .then(() =>
       Promise.all([
         queryClient.invalidateQueries({ predicate: isUnreadCountQuery }),
-        queryClient.invalidateQueries({ predicate: isNotificationListQuery }),
+        refetchNotificationList(queryClient),
       ]),
     )
     .then(() => undefined);

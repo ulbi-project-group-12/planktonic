@@ -1,9 +1,17 @@
-import { screen, waitFor } from '@testing-library/react';
+import type { QueryClient } from '@tanstack/react-query';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
-import type { ListNotificationsResponse, NotificationItem } from '@app/contracts';
+import {
+  CHANNEL_REMOVED_EVENT,
+  type ListNotificationsResponse,
+  type NotificationItem,
+  PROJECT_REMOVED_EVENT,
+} from '@app/contracts';
+import { subscribeToChannelAccess } from '@/entities/channel';
 import { applyNotificationNew } from '@/entities/notification';
+import { type AppSocket } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import {
   holdAnswer,
@@ -62,6 +70,30 @@ async function openCenter() {
   renderWithApi(<NotificationCenter />);
   await user.click(screen.getByRole('button', { name: 'Notifications' }));
   return user;
+}
+
+type AccessListener = (payload?: unknown) => void;
+
+/** The app's access listener over a socket the test fires by hand. */
+function accessEvents(queryClient: QueryClient) {
+  const listeners = new Map<string, Set<AccessListener>>();
+  const socket = {
+    on(event: string, listener: AccessListener) {
+      listeners.set(event, (listeners.get(event) ?? new Set<AccessListener>()).add(listener));
+    },
+    off(event: string, listener: AccessListener) {
+      listeners.get(event)?.delete(listener);
+    },
+  } as unknown as Pick<AppSocket, 'on' | 'off'>;
+  const stop = subscribeToChannelAccess(queryClient, socket);
+  return {
+    stop,
+    emit(event: string, payload: unknown) {
+      act(() => {
+        for (const listener of [...(listeners.get(event) ?? [])]) listener(payload);
+      });
+    },
+  };
 }
 
 describe('NotificationCenter (UL-341)', () => {
@@ -285,6 +317,74 @@ describe('NotificationCenter (UL-341)', () => {
       expect(row).not.toHaveAttribute('href');
     },
   );
+
+  async function expectAccessLossHidesRow({
+    event,
+    payload,
+    visible,
+    hidden,
+    visibleText,
+    hiddenText,
+  }: {
+    event: string;
+    payload: unknown;
+    visible: NotificationItem;
+    hidden: NotificationItem;
+    visibleText: string;
+    hiddenText: string;
+  }) {
+    let reads = 0;
+    server.use(
+      http.get('*/api/notifications', () => {
+        reads += 1;
+        return HttpResponse.json({
+          items: [reads === 1 ? visible : hidden],
+          nextCursor: null,
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(<NotificationCenter />);
+    await user.click(screen.getByRole('button', { name: 'Notifications' }));
+    expect(await screen.findByText(visibleText)).toBeInTheDocument();
+    const readsBefore = reads;
+    const access = accessEvents(queryClient);
+    try {
+      access.emit(event, payload);
+
+      expect(await screen.findByText(hiddenText)).toBeInTheDocument();
+      expect(screen.queryByText(visibleText)).not.toBeInTheDocument();
+      expect(reads).toBeGreaterThan(readsBefore);
+    } finally {
+      access.stop();
+    }
+  }
+
+  it('rereads the open list when the person loses a channel (UL-1043)', async () => {
+    const visible = mention('00000000-0000-7000-8000-000000000109');
+    await expectAccessLossHidesRow({
+      event: CHANNEL_REMOVED_EVENT,
+      payload: { channelIds: [CHANNEL] },
+      visible,
+      hidden: { ...visible, message: null },
+      visibleText: 'Ann mentioned you in #general',
+      hiddenText: 'Ann mentioned you in a channel you can no longer see',
+    });
+  });
+
+  it('rereads the open list when the person loses a project (UL-1043)', async () => {
+    const visible = taskItem('task_assigned', {
+      id: '00000000-0000-7000-8000-00000000010a',
+    });
+    await expectAccessLossHidesRow({
+      event: PROJECT_REMOVED_EVENT,
+      payload: { workspaceSlug: 'team', projectKey: 'WEB', removedAt: '2026-12-28T10:00:00.000Z' },
+      visible,
+      hidden: { ...visible, actor: null, payload: {}, task: null },
+      visibleText: 'Ann assigned you WEB-7: Fix {login}',
+      hiddenText: 'A task you can no longer see',
+    });
+  });
 
   it('lists the rows of an api that does not know `task` yet (UL-345)', async () => {
     // An api rolled back under an open tab: its answer is not checked against the schema.

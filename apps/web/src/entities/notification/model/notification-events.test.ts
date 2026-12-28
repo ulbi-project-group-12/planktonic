@@ -15,6 +15,7 @@ import {
 import {
   applyNotificationNew,
   applyNotificationRead,
+  refetchNotificationList,
   subscribeToNotifications,
 } from './notification-events';
 
@@ -354,6 +355,85 @@ function openCenter() {
   };
   return { queryClient, observer, queryFn, answers, emit, answer, settled, unsubscribe, close };
 }
+
+describe('refetchNotificationList (UL-1043)', () => {
+  function accessLossRows() {
+    const visible = mention('019a8f00-0000-7000-8000-0000000000b1');
+    return { visible, hidden: { ...visible, message: null } };
+  }
+
+  it('replaces the first load still in flight, whose answer may predate the access loss', async () => {
+    const center = openCenter();
+    const { visible, hidden } = accessLossRows();
+    const stale = center.answers.shift()!;
+
+    const reread = refetchNotificationList(center.queryClient);
+    await vi.waitFor(() => {
+      expect(center.queryFn).toHaveBeenCalledTimes(2);
+    });
+    stale(page([visible]));
+    await center.answer(page([hidden]));
+    await reread;
+    await center.settled();
+
+    expect(listedItems(center.queryClient)).toEqual([hidden]);
+    center.close();
+    center.unsubscribe();
+  });
+
+  it('replaces a reread with data still in flight, whose answer may predate the access loss', async () => {
+    const center = openCenter();
+    const { visible, hidden } = accessLossRows();
+    await center.answer(page([visible]));
+    await center.settled();
+
+    void center.observer.refetch();
+    await vi.waitFor(() => {
+      expect(center.queryFn).toHaveBeenCalledTimes(2);
+    });
+    const stale = center.answers.shift()!;
+    const reread = refetchNotificationList(center.queryClient);
+    await vi.waitFor(() => {
+      expect(center.queryFn).toHaveBeenCalledTimes(3);
+    });
+    stale(page([visible]));
+    await center.answer(page([hidden]));
+    await reread;
+    await center.settled();
+
+    expect(listedItems(center.queryClient)).toEqual([hidden]);
+    expect(center.queryFn).toHaveBeenCalledTimes(3);
+    center.close();
+    center.unsubscribe();
+  });
+
+  it('replaces a next-page read still in flight, whose answer may predate the access loss', async () => {
+    const center = openCenter();
+    const { visible, hidden } = accessLossRows();
+    const oldest = mention('019a8f00-0000-7000-8000-0000000000b0');
+    await center.answer({ items: [visible], nextCursor: visible.id });
+    await center.settled();
+
+    void center.observer.fetchNextPage();
+    await vi.waitFor(() => {
+      expect(center.queryFn).toHaveBeenCalledTimes(2);
+    });
+    const staleNextPage = center.answers.shift()!;
+    const reread = refetchNotificationList(center.queryClient);
+    await vi.waitFor(() => {
+      expect(center.queryFn).toHaveBeenCalledTimes(3);
+    });
+    staleNextPage({ items: [oldest], nextCursor: null });
+    await center.answer(page([hidden]));
+    await reread;
+    await center.settled();
+
+    expect(listedItems(center.queryClient)).toEqual([hidden]);
+    expect(center.queryFn).toHaveBeenCalledTimes(3);
+    center.close();
+    center.unsubscribe();
+  });
+});
 
 describe('notification:new while the list is being read', () => {
   const older = mention('019a8f00-0000-7000-8000-0000000000a1');
