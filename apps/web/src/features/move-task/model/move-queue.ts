@@ -3,7 +3,6 @@ import type { BoardResponse, MoveTaskResponse } from '@app/contracts';
 import { applyBoardEvent, taskKeys } from '@/entities/task';
 import {
   ApiError,
-  assertSessionStamp,
   getSessionStamp,
   getTaskMoveMutationKey,
   isAccessRefusal,
@@ -41,10 +40,6 @@ type Move = Mutation<MoveAnswer, unknown, Drop>;
 export const isSameBoard = (a: BoardAddress, b: BoardAddress) =>
   a.slug === b.slug && a.key === b.key;
 
-/**
- * With the board in it: under one key for all, a hook that is given another board would put the
- * move on its way into the queue of that one, and nothing would start the next move of its own.
- */
 export const moveKey = ({ slug, key }: BoardAddress) => [...getTaskMoveMutationKey(), slug, key];
 
 /** The moves of this session, on this board, in the order of the drops. */
@@ -67,7 +62,10 @@ export function pendingDrops(queryClient: QueryClient, address: BoardAddress): D
   return findPending(queryClient, address).flatMap(({ state }) => state.variables ?? []);
 }
 
-/** `false` once a move has been taken out of the queue: whatever comes of it is nobody's news. */
+/**
+ * `false` once a move has been taken out of the queue, or its session has ended: it must not be
+ * sent, and whatever comes of it is nobody's news.
+ */
 export function isQueued(queryClient: QueryClient, drop: Drop): boolean {
   return pendingDrops(queryClient, drop).includes(drop);
 }
@@ -75,11 +73,9 @@ export function isQueued(queryClient: QueryClient, drop: Drop): boolean {
 /** The move was taken out of the queue: nothing was sent, and there is nothing to tell. */
 export class MoveNotSentError extends Error {}
 
+/** One that waits never starts then; the answer to one on its way touches nothing (`isQueued`). */
 function remove(queryClient: QueryClient, moves: Move[]): void {
-  const cache = queryClient.getMutationCache();
-  for (const move of moves) cache.remove(move);
-  // A waiting one would hang for ever: it starts, finds itself removed and ends unsent.
-  for (const move of moves) move.continue().catch(() => undefined);
+  for (const move of moves) queryClient.getMutationCache().remove(move);
 }
 
 /** Takes these moves out: the board shows their cards where they were, and none is sent. */
@@ -150,7 +146,6 @@ function watchBoard(queryClient: QueryClient, address: BoardAddress): () => void
 
 /** The request of one drop. It starts when every earlier move of the board has been answered. */
 export async function sendDrop(queryClient: QueryClient, drop: Drop): Promise<MoveAnswer> {
-  assertSessionStamp(drop.stamp);
   if (!isQueued(queryClient, drop)) throw new MoveNotSentError();
   const board = loadedBoard(queryClient, drop);
   if (!board) {

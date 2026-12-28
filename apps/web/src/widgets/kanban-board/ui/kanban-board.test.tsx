@@ -1326,6 +1326,8 @@ describe('moving without waiting for the server (UL-298)', () => {
   const sentKeys = (api: ReturnType<typeof serve>) => api.moves.map(({ taskKey }) => taskKey);
   const settled = (queryClient: QueryClient) =>
     act(async () => {
+      // The read that follows an answer starts a moment after it.
+      await new Promise((resolve) => setTimeout(resolve, 20));
       await vi.waitFor(() => {
         expect(queryClient.isMutating() + queryClient.isFetching()).toBe(0);
       });
@@ -1472,23 +1474,31 @@ describe('moving without waiting for the server (UL-298)', () => {
     expect(titles('Done')).toEqual(['Task 1']);
   });
 
-  it('sends both moves of a card that goes to another column and straight back', async () => {
-    const api = serve(accepted);
-    const answerNext = holdMoves(api);
-    const { queryClient } = await renderSignedIn();
+  it.each(['a fresh board', 'a board whose last read has failed'])(
+    'sends both moves of a card that goes to another column and straight back, on %s',
+    async (name) => {
+      const api = serve(accepted);
+      const answerNext = holdMoves(api);
+      const { queryClient } = await renderSignedIn();
+      if (name !== 'a fresh board') {
+        server.use(http.get(boardUrl, () => new HttpResponse(null, { status: 500 })));
+        await act(() => queryClient.invalidateQueries());
+      }
 
-    dragTo(cardLink(/Task 1/), region('Done'));
-    await shows('Done', ['Task 1']);
-    dragTo(cardLink(/Task 1/), region('To do'));
-    await shows('To do', ['Task 2', 'Task 1']);
-    await answerNext();
-    await answerNext();
-    await settled(queryClient);
+      // The last card: back at the end is where it stood before both.
+      dragTo(cardLink(/Task 2/), region('Done'));
+      await shows('Done', ['Task 2']);
+      dragTo(cardLink(/Task 2/), region('To do'));
+      await shows('To do', ['Task 1', 'Task 2']);
+      await answerNext();
+      await answerNext();
+      await settled(queryClient);
 
-    expect(versions(api)).toEqual([3, 4]);
-    expect(titles('To do')).toEqual(['Task 2', 'Task 1']);
-    expect(titles('Done')).toEqual([]);
-  });
+      expect(versions(api)).toEqual([1, 2]);
+      expect(titles('To do')).toEqual(['Task 1', 'Task 2']);
+      expect(titles('Done')).toEqual([]);
+    },
+  );
 
   it('does not override somebody who moved the card while its move waited', async () => {
     const api = serve(accepted);
@@ -1666,6 +1676,21 @@ describe('moving without waiting for the server (UL-298)', () => {
     expect(screen.getAllByRole('alert')).toEqual([failure]);
   });
 
+  it('offers no Retry once the card has left the board', async () => {
+    const api = serve((sent, server) => {
+      server.current = board({ TODO: [second] });
+      return unavailable(sent, server);
+    });
+    const { queryClient } = await renderSignedIn();
+    dragTo(cardLink(/Task 1/), region('Done'));
+    await screen.findByRole('alert');
+    await settled(queryClient);
+
+    expect(alerts()).toEqual([expect.stringContaining('Couldn’t move WEB-1')]);
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(api.moves).toHaveLength(1);
+  });
+
   it('takes the message away when the board shows that the unanswered move was saved', async () => {
     const api = serve(lostAnswer);
     const { queryClient } = await renderSignedIn();
@@ -1777,9 +1802,12 @@ describe('moving without waiting for the server (UL-298)', () => {
     expect(titles('Done')).toEqual(['Task 2']);
   });
 
-  it.each([403, 404])(
-    'drops the queue when a read of the board is refused with %i, also if it is shown again',
-    async (status) => {
+  it.each([
+    [403, 'a failure', unavailable],
+    [404, 'a success', accepted],
+  ])(
+    'drops the queue when a read of the board is refused with %i, and says nothing of %s later',
+    async (status, _name, late) => {
       const api = serve(accepted);
       const answerNext = holdMoves(api);
       const { queryClient } = await renderSignedIn();
@@ -1796,12 +1824,13 @@ describe('moving without waiting for the server (UL-298)', () => {
       // The right comes back before the first move is answered.
       await act(() => queryClient.invalidateQueries());
       await shows('To do', ['Task 1', 'Task 2']);
-      await answerNext(unavailable);
+      await answerNext(late);
 
       await settled(queryClient);
-      expect(titles('To do')).toEqual(['Task 1', 'Task 2']);
+      expect(titles('To do')).toEqual(late === accepted ? ['Task 2'] : ['Task 1', 'Task 2']);
       expect(sentKeys(api)).toEqual(['WEB-1']);
       expect(alerts()).toEqual([]);
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
     },
   );
 
@@ -1824,6 +1853,7 @@ describe('moving without waiting for the server (UL-298)', () => {
     view.rerender(<LiveProject projectKey="APP" />);
     await screen.findByRole('link', { name: /Task 7/ });
     expect(titles('Done')).toEqual([]);
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
     view.rerender(<LiveProject projectKey="WEB" />);
     // The one on its way is still shown and still first in the queue.
     await shows('Done', ['Task 1']);
