@@ -61,13 +61,20 @@ const meta = {
     onClose: fn(),
   },
   // A save is remembered by its message: each story has its own.
+  // As on the channel page, a window that closes is unmounted.
   render: function Render(args, { id }) {
     const [messageId] = useState(uuidv7);
+    const [isOpen, setIsOpen] = useState(true);
+    if (!isOpen) return <></>;
     return (
       <SaveDecisionDialog
         key={id}
         {...args}
         sourceMessage={{ ...args.sourceMessage, id: messageId }}
+        onClose={() => {
+          setIsOpen(false);
+          args.onClose();
+        }}
       />
     );
   },

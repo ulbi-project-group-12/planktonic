@@ -353,6 +353,7 @@ import type {
   ChannelCreateGroupConversation400,
   ChannelCreateGroupConversation401,
   ChannelCreateGroupConversation404,
+  ChannelCreateGroupConversation409,
   ChannelCreateGroupConversationBody,
   ChannelCreateInvite201,
   ChannelCreateInvite400,
@@ -7468,6 +7469,28 @@ export const getChannelCreateGroupConversationResponseMock404 = (
   ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getChannelCreateGroupConversationResponseMock409 = (
+  overrideResponse: Partial<Extract<ChannelCreateGroupConversation409, object>> = {},
+): ChannelCreateGroupConversation409 => ({
+  statusCode: faker.helpers.arrayElement([409] as const),
+  code: faker.helpers.arrayElement(['channel.client_request_id_reused'] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
   ...overrideResponse,
 });
 
@@ -33047,6 +33070,36 @@ export const getChannelCreateGroupConversationMockHandler404 = (
             : overrideResponse
           : getChannelCreateGroupConversationResponseMock404(),
         { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getChannelCreateGroupConversationMockHandler409 = (
+  overrideResponse?:
+    | ChannelCreateGroupConversation409
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string }, ChannelCreateGroupConversationBody>
+        >[0],
+      ) => Promise<ChannelCreateGroupConversation409> | ChannelCreateGroupConversation409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string }, ChannelCreateGroupConversationBody>(
+    '*/api/workspaces/:slug/group-conversations',
+    async (
+      info: Parameters<
+        HttpResponseResolver<{ slug: string }, ChannelCreateGroupConversationBody>
+      >[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getChannelCreateGroupConversationResponseMock409(),
+        { status: 409 },
       );
     },
     options,

@@ -366,6 +366,7 @@ import type {
   ChannelCreateGroupConversation400,
   ChannelCreateGroupConversation401,
   ChannelCreateGroupConversation404,
+  ChannelCreateGroupConversation409,
   ChannelCreateGroupConversationBody,
   ChannelCreateInvite201,
   ChannelCreateInvite400,
@@ -9147,6 +9148,7 @@ export const getChannelCreateGroupConversationMutationOptions = <
     | ChannelCreateGroupConversation400
     | ChannelCreateGroupConversation401
     | ChannelCreateGroupConversation404
+    | ChannelCreateGroupConversation409
   >,
   TContext = unknown,
 >(options?: {
@@ -9190,6 +9192,7 @@ export type ChannelCreateGroupConversationMutationError = ErrorType<
   | ChannelCreateGroupConversation400
   | ChannelCreateGroupConversation401
   | ChannelCreateGroupConversation404
+  | ChannelCreateGroupConversation409
 >;
 export type ChannelCreateGroupConversationMutationVariables = {
   slug: string;
@@ -9202,6 +9205,7 @@ export const useChannelCreateGroupConversation = <
     | ChannelCreateGroupConversation400
     | ChannelCreateGroupConversation401
     | ChannelCreateGroupConversation404
+    | ChannelCreateGroupConversation409
   >,
   TContext = unknown,
 >(
