@@ -361,7 +361,8 @@ function openCenter() {
 describe('refetchNotificationList (UL-1043)', () => {
   function accessLossRows() {
     const visible = mention('019a8f00-0000-7000-8000-0000000000b1');
-    return { visible, hidden: { ...visible, message: null } };
+    const hidden = { entityId: '', payload: {}, groupKey: null, actor: null, message: null };
+    return { visible, hidden: { ...visible, ...hidden } };
   }
 
   it('replaces the first load still in flight, whose answer may predate the access loss', async () => {

@@ -55,6 +55,15 @@ function mention(id: string, overrides: Partial<NotificationItem> = {}): Notific
   };
 }
 
+/** What the server leaves of a row whose channel the reader cannot read (UL-884). */
+const HIDDEN = {
+  entityId: '',
+  payload: {},
+  groupKey: null,
+  actor: null,
+  message: null,
+} satisfies Partial<NotificationItem>;
+
 function serve(response: ListNotificationsResponse | 'error') {
   server.use(
     http.get('*/api/notifications', () =>
@@ -198,10 +207,7 @@ describe('NotificationCenter (UL-341)', () => {
   it('gives a digest of a hidden channel, or an unreadable one, no link', async () => {
     serve({
       items: [
-        digest('00000000-0000-7000-8000-00000000000f', {
-          message: null,
-          payload: { channelId: CHANNEL, rootMessageId: MESSAGE },
-        }),
+        digest('00000000-0000-7000-8000-00000000000f', HIDDEN),
         digest('00000000-0000-7000-8000-00000000001f', { payload: { count: 'many' } }),
       ],
       nextCursor: null,
@@ -366,9 +372,9 @@ describe('NotificationCenter (UL-341)', () => {
       event: CHANNEL_REMOVED_EVENT,
       payload: { channelIds: [CHANNEL] },
       visible,
-      hidden: { ...visible, message: null },
+      hidden: { ...visible, ...HIDDEN },
       visibleText: 'Ann mentioned you in #general',
-      hiddenText: 'Ann mentioned you in a channel you can no longer see',
+      hiddenText: 'Someone mentioned you in a channel you can no longer see',
     });
   });
 
@@ -429,8 +435,9 @@ describe('NotificationCenter (UL-341)', () => {
 
   it('reads the older page after a reread that is still running (UL-1043)', async () => {
     const visible = mention('00000000-0000-7000-8000-00000000010d');
-    // A name only the reread knows: the row hidden in place would still say Ann.
-    const hidden = { ...visible, message: null, actor: { id: ANN, name: 'Anna' } };
+    const hidden = { ...visible, ...HIDDEN };
+    // A row only the reread knows: the one hidden in place already looks as the server sends it.
+    const arrived = taskItem('task_assigned');
     const older = mention('00000000-0000-7000-8000-00000000010a', {
       actor: { id: ANN, name: 'Olga' },
     });
@@ -442,7 +449,7 @@ describe('NotificationCenter (UL-341)', () => {
           return HttpResponse.json({ items: [older], nextCursor: null });
         }
         if (!first) await reread.promise;
-        const items = [first ? visible : hidden];
+        const items = first ? [visible] : [arrived, hidden];
         first = false;
         return HttpResponse.json({ items, nextCursor: visible.id });
       }),
@@ -458,8 +465,9 @@ describe('NotificationCenter (UL-341)', () => {
       reread.resolve(undefined);
 
       expect(await screen.findByText('Olga mentioned you in #general')).toBeInTheDocument();
+      expect(screen.getByText('Ann assigned you WEB-7: Fix {login}')).toBeInTheDocument();
       expect(
-        screen.getByText('Anna mentioned you in a channel you can no longer see'),
+        screen.getByText('Someone mentioned you in a channel you can no longer see'),
       ).toBeInTheDocument();
     } finally {
       access.stop();
@@ -791,16 +799,16 @@ describe('NotificationCenter (UL-341)', () => {
 
   it('says so when a mention points at a channel the user can no longer see', async () => {
     serve({
-      items: [mention('00000000-0000-7000-8000-00000000000c', { message: null })],
+      items: [mention('00000000-0000-7000-8000-00000000000c', HIDDEN)],
       nextCursor: null,
     });
     await openCenter();
 
     expect(
-      await screen.findByText('Ann mentioned you in a channel you can no longer see'),
+      await screen.findByText('Someone mentioned you in a channel you can no longer see'),
     ).toBeInTheDocument();
     // Reachable with the arrows, but there is nothing to open.
-    const row = screen.getByRole('menuitem', { name: /^Ann .* can no longer see/ });
+    const row = screen.getByRole('menuitem', { name: /^Someone .* can no longer see/ });
     expect(row).not.toHaveAttribute('href');
   });
 
@@ -868,13 +876,13 @@ describe('NotificationCenter (UL-341)', () => {
   it('reaches a row without a link with the arrow keys', async () => {
     serve({
       items: [
-        mention('00000000-0000-7000-8000-000000000012', { message: null }),
-        mention('00000000-0000-7000-8000-000000000013', { message: null }),
+        mention('00000000-0000-7000-8000-000000000012', HIDDEN),
+        mention('00000000-0000-7000-8000-000000000013', HIDDEN),
       ],
       nextCursor: null,
     });
     const user = await openCenter();
-    const rows = await screen.findAllByRole('menuitem', { name: /^Ann mentioned you/ });
+    const rows = await screen.findAllByRole('menuitem', { name: /^Someone mentioned you/ });
 
     // Radix decides which item opens highlighted; walk with the arrows until the second row.
     for (let step = 0; step < 6 && document.activeElement !== rows[1]; step += 1) {
@@ -957,7 +965,7 @@ describe('unread badge (UL-342)', () => {
 
 describe('reading notifications (UL-343)', () => {
   it('marks an unread row through the api and clears row and badge with no event at all', async () => {
-    const item = mention('00000000-0000-7000-8000-000000000021', { message: null });
+    const item = mention('00000000-0000-7000-8000-000000000021', HIDDEN);
     let count = 1;
     const readAt = '2026-12-21T10:00:00.000Z';
     const reads: string[] = [];
@@ -974,7 +982,7 @@ describe('reading notifications (UL-343)', () => {
     renderWithApi(<NotificationCenter />);
     await user.click(await screen.findByRole('button', { name: /1 unread/ }));
     expect(
-      await screen.findByRole('menuitem', { name: /^Ann mentioned you in a channel/ }),
+      await screen.findByRole('menuitem', { name: /^Someone mentioned you in a channel/ }),
     ).toBeInTheDocument();
     expect(screen.getByText('Unread')).toBeInTheDocument();
 
