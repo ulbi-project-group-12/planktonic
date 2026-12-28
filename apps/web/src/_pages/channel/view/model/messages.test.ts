@@ -287,6 +287,71 @@ describe('applyMessageNewEvent', () => {
     expect(queryClient.getQueryData(queryKey())).toEqual(historyWindow);
   });
 
+  it('keeps the history window when a pull request message arrives signed by the reader', () => {
+    const queryClient = createQueryClient({ retry: false });
+    const historyWindow = {
+      pages: [{ messages: [msg(1)], hasMore: true, offset: -100 }],
+      pageParams: [{ beforeSeq: '51', endOffset: -100 }],
+    };
+    queryClient.setQueryData(queryKey(), historyWindow);
+    getNewMessagesStore(queryClient, CHANNEL).setState({ seenThrough: 1n });
+    // The stand-in of a pull request message (UL-332) did not send it.
+    const card = msg(2, {
+      pullRequest: {
+        number: 12,
+        title: 'Add the launch checklist',
+        url: 'https://github.com/acme/web/pull/12',
+        authorLogin: 'octocat',
+        state: 'OPEN',
+        ciState: null,
+        reviewState: null,
+        reviewRequested: 0,
+      },
+    });
+
+    act(() => {
+      applyMessageNewEvent(queryClient, CHANNEL, { message: card }, AUTHOR);
+    });
+
+    expect(queryClient.getQueryData(queryKey())).toEqual(historyWindow);
+  });
+
+  it('pins the history of a scrolled-up reader when such a message would evict it', () => {
+    const queryClient = createQueryClient({ retry: false });
+    // Every page slot is taken and one more row splits the live page: the oldest page would drop.
+    const rows = Array.from({ length: 2 * CHANNEL_MESSAGES_LIMIT - 1 }, (_, index) =>
+      msg(101 + index),
+    );
+    const older = Array.from({ length: CHANNEL_MESSAGES_MAX_PAGES - 1 }, (_, index) => ({
+      messages: [msg(100 - index)],
+      hasMore: true,
+    }));
+    queryClient.setQueryData(queryKey(), {
+      pages: [{ messages: rows, hasMore: true }, ...older],
+      pageParams: [null, ...older.map((_, index) => ({ beforeSeq: String(101 - index) }))],
+    });
+    const store = getNewMessagesStore(queryClient, CHANNEL);
+    store.setState({ seenThrough: 199n, isReadingHistory: true });
+    const card = msg(200, {
+      pullRequest: {
+        number: 12,
+        title: 'Add the launch checklist',
+        url: 'https://github.com/acme/web/pull/12',
+        authorLogin: 'octocat',
+        state: 'OPEN',
+        ciState: null,
+        reviewState: null,
+        reviewRequested: 0,
+      },
+    });
+
+    act(() => {
+      applyMessageNewEvent(queryClient, CHANNEL, { message: card }, AUTHOR);
+    });
+
+    expect(store.getState().count).toBe(1);
+  });
+
   it('keeps the outgoing row visible when an own confirmed message is below the loaded boundary', () => {
     const queryClient = createQueryClient({ retry: false });
     // Newest page starts at seq 51 and an older page is loaded behind it, but pageParams[0] is
@@ -464,6 +529,45 @@ function deleted(overrides: Partial<MessageResponse> = {}): MessageResponse {
     ...overrides,
   });
 }
+
+describe('the tombstone of a pull request message (UL-332)', () => {
+  const pullRequest = {
+    number: 12,
+    title: 'Add the launch checklist',
+    url: 'https://github.com/acme/web/pull/12',
+    authorLogin: 'octocat',
+    state: 'OPEN' as const,
+    ciState: null,
+    reviewState: null,
+    reviewRequested: 0,
+  };
+
+  it('keeps the pull request of the cached copy, so the row stays signed by GitHub', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({ messages: [msg(1, { pullRequest })], hasMore: false }),
+    );
+
+    applyMessageDeletedEvent(queryClient, CHANNEL, { message: deleted() });
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages[0]).toEqual({ ...deleted(), pullRequest });
+  });
+
+  it('drops the card when an update comes without the pull request', () => {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(
+      queryKey(),
+      feedData({ messages: [msg(1, { pullRequest })], hasMore: false }),
+    );
+
+    applyMessageUpdatedEvent(queryClient, CHANNEL, { message: updated() });
+
+    const page = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey())?.pages[0];
+    expect(page?.messages[0]).toEqual(updated());
+  });
+});
 
 describe('applyFileReadyEvent (UL-268)', () => {
   const FILE = '30000000-0000-7000-8000-000000000001';

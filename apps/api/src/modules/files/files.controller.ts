@@ -6,6 +6,7 @@ import {
   FileIdParams,
   FileResponse,
   HttpErrorResponse,
+  RateLimitedResponse,
   SignFilesBody,
   SignFilesResponse,
   UploadUrlResponse,
@@ -13,6 +14,7 @@ import {
 } from '@app/contracts';
 import { RequireAccess } from '../../core/access/access.decorator.js';
 import { ApiZodResponse } from '../../core/openapi/zod-decorators.js';
+import { RateLimit } from '../../core/rate-limit/rate-limit.guard.js';
 import type { AuthenticatedUser } from '../auth/auth.request.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import { FilesService } from './files.service.js';
@@ -25,12 +27,18 @@ export class FilesController {
 
   @Post('upload-url')
   @HttpCode(201)
+  @RateLimit('upload')
   @ApiZodResponse(201, 'A PENDING file and the presigned PUT for its bytes', UploadUrlResponse)
   @ApiZodResponse(400, 'The body failed its contract', ValidationErrorResponse)
   @ApiZodResponse(403, 'Uploading to this channel is forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'No such channel', HttpErrorResponse)
   @ApiZodResponse(413, 'The declared size is over the limit', HttpErrorResponse)
   @ApiZodResponse(415, 'Files of the declared type are not allowed', HttpErrorResponse)
+  @ApiZodResponse(
+    429,
+    'Over the per-user upload limit; `Retry-After` and `retryAfterMs` say when to retry',
+    RateLimitedResponse,
+  )
   createUploadUrl(
     @Body({ schema: CreateUploadUrlBody }) body: CreateUploadUrlBody,
     @CurrentUser() user: AuthenticatedUser,

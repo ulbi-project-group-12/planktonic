@@ -5,8 +5,13 @@ import {
   NOTIFICATIONS_PAGE_LIMIT,
   NotificationItem,
   NotificationKey,
+  NotificationReadAllResponse,
+  NotificationReadParams,
+  NotificationReadResponse,
+  NotificationTask,
   NotificationUnreadCountResponse,
   StandupReminderNotificationPayload,
+  TaskDueSoonNotificationPayload,
   ThreadRepliesNotificationPayload,
 } from './notification.js';
 
@@ -36,6 +41,7 @@ describe('notifications (UL-341)', () => {
       readAt: null,
       actor: null,
       message: null,
+      task: null,
     };
     expect(NotificationItem.parse(item)).toEqual(item);
   });
@@ -90,6 +96,25 @@ describe('notifications (UL-341)', () => {
     }
   });
 
+  it('keeps only the deadline of a task_due_soon payload (UL-345)', () => {
+    const dueAt = '2026-12-23T12:00:00.000Z';
+    const titled = { dueAt, taskId: ID, title: 'Secret plan', key: 'WEB-1' };
+    expect(TaskDueSoonNotificationPayload.parse(titled)).toEqual({ dueAt });
+    expect(TaskDueSoonNotificationPayload.safeParse({}).success).toBe(false);
+  });
+
+  it('names a task by its key, title and place only (UL-345)', () => {
+    const task = {
+      id: ID,
+      key: 'WEB-1',
+      title: 'Ship it',
+      projectKey: 'WEB',
+      workspaceSlug: 'team',
+    };
+    expect(NotificationTask.parse({ ...task, blockedReason: 'API' })).toEqual(task);
+    expect(NotificationTask.safeParse({ ...task, key: undefined }).success).toBe(false);
+  });
+
   it('keeps keys ASCII, short and without spaces', () => {
     expect(NotificationKey.parse(`mention:${ID}`)).toBe(`mention:${ID}`);
     expect(NotificationKey.safeParse('mention: x').success).toBe(false);
@@ -108,5 +133,34 @@ describe('notifications (UL-341)', () => {
     expect(NotificationUnreadCountResponse.safeParse({ unreadCount: -1 }).success).toBe(false);
     expect(NotificationUnreadCountResponse.safeParse({ unreadCount: 1.5 }).success).toBe(false);
     expect(NotificationUnreadCountResponse.safeParse({}).success).toBe(false);
+  });
+
+  it('takes only a uuid notification id in the read path params (UL-343)', () => {
+    expect(NotificationReadParams.parse({ id: ID })).toEqual({ id: ID });
+    expect(NotificationReadParams.safeParse({ id: 'not-a-uuid' }).success).toBe(false);
+  });
+
+  it('checks the single-read response (UL-343)', () => {
+    const response = { id: ID, readAt: '2026-12-21T10:00:00.000Z' };
+
+    expect(NotificationReadResponse.parse(response)).toEqual(response);
+    expect(NotificationReadResponse.safeParse({ id: ID, readAt: null }).success).toBe(false);
+    expect(NotificationReadResponse.safeParse({ id: 'x', readAt: response.readAt }).success).toBe(
+      false,
+    );
+  });
+
+  it('checks the read-all response with its creation cutoff (UL-343)', () => {
+    const response = { upTo: '2026-12-21T10:00:00.000Z', readCount: 3 };
+
+    expect(NotificationReadAllResponse.parse(response)).toEqual(response);
+    expect(NotificationReadAllResponse.parse({ ...response, readCount: 0 })).toEqual({
+      ...response,
+      readCount: 0,
+    });
+    expect(NotificationReadAllResponse.safeParse({ ...response, readCount: -1 }).success).toBe(
+      false,
+    );
+    expect(NotificationReadAllResponse.safeParse({ readCount: 1 }).success).toBe(false);
   });
 });

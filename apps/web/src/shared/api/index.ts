@@ -1,6 +1,7 @@
 export {
   type CatchUpTask,
   getConnectionState,
+  isSessionStarting,
   registerCatchUp,
   resetConnectionStore,
   runCatchUp,
@@ -8,6 +9,7 @@ export {
   useConnectionStore,
   type ConnectionState,
 } from './connection';
+export { keepRefusedDataOut, type RefusalRule } from './refused-data';
 export { ensureSocketSession, getSocket, resetSocket, type AppSocket } from './socket';
 export { type ApiErrorSource, useApiErrorText } from './api-error-text';
 export {
@@ -20,6 +22,7 @@ export {
 } from './errors';
 export { createQueryClient } from './query-client';
 export { useIsQueryInvalidated } from './use-is-query-invalidated';
+export { queuePushSave } from './push-binding';
 export { getSessionGeneration } from './session-generation';
 export {
   claimStoredSend,
@@ -39,6 +42,7 @@ export {
   ApiError,
   apiFetch,
   RequestTimeoutError,
+  SessionRefreshError,
   setAccessTokenProvider,
   setRefreshHandler,
   tokenSessionId,

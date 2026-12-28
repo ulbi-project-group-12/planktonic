@@ -34,6 +34,8 @@ interface ChannelViewProps {
   targetMessageId?: string;
   /** A message to open the channel on, highlighted (`?aroundSeq=`, UL-366). */
   jumpToSeq?: string | null;
+  /** Whether the deployment offers the AI assistant (`AI_PANEL_ENABLED`). */
+  aiAssistant?: boolean;
 }
 
 const columnClass = 'mx-auto flex min-h-full w-full max-w-2xl flex-col justify-center gap-4 p-8';
@@ -60,6 +62,7 @@ export function ChannelView({
   channelId,
   targetMessageId,
   jumpToSeq = null,
+  aiAssistant = false,
 }: ChannelViewProps) {
   const t = useTranslations('channel.view');
   const tCommon = useTranslations('common.actions');
@@ -103,8 +106,11 @@ export function ChannelView({
     );
   }
 
-  if (channel.isError) {
-    const denied = hasApiStatus(channel.error, 404);
+  // A failed read in the background keeps the page: replacing it would drop the chosen files.
+  // A refusal closes it at once.
+  const denied = channel.isError && hasApiStatus(channel.error, 404);
+  const forbidden = channel.isError && hasApiStatus(channel.error, 403);
+  if (channel.isError && (channel.data === undefined || denied || forbidden)) {
     return (
       <main className={columnClass}>
         <Typography as="h1" size="h3">
@@ -380,6 +386,8 @@ export function ChannelView({
           canModerate={canModerate}
           targetReplyId={threadLink?.rootId === openRootId ? threadLink.replyId : null}
           mentionSource={mentionSource}
+          suggestTasksIn={aiAssistant ? channel.data.projectKey : null}
+          isPrivate={isPrivate}
           editing={replyEdits[openRootId] ?? null}
           onEditChange={(change) => {
             setReplyEdits((all) => ({ ...all, [openRootId]: change(all[openRootId] ?? null) }));

@@ -17,17 +17,20 @@ function setup() {
   const emitLocal = vi.fn();
   const emitLocalToChannel = vi.fn(() => Promise.resolve());
   const emitLocalToTaskReaders = vi.fn(() => Promise.resolve());
+  const emitLocalToPeople = vi.fn(() => Promise.resolve());
   const disconnectLocalSession = vi.fn();
   const subscriber = new RealtimeRelaySubscriber({
     emitLocal,
     emitLocalToChannel,
     emitLocalToTaskReaders,
+    emitLocalToPeople,
     disconnectLocalSession,
   });
   return {
     emitLocal,
     emitLocalToChannel,
     emitLocalToTaskReaders,
+    emitLocalToPeople,
     disconnectLocalSession,
     subscriber,
   };
@@ -76,6 +79,17 @@ describe('RealtimeRelaySubscriber', () => {
     };
     await subscriber.handle(encodeRelayMessage(target, CHANNEL_CHANGED_EVENT, payload));
     expect(emitLocalToTaskReaders).toHaveBeenCalledWith(target, CHANNEL_CHANGED_EVENT, payload);
+    expect(emitLocalToChannel).not.toHaveBeenCalled();
+  });
+
+  it('emits an event for the people of a channel to them only (UL-330)', async () => {
+    const { emitLocalToChannel, emitLocalToPeople, subscriber } = setup();
+    const people = {
+      channelId: payload.channelId,
+      projectRepoId: '01936b2e-0000-7000-8000-0000000000bb',
+    };
+    await subscriber.handle(encodeRelayMessage({ people }, CHANNEL_CHANGED_EVENT, payload));
+    expect(emitLocalToPeople).toHaveBeenCalledWith(people, CHANNEL_CHANGED_EVENT, payload);
     expect(emitLocalToChannel).not.toHaveBeenCalled();
   });
 

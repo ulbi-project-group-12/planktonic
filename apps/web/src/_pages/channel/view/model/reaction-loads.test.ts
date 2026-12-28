@@ -8,6 +8,7 @@ import { createQueryClient, type MessagesList200 } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
 import {
+  appendTaskToMessage,
   applyMessageDeletedEvent,
   applyMessageUpdatedEvent,
   catchUpChannelMessages,
@@ -15,6 +16,7 @@ import {
   useChannelMessages,
 } from './messages';
 import { applyReactionChangedEvent, useToggleReaction } from './reactions';
+import { threadQuery, threadQueryKey } from './thread';
 import { unreadWindowKey, useUnreadWindow } from './unread-window';
 
 const CHANNEL = '00000000-0000-7000-8000-0000000000c1';
@@ -355,6 +357,38 @@ describe('a reaction while pages load (UL-903)', () => {
     await act(() => loading);
 
     expect(chipsIn(client, feedKey, 3)).toEqual([chip('👍', 1)]);
+  });
+
+  it('stays with a task made in the same load, in the feed and under the open thread', async () => {
+    const client = createQueryClient({ retry: false });
+    seedFeed(client, [msg(1)]);
+    openFeed(client);
+    const thread = holdAnswer(() =>
+      HttpResponse.json({ root: msg(1), replies: [], hasMore: false }),
+    );
+    const page = holdAnswer(() => HttpResponse.json({ messages: [msg(1)], hasMore: false }));
+    server.use(
+      http.get(`${MESSAGES}/:rootId/replies`, thread.handler),
+      http.get(MESSAGES, page.handler),
+    );
+    const reads = Promise.allSettled([
+      client.infiniteQuery(threadQuery(client, CHANNEL, msg(1).id)),
+      client.refetchQueries({ queryKey: feedKey }),
+    ]);
+    await Promise.all([thread.asked, page.asked]);
+    const task = { key: 'WEB-1', projectKey: 'WEB', title: 'Task', status: 'TODO' as const };
+    react(client, 1, '👍', { '👍': 1 });
+    await act(() => appendTaskToMessage(client, CHANNEL, msg(1).id, task));
+    react(client, 1, '👍', { '👍': 2 });
+    thread.answer();
+    page.answer();
+    await act(() => reads);
+
+    const row = client.getQueryData<Data>(feedKey)?.pages[0]?.messages[0];
+    expect(row).toMatchObject({ reactions: [chip('👍', 2)], tasks: [task] });
+    expect(client.getQueryData(threadQueryKey(CHANNEL, msg(1).id))).toMatchObject({
+      pages: [{ root: { tasks: [task] } }],
+    });
   });
 
   it('is forgotten with the session', async () => {

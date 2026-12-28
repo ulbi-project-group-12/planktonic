@@ -484,6 +484,7 @@ describe('RealtimeService as RealtimePublisher', () => {
         { provide: AccessService, useValue: { listReaderSessionIds } },
         { provide: INSTANCE_ID, useValue: 'test-api-1' },
         { provide: ConfigService, useValue: { get: () => undefined } },
+        MetricsService,
       ],
     }).compile();
     return { moduleRef, realtime: moduleRef.get(RealtimeService), listReaderSessionIds };
@@ -658,7 +659,9 @@ describe('the check of ended sessions (UL-810)', () => {
       of: () => ({ sockets }),
       local: { in: local },
     } as unknown as Server);
-    return { moduleRef, listLiveSessionIds, local, disconnectSockets };
+    const failures = async () =>
+      (await moduleRef.get(MetricsService).sessionCheckFailures.get()).values[0]?.value;
+    return { moduleRef, listLiveSessionIds, local, disconnectSockets, failures };
   }
 
   afterEach(() => {
@@ -688,9 +691,11 @@ describe('the check of ended sessions (UL-810)', () => {
       await vi.advanceTimersByTimeAsync(SESSION_CHECK_MS);
       expect(logError).toHaveBeenCalledOnce();
       expect(t.local).not.toHaveBeenCalled();
+      expect(await t.failures()).toBe(1);
       up = true;
       await vi.advanceTimersByTimeAsync(SESSION_CHECK_MS);
       expect(t.local).toHaveBeenCalledExactlyOnceWith(`session:${ENDED}`);
+      expect(await t.failures()).toBe(1);
     } finally {
       await t.moduleRef.close();
     }
@@ -715,6 +720,7 @@ describe('the check of ended sessions (UL-810)', () => {
       await vi.advanceTimersByTimeAsync(SESSION_CHECK_MS * 3);
       expect(rounds).toHaveLength(3);
       expect(logWarn).toHaveBeenCalledTimes(2);
+      expect(await t.failures()).toBe(2);
 
       // Any of them settling lets the checks go on.
       rounds[0]!([SESSION_ID, ENDED]);
@@ -760,6 +766,7 @@ describe('RealtimeService.publishToTaskReaders (UL-285)', () => {
         },
         { provide: INSTANCE_ID, useValue: 'test-api-1' },
         { provide: ConfigService, useValue: { get: () => undefined } },
+        MetricsService,
       ],
     }).compile();
     const emit = vi.fn();
@@ -824,6 +831,64 @@ describe('RealtimeService.publishToTaskReaders (UL-285)', () => {
           version: 2,
         }),
       ).resolves.toBeUndefined();
+      expect(to).not.toHaveBeenCalled();
+    } finally {
+      await moduleRef.close();
+    }
+  });
+});
+
+describe('RealtimeService.publishToPeople (UL-330)', () => {
+  const PERSON = '00000000-0000-7000-8000-0000000000b1';
+  const scope = {
+    channelId: CHANNEL_A,
+    projectRepoId: '00000000-0000-7000-8000-0000000000d1',
+  };
+  const payload = { workspaceSlug: WorkspaceSlug.parse('acme'), channelId: CHANNEL_A };
+
+  async function publisher(listPeopleSessionIds: () => Promise<string[]>) {
+    const access = {
+      listPeopleSessionIds: vi.fn(listPeopleSessionIds),
+      listReaderSessionIds: vi.fn(() => Promise.resolve(['a support session'])),
+    };
+    const moduleRef = await Test.createTestingModule({
+      providers: [
+        RealtimeService,
+        { provide: AccessService, useValue: access },
+        { provide: INSTANCE_ID, useValue: 'test-api-1' },
+        { provide: ConfigService, useValue: { get: () => undefined } },
+        MetricsService,
+      ],
+    }).compile();
+    const to = vi.fn(() => ({ emit: vi.fn() }));
+    const server = { to, local: { to } };
+    moduleRef.get(RealtimeService).bindServer(server as unknown as Server);
+    return { moduleRef, realtime: moduleRef.get(RealtimeService), to, access };
+  }
+
+  it('sends to the sessions of the people, here and from the relay', async () => {
+    const { moduleRef, realtime, to, access } = await publisher(() => Promise.resolve([PERSON]));
+    try {
+      await realtime.publishToPeople(scope, 'channel:changed', payload);
+      await realtime.emitLocalToPeople(scope, 'channel:changed', payload);
+      expect(access.listPeopleSessionIds.mock.calls).toEqual([[scope], [scope]]);
+      expect(access.listReaderSessionIds).not.toHaveBeenCalled();
+      expect(to.mock.calls).toEqual([[[`session:${PERSON}`]], [[`session:${PERSON}`]]]);
+    } finally {
+      await moduleRef.close();
+    }
+  });
+
+  it.each([
+    ['there is nobody', () => Promise.resolve([])],
+    ['they cannot be read', () => Promise.reject(new Error('db down'))],
+  ])('sends nothing when %s', async (_, list) => {
+    vi.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+    const { moduleRef, realtime, to } = await publisher(list);
+    try {
+      // An emit to an empty list of rooms would go to every socket.
+      await realtime.publishToPeople(scope, 'channel:changed', payload);
+      await realtime.emitLocalToPeople(scope, 'channel:changed', payload);
       expect(to).not.toHaveBeenCalled();
     } finally {
       await moduleRef.close();

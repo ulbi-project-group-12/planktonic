@@ -1,5 +1,10 @@
 import { notifyManager, type Query, type QueryClient, type QueryKey } from '@tanstack/react-query';
-import { isStaleCopy, type MessageReaction, type MessageResponse } from '@app/contracts';
+import {
+  isStaleCopy,
+  type MessageReaction,
+  type MessageResponse,
+  type MessageTask,
+} from '@app/contracts';
 import { getSessionStamp, sessionStore } from '@/shared/api';
 
 /** What a channel message and a thread reply have in common: a reply has no `seq`. */
@@ -31,6 +36,11 @@ export function keepReadOnlyFields<T extends MessageCopy>(
     next.deletedAt === null
   ) {
     next = { ...next, reactions: cached.reactions };
+  }
+  // A tombstone comes without its pull request: the row stays signed "GitHub" (UL-332), not by
+  // the stand-in, until the message is read from the server again.
+  if (next.deletedAt !== null && next.pullRequest === undefined && cached.pullRequest) {
+    next = { ...next, pullRequest: cached.pullRequest };
   }
   return next;
 }
@@ -87,6 +97,20 @@ export function withNewerPages<Data extends { pages: { messages: MessageResponse
     : incoming;
 }
 
+/** The message with the plaque of a task made from it, or itself when the plaque is there already. */
+export function withTask<T extends MessageCopy>(message: T, task: MessageTask): T {
+  const tasks = message.tasks ?? [];
+  return tasks.some(({ key }) => key === task.key)
+    ? message
+    : { ...message, tasks: [...tasks, task] };
+}
+
+/** A task made from a message. */
+export interface NewMessageTask {
+  messageId: string;
+  task: MessageTask;
+}
+
 /** Passes what is heard in a channel on to whoever reads a page of it. */
 function channelNotes<T>() {
   type Follower = (channelId: string, value: T) => void;
@@ -117,6 +141,14 @@ export const noteMessageChange = messageNotes.note;
 
 /** Calls the listener with every edit and delete in a channel; returns the unsubscribe. */
 export const onMessageChange = messageNotes.follow;
+
+const taskNotes = channelNotes<NewMessageTask>();
+
+/** Tells the same ones that a task was made from a message. */
+export const noteMessageTask = taskNotes.note;
+
+/** Calls the listener with every task made from a message of a channel; returns the unsubscribe. */
+export const onMessageTask = taskNotes.follow;
 
 /** The reactions of a message after one of them was put or taken back. */
 export interface ReactionChange {
@@ -194,6 +226,8 @@ function withHeardReactions<T extends MessageCopy>(
 export interface FollowedChanges {
   /** The newest copy of each message that has changed. */
   changes: () => MessageCopy[];
+  /** The tasks made from messages of the channel. */
+  tasks: () => NewMessageTask[];
   /** More messages have changed than are kept: what was read has to be read again. */
   isCut: () => boolean;
   /**
@@ -238,6 +272,10 @@ export function followMessageChanges(
       cut = true;
     }
   });
+  const tasks: NewMessageTask[] = [];
+  const unfollowTasks = onMessageTask(queryClient, channelId, (change) => {
+    tasks.push(change);
+  });
   const heard = new Map<string, HeardReactions>();
   const unfollowReactions =
     isWanted === isInFeed
@@ -248,9 +286,11 @@ export function followMessageChanges(
   const stamp = getSessionStamp();
   const stop = () => {
     unfollow();
+    unfollowTasks();
     unfollowReactions?.();
     unsubscribe();
     newest.clear();
+    tasks.length = 0;
     heard.clear();
   };
   const unsubscribe = sessionStore.subscribe(() => {
@@ -258,6 +298,7 @@ export function followMessageChanges(
   });
   return {
     changes: () => [...newest.values()],
+    tasks: () => [...tasks],
     isCut: () => cut,
     withReactions: (rows, since) => withHeardReactions(rows, heard, since),
     stop,
@@ -274,6 +315,8 @@ export const READ_CHANGES_LIMIT = 200;
 export interface QueryRead {
   /** What was edited or deleted since it began. */
   changes: () => MessageCopy[];
+  /** The tasks made from messages of the channel since it began. */
+  tasks: () => NewMessageTask[];
   /**
    * The pages the api has answered with, each with the moment it was asked for. The other ones of
    * its result are older cached pages.
@@ -338,7 +381,10 @@ export function followRead(
   before?.end();
   const pages: QueryRead['pages'] = new WeakMap();
   if (!query) {
-    return forRequest({ changes: () => [], pages, withReactions: (result) => result }, () => false);
+    return forRequest(
+      { changes: () => [], tasks: () => [], pages, withReactions: (result) => result },
+      () => false,
+    );
   }
   const followed = followMessageChanges(queryClient, channelId, {
     isWanted,
@@ -368,8 +414,8 @@ export function followRead(
     });
     return { ...result, pages: next };
   };
-  const { changes, isCut } = followed;
-  const read = { changes, isCut, pages, withReactions, signal, end };
+  const { changes, tasks, isCut } = followed;
+  const read = { changes, tasks, isCut, pages, withReactions, signal, end };
   reads.set(query, read);
   return forRequest(read, isCut);
 }

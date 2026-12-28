@@ -63,6 +63,8 @@ import {
   removePendingChannelSend,
 } from './composer-drafts';
 import {
+  noteMessageTask,
+  withTask,
   followMessageChanges,
   followRead,
   keepReadOnlyFields,
@@ -718,7 +720,8 @@ function applyMessage(
       // fifty newer messages): the row leaves only once its canonical copy is reachable.
       pages: [insertMessage(page, message, keepBoundary || ownSend), ...data.pages.slice(1)],
     };
-    if (!loadingHistory && message.authorId !== currentUserId) {
+    const foreign = message.authorId !== currentUserId || message.pullRequest !== undefined;
+    if (!loadingHistory && foreign) {
       const { isReadingHistory, addHistoryMessages } = getNewMessagesStore(
         queryClient,
         channelId,
@@ -784,7 +787,8 @@ export function applyMessageNewEvent(
     const store = getNewMessagesStore(queryClient, channelId);
     const { addHistoryMessages } = store.getState();
     if (isUnseenMessage(store.getState(), message)) {
-      if (message.authorId === currentUserId) {
+      // A pull request message is signed by a stand-in (UL-332): it is nobody's own send.
+      if (message.authorId === currentUserId && message.pullRequest === undefined) {
         store.getState().clear();
         returnToLatestMessages(queryClient, channelId);
         return;
@@ -1353,7 +1357,8 @@ export function applyFileReadyEvent(
  * repeated dialog submit) is not duplicated. A cached read still in flight started before the
  * task existed and would land without it, overwriting the plaque with an equal-version copy, so
  * it is cancelled first — the same guard as `replaceMessageInCache`. Reads started afterwards
- * bring the plaque from the server itself.
+ * bring the plaque from the server itself. The thread under the message has its own copy of it:
+ * it is told (`noteMessageTask`).
  */
 export async function appendTaskToMessage(
   queryClient: QueryClient,
@@ -1361,6 +1366,7 @@ export async function appendTaskToMessage(
   messageId: string,
   task: MessageTask,
 ): Promise<void> {
+  noteMessageTask(queryClient, channelId, { messageId, task });
   const queryKey = messagesQueryKey(channelId);
   // The cancel guard applies only when the row is actually loaded: with the row absent nothing
   // is written anyway, and killing the inflight first read would leave the feed on a spinner
@@ -1378,12 +1384,9 @@ export async function appendTaskToMessage(
     if (!current) return current;
     const pages = current.pages.map((page) => {
       if (!page.messages.some((message) => message.id === messageId)) return page;
-      const messages = page.messages.map((message) => {
-        if (message.id !== messageId) return message;
-        const existing = message.tasks ?? [];
-        if (existing.some((plaque) => plaque.key === task.key)) return message;
-        return { ...message, tasks: [...existing, task] };
-      });
+      const messages = page.messages.map((message) =>
+        message.id === messageId ? withTask(message, task) : message,
+      );
       // A duplicate plaque (a double answer, a repeated dialog submit) keeps the row as it is.
       return messages.every((row, index) => row === page.messages[index])
         ? page

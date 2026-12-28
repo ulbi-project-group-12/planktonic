@@ -183,15 +183,18 @@ test('does not pull back a scroll without input in the settle after a new messag
       clientHeight: number;
       scrollTop: number;
     }) =>
-      new Promise<void>((done) => {
+      new Promise<void>((done, fail) => {
         // The end held over five looks: the follow is done, the list's own 150 ms are not.
         let held = 0;
+        const deadline = Date.now() + 10_000;
         const look = () => {
           const gap = list.scrollHeight - list.clientHeight - list.scrollTop;
           held = gap <= 1 && list.textContent?.includes('Scroll test message 41') ? held + 1 : 0;
           if (held === 5) {
             list.scrollTop -= 900;
             done();
+          } else if (Date.now() > deadline) {
+            fail(new Error(`the feed did not settle at its end: ${String(gap)} px short of it`));
           } else setTimeout(look, 16);
         };
         look();

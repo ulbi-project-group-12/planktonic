@@ -258,6 +258,7 @@ export function ChannelMessages({
   jumpRequest = null,
 }: ChannelMessagesProps) {
   const t = useTranslations('chat.feed');
+  const tPullRequest = useTranslations('chat.pullRequest');
   const tCommon = useTranslations('common.actions');
   const tTask = useTranslations('task');
   const tDecision = useTranslations('project.decisions');
@@ -650,7 +651,10 @@ export function ChannelMessages({
         label: t('editAction'),
         icon: <Pencil className="size-3.5 text-fg-muted" />,
         visible: ({ isOwnMessage, message }) =>
-          isOwnMessage && message.deletedAt == null && !isArchived,
+          isOwnMessage &&
+          message.pullRequest === undefined &&
+          message.deletedAt == null &&
+          !isArchived,
         // One draft at a time: another message's unsaved text is never replaced.
         disabled: editingId !== undefined,
         onSelect: ({ message }) => {
@@ -1397,7 +1401,10 @@ export function ChannelMessages({
     unseenStore.setState({ seenThrough: seen.through, seenAhead: new Set(seen.ahead) });
     if (arrivals.length === 0 || justSent) return cancelOwnFollow;
 
-    const ownArrived = arrivals.some((message) => message.authorId === currentUserId);
+    // A pull request message is signed by a stand-in (UL-332): it is nobody's own send.
+    const ownArrived = arrivals.some(
+      (message) => message.authorId === currentUserId && message.pullRequest === undefined,
+    );
     if (ownArrived) forgetReaderInput();
     // The reader's input is known before its scroll: a follow in between would undo a big step up.
     if ((atBottomRef.current || ownArrived) && !readerIsLeaving()) {
@@ -1856,7 +1863,9 @@ export function ChannelMessages({
         message={deletingMessage}
         foreignAuthorName={
           deletingMessage && deletingMessage.authorId !== currentUserId
-            ? (memberNames.get(deletingMessage.authorId) ?? t('unknownAuthor'))
+            ? deletingMessage.pullRequest !== undefined
+              ? tPullRequest('sender')
+              : (memberNames.get(deletingMessage.authorId) ?? t('unknownAuthor'))
             : undefined
         }
         onClose={() => {

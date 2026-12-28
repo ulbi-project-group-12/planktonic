@@ -10,8 +10,10 @@ import type { Queue } from 'bullmq';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { INSTANCE_ID } from '../../src/core/instance/instance-id.provider.js';
 import { QUEUES } from '../../src/core/queue/queue-names.js';
+import { GITHUB_EVENT_STEPS } from '../../src/modules/github/github-events.js';
 import { githubWebhookJobId } from '../../src/modules/github/github-delivery.service.js';
 import { WorkerModule } from '../../src/worker.module.js';
+import { fixtureBody } from '../fixtures/github-webhooks/send.js';
 import { caseTimeout } from './support/wait.js';
 import { useStand } from './support/stand.js';
 
@@ -80,7 +82,11 @@ describe('POST /api/github/webhooks on the stand (UL-318)', () => {
       payload: JSON.parse(BODY) as unknown,
     });
     const job = await queue().getJob(githubWebhookJobId(DELIVERY_ID));
-    expect(job?.data).toEqual({ deliveryId: DELIVERY_ID, event: 'pull_request' });
+    expect(job?.data).toEqual({
+      deliveryId: DELIVERY_ID,
+      event: 'pull_request',
+      steps: GITHUB_EVENT_STEPS,
+    });
     expect(await job?.getState()).toBe('waiting');
     expect(await jobCount()).toBe(1);
   });
@@ -143,13 +149,38 @@ async function statusOf(deliveryId: string): Promise<string | undefined> {
   return row?.status;
 }
 
+/** Connects a project to the repository of the fixtures. */
+async function connectFixtureRepository(): Promise<string> {
+  await stand.prisma.githubInstallation.create({
+    data: { id: 1, accountId: 1001, accountLogin: 'acme', accountType: 'Organization' },
+  });
+  const workspace = await stand.prisma.workspace.create({
+    data: { name: 'it-deliveries', slug: 'it-deliveries' },
+  });
+  const project = await stand.prisma.project.create({
+    data: { workspaceId: workspace.id, key: 'WEB', name: 'WEB' },
+  });
+  const { id } = await stand.prisma.projectRepo.create({
+    data: {
+      projectId: project.id,
+      installationId: 1,
+      repoId: 186853002,
+      fullName: 'Codertocat/Hello-World',
+      isPrivate: false,
+    },
+  });
+  return id;
+}
+
 describe('github.webhook worker on the stand (UL-319)', () => {
   it(
     'settles a listed event DONE and an unlisted one IGNORED, one attempt each',
     async () => {
       const ignoredId = '0b989ba4-242f-11e5-81e1-c7b6ca3f48d1';
       const issues = JSON.stringify({ action: 'opened', issue: { number: 1 } });
-      expect(await deliver()).toBe(202);
+      const opened = fixtureBody('pull-request-opened').toString('utf8');
+      const projectRepoId = await connectFixtureRepository();
+      expect(await deliver(opened)).toBe(202);
       expect(await deliver(issues, sign(issues), ignoredId, 'issues')).toBe(202);
 
       await startWorker();
@@ -162,9 +193,28 @@ describe('github.webhook worker on the stand (UL-319)', () => {
         expect(row.lastError).toBeNull();
         expect(row.processedAt).toBeInstanceOf(Date);
       }
+      // The worker's own module found the handler, and the handler wrote the record (UL-322).
+      const records = await stand.prisma.pullRequest.findMany();
+      expect(records).toMatchObject([{ projectRepoId, number: 2, state: 'OPEN' }]);
+      // And those of the other two events (UL-323).
+      const suite = fixtureBody('check-suite-completed').toString('utf8');
+      const review = fixtureBody('pull-request-review-submitted')
+        .toString('utf8')
+        .replace('"state": "commented"', '"state": "approved"');
+      const suiteId = '1b989ba4-242f-11e5-81e1-c7b6ca3f48d1';
+      const reviewId = '2b989ba4-242f-11e5-81e1-c7b6ca3f48d1';
+      expect(await deliver(suite, sign(suite), suiteId, 'check_suite')).toBe(202);
+      expect(await deliver(review, sign(review), reviewId, 'pull_request_review')).toBe(202);
+      for (const id of [suiteId, reviewId]) {
+        await expect.poll(() => statusOf(id), { timeout: 10_000 }).toBe('DONE');
+      }
+      await expect(stand.prisma.pullRequest.findFirstOrThrow()).resolves.toMatchObject({
+        ciState: 'SUCCESS',
+        reviewState: 'APPROVED',
+      });
       // A redelivery of a settled delivery stays a duplicate.
-      expect(await deliver()).toBe(200);
+      expect(await deliver(opened)).toBe(200);
     },
-    caseTimeout(2),
+    caseTimeout(4),
   );
 });

@@ -17,6 +17,7 @@ const CHANNEL = '00000000-0000-7000-8000-000000000001';
 const ME = '00000000-0000-7000-8000-000000000004';
 const ROOT_A = '00000000-0000-7000-8000-00000000000a';
 const ROOT_B = '00000000-0000-7000-8000-00000000000b';
+const MISSING_REPLY = '00000000-0000-7000-8000-0000000000c1';
 
 const message = {
   channelId: CHANNEL,
@@ -48,6 +49,8 @@ let answerSave: (() => void) | undefined;
 
 beforeEach(() => {
   answerSave = undefined;
+  (Element.prototype as { scrollIntoView?: () => void }).scrollIntoView ??= () => undefined;
+  window.history.replaceState(null, '', `/workspaces/team/channels/${CHANNEL}`);
   server.use(
     http.get('*/api/auth/me', () =>
       HttpResponse.json({ id: ME, name: 'Me', email: 'me@example.com' }),
@@ -106,6 +109,8 @@ async function startEdit(user: ReturnType<typeof userEvent.setup>, text: string,
 
 describe('ChannelView: unfinished edits of replies (UL-841)', () => {
   it('keeps each thread its own edit, whichever save answers late', async () => {
+    // Two panels, menus and edits are real user interaction here; a parallel run can need more
+    // than the five-second default even though every answer is under the test's control.
     const errors = vi.spyOn(console, 'error');
     const user = userEvent.setup();
     const { queryClient } = renderWithApi(<ChannelView workspaceSlug="team" channelId={CHANNEL} />);
@@ -139,5 +144,37 @@ describe('ChannelView: unfinished edits of replies (UL-841)', () => {
     // The controls of the header are siblings, each with a key of its own.
     expect(errors.mock.calls.flat().join(' ')).not.toContain('same key');
     errors.mockRestore();
+  }, 15_000);
+});
+
+describe('ChannelView: a thread link (UL-344)', () => {
+  const openLinkedThread = async (replyId: string) => {
+    window.history.replaceState(
+      null,
+      '',
+      `/workspaces/team/channels/${CHANNEL}?thread=${ROOT_A}&message=${replyId}`,
+    );
+    renderWithApi(<ChannelView workspaceSlug="team" channelId={CHANNEL} />);
+    const panel = await screen.findByRole('complementary', { name: 'Thread' });
+    expect(await within(panel).findByText('reply in A')).toBeInTheDocument();
+    return within(panel);
+  };
+
+  it('opens the thread of the address on its linked reply', async () => {
+    const panel = await openLinkedThread(replyOf(ROOT_A).id);
+
+    const row = panel.getByText('reply in A').closest('article');
+    await waitFor(() => {
+      expect(row).toHaveClass('bg-brand-subtle');
+    });
+    expect(panel.queryByText(/^This message was not found/)).not.toBeInTheDocument();
+  });
+
+  it('says inside the opened thread when its linked reply is absent', async () => {
+    const panel = await openLinkedThread(MISSING_REPLY);
+
+    const notice = await panel.findByText(/^This message was not found/);
+    expect(notice.closest('[role="log"]')).toBeNull();
+    expect(panel.getByText('reply in A')).toBeInTheDocument();
   });
 });

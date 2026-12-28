@@ -3,6 +3,7 @@ import { Test } from '@nestjs/testing';
 import { SearchCursor, SearchMessagesQuerySchema } from '@app/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccessService } from '../../core/access/access.service.js';
+import { ActorContext } from '../../core/access/actor-context.js';
 import {
   HIGHLIGHT_START,
   HIGHLIGHT_STOP,
@@ -25,6 +26,7 @@ function hitRow(index: number, rank: number): MessageHitRow {
     project_key: 'WEB',
     author_id: USER,
     author_name: 'Ann',
+    body: `deploy ${String(index)}`,
     body_text: `deploy ${String(index)}`,
     created_at: new Date('2026-12-10T10:00:00.000Z'),
     edited_at: null,
@@ -36,6 +38,8 @@ function hitRow(index: number, rank: number): MessageHitRow {
 const findWorkspaceBySlug = vi.fn<SearchRepository['findWorkspaceBySlug']>();
 const searchMessages = vi.fn<SearchRepository['searchMessages']>();
 const searchMessagesBySimilarity = vi.fn<SearchRepository['searchMessagesBySimilarity']>();
+const findMentionNames = vi.fn<SearchRepository['findMentionNames']>();
+const headlines = vi.fn<SearchRepository['headlines']>();
 const getWorkspaceRole = vi.fn<AccessService['getWorkspaceRole']>();
 const listReadableChannelIds = vi.fn<AccessService['listReadableChannelIds']>();
 
@@ -45,6 +49,8 @@ beforeEach(async () => {
   findWorkspaceBySlug.mockReset().mockResolvedValue({ id: WORKSPACE });
   searchMessages.mockReset().mockResolvedValue([]);
   searchMessagesBySimilarity.mockReset().mockResolvedValue([]);
+  findMentionNames.mockReset().mockResolvedValue(new Map());
+  headlines.mockReset().mockResolvedValue(new Map());
   getWorkspaceRole.mockReset().mockResolvedValue('MEMBER');
   listReadableChannelIds.mockReset().mockResolvedValue([CHANNEL]);
   const moduleRef = await Test.createTestingModule({
@@ -52,7 +58,13 @@ beforeEach(async () => {
       SearchService,
       {
         provide: SearchRepository,
-        useValue: { findWorkspaceBySlug, searchMessages, searchMessagesBySimilarity },
+        useValue: {
+          findWorkspaceBySlug,
+          searchMessages,
+          searchMessagesBySimilarity,
+          findMentionNames,
+          headlines,
+        },
       },
       { provide: AccessService, useValue: { getWorkspaceRole, listReadableChannelIds } },
     ],
@@ -69,9 +81,22 @@ describe('SearchService.searchMessages', () => {
     expect(searchMessages).toHaveBeenCalledWith({
       readableChannelIds: [CHANNEL],
       text: 'deploy',
+      withoutPullRequests: false,
       after: null,
       take: 21,
     });
+  });
+
+  it('finds no pull request messages for a support session (UL-330)', async () => {
+    const support = { id: 'i', adminUserId: 'a', parentSessionId: 's' };
+    await ActorContext.run(
+      () => service.searchMessages('dev', USER, query({ q: 'deploy' })),
+      support,
+    );
+    // The full-text search and, as it found nothing, the search by similarity.
+    for (const search of [searchMessages, searchMessagesBySimilarity]) {
+      expect(search).toHaveBeenCalledWith(expect.objectContaining({ withoutPullRequests: true }));
+    }
   });
 
   it.each([
@@ -141,6 +166,7 @@ describe('SearchService.searchMessages', () => {
       expect(searchMessagesBySimilarity).toHaveBeenCalledWith({
         readableChannelIds: [CHANNEL],
         text: 'деплй',
+        withoutPullRequests: false,
         after: null,
         take: 21,
       });
@@ -254,6 +280,70 @@ describe('SearchService.searchMessages', () => {
       };
       expect(searchMessages).toHaveBeenCalledWith(expect.objectContaining(filters));
       expect(searchMessagesBySimilarity).toHaveBeenCalledWith(expect.objectContaining(filters));
+    });
+  });
+
+  describe('names of mentioned people (UL-846)', () => {
+    const ANN = '0193a6f2-7c1e-7d4b-9a2f-3e5c8b1d0f42';
+    const mentioning = (index: number, rank: number): MessageHitRow => ({
+      ...hitRow(index, rank),
+      body: `deploy <@${ANN}>`,
+      body_text: 'deploy @',
+      headline: `${HIGHLIGHT_START}deploy${HIGHLIGHT_STOP} @`,
+    });
+
+    it('highlights again, in one query, only the returned hits that name someone', async () => {
+      const [first, plain, extra] = [mentioning(1, 0.3), hitRow(2, 0.2), mentioning(3, 0.1)];
+      searchMessages.mockResolvedValue([first, plain, extra]);
+      findMentionNames.mockResolvedValue(new Map([[ANN, 'Ann']]));
+      headlines.mockResolvedValue(
+        new Map([[first.id, `${HIGHLIGHT_START}deploy${HIGHLIGHT_STOP} @Ann`]]),
+      );
+
+      const page = await service.searchMessages('dev', USER, query({ q: 'deploy', limit: '2' }));
+
+      expect(findMentionNames).toHaveBeenCalledExactlyOnceWith(WORKSPACE, [first.body, plain.body]);
+      expect(headlines).toHaveBeenCalledExactlyOnceWith(
+        [{ id: first.id, text: 'deploy @Ann' }],
+        'deploy',
+      );
+      expect(page.items.map((hit) => [hit.id, hit.text])).toEqual([
+        [first.id, 'deploy @Ann'],
+        [plain.id, 'deploy 2'],
+      ]);
+      expect(page.items[0]?.fragments).toEqual([
+        { text: 'deploy', match: true },
+        { text: ' @Ann', match: false },
+      ]);
+    });
+
+    it('keeps the first highlight when the name breaks the match', async () => {
+      searchMessages.mockResolvedValue([mentioning(1, 0.3)]);
+      findMentionNames.mockResolvedValue(new Map([[ANN, 'Ann']]));
+      headlines.mockResolvedValue(new Map([[mentioning(1, 0.3).id, 'deploy @Ann']]));
+
+      const page = await service.searchMessages('dev', USER, query({ q: '"deploy now"' }));
+
+      expect(page.items[0]?.text).toBe('deploy @Ann');
+      expect(page.items[0]?.fragments).toEqual([
+        { text: 'deploy', match: true },
+        { text: ' @', match: false },
+      ]);
+    });
+
+    it('runs no second highlight query for hits without a name', async () => {
+      searchMessages.mockResolvedValue([hitRow(1, 0.2), mentioning(2, 0.1)]);
+      await service.searchMessages('dev', USER, query({ q: 'deploy' }));
+      expect(headlines).not.toHaveBeenCalled();
+    });
+
+    it('shows the name in a similarity hit, without a highlight query', async () => {
+      searchMessages.mockResolvedValue([]);
+      searchMessagesBySimilarity.mockResolvedValue([{ ...mentioning(1, 0.6), headline: null }]);
+      findMentionNames.mockResolvedValue(new Map([[ANN, 'Ann']]));
+      const page = await service.searchMessages('dev', USER, query({ q: 'deplyo' }));
+      expect(page.items[0]?.fragments).toEqual([{ text: 'deploy @Ann', match: false }]);
+      expect(headlines).not.toHaveBeenCalled();
     });
   });
 });

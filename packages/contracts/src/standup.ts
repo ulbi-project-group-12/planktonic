@@ -66,7 +66,11 @@ export type StandupQuestion = z.infer<typeof StandupQuestionSchema>;
 
 export const StandupConfigSchema = z
   .object({
-    channelId: ChannelId,
+    /**
+     * `null`: there is a channel, but the caller may not know which (UL-856). `channels` of the
+     * settings leaves it out then too.
+     */
+    channelId: ChannelId.nullable(),
     questions: z.array(StandupQuestionSchema),
     localTime: z.string(),
     days: z.array(z.int()),
@@ -93,9 +97,10 @@ export const StandupSettingsResponseSchema = z.object({
   config: StandupConfigSchema.nullable(),
   /**
    * The channels the form offers: the project's active PUBLIC channels, plus the configured one
-   * even when it is archived since (so the page can name it and ask for another). Listed here, not
-   * through the channel list, because a workspace admin outside the project manages the standup
-   * without reading its channels (ADR-0002 §3).
+   * when the caller may know it: a PUBLIC channel of the project even when it is archived since (so
+   * the page can name it and ask for another), any other channel only if the caller reads it
+   * (UL-856). Listed here, not through the channel list, because a workspace admin outside the
+   * project manages the standup without reading its channels (ADR-0002 §3).
    */
   channels: z.array(StandupChannelSchema),
   /** Whether the caller may change the settings (`project.standup.manage`, ADR-0002 §3). */

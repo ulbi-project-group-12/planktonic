@@ -5,9 +5,10 @@ import type { Namespace, Server } from 'socket.io';
 import { AccessService } from '../../core/access/access.service.js';
 import type { Env } from '../../core/config/env.js';
 import { INSTANCE_ID } from '../../core/instance/instance-id.provider.js';
+import { MetricsService } from '../../core/metrics/metrics.service.js';
 import type { LocalRealtimeEmitter } from '../../core/realtime/local-realtime-emitter.js';
 import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
-import type { TaskReadersScope } from '../../core/realtime/relay-message.js';
+import type { PeopleScope, TaskReadersScope } from '../../core/realtime/relay-message.js';
 import { sessionRoom, userRoom } from '../../core/realtime/rooms.js';
 import { SessionSockets } from '../../core/realtime/session-sockets.js';
 import type { AppSocket } from './realtime.gateway.js';
@@ -78,6 +79,7 @@ export class RealtimeService
     @Inject(INSTANCE_ID) private readonly instanceId: string,
     config: ConfigService<Env, true>,
     private readonly access: AccessService,
+    private readonly metrics: MetricsService,
   ) {
     super();
     this.debugEnabled =
@@ -108,7 +110,8 @@ export class RealtimeService
    * so this bounds how long such a socket gets them. One query for all sockets, however many
    * events there are. An ended session never comes back, so acting after the read is safe, however
    * late the answer. Never rejects: without an answer the sockets stay, and the next round asks
-   * again, also while this one still waits (MAX_RUNNING_SESSION_CHECKS).
+   * again, also while this one still waits (MAX_RUNNING_SESSION_CHECKS). Every round without an
+   * answer is counted in `realtime_session_check_failures_total`.
    */
   async disconnectEndedSessions(): Promise<void> {
     if (!this.server) return;
@@ -116,6 +119,7 @@ export class RealtimeService
     const open = new Set(Array.from(sockets, (socket) => socket.data.sessionId));
     if (open.size === 0) return;
     if (this.runningChecks >= MAX_RUNNING_SESSION_CHECKS) {
+      this.metrics.sessionCheckFailures.inc();
       this.logger.warn('Skipped a check of the open sockets: the earlier ones have no answer yet');
       return;
     }
@@ -128,6 +132,7 @@ export class RealtimeService
         this.logger.log(`Disconnected the sockets of ${String(ended.length)} ended session(s)`);
       }
     } catch (error) {
+      this.metrics.sessionCheckFailures.inc();
       this.logger.error(
         'Failed to check the sessions of the open sockets',
         error instanceof Error ? error.stack : String(error),
@@ -221,6 +226,39 @@ export class RealtimeService
     } catch (error) {
       this.logger.error(
         `Dropped ${event} for channel ${channelId}: could not read its readers`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      return [];
+    }
+  }
+
+  async publishToPeople<E extends keyof ServerToClientEvents>(
+    scope: PeopleScope,
+    event: E,
+    ...args: Parameters<ServerToClientEvents[E]>
+  ): Promise<void> {
+    const sessions = await this.peopleSessions(scope, event);
+    if (sessions.length === 0) return;
+    this.emit(sessions.map(sessionRoom), event, { local: false }, ...args);
+  }
+
+  async emitLocalToPeople(
+    scope: PeopleScope,
+    event: keyof ServerToClientEvents,
+    payload: unknown,
+  ): Promise<void> {
+    const sessions = await this.peopleSessions(scope, event);
+    if (sessions.length === 0) return;
+    this.emit(sessions.map(sessionRoom), event, { local: true }, ...relayedArgs(payload));
+  }
+
+  /** The sessions of the scope's people; none (logged) if they cannot be read. */
+  private async peopleSessions(scope: PeopleScope, event: string): Promise<string[]> {
+    try {
+      return await this.access.listPeopleSessionIds(scope);
+    } catch (error) {
+      this.logger.error(
+        `Dropped ${event} for the people of channel ${scope.channelId}: could not read them`,
         error instanceof Error ? error.stack : String(error),
       );
       return [];

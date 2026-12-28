@@ -10,6 +10,7 @@ import type { PushProvider } from '../../src/modules/push/push-provider.js';
 import { PushRepository } from '../../src/modules/push/push.repository.js';
 import { PushSender } from '../../src/modules/push/push.sender.js';
 import { useStand } from './support/stand.js';
+import { LOCK_HOLD_TIMEOUT_MS } from './support/wait.js';
 
 const passwordBreach = vi
   .spyOn(PasswordBreachService.prototype, 'isBlocked')
@@ -125,4 +126,26 @@ it('leaves a row alone when its token changed after the send', async () => {
 
   await expect(repository().deleteDead([{ id: ada.deviceId, token: 'fcm-old' }])).resolves.toBe(0);
   expect(await stand.prisma.pushDevice.count()).toBe(1);
+});
+
+it('does not wait for a device that a revoke is deleting, so the two cannot deadlock', async () => {
+  await registerUser('ada@example.com');
+  const held = await phone('ada@example.com', 'android', 'fcm-held');
+  const free = await phone('ada@example.com', 'ios', 'b'.repeat(64));
+  const dead = [
+    { id: held.deviceId, token: 'fcm-held' },
+    { id: free.deviceId, token: 'b'.repeat(64) },
+  ];
+
+  await stand.prisma.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM push_devices WHERE id = ${held.deviceId}::uuid FOR UPDATE`;
+      // Returns while the other transaction still holds its row.
+      expect(await repository().deleteDead(dead)).toBe(1);
+    },
+    { timeout: LOCK_HOLD_TIMEOUT_MS },
+  );
+  expect((await stand.prisma.pushDevice.findMany()).map(({ id }) => id)).toEqual([held.deviceId]);
+  expect(await repository().deleteDead(dead)).toBe(1);
+  expect(await stand.prisma.pushDevice.count()).toBe(0);
 });

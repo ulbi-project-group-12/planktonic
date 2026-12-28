@@ -33,6 +33,8 @@ import {
   SocketHandshakeAuth,
   TASK_MOVED_EVENT,
   TaskMovedEvent,
+  TASK_PULL_REQUESTS_CHANGED_EVENT,
+  TaskPullRequestsChangedEvent,
   THREAD_REPLY_DELETED_EVENT,
   THREAD_REPLY_NEW_EVENT,
   THREAD_REPLY_UPDATED_EVENT,
@@ -46,7 +48,9 @@ import {
   WORKSPACE_CHANGED_EVENT,
   WorkspaceChangedEvent,
   NOTIFICATION_NEW_EVENT,
+  NOTIFICATION_READ_EVENT,
   NotificationNewEvent,
+  NotificationReadEvent,
 } from './realtime.js';
 
 const message = {
@@ -447,6 +451,24 @@ describe('TaskMovedEvent (UL-299)', () => {
   });
 });
 
+describe('TaskPullRequestsChangedEvent (UL-333)', () => {
+  const event = { workspaceSlug: 'team', projectKey: 'WEB', taskKeys: ['WEB-1', 'WEB-2'] };
+
+  it('is named task:pull-requests:changed and carries nothing of the pull requests', () => {
+    expect(TASK_PULL_REQUESTS_CHANGED_EVENT).toBe('task:pull-requests:changed');
+    const more = { ...event, title: 'Secret', number: 12, repository: 'acme/secret' };
+    expect(TaskPullRequestsChangedEvent.parse(more)).toEqual(event);
+  });
+
+  it('names every task of the project with null, and only so', () => {
+    const all = { ...event, taskKeys: null };
+    expect(TaskPullRequestsChangedEvent.parse(all)).toEqual(all);
+    for (const taskKeys of [undefined, [], ['web-1']]) {
+      expect(TaskPullRequestsChangedEvent.safeParse({ ...event, taskKeys }).success).toBe(false);
+    }
+  });
+});
+
 describe('BoardColumnsChangedEvent (UL-299)', () => {
   it('is named board:columns:changed and names the workspace and the project', () => {
     expect(BOARD_COLUMNS_CHANGED_EVENT).toBe('board:columns:changed');
@@ -478,6 +500,7 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         'task:created',
         'task:updated',
         'task:moved',
+        'task:pull-requests:changed',
         'board:columns:changed',
         'account:impersonation',
         TYPING_EVENT,
@@ -491,6 +514,7 @@ describe('SERVER_TO_CLIENT_EVENT_SCHEMAS', () => {
         'ai:status',
         'ai:delta',
         'notification:new',
+        'notification:read',
       ].sort(),
     );
   });
@@ -546,11 +570,18 @@ const notification = {
   readAt: null,
   actor: null,
   message: null,
+  task: null,
 };
 
 describe('NotificationNewEvent', () => {
   it('is named notification:new', () => {
     expect(NOTIFICATION_NEW_EVENT).toBe('notification:new');
+  });
+
+  it('takes an event of a worker that does not know `task` yet as one about no task (UL-345)', () => {
+    const { task, ...old } = notification;
+    expect(task).toBeNull();
+    expect(NotificationNewEvent.parse({ notification: old })).toEqual({ notification });
   });
 
   it('carries the full notification', () => {
@@ -566,5 +597,35 @@ describe('NotificationNewEvent', () => {
         notification: { ...notification, id: 'not-a-uuid' },
       }).success,
     ).toBe(false);
+  });
+});
+
+describe('NotificationReadEvent', () => {
+  const readAt = '2026-12-21T10:00:00.000Z';
+
+  it('is named notification:read (UL-343)', () => {
+    expect(NOTIFICATION_READ_EVENT).toBe('notification:read');
+  });
+
+  it('carries either one id with its read mark or the read-all cutoff', () => {
+    const one = { id: notification.id, readAt };
+    const all = { all: true, upTo: readAt };
+
+    expect(NotificationReadEvent.parse(one)).toEqual(one);
+    expect(NotificationReadEvent.parse(all)).toEqual(all);
+  });
+
+  it('rejects an incomplete or mistyped payload', () => {
+    for (const broken of [
+      {},
+      { id: notification.id },
+      { id: 'not-a-uuid', readAt },
+      { id: notification.id, readAt: 'tomorrow' },
+      { all: true },
+      { all: false, upTo: readAt },
+      { upTo: readAt },
+    ]) {
+      expect(NotificationReadEvent.safeParse(broken).success).toBe(false);
+    }
   });
 });

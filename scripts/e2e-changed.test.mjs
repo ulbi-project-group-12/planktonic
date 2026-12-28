@@ -72,6 +72,7 @@ describe('coversE2e', () => {
       '.github/workflows/ci.yml',
       'scripts/e2e.mjs',
       'scripts/e2e-run.mjs',
+      'scripts/e2e-playwright-install.sh',
       'scripts/e2e-multi.mjs',
       'compose.yaml',
       '.dockerignore',

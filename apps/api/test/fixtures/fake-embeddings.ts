@@ -31,6 +31,10 @@ export interface FakeEmbeddingsAnswer {
   tooLarge?: boolean;
   /** Makes every value of the last vector this one. */
   allValues?: number;
+  /** Answers every text that contains this with a vector of zeros. */
+  zeroFor?: string;
+  /** Answers 400 to a request with a text that contains this. */
+  failFor?: string;
   /** Lists the items in the reverse order, each with its right `index`. */
   shuffled?: boolean;
   /** Gives every item the index 0. */
@@ -109,7 +113,10 @@ export class FakeEmbeddings {
       body: JSON.parse(Buffer.concat(chunks).toString('utf8')) as FakeEmbeddingsRequest['body'],
     };
     this.requests.push(request);
-    const failure = this.failures.shift();
+    const { failFor } = this.answer;
+    const refused =
+      failFor !== undefined && request.body.input.some((text) => text.includes(failFor));
+    const failure = this.failures.shift() ?? (refused ? { status: 400 } : null);
     await this.whileOpen?.(request);
     if (failure) {
       const headers: Record<string, string> = { 'content-type': 'application/json' };
@@ -135,11 +142,14 @@ export class FakeEmbeddings {
 
   private bodyFor({ body: { model, input } }: FakeEmbeddingsRequest) {
     const { missing = 0, dimension, notANumber, tooLarge, shuffled, sameIndex } = this.answer;
-    const { promptTokens = input.join('').length, allValues } = this.answer;
+    const { promptTokens = input.join('').length, allValues, zeroFor } = this.answer;
     const data = input.slice(0, input.length - missing).map((text, index) => ({
       object: 'embedding',
       index: sameIndex ? 0 : index,
-      embedding: fakeEmbedding(text, dimension),
+      embedding:
+        zeroFor !== undefined && text.includes(zeroFor)
+          ? fakeEmbedding(text, dimension).fill(0)
+          : fakeEmbedding(text, dimension),
     }));
     if (notANumber) data.at(-1)?.embedding.splice(-1, 1, Number.NaN);
     if (tooLarge) data.at(-1)?.embedding.splice(-1, 1, 1e39);

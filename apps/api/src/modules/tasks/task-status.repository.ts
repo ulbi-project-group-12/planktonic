@@ -38,6 +38,22 @@ export async function findProjectColumnForMove(
 }
 
 /**
+ * The column an automatic move goes to (UL-326): the first of the category in board order, or null
+ * when the project has none. Not locked: pass its id to `findProjectColumnForMove`.
+ */
+export function firstColumnOfCategory(
+  tx: Prisma.TransactionClient,
+  projectId: string,
+  category: ColumnCategory,
+): Promise<TaskStatusColumn | null> {
+  return tx.boardColumn.findFirst({
+    where: { projectId, category },
+    select: { id: true, name: true, category: true },
+    orderBy: { position: 'asc' },
+  });
+}
+
+/**
  * The key that puts a task at the end of a column (UL-293): after the column's current last
  * key. Call it only while holding the column row `FOR NO KEY UPDATE` (task create and status
  * change both do): every writer that appends to the column takes that lock, so two of them never
@@ -59,8 +75,9 @@ export async function endOfColumnTaskPosition(
 
 /**
  * Writes the one `TaskEvent` of a status change. Every path that moves a task between columns
- * records it here — the card's `PATCH` (UL-280) and the board move (UL-295) — so the history
- * has one shape whatever the client was. Call it inside the transaction that changed the column.
+ * records it here — the card's `PATCH` (UL-280), the board move (UL-295) and the automatic moves
+ * (UL-326) — so the history has one shape whatever the client was. Call it inside the transaction
+ * that changed the column.
  */
 export async function recordTaskStatusChange(
   tx: Prisma.TransactionClient,
@@ -70,6 +87,7 @@ export async function recordTaskStatusChange(
     from: TaskStatusColumn;
     to: TaskStatusColumn;
     deliveryId?: string | null;
+    pullRequestId?: string | null;
   },
 ): Promise<void> {
   const snapshot = ({ id, name, category }: TaskStatusColumn) => ({ columnId: id, name, category });
@@ -82,6 +100,10 @@ export async function recordTaskStatusChange(
       before: snapshot(change.from),
       after: snapshot(change.to),
       deliveryId: change.deliveryId ?? null,
+      pullRequestId: change.pullRequestId ?? null,
+      // Now, under the lock of the task: an automatic move gives way to a later step of a person,
+      // and the start of a transaction that waited for a column would look too early.
+      createdAt: new Date(),
     },
   });
 }

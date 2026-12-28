@@ -31,7 +31,7 @@ export type Translate = (key: string, values?: Record<string, string>) => string
 
 /**
  * The text of `key` (`namespace.path.to.message`, as `useTranslations` sees it) in `locale`, with
- * simple `{name}` arguments and `{name, plural, one {# …} other {# …}}` filled in. Other ICU syntax
+ * simple `{name}` arguments and `{name, plural, =0 {…} one {# …} other {# …}}` filled in. Other ICU syntax
  * and rich-text tags are not supported: use a role or a regular expression for those.
  */
 export function translator(locale: Locale): Translate {
@@ -42,14 +42,20 @@ export function translator(locale: Locale): Translate {
     if (typeof message !== 'string') throw new Error(`No ${locale} message for ${key}`);
     return message
       .replace(
-        /\{(\w+), plural,((?:\s*\w+ \{[^{}]*\})+)\s*\}/g,
+        /\{(\w+), plural,((?:\s*(?:=\d+|\w+) \{[^{}]*\})+)\s*\}/g,
         (match, name: string, forms: string) => {
           const value = values[name];
           if (value === undefined) return match;
           const texts = new Map(
-            Array.from(forms.matchAll(/(\w+) \{([^{}]*)\}/g), ([, form, text]) => [form, text]),
+            Array.from(forms.matchAll(/(=\d+|\w+) \{([^{}]*)\}/g), ([, form, text]) => [
+              form,
+              text,
+            ]),
           );
-          const text = texts.get(plurals.select(Number(value))) ?? texts.get('other');
+          const text =
+            texts.get(`=${value}`) ??
+            texts.get(plurals.select(Number(value))) ??
+            texts.get('other');
           return text?.replaceAll('#', value) ?? match;
         },
       )

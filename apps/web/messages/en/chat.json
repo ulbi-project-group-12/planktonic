@@ -136,15 +136,24 @@
     "uploadingPercent": "Uploading {percent}%",
     "uploadProgress": "Upload of {name}",
     "uploaded": "Uploaded",
-    "filesFailed": "Not uploaded ({failed} of {total}): {names}",
+    "filesFailed": "Send waits. Not uploaded ({failed} of {total}): {names}",
+    "filesNotUploaded": "Not uploaded ({failed} of {total}): {names}",
+    "retryOrRemove": "Retry or remove to send.",
     "removeFile": "Remove {name}",
     "dropFiles": "Drop files to attach them",
     "retry": "Retry",
     "retryUpload": "Retry uploading {name}",
+    "retryAll": "Retry all",
+    "retryAllInMinutes": "In {minutes} min",
+    "retryAllInSeconds": "In {seconds} s",
+    "sendWaitsForFiles": "To send, retry or remove the files that did not upload: {count}",
+    "sendWaitsForUploads": "The message can be sent once the files are uploaded",
+    "tooManyFiles": "A message holds up to {max} files. Not added: {count}.",
     "uploadErrors": {
       "network": "No connection. Check the network and retry.",
       "expired": "The upload link has expired. Retry to get a new one.",
-      "rateLimited": "Too many uploads. Retry in {seconds} s.",
+      "rateLimited": "Retry in {seconds} s: too many uploads.",
+      "rateLimitedMinutes": "Retry in {minutes} min: too many uploads.",
       "rateLimitedOver": "Too many uploads. You can retry now.",
       "failed": "The upload failed. Retry."
     },
@@ -311,6 +320,10 @@
     "submit": "Forward",
     "failed": "Couldn’t forward the message",
     "done": "Message forwarded",
+    "unclearTitle": "The message may have been forwarded",
+    "unclear": "No clear answer. While this window stays open, trying again with the same channel and note makes no second copy. If you close it, check that channel before you forward again.",
+    "unclearClosed": "No clear answer. Check the channel before you forward it again.",
+    "unclearOther": "An earlier try may have gone through. Forwarding now may make a second copy.",
     "openCopy": "Open",
     "groupFallback": "Group conversation"
   },
@@ -322,5 +335,29 @@
     "pickerTitle": "Add reaction",
     "pick": "React with {emoji}",
     "failed": "The reaction was not saved. Try again."
+  },
+  "pullRequest": {
+    "sender": "GitHub",
+    "label": "Pull request",
+    "number": "#{number}",
+    "author": "by {login}",
+    "unknownAuthor": "Author unknown",
+    "state": {
+      "OPEN": "Open",
+      "DRAFT": "Draft",
+      "MERGED": "Merged",
+      "CLOSED": "Closed"
+    },
+    "ci": {
+      "SUCCESS": "Checks passed",
+      "FAILURE": "Checks failed",
+      "NEUTRAL": "Checks: no result"
+    },
+    "review": {
+      "APPROVED": "Approved",
+      "CHANGES_REQUESTED": "Changes requested",
+      "requested": "Review requested: {count}"
+    },
+    "cardName": "Pull request #{number}"
   }
 }
