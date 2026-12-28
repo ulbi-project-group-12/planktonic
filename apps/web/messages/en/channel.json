@@ -24,7 +24,21 @@
     "create": "Create conversation",
     "creating": "Creating…",
     "peopleFailed": "Could not load workspace members.",
-    "failed": "Could not create the group conversation."
+    "failed": "Could not create the group conversation",
+    "created": "Group conversation created",
+    "open": "Open conversation",
+    "unclearTitle": "The conversation may already be created",
+    "unclear": "No clear answer came. You can create it again: until this page is reloaded, the same people won’t get a second one.",
+    "unclearEdited": "No clear answer came about the earlier choice. If that conversation is already created, this one won’t be, and you will see that here.",
+    "unclearClosed": "No clear answer came. Open “New group conversation” and create it again: your choice is kept there, and there won’t be a second one.",
+    "earlierTitle": "A conversation with your earlier choice already exists",
+    "earlier": "The people chosen now did not get one. If you create it now, it will be a separate conversation.",
+    "earlierWith": "It is with {names}. The people chosen now did not get one. If you create it now, it will be a separate conversation.",
+    "earlierClosed": "The people chosen later did not get one. Your choice is kept: open “New group conversation”.",
+    "leftTitle": "The conversation was already created",
+    "left": "You are no longer in it. If you create it now, it will be a new conversation.",
+    "leftClosed": "You are no longer in it. Your choice is kept: open “New group conversation” to create a new one.",
+    "failedClosed": "{reason} Your choice is kept: open “New group conversation”."
   },
   "view": {
     "directMessage": "Direct message",

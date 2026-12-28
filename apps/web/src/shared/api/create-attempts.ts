@@ -31,8 +31,8 @@ export interface CreateAttempt<Content> {
 }
 
 export type CreateOutcome<Created> =
-  | { readonly status: 'created'; readonly created: Created }
-  /** `isShown`: a form of this attempt is on screen and shows the failure itself. */
+  /** `isShown`: a form of this attempt is on screen. It closes, or shows the failure itself. */
+  | { readonly status: 'created'; readonly created: Created; readonly isShown: boolean }
   | (CreateFailure & { readonly isShown: boolean });
 
 function failureOf(error: unknown, keyUsedCode: string): CreateFailure {
@@ -132,7 +132,7 @@ export function createAttemptStore<Content>(keyUsedCode: string) {
           const created = await send(clientRequestId);
           if (sentIn !== getSessionStamp()) return null;
           forget(id);
-          return { status: 'created', created };
+          return { status: 'created', created, isShown: shown.has(id) };
         }
         // Nothing leaves the browser, so nothing new is in doubt.
         failure = { status: 'refused', error: new Error('offline') };

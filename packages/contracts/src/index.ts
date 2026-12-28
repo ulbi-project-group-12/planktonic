@@ -55,6 +55,8 @@ export {
   GROUP_CONVERSATION_MAX_OTHER_PARTICIPANTS,
   type CreateGroupConversationResponse,
   CreateGroupConversationResponseSchema,
+  type GroupConversationKeyUsedResponse,
+  GroupConversationKeyUsedResponseSchema,
   type ChannelPendingInvite,
   ChannelPendingInviteSchema,
   type ListChannelInvitesResponse,

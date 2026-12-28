@@ -45,7 +45,11 @@ describe('createAttemptStore', () => {
     await fail('two', error);
     expect(attempts.get('message')).toMatchObject({ content: 'two', unanswered: ['one', 'two'] });
 
-    expect(await succeed('two')).toEqual({ status: 'created', created: 'stored' });
+    expect(await succeed('two')).toEqual({
+      status: 'created',
+      created: 'stored',
+      isShown: false,
+    });
     expect(new Set(keys).size).toBe(1);
     expect(attempts.get('message')).toBeUndefined();
     await succeed('two');

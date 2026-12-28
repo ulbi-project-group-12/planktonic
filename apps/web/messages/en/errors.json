@@ -223,7 +223,8 @@
       "member_remove_forbidden": "Only a channel admin can remove another member.",
       "member_role_change_forbidden": "You cannot change this channel member’s role.",
       "last_admin": "The last channel admin cannot be demoted.",
-      "update_forbidden": "You cannot manage this channel."
+      "update_forbidden": "You cannot manage this channel.",
+      "client_request_id_reused": "This group conversation was already created."
     },
     "message": {
       "client_msg_id_reused": "This message key was already used in another channel. Send the message again.",

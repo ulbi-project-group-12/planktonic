@@ -2712,3 +2712,196 @@ describe('/api/channels/:id/messages', () => {
     }
   });
 });
+
+describe('creating a group again after a lost answer (UL-1038)', () => {
+  const groups = '/workspaces/team/group-conversations';
+  const countGroups = () => stand.prisma.channel.count({ where: { type: ChannelType.GROUP } });
+
+  async function createdOnce() {
+    const people = await setupProject();
+    const { member, wsMember } = people;
+    const input = { userIds: [member.id, wsMember.id], clientRequestId: randomUUID() };
+    const create = async (change: object = {}, userId = DEFAULT_AUTHOR_ID, path = groups) => {
+      const response = await api(userId, path, { body: { ...input, ...change } });
+      return { status: response.status, body: await response.json() };
+    };
+    const first = await create();
+    expect(first.status).toBe(201);
+    const { channelId } = CreateGroupConversationResponseSchema.parse(first.body);
+    return { ...people, input, create, channelId };
+  }
+
+  const refused = (channelId: string | null) => ({
+    status: 409,
+    body: expect.objectContaining({
+      code: 'channel.client_request_id_reused',
+      channelId,
+    }) as unknown,
+  });
+
+  it('returns the first group and announces nothing, whatever the order and the letter case', async () => {
+    const { create, input, channelId } = await createdOnce();
+    const publish = vi.spyOn(stand.apps[0]!.get(RealtimeService), 'publishToChannel');
+    try {
+      expect(await create()).toEqual({ status: 201, body: { channelId } });
+      const upper = {
+        userIds: input.userIds.map((id) => id.toUpperCase()).reverse(),
+        clientRequestId: input.clientRequestId.toUpperCase(),
+      };
+      expect(await create(upper)).toEqual({ status: 201, body: { channelId } });
+      expect(publish).not.toHaveBeenCalled();
+    } finally {
+      publish.mockRestore();
+    }
+    expect(await countGroups()).toBe(1);
+  });
+
+  it('creates one group for simultaneous requests, answers all with it and announces it once', async () => {
+    const { member, wsMember } = await setupProject();
+    const publish = vi.spyOn(stand.apps[0]!.get(RealtimeService), 'publishToChannel');
+    try {
+      // Several rounds: which request finds the row and which breaks the unique index is a race.
+      for (let round = 1; round <= 5; round += 1) {
+        const body = { userIds: [member.id, wsMember.id], clientRequestId: randomUUID() };
+        const answers = await Promise.all(
+          Array.from({ length: 4 }, () => api(DEFAULT_AUTHOR_ID, groups, { body })),
+        );
+        expect(answers.map(({ status }) => status)).toEqual([201, 201, 201, 201]);
+        const ids = await Promise.all(
+          answers.map(
+            async (answer) =>
+              CreateGroupConversationResponseSchema.parse(await answer.json()).channelId,
+          ),
+        );
+        expect(new Set(ids).size).toBe(1);
+        expect(await countGroups()).toBe(round);
+        expect(publish).toHaveBeenCalledTimes(round);
+      }
+    } finally {
+      publish.mockRestore();
+    }
+  });
+
+  it('waits for a copy that is being stored and returns its group', async () => {
+    const { workspace, member, wsMember } = await setupProject();
+    const body = { userIds: [member.id, wsMember.id], clientRequestId: randomUUID() };
+    // The hash of the same request, as the api stores it.
+    expect((await api(DEFAULT_AUTHOR_ID, groups, { body })).status).toBe(201);
+    const { clientRequestHash } = await stand.prisma.channel.findFirstOrThrow({
+      where: { type: ChannelType.GROUP },
+    });
+    await stand.prisma.channel.deleteMany({ where: { type: ChannelType.GROUP } });
+
+    const countWaiting = async () => {
+      const rows = await stand.prisma.$queryRaw<{ count: bigint }[]>`
+        SELECT count(*) FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'
+          AND query ILIKE '%INSERT INTO%channels%'
+      `;
+      return Number(rows[0]?.count);
+    };
+    // The other copy has inserted and not committed: the lookup misses it, the index does not.
+    const { id, answer } = await stand.prisma.$transaction(
+      async (tx) => {
+        const row = await tx.channel.create({
+          data: {
+            workspaceId: workspace.id,
+            createdById: DEFAULT_AUTHOR_ID,
+            type: ChannelType.GROUP,
+            clientRequestId: body.clientRequestId,
+            clientRequestHash,
+            members: {
+              create: [DEFAULT_AUTHOR_ID, ...body.userIds].map((userId) => ({
+                userId,
+                role: ChannelRole.MEMBER,
+              })),
+            },
+          },
+        });
+        const pending = api(DEFAULT_AUTHOR_ID, groups, { body });
+        await expect.poll(countWaiting, { timeout: 4_000 }).toBe(1);
+        // Wrapped: a returned promise would be awaited before the commit it waits for.
+        return { id: row.id, answer: { pending } };
+      },
+      { timeout: LOCK_HOLD_TIMEOUT_MS },
+    );
+    const response = await answer.pending;
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual({ channelId: id });
+    expect(await countGroups()).toBe(1);
+  });
+
+  it('refuses the key with other people, names the group and creates nothing', async () => {
+    const { create, member, wsMember, wsAdmin, outsider, channelId } = await createdOnce();
+    for (const userIds of [
+      [member.id, wsAdmin.id],
+      [member.id, wsMember.id, wsAdmin.id],
+      // Also when the new choice could not be created at all.
+      [member.id, outsider.id],
+    ]) {
+      expect(await create({ userIds })).toEqual(refused(channelId));
+    }
+    expect(await countGroups()).toBe(1);
+  });
+
+  it('returns the group as it is now after the others have left', async () => {
+    const { create, member, wsMember, channelId } = await createdOnce();
+    const left = await api(member.id, `${byId(channelId)}/leave`, { method: 'POST' });
+    expect(left.status).toBe(204);
+    expect(await create()).toEqual({ status: 201, body: { channelId } });
+
+    const removed = await api(DEFAULT_AUTHOR_ID, `/workspaces/team/members/${wsMember.id}`, {
+      method: 'DELETE',
+    });
+    expect(removed.status).toBe(204);
+    expect(await create()).toEqual({ status: 201, body: { channelId } });
+    // Nobody was put back.
+    expect(await stand.prisma.channelMember.count({ where: { channelId } })).toBe(2);
+    expect(await countGroups()).toBe(1);
+  });
+
+  it('refuses the key of a group its author has left, without naming it', async () => {
+    const { create, member, wsAdmin, channelId } = await createdOnce();
+    const left = await api(DEFAULT_AUTHOR_ID, `${byId(channelId)}/leave`, { method: 'POST' });
+    expect(left.status).toBe(204);
+    expect(await create()).toEqual(refused(null));
+    expect(await create({ userIds: [member.id, wsAdmin.id] })).toEqual(refused(null));
+    expect(await countGroups()).toBe(1);
+  });
+
+  it('gives nothing of it to an author outside the workspace, or from another one', async () => {
+    const { workspace, create, channelId } = await createdOnce();
+    await stand.prisma.workspace.create({
+      data: {
+        slug: 'other-team',
+        name: 'Other team',
+        members: { create: [{ userId: DEFAULT_AUTHOR_ID, role: WsRole.OWNER }] },
+      },
+    });
+    const elsewhere = '/workspaces/other-team/group-conversations';
+    expect(await create({}, DEFAULT_AUTHOR_ID, elsewhere)).toEqual(refused(null));
+
+    await stand.prisma.workspaceMember.deleteMany({
+      where: { workspaceId: workspace.id, userId: DEFAULT_AUTHOR_ID },
+    });
+    const { status, body } = await create();
+    expect(status).toBe(404);
+    expect(body).toMatchObject({ code: 'workspace.not_found' });
+    expect(JSON.stringify(body)).not.toContain(channelId);
+  });
+
+  it('keeps the keys of two authors apart', async () => {
+    const { create, member, wsMember, channelId } = await createdOnce();
+    const theirs = await create({ userIds: [DEFAULT_AUTHOR_ID, wsMember.id] }, member.id);
+    expect(theirs.status).toBe(201);
+    expect(CreateGroupConversationResponseSchema.parse(theirs.body).channelId).not.toBe(channelId);
+    expect(await countGroups()).toBe(2);
+  });
+
+  it.each([undefined, null])('creates a new group each time without a key (%s)', async (absent) => {
+    const { create } = await createdOnce();
+    expect((await create({ clientRequestId: absent })).status).toBe(201);
+    expect((await create({ clientRequestId: absent })).status).toBe(201);
+    expect(await countGroups()).toBe(3);
+  });
+});

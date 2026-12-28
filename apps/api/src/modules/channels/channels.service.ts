@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { ConflictException, Injectable } from '@nestjs/common';
 import {
   CHANNEL_CHANGED_EVENT,
@@ -16,6 +17,7 @@ import {
   type CreateChannelRequest,
   type CreateGroupConversationRequest,
   type CreateGroupConversationResponse,
+  type GroupConversationKeyUsedResponse,
   type ListChannelInvitesResponse,
   ListChannelInvitesResponseSchema,
   type ListChannelsResponse,
@@ -36,7 +38,7 @@ import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import { ChannelsRepository, type UnreadRow } from './channels.repository.js';
 import { VoiceRevocationService } from '../voice/voice-revocation.service.js';
-import { apiError } from '../../core/errors/api-error.js';
+import { apiError, errorBody } from '../../core/errors/api-error.js';
 import { SettingsService } from '../../core/settings/settings.service.js';
 
 const HOUR_MS = 60 * 60 * 1_000;
@@ -66,6 +68,14 @@ function toUnreadResponse(row: UnreadRow): ChannelUnread {
     unreadCount: Number(row.unreadCount),
     mentionCount: Number(row.mentionCount),
   };
+}
+
+/** What a request for a group asks for: the workspace and the people, in any order and letter case. */
+function groupRequestHash(workspaceId: string, userIds: readonly string[]): string {
+  const people = userIds.map((id) => id.toLowerCase()).sort();
+  return createHash('sha256')
+    .update([workspaceId, ...people].join(':'))
+    .digest('hex');
 }
 
 @Injectable()
@@ -162,15 +172,82 @@ export class ChannelsService {
     );
   }
 
+  /**
+   * Creates a group conversation, idempotently on `(author, clientRequestId)` when the client sends
+   * the key (UL-1038): a repeat gets the group of the first call, as it is now, and announces nothing.
+   *
+   * The lookup before the creation is the usual path of a repeat. After a failed creation it is asked
+   * once more: another copy of the request may have committed since, and then this one failed on the
+   * unique index, or on a person who left the workspace right after that commit.
+   */
   async createGroupConversation(
     slug: WorkspaceSlugParams['slug'],
     actorId: string,
-    { userIds }: CreateGroupConversationRequest,
+    input: CreateGroupConversationRequest,
   ): Promise<CreateGroupConversationResponse> {
     const workspace = await this.repository.findWorkspaceBySlug(slug);
     if (!workspace) throw apiError(404, 'workspace.not_found');
 
-    const result = await this.repository.createGroupConversation(workspace.id, actorId, userIds);
+    const repeated = await this.findRepeatedGroup(workspace.id, actorId, input);
+    if (repeated !== null) return repeated;
+    try {
+      return await this.createNewGroup(slug, workspace.id, actorId, input);
+    } catch (error) {
+      const stored = await this.findRepeatedGroup(workspace.id, actorId, input);
+      if (stored !== null) return stored;
+      throw error;
+    }
+  }
+
+  /**
+   * What the author has made under the key of this request; `null` without a key or a group.
+   *
+   * The same key with other people is a 409, not the stored group: that one would open as if the
+   * people just chosen were in it. So is a group the author has left: there is nothing to open, and a
+   * 404 would leave the client in doubt about its key. The 409 names the group only while its author
+   * can read it.
+   */
+  private async findRepeatedGroup(
+    workspaceId: string,
+    actorId: string,
+    { userIds, clientRequestId }: CreateGroupConversationRequest,
+  ): Promise<CreateGroupConversationResponse | null> {
+    if (clientRequestId == null) return null;
+    const group = await this.repository.findGroupByClientRequestId(actorId, clientRequestId);
+    if (group === null) return null;
+    const user = { id: actorId };
+    if (!(await this.access.getWorkspaceRole(user, workspaceId))) {
+      throw apiError(404, 'workspace.not_found');
+    }
+    const readable =
+      group.workspaceId === workspaceId &&
+      (await this.access.can(user, 'channel.read', { channel: group }));
+    if (readable && group.clientRequestHash === groupRequestHash(workspaceId, userIds)) {
+      return { channelId: group.id };
+    }
+    const response: GroupConversationKeyUsedResponse = {
+      ...errorBody(409, 'channel.client_request_id_reused'),
+      statusCode: 409,
+      code: 'channel.client_request_id_reused',
+      channelId: readable ? group.id : null,
+    };
+    throw new ConflictException(response);
+  }
+
+  private async createNewGroup(
+    slug: WorkspaceSlugParams['slug'],
+    workspaceId: string,
+    actorId: string,
+    { userIds, clientRequestId }: CreateGroupConversationRequest,
+  ): Promise<CreateGroupConversationResponse> {
+    const result = await this.repository.createGroupConversation(
+      workspaceId,
+      actorId,
+      userIds,
+      clientRequestId == null
+        ? undefined
+        : { clientRequestId, clientRequestHash: groupRequestHash(workspaceId, userIds) },
+    );
     if (result === 'workspace_not_found') throw apiError(404, 'workspace.not_found');
     if (result === 'member_not_found') throw apiError(404, 'workspace.member_not_found');
     if (result === 'invalid_participants') {
