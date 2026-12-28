@@ -48,12 +48,15 @@ import {
   followRead,
   keepReadOnlyFields,
   type MessageCopy,
+  type NewMessageTask,
   noteMessageChange,
   onMessageChange,
+  onMessageTask,
   type QueryRead,
   READ_CHANGES_LIMIT,
   readUnderWay,
   withNewerCopies,
+  withTask,
 } from './message-copies';
 import { applyThreadSummary } from './messages';
 import { classifySendError, keyOf, OfflineError } from './outgoing-messages';
@@ -165,6 +168,18 @@ function newestRoot(
     if (other && other.replyCount > (thread?.replyCount ?? 0)) thread = other;
   }
   return thread === root.thread ? root : { ...root, thread };
+}
+
+/**
+ * A page with the tasks made from its root while it was being read: the api may have read it before.
+ * Only those: a plaque that an older read had can belong to a task that is gone.
+ */
+function withRootTasks(page: GetThreadResponse, tasks: readonly NewMessageTask[]) {
+  const root = tasks.reduce(
+    (copy, { messageId, task }) => (messageId === copy.id ? withTask(copy, task) : copy),
+    page.root,
+  );
+  return root === page.root ? page : { ...page, root };
 }
 
 const repliesOf = (pages: readonly GetThreadResponse[]) => pages.flatMap((page) => page.replies);
@@ -343,7 +358,7 @@ async function readPage(
       void queryClient.invalidateQueries({ queryKey: threadQueryKey(channelId, rootId) });
       throw new ChangesLostError();
     }
-    take(page, followed.changes());
+    take(withRootTasks(page, followed.tasks()), followed.changes());
     return page;
   } catch (error) {
     if (stamp === getSessionStamp() && isThreadRefusal(error)) {
@@ -383,10 +398,10 @@ export function threadQuery(queryClient: QueryClient, channelId: string, rootId:
         next && typeof next === 'object' && 'pages' in next
           ? readUnderWay(queryClient, queryKey)
           : undefined;
-      return replaceEqualDeep(
-        previous,
-        read ? mergeRead(previous as ThreadData | undefined, next as ThreadData, read) : next,
-      );
+      if (!read) return replaceEqualDeep(previous, next);
+      const merged = mergeRead(previous as ThreadData | undefined, next as ThreadData, read);
+      const pages = merged.pages.map((page) => withRootTasks(page, read.tasks()));
+      return replaceEqualDeep(previous, { ...merged, pages });
     },
     getNextPageParam: (_page, pages, pageParam) => nextThreadSeq(pages, pageParam),
     select: selectThread,
@@ -815,8 +830,12 @@ export function subscribeToThreadEvents(
       isStaleCopy(root, message) ? root : keepReadOnlyFields(root, { ...message, seq: root.seq }),
     );
   });
+  const unfollowTasks = onMessageTask(queryClient, channelId, ({ messageId, task }) => {
+    updateRoot(queryClient, channelId, messageId, (root) => withTask(root, task));
+  });
   return () => {
     unfollowRoots();
+    unfollowTasks();
     socket.off(THREAD_REPLY_NEW_EVENT, onReply);
     socket.off(THREAD_REPLY_UPDATED_EVENT, onChanged);
     socket.off(THREAD_REPLY_DELETED_EVENT, onChanged);

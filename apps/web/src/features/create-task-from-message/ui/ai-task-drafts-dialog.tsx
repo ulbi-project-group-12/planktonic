@@ -39,6 +39,11 @@ interface AiTaskDraftsProps {
   rootId: string;
   /** The project of the thread's channel; the tasks are created there. */
   projectKey: string;
+  /**
+   * The name of the project when the channel is private: its members will read in the tasks what was
+   * said in the channel. `null` for a public one.
+   */
+  shownTo: string | null;
   /** Called with the plaque data for every task that exists, after the window has closed too. */
   onCreated?: (task: MessageTask) => void;
 }
@@ -59,6 +64,7 @@ export function AiTaskDraftsDialog({ isShown, onClose, ...drafts }: AiTaskDrafts
     <Modal isShown={isShown} onClose={onClose} title={t('title')} size="l">
       <AiTaskDrafts
         key={threadDraftsKey(drafts.workspaceSlug, drafts.rootId)}
+        isShown={isShown}
         onClose={onClose}
         {...drafts}
       />
@@ -66,15 +72,17 @@ export function AiTaskDraftsDialog({ isShown, onClose, ...drafts }: AiTaskDrafts
   );
 }
 
-/** The body of the window; mounted only while it is open. */
+/** The body of the window; mounted while it is on the page, so also while it fades out. */
 function AiTaskDrafts({
   workspaceSlug,
   channelId,
   rootId,
   projectKey,
+  shownTo,
+  isShown,
   onCreated,
   onClose,
-}: AiTaskDraftsProps & { onClose: () => void }) {
+}: AiTaskDraftsProps & Pick<AiTaskDraftsDialogProps, 'isShown' | 'onClose'>) {
   const t = useTranslations('task.aiDrafts');
   const key = threadDraftsKey(workspaceSlug, rootId);
   const ai = useTaskDraftsRequest({ key, workspaceSlug, channelId, rootId });
@@ -140,6 +148,9 @@ function AiTaskDrafts({
         className="min-h-10 shrink-0 outline-none"
       >
         <DraftsStatus ai={ai} />
+        {edited && !isCreating && assignees.status === 'loading' ? (
+          <p>{t('waitingAssignees')}</p>
+        ) : null}
       </div>
       {edited ? (
         <DraftsForm
@@ -148,12 +159,18 @@ function AiTaskDrafts({
           workspaceSlug={workspaceSlug}
           projectKey={projectKey}
           rootId={rootId}
+          shownTo={shownTo}
           assignees={assignees}
+          isShown={isShown}
           onCreated={onCreated}
           onClose={onClose}
         >
           <div className="flex flex-col items-start gap-2 pt-1">
-            <p>{t('againHint')}</p>
+            <p>
+              {t('againHint', {
+                unknown: edited.results.filter((result) => result?.status === 'unknown').length,
+              })}
+            </p>
             <Button
               type="button"
               variant="secondary"
@@ -304,6 +321,7 @@ function SendError({ drafts: { sendError, retry } }: { drafts: ThreadDrafts }) {
 interface DraftsFormProps extends Omit<AiTaskDraftsProps, 'channelId'> {
   draftsKey: string;
   assignees: DraftAssignees;
+  isShown: boolean;
   onClose: () => void;
   /** Shown after the rows. */
   children: ReactNode;
@@ -314,7 +332,9 @@ function DraftsForm({
   workspaceSlug,
   projectKey,
   rootId,
+  shownTo,
   assignees,
+  isShown,
   onCreated,
   onClose,
   children,
@@ -344,6 +364,7 @@ function DraftsForm({
 
   const createTasks = useCreateDraftTasks({
     key: draftsKey,
+    isShown,
     workspaceSlug,
     projectKey,
     rootId,
@@ -414,12 +435,14 @@ function DraftsForm({
               assignees={assignees}
               result={edited?.results[index] ?? null}
               locked={isRunning}
+              blocked={isBlocked}
               onSendAgain={() => void send([index], true)}
             />
           ))}
         </ol>
         {children}
       </div>
+      {shownTo === null ? null : <p className="shrink-0">{t('shownTo', { project: shownTo })}</p>}
       {/* No <form>: only this button creates anything, never an Enter in a field. */}
       <div className="flex shrink-0 justify-between gap-3">
         <Button type="button" variant="secondary" onClick={onClose}>

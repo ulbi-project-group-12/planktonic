@@ -330,7 +330,7 @@ with an empty default). Otherwise there is no button, the panel's code is not lo
 asks for a question's status. It is off everywhere until a worker can answer: UL-397 switches it
 on, stack by stack.
 
-To see it earlier: `AI_PANEL_ENABLED=true pnpm dev`, `AI_PANEL_ENABLED=true pnpm e2e`, or the
+The browser tests always have it on. To see it earlier: `AI_PANEL_ENABLED=true pnpm dev`, or the
 Storybook stories `widgets/AskAi` and `widgets/AiPanel`, which do not ask the flag.
 
 ## FSD lint (Steiger)

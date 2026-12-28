@@ -35,6 +35,7 @@ function Thread(props: { rootId: string }) {
         channelId="0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e5f"
         projectKey="WEB"
         isOffered
+        shownTo={null}
         onClosed={() => ref.current?.focus()}
         {...props}
       />

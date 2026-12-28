@@ -4,13 +4,14 @@ import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import type { AiTaskDraft } from '@app/contracts';
+import type { AiTaskDraft, CreateTaskRequest } from '@app/contracts';
 import {
   aiQuotaExhaustedMock,
   aiRequestHandlers,
   aiRequestMock,
   aiTaskDraftsHandlers,
 } from '@/shared/api-mocks';
+import { getTaskListAssigneesQueryKey } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import {
   holdAnswer,
@@ -44,11 +45,7 @@ const FIVE = ['One', 'Two', 'Three', 'Four', 'Five'].map((title) => draft(title)
 const refusal = (status: number, code: string) =>
   HttpResponse.json({ statusCode: status, code, message: code, error: 'Error' }, { status });
 
-interface Created {
-  title: string;
-  description: string;
-  sourceMessageId: string;
-}
+type Created = Required<CreateTaskRequest>;
 
 /**
  * The api with a finished request behind the button. `answer` may replace the answer to one
@@ -100,7 +97,13 @@ function useApi(
 
 const onCreated = vi.fn();
 
-function Thread({ rootId = ROOT, isOffered = true }: { rootId?: string; isOffered?: boolean }) {
+interface ThreadProps {
+  rootId?: string;
+  isOffered?: boolean;
+  shownTo?: string | null;
+}
+
+function Thread({ rootId = ROOT, isOffered = true, shownTo = null }: ThreadProps) {
   const ref = useRef<HTMLElement>(null);
   return (
     <aside ref={ref} tabIndex={-1} aria-label="Thread">
@@ -111,6 +114,7 @@ function Thread({ rootId = ROOT, isOffered = true }: { rootId?: string; isOffere
         rootId={rootId}
         projectKey="WEB"
         isOffered={isOffered}
+        shownTo={shownTo}
         onCreated={onCreated}
         onClosed={() => ref.current?.focus()}
       />
@@ -120,14 +124,9 @@ function Thread({ rootId = ROOT, isOffered = true }: { rootId?: string; isOffere
 
 /** A thread whose props a test can change from outside, as the channel page does. */
 function renderThread() {
-  let set: (props: { rootId?: string; isOffered?: boolean; isMounted?: boolean }) => void = () =>
-    undefined;
+  let set: (props: ThreadProps & { isMounted?: boolean }) => void = () => undefined;
   function Page() {
-    const [state, setState] = useState<{
-      rootId?: string;
-      isOffered?: boolean;
-      isMounted?: boolean;
-    }>({});
+    const [state, setState] = useState<ThreadProps & { isMounted?: boolean }>({});
     const { isMounted = true, ...props } = state;
     set = setState;
     return isMounted ? <Thread {...props} /> : null;
@@ -419,7 +418,7 @@ describe('the form', () => {
     await user.click(createButton());
     // The connection is gone: the second one was not even tried.
     expect(
-      await screen.findByText('No tasks created. No answer: 1. Not sent yet: 1.'),
+      await screen.findByText('No tasks confirmed yet. No answer: 1. Not sent yet: 1.'),
     ).toBeInTheDocument();
     expect(within(row(1)).getByRole('status')).toHaveTextContent('may have been created');
     expect(within(row(1)).getByRole('link', { name: 'Open the tasks' })).toBeInTheDocument();
@@ -445,7 +444,7 @@ describe('the form', () => {
     vi.spyOn(performance, 'now').mockImplementation(() => now);
     await user.click(createButton());
     const again = () => within(row(1)).getByRole('button', { name: 'Send again' });
-    const ended = () => screen.findByText('No tasks created. No answer: 1.');
+    const ended = () => screen.findByText('No tasks confirmed yet. No answer: 1.');
     await ended();
     expect(api.created).toHaveLength(1);
 
@@ -489,7 +488,7 @@ describe('the form', () => {
       renderThread();
       await openForm();
       await user.click(createButton());
-      await screen.findByText('No tasks created. No answer: 1.');
+      await screen.findByText('No tasks confirmed yet. No answer: 1.');
       letSettle();
     };
 
@@ -502,7 +501,7 @@ describe('the form', () => {
           'The repeat didn’t go through',
         );
       });
-      expect(status()).toHaveTextContent('No tasks created. No answer: 1.');
+      expect(status()).toHaveTextContent('No tasks confirmed yet. No answer: 1.');
       expect(within(row(1)).getByRole('status')).toHaveTextContent('may have been created');
       expect(createButton()).toBeDisabled();
 
@@ -526,10 +525,84 @@ describe('the form', () => {
         expect(within(row(1)).getByRole('status')).toHaveTextContent('nothing was sent');
       });
       setOnline(true);
-      expect(status()).toHaveTextContent('No tasks created. No answer: 1.');
+      expect(status()).toHaveTextContent('No tasks confirmed yet. No answer: 1.');
       expect(createButton()).toBeDisabled();
+      expect(api.created).toHaveLength(1);
+    });
+
+    it.each([
+      [
+        'after a failure of the api',
+        () => refusal(503, 'service.unavailable'),
+        /No answer to the repeat either\. \S/,
+      ],
+      ['after a lost connection', () => HttpResponse.error(), /No answer to the repeat either\.$/],
+    ])('says that the repeat got no answer either %s', async (_name, second, text) => {
+      useLostTask(second);
+      await loseTheAnswer();
+      await user.click(again());
+      await waitFor(() => {
+        expect(within(row(1)).getByRole('status')).toHaveTextContent(text);
+      });
+      expect(within(row(1)).getByRole('status')).toHaveTextContent('may have been created');
+
+      await close();
+      await reopenForm();
+      expect(within(row(1)).getByRole('status')).toHaveTextContent(text);
+    });
+
+    it('waits for the project members before it is sent again', async () => {
+      const api = useApi([draft('One', ANN.id)], (_body, attempt) =>
+        attempt === 1 ? HttpResponse.error() : undefined,
+      );
+      const { queryClient } = renderThread();
+      await openForm();
       await user.click(createButton());
-      expect(api.created).toHaveLength(2);
+      await screen.findByText('No tasks confirmed yet. No answer: 1.');
+      await close();
+      queryClient.removeQueries({ queryKey: getTaskListAssigneesQueryKey(SLUG, 'WEB') });
+      const held = holdAnswer(() => HttpResponse.json([ANN]));
+      server.use(http.get(`/api/workspaces/${SLUG}/projects/WEB/assignees`, held.handler));
+      await reopenForm();
+      await held.asked;
+      letSettle();
+      expect(again()).toBeDisabled();
+      expect(status()).toHaveTextContent('once the project members are loaded');
+      held.answer();
+      await waitFor(() => {
+        expect(again()).toBeEnabled();
+      });
+      expect(status()).not.toHaveTextContent('project members');
+      await user.click(again());
+      expect(await screen.findByText('1 task created.')).toBeInTheDocument();
+      expect(api.patched).toEqual([{ key: 'WEB-2', body: { version: 1, assigneeId: ANN.id } }]);
+    });
+
+    it('stays above the new suggestions, with its text and warning', async () => {
+      const api = useApi([draft('One'), draft('Two')], (_body, attempt) =>
+        attempt === 1 ? HttpResponse.error() : undefined,
+      );
+      renderThread();
+      await openForm();
+      await user.type(titleOf(1), ' edited');
+      expect(screen.queryByText(/without an answer stay/)).not.toBeInTheDocument();
+      await user.click(createButton());
+      await screen.findByText('No tasks confirmed yet. No answer: 1. Not sent yet: 1.');
+      expect(screen.getByText(/Tasks without an answer stay/)).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Suggest again' }));
+      await screen.findByRole('group', { name: 'Task 3' });
+      expect(api.requests).toHaveLength(2);
+      expect(titleOf(1)).toHaveValue('One edited');
+      expect(titleOf(2)).toHaveValue('One');
+      expect(titleOf(3)).toHaveValue('Two');
+      expect(within(row(1)).getByRole('status')).toHaveTextContent('may have been created');
+      expect(status()).toHaveTextContent('No answer: 1. Not sent yet: 2.');
+
+      letSettle();
+      await user.click(again());
+      expect(await screen.findByText('1 task created. Not sent yet: 2.')).toBeInTheDocument();
+      expect(api.titles()).toEqual(['One edited', 'One edited']);
     });
 
     it('is not called "not created" by the toast when its repeat is refused after closing', async () => {
@@ -559,7 +632,7 @@ describe('the form', () => {
       renderThread();
       await openForm();
       await user.click(createButton());
-      await screen.findByText('No tasks created. No answer: 1. Not sent yet: 1.');
+      await screen.findByText('No tasks confirmed yet. No answer: 1. Not sent yet: 1.');
       await user.click(createButton());
       await screen.findByText('1 task created. No answer: 1.');
       await user.click(within(row(1)).getByRole('checkbox'));
@@ -570,16 +643,15 @@ describe('the form', () => {
     });
   });
 
-  it('does not say that nothing was sent when the connection came back during the request', async () => {
+  it('is unclear when the connection goes during the request', async () => {
     useApi([draft('One')], () => {
-      setOnline(true);
+      setOnline(false);
       return HttpResponse.error();
     });
     renderThread();
     await openForm();
-    setOnline(false);
     await user.click(createButton());
-    expect(await screen.findByText('No tasks created. No answer: 1.')).toBeInTheDocument();
+    expect(await screen.findByText('No tasks confirmed yet. No answer: 1.')).toBeInTheDocument();
     expect(createButton()).toBeDisabled();
   });
 
@@ -596,15 +668,15 @@ describe('the form', () => {
       const saved = { One: 0, Two: 0, Three: 0 };
       const sent = { One: 0, Two: 0, Three: 0 };
       const steps: string[] = [];
-      let isOffline = false;
       useApi(
         TITLES.map((title) => draft(title, title === 'Two' ? ANN.id : null)),
         (body) => {
           const title = body.title as (typeof TITLES)[number];
           sent[title] += 1;
-          const outcome = isOffline ? 'offline' : pick(['ok', '4xx', '5xx', 'lost'] as const);
+          const outcome = pick(['ok', '4xx', '5xx', 'lost'] as const);
           steps.push(`${title}: ${outcome}`);
-          if (outcome === 'offline') return HttpResponse.error();
+          // The connection may go with any answer.
+          if (pick([true, false])) setOnline(false);
           if (outcome === '4xx') return refusal(429, 'request.rate_limited');
           if (outcome === 'ok' || pick([true, false])) saved[title] += 1;
           if (outcome === '5xx') return refusal(500, 'server.internal');
@@ -642,13 +714,18 @@ describe('the form', () => {
         const repeats = screen.queryAllByRole('button', { name: 'Send again' });
         const isRepeat = repeats.length > 0 && (isDisabled(createButton()) || pick([true, false]));
         const button = isRepeat ? pick(repeats) : createButton();
-        isOffline = pick([true, false, false, false]);
+        const isOffline = pick([true, false, false, false]);
         steps.push(`${isRepeat ? 'send again' : 'create'}${isOffline ? ' offline' : ''}`);
         setOnline(!isOffline);
         // `fireEvent` has no `detail`, as the keyboard: the guard of a double tap lets it through.
         const sentBefore = total();
         fireEvent.click(button);
-        await settled(sentBefore);
+        if (isOffline) {
+          await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+          expect(total(), steps.join(', ')).toBe(sentBefore);
+        } else {
+          await settled(sentBefore);
+        }
         setOnline(true);
 
         if (!isRepeat) {
@@ -675,7 +752,7 @@ describe('the form', () => {
   );
 
   it('knows that nothing was sent when there was no connection', async () => {
-    const api = useApi([draft('One'), draft('Two')], () => HttpResponse.error());
+    const api = useApi([draft('One'), draft('Two')]);
     renderThread();
     await openForm();
     setOnline(false);
@@ -684,8 +761,25 @@ describe('the form', () => {
       await screen.findByText('No tasks created. Not created: 1. Not sent yet: 1.'),
     ).toBeInTheDocument();
     expect(within(row(1)).getByRole('status')).toHaveTextContent('nothing was sent');
-    expect(api.titles()).toEqual(['One']);
-    expect(createButton()).toBeEnabled();
+    expect(api.created).toEqual([]);
+
+    setOnline(true);
+    await user.click(createButton());
+    expect(await screen.findByText('2 tasks created.')).toBeInTheDocument();
+  });
+
+  it('says all the time who will see the tasks of a private channel', async () => {
+    useApi([draft('One')]);
+    const { set } = renderThread();
+    await openForm();
+    expect(screen.queryByText(/will see these tasks/)).not.toBeInTheDocument();
+    set({ shownTo: 'Website' });
+    const note = screen.getByText('Everyone in “Website” will see these tasks.');
+    // Not among the rows, which scroll.
+    expect(screen.getByRole('region', { name: 'Suggested tasks' })).not.toContainElement(note);
+    await user.click(createButton());
+    expect(await screen.findByText('1 task created.')).toBeInTheDocument();
+    expect(note).toBeInTheDocument();
   });
 
   it.each([
@@ -771,6 +865,7 @@ describe('the form', () => {
     setOnline(false);
     await openForm();
     expect(within(row(1)).getByRole('status')).toHaveTextContent('created without an assignee');
+    setOnline(true);
     await user.click(createButton());
     expect(await screen.findByText('1 task created.')).toBeInTheDocument();
     expect(api.patched).toEqual([]);
@@ -938,7 +1033,7 @@ describe('what outlives the window', () => {
     });
 
     await openForm();
-    expect(status()).toHaveTextContent('No tasks created. No answer: 1. Not sent yet: 2.');
+    expect(status()).toHaveTextContent('No tasks confirmed yet. No answer: 1. Not sent yet: 2.');
   });
 
   it('does not send the person to a button that has gone with the access', async () => {
@@ -1015,6 +1110,96 @@ describe('what outlives the window', () => {
       });
     },
   );
+});
+
+describe('while the closing window is still on the page', () => {
+  /** The modal goes only after its animation; jsdom has none, so without this it goes at once. */
+  const animateModal = () => {
+    const real = window.getComputedStyle.bind(window);
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+      const style = real(element, pseudo);
+      return new Proxy(style, {
+        get: (target, name) => {
+          if (name === 'animationName') return element.getAttribute('data-state') ?? 'none';
+          const value: unknown = Reflect.get(target, name, target);
+          return typeof value === 'function' ? (value.bind(target) as unknown) : value;
+        },
+      });
+    });
+  };
+  const taskOne = () =>
+    HttpResponse.json({ key: 'WEB-1', title: 'One', status: 'TODO', version: 1 }, { status: 201 });
+  const startClosing = async () => {
+    await user.keyboard('{Escape}');
+    expect(document.querySelector('[data-slot="modal"]')).toHaveAttribute('data-state', 'closed');
+  };
+  const create = () => screen.getByRole('button', { name: 'Create', hidden: true });
+
+  it('stops the queue at once and says so in a toast', async () => {
+    animateModal();
+    const held = holdAnswer(taskOne);
+    const api = useApi(FIVE);
+    server.use(http.post(TASKS, held.handler, { once: true }));
+    renderThread();
+    await openForm();
+    await user.click(createButton());
+    await held.asked;
+    await startClosing();
+    held.answer();
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledTimes(1);
+    });
+    expect(vi.mocked(toast).mock.calls[0]?.[0]).toMatchObject({ title: '1 task created' });
+    expect(api.created).toEqual([]);
+
+    // Nor does a press on the window that is going.
+    fireEvent.click(create());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(api.created).toEqual([]);
+    expect(toast).toHaveBeenCalledTimes(1);
+  });
+
+  it('a new opening does not revive the old queue', async () => {
+    animateModal();
+    const held = holdAnswer(taskOne);
+    const api = useApi(FIVE);
+    server.use(http.post(TASKS, held.handler, { once: true }));
+    renderThread();
+    await openForm();
+    await user.click(createButton());
+    await held.asked;
+    await startClosing();
+    fireEvent.click(screen.getByRole('button', { name: 'Suggest tasks', hidden: true }));
+    held.answer();
+    expect(await screen.findByText('1 task created. Not sent yet: 4.')).toBeInTheDocument();
+    expect(api.created).toEqual([]);
+    expect(toast).not.toHaveBeenCalled();
+
+    await user.click(createButton());
+    expect(await screen.findByText('5 tasks created.')).toBeInTheDocument();
+  });
+
+  it('keeps a finished list until it has gone', async () => {
+    animateModal();
+    const held = holdAnswer(taskOne);
+    const api = useApi([draft('One')]);
+    server.use(http.post(TASKS, held.handler, { once: true }));
+    const { set } = renderThread();
+    await openForm();
+    await user.click(createButton());
+    await held.asked;
+    await startClosing();
+    held.answer();
+    await waitFor(() => {
+      expect(toast).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getByText('1 task created.')).toBeInTheDocument();
+
+    set({ isMounted: false });
+    set({ isMounted: true });
+    await openForm();
+    expect(api.requests).toHaveLength(2);
+  });
 });
 
 describe('after the session ended in another tab', () => {

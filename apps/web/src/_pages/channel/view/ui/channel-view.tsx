@@ -387,6 +387,7 @@ export function ChannelView({
           targetReplyId={threadLink?.rootId === openRootId ? threadLink.replyId : null}
           mentionSource={mentionSource}
           suggestTasksIn={aiAssistant ? channel.data.projectKey : null}
+          isPrivate={isPrivate}
           editing={replyEdits[openRootId] ?? null}
           onEditChange={(change) => {
             setReplyEdits((all) => ({ ...all, [openRootId]: change(all[openRootId] ?? null) }));

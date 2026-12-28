@@ -9,7 +9,7 @@ import {
   TASK_TITLE_MAX_LENGTH,
   type TaskPerson,
 } from '@app/contracts';
-import { useApiErrorText } from '@/shared/api';
+import { isApiError, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
 import { cn } from '@/shared/lib';
 import { Button, Checkbox, Field, Input, Select, Textarea } from '@/shared/ui';
@@ -44,6 +44,8 @@ interface DraftTaskRowProps {
   result: DraftTaskResult | null;
   /** Tasks are being created: nothing in the form changes under the requests. */
   locked: boolean;
+  /** Nothing can be sent now; the window's status says why. */
+  blocked: boolean;
   onSendAgain: () => void;
 }
 
@@ -59,6 +61,7 @@ export function DraftTaskRow({
   assignees,
   result,
   locked,
+  blocked,
   onSendAgain,
 }: DraftTaskRowProps) {
   const t = useTranslations('task');
@@ -176,6 +179,7 @@ export function DraftTaskRow({
               type="button"
               variant="secondary"
               size="s"
+              disabled={blocked}
               // Not on the text it answers to: a second tap on "Create" cannot reach it either.
               className={cn('ml-auto', locked && 'invisible')}
               onClick={(event) => {
@@ -207,6 +211,13 @@ function DraftTaskResultText({
   const t = useTranslations('task.aiDrafts.result');
   const errorText = useApiErrorText();
   const reasonOf = (error: unknown) => (error === null ? t('offline') : errorText(error));
+  const repeatText = ({ error, isUnanswered }: { error: unknown; isUnanswered: boolean }) => {
+    if (!isUnanswered) return t('repeatFailed', { reason: reasonOf(error) });
+    // A lost connection has no words of its own to add.
+    return isApiError(error)
+      ? `${t('repeatUnanswered')} ${errorText(error)}`
+      : t('repeatUnanswered');
+  };
   switch (result.status) {
     case 'sending':
       return t('sending');
@@ -233,9 +244,7 @@ function DraftTaskResultText({
           <Link href={routes.projectTasks(workspaceSlug, projectKey)} className={linkClassName}>
             {t('tasks')}
           </Link>
-          {result.repeatError === undefined
-            ? null
-            : ` ${t('repeatFailed', { reason: reasonOf(result.repeatError) })}`}
+          {result.repeat ? ` ${repeatText(result.repeat)}` : null}
         </>
       );
   }

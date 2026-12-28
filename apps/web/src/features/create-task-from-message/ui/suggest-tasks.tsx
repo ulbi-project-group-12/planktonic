@@ -12,6 +12,8 @@ interface SuggestTasksProps {
   channelId: string;
   rootId: string;
   projectKey: string;
+  /** The project's name when the channel is private: who will see the tasks (UL-410). */
+  shownTo: string | null;
   /**
    * Whether the button is there: the root is loaded and not deleted. A window that is open stays
    * when this changes, with what the person has typed in it.

@@ -79,6 +79,8 @@ interface ThreadPanelProps {
    * or a deployment without the assistant.
    */
   suggestTasksIn?: string | null;
+  /** A private channel: the tasks show its discussion to the whole project. */
+  isPrivate?: boolean;
   /** The unfinished edit in this thread; `onEditChange` also works after the panel has closed. */
   editing: ReplyEdit | null;
   onEditChange: (change: (current: ReplyEdit | null) => ReplyEdit | null) => void;
@@ -101,6 +103,7 @@ export function ThreadPanel({
   targetReplyId = null,
   mentionSource,
   suggestTasksIn = null,
+  isPrivate = false,
   editing,
   onEditChange,
 }: ThreadPanelProps) {
@@ -365,9 +368,8 @@ export function ThreadPanel({
 
   // As in "Task from message": the flag marks project membership, the same people who may create
   // tasks. A reader of the channel would spend an AI request on drafts the api then refuses.
-  const canCreateTasks =
-    useLoadedProjects(workspaceSlug)?.find(({ key }) => key === suggestTasksIn)
-      ?.canCreateChannel === true;
+  const project = useLoadedProjects(workspaceSlug)?.find(({ key }) => key === suggestTasksIn);
+  const canCreateTasks = project?.canCreateChannel === true;
 
   const root = thread.data?.root;
 
@@ -394,6 +396,7 @@ export function ThreadPanel({
               channelId={channelId}
               rootId={rootId}
               projectKey={suggestTasksIn}
+              shownTo={isPrivate ? (project?.name ?? suggestTasksIn) : null}
               // As "Create task" in the feed: not for a deleted message or an archived channel. Nor
               // once the thread is refused.
               isOffered={canCreateTasks && root?.deletedAt === null && !isArchived && !unavailable}

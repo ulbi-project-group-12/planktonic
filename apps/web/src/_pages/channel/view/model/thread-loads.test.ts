@@ -16,6 +16,7 @@ import {
 } from '@/shared/api';
 import { startTestSession } from '@/shared/lib/testing';
 import { noteMessageChange, READ_CHANGES_LIMIT, readUnderWay } from './message-copies';
+import { appendTaskToMessage, applyTaskCreatedEvent } from './messages';
 import {
   applyAnswer,
   catchUpThread,
@@ -218,6 +219,23 @@ function createWorld(total: number) {
       const { tasks, ...rest } = old;
       replies[index] = tasks ? rest : { ...rest, tasks: [TASK] };
     },
+    /** A task is made from the root, here or by somebody else: the event and the answer both come. */
+    makeTask: () => {
+      root = { ...root, tasks: [...(root.tasks ?? []), TASK] };
+      void applyTaskCreatedEvent(queryClient, CHANNEL, {
+        workspaceSlug: 'team',
+        channelId: CHANNEL,
+        messageId: ROOT,
+        task: TASK,
+        version: 1,
+      });
+      void appendTaskToMessage(queryClient, CHANNEL, ROOT, TASK);
+    },
+    /** The task of the root is deleted; the thread hears nothing. */
+    removeTask: () => {
+      const { tasks, ...rest } = root;
+      if (tasks) root = rest;
+    },
     /** Signs out, and another person comes; they open the thread later. */
     changePerson: async () => {
       sessionStore.setState({ accessToken: undefined });
@@ -342,6 +360,19 @@ describe.each(LOADS)('$name', ({ total, at, prepare, load }) => {
         world.editRoot({ deleted: true });
       },
     },
+    {
+      what: 'a task made from the root',
+      change: (world: World) => {
+        world.makeTask();
+      },
+    },
+    {
+      what: 'a task made from the root and an edit of it',
+      change: (world: World) => {
+        world.makeTask();
+        world.editRoot();
+      },
+    },
   ])('keeps $what that comes while it is on its way', async ({ change }) => {
     const world = await start();
     change(world);
@@ -408,6 +439,49 @@ describe.each(LOADS)('$name', ({ total, at, prepare, load }) => {
     await answerAll(world);
 
     expect(world.cached()).toBeUndefined();
+  });
+});
+
+describe('a task made from the root', () => {
+  it('shows under it at once, and once for the event and the own answer', async () => {
+    const world = createWorld(6);
+    await open(world);
+    void world.observer.fetchNextPage();
+    await answerAll(world);
+    world.makeTask();
+    expect(world.requests).toEqual([]);
+    expect(world.cached()?.pages.map((page) => page.root.tasks)).toEqual([[TASK], [TASK]]);
+  });
+
+  it('goes with the next read once the task is deleted', async () => {
+    const world = createWorld(3);
+    await open(world);
+    world.makeTask();
+    world.removeTask();
+    void world.observer.refetch();
+    await answerAll(world);
+    expect(world.view()?.root).toEqual(world.truth().root);
+  });
+
+  it('brings nothing back into a refused thread', async () => {
+    const world = createWorld(3);
+    await open(world);
+    void world.observer.refetch();
+    await settle();
+    await world.requests[0]!.fail(new ApiError(404, { code: 'message.not_found' }));
+    world.makeTask();
+    expect(world.cached()).toBeUndefined();
+  });
+
+  it('is not remembered past the read or the session', async () => {
+    const world = createWorld(3);
+    void world.open();
+    await settle();
+    world.makeTask();
+    const { tasks } = readUnderWay(world.queryClient, KEY)!;
+    expect(tasks()).toHaveLength(2);
+    sessionStore.setState({ accessToken: undefined });
+    expect(tasks()).toEqual([]);
   });
 });
 

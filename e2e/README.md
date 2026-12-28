@@ -113,6 +113,12 @@ toast, name or language behind, and the owner who signs in there sees nothing of
 (UL-897): the stored copy of the reply goes with its author, and the owner, who then signs in in the
 same tab and opens the same thread, does not get the answer that comes only then.
 
+`tests/task-drafts-sign-out.spec.ts` covers a sign-out in another tab while tasks are created from
+the assistant's drafts (UL-410): the tasks after the one on its way are not sent, and the owner, who
+then signs in in the same tab, gets drafts of their own. The stand shows the AI features
+(`AI_PANEL_ENABLED=true` for its web server) but has no provider, so the test answers for the
+assistant with a route. A web server reused by `E2E_REUSE_SERVERS` needs that variable too.
+
 `tests/session-refresh-outage.spec.ts` covers two tabs of one account whose access tokens ran out
 while the refresh answers 503 (UL-940): pages and typed text stay, a message goes out once, when the
 person presses Retry, and both tabs go on with the same session, also after they reload at once.

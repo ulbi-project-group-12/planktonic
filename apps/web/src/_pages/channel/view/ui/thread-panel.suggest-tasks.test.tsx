@@ -18,7 +18,13 @@ function renderPanel(
     deletedAt = null,
     isArchived = false,
     canCreateChannel = true,
-  }: { deletedAt?: string | null; isArchived?: boolean; canCreateChannel?: boolean } = {},
+    isPrivate = false,
+  }: {
+    deletedAt?: string | null;
+    isArchived?: boolean;
+    canCreateChannel?: boolean;
+    isPrivate?: boolean;
+  } = {},
 ) {
   const asked = vi.fn();
   server.use(
@@ -55,6 +61,7 @@ function renderPanel(
       isArchived={isArchived}
       canModerate={false}
       suggestTasksIn={suggestTasksIn}
+      isPrivate={isPrivate}
       editing={null}
       onEditChange={() => undefined}
     />,
@@ -85,6 +92,20 @@ describe('ThreadPanel: "Suggest tasks" (UL-410)', () => {
     expect(screen.getByRole('complementary', { name: 'Thread' })).toHaveFocus();
     // The projects come from the cache: the panel sends no request for them.
     expect(asked).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('names who will see the tasks: private channel %s', async (isPrivate) => {
+    const user = userEvent.setup();
+    renderPanel('WEB', { isPrivate });
+    server.use(
+      ...aiTaskDraftsHandlers(aiTaskDraftsMock(null).slice(0, 1)),
+      http.get('*/api/workspaces/team/projects/WEB/assignees', () => HttpResponse.json([])),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Suggest tasks' }));
+    await screen.findByLabelText('Title', undefined, { timeout: 4000 });
+    expect(screen.queryAllByText('Everyone in “Website” will see these tasks.')).toHaveLength(
+      isPrivate ? 1 : 0,
+    );
   });
 
   it('is absent without a project or the assistant', async () => {

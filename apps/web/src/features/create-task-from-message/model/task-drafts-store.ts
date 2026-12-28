@@ -16,10 +16,11 @@ export type DraftTaskResult =
   | { status: 'failed'; error: unknown }
   /**
    * A request without an answer: the task may exist, so only the person may send it again. The row
-   * stays so until a request creates the task. `repeatError` is why the last repeat did not, as in
-   * `failed`; it says nothing about the requests before it.
+   * stays so until a request creates the task. `repeat` is why the last repeat did not: its `error`
+   * as in `failed`, or as it came when that one got no answer either. It says nothing about the
+   * requests before it.
    */
-  | { status: 'unknown'; repeatError?: unknown };
+  | { status: 'unknown'; repeat?: { error: unknown; isUnanswered: boolean } };
 
 /** The drafts of one answer, as the person has edited them. A row is known by its index. */
 interface EditedDrafts {
@@ -115,23 +116,32 @@ export function acceptRequest(key: string, requestId: string): void {
   }));
 }
 
-/** Opens the form on the drafts of `requestId`, once: from then on they are the person's text. */
+/**
+ * Opens the form on the drafts of `requestId`, once: from then on they are the person's text. The
+ * rows of the form before that may exist as tasks stay above them: nothing else remembers those.
+ */
 export function openForm(key: string, requestId: string, drafts: readonly AiTaskDraft[]): void {
   const current = getThreadDrafts(key);
   if (current?.requestId !== requestId || current.edited || drafts.length === 0) return;
-  updateThreadDrafts(key, () => ({
-    edited: {
-      requestId,
-      tasks: drafts.map(({ title, description, assigneeId }) => ({
-        create: true,
-        title,
-        description,
-        assigneeId,
-      })),
-      results: drafts.map(() => null),
-    },
-    previous: null,
-  }));
+  updateThreadDrafts(key, ({ previous }) => {
+    const isUnknown = (_: unknown, index: number) => previous?.results[index]?.status === 'unknown';
+    return {
+      edited: {
+        requestId,
+        tasks: [
+          ...(previous?.tasks.filter(isUnknown) ?? []),
+          ...drafts.map(({ title, description, assigneeId }) => ({
+            create: true,
+            title,
+            description,
+            assigneeId,
+          })),
+        ],
+        results: [...(previous?.results.filter(isUnknown) ?? []), ...drafts.map(() => null)],
+      },
+      previous: null,
+    };
+  });
 }
 
 export function returnToPreviousDrafts(key: string): void {

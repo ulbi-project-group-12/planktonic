@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { MessageTask } from '@app/contracts';
 import {
   refreshMyTasks,
@@ -35,6 +35,8 @@ function isRefused(error: unknown): boolean {
 
 interface UseCreateDraftTasksOptions {
   key: string;
+  /** Whether the window is open. A closed one stays mounted until its animation has ended. */
+  isShown: boolean;
   workspaceSlug: string;
   projectKey: string;
   /** The thread's root: a reply has no place in the feed, so the tasks point at the root. */
@@ -65,6 +67,7 @@ export interface StoppedRun {
  */
 export function useCreateDraftTasks({
   key,
+  isShown,
   workspaceSlug,
   projectKey,
   rootId,
@@ -74,21 +77,42 @@ export function useCreateDraftTasks({
   const queryClient = useQueryClient();
   const createTask = useCreateTaskInProject(workspaceSlug);
   const updateTask = useTaskUpdate({ mutation: { networkMode: 'always' } });
-  const openRef = useRef({ isOpen: true });
-  useEffect(() => {
+  // One object per opening: opening the window again does not go on with the run it stopped.
+  const openRef = useRef({ isOpen: false });
+  useLayoutEffect(() => {
+    if (!isShown) return undefined;
     const opening = { isOpen: true };
     openRef.current = opening;
     noteWindow(key, true);
     return () => {
       opening.isOpen = false;
       noteWindow(key, false);
+    };
+  }, [key, isShown]);
+  // Not before the form has gone: it would be empty while the window fades out.
+  const isMountedRef = useRef(false);
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
       dropFinishedDrafts(key);
     };
   }, [key]);
 
   /** `null`: the session ended before the assignee could be sent. */
-  const createOne = async (task: DraftTask, session: string): Promise<DraftTaskResult | null> => {
-    const wasOffline = !navigator.onLine;
+  const createOne = async (
+    task: DraftTask,
+    mayExist: boolean,
+    session: string,
+  ): Promise<DraftTaskResult | null> => {
+    /** A repeat that failed proves nothing about the request before it. */
+    const notCreated = (error: unknown, isUnanswered: boolean): DraftTaskResult => {
+      if (mayExist) return { status: 'unknown', repeat: { error, isUnanswered } };
+      return isUnanswered ? { status: 'unknown' } : { status: 'failed', error };
+    };
+    // Only what was not sent is known not to have arrived: once it has left, a network failure
+    // says nothing, whatever `onLine` was before and after it.
+    if (!navigator.onLine) return notCreated(null, false);
     let created: Awaited<ReturnType<typeof createTask.mutateAsync>>;
     try {
       created = await createTask.mutateAsync({
@@ -97,11 +121,7 @@ export function useCreateDraftTasks({
         data: { title: task.title, description: task.description, sourceMessageId: rootId },
       });
     } catch (error) {
-      if (isRefused(error)) return { status: 'failed', error };
-      // Without a network from start to end, a network failure means that nothing has left.
-      if (wasOffline && !navigator.onLine && error instanceof TypeError)
-        return { status: 'failed', error: null };
-      return { status: 'unknown' };
+      return notCreated(error, !isRefused(error));
     }
     if (session !== getSessionStamp()) return null;
     const { key: taskKey, title, status, version } = created;
@@ -123,6 +143,8 @@ export function useCreateDraftTasks({
 
   /** The caller makes sure that no other run is under way. */
   return async (rows: readonly DraftTaskToSend[]): Promise<void> => {
+    // A press on the window while it fades out.
+    if (!isWindowOpen(key)) return;
     const opening = openRef.current;
     const session = getSessionStamp();
     const outcomes: DraftTaskResult[] = [];
@@ -131,12 +153,7 @@ export function useCreateDraftTasks({
       updateThreadDrafts(key, () => ({ run: { done, total: rows.length } }));
       const mayExist = getThreadDrafts(key)?.edited?.results[index]?.status === 'unknown';
       setTaskResult(key, index, { status: 'sending' });
-      const answer = await createOne(task, session);
-      // A repeat that failed proves nothing about the request before it.
-      const result: DraftTaskResult | null =
-        mayExist && answer?.status === 'failed'
-          ? { status: 'unknown', repeatError: answer.error }
-          : answer;
+      const result = await createOne(task, mayExist, session);
       // After a sign-out there is nobody to tell.
       if (result === null || session !== getSessionStamp()) return;
       setTaskResult(key, index, result);
@@ -155,7 +172,7 @@ export function useCreateDraftTasks({
     }
     // Closed, and not opened again since: an open window shows the outcome itself.
     if (!isWindowOpen(key)) {
-      dropFinishedDrafts(key);
+      if (!isMountedRef.current) dropFinishedDrafts(key);
       const isUnanswered = outcomes.some(({ status }) => status === 'unknown');
       const keysOf = (assignee: 'refused' | 'unconfirmed') =>
         created.filter((task) => task.assignee === assignee).map(({ taskKey }) => taskKey);
