@@ -2,6 +2,7 @@ export {
   projectKeys,
   useCreateProject,
   useProject,
+  useLoadedProjects,
   useProjects,
   useUpdateProject,
 } from './api/projects';

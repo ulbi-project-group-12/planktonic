@@ -1,5 +1,5 @@
 import { notifyManager, type Query, type QueryClient, type QueryKey } from '@tanstack/react-query';
-import { isStaleCopy, type MessageResponse } from '@app/contracts';
+import { isStaleCopy, type MessageResponse, type MessageTask } from '@app/contracts';
 import { getSessionStamp, sessionStore } from '@/shared/api';
 
 /** What a channel message and a thread reply have in common: a reply has no `seq`. */
@@ -92,7 +92,22 @@ export function withNewerPages<Data extends { pages: { messages: MessageResponse
     : incoming;
 }
 
-type Follower = (channelId: string, message: MessageCopy) => void;
+/** The message with the plaque of a task made from it, or itself when the plaque is there already. */
+export function withTask<T extends MessageCopy>(message: T, task: MessageTask): T {
+  const tasks = message.tasks ?? [];
+  return tasks.some(({ key }) => key === task.key)
+    ? message
+    : { ...message, tasks: [...tasks, task] };
+}
+
+/** A task made from a message. */
+export interface NewMessageTask {
+  messageId: string;
+  task: MessageTask;
+}
+
+type Change = { message: MessageCopy } | NewMessageTask;
+type Follower = (channelId: string, change: Change) => void;
 const followers = new WeakMap<QueryClient, Set<Follower>>();
 
 /** Tells whoever is reading a page of the channel that a message or a reply was edited or deleted. */
@@ -101,18 +116,26 @@ export function noteMessageChange(
   channelId: string,
   message: MessageCopy,
 ): void {
-  for (const follower of followers.get(queryClient) ?? []) follower(channelId, message);
+  for (const follower of followers.get(queryClient) ?? []) follower(channelId, { message });
 }
 
-/** Calls `listener` with every edit and delete in a channel; returns the unsubscribe. */
-export function onMessageChange(
+/** Tells the same ones that a task was made from a message. */
+export function noteMessageTask(
   queryClient: QueryClient,
   channelId: string,
-  listener: (message: MessageCopy) => void,
+  change: NewMessageTask,
+): void {
+  for (const follower of followers.get(queryClient) ?? []) follower(channelId, change);
+}
+
+function follow(
+  queryClient: QueryClient,
+  channelId: string,
+  listener: (change: Change) => void,
 ): () => void {
   const id = channelId.toLowerCase();
-  const follower: Follower = (changedIn, message) => {
-    if (changedIn.toLowerCase() === id) listener(message);
+  const follower: Follower = (changedIn, change) => {
+    if (changedIn.toLowerCase() === id) listener(change);
   };
   const all = followers.get(queryClient) ?? new Set<Follower>();
   followers.set(queryClient, all);
@@ -122,10 +145,34 @@ export function onMessageChange(
   };
 }
 
+/** Calls `listener` with every edit and delete in a channel; returns the unsubscribe. */
+export function onMessageChange(
+  queryClient: QueryClient,
+  channelId: string,
+  listener: (message: MessageCopy) => void,
+): () => void {
+  return follow(queryClient, channelId, (change) => {
+    if ('message' in change) listener(change.message);
+  });
+}
+
+/** Calls `listener` with every task made from a message of a channel; returns the unsubscribe. */
+export function onMessageTask(
+  queryClient: QueryClient,
+  channelId: string,
+  listener: (change: NewMessageTask) => void,
+): () => void {
+  return follow(queryClient, channelId, (change) => {
+    if ('task' in change) listener(change);
+  });
+}
+
 /** The edits and deletes since a page was asked for. */
 export interface FollowedChanges {
   /** The newest copy of each message that has changed. */
   changes: () => MessageCopy[];
+  /** The tasks made from messages of the channel. */
+  tasks: () => NewMessageTask[];
   /** More messages have changed than are kept: what was read has to be read again. */
   isCut: () => boolean;
   /** Ends it and forgets the messages. */
@@ -163,16 +210,22 @@ export function followMessageChanges(
       cut = true;
     }
   });
+  const tasks: NewMessageTask[] = [];
+  const unfollowTasks = onMessageTask(queryClient, channelId, (change) => {
+    tasks.push(change);
+  });
   const stamp = getSessionStamp();
   const stop = () => {
     unfollow();
+    unfollowTasks();
     unsubscribe();
     newest.clear();
+    tasks.length = 0;
   };
   const unsubscribe = sessionStore.subscribe(() => {
     if (stamp !== getSessionStamp()) stop();
   });
-  return { changes: () => [...newest.values()], isCut: () => cut, stop };
+  return { changes: () => [...newest.values()], tasks: () => [...tasks], isCut: () => cut, stop };
 }
 
 /**
@@ -185,6 +238,8 @@ export const READ_CHANGES_LIMIT = 200;
 export interface QueryRead {
   /** What was edited or deleted since it began. */
   changes: () => MessageCopy[];
+  /** The tasks made from messages of the channel since it began. */
+  tasks: () => NewMessageTask[];
   /** The pages the api has answered with. The other ones of its result are older cached pages. */
   pages: WeakSet<object>;
   /** Takes an answer of the api. Throws `ChangesLostError` when it cannot be put right. */
@@ -225,7 +280,7 @@ export function followRead(
     pages.add(page);
     return page;
   };
-  if (!query) return { changes: () => [], pages, take: add };
+  if (!query) return { changes: () => [], tasks: () => [], pages, take: add };
   const followed = followMessageChanges(queryClient, channelId, {
     isWanted,
     limit: READ_CHANGES_LIMIT,
@@ -250,7 +305,7 @@ export function followRead(
     if (followed.isCut()) throw new ChangesLostError();
     return add(page);
   };
-  const read = { changes: followed.changes, pages, take, signal, end };
+  const read = { changes: followed.changes, tasks: followed.tasks, pages, take, signal, end };
   reads.set(query, read);
   return read;
 }
