@@ -608,6 +608,8 @@ export function useSendReply() {
 export function useEditReply() {
   const queryClient = useQueryClient();
   return useMutation({
+    // As `useEditMessage`: a paused one would go out even after its edit was cancelled.
+    networkMode: 'always',
     mutationFn: async (variables: {
       channelId: string;
       rootId: string;

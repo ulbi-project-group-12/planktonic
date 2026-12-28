@@ -67,9 +67,6 @@ export function useMessageEditing(
   const savingRef = useRef(
     new WeakMap<MessagesUpdateMutationVariables, { edit: MessageEdit; attempt: SaveTry }>(),
   );
-  // The newest read of the stored version per edit session: a read for one session (a late
-  // conflict in another channel) never makes another session's read look stale.
-  const latestRequestRef = useRef(new Map<number, number>());
 
   /** The message is gone: there is nothing left to save. A text of the person's own is offered. */
   const closeGone = useCallback(
@@ -93,12 +90,11 @@ export function useMessageEditing(
 
   const loadLatest = useCallback(
     async (target: SessionTarget): Promise<void> => {
-      const requests = latestRequestRef.current;
-      const request = (requests.get(target.session) ?? 0) + 1;
-      requests.set(target.session, request);
-      const isNewestRequest = () => requests.get(target.session) === request;
+      // Counted in the edit: an earlier visit of the channel may still have a read under way.
+      const request = (openEditOf(target)?.latestRead ?? 0) + 1;
+      const isNewestRequest = () => openEditOf(target)?.latestRead === request;
       const stamp = getSessionStamp();
-      patchEdit(target, { latestStatus: 'loading' });
+      patchEdit(target, { latestStatus: 'loading', latestRead: request });
       let read: MessageResponse | null;
       try {
         read = await fetchLatestMessage(target.channelId, target.messageId, target.seq);
@@ -182,6 +178,7 @@ export function useMessageEditing(
       version: message.version,
       latest: null,
       latestStatus: 'idle',
+      latestRead: 0,
       saving: null,
       error: null,
     });

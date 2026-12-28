@@ -53,6 +53,8 @@ export interface MessageEdit extends KeptEdit {
   /** The newest stored version seen since a conflict; never moves `version` by itself. */
   latest: LatestVersion | null;
   latestStatus: 'idle' | 'loading' | 'error';
+  /** The number of the newest read of the stored version, whichever visit began it. */
+  latestRead: number;
   /** Why the last save failed, until the text changes. */
   error: unknown;
 }
@@ -328,7 +330,11 @@ export function useKeptTextsOf(workspaceSlug: string, channelId: string, denied:
     onChannelsLost(queryClient, (channelIds) => {
       for (const id of channelIds) eraseKeptTexts(id);
     });
-    registerCatchUp(recheckKeptChannels);
+    // Not waited for: nothing on screen depends on it, and a token refresh in it may take without end.
+    registerCatchUp(() => {
+      void recheckKeptChannels();
+      return Promise.resolve();
+    });
   }, [queryClient]);
   useEffect(() => {
     workspaceOf.set(channelId, workspaceSlug);

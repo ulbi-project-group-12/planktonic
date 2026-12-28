@@ -267,7 +267,10 @@ export async function askForScheduled(
 
 export function useUpdateScheduledMessage(channelId: string) {
   const invalidate = useInvalidateScheduled(channelId);
-  return useScheduledMessagesUpdate({ mutation: { onSettled: invalidate } });
+  // As `useScheduleMessage`: a paused one would go out behind the author's back.
+  return useScheduledMessagesUpdate({
+    mutation: { networkMode: 'always', onSettled: invalidate },
+  });
 }
 
 /** The message itself reaches the feed as `message:new`, like any send. */

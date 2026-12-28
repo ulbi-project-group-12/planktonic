@@ -1549,6 +1549,8 @@ export function useEditMessage(callbacks: EditMessageCallbacks = {}) {
   const queryClient = useQueryClient();
   return useMessagesUpdate({
     mutation: {
+      // Offline it fails at once: a paused one would lock the editor and go out by itself later.
+      networkMode: 'always',
       onMutate: () => getSessionStamp(),
       onSuccess: async (message, variables, stamp) => {
         if (await replaceMessageInCache(queryClient, variables.channelId, message, stamp)) {

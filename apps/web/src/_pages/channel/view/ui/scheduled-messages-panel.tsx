@@ -334,8 +334,8 @@ function ScheduledMessageItem({
               </Button>
             ) : null}
           </div>
-          {overLimit && !isOver ? (
-            <p className="text-caption text-danger">
+          {overLimit ? (
+            <p className={cn('text-caption text-danger', isOver && 'invisible')}>
               {tComposer('tooLong', { max: MESSAGE_BODY_MAX_LENGTH })}
             </p>
           ) : null}

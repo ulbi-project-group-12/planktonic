@@ -1,20 +1,32 @@
 import type { ReactNode } from 'react';
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { VirtuosoMockContext } from 'react-virtuoso';
-import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  onTestFinished,
+  vi,
+} from 'vitest';
 import { createStore } from 'zustand';
-import type {
-  MessageResponse,
-  ScheduledMessageResponse,
-  ThreadReplyResponse,
+import {
+  MESSAGE_BODY_MAX_LENGTH,
+  type MessageResponse,
+  type ScheduledMessageResponse,
+  type ThreadReplyResponse,
 } from '@app/contracts';
 import { applyChannelRemoved } from '@/entities/channel';
 import type { VoiceRoomStore } from '@/features/voice-room';
 import {
   createQueryClient,
   getChannelGetByIdQueryKey,
+  getConnectionState,
   getScheduledMessagesListQueryKey,
   getSessionStamp,
   getSocket,
@@ -25,7 +37,7 @@ import { server } from '@/shared/api-mocks-node';
 import { renderWithApi, startTestSession } from '@/shared/lib/testing';
 import * as toastModule from '@/shared/ui/toast';
 import { resetComposerDrafts } from '../model/composer-drafts';
-import { eraseKeptTexts, nextKeptId, setScheduledEdit } from '../model/kept-texts';
+import { eraseKeptTexts, getMessageEdit, nextKeptId, setScheduledEdit } from '../model/kept-texts';
 import { messagesQueryKey } from '../model/messages';
 import { closeThread, openThread, threadQueryKey } from '../model/thread';
 import { CallSummary } from './call-summary';
@@ -296,6 +308,28 @@ async function reconnect(queryClient: ReturnType<typeof createQueryClient>) {
   await waitFor(() => {
     expect(queryClient.isFetching()).toBe(0);
   });
+}
+
+/** The browser has lost the network: no request gets through, and the caller may wait for it. */
+function goOffline() {
+  onlineManager.setOnline(false);
+  onTestFinished(() => {
+    onlineManager.setOnline(true);
+  });
+  db.down.add('scheduled');
+  patch = () => HttpResponse.error();
+}
+
+/** The network is back, and nothing is sent by itself. */
+async function sendsNothingOnReturn() {
+  const before = sent.length;
+  db.down.clear();
+  patch = () => undefined;
+  await act(async () => {
+    onlineManager.setOnline(true);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  expect(sent).toHaveLength(before);
 }
 
 /** An answer the test gives when it wants to. */
@@ -716,6 +750,83 @@ describe('an open edit of a message', () => {
     await act(() => signedOut);
   });
 
+  it('fails to save at once without a network, and is not sent later by itself', async () => {
+    const { user } = openApp();
+    await editFirst(user);
+    goOffline();
+    await user.click(feedButton('Save'));
+    await waitFor(() => {
+      expect(editor()).toHaveAttribute('aria-invalid', 'true');
+    });
+
+    expect(editor()).toBeEnabled();
+    expect(editor()).toHaveValue('hi @Ann typed');
+    await sendsNothingOnReturn();
+  });
+
+  it('shows what the newest read said when an older one of an earlier visit fails late', async () => {
+    const { user, goTo, queryClient } = openApp();
+    await editFirst(user);
+    const older = held();
+    const reads: string[] = [];
+    server.use(
+      http.get<{ id: string }>('*/api/channels/:id/messages', ({ request }) => {
+        // The read of the one message after a conflict.
+        if (new URL(request.url).searchParams.get('limit') !== '1') return undefined;
+        reads.push('read');
+        return reads.length === 1 ? older.response : undefined;
+      }),
+    );
+    store('newer words');
+    await user.click(feedButton('Save'));
+    await waitFor(() => {
+      expect(reads).toHaveLength(1);
+    });
+    await enter(goTo, B);
+    await enter(goTo, A);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const latest = await screen.findByRole('region', { name: 'Latest saved version' });
+    expect(latest).toHaveTextContent('newer words');
+    older.answer(refusal(403, 'request.failed'));
+    await settled(queryClient);
+    await settled(queryClient);
+
+    expect(within(latest).queryByRole('button', { name: /again|Retry/ })).toBeNull();
+    expect(getMessageEdit(A)?.latestStatus).toBe('idle');
+  });
+
+  it('is asked for after a reconnect without holding the tab in "syncing"', async () => {
+    const { user, goTo, queryClient } = openApp();
+    await editFirst(user);
+    await enter(goTo, B);
+    const check = held();
+    let isAsked = false;
+    server.use(
+      http.get<{ id: string }>('*/api/workspaces/:slug/channels/:id', ({ params }) => {
+        if (params.id !== A) return undefined;
+        isAsked = true;
+        // Asked once by each query client of this file.
+        return check.response.then((answer) => answer?.clone());
+      }),
+    );
+    await act(async () => {
+      for (const listener of getSocket().listeners('connect')) listener();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    await waitFor(() => {
+      expect(isAsked).toBe(true);
+      expect(getConnectionState()).toBe('connected');
+    });
+    expect(getMessageEdit(A)).not.toBeNull();
+
+    // Late, and it still counts.
+    check.answer(refusal(404, 'channel.not_found'));
+    await waitFor(() => {
+      expect(getMessageEdit(A)).toBeNull();
+    });
+    await settled(queryClient);
+  });
+
   it('is erased after a reconnect when the loss was not heard of', async () => {
     const { user, goTo, queryClient } = openApp();
     await editFirst(user);
@@ -1057,6 +1168,18 @@ describe('an open edit of a reply', () => {
     await act(() => signedOut);
   });
 
+  it('fails to save at once without a network, and is not sent later by itself', async () => {
+    const { user, queryClient } = openApp();
+    await editReply(user);
+    goOffline();
+    await user.click(thread().getByRole('button', { name: 'Save' }));
+    await settled(queryClient);
+
+    expect(await thread().findByRole('alert')).toBeInTheDocument();
+    expect(editor()).toHaveValue('my reply typed');
+    await sendsNothingOnReturn();
+  });
+
   it('stays when another reply is deleted', async () => {
     const { user, queryClient } = openApp();
     await editReply(user);
@@ -1389,6 +1512,33 @@ describe('an edit of a scheduled message', () => {
       read.answer(HttpResponse.error());
     },
   );
+
+  it('fails to save at once without a network, and is not sent later by itself', async () => {
+    const { user } = await startEdit();
+    goOffline();
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(titles()).toEqual(['That did not work']);
+    });
+
+    expect(field()).toBeEnabled();
+    expect(field()).toHaveValue('good morning all');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    await sendsNothingOnReturn();
+  });
+
+  it('keeps the place of the warning about the length when its message is gone', async () => {
+    const { queryClient } = await startEdit();
+    fireEvent.change(field()!, { target: { value: 'x'.repeat(MESSAGE_BODY_MAX_LENGTH + 1) } });
+    const warning = await screen.findByText(/^Shorten the message/);
+    expect(warning).not.toHaveClass('invisible');
+    db.scheduled = [];
+    await readList(queryClient);
+    await screen.findByText('No longer scheduled. Your text is here.');
+
+    expect(warning).toBeInTheDocument();
+    expect(warning).toHaveClass('invisible');
+  });
 
   it('goes by the list that came to the screen during the look before a save', async () => {
     const { user, queryClient } = await startEdit();
