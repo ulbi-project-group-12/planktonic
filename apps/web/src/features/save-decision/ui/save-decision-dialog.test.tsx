@@ -425,6 +425,16 @@ describe('saving again after a lost answer (UL-1037)', () => {
     height.mockRestore();
   });
 
+  it('keeps a message that has to scroll within reach of the keyboard', async () => {
+    useDecisionsApi(['not stored, answer lost']);
+    const dialog = openDialog();
+    await dialog.save();
+    await doubt();
+    const message = screen.getByRole('group', { name: 'The decision may already be saved' });
+    expect(message).toContainElement(screen.getByRole('alert'));
+    expect(message).toHaveAttribute('tabindex', '0');
+  });
+
   it('announces a second lost answer too, though the text is the same', async () => {
     useDecisionsApi(['not stored, answer lost', 'not stored, answer lost']);
     const dialog = openDialog();

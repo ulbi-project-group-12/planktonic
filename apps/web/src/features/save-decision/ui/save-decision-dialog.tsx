@@ -165,6 +165,15 @@ export function SaveDecisionDialog({
 
   const refusal = failure?.status === 'refused' ? reasonText(failure.error) : undefined;
 
+  const messageTitle =
+    refusal !== undefined
+      ? t('save.failed')
+      : unanswered.length > 0
+        ? t('save.unclearTitle')
+        : failure?.status === 'keyUsed'
+          ? t('save.earlierSavedTitle')
+          : undefined;
+
   const fieldError = (error: FieldError | undefined) => {
     if (!error?.message) return undefined;
     switch (error.message as DecisionValidationKey) {
@@ -191,7 +200,7 @@ export function SaveDecisionDialog({
         className="flex flex-col gap-5"
       >
         {/* The padding leaves room for the focus rings, which a scrolling box cuts off. */}
-        <div className="-m-1 flex min-h-28 flex-auto flex-col gap-5 overflow-y-auto p-1">
+        <div className="-m-1 flex min-h-28 flex-auto shrink-[9999] flex-col gap-5 overflow-y-auto p-1">
           <Field label={t('form.title')} error={fieldError(errors.title)}>
             <Input
               placeholder={t('form.titlePlaceholder')}
@@ -209,32 +218,42 @@ export function SaveDecisionDialog({
             />
           </Field>
         </div>
-        {unanswered.length > 0 ? (
-          // One place for both texts, as tall as the taller one: typing switches them. The key
-          // makes a new region for each lost answer: the same text again would not be read out.
-          <div key={unanswered.length} role="alert" className="grid grid-cols-1">
-            {[false, true].map((isForEdited) => (
-              <Alert
-                key={String(isForEdited)}
-                palette={refusal === undefined ? 'warning' : 'danger'}
-                role={null}
-                title={t(refusal === undefined ? 'save.unclearTitle' : 'save.failed')}
-                description={[refusal, t(isForEdited ? 'save.unclearEdited' : 'save.unclear')]
-                  .filter(Boolean)
-                  .join(' ')}
-                className={cn('col-start-1 row-start-1', isForEdited !== isEdited && 'invisible')}
-              />
-            ))}
+        {messageTitle === undefined ? null : (
+          // The fields give way first. A message too long for the rest scrolls by itself, so that it
+          // does not push the buttons out; hence the tab stop.
+          <div
+            role="group"
+            aria-label={messageTitle}
+            tabIndex={0}
+            className="min-h-0 shrink overflow-y-auto rounded-xl outline-none focus-visible:ring-3 focus-visible:ring-brand-ring"
+          >
+            {unanswered.length > 0 ? (
+              // One place for both texts, as tall as the taller one: typing switches them. The key
+              // makes a new region for each lost answer: the same text again would not be read out.
+              <div key={unanswered.length} role="alert" className="grid grid-cols-1">
+                {[false, true].map((isForEdited) => (
+                  <Alert
+                    key={String(isForEdited)}
+                    palette={refusal === undefined ? 'warning' : 'danger'}
+                    role={null}
+                    title={messageTitle}
+                    description={[refusal, t(isForEdited ? 'save.unclearEdited' : 'save.unclear')]
+                      .filter(Boolean)
+                      .join(' ')}
+                    className={cn(
+                      'col-start-1 row-start-1',
+                      isForEdited !== isEdited && 'invisible',
+                    )}
+                  />
+                ))}
+              </div>
+            ) : refusal !== undefined ? (
+              <Alert palette="danger" title={messageTitle} description={refusal} />
+            ) : failure?.status === 'keyUsed' ? (
+              <Alert palette="warning" title={messageTitle} description={t('save.earlierSaved')} />
+            ) : null}
           </div>
-        ) : refusal !== undefined ? (
-          <Alert palette="danger" title={t('save.failed')} description={refusal} />
-        ) : failure?.status === 'keyUsed' ? (
-          <Alert
-            palette="warning"
-            title={t('save.earlierSavedTitle')}
-            description={t('save.earlierSaved')}
-          />
-        ) : null}
+        )}
         <div ref={actionsRef} className="flex justify-end gap-3 pt-1">
           <Button type="button" variant="secondary" onClick={close}>
             {tCommon('actions.cancel')}

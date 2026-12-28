@@ -86,6 +86,28 @@ describe('createAttemptStore', () => {
     expect(keys[2]).not.toBe(keys[0]);
   });
 
+  it('ignores a press right after a 409 also when the form was closed in between', async () => {
+    const { attempts, keys, fail, succeed } = setup();
+    const now = performance.now();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(now);
+    await fail('one', lost);
+    await fail('two', keyUsed);
+    attempts.close('message');
+    expect(attempts.get('message')).toBeUndefined();
+    expect(await succeed('two')).toBeNull();
+    expect(keys).toHaveLength(2);
+    clock.mockReturnValue(now + 1_000);
+    expect(await succeed('two')).toMatchObject({ status: 'created' });
+  });
+
+  it('does not hold back a press of the next session', async () => {
+    const { fail, succeed } = setup();
+    vi.spyOn(performance, 'now').mockReturnValue(performance.now());
+    await fail('one', keyUsed);
+    await leaveFromAnotherTab({ nextUserSignsIn: true });
+    expect(await succeed('two')).toMatchObject({ status: 'created' });
+  });
+
   it('sends nothing offline, and nothing new is in doubt', async () => {
     const { attempts, keys, succeed } = setup();
     vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);

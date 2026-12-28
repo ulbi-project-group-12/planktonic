@@ -508,6 +508,8 @@ describe('decisions (UL-377)', () => {
         await save({ body: 'another reason' }),
         await save({ sourceMessageId: other.id }),
         await save({ sourceMessageId: inOps.id }, undefined, 'OPS'),
+        // The same content, another project.
+        await save({}, undefined, 'OPS'),
       ];
       for (const { status, body } of answers) {
         expect(status).toBe(409);

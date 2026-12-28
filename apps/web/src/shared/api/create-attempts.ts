@@ -16,8 +16,6 @@ import { getSessionStamp, sessionStore } from './session';
 export interface CreateFailure {
   readonly status: 'lost' | 'keyUsed' | 'refused';
   readonly error: unknown;
-  /** When it came, by `performance.now()`. */
-  readonly at: number;
 }
 
 /** One thing being created, until it is known what became of it. */
@@ -38,13 +36,12 @@ export type CreateOutcome<Created> =
   | (CreateFailure & { readonly isShown: boolean });
 
 function failureOf(error: unknown, keyUsedCode: string): CreateFailure {
-  const at = performance.now();
-  if (getApiErrorCode(error)?.code === keyUsedCode) return { status: 'keyUsed', error, at };
+  if (getApiErrorCode(error)?.code === keyUsedCode) return { status: 'keyUsed', error };
   // The api refused the old token before it read the request.
-  if (error instanceof SessionRefreshError) return { status: 'refused', error, at };
+  if (error instanceof SessionRefreshError) return { status: 'refused', error };
   const isRefusal =
     isApiError(error) && error.status >= 400 && error.status < 500 && error.status !== 408;
-  return { status: isRefusal ? 'refused' : 'lost', error, at };
+  return { status: isRefusal ? 'refused' : 'lost', error };
 }
 
 /**
@@ -63,12 +60,15 @@ export function createAttemptStore<Content>(keyUsedCode: string) {
   const store = createStore<Readonly<Record<string, Attempt | undefined>>>()(() => ({}));
   /** The forms on screen. */
   const shown = new Set<string>();
+  /** When an id last ended with `keyUsed`, by `performance.now()`: outlives the closed form. */
+  const keyUsedAt = new Map<string, number>();
 
   let session = getSessionStamp();
   sessionStore.subscribe(() => {
     if (session === getSessionStamp()) return;
     session = getSessionStamp();
     store.setState({}, true);
+    keyUsedAt.clear();
   });
 
   const get = (id: string): Attempt | undefined => store.getState()[id];
@@ -114,12 +114,7 @@ export function createAttemptStore<Content>(keyUsedCode: string) {
     ): Promise<CreateOutcome<Created> | null> {
       const earlier = get(id);
       if (earlier?.sending) return null;
-      if (
-        earlier?.failure?.status === 'keyUsed' &&
-        performance.now() - earlier.failure.at < MOVED_PRESS_GUARD_MS
-      ) {
-        return null;
-      }
+      if (performance.now() - (keyUsedAt.get(id) ?? -Infinity) < MOVED_PRESS_GUARD_MS) return null;
       const unanswered = earlier?.unanswered ?? [];
       const clientRequestId = earlier && unanswered.length > 0 ? earlier.clientRequestId : uuidv7();
       const attempt: Attempt = {
@@ -140,10 +135,11 @@ export function createAttemptStore<Content>(keyUsedCode: string) {
           return { status: 'created', created };
         }
         // Nothing leaves the browser, so nothing new is in doubt.
-        failure = { status: 'refused', error: new Error('offline'), at: performance.now() };
+        failure = { status: 'refused', error: new Error('offline') };
       } catch (error) {
         if (sentIn !== getSessionStamp()) return null;
         failure = failureOf(error, keyUsedCode);
+        if (failure.status === 'keyUsed') keyUsedAt.set(id, performance.now());
       }
       const inDoubt = { lost: [...unanswered, content], refused: unanswered, keyUsed: [] };
       store.setState({
