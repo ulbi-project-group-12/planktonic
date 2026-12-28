@@ -1,168 +1,205 @@
-import { useRef, useState } from 'react';
-import { onlineManager, useMutationState, useQueryClient } from '@tanstack/react-query';
-import type { BoardColumnWithTasks, BoardResponse } from '@app/contracts';
-import { refreshMyTasks, refreshTaskQuery, taskKeys } from '@/entities/task';
-import {
-  type ApiErrorSource,
-  getSessionStamp,
-  getTaskMoveMutationKey,
-  isApiError,
-  type TaskMoveMutationVariables,
-  useTaskMove,
-} from '@/shared/api';
+import { useEffect, useState } from 'react';
+import { useMutation, useMutationState, useQueryClient } from '@tanstack/react-query';
+import type { BoardResponse } from '@app/contracts';
+import { applyTaskMoved, refreshMyTasks, refreshTaskQuery, taskKeys } from '@/entities/task';
+import { getSessionStamp } from '@/shared/api';
 import { type DropPlace, findBoardTask, moveTarget } from '../lib/move-target';
+import { movesLeaningOn, placeStillThere, withPendingMoves } from '../lib/pending-moves';
 import type { TaskDragData } from './drag-data';
-
-/** Where the moved card stood on the board read after the move. */
-export interface TaskPlace {
-  column: BoardColumnWithTasks;
-  place: number;
-  count: number;
-}
-
-/** `undefined` when the board does not show the card in the column it was sent to. */
-function placeOf(
-  board: BoardResponse | undefined,
-  taskKey: string,
-  columnId: string,
-): TaskPlace | undefined {
-  const column = board?.columns.find(({ id }) => id === columnId);
-  const index = column?.tasks.findIndex(({ key }) => key === taskKey) ?? -1;
-  if (!column || index === -1) return undefined;
-  return { column, place: index + 1, count: column.tasks.length };
-}
-
-export interface MoveTaskError {
-  taskKey: string;
-  /** What `useApiErrorText` reads; `null` when the server gave no answer. */
-  source: ApiErrorSource | object | null;
-}
-
-/**
- * Waits for `done`, but not longer than the browser stays online: a board read that the connection
- * was lost under is held until it returns, and nothing should stay blocked for that long.
- */
-async function whileOnline(done: Promise<unknown>): Promise<void> {
-  if (!onlineManager.isOnline()) return;
-  let stop: () => void = () => undefined;
-  const offline = new Promise<void>((resolve) => {
-    stop = onlineManager.subscribe((online) => {
-      if (!online) resolve();
-    });
-  });
-  try {
-    await Promise.race([done, offline]);
-  } finally {
-    stop();
-  }
-}
+import {
+  type BoardAddress,
+  boardMoves,
+  type Drop,
+  isQueued,
+  isSameBoard,
+  loadedBoard,
+  type MoveAnswer,
+  moveAnswered,
+  moveKey,
+  MoveNotSentError,
+  pendingDrops,
+  removeDrops,
+  removeWaitingElsewhere,
+  sendDrop,
+  withAnswers,
+} from './move-queue';
+import {
+  CHANGED_MEANWHILE,
+  failureReason,
+  type MoveFailure,
+  NO_OUTCOMES,
+  refusesBoard,
+  withBoardRead,
+  withFailures,
+  withLanded,
+  withNewMove,
+  withoutFailures,
+} from './move-outcomes';
 
 /**
- * Moving a card to a place on the board (UL-296, UL-297). The card waits for the server: the board
- * is read again after any answer, and until then the move counts as in flight.
+ * Moving cards on the board (UL-296, UL-297) without waiting for the server (UL-298).
  *
- * One move per board at a time: no card is picked up while `isBusy()`. A second move would be
- * computed on a board that does not show the first yet, and could name neighbours that no longer
- * stand next to each other. The pair is taken at the drop, from the board shown then.
+ * The moves on their way are a layer over the board, `board` below, and are never written into its
+ * cache: that stays what the server and its events have said. A failed move leaves the layer, and
+ * the card stands where the server has it now. The layer is made of the pending mutations, so a
+ * board opened again during a move shows it too.
+ *
+ * Moves of one board are sent one after another (`scope`). Nothing slow may be awaited in the
+ * callbacks: the next move starts, and the card stops being busy, only when they return.
  */
-export function useMoveTask(workspaceSlug: string, projectKey: string) {
+export function useMoveTask(workspaceSlug: string, projectKey: string, readBoard: BoardResponse) {
   const queryClient = useQueryClient();
-  const [failure, setFailure] = useState<(MoveTaskError & { board: string }) | null>(null);
-  const boardPath = `${workspaceSlug}/${projectKey}`;
-  // Taken once: what others do to the card later is not this user's move.
-  const [landed, setLanded] = useState<TaskPlace | undefined>(undefined);
-  // A move of another board shown here earlier may be answered after this one.
-  const lastSentRef = useRef<TaskMoveMutationVariables>(undefined);
+  const address: BoardAddress = { slug: workspaceSlug, key: projectKey };
+  const [outcomes, setOutcomes] = useState(NO_OUTCOMES);
 
-  const ofThisBoard = (variables: unknown) => {
-    const { slug, key } = variables as TaskMoveMutationVariables;
-    return slug === workspaceSlug && key === projectKey;
+  const moves = useMutationState({
+    filters: boardMoves(address),
+    select: ({ state }) => ({
+      status: state.status,
+      drop: state.variables as Drop,
+      answer: (state.data ?? null) as MoveAnswer,
+    }),
+  });
+  const answers = moves.map(({ answer }) => answer);
+  /** What the server has told, on the screen now. */
+  const board = withAnswers(readBoard, answers);
+  const pending = moves.filter(({ status }) => status === 'pending').map(({ drop }) => drop);
+
+  useEffect(() => {
+    removeWaitingElsewhere(queryClient, { slug: workspaceSlug, key: projectKey });
+  }, [queryClient, workspaceSlug, projectKey]);
+
+  /** Reads the board again; the failures it shows to be none are taken back. */
+  const readAgain = async ({ slug, key }: BoardAddress) => {
+    const stamp = getSessionStamp();
+    const boardKey = taskKeys.board(slug, key);
+    await refreshTaskQuery(queryClient, boardKey);
+    const read = queryClient.getQueryState<BoardResponse>(boardKey);
+    if (stamp !== getSessionStamp() || read?.status !== 'success' || read.isInvalidated) return;
+    const fresh = read.data;
+    if (fresh) setOutcomes((known) => withBoardRead(known, { slug, key }, fresh));
   };
-  const moves = {
-    mutationKey: getTaskMoveMutationKey(),
-    predicate: (move: { state: { variables?: unknown } }) => ofThisBoard(move.state.variables),
-  };
-  // From the mutation cache, so a board opened again during a move knows about it too.
-  const pendingTaskKey = useMutationState({
-    filters: { ...moves, status: 'pending' },
-    select: (move) => (move.state.variables as TaskMoveMutationVariables).taskKey,
-  }).at(-1);
-  /** Read at the moment of the call: a render may be older than the move it has to see. */
-  const isBusy = () => queryClient.isMutating(moves) > 0;
 
-  const refreshBoard = () =>
-    refreshTaskQuery(queryClient, taskKeys.board(workspaceSlug, projectKey));
-
-  const mutation = useTaskMove({
-    mutation: {
-      // Offline the request fails at once; the default would hold it and send the move later, over
-      // whatever happened to the board meanwhile.
-      networkMode: 'always',
-      onMutate: () => ({ stamp: getSessionStamp() }),
-      // Shown from here, not from the state of the mutation: that one stays pending until the
-      // board has been read again.
-      onError: (error: unknown, { slug, key, taskKey }, context) => {
-        if (context?.stamp !== getSessionStamp()) return;
-        const source = isApiError(error) ? error : null;
-        setFailure({ board: `${slug}/${key}`, taskKey, source });
-      },
-      onSettled: async (_task, error, variables, context) => {
-        const { slug, key, taskKey, data } = variables;
-        // The session that sent the move is over: its answer touches nothing of the next one.
-        if (context?.stamp !== getSessionStamp()) return;
-        for (const queryKey of [
-          taskKeys.detail(slug, key, taskKey),
-          taskKeys.events(slug, key, taskKey),
-          taskKeys.list(slug, key),
-        ]) {
-          void queryClient.invalidateQueries({ queryKey });
-        }
-        void refreshMyTasks(queryClient, slug);
-        const boardKey = taskKeys.board(slug, key);
-        await whileOnline(refreshTaskQuery(queryClient, boardKey));
-        if (error || context.stamp !== getSessionStamp() || lastSentRef.current !== variables)
-          return;
-        // A read that failed or waits for the connection leaves the old board: no place from it.
-        const read = queryClient.getQueryState<BoardResponse>(boardKey);
-        const stale = !onlineManager.isOnline() || read?.isInvalidated;
-        setLanded(stale ? undefined : placeOf(read?.data, taskKey, data.toColumnId));
-      },
+  const { mutate } = useMutation<MoveAnswer, unknown, Drop>({
+    mutationKey: moveKey(address),
+    mutationFn: (drop) => sendDrop(queryClient, drop),
+    scope: { id: `task-move:${workspaceSlug}/${projectKey}` },
+    // Offline the request fails at once; the default would hold it and send the move later, over
+    // whatever happened to the board meanwhile.
+    networkMode: 'always',
+    onSuccess: (answer, drop) => {
+      if (!isQueued(queryClient, drop)) return;
+      const { slug, key, taskId, taskKey } = drop;
+      if (answer) {
+        moveAnswered(queryClient, drop, answer);
+        // As the event about it would: the move is still in the layer, so the card never goes back.
+        const { column, position, version } = answer;
+        const event = { workspaceSlug: slug, projectKey: key, taskId, taskKey, position, version };
+        applyTaskMoved(queryClient, { ...event, columnId: column.id });
+      }
+      const told = loadedBoard(queryClient, drop);
+      setOutcomes((known) => withLanded(known, drop, told && withAnswers(told, [answer])));
+    },
+    onError: (error, drop) => {
+      if (!isQueued(queryClient, drop)) return;
+      const waiting = pendingDrops(queryClient, drop).filter((other) => other !== drop);
+      const lost = refusesBoard(error) ? waiting : movesLeaningOn(drop, waiting);
+      removeDrops(queryClient, drop, lost);
+      setOutcomes((known) => withFailures(known, [drop, ...lost], failureReason(error)));
+    },
+    onSettled: (answer, error, drop) => {
+      const { slug, key, taskKey, stamp } = drop;
+      if (stamp !== getSessionStamp()) return;
+      // Nothing was sent.
+      if (answer === null || error instanceof MoveNotSentError) return;
+      for (const queryKey of [
+        taskKeys.detail(slug, key, taskKey),
+        taskKeys.events(slug, key, taskKey),
+        taskKeys.list(slug, key),
+      ]) {
+        void queryClient.invalidateQueries({ queryKey });
+      }
+      void refreshMyTasks(queryClient, slug);
+      void readAgain(drop);
     },
   });
 
-  const move = (board: BoardResponse, drag: TaskDragData, place: DropPlace) => {
-    const target = moveTarget(board, drag.taskId, place);
+  const move = (drag: Omit<TaskDragData, 'boardId'>, place: DropPlace) => {
+    const { taskId, taskKey } = drag;
+    const waiting = pendingDrops(queryClient, address);
+    // Judged on what is on the screen, the waiting moves included: back to where the card stood
+    // before one of them is a move too.
+    const target = moveTarget(withPendingMoves(board, waiting), taskId, place);
     // Where it stands already, maybe because somebody else has put it where the user wants it.
     if ('skip' in target && target.skip === 'same') return;
+    const told = findBoardTask(board, taskId);
+    // Whether somebody else has changed the card since it was picked up. It also leaves its column
+    // when an earlier move of this tab fails, and has a new position when one is answered.
+    const isTakenAway =
+      drag.leftColumn &&
+      !(told?.task.version === drag.version && told.task.position === drag.position);
+    const isOwnMove =
+      waiting.some((other) => other.taskId === taskId) ||
+      answers.some((answer) => answer?.id === taskId && answer.position === told?.task.position);
+    // A new order inside the old column matters only to a drop into that column: a move to another
+    // one takes nothing back.
+    const isReordered =
+      told?.columnId === place.columnId && told.task.position !== drag.position && !isOwnMove;
     // The user chose a place for a card they saw elsewhere, or next to one that has left: do not
-    // override the other change. A new order inside the old column matters only to a drop into
-    // that column: a move to another one takes nothing back.
-    const moved = findBoardTask(board, drag.taskId);
-    const reordered = moved?.columnId === place.columnId && moved.task.position !== drag.position;
-    if ('skip' in target || drag.leftColumn || reordered) {
-      mutation.reset();
-      const source = { code: 'task.version_conflict' };
-      setFailure({ board: boardPath, taskKey: drag.taskKey, source });
-      void refreshBoard();
+    // override the other change.
+    if (!told || 'skip' in target || isTakenAway || isReordered) {
+      const failed = { ...address, taskId, taskKey, place };
+      setOutcomes((known) => withFailures(known, [failed], CHANGED_MEANWHILE));
+      void readAgain(address);
       return;
     }
-    setFailure(null);
-    setLanded(undefined);
-    const { data } = target;
-    const variables = { slug: workspaceSlug, key: projectKey, taskKey: drag.taskKey, data };
-    lastSentRef.current = variables;
-    mutation.mutate(variables);
+    const { version } = told.task;
+    const drop = { ...address, taskId, taskKey, place, version, stamp: getSessionStamp() };
+    setOutcomes((known) => withNewMove(known, drop));
+    mutate(drop);
   };
 
-  const error: MoveTaskError | null = failure?.board === boardPath ? failure : null;
-  const dismiss = () => {
-    setFailure(null);
+  const failures = outcomes.failures.filter((failure) => isSameBoard(failure, address));
+  const canRetry = ({ retryable, taskId, place }: MoveFailure) =>
+    retryable &&
+    findBoardTask(board, taskId) !== undefined &&
+    board.columns.some(({ id }) => id === place.columnId);
+
+  /** Sends the failed moves again, in their order, from the board on the screen. */
+  const retry = () => {
+    const again = failures.filter(({ retryable }) => retryable);
+    setOutcomes((known) =>
+      // One that stands there by now is not sent again.
+      withoutFailures(withBoardRead(known, address, board), (failure) => again.includes(failure)),
+    );
+    for (const { taskId, taskKey, place } of again) {
+      const shown = withPendingMoves(board, pendingDrops(queryClient, address));
+      const { position = '', version = 0 } = findBoardTask(board, taskId)?.task ?? {};
+      move(
+        { taskId, taskKey, position, version, leftColumn: false },
+        placeStillThere(shown, { taskId, place }),
+      );
+    }
   };
 
-  const moved =
-    mutation.isSuccess && ofThisBoard(mutation.variables)
-      ? { taskKey: mutation.variables.taskKey, landed }
-      : undefined;
+  const dismiss = (retryable: boolean) => {
+    setOutcomes((known) =>
+      withoutFailures(
+        known,
+        (failure) => failure.retryable === retryable && isSameBoard(failure, address),
+      ),
+    );
+  };
 
-  return { move, isBusy, pendingTaskKey, moved, error, dismiss };
+  return {
+    /** The board to draw: with every card where the user has put it. */
+    board: withPendingMoves(board, pending),
+    move,
+    pendingTaskKeys: pending.map(({ taskKey }) => taskKey),
+    landed: outcomes.landed.find((landed) => isSameBoard(landed, address)),
+    failures,
+    /** `undefined` when no failed card and its column are on the board any more. */
+    retry: failures.some(canRetry) ? retry : undefined,
+    dismiss,
+  };
 }

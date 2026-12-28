@@ -1,5 +1,8 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import type { BoardResponse } from '@app/contracts';
+import { delay, HttpResponse, http } from 'msw';
+import type { BoardResponse, MoveTaskRequest } from '@app/contracts';
+import { useBoard } from '@/entities/task';
+import { startApiMocks } from '@/shared/api-mocks';
 import { KanbanBoard } from './kanban-board';
 
 const base = [
@@ -19,7 +22,7 @@ function task(
     key: `WEB-${String(number)}`,
     number,
     title,
-    position: 'a0',
+    position: `a${String(number)}`,
     priority: 'MEDIUM' as const,
     assignee: null,
     dueAt: null,
@@ -87,4 +90,58 @@ export const DraggingOver: Story = {
       target?.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
     }
   },
+};
+
+function LiveBoard({ workspaceSlug, projectKey }: { workspaceSlug: string; projectKey: string }) {
+  const { data } = useBoard(workspaceSlug, projectKey);
+  return data ? (
+    <KanbanBoard board={data} workspaceSlug={workspaceSlug} projectKey={projectKey} />
+  ) : null;
+}
+
+/**
+ * Drag the cards: the server takes 2 seconds, moves WEB-4, fails on WEB-7 and answers that
+ * somebody else has changed WEB-2.
+ */
+export const SlowServer: Story = {
+  render: ({ workspaceSlug, projectKey }) => (
+    <LiveBoard workspaceSlug={workspaceSlug} projectKey={projectKey} />
+  ),
+  loaders: [
+    async () => {
+      let current = meta.args.board;
+      const refuse = (status: number, code: string) =>
+        HttpResponse.json({ statusCode: status, code, message: code, error: code }, { status });
+      await startApiMocks({
+        workerUrl: new URL('mockServiceWorker.js', window.location.href).href,
+        handlers: [
+          http.get('*/api/workspaces/:slug/projects/:key/board', () => HttpResponse.json(current)),
+          http.post<{ taskKey: string }, MoveTaskRequest>(
+            '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/move',
+            async ({ params, request }) => {
+              const { toColumnId, beforeId, version } = await request.json();
+              await delay(2000);
+              if (params.taskKey === 'WEB-7') return refuse(503, 'server.unavailable');
+              const cards = current.columns.flatMap(({ tasks }) => tasks);
+              const card = cards.find(({ key }) => key === params.taskKey);
+              if (!card || params.taskKey === 'WEB-2') return refuse(409, 'task.version_conflict');
+              const before = cards.find(({ id }) => id === beforeId);
+              const position = before ? `${before.position}V` : 'Zz';
+              const moved = { ...card, position, version: version + 1 };
+              current = {
+                columns: current.columns.map((column) => {
+                  const tasks = column.tasks.filter(({ id }) => id !== card.id);
+                  if (column.id !== toColumnId) return { ...column, tasks };
+                  const slot = tasks.findIndex(({ id }) => id === beforeId) + 1;
+                  return { ...column, tasks: tasks.toSpliced(slot, 0, moved) };
+                }),
+              };
+              return HttpResponse.json({ ...moved, column: { id: toColumnId } });
+            },
+          ),
+        ],
+      });
+      return {};
+    },
+  ],
 };

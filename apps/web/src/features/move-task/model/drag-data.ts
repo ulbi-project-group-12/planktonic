@@ -11,9 +11,12 @@ export interface TaskDragData {
   taskKey: string;
   /** Where it stood in that column then: another key means somebody else has reordered it since. */
   position: string;
+  /** Its version then: the same one later means that nobody has changed the card since. */
+  version: number;
   /**
    * Set once the card has left the column it was picked up in, also if it has come back since:
-   * somebody else moved or removed it during the drag.
+   * somebody else moved or removed it during the drag, or a move of this tab has failed and the
+   * card went back (UL-298).
    */
   leftColumn: boolean;
 }

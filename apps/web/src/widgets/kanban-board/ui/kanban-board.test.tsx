@@ -1,5 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { onlineManager } from '@tanstack/react-query';
+import { onlineManager, type QueryClient } from '@tanstack/react-query';
 import { HttpResponse, http } from 'msw';
 import { io } from 'socket.io-client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -32,7 +32,7 @@ function task(number: number, extra: Partial<BoardTask> = {}): BoardTask {
     key: `WEB-${String(number)}`,
     number,
     title: `Task ${String(number)}`,
-    position: 'a0',
+    position: `a${String(number)}`,
     priority: 'MEDIUM',
     assignee: null,
     dueAt: null,
@@ -137,9 +137,13 @@ const moveUrl = '/api/workspaces/alpha-team/projects/WEB/tasks/:taskKey/move';
 const first = task(1, { version: 3 });
 const second = task(2);
 const third = task(3);
+/** The server's order of keys: under the card named above, or over every other one. */
+const keyUnder = (position: string | undefined) => (position ? `${position}V` : 'Zz');
 const start = board({ TODO: [first, second], IN_PROGRESS: [third] });
 const moved = board({ TODO: [second], IN_PROGRESS: [third, { ...first, version: 4 }] });
 const progressId = start.columns[1]?.id;
+const reviewId = start.columns[2]?.id;
+const doneId = start.columns[3]?.id;
 
 /** The board as the page shows it: read from the api, so a re-read changes the screen. */
 function LiveBoard() {
@@ -147,30 +151,80 @@ function LiveBoard() {
   return data ? <Board data={data} /> : null;
 }
 
+/** `LiveBoard` of a project the test chooses. */
+function LiveProject({ projectKey }: { projectKey: string }) {
+  const { data } = useBoard('alpha-team', projectKey);
+  return data ? (
+    <KanbanBoard board={data} workspaceSlug="alpha-team" projectKey={projectKey} />
+  ) : null;
+}
+
+interface SentMove {
+  taskKey: string;
+  body: MoveTaskRequest;
+}
+type MoveAnswer = (sent: SentMove, api: { current: BoardResponse }) => Response | Promise<Response>;
+
+/** Does the move on the board the next read answers, and answers it as the api does. */
+const accepted: MoveAnswer = ({ taskKey, body }, api) => {
+  const all = api.current.columns.flatMap(({ tasks }) => tasks);
+  const card = all.find(({ key }) => key === taskKey);
+  if (!card) throw new Error(`no ${taskKey} on the board`);
+  const position = keyUnder(all.find(({ id }) => id === body.beforeId)?.position);
+  const after = { ...card, position, version: body.version + 1 };
+  api.current = {
+    columns: api.current.columns.map((column) => {
+      const tasks = column.tasks.filter(({ key }) => key !== taskKey);
+      if (column.id !== body.toColumnId) return { ...column, tasks };
+      const slot = tasks.findIndex(({ id }) => id === body.beforeId) + 1;
+      return { ...column, tasks: tasks.toSpliced(slot, 0, after) };
+    }),
+  };
+  return HttpResponse.json({ ...after, column: { id: body.toColumnId } });
+};
+
 /**
  * The api of one board: `current` is what a read answers, `answer` what a move does. Every move
  * and read is recorded.
  */
-function serve(answer: () => Response | Promise<Response>) {
-  const api = { current: start, reads: 0, moves: [] as { taskKey: string; body: unknown }[] };
+function serve(answer: MoveAnswer) {
+  const api = { current: start, reads: 0, moves: [] as SentMove[], answer };
   server.use(
     http.get(boardUrl, () => {
       api.reads += 1;
       return HttpResponse.json(api.current);
     }),
     http.post<{ taskKey: string }, MoveTaskRequest>(moveUrl, async ({ params, request }) => {
-      api.moves.push({ taskKey: params.taskKey, body: await request.json() });
-      return answer();
+      const sent = { taskKey: params.taskKey, body: await request.json() };
+      api.moves.push(sent);
+      return api.answer(sent, api);
     }),
   );
   return api;
 }
 
-const accepted = () => HttpResponse.json({});
+/** Holds every move until `next()` lets the oldest one be answered. */
+function holdMoves(api: ReturnType<typeof serve>, answer: MoveAnswer = accepted) {
+  const held: ((answer: MoveAnswer) => void)[] = [];
+  api.answer = async (sent) => {
+    const now = await new Promise<MoveAnswer>((resolve) => held.push(resolve));
+    return now(sent, api);
+  };
+  return async (now = answer) => {
+    await waitFor(() => {
+      expect(held).not.toHaveLength(0);
+    });
+    await act(async () => {
+      held.shift()?.(now);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+  };
+}
 
 function refusal(status: number, code: string) {
-  return () =>
+  const answer: MoveAnswer = () =>
     HttpResponse.json({ statusCode: status, code, message: code, error: code }, { status });
+  return answer;
 }
 
 /**
@@ -351,32 +405,45 @@ describe('moving a card by dragging (UL-296)', () => {
     });
   });
 
+  /** The board of a second project, with a card of its own. */
+  function serveApp() {
+    server.use(
+      http.get('/api/workspaces/alpha-team/projects/APP/board', () =>
+        HttpResponse.json(board({ TODO: [task(7)] })),
+      ),
+    );
+  }
+
   it('never shows a refusal on another board', async () => {
     serve(refusal(403, 'task.write_forbidden'));
-    const board = (projectKey: string) => (
-      <KanbanBoard board={start} workspaceSlug="alpha-team" projectKey={projectKey} />
-    );
-    const view = renderWithApi(board('WEB'));
+    serveApp();
+    // Both are read first: switching to a cached one keeps the component mounted.
+    const view = renderWithApi(<LiveProject projectKey="APP" />);
+    await screen.findByRole('link', { name: /Task 7/ });
+    view.rerender(<LiveProject projectKey="WEB" />);
+    await screen.findByRole('link', { name: /Task 1/ });
     dragTo(cardLink(/Task 1/), region('Done'));
     await screen.findByRole('alert');
 
-    view.rerender(board('APP'));
+    view.rerender(<LiveProject projectKey="APP" />);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    view.rerender(board('WEB'));
+    view.rerender(<LiveProject projectKey="WEB" />);
     expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t move WEB-1');
   });
 
   it('keeps the columns of another board closed to the card', async () => {
     const api = serve(accepted);
+    serveApp();
     renderWithApi(
       <>
-        <Board data={start} />
-        <KanbanBoard board={start} workspaceSlug="alpha-team" projectKey="APP" />
+        <LiveProject projectKey="WEB" />
+        <LiveProject projectKey="APP" />
       </>,
     );
+    await screen.findByRole('link', { name: /Task 7/ });
+    const card = await screen.findByRole('link', { name: /Task 1/ });
     const [own, other] = screen.getAllByRole('region', { name: 'Done' });
-    const [card] = screen.getAllByRole('link', { name: /Task 1/ });
-    if (!own || !other || !card) throw new Error('two boards expected');
+    if (!own || !other) throw new Error('two boards expected');
 
     drag('dragstart', card);
     drag('dragenter', other);
@@ -417,37 +484,30 @@ describe('moving a card by dragging (UL-296)', () => {
     });
   });
 
-  it('keeps the card busy and refuses another drag until the server answers', async () => {
-    let release: (response: Response) => void = () => undefined;
-    const held = new Promise<Response>((resolve) => {
-      release = resolve;
-    });
-    const api = serve(() => held);
+  it('keeps the card busy until the server answers, and lets others be dragged', async () => {
+    const api = serve(accepted);
+    const answerNext = holdMoves(api);
     await renderLive();
 
     dragTo(cardLink(/Task 1/), region('Done'));
-    // At once, before any re-render could tell the cards about the move.
-    expect(drag('dragstart', cardLink(/Task 2/)).defaultPrevented).toBe(true);
+    // At once, before any re-render.
+    expect(drag('dragstart', cardLink(/Task 2/)).defaultPrevented).toBe(false);
+    drag('dragend', cardLink(/Task 2/));
     await waitFor(() => {
       expect(cardLink(/Task 1/)).toHaveAttribute('aria-busy', 'true');
     });
+    expect(cardLink(/Task 2/)).not.toHaveAttribute('aria-busy');
     expect(screen.getByRole('status')).toHaveTextContent('Moving WEB-1');
-    // The card waits where it is.
-    expect(within(region('To do')).getByRole('link', { name: /Task 1/ })).toBeInTheDocument();
-    expect(drag('dragstart', cardLink(/Task 1/)).defaultPrevented).toBe(true);
 
-    release(HttpResponse.json({}));
-    await waitFor(() => {
-      expect(cardLink(/Task 1/)).not.toHaveAttribute('aria-busy');
-    });
-    expect(drag('dragstart', cardLink(/Task 2/)).defaultPrevented).toBe(false);
+    await answerNext();
+    expect(cardLink(/Task 1/)).not.toHaveAttribute('aria-busy');
     expect(api.moves).toHaveLength(1);
   });
 
   it.each([
-    ['a version conflict', refusal(409, 'task.version_conflict'), 'changed elsewhere'],
+    ['a version conflict', refusal(409, 'task.version_conflict'), 'Somebody else changed'],
     ['a lost right', refusal(403, 'task.write_forbidden'), 'cannot create or edit tasks'],
-    ['a neighbour that left', refusal(400, 'task.move_neighbor_invalid'), 'should land changed'],
+    ['a neighbour that left', refusal(400, 'task.move_neighbor_invalid'), 'Somebody else changed'],
     ['no connection', () => HttpResponse.error(), 'No answer from the server'],
   ])('says why after %s and reads the board again', async (_name, answer, text) => {
     const api = serve(answer);
@@ -464,7 +524,7 @@ describe('moving a card by dragging (UL-296)', () => {
     expect(api.reads).toBe(2);
     expect(within(region('To do')).getByRole('link', { name: /Task 1/ })).toBeInTheDocument();
 
-    fireEvent.click(within(alert).getByRole('button'));
+    fireEvent.click(within(alert).getByRole('button', { name: 'Close' }));
     await waitFor(() => {
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
@@ -483,48 +543,26 @@ describe('moving a card by dragging (UL-296)', () => {
     }
   });
 
-  it('shows a refusal at once, and does not stay blocked when the connection is then lost', async () => {
+  it('shows a refusal at once and frees the card, before the board has been read again', async () => {
     const api = serve(refusal(403, 'task.write_forbidden'));
     await renderLive();
-    // The read after the refusal never answers.
-    let reads = 0;
-    server.use(
-      http.get(boardUrl, () => {
-        reads += 1;
-        return new Promise<never>(() => undefined);
-      }),
-    );
-    try {
-      dragTo(cardLink(/Task 1/), region('Done'));
+    const read = holdAnswer(() => HttpResponse.json(start));
+    server.use(http.get(boardUrl, read.handler));
 
-      expect(await screen.findByRole('alert')).toHaveTextContent('cannot create or edit tasks');
-      await waitFor(() => {
-        expect(reads).toBe(1);
-      });
-      expect(cardLink(/Task 1/)).toHaveAttribute('aria-busy', 'true');
-      fireEvent.click(within(screen.getByRole('alert')).getByRole('button'));
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    dragTo(cardLink(/Task 1/), region('Done'));
 
-      act(() => {
-        onlineManager.setOnline(false);
-      });
-      await waitFor(() => {
-        expect(cardLink(/Task 1/)).not.toHaveAttribute('aria-busy');
-      });
-      expect(api.moves).toHaveLength(1);
-    } finally {
-      act(() => {
-        onlineManager.setOnline(true);
-      });
-    }
+    expect(await screen.findByRole('alert')).toHaveTextContent('cannot create or edit tasks');
+    await read.asked;
+    await waitFor(() => {
+      expect(cardLink(/Task 1/)).not.toHaveAttribute('aria-busy');
+    });
+    expect(within(region('To do')).getByRole('link', { name: /Task 1/ })).toBeInTheDocument();
+    expect(api.moves).toHaveLength(1);
+    read.answer();
   });
 
   it('clears the refusal at the next try', async () => {
-    let calls = 0;
-    serve(() => {
-      calls += 1;
-      return calls === 1 ? refusal(403, 'task.write_forbidden')() : accepted();
-    });
+    const api = serve(refusal(403, 'task.write_forbidden'));
     await renderLive();
     dragTo(cardLink(/Task 1/), region('Done'));
     await screen.findByRole('alert');
@@ -532,6 +570,7 @@ describe('moving a card by dragging (UL-296)', () => {
       expect(cardLink(/Task 1/)).not.toHaveAttribute('aria-busy');
     });
 
+    api.answer = accepted;
     dragTo(cardLink(/Task 1/), region('Done'));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await waitFor(() => {
@@ -541,7 +580,7 @@ describe('moving a card by dragging (UL-296)', () => {
 
   it('touches nothing for an answer that comes after sign-out', async () => {
     startTestSession();
-    const held = holdAnswer(refusal(403, 'task.write_forbidden'));
+    const held = holdAnswer(() => new HttpResponse(null, { status: 403 }));
     const api = serve(accepted);
     server.use(http.post(moveUrl, held.handler));
     const { queryClient } = await renderLive();
@@ -593,7 +632,7 @@ describe('moving a card by dragging (UL-296)', () => {
     drag('dragenter', region('Done'));
     drag('drop', region('Done'));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('changed elsewhere');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Somebody else changed');
     expect(api.moves).toEqual([]);
   });
 
@@ -612,7 +651,7 @@ describe('moving a card by dragging (UL-296)', () => {
     drag('dragenter', region('Done'));
     drag('drop', region('Done'));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('changed elsewhere');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Somebody else changed');
     await waitFor(() => {
       expect(api.reads).toBe(3);
     });
@@ -634,7 +673,7 @@ describe('moving a card by dragging (UL-296)', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Couldn’t move WEB-1');
-    expect(alert).toHaveTextContent('changed elsewhere');
+    expect(alert).toHaveTextContent('Somebody else changed');
     await waitFor(() => {
       expect(api.reads).toBe(3);
     });
@@ -656,18 +695,10 @@ describe('moving a card by dragging (UL-296)', () => {
     drag('drop', region('Done'));
 
     await waitFor(() => {
-      expect(api.moves.map(({ body }) => (body as MoveTaskRequest).version)).toEqual([9]);
+      expect(api.moves.map(({ body }) => body.version)).toEqual([9]);
     });
   });
 });
-
-/** `LiveBoard` of a project the test chooses. */
-function LiveProject({ projectKey }: { projectKey: string }) {
-  const { data } = useBoard('alpha-team', projectKey);
-  return data ? (
-    <KanbanBoard board={data} workspaceSlug="alpha-team" projectKey={projectKey} />
-  ) : null;
-}
 
 describe('dropping a card between two cards (UL-297)', () => {
   afterEach(() => {
@@ -776,7 +807,7 @@ describe('dropping a card between two cards (UL-297)', () => {
     vi.useRealTimers();
 
     drag('dragstart', cardLink(/Task 1/));
-    api.current = reordered(b, { ...a, position: 'a1', version: 4 }, c);
+    api.current = reordered(b, { ...a, position: 'a25', version: 4 }, c);
     await act(() => queryClient.invalidateQueries());
     await waitFor(() => {
       expect(screen.getAllByRole('link')[0]).toHaveTextContent('Task 2');
@@ -785,7 +816,7 @@ describe('dropping a card between two cards (UL-297)', () => {
     drag('dragenter', cardLink(/Task 2/));
     drag('drop', cardLink(/Task 2/));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('changed elsewhere');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Somebody else changed');
     await waitFor(() => {
       expect(api.reads).toBe(3);
     });
@@ -852,73 +883,42 @@ describe('dropping a card between two cards (UL-297)', () => {
     // Dropped before the pointer has moved: the place is still next to the card that left.
     drag('drop', target);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('changed elsewhere');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Somebody else changed');
     await waitFor(() => {
       expect(api.reads).toBe(3);
     });
     expect(api.moves).toEqual([]);
   });
 
-  it('names no place from the old board when the read after the move fails', async () => {
+  it('takes the place from the answer, whether or not the board can be read after it', async () => {
     const { api } = await renderThree();
     vi.useRealTimers();
     server.use(http.get(boardUrl, () => HttpResponse.error()));
 
-    // To the end of its own column: the board still shows it first.
-    dragTo(cardLink(/Task 1/), cardLink(/Task 1/));
     drag('dragstart', cardLink(/Task 1/));
     drag('dragenter', cardLink(/Task 3/));
     drag('drop', cardLink(/Task 3/));
 
     await waitFor(() => {
-      expect(screen.getByRole('status')).toHaveTextContent(/^WEB-1 moved$/);
+      expect(screen.getByRole('status')).toHaveTextContent('WEB-1 moved to To do, place 2 of 3');
     });
     expect(api.moves).toHaveLength(1);
-  });
-
-  it('names no place from the old board when the connection is lost before the answer', async () => {
-    const api = serve(accepted);
-    const held = holdAnswer(accepted);
-    server.use(http.post(moveUrl, held.handler));
-    api.current = three;
-    const { queryClient } = await renderLive();
-
-    drag('dragstart', cardLink(/Task 1/));
-    drag('dragenter', region('To do'));
-    drag('drop', region('To do'));
-    await held.asked;
-    try {
-      act(() => {
-        onlineManager.setOnline(false);
-      });
-      await act(async () => {
-        held.answer();
-        await vi.waitFor(() => {
-          expect(queryClient.isMutating()).toBe(0);
-        });
-      });
-      expect(screen.getByRole('status')).toHaveTextContent(/^WEB-1 moved$/);
-    } finally {
-      act(() => {
-        onlineManager.setOnline(true);
-      });
-    }
   });
 
   it('keeps the words of a move when one of a board shown before is answered later', async () => {
     const appTask = task(7);
     const app = { current: board({ TODO: [appTask] }) };
-    const held = holdAnswer(accepted);
     const api = serve(accepted);
+    const answerNext = holdMoves(api);
     api.current = three;
     server.use(
-      http.post(moveUrl, held.handler),
       http.get('/api/workspaces/alpha-team/projects/APP/board', () =>
         HttpResponse.json(app.current),
       ),
       http.post('/api/workspaces/alpha-team/projects/APP/tasks/:taskKey/move', () => {
         app.current = board({ DONE: [appTask] });
-        return accepted();
+        const done = app.current.columns[3]?.id;
+        return HttpResponse.json({ ...appTask, column: { id: done }, version: 2 });
       }),
     );
     // Both boards are read first: switching to a cached one keeps the component mounted.
@@ -927,7 +927,9 @@ describe('dropping a card between two cards (UL-297)', () => {
     view.rerender(<LiveProject projectKey="WEB" />);
     await screen.findByRole('link', { name: /Task 1/ });
     dragTo(cardLink(/Task 1/), region('Done'));
-    await held.asked;
+    await waitFor(() => {
+      expect(api.moves).toHaveLength(1);
+    });
 
     view.rerender(<LiveProject projectKey="APP" />);
     await screen.findByRole('link', { name: /Task 7/ });
@@ -936,13 +938,8 @@ describe('dropping a card between two cards (UL-297)', () => {
     await waitFor(() => {
       expect(screen.getByRole('status')).toHaveTextContent(said);
     });
-    // Leaving `act` renders all that the late answer has changed.
-    await act(async () => {
-      held.answer();
-      await vi.waitFor(() => {
-        expect(view.queryClient.isMutating()).toBe(0);
-      });
-    });
+    await answerNext();
+    expect(view.queryClient.isMutating()).toBe(0);
     expect(screen.getByRole('status')).toHaveTextContent(said);
   });
 
@@ -991,17 +988,16 @@ describe('dropping a card between two cards (UL-297)', () => {
   });
 });
 
-describe('moves of other people on the open board (UL-299)', () => {
-  const doneId = start.columns[3]?.id;
-  const todoId = start.columns[0]?.id;
-  let listeners: Map<string, Set<(payload: unknown) => void>>;
+let listeners: Map<string, Set<(payload: unknown) => void>>;
 
-  function emit(event: string, payload?: unknown) {
-    act(() => {
-      for (const listener of [...(listeners.get(event) ?? [])]) listener(payload);
-    });
-  }
+function emit(event: string, payload?: unknown) {
+  act(() => {
+    for (const listener of [...(listeners.get(event) ?? [])]) listener(payload);
+  });
+}
 
+/** Call it in a `describe`: the socket of the app is one the test speaks through (`emit`). */
+function fakeSocket() {
   beforeEach(() => {
     listeners = new Map();
     const transport = {
@@ -1019,47 +1015,54 @@ describe('moves of other people on the open board (UL-299)', () => {
   });
 
   afterEach(() => {
-    fireEvent(window, new MouseEvent('dragend'));
     resetSocket();
     resetConnectionStore();
   });
+}
 
-  /** The app's own listeners, as `ApiProviders` attaches them. */
-  function LiveEvents() {
-    useChannelAccessEvents();
-    useTaskRealtimeEvents();
-    return null;
-  }
+/** The app's own listeners, as `ApiProviders` attaches them. */
+function LiveEvents() {
+  useChannelAccessEvents();
+  useTaskRealtimeEvents();
+  return null;
+}
 
-  async function renderSignedIn() {
-    startTestSession();
-    const view = renderWithApi(
-      <>
-        <LiveEvents />
-        <LiveBoard />
-      </>,
-    );
-    await screen.findByRole('link', { name: /Task 1/ });
-    return view;
-  }
+async function renderSignedIn() {
+  startTestSession();
+  const view = renderWithApi(
+    <>
+      <LiveEvents />
+      <LiveBoard />
+    </>,
+  );
+  await screen.findByRole('link', { name: /Task 1/ });
+  return view;
+}
 
-  function moveArrives(card: BoardTask, change: object) {
-    emit(TASK_MOVED_EVENT, {
-      workspaceSlug: 'alpha-team',
-      projectKey: 'WEB',
-      taskId: card.id,
-      taskKey: card.key,
-      columnId: doneId,
-      position: 'a5',
-      version: card.version + 1,
-      ...change,
-    });
-  }
+function moveArrives(card: BoardTask, change: object) {
+  emit(TASK_MOVED_EVENT, {
+    workspaceSlug: 'alpha-team',
+    projectKey: 'WEB',
+    taskId: card.id,
+    taskKey: card.key,
+    columnId: doneId,
+    position: 'a5',
+    version: card.version + 1,
+    ...change,
+  });
+}
 
-  const titles = (name: string) =>
-    within(region(name))
-      .queryAllByRole('link')
-      .map((link) => /Task \d/.exec(link.textContent)?.[0]);
+const titles = (name: string) =>
+  within(region(name))
+    .queryAllByRole('link')
+    .map((link) => /Task \d/.exec(link.textContent)?.[0]);
+
+describe('moves of other people on the open board (UL-299)', () => {
+  const todoId = start.columns[0]?.id;
+  fakeSocket();
+  afterEach(() => {
+    fireEvent(window, new MouseEvent('dragend'));
+  });
 
   it('moves the card at once and reads nothing', async () => {
     const api = serve(accepted);
@@ -1113,7 +1116,7 @@ describe('moves of other people on the open board (UL-299)', () => {
     drag('dragenter', region('Done'));
     drag('drop', region('Done'));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('changed elsewhere');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Somebody else changed');
     expect(api.moves).toEqual([]);
   });
 
@@ -1151,7 +1154,7 @@ describe('moves of other people on the open board (UL-299)', () => {
     drag('drop', region('Done'));
 
     await waitFor(() => {
-      expect(api.moves.map(({ body }) => (body as MoveTaskRequest).version)).toEqual([4]);
+      expect(api.moves.map(({ body }) => body.version)).toEqual([4]);
     });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
@@ -1170,8 +1173,8 @@ describe('moves of other people on the open board (UL-299)', () => {
     });
     dragTo(cardLink(/Task 1/), region('Done'));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('changed elsewhere');
-    expect(api.moves.map(({ body }) => (body as MoveTaskRequest).version)).toEqual([3]);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Somebody else changed');
+    expect(api.moves.map(({ body }) => body.version)).toEqual([3]);
     held.answer();
     await waitFor(() => {
       expect(cardLink(/Task 1/)).not.toHaveAttribute('aria-busy');
@@ -1226,27 +1229,27 @@ describe('moves of other people on the open board (UL-299)', () => {
   });
 
   it('takes the echo of its own move that comes before the answer', async () => {
-    const held = holdAnswer(accepted);
     const api = serve(accepted);
-    server.use(http.post(moveUrl, held.handler));
+    const answerNext = holdMoves(api);
     await renderSignedIn();
     dragTo(cardLink(/Task 1/), region('Done'));
-    await held.asked;
-
-    moveArrives(first, {});
     await waitFor(() => {
       expect(titles('Done')).toEqual(['Task 1']);
     });
-    expect(cardLink(/Task 1/)).toHaveAttribute('aria-busy', 'true');
-    api.current = board({ TODO: [second], IN_PROGRESS: [third], DONE: [{ ...first, version: 4 }] });
-    held.answer();
+    const card = cardLink(/Task 1/);
 
-    await waitFor(() => {
-      expect(cardLink(/Task 1/)).not.toHaveAttribute('aria-busy');
-    });
+    moveArrives(first, { position: 'Zz' });
+    expect(cardLink(/Task 1/)).toHaveAttribute('aria-busy', 'true');
+    await answerNext();
+
+    expect(card).not.toHaveAttribute('aria-busy');
+    // The same element all the time: it has never left the column.
+    expect(cardLink(/Task 1/)).toBe(card);
     expect(titles('Done')).toEqual(['Task 1']);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(api.reads).toBe(2);
+    await waitFor(() => {
+      expect(api.reads).toBe(2);
+    });
   });
 
   it('shows nothing new for the echo of its own move', async () => {
@@ -1296,5 +1299,572 @@ describe('moves of other people on the open board (UL-299)', () => {
     await act(() => leaveFromAnotherTab());
 
     expect(listeners.get(TASK_MOVED_EVENT)?.size).toBe(0);
+  });
+});
+
+describe('moving without waiting for the server (UL-298)', () => {
+  fakeSocket();
+  afterEach(() => {
+    fireEvent(window, new MouseEvent('dragend'));
+    onlineManager.setOnline(true);
+  });
+
+  const noAnswer: MoveAnswer = () => HttpResponse.error();
+  const unavailable = refusal(503, 'server.unavailable');
+  const conflict = refusal(409, 'task.version_conflict');
+  /** Done, but the answer never comes. */
+  const lostAnswer: MoveAnswer = async (sent, api) => {
+    await accepted(sent, api);
+    return HttpResponse.error();
+  };
+
+  const alerts = () => screen.queryAllByRole('alert').map((alert) => alert.textContent);
+  const retry = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  };
+  const versions = (api: ReturnType<typeof serve>) => api.moves.map(({ body }) => body.version);
+  const sentKeys = (api: ReturnType<typeof serve>) => api.moves.map(({ taskKey }) => taskKey);
+  const settled = (queryClient: QueryClient) =>
+    act(async () => {
+      await vi.waitFor(() => {
+        expect(queryClient.isMutating() + queryClient.isFetching()).toBe(0);
+      });
+    });
+  /** The next render after a drop: nothing has been answered. */
+  const shows = (name: string, cards: string[]) =>
+    waitFor(() => {
+      expect(titles(name)).toEqual(cards);
+    });
+
+  it('shows the card in its new place before the answer, and never moves it back', async () => {
+    const api = serve(accepted);
+    const answerNext = holdMoves(api);
+    const { queryClient } = await renderSignedIn();
+
+    dragTo(cardLink(/Task 1/), region('In progress'));
+    await shows('In progress', ['Task 3', 'Task 1']);
+    expect(titles('To do')).toEqual(['Task 2']);
+    const card = cardLink(/Task 1/);
+
+    await answerNext();
+    // The echo after the answer.
+    moveArrives(first, { columnId: progressId, position: 'a3V' });
+    await settled(queryClient);
+    expect(titles('In progress')).toEqual(['Task 3', 'Task 1']);
+    // The same element: it was not taken away for a moment either.
+    expect(cardLink(/Task 1/)).toBe(card);
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'WEB-1 moved to In progress, place 2 of 2',
+    );
+    expect(alerts()).toEqual([]);
+  });
+
+  it('takes the answer although the last read of the board has failed', async () => {
+    const api = serve(accepted);
+    const { queryClient } = await renderSignedIn();
+    server.use(http.get(boardUrl, () => new HttpResponse(null, { status: 500 })));
+    await act(() => queryClient.invalidateQueries());
+
+    dragTo(cardLink(/Task 1/), region('Done'));
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent('WEB-1 moved to Done, place 1 of 1');
+    });
+    await settled(queryClient);
+    expect(titles('Done')).toEqual(['Task 1']);
+    // And back: the board in the cache still has it there.
+    dragTo(cardLink(/Task 1/), region('To do'));
+    await waitFor(() => {
+      expect(versions(api)).toEqual([3, 4]);
+    });
+  });
+
+  it.each([
+    ['a server error', unavailable],
+    ['no answer', noAnswer],
+  ])('puts the card back after %s, and Retry sends the same place', async (_name, answer) => {
+    const api = serve(answer);
+    const { queryClient } = await renderSignedIn();
+
+    dragTo(cardLink(/Task 1/), region('Done'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t move WEB-1');
+    await shows('To do', ['Task 1', 'Task 2']);
+    await settled(queryClient);
+
+    api.answer = accepted;
+    retry();
+    await shows('Done', ['Task 1']);
+    expect(alerts()).toEqual([]);
+    await settled(queryClient);
+    expect(titles('Done')).toEqual(['Task 1']);
+    expect(api.moves[1]).toEqual(api.moves[0]);
+  });
+
+  it('reads the board again after a 409, names the reason and offers no Retry', async () => {
+    serve((sent, server) => {
+      server.current = board({ TODO: [second], REVIEW: [{ ...first, version: 4 }] });
+      return conflict(sent, server);
+    });
+    const { queryClient } = await renderSignedIn();
+
+    dragTo(cardLink(/Task 1/), region('Done'));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Somebody else changed');
+    await shows('Review', ['Task 1']);
+    await settled(queryClient);
+    expect(titles('Done')).toEqual([]);
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(alerts()).toHaveLength(1);
+  });
+
+  it('resolves the place again when the cards around it have moved apart', async () => {
+    const api = serve((sent, server) => {
+      server.current = board({ TODO: [first, second], IN_PROGRESS: [third, task(4)] });
+      return refusal(400, 'task.move_neighbors_not_adjacent')(sent, server);
+    });
+    const { queryClient } = await renderSignedIn();
+    dragTo(cardLink(/Task 1/), region('In progress'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Somebody else changed');
+    await screen.findByRole('link', { name: /Task 4/ });
+
+    api.answer = accepted;
+    retry();
+    await settled(queryClient);
+    expect(api.moves.map(({ body }) => body.beforeId)).toEqual([third.id, task(4).id]);
+    expect(alerts()).toEqual([]);
+  });
+
+  it('puts the card at the end on Retry when the one it was next to has left the column', async () => {
+    const api = serve((sent, server) => {
+      server.current = board({ TODO: [first, second], REVIEW: [third], IN_PROGRESS: [task(4)] });
+      return refusal(400, 'task.move_neighbor_invalid')(sent, server);
+    });
+    const { queryClient } = await renderSignedIn();
+    dragTo(cardLink(/Task 1/), cardLink(/Task 3/));
+    await screen.findByRole('alert');
+    await shows('Review', ['Task 3']);
+
+    api.answer = accepted;
+    retry();
+    await settled(queryClient);
+    expect(titles('In progress')).toEqual(['Task 4', 'Task 1']);
+    expect(alerts()).toEqual([]);
+  });
+
+  it('sends two moves of a card one after another, the second with the version of the first answer', async () => {
+    const api = serve(accepted);
+    const answerNext = holdMoves(api);
+    const { queryClient } = await renderSignedIn();
+
+    dragTo(cardLink(/Task 1/), region('In progress'));
+    await shows('In progress', ['Task 3', 'Task 1']);
+    dragTo(cardLink(/Task 1/), region('Done'));
+    await shows('Done', ['Task 1']);
+    expect(titles('In progress')).toEqual(['Task 3']);
+    await waitFor(() => {
+      expect(api.moves).toHaveLength(1);
+    });
+
+    await answerNext();
+    expect(titles('Done')).toEqual(['Task 1']);
+    await answerNext();
+    await settled(queryClient);
+    expect(versions(api)).toEqual([3, 4]);
+    expect(titles('Done')).toEqual(['Task 1']);
+  });
+
+  it('sends both moves of a card that goes to another column and straight back', async () => {
+    const api = serve(accepted);
+    const answerNext = holdMoves(api);
+    const { queryClient } = await renderSignedIn();
+
+    dragTo(cardLink(/Task 1/), region('Done'));
+    await shows('Done', ['Task 1']);
+    dragTo(cardLink(/Task 1/), region('To do'));
+    await shows('To do', ['Task 2', 'Task 1']);
+    await answerNext();
+    await answerNext();
+    await settled(queryClient);
+
+    expect(versions(api)).toEqual([3, 4]);
+    expect(titles('To do')).toEqual(['Task 2', 'Task 1']);
+    expect(titles('Done')).toEqual([]);
+  });
+
+  it('does not override somebody who moved the card while its move waited', async () => {
+    const api = serve(accepted);
+    const answerNext = holdMoves(api);
+    const { queryClient } = await renderSignedIn();
+    dragTo(cardLink(/Task 3/), region('Done'));
+    dragTo(cardLink(/Task 1/), region('Done'));
+    await shows('Done', ['Task 3', 'Task 1']);
+
+    moveArrives(first, { columnId: reviewId });
+    // The user still sees their own place, and the board knows better underneath.
+    expect(titles('Done')).toEqual(['Task 3', 'Task 1']);
+    api.current = board({
+      TODO: [second],
+      IN_PROGRESS: [third],
+      REVIEW: [{ ...first, position: 'a5', version: 4 }],
+    });
+    await answerNext();
+    await answerNext(conflict);
+    await settled(queryClient);
+
+    // The version the user saw, not the one of the event.
+    expect(versions(api)).toEqual([1, 3]);
+    expect(titles('Review')).toEqual(['Task 1']);
+    expect(titles('Done')).toEqual(['Task 3']);
+    expect(alerts()).toEqual([expect.stringContaining('Somebody else changed')]);
+  });
+
+  it('does not override somebody who took the card between two moves of this user', async () => {
+    const api = serve(accepted);
+    const answerNext = holdMoves(api);
+    const { queryClient } = await renderSignedIn();
+    dragTo(cardLink(/Task 1/), region('In progress'));
+    await shows('In progress', ['Task 3', 'Task 1']);
+    // The echo, and after it somebody else: the first answer is still on its way.
+    moveArrives(first, { columnId: progressId });
+    moveArrives(first, { columnId: reviewId, version: 5 });
+    dragTo(cardLink(/Task 1/), region('Done'));
+    await shows('Done', ['Task 1']);
+
+    await answerNext();
+    await answerNext(conflict);
+    await settled(queryClient);
+    expect(versions(api)).toEqual([3, 4]);
+    expect(titles('Review')).toEqual(['Task 1']);
+  });
+
+  it('keeps what others did to other cards when a move goes back', async () => {
+    const api = serve(accepted);
+    const answerNext = holdMoves(api);
+    await renderSignedIn();
+    dragTo(cardLink(/Task 1/), region('Done'));
+    await shows('Done', ['Task 1']);
+
+    moveArrives(third, { columnId: reviewId });
+    await shows('Review', ['Task 3']);
+    expect(titles('Done')).toEqual(['Task 1']);
+    server.use(http.get(boardUrl, () => new Promise<never>(() => undefined)));
+    await answerNext(noAnswer);
+
+    await shows('To do', ['Task 1', 'Task 2']);
+    expect(titles('Review')).toEqual(['Task 3']);
+  });
+
+  it('starts the next move without waiting for the board to be read', async () => {
+    const api = serve(accepted);
+    await renderSignedIn();
+    server.use(http.get(boardUrl, () => new Promise<never>(() => undefined)));
+
+    dragTo(cardLink(/Task 1/), region('Done'));
+    dragTo(cardLink(/Task 2/), region('Done'));
+
+    await waitFor(() => {
+      expect(sentKeys(api)).toEqual(['WEB-1', 'WEB-2']);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent('WEB-2 moved to Done, place 2 of 2');
+    });
+  });
+
+  it('drops the later moves of a card whose move failed, and Retry sends the last place', async () => {
+    const api = serve(accepted);
+    const answerNext = holdMoves(api);
+    const { queryClient } = await renderSignedIn();
+    dragTo(cardLink(/Task 1/), region('In progress'));
+    await shows('In progress', ['Task 3', 'Task 1']);
+    dragTo(cardLink(/Task 1/), region('Done'));
+    dragTo(cardLink(/Task 2/), region('Review'));
+    await shows('Review', ['Task 2']);
+
+    await answerNext(unavailable);
+    // At once, not when the turn of the second move would come.
+    expect(titles('To do')).toEqual(['Task 1']);
+    expect(titles('Review')).toEqual(['Task 2']);
+    expect(alerts()).toEqual([expect.stringContaining('Couldn’t move WEB-1')]);
+    await answerNext();
+    await settled(queryClient);
+    expect(sentKeys(api)).toEqual(['WEB-1', 'WEB-2']);
+
+    retry();
+    await answerNext();
+    await settled(queryClient);
+    expect(titles('Done')).toEqual(['Task 1']);
+    expect(titles('Review')).toEqual(['Task 2']);
+    expect(versions(api)).toEqual([3, 1, 3]);
+  });
+
+  it('blames nobody else when the card it was dropped beside went back', async () => {
+    const api = serve(accepted);
+    const answerNext = holdMoves(api);
+    const { queryClient } = await renderSignedIn();
+    dragTo(cardLink(/Task 1/), region('Done'));
+    await shows('Done', ['Task 1']);
+    dragTo(cardLink(/Task 2/), cardLink(/Task 1/));
+    await waitFor(() => {
+      expect(titles('Done')).toHaveLength(2);
+    });
+
+    await answerNext(unavailable);
+    expect(titles('To do')).toEqual(['Task 1', 'Task 2']);
+    expect(alerts()).toEqual([expect.stringContaining('Couldn’t move WEB-1, WEB-2')]);
+    expect(alerts()[0]).not.toContain('Somebody else');
+
+    retry();
+    await answerNext();
+    await answerNext();
+    await settled(queryClient);
+    expect(sentKeys(api)).toEqual(['WEB-1', 'WEB-1', 'WEB-2']);
+    expect(titles('Done')).toHaveLength(2);
+    expect(alerts()).toEqual([]);
+  });
+
+  it('fails at once offline, keeps Retry for both cards and sends nothing by itself', async () => {
+    const api = serve(noAnswer);
+    const { queryClient } = await renderSignedIn();
+    act(() => {
+      onlineManager.setOnline(false);
+    });
+    dragTo(cardLink(/Task 1/), region('Done'));
+    dragTo(cardLink(/Task 2/), region('Review'));
+
+    await waitFor(() => {
+      expect(alerts()).toEqual([expect.stringContaining('Couldn’t move WEB-1, WEB-2')]);
+    });
+    expect(titles('To do')).toEqual(['Task 1', 'Task 2']);
+    api.answer = accepted;
+    act(() => {
+      onlineManager.setOnline(true);
+    });
+    await settled(queryClient);
+    expect(api.moves).toHaveLength(2);
+
+    retry();
+    await settled(queryClient);
+    expect(sentKeys(api)).toEqual(['WEB-1', 'WEB-2', 'WEB-1', 'WEB-2']);
+    expect(titles('Done')).toEqual(['Task 1']);
+    expect(titles('Review')).toEqual(['Task 2']);
+  });
+
+  it('shows a conflict and a failure side by side, so that neither hides the other', async () => {
+    const api = serve(accepted);
+    const answerNext = holdMoves(api);
+    await renderSignedIn();
+    dragTo(cardLink(/Task 1/), region('Done'));
+    dragTo(cardLink(/Task 2/), region('Review'));
+    await answerNext(noAnswer);
+    await answerNext(conflict);
+
+    expect(alerts()).toEqual([
+      expect.stringContaining('Couldn’t move WEB-2'),
+      expect.stringContaining('Couldn’t move WEB-1'),
+    ]);
+    const [notice, failure] = screen.getAllByRole('alert');
+    fireEvent.click(within(notice!).getByRole('button', { name: 'Close' }));
+    expect(screen.getAllByRole('alert')).toEqual([failure]);
+  });
+
+  it('takes the message away when the board shows that the unanswered move was saved', async () => {
+    const api = serve(lostAnswer);
+    const { queryClient } = await renderSignedIn();
+    const read = holdAnswer(() => HttpResponse.json(api.current));
+    server.use(http.get(boardUrl, read.handler));
+
+    dragTo(cardLink(/Task 1/), region('Done'));
+    await screen.findByRole('alert');
+    await shows('To do', ['Task 1', 'Task 2']);
+    read.answer();
+    await settled(queryClient);
+
+    expect(titles('Done')).toEqual(['Task 1']);
+    expect(alerts()).toEqual([]);
+    expect(screen.getByRole('status')).toHaveTextContent('WEB-1 moved to Done, place 1 of 1');
+    expect(api.moves).toHaveLength(1);
+  });
+
+  it('takes a new drop of a card that went back while it was in the hand', async () => {
+    const api = serve(accepted);
+    const answerNext = holdMoves(api);
+    const { queryClient } = await renderSignedIn();
+    dragTo(cardLink(/Task 1/), region('In progress'));
+    await shows('In progress', ['Task 3', 'Task 1']);
+
+    drag('dragstart', cardLink(/Task 1/));
+    await answerNext(unavailable);
+    await shows('To do', ['Task 1', 'Task 2']);
+    drag('dragenter', region('Done'));
+    drag('drop', region('Done'));
+
+    // Nobody else has touched it.
+    await shows('Done', ['Task 1']);
+    expect(alerts()).toEqual([]);
+    await answerNext();
+    await settled(queryClient);
+    expect(versions(api)).toEqual([3, 3]);
+  });
+
+  it('takes a new order of a card whose own move was answered while it was in the hand', async () => {
+    const api = serve(accepted);
+    const answerNext = holdMoves(api);
+    const { queryClient } = await renderSignedIn();
+    dragTo(cardLink(/Task 1/), region('To do'));
+    await shows('To do', ['Task 2', 'Task 1']);
+
+    drag('dragstart', cardLink(/Task 1/));
+    await answerNext();
+    // jsdom has no layout: the pointer is on the upper half of the card.
+    vi.spyOn(cardLink(/Task 2/), 'getBoundingClientRect').mockReturnValue(
+      new DOMRect(0, 0, 200, 100),
+    );
+    drag('dragenter', cardLink(/Task 2/));
+    drag('drop', cardLink(/Task 2/));
+
+    await answerNext();
+    await settled(queryClient);
+    expect(alerts()).toEqual([]);
+    expect(versions(api)).toEqual([3, 4]);
+  });
+
+  it('sends nothing after sign-out while a move waits', async () => {
+    const api = serve(accepted);
+    const answerNext = holdMoves(api);
+    const { queryClient } = await renderSignedIn();
+    dragTo(cardLink(/Task 1/), region('Done'));
+    dragTo(cardLink(/Task 2/), region('Done'));
+    await waitFor(() => {
+      expect(api.moves).toHaveLength(1);
+    });
+
+    await act(() => leaveFromAnotherTab());
+    await answerNext(unavailable);
+    await waitFor(() => {
+      expect(queryClient.isMutating()).toBe(0);
+    });
+    expect(api.moves).toHaveLength(1);
+    expect(alerts()).toEqual([]);
+    // Neither is the move of the session that ended shown to anybody.
+    expect(titles('To do')).toEqual(['Task 1', 'Task 2']);
+  });
+
+  it('gives up the whole queue when the user may not change the board', async () => {
+    const api = serve(accepted);
+    const answerNext = holdMoves(api);
+    const { queryClient } = await renderSignedIn();
+    dragTo(cardLink(/Task 1/), region('Done'));
+    dragTo(cardLink(/Task 2/), region('Done'));
+
+    await answerNext(refusal(403, 'task.write_forbidden'));
+    await settled(queryClient);
+    expect(api.moves).toHaveLength(1);
+    expect(titles('To do')).toEqual(['Task 1', 'Task 2']);
+    expect(alerts()).toEqual([expect.stringContaining('Couldn’t move WEB-1, WEB-2')]);
+    expect(alerts()[0]).toContain('cannot create or edit tasks');
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  it('goes on with the other cards when one task is gone', async () => {
+    const api = serve(accepted);
+    const answerNext = holdMoves(api);
+    await renderSignedIn();
+    dragTo(cardLink(/Task 1/), region('Done'));
+    dragTo(cardLink(/Task 2/), region('Done'));
+
+    await answerNext(refusal(404, 'task.not_found'));
+    await answerNext();
+    expect(sentKeys(api)).toEqual(['WEB-1', 'WEB-2']);
+    expect(titles('Done')).toEqual(['Task 2']);
+  });
+
+  it.each([403, 404])(
+    'drops the queue when a read of the board is refused with %i, also if it is shown again',
+    async (status) => {
+      const api = serve(accepted);
+      const answerNext = holdMoves(api);
+      const { queryClient } = await renderSignedIn();
+      dragTo(cardLink(/Task 1/), region('Done'));
+      dragTo(cardLink(/Task 2/), region('Done'));
+      await shows('Done', ['Task 1', 'Task 2']);
+
+      server.use(
+        http.get(boardUrl, () => HttpResponse.json({ code: 'x', message: 'x' }, { status }), {
+          once: true,
+        }),
+      );
+      await act(() => queryClient.invalidateQueries());
+      // The right comes back before the first move is answered.
+      await act(() => queryClient.invalidateQueries());
+      await shows('To do', ['Task 1', 'Task 2']);
+      await answerNext(unavailable);
+
+      await settled(queryClient);
+      expect(titles('To do')).toEqual(['Task 1', 'Task 2']);
+      expect(sentKeys(api)).toEqual(['WEB-1']);
+      expect(alerts()).toEqual([]);
+    },
+  );
+
+  it('drops what waits when the board of another project is opened, and queues again after', async () => {
+    const api = serve(accepted);
+    const answerNext = holdMoves(api);
+    server.use(
+      http.get('/api/workspaces/alpha-team/projects/APP/board', () =>
+        HttpResponse.json(board({ TODO: [task(7)] })),
+      ),
+    );
+    const view = renderWithApi(<LiveProject projectKey="APP" />);
+    await screen.findByRole('link', { name: /Task 7/ });
+    view.rerender(<LiveProject projectKey="WEB" />);
+    await screen.findByRole('link', { name: /Task 1/ });
+    dragTo(cardLink(/Task 1/), region('Done'));
+    dragTo(cardLink(/Task 2/), region('Done'));
+    await shows('Done', ['Task 1', 'Task 2']);
+
+    view.rerender(<LiveProject projectKey="APP" />);
+    await screen.findByRole('link', { name: /Task 7/ });
+    expect(titles('Done')).toEqual([]);
+    view.rerender(<LiveProject projectKey="WEB" />);
+    // The one on its way is still shown and still first in the queue.
+    await shows('Done', ['Task 1']);
+    dragTo(cardLink(/Task 2/), region('Review'));
+    await answerNext();
+    await answerNext();
+    await settled(view.queryClient);
+    expect(api.moves.map(({ taskKey, body }) => [taskKey, body.toColumnId])).toEqual([
+      ['WEB-1', doneId],
+      ['WEB-2', reviewId],
+    ]);
+  });
+
+  it('still shows a move on its way when the board is opened again', async () => {
+    const api = serve(accepted);
+    const answerNext = holdMoves(api);
+    const view = await renderSignedIn();
+    dragTo(cardLink(/Task 1/), region('Done'));
+    dragTo(cardLink(/Task 2/), region('Done'));
+    await shows('Done', ['Task 1', 'Task 2']);
+
+    view.rerender(<LiveEvents />);
+    view.rerender(
+      <>
+        <LiveEvents />
+        <LiveBoard />
+      </>,
+    );
+    expect(titles('Done')).toEqual(['Task 1', 'Task 2']);
+    await answerNext();
+    await answerNext();
+    await settled(view.queryClient);
+    expect(titles('Done')).toEqual(['Task 1', 'Task 2']);
+    expect(api.moves).toHaveLength(2);
+  });
+
+  it('names the reason in Russian', async () => {
+    serve(conflict);
+    renderWithApi(<LiveBoard />, { locale: 'ru' });
+    await screen.findByRole('link', { name: /Task 1/ });
+    dragTo(cardLink(/Task 1/), region('Готово'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('изменил кто-то другой');
   });
 });

@@ -29,6 +29,14 @@ function neighbors(others: BoardTask[], slot: number) {
   return { beforeId: others[slot - 1]?.id ?? null, afterId: others[slot]?.id ?? null };
 }
 
+/** Where a place is among the other cards; `undefined` when the card it is next to is not there. */
+export function slotOf(others: BoardTask[], { nextTo }: DropPlace): number | undefined {
+  if (!nextTo) return others.length;
+  const index = others.findIndex(({ id }) => id === nextTo.taskId);
+  if (index === -1) return undefined;
+  return nextTo.edge === 'top' ? index : index + 1;
+}
+
 /**
  * The move that puts a card in a place of the board as it is now: between the card that ends up
  * above (`beforeId`) and the one below (`afterId`), the moved card left out.
@@ -39,15 +47,10 @@ export function moveTarget(board: BoardResponse, taskId: string, place: DropPlac
   if (!moved || !column) return { skip: 'gone' };
   const own = moved.columnId === column.id;
   const others = column.tasks.filter(({ id }) => id !== taskId);
-  let slot = others.length;
-  if (place.nextTo) {
-    const { taskId: nextTo, edge } = place.nextTo;
-    // Dropped on itself.
-    if (nextTo === taskId) return { skip: own ? 'same' : 'gone' };
-    const index = others.findIndex(({ id }) => id === nextTo);
-    if (index === -1) return { skip: 'gone' };
-    slot = edge === 'top' ? index : index + 1;
-  }
+  // Dropped on itself.
+  if (place.nextTo?.taskId === taskId) return { skip: own ? 'same' : 'gone' };
+  const slot = slotOf(others, place);
+  if (slot === undefined) return { skip: 'gone' };
   const pair = neighbors(others, slot);
   if (own) {
     const index = column.tasks.findIndex(({ id }) => id === taskId);
