@@ -12,7 +12,6 @@ import {
   getSocket,
   type MessagesList200,
   registerCatchUp,
-  RequestTimeoutError,
   scheduledMessagesCreate,
   type ScheduledMessagesList200,
   scheduledMessagesList,
@@ -22,6 +21,7 @@ import {
   useScheduledMessagesList,
   useScheduledMessagesSendNow,
   useScheduledMessagesUpdate,
+  withinTime,
 } from '@/shared/api';
 import { notePublishedKeys, type ScheduleAttempt } from './composer-drafts';
 import { messagesQueryKey } from './messages';
@@ -32,32 +32,6 @@ const CHECK_TIMEOUT_MS = 5_000;
 /** The same for the look at the list before an edit is saved: the author waits for it with the text. */
 const SAVE_CHECK_TIMEOUT_MS = 2_000;
 const SCHEDULE_TIMEOUT_MS = 30_000;
-
-/**
- * Ends the wait for `request` after `limitMs`, whatever it waits for. The limit of `apiFetch` covers
- * each attempt but not the token refresh between them, and that may wait for another tab without an
- * end; the draft can be neither sent nor scheduled until then. An abandoned request sends nothing
- * more: its signal is aborted.
- */
-async function withinTime<T>(
-  limitMs: number,
-  request: (signal: AbortSignal) => Promise<T>,
-): Promise<T> {
-  const controller = new AbortController();
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      const timeout = new RequestTimeoutError();
-      reject(timeout);
-      controller.abort(timeout);
-    }, limitMs);
-  });
-  try {
-    return await Promise.race([request(controller.signal), limit]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
 
 /**
  * Scheduled messages of one channel (UL-201), the author's own. The list is read on open and

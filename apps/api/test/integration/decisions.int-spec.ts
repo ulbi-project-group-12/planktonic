@@ -411,6 +411,168 @@ describe('decisions (UL-377)', () => {
     });
   });
 
+  describe('a repeated save (UL-1037)', () => {
+    async function savedOnce() {
+      const { workspace, web, ops, channel } = await fixture();
+      const message = await addMessage(channel.id, 'decided');
+      const input = {
+        title: 'Use PostgreSQL',
+        body: 'JSONB',
+        sourceMessageId: message.id,
+        clientRequestId: randomUUID(),
+      };
+      const save = async (change: object = {}, userId?: string, key?: string) => {
+        const response = await saveDecision(workspace.slug, { ...input, ...change }, userId, key);
+        return { status: response.status, body: await response.json() };
+      };
+      const first = await save();
+      expect(first.status).toBe(201);
+      const decision = DecisionResponseSchema.parse(first.body);
+      return { workspace, web, ops, channel, message, input, save, decision };
+    }
+
+    it('returns the stored decision, also with the ids in upper case', async () => {
+      const { save, input, decision } = await savedOnce();
+      expect(await save()).toEqual({ status: 201, body: decision });
+      const upper = {
+        clientRequestId: input.clientRequestId.toUpperCase(),
+        sourceMessageId: input.sourceMessageId.toUpperCase(),
+      };
+      expect(await save(upper)).toEqual({ status: 201, body: decision });
+      expect(await stand.prisma.decision.count()).toBe(1);
+    });
+
+    it('stores one decision for simultaneous requests and answers all of them with it', async () => {
+      const { workspace, channel } = await fixture();
+      // Several rounds: which request finds the row and which breaks the unique index is a race.
+      for (let round = 1; round <= 5; round += 1) {
+        const message = await addMessage(channel.id, `decided ${String(round)}`);
+        const input = {
+          title: 'Use PostgreSQL',
+          body: 'JSONB',
+          sourceMessageId: message.id,
+          clientRequestId: randomUUID(),
+        };
+        const answers = await Promise.all(
+          Array.from({ length: 4 }, () => saveDecision(workspace.slug, input)),
+        );
+        expect(answers.map(({ status }) => status)).toEqual([201, 201, 201, 201]);
+        const ids = await Promise.all(
+          answers.map(async (answer) => DecisionResponseSchema.parse(await answer.json()).id),
+        );
+        expect(new Set(ids).size).toBe(1);
+        expect(await stand.prisma.decision.count()).toBe(round);
+      }
+    });
+
+    it('waits for a copy that is being stored and returns its decision', async () => {
+      const { workspace, web, channel } = await fixture();
+      const message = await addMessage(channel.id, 'decided');
+      const input = { title: 'Use PostgreSQL', body: 'JSONB', sourceMessageId: message.id };
+      const clientRequestId = randomUUID();
+      const countWaiting = async () => {
+        const rows = await stand.prisma.$queryRaw<{ count: bigint }[]>`
+          SELECT count(*) FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock'
+            AND query ILIKE '%INSERT INTO%decisions%'
+        `;
+        return Number(rows[0]?.count);
+      };
+      // The other copy has inserted and not committed: the lookup misses it, the index does not.
+      const { id, answer } = await stand.prisma.$transaction(async (tx) => {
+        const row = await tx.decision.create({
+          data: { ...input, clientRequestId, projectId: web.id, authorId: DEFAULT_AUTHOR_ID },
+        });
+        const pending = saveDecision(workspace.slug, { ...input, clientRequestId });
+        await expect.poll(countWaiting, { timeout: 4_000 }).toBe(1);
+        // Wrapped: a returned promise would be awaited before the commit it waits for.
+        return { id: row.id, answer: { pending } };
+      });
+      const response = await answer.pending;
+      expect(response.status).toBe(201);
+      expect(DecisionResponseSchema.parse(await response.json()).id).toBe(id);
+      expect(await stand.prisma.decision.count()).toBe(1);
+    });
+
+    it('refuses the key with other content and stores nothing', async () => {
+      const { save, ops, workspace, channel } = await savedOnce();
+      const other = await addMessage(channel.id, 'another');
+      const opsChannel = await addChannel(workspace.id, ops.id, 'PUBLIC', 'ops');
+      const inOps = await addMessage(opsChannel.id, 'in OPS');
+      const answers = [
+        await save({ title: 'Use MySQL' }),
+        await save({ body: 'another reason' }),
+        await save({ sourceMessageId: other.id }),
+        await save({ sourceMessageId: inOps.id }, undefined, 'OPS'),
+      ];
+      for (const { status, body } of answers) {
+        expect(status).toBe(409);
+        expect(HttpErrorResponse.parse(body).code).toBe('decision.client_request_id_reused');
+      }
+      expect(await stand.prisma.decision.count()).toBe(1);
+    });
+
+    it('returns it after the source was deleted, closed to the author, or it was replaced', async () => {
+      const { save, workspace, channel, message, decision } = await savedOnce();
+      await stand.prisma.message.update({
+        where: { id: message.id },
+        data: { deletedAt: new Date(), body: '', bodyText: '' },
+      });
+      expect(await save()).toEqual({
+        status: 201,
+        body: { ...decision, sourceMessage: { ...decision.sourceMessage, deleted: true } },
+      });
+
+      await stand.prisma.channel.update({ where: { id: channel.id }, data: { type: 'PRIVATE' } });
+      const hidden = { messageId: null, channelId: null, deleted: false, channelReadable: false };
+      expect(await save()).toEqual({ status: 201, body: { ...decision, sourceMessage: hidden } });
+
+      const replaced = await request(
+        'POST',
+        `/workspaces/${workspace.slug}/projects/WEB/decisions/${decision.id}/supersede`,
+        DEFAULT_AUTHOR_ID,
+        { title: 'Use MySQL', body: 'cheaper', reason: 'price' },
+      );
+      expect(replaced.status).toBe(201);
+      expect(await save()).toMatchObject({
+        status: 201,
+        body: { id: decision.id, status: 'SUPERSEDED', supersededBy: { title: 'Use MySQL' } },
+      });
+      expect(await stand.prisma.decision.count()).toBe(2);
+    });
+
+    it('gives nothing of it to an author who lost the project', async () => {
+      const { save, web, decision } = await savedOnce();
+      await stand.prisma.projectMember.deleteMany({
+        where: { projectId: web.id, userId: DEFAULT_AUTHOR_ID },
+      });
+      for (const change of [{}, { title: 'Use MySQL' }]) {
+        const { status, body } = await save(change);
+        expect(status).toBe(404);
+        expect(JSON.stringify(body)).not.toContain(decision.id);
+      }
+    });
+
+    it('keeps the keys of two authors apart', async () => {
+      const { save, workspace, web, decision } = await savedOnce();
+      const member = await createUser('Member');
+      await addMember(workspace.id, web.id, member.id);
+      const theirs = await save({}, member.id);
+      expect(theirs.status).toBe(201);
+      expect(DecisionResponseSchema.parse(theirs.body)).toMatchObject({
+        author: { id: member.id },
+      });
+      expect(DecisionResponseSchema.parse(theirs.body).id).not.toBe(decision.id);
+    });
+
+    it.each([undefined, null])('saves anew each time without a key (%s)', async (absent) => {
+      const { save } = await savedOnce();
+      expect((await save({ clientRequestId: absent })).status).toBe(201);
+      expect((await save({ clientRequestId: absent })).status).toBe(201);
+      expect(await stand.prisma.decision.count()).toBe(3);
+    });
+  });
+
   it('answers 404 for a decision of another project or an unknown id', async () => {
     const { workspace, channel } = await fixture();
     const message = await addMessage(channel.id, 'decided');

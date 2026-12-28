@@ -438,6 +438,7 @@ import type {
   DecisionCreate401,
   DecisionCreate403,
   DecisionCreate404,
+  DecisionCreate409,
   DecisionCreateBody,
   DecisionGetById200,
   DecisionGetById400,
@@ -21440,7 +21441,13 @@ export const decisionCreate = async (
 export const getDecisionCreateMutationKey = () => ['decisionCreate'] as const;
 
 export const getDecisionCreateMutationOptions = <
-  TError = ErrorType<DecisionCreate400 | DecisionCreate401 | DecisionCreate403 | DecisionCreate404>,
+  TError = ErrorType<
+    | DecisionCreate400
+    | DecisionCreate401
+    | DecisionCreate403
+    | DecisionCreate404
+    | DecisionCreate409
+  >,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -21478,7 +21485,7 @@ export const getDecisionCreateMutationOptions = <
 export type DecisionCreateMutationResult = NonNullable<Awaited<ReturnType<typeof decisionCreate>>>;
 export type DecisionCreateMutationBody = DecisionCreateBody;
 export type DecisionCreateMutationError = ErrorType<
-  DecisionCreate400 | DecisionCreate401 | DecisionCreate403 | DecisionCreate404
+  DecisionCreate400 | DecisionCreate401 | DecisionCreate403 | DecisionCreate404 | DecisionCreate409
 >;
 export type DecisionCreateMutationVariables = {
   slug: string;
@@ -21488,7 +21495,13 @@ export type DecisionCreateMutationVariables = {
 
 /** @summary Save a message as a decision of the project */
 export const useDecisionCreate = <
-  TError = ErrorType<DecisionCreate400 | DecisionCreate401 | DecisionCreate403 | DecisionCreate404>,
+  TError = ErrorType<
+    | DecisionCreate400
+    | DecisionCreate401
+    | DecisionCreate403
+    | DecisionCreate404
+    | DecisionCreate409
+  >,
   TContext = unknown,
 >(
   options?: {
