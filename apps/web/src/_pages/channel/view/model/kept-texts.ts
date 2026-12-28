@@ -73,7 +73,7 @@ export interface ReplyEdit extends KeptEdit {
 export interface ScheduledEdit extends KeptEdit {
   /** The message as the edit began: it keeps its place in the list after it has left it. */
   item: ScheduledMessageResponse;
-  /** The stored texts the author has seen, in the list or in a toast: any other is news to them. */
+  /** The texts the author knows, from the list, a toast or an own save: any other is news to them. */
   seen: readonly string[];
   /** The api has said that the message is not scheduled any more: no list read says otherwise. */
   isGone: boolean;

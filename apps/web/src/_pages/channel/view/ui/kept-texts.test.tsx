@@ -37,6 +37,9 @@ vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 
+// The whole test, with the wait for a slow first load in it.
+vi.setConfig({ testTimeout: 30_000 });
+
 const A = '00000000-0000-7000-8000-00000000000a';
 const B = '00000000-0000-7000-8000-00000000000b';
 const ME = '00000000-0000-7000-8000-000000000004';
@@ -261,9 +264,15 @@ const settled = (queryClient: ReturnType<typeof createQueryClient>) =>
     await new Promise((resolve) => setTimeout(resolve, 20));
   });
 
+/**
+ * The first page of the file takes several times as long as the later ones (it also loads and compiles
+ * what they reuse), more than the usual second on a busy machine.
+ */
+const firstLoad = () => screen.findByText('later in A', undefined, { timeout: 20_000 });
+
 /** Opens the editor of the first message of A and types into it. */
 async function editFirst(user: ReturnType<typeof userEvent.setup>, typed = ' typed') {
-  await screen.findByText('later in A');
+  await firstLoad();
   const row = document.querySelector<HTMLElement>(`[data-message-id="${own().id}"]`)!;
   await waitFor(() => {
     expect(row).toHaveTextContent('@Ann');
@@ -785,7 +794,7 @@ describe('an open edit of a reply', () => {
   };
 
   async function editReply(user: ReturnType<typeof userEvent.setup>) {
-    await screen.findByText('later in A');
+    await firstLoad();
     open();
     const row = (await thread().findByText('my reply')).closest('article')!;
     await user.click(within(row).getByRole('button', { name: 'Message actions' }));
@@ -1311,6 +1320,47 @@ describe('an edit of a scheduled message', () => {
       expect(field()).toHaveValue('good morning all');
       expect(field()).toBeEnabled();
       expect(sent).toEqual([]);
+    },
+  );
+
+  it('knows its own text again after a lost answer', async () => {
+    const { user, queryClient } = await startEdit();
+    patch = (data) => {
+      db.scheduled = [scheduled({ body: data.body })];
+      return HttpResponse.error();
+    };
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await settled(queryClient);
+    expect(titles()).toEqual(['That did not work']);
+    patch = () => undefined;
+    await user.type(field()!, ' again');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(field()).toBeNull();
+    });
+
+    expect(titles()).toEqual(['That did not work']);
+    expect(sent.map(({ body }) => body)).toEqual(['good morning all', 'good morning all again']);
+  });
+
+  it.each(['when the edit began', 'later'])(
+    'keeps the place of the reason of a failed one that is gone (failed %s)',
+    async (since) => {
+      const failed = scheduled({ status: 'failed', failureCode: 'message.send_forbidden' });
+      const { user, queryClient } = await startEdit([since === 'later' ? scheduled() : failed]);
+      db.scheduled = [failed];
+      await readList(queryClient);
+      const reason = await screen.findByRole('alert');
+      expect(reason).not.toHaveClass('invisible');
+      const { textContent } = reason;
+      db.scheduled = [];
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await screen.findByText('No longer scheduled. Your text is here.');
+      await settled(queryClient);
+
+      expect(reason).toBeInTheDocument();
+      expect(reason).toHaveClass('invisible');
+      expect(reason).toHaveTextContent(textContent);
     },
   );
 

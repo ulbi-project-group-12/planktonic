@@ -195,6 +195,11 @@ function ScheduledMessageItem({
   const isOver = isOut || place === 'left';
   const isUnknown = place === 'unknown' && !isOut;
   const isSaving = edit !== null && edit.saving !== null;
+  // Why it failed, as the list said last. The line keeps its room once the message has left the list:
+  // the buttons below stay under the finger (UL-836).
+  const failureNow = item.status === 'failed' ? (item.failureCode ?? 'server.internal') : null;
+  const [failure, setFailure] = useState(failureNow);
+  if (isListed && failure !== failureNow) setFailure(failureNow);
   let note: string | null = null;
   if (edit !== null && isOut) note = t('sentKept');
   else if (edit !== null && place === 'left') note = t('goneKept');
@@ -255,10 +260,16 @@ function ScheduledMessageItem({
           </Typography>
         ) : null}
       </div>
-      {isListed && item.status === 'failed' ? (
-        <p role="alert" className="flex items-start gap-1.5 text-caption text-danger">
+      {failure !== null ? (
+        <p
+          role="alert"
+          className={cn(
+            'flex items-start gap-1.5 text-caption text-danger',
+            !isListed && 'invisible',
+          )}
+        >
           <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          {errorText({ code: item.failureCode ?? 'server.internal' })}
+          {errorText({ code: failure })}
         </p>
       ) : null}
       {edit === null ? (
@@ -281,8 +292,8 @@ function ScheduledMessageItem({
             <Button
               type="button"
               size="s"
-              // One button that changes what it does: it keeps the focus, and both labels lie in one
-              // place, so that nothing moves when the time comes (UL-836).
+              // One button that changes what it does: both labels lie in one place, so that nothing
+              // moves when the time comes (UL-836).
               disabled={
                 isOver ? isSaving : busy || isUnknown || overLimit || edit.text.trim() === ''
               }

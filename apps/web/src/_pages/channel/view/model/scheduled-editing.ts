@@ -42,7 +42,9 @@ export function useSaveScheduledEdit(
 
   return async () => {
     const slot = scheduledSlot(channelId, id);
-    const started = startSave(slot);
+    const current = slot.get();
+    // The text of this try is the author's own: stored by a save whose answer was lost, it is no news.
+    const started = current && startSave(slot, { seen: [...current.seen, bodyOf(current)] });
     if (!started) return;
     const { edit, attempt } = started;
     const body = bodyOf(edit);
