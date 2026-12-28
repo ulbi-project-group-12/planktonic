@@ -305,7 +305,7 @@ describe('SearchRepository within its limits (UL-907)', () => {
   it('does not take a transaction that could not start for a time limit', async () => {
     const { postgres, repository, budget } = await open();
     // The connection is there, but BEGIN gets no answer within Prisma's `maxWait`.
-    postgres.answer = async ({ sql }) => {
+    postgres.answer = async ({ sql }): Promise<Answer> => {
       if (sql.startsWith('BEGIN')) await sleep(1500);
       return 'ok';
     };
