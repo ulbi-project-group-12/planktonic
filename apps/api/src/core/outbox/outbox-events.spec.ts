@@ -24,6 +24,8 @@ describe('OUTBOX_EVENTS', () => {
   it('never lets a route set its own jobId (the relay uses the outbox id)', () => {
     for (const route of Object.values(OUTBOX_EVENTS) as { options?: object }[]) {
       expect(route.options ?? {}).not.toHaveProperty('jobId');
+      // It depends on the payload, so it has a field of its own.
+      expect(route.options ?? {}).not.toHaveProperty('deduplication');
     }
   });
 
@@ -58,6 +60,38 @@ describe('OUTBOX_EVENTS', () => {
     }
     expect(isOutboxEventType('voice.access_revoke_requested')).toBe(true);
     expect(outboxQueues()).toContain(QUEUES.voiceAccess);
+  });
+
+  describe('ai.index.windows (UL-388)', () => {
+    const { deduplication, options } = OUTBOX_EVENTS['ai.index.windows'];
+    const CHANNEL = '0193a4f2-7c1d-7b3e-8f00-123456789abc';
+    const idOf = (seq: string, channelId = CHANNEL) => deduplication!({ channelId, seq }).id;
+
+    it('gives the messages of a block of ten one id, and the next block another', () => {
+      expect(idOf('1')).toBe(`ai-windows:${CHANNEL}:1`);
+      expect(idOf('10')).toBe(idOf('1'));
+      expect(idOf('11')).toBe(`ai-windows:${CHANNEL}:11`);
+      // Past what a double holds.
+      expect(idOf('9007199254740993')).toBe(`ai-windows:${CHANNEL}:9007199254740991`);
+      expect(idOf('9007199254741001')).toBe(`ai-windows:${CHANNEL}:9007199254741001`);
+    });
+
+    it('names the channel in the id', () => {
+      expect(idOf('1', '0193a4f2-7c1d-7b3e-8f00-123456789abd')).not.toBe(idOf('1'));
+    });
+
+    it('waits, keeps a change made during a run, and never drops one after it', () => {
+      expect(deduplication!({ channelId: CHANNEL, seq: '1' })).toEqual({
+        id: idOf('1'),
+        keepLastIfActive: true,
+      });
+      expect(options).toEqual({
+        priority: 10,
+        delay: 30_000,
+        attempts: 8,
+        backoff: { type: 'exponential', delay: 30_000 },
+      });
+    });
   });
 
   it('refuses a `task.blocked` payload without an assignee (UL-305)', () => {

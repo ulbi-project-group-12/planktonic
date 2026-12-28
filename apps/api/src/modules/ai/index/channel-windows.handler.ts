@@ -3,7 +3,12 @@ import { OUTBOX_EVENTS } from '../../../core/outbox/outbox-events.js';
 import { AiEmbedder } from '../ai-embedder.js';
 import { AI_PRIORITY } from '../ai-priority.js';
 import { AiChunkRepository } from './ai-chunk.repository.js';
-import type { AiIndexJobHandler, AiIndexResult, AiIndexRun } from './ai-index-job.js';
+import {
+  type AiIndexJobHandler,
+  type AiIndexResult,
+  type AiIndexRun,
+  AiIndexUnsettledError,
+} from './ai-index-job.js';
 import {
   AI_INDEX_SLICE_MS,
   ChannelWindowIndexer,
@@ -20,9 +25,12 @@ const EVENT = OUTBOX_EVENTS['ai.index.windows'];
 const JobData = EVENT.payload.extend(WindowState.shape);
 
 /**
- * Builds the one or two windows of a changed message again (UL-389). The job names the message's
- * place, never its text: the windows are read as they are when it runs, so jobs may repeat, run
- * late or in any order.
+ * Builds the one or two windows of a new (UL-388) or changed (UL-389) message again. The job names
+ * the message's place, never its text: the windows are read as they are when it runs, so jobs may
+ * repeat, run late or in any order.
+ *
+ * While a job waits, the events of its block are dropped (`OUTBOX_EVENTS`), so it must not end with
+ * a text left out because it kept changing: it fails instead, and its next attempt starts anew.
  *
  * It says nothing about the rest of the channel, which may not be indexed at all: a text that was
  * left out ends it `PARTIAL`, also when the channel has no other row.
@@ -50,6 +58,8 @@ export class ChannelWindowsHandler implements AiIndexJobHandler {
 
     const progress = new WindowProgress(model, job);
     const { counts } = progress;
+    // `seq` again every time: without it the job could not go on after a delay.
+    const saveProgress = () => save({ channelId, seq, ...progress.data() });
     const tried = await this.indexer.index({
       channelId,
       channelName: channel.name,
@@ -60,11 +70,16 @@ export class ChannelWindowsHandler implements AiIndexJobHandler {
       confirmSendNow,
       deadline: Date.now() + AI_INDEX_SLICE_MS,
       progress,
-      // `seq` again every time: without it the job could not go on after a delay.
-      save: () => save({ channelId, seq, ...progress.data() }),
+      save: saveProgress,
     });
-    const outcome = tried === 'DONE' && counts.refused + counts.unsettled > 0 ? 'PARTIAL' : tried;
-    // One line per edit and deletion of the whole product: not at the normal level.
+    if (tried === 'DONE' && counts.unsettled > 0) {
+      const error = new AiIndexUnsettledError(channelId, seq, counts.unsettled);
+      progress.forgetTries();
+      await saveProgress();
+      throw error;
+    }
+    const outcome = tried === 'DONE' && counts.refused > 0 ? 'PARTIAL' : tried;
+    // One line per change of the whole product: not at the normal level.
     this.logger.debug(`channel ${channelId} seq ${seq}: ${outcome} ${countsText(counts)}`);
     return { outcome, counts };
   }

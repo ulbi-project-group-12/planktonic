@@ -254,7 +254,8 @@ export class MessagesRepository {
    * `'forbidden'` when the locked facts deny the send.
    *
    * `mentions` (UL-234, UL-235): a `mentions` row for each person it resolves to, in the same
-   * transaction, so a message never commits without its mentions or the other way round.
+   * transaction, so a message never commits without its mentions or the other way round. The event
+   * that puts the message into the AI search index (UL-388) commits with it as well.
    */
   async create(
     channelId: string,
@@ -326,6 +327,7 @@ export class MessagesRepository {
           facts.channel.workspaceId,
           targets,
         );
+        await this.queueReindex(tx, facts, row);
         return { status: 'created', row, mentions: targets };
       });
       if (outcome.status === 'missing') return null;
@@ -730,8 +732,8 @@ export class MessagesRepository {
   }
 
   /**
-   * Has the worker build the AI search windows of a changed message again (UL-389). Only what the
-   * index holds: channel messages, not replies, and no direct or group conversation.
+   * Has the worker build the AI search windows of a new (UL-388) or changed (UL-389) message again.
+   * Only what the index holds: channel messages, not replies, and no direct or group conversation.
    */
   private async queueReindex(
     tx: Prisma.TransactionClient,

@@ -1072,12 +1072,28 @@ message, or changes its text, also deletes the `ai_chunks` rows that name it. Fr
 holds the old text, whatever the worker, the switch or the provider do. An edit that leaves the plain
 text as it was keeps its rows. Both also write `ai.index.windows`, whose job builds the one or two
 windows around the message again at the priority `BACKGROUND`, with the same rules as above. It
-answers for these windows only: a text that was left out ends it `PARTIAL`, never as a failure because
-the rest of the channel is not indexed.
+answers for these windows only: a text the provider refused ends it `PARTIAL`, never as a failure
+because the rest of the channel is not indexed.
+
+**New messages and edits share a job (UL-388).** A new message writes the same event, in its own
+transaction. The job runs 30 s after the first change of a block of ten `seq`, whose messages are all
+in the same windows, and BullMQ's deduplication keeps it the only one of the block: a change while it
+waits, is retried or is held back by the gate adds nothing, as it reads the texts when it runs; a
+change while it runs gives one more job after it. So ten edits in a row cost one call, and a text that
+ends as it was costs none. A failed attempt is repeated for about an hour (8 attempts, 30 s and
+doubling), and so is one that met a text changing at every try (`unsettled`); a later change of the
+block waits for that attempt, up to 32 minutes. One person makes at most 30 edits a minute and 300 an
+hour (`message.edit`), replies included.
+
+These changes are not indexed until another change in the block or `ai reindex-channel`: those of a
+job that failed for good (an outage of over an hour, a refused key, a spent quota, more than 3
+crashes) or ended `DISABLED`, and a new name of a person or a channel, which writes no event. The edit
+limit does not bound the bill, `AI_SHARED_EMBED_TPD` does: one busy person can use up the day's share
+of the indexing, and what is left waits for the next UTC day.
 
 The price: until that job has run, the other messages of those windows (up to 19 in each) are not
-found by the vector search, except through a neighbouring window. That takes seconds, or up to a day
-when the provider's quota is spent. When AI is off as the job runs, or the job fails for good, they
+found by the vector search, except through a neighbouring window. That takes half a minute, or up to a
+day when the provider's quota is spent. When AI is off as the job runs, or the job fails for good, they
 stay out until another change nearby or `ai reindex-channel`. The job also runs in a channel nobody
 indexed yet and embeds only those windows. Names of people and channels in `content` can be old, so a
 search must show the text of the live messages, never `content`.
@@ -1158,7 +1174,8 @@ await this.prisma.$transaction(async (tx) => {
 The event type, its queue, job name and payload schema live in `src/core/outbox/outbox-events.ts`.
 The `outbox.relay` job (a job scheduler, every 2 s) moves waiting rows to their queues with
 `jobId = outbox.id` and sets `processed_at`, taking rows with `FOR UPDATE SKIP LOCKED` so two
-workers never relay the same row. One row gives one job; the job itself can still run twice
+workers never relay the same row. One row gives one job, except on a route with `deduplication`, where
+rows of one id share the job that waits (`ai.index.windows`); the job itself can still run twice
 (UL-255): the infrastructure does not deduplicate it, so the author of a processor makes its side
 effects idempotent, for example by keying them on `job.id` or on a `dedupeKey` in the payload.
 

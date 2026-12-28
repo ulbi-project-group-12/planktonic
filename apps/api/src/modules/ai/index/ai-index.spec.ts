@@ -15,7 +15,7 @@ import { AiEmbedFailedError } from '../ai-errors.js';
 import { AI_PRIORITY } from '../ai-priority.js';
 import type { ProviderGate } from '../provider-gate.js';
 import { AiChunkRepository } from './ai-chunk.repository.js';
-import type { AiIndexResult } from './ai-index-job.js';
+import { type AiIndexResult, AiIndexUnsettledError } from './ai-index-job.js';
 import { AiIndexProcessor } from './ai-index.processor.js';
 import { ChannelIndexHandler } from './channel-index.handler.js';
 import { AI_INDEX_MAX_REFUSED, AI_INDEX_SLICE_MS } from './channel-window-indexer.js';
@@ -1544,14 +1544,26 @@ describe('ai.index reindex-windows', () => {
     expect(chunks.size).toBe(0);
   });
 
-  it('does not send a text for ever that changes under every call', async () => {
+  it('does not send a text for ever that changes under every call, and gets another attempt', async () => {
     post(5);
     fake.whileOpen = () => {
-      edit(3, `edit ${String(fake.requests.length)}`);
+      edit(3, `${SECRET} ${String(fake.requests.length)}`);
     };
 
-    expect(await windows('3')).toMatchObject({ outcome: 'PARTIAL', counts: { unsettled: 1 } });
+    const error = await failed(windows('3'));
+
+    // Not final: the events of those changes may have been dropped while the job waited (UL-388).
+    expect(error).toBeInstanceOf(AiIndexUnsettledError);
+    expect(error).not.toBeInstanceOf(UnrecoverableError);
+    expect(error?.message).not.toContain(SECRET);
     expect(fake.requests).toHaveLength(3);
+    expect(data).toEqual({ channelId: CHANNEL, seq: '3', basis: basis() });
+
+    fake.reset();
+    expect(await again()).toMatchObject({
+      outcome: 'DONE',
+      counts: { embedded: 1, unsettled: 0 },
+    });
   });
 
   it('counts nothing for a text that was sent once and is deleted while the job waits', async () => {
@@ -1609,14 +1621,16 @@ describe('ai.index reindex-windows', () => {
       expect(await again()).toMatchObject({ outcome: 'DONE', counts: { unsettled: 0 } });
     });
 
-    it('does not send it again while it is there, and ends PARTIAL', async () => {
+    it('sends an edit made while it waited with its next attempt, not with this run', async () => {
+      // Its event is dropped: this job waits (UL-388).
       edit(3, 'one more edit');
 
-      expect(await again()).toMatchObject({
-        outcome: 'PARTIAL',
-        counts: { embedded: 1, unsettled: 1 },
-      });
+      expect(await failed(again())).toBeInstanceOf(AiIndexUnsettledError);
       expect(fake.inputs.flat().join()).not.toContain('one more edit');
+      expect([...chunks.keys()]).toEqual(['11:0']);
+
+      expect(await again()).toMatchObject({ outcome: 'DONE', counts: { embedded: 1 } });
+      expect(chunks.get('1:0')?.content).toContain('one more edit');
     });
   });
 
@@ -1758,6 +1772,7 @@ it('keeps the index in step with a channel that changes all the time', async () 
           return await run({ job, batchSize: 1 + random(6) });
         } catch (error) {
           if (error instanceof UnrecoverableError) return undefined;
+          if (error instanceof AiIndexUnsettledError) continue;
           if (!(error instanceof DelayedError)) throw error;
           seen.paused += 1;
         }
@@ -1765,14 +1780,13 @@ it('keeps the index in step with a channel that changes all the time', async () 
       }
       throw new Error(`the job never ends, seed ${String(seed)}`);
     };
-    /** Windows jobs that left a text out because it kept changing. */
-    const unsettled: string[] = [];
     const windowsJobs = async () => {
       const own = data;
       for (let seq = queued.shift(); seq !== undefined; seq = queued.shift()) {
         data = { channelId: CHANNEL, seq };
         const result = await finish('reindex-windows', () => Promise.resolve());
-        if (result?.counts?.unsettled !== 0) unsettled.push(seq);
+        // Such a job is never done with a text that kept changing (UL-388).
+        expect(result?.counts?.unsettled ?? 0, `unsettled, seed ${String(seed)}`).toBe(0);
       }
       data = own;
     };
@@ -1784,7 +1798,7 @@ it('keeps the index in step with a channel that changes all the time', async () 
     const upTo = BigInt(result?.upToSeq ?? '0');
     await windowsJobs();
     if (rows.length > before) seen.grown += 1;
-    if (result === undefined || result.counts?.unsettled !== 0 || unsettled.length > 0) continue;
+    if (result === undefined || result.counts?.unsettled !== 0) continue;
     seen[result.outcome === 'DONE' ? 'done' : 'partial'] += 1;
 
     // Every window the job could finish has exactly its current rows, but for the refused ones.
@@ -1812,6 +1826,13 @@ it('keeps the index in step with a channel that changes all the time', async () 
   // The runs above did meet what they are for.
   for (const [what, count] of Object.entries(seen)) expect(count, what).toBeGreaterThan(10);
 }, 60_000);
+
+it('lets a job stall more than once before BullMQ fails it unrun (UL-388)', () => {
+  // What @nestjs/bullmq passes to the Worker.
+  expect(Reflect.getMetadata('bullmq:worker_metadata', AiIndexProcessor)).toMatchObject({
+    maxStalledCount: 3,
+  });
+});
 
 it('gives the outbox routes the priorities of their work', () => {
   expect(OUTBOX_EVENTS['ai.index.channel'].options?.priority).toBe(AI_PRIORITY.BULK);

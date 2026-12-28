@@ -1,4 +1,4 @@
-import type { JobsOptions } from 'bullmq';
+import type { DeduplicationOptions, JobsOptions } from 'bullmq';
 import { z } from 'zod';
 import { QUEUES, type QueueName } from '../queue/queue-names.js';
 
@@ -9,7 +9,9 @@ export interface OutboxRoute<Schema extends z.ZodType = z.ZodType> {
   /** Checked by OutboxService.add, so a malformed payload fails the writer's transaction. */
   payload: Schema;
   /** Job options the relay adds with (attempts, backoff); `jobId` is always the outbox id. */
-  options?: Omit<JobsOptions, 'jobId'>;
+  options?: Omit<JobsOptions, 'jobId' | 'deduplication'>;
+  /** Rows with the same id share a job while it waits. Without it every row gets its own. */
+  deduplication?(payload: z.output<Schema>): DeduplicationOptions;
 }
 
 const person = z.object({ id: z.uuid(), name: z.string() });
@@ -161,6 +163,12 @@ export const VOICE_ACCESS_REVOKE_OPTIONS = {
 } satisfies OutboxRoute['options'];
 
 /**
+ * `AI_WINDOW_STEP` of modules/ai, which core does not import (channel-windows.spec.ts compares them):
+ * all messages of a block of this many `seq` are in the same one or two index windows.
+ */
+export const AI_INDEX_BLOCK = 10n;
+
+/**
  * Event type → queue, in one place (UL-256). A new reliable side effect:
  * 1. add its type here with the queue, the job name and the payload schema (the queue in `QUEUES`);
  * 2. write it with `OutboxService.add(tx, type, payload)` inside the transaction of the change;
@@ -259,16 +267,32 @@ export const OUTBOX_EVENTS = {
     options: { priority: 20, attempts: 5, backoff: { type: 'exponential', delay: 5_000 } },
   }),
   /**
-   * A message of a public or private channel was edited or deleted (UL-389): the worker builds the
-   * index windows around its `seq` again. Written by the api, which does not know if indexing is
-   * on: without a provider the job ends at once. The priority is AI_PRIORITY.BACKGROUND.
+   * A message of a public or private channel was sent (UL-388), edited or deleted (UL-389): the
+   * worker builds the index windows around its `seq` again. Written by the api, which does not know
+   * if indexing is on: without a provider the job ends at once. The priority is
+   * AI_PRIORITY.BACKGROUND.
+   *
+   * One job per block, 30 s after its first change. A change while that job waits adds nothing: the
+   * job reads the texts when it runs. A change while it runs gives one more job after it
+   * (`keepLastIfActive`). No `ttl`: it would drop a change made after the job. No `replace`: every
+   * message of a busy channel would push the job back. Retried for about an hour, because the
+   * changes made meanwhile hang on this job.
    */
   'ai.index.windows': route({
     queue: QUEUES.aiIndex,
     job: 'reindex-windows',
     // `seq` is a bigint: a string on the way.
     payload: z.object({ channelId: z.uuid(), seq: z.string().regex(/^[1-9]\d{0,18}$/) }),
-    options: { priority: 10, attempts: 5, backoff: { type: 'exponential', delay: 5_000 } },
+    options: {
+      priority: 10,
+      delay: 30_000,
+      attempts: 8,
+      backoff: { type: 'exponential', delay: 30_000 },
+    },
+    deduplication: ({ channelId, seq }) => {
+      const blockStart = ((BigInt(seq) - 1n) / AI_INDEX_BLOCK) * AI_INDEX_BLOCK + 1n;
+      return { id: `ai-windows:${channelId}:${String(blockStart)}`, keepLastIfActive: true };
+    },
   }),
   /**
    * Voice access ended (UL-767): recorded in the membership removal's transaction. `processedAt`
