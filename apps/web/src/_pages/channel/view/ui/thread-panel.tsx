@@ -52,6 +52,7 @@ import { useSaveReplyEdit } from '../model/reply-editing';
 import { useReadSince } from '../model/thread-read';
 import { useThreadFollow } from '../model/use-thread-follow';
 import { MessageComposer, type MentionSource } from './message-composer';
+import { leftEditClass, leftEditFieldsClass } from './message-editor';
 
 type ReplyRow = FeedRow<ThreadReplyResponse>;
 
@@ -681,27 +682,24 @@ function ReplyEditor({ rootId, edit, isInList = false }: ReplyEditorProps) {
   return (
     <div
       data-message-id={isInList ? reply.id : undefined}
-      className="flex flex-col gap-2 px-3 py-2"
+      className={cn('flex flex-col gap-2 px-3 py-2', !isInList && leftEditClass)}
     >
-      <Textarea
-        value={text}
-        aria-label={t('label')}
-        onChange={(event) => {
-          const current = getReplyEdit(rootId);
-          if (current?.session !== edit.session) return;
-          const next = event.target.value;
-          // A mention that was deleted is forgotten: the same name typed by hand is text.
-          const picks = keepPresentPicks(next, current.picks);
-          setReplyEdit(rootId, { ...current, text: next, picks });
-        }}
-        onKeyDown={(event) => {
-          // Not the Escape that ends an input method's composition.
-          if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
-          cancel();
-        }}
-      />
-      {error ? <Alert palette="danger" title={error} /> : null}
-      <div className="flex justify-end gap-2">
+      <div className={cn('flex flex-col gap-2', !isInList && leftEditFieldsClass)}>
+        <Textarea
+          value={text}
+          aria-label={t('label')}
+          onChange={(event) => {
+            const current = getReplyEdit(rootId);
+            if (current?.session !== edit.session) return;
+            const next = event.target.value;
+            // A mention that was deleted is forgotten: the same name typed by hand is text.
+            const picks = keepPresentPicks(next, current.picks);
+            setReplyEdit(rootId, { ...current, text: next, picks });
+          }}
+        />
+        {error ? <Alert palette="danger" title={error} /> : null}
+      </div>
+      <div className="flex shrink-0 justify-end gap-2">
         <Button type="button" variant="subtle" size="s" onClick={cancel}>
           {tCommon('cancel')}
         </Button>

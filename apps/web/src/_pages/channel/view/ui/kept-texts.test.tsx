@@ -223,6 +223,22 @@ const feedButton = (name: string, container: HTMLElement = document.body) =>
   )!;
 
 const editor = () => screen.queryByLabelText<HTMLTextAreaElement>('Edit message');
+/** jsdom has no layout: a long text scrolls in a box of its own, which Save and Cancel are not in. */
+function expectActionsInReach() {
+  const fields = editor()!.closest<HTMLElement>('.overflow-y-auto')!;
+  expect(fields.parentElement!.className).toContain('max-h-');
+  expect(within(fields).queryByRole('button')).toBeNull();
+  for (const name of ['Save', 'Cancel']) {
+    expect(within(fields.parentElement!).getByRole('button', { name })).toBeInTheDocument();
+  }
+}
+/** Two clicks before the screen shows what the first one did. */
+const clickTwice = (button: HTMLElement) => {
+  act(() => {
+    button.click();
+    button.click();
+  });
+};
 const titles = () => toasts.mock.calls.map(([input]) => input.title);
 const settled = (queryClient: ReturnType<typeof createQueryClient>) =>
   act(async () => {
@@ -268,6 +284,7 @@ describe('an open edit of a message', () => {
     await screen.findByText('later in A');
     expect(screen.getAllByLabelText('Edit message')).toHaveLength(1);
     expect(editor()!.closest('[role="log"]')).toBeNull();
+    expectActionsInReach();
 
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => {
@@ -421,16 +438,13 @@ describe('an open edit of a message', () => {
     });
   });
 
-  it.each(['Escape', 'Cancel'])('is erased by %s', async (way) => {
+  it('is erased by Cancel', async () => {
     const { user, goTo } = openApp();
     await editFirst(user);
     await enter(goTo, B);
     await enter(goTo, A);
 
-    if (way === 'Escape') {
-      await user.click(editor()!);
-      await user.keyboard('{Escape}');
-    } else await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(editor()).toBeNull();
 
     await enter(goTo, B);
@@ -560,11 +574,39 @@ describe('an open edit of a reply', () => {
     expect(await thread().findByLabelText('Edit message')).toHaveValue('my reply typed');
     // Its row may be on a page that is not loaded: the editor stands under the list.
     expect(editor()!.closest('[role="log"]')).toBeNull();
+    expectActionsInReach();
     await user.click(thread().getByRole('button', { name: 'Save' }));
     await waitFor(() => {
       expect(editor()).toBeNull();
     });
     expect(sent).toEqual([{ body: 'my reply typed', version: 1 }]);
+  });
+
+  it('sends one save for two clicks in one frame', async () => {
+    const { user, queryClient } = openApp();
+    await editReply(user);
+    clickTwice(thread().getByRole('button', { name: 'Save' }));
+    await settled(queryClient);
+
+    expect(sent).toHaveLength(1);
+    expect(editor()).toBeNull();
+  });
+
+  it('hears nothing of the save of an edit cancelled before it', async () => {
+    const { user, queryClient } = openApp();
+    await editReply(user);
+    const save = held();
+    patch = () => save.response;
+    await user.click(thread().getByRole('button', { name: 'Save' }));
+    await user.click(thread().getByRole('button', { name: 'Cancel' }));
+    await editReply(user);
+    save.answer(refusal(403, 'message.edit_forbidden'));
+    await settled(queryClient);
+
+    expect(sent).toHaveLength(1);
+    expect(editor()).toHaveValue('my reply typed');
+    expect(thread().queryByRole('alert')).toBeNull();
+    expect(toasts).not.toHaveBeenCalled();
   });
 
   it('tells of a save that fails after leaving, and keeps the text', async () => {
@@ -611,13 +653,11 @@ describe('an open edit of a reply', () => {
     });
   });
 
-  it.each(['Escape', 'sign-out', 'lost access'])('is erased by %s', async (end) => {
+  it.each(['Cancel', 'sign-out', 'lost access'])('is erased by %s', async (end) => {
     const { user, goTo, queryClient } = openApp();
     await editReply(user);
-    if (end === 'Escape') {
-      await user.keyboard('{Escape}');
-      // The key closed the editor, not the thread.
-      expect(thread().getByText('my reply')).toBeInTheDocument();
+    if (end === 'Cancel') {
+      await user.click(thread().getByRole('button', { name: 'Cancel' }));
     }
     await enter(goTo, B);
     if (end === 'sign-out') {
@@ -846,6 +886,15 @@ describe('an edit of a scheduled message', () => {
       expect(field()).toBeNull();
     });
     expect(sent).toEqual([{ body: 'good morning all' }]);
+  });
+
+  it('sends one save for two clicks in one frame', async () => {
+    const { queryClient } = await startEdit();
+    clickTwice(screen.getByRole('button', { name: 'Save' }));
+    await settled(queryClient);
+
+    expect(sent).toHaveLength(1);
+    expect(field()).toBeNull();
   });
 
   it.each(['fails', 'succeeds'])('hears that its save %s after leaving', async (outcome) => {

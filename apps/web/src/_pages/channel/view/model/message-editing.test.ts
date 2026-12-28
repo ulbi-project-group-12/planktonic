@@ -124,6 +124,21 @@ describe('useMessageEditing', () => {
     expect(saves).toBe(1);
   });
 
+  it('never replaces an open edit with another one', () => {
+    renderWithApi(createElement(Probe, { channelId: CHANNEL }));
+    act(() => {
+      editing?.start(MESSAGE);
+    });
+    act(() => {
+      editing?.setText('typed');
+    });
+    act(() => {
+      editing?.start(message(CHANNEL, 2));
+    });
+
+    expect(editing?.draft).toMatchObject({ messageId: MESSAGE.id, text: 'typed' });
+  });
+
   it('keeps a name typed by hand as text once its mention was deleted', () => {
     renderWithApi(createElement(Probe, { channelId: CHANNEL }));
     const type = (text: string) => {
