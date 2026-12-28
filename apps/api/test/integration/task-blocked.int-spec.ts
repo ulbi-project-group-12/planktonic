@@ -3,7 +3,7 @@
 // Run with `pnpm test:integration`.
 import { randomUUID } from 'node:crypto';
 import type { Socket } from 'socket.io-client';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   BoardResponseSchema,
   ListTaskEventsResponseSchema,
@@ -14,6 +14,8 @@ import {
   TaskVersionConflictResponseSchema,
   WorkspaceSlug,
 } from '@app/contracts';
+import { TaskBlockedPayloadSchema } from '../../src/core/outbox/outbox-events.js';
+import { OutboxService } from '../../src/core/outbox/outbox.service.js';
 import { BASE_BOARD_COLUMNS } from '../../src/core/prisma/base-board-columns.js';
 import { RealtimePublisher } from '../../src/core/realtime/realtime-publisher.js';
 import { userRoom } from '../../src/core/realtime/rooms.js';
@@ -218,5 +220,137 @@ describe('blocking a task (UL-304)', () => {
     }));
     await expectOnly(reader.client, member.id, reader.updated, expected);
     await expectOnly(outside.client, outsider.id, outside.updated, []);
+  });
+});
+
+describe('the task.blocked outbox event (UL-305)', () => {
+  const rows = () =>
+    stand.prisma.outbox.findMany({ where: { type: 'task.blocked' }, orderBy: { id: 'asc' } });
+  const payloads = async () =>
+    (await rows()).map((row) => TaskBlockedPayloadSchema.parse(row.payload));
+
+  /** WEB-1 assigned to `member` by the seeded author: its version is 2. */
+  async function assigned() {
+    const setup = await team();
+    const res = await patchTask(setup.base, { version: 1, assigneeId: setup.member.id });
+    expect(res.status).toBe(200);
+    return setup;
+  }
+
+  it('writes one event for the assignee when somebody else blocks the task', async () => {
+    const { workspace, base, task, member } = await assigned();
+    await expect(rows()).resolves.toHaveLength(0);
+
+    expect((await patchTask(base, { version: 2, blockedReason: 'API' })).status).toBe(200);
+
+    const stored = await stand.prisma.task.findFirstOrThrow({ select: { projectId: true } });
+    const author = await stand.prisma.user.findUniqueOrThrow({
+      where: { id: DEFAULT_AUTHOR_ID },
+      select: { id: true, name: true },
+    });
+    // The exact payload: the blocking reason is not in it.
+    expect((await rows()).map((row) => row.payload)).toEqual([
+      {
+        dedupeKey: `task.blocked:${task.id}:3`,
+        task: { id: task.id, key: 'WEB-1', title: 'Ship it', version: 3 },
+        project: { id: stored.projectId, key: 'WEB' },
+        workspaceId: workspace.id,
+        assignee: { id: member.id, name: 'member' },
+        blockedBy: author,
+        blockedAt: expect.any(String) as string,
+      },
+    ]);
+  });
+
+  it('writes nothing for the same request again', async () => {
+    const { base } = await assigned();
+    expect((await patchTask(base, { version: 2, blockedReason: 'API' })).status).toBe(200);
+
+    expect((await patchTask(base, { version: 2, blockedReason: 'API' })).status).toBe(409);
+    expect((await patchTask(base, { version: 3, blockedReason: 'API' })).status).toBe(200);
+
+    await expect(rows()).resolves.toHaveLength(1);
+  });
+
+  it('writes nothing for a new reason of a blocked task or for unblocking', async () => {
+    const { base } = await assigned();
+    expect((await patchTask(base, { version: 2, blockedReason: 'API' })).status).toBe(200);
+
+    expect((await patchTask(base, { version: 3, blockedReason: 'Design' })).status).toBe(200);
+    expect((await patchTask(base, { version: 4, blockedReason: null })).status).toBe(200);
+
+    await expect(rows()).resolves.toHaveLength(1);
+  });
+
+  it('writes a second event with another key when the task is blocked again', async () => {
+    const { base, task } = await assigned();
+    expect((await patchTask(base, { version: 2, blockedReason: 'API' })).status).toBe(200);
+    expect((await patchTask(base, { version: 3, blockedReason: null })).status).toBe(200);
+    expect((await patchTask(base, { version: 4, blockedReason: 'API' })).status).toBe(200);
+
+    expect((await payloads()).map((payload) => payload.dedupeKey)).toEqual([
+      `task.blocked:${task.id}:3`,
+      `task.blocked:${task.id}:5`,
+    ]);
+  });
+
+  it('writes nothing when the assignee blocks their own task', async () => {
+    const { base, member } = await assigned();
+
+    const res = await patchTask(base, { version: 2, blockedReason: 'API' }, member.id);
+    expect(res.status).toBe(200);
+
+    await expect(rows()).resolves.toHaveLength(0);
+  });
+
+  it('writes nothing for a task without an assignee', async () => {
+    const { base } = await team();
+
+    expect((await patchTask(base, { version: 1, blockedReason: 'API' })).status).toBe(200);
+
+    await expect(rows()).resolves.toHaveLength(0);
+  });
+
+  it('writes both events when one PATCH assigns and blocks', async () => {
+    const { base, task, member } = await team();
+
+    const res = await patchTask(base, { version: 1, assigneeId: member.id, blockedReason: 'API' });
+    expect(res.status).toBe(200);
+
+    await expect(payloads()).resolves.toMatchObject([
+      { dedupeKey: `task.blocked:${task.id}:2`, assignee: { id: member.id } },
+    ]);
+    await expect(stand.prisma.outbox.count({ where: { type: 'task.assigned' } })).resolves.toBe(1);
+  });
+
+  it('rolls the event back with the change', async () => {
+    const { base } = await assigned();
+    const outbox = apps[0]!.get(OutboxService);
+    const add = outbox.add.bind(outbox);
+    // The row is written, then the transaction fails: a row written outside it would stay.
+    const failing = vi.spyOn(outbox, 'add').mockImplementationOnce(async (...args) => {
+      await add(...args);
+      throw new Error('failed after the outbox write');
+    });
+
+    expect((await patchTask(base, { version: 2, blockedReason: 'API' })).status).toBe(500);
+    failing.mockRestore();
+
+    await expect(rows()).resolves.toHaveLength(0);
+    await expect(stand.prisma.task.findFirstOrThrow()).resolves.toMatchObject({
+      blockedReason: null,
+      version: 2,
+    });
+  });
+
+  it('writes one event when two requests block the task at once', async () => {
+    const { base } = await assigned();
+
+    const answers = await Promise.all(
+      ['API', 'Design'].map((blockedReason) => patchTask(base, { version: 2, blockedReason })),
+    );
+
+    expect(answers.map((res) => res.status).sort()).toEqual([200, 409]);
+    await expect(rows()).resolves.toHaveLength(1);
   });
 });

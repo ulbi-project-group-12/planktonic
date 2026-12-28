@@ -4,8 +4,9 @@ import { OutboxOutsideTransactionError, OutboxService } from './outbox.service.j
 
 function setup() {
   const insert = vi.fn(() => Promise.resolve({ id: 'row-1' }));
-  const service = new OutboxService({ insert } as unknown as OutboxRepository);
-  return { insert, service };
+  const insertMany = vi.fn(() => Promise.resolve());
+  const service = new OutboxService({ insert, insertMany } as unknown as OutboxRepository);
+  return { insert, insertMany, service };
 }
 
 const tx = {} as never;
@@ -33,5 +34,34 @@ describe('OutboxService.add', () => {
       service.add(tx, 'debug.ping', { requestedBy: '', requestedAt: 'yesterday' }),
     ).rejects.toThrow();
     expect(insert).not.toHaveBeenCalled();
+  });
+});
+
+describe('OutboxService.addMany (UL-767)', () => {
+  it('writes every validated payload under its given id in one insert', async () => {
+    const { insertMany, service } = setup();
+    await service.addMany(tx, 'debug.ping', [
+      { id: 'a', payload },
+      { id: 'b', payload },
+    ]);
+    expect(insertMany).toHaveBeenCalledExactlyOnceWith(tx, [
+      { id: 'a', type: 'debug.ping', payload },
+      { id: 'b', type: 'debug.ping', payload },
+    ]);
+  });
+
+  it('refuses the root client and a payload that does not match the event schema', async () => {
+    const { insertMany, service } = setup();
+    const root = { $connect: () => Promise.resolve() } as never;
+    await expect(
+      service.addMany(root, 'debug.ping', [{ id: 'a', payload }]),
+    ).rejects.toBeInstanceOf(OutboxOutsideTransactionError);
+    await expect(
+      service.addMany(tx, 'debug.ping', [
+        { id: 'a', payload },
+        { id: 'b', payload: { requestedBy: '', requestedAt: 'yesterday' } },
+      ]),
+    ).rejects.toThrow();
+    expect(insertMany).not.toHaveBeenCalled();
   });
 });

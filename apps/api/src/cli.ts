@@ -1,5 +1,6 @@
 // Server CLI of @app/api (UL-543, ADR-0007 §3): actions that only someone with shell access to the
-// server may take, such as granting the platform admin role. In production:
+// server may take, such as granting the platform admin role or indexing a channel for the AI. In
+// production:
 //
 //   docker compose exec api node dist/cli.js platform-admin grant <email>
 //
@@ -7,11 +8,12 @@
 // Nest application context (no HTTP, CliModule) runs the command and closes. docs/platform-admin.md
 // is the operator's guide.
 import { NestFactory } from '@nestjs/core';
+import { AiIndexCommandService } from './cli/ai-index/ai-index-command.service.js';
 import { CliUsageError, parseCliArgs, USAGE } from './cli/cli-args.js';
 import { cliActor } from './cli/cli-actor.js';
 import { CliModule } from './cli/cli.module.js';
 import { PlatformAdminService } from './cli/platform-admin/platform-admin.service.js';
-import { type CliOutput, EXIT, runCommand } from './cli/run-cli.js';
+import { type CliOutput, EXIT, runAiCommand, runCommand } from './cli/run-cli.js';
 
 const output: CliOutput = {
   out: (line) => process.stdout.write(`${line}\n`),
@@ -42,6 +44,9 @@ async function main(argv: readonly string[]): Promise<number> {
     logger: ['error', 'warn'],
   });
   try {
+    if (command.kind === 'ai.reindex-channel') {
+      return await runAiCommand(command, app.get(AiIndexCommandService), cliActor(), output);
+    }
     return await runCommand(command, app.get(PlatformAdminService), cliActor(), output);
   } finally {
     await app.close();

@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useFormatter, useTranslations } from 'next-intl';
+import type { TaskEventResponse } from '@app/contracts';
 import { taskKeys, useTaskEvents } from '@/entities/task';
-import { Button, Skeleton, Typography } from '@/shared/ui';
+import { Button, GithubMark, Skeleton, Typography } from '@/shared/ui';
 import { TaskEventRow } from './event-kinds';
 import { groupTaskEvents, type TaskEventGroup } from './group-events';
 
@@ -19,24 +20,69 @@ interface TaskHistoryProps {
   version: number;
 }
 
+const GITHUB_URL_PREFIX = 'https://github.com/';
+
+/**
+ * The pull request behind an automatic change (UL-329), by its number, with the title in the name
+ * of the link. The title and the address come from GitHub: text only, and no other host is linked.
+ */
+function PullRequestLink({
+  pullRequest: { number, title, url },
+}: {
+  pullRequest: NonNullable<TaskEventResponse['pullRequest']>;
+}) {
+  const t = useTranslations('task.history');
+  const text = `#${String(number)}`;
+  if (!url.startsWith(GITHUB_URL_PREFIX)) return <span>{text}</span>;
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={t('pullRequest', { number: String(number), title })}
+      className="text-brand-text hover:underline"
+    >
+      {text}
+    </a>
+  );
+}
+
 function GroupHeader({ group }: { group: TaskEventGroup }) {
   const t = useTranslations('task.history');
   const format = useFormatter();
   // Only a person has a name. GitHub and system changes are labelled by their source instead,
-  // whatever else the row carries (UL-329 adds the PR link to the GitHub ones); a person whose
-  // account is gone from the row is «unknown», never «system».
+  // whatever else the row carries; a person whose account is gone from the row is «unknown», never
+  // «system».
   const who =
     group.actorType === 'USER'
       ? (group.actor?.name ?? t('actor.unknown'))
       : group.actorType === 'GITHUB'
         ? t('actor.github')
         : t('actor.system');
+  const name = <span className="font-medium wrap-anywhere">{who}</span>;
+  const time = (
+    <time dateTime={group.createdAt} className="text-caption text-fg-secondary">
+      {format.dateTime(new Date(group.createdAt), 'dateTime')}
+    </time>
+  );
+  if (group.actorType !== 'GITHUB') {
+    return (
+      <header className="flex flex-wrap items-baseline gap-x-2">
+        {name}
+        {time}
+      </header>
+    );
+  }
+  // The link has a line that the date is never on: the header is as high without it, at any width,
+  // when the right to it ends on an open card (UL-836).
   return (
-    <header className="flex flex-wrap items-baseline gap-x-2">
-      <span className="font-medium wrap-anywhere">{who}</span>
-      <time dateTime={group.createdAt} className="text-caption text-fg-secondary">
-        {format.dateTime(new Date(group.createdAt), 'dateTime')}
-      </time>
+    <header className="flex flex-col">
+      <div className="flex items-baseline gap-x-2">
+        <GithubMark className="size-3.5 shrink-0 self-center" />
+        {name}
+        {group.pullRequest ? <PullRequestLink pullRequest={group.pullRequest} /> : null}
+      </div>
+      {time}
     </header>
   );
 }

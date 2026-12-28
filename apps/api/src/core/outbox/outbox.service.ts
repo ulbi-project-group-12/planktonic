@@ -38,4 +38,25 @@ export class OutboxService {
     const valid = OUTBOX_EVENTS[type].payload.parse(payload) as Prisma.InputJsonValue;
     return this.repository.insert(tx, { type, payload: valid });
   }
+
+  /**
+   * `add` for many rows of one type in a single insert. The caller mints the ids (UUIDv7), so it
+   * can store each one next to its own row without matching the inserted rows back.
+   */
+  async addMany<Type extends OutboxEventType>(
+    tx: Prisma.TransactionClient,
+    type: Type,
+    rows: readonly { id: string; payload: OutboxPayload<Type> }[],
+  ): Promise<void> {
+    if ('$connect' in tx) throw new OutboxOutsideTransactionError();
+    const schema = OUTBOX_EVENTS[type].payload;
+    await this.repository.insertMany(
+      tx,
+      rows.map(({ id, payload }) => ({
+        id,
+        type,
+        payload: schema.parse(payload),
+      })),
+    );
+  }
 }

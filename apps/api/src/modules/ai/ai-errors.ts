@@ -107,6 +107,10 @@ export class AiEmbedResponseInvalidError extends Error {
     readonly problem: AiEmbedResponseProblem,
     readonly model: string,
     readonly tokens: number,
+    /** The places of the inputs whose own vector was refused; empty when the whole answer is bad. */
+    readonly inputs: readonly number[] = [],
+    /** The vectors of the other inputs, by place: paid for, and good to store. */
+    readonly usable: ReadonlyMap<number, readonly number[]> = new Map(),
   ) {
     super(`AI embedding response rejected (${problem}) from model ${model}`);
     this.name = 'AiEmbedResponseInvalidError';

@@ -1,6 +1,6 @@
 // Integration suite: specs in test/integration/ as *.int-spec.ts run on the UL-132 stand
 // (test/integration/support/stand.ts) against real Postgres and Redis: locally the services from
-// `pnpm services:up`, in CI the service containers of the `integration` job. Object storage
+// `pnpm services:up`, in CI the service containers of each `integration-shard` job. Object storage
 // (UL-260) is the SeaweedFS of the same stand; storage.int-spec.ts creates its bucket if missing.
 //
 //   DATABASE_URL=postgresql://app:app_dev_password@127.0.0.1:55432/app_test \
@@ -74,6 +74,9 @@ export default defineConfig({
       LIVEKIT_API_KEY: 'integration-test-key',
       LIVEKIT_API_SECRET: 'integration-test-only-livekit-secret',
       LIVEKIT_ROOM_PREFIX: 'int-test',
+      // Stage 2 voice protocol (UL-767, ADR-0010): integration suite signs generation identities;
+      // stage 1 (`legacy`) paths are covered by unit tests and protocol-specific integration cases.
+      VOICE_ACCESS_PROTOCOL: 'generation',
       // System settings (UL-545): a short snapshot TTL, so the spec of a lost settings:changed
       // message waits seconds, not the production 30.
       SETTINGS_SNAPSHOT_MAX_AGE_SECONDS: '5',

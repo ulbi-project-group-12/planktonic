@@ -551,13 +551,20 @@ describe('POST …/tasks/:taskKey/move (UL-295)', () => {
       // The card leaves its column for the neighbour naming, as a dragged card does.
       const others = target.tasks.filter(({ id }) => id !== moving.id);
       const slot = Math.floor(rng() * (others.length + 1));
+      const before = others[slot - 1];
+      const after = others[slot];
 
       const response = await moveTask(workspace.slug, moving.key, {
         toColumnId: target.id,
-        beforeId: others[slot - 1]?.id ?? null,
-        afterId: others[slot]?.id ?? null,
+        beforeId: before?.id ?? null,
+        afterId: after?.id ?? null,
       });
-      expect(response.status, `move ${String(step)} of ${moving.key}`).toBe(200);
+      const move = `move ${String(step)} of ${moving.key}`;
+      expect(response.status, move).toBe(200);
+      // Nobody else moves here, so the neighbours still stand where the board showed them.
+      const { position } = MoveTaskResponseSchema.parse(await response.json());
+      if (before) expect(position > before.position, `${move}: after its neighbour`).toBe(true);
+      if (after) expect(position < after.position, `${move}: before its neighbour`).toBe(true);
     }
 
     const board = await readBoard(workspace.slug);

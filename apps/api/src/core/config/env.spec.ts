@@ -70,6 +70,7 @@ describe('validateEnv', () => {
       QUEUE_DEBUG: false,
       ...S3_PARSED,
       WORKER_SHUTDOWN_TIMEOUT_MS: 25_000,
+      VOICE_ACCESS_PROTOCOL: 'legacy',
     });
   });
 
@@ -107,6 +108,7 @@ describe('validateEnv', () => {
       QUEUE_DEBUG: false,
       ...S3_PARSED,
       WORKER_SHUTDOWN_TIMEOUT_MS: 25_000,
+      VOICE_ACCESS_PROTOCOL: 'legacy',
     });
   });
 
@@ -1037,6 +1039,30 @@ describe('voice room settings (UL-441)', () => {
   });
 });
 
+describe('VOICE_ACCESS_PROTOCOL (UL-767)', () => {
+  it('defaults to legacy when unset or empty', () => {
+    expect(validateEnv({ DATABASE_URL, REDIS_URL }).VOICE_ACCESS_PROTOCOL).toBe('legacy');
+    expect(
+      validateEnv({ DATABASE_URL, REDIS_URL, VOICE_ACCESS_PROTOCOL: '' }).VOICE_ACCESS_PROTOCOL,
+    ).toBe('legacy');
+  });
+
+  it('accepts legacy and generation', () => {
+    for (const protocol of ['legacy', 'generation'] as const) {
+      expect(
+        validateEnv({ DATABASE_URL, REDIS_URL, VOICE_ACCESS_PROTOCOL: protocol })
+          .VOICE_ACCESS_PROTOCOL,
+      ).toBe(protocol);
+    }
+  });
+
+  it('refuses any other value and never echoes it', () => {
+    const message = errorOf({ DATABASE_URL, REDIS_URL, VOICE_ACCESS_PROTOCOL: 'secret-typo' });
+    expect(message).toContain('VOICE_ACCESS_PROTOCOL');
+    expect(message).not.toContain('secret-typo');
+  });
+});
+
 describe('validateEnv: object storage (UL-260)', () => {
   const base = { DATABASE_URL, REDIS_URL, ...S3_ENV };
 
@@ -1242,6 +1268,28 @@ describe('GitHub App (UL-312)', () => {
     expect(message).toContain(`${name}: is required together with the other GITHUB_APP_*`);
     expect(message).not.toContain(keyBody);
     expect(message).not.toContain(app.GITHUB_APP_WEBHOOK_SECRET);
+  });
+
+  describe('client id and secret (UL-313)', () => {
+    const connect = {
+      GITHUB_APP_CLIENT_ID: 'Iv23unit313',
+      GITHUB_APP_CLIENT_SECRET: 'unit-client-secret-313',
+    };
+
+    it('are optional: the App starts without them', () => {
+      const env = validateEnv({ DATABASE_URL, REDIS_URL, ...app, GITHUB_APP_CLIENT_ID: '' });
+      expect(env.GITHUB_APP_CLIENT_ID).toBeUndefined();
+      expect(validateEnv({ DATABASE_URL, REDIS_URL, ...app, ...connect })).toMatchObject(connect);
+    });
+
+    it.each([...Object.keys(connect), ...Object.keys(app)])(
+      'are refused without %s, naming it and printing no value',
+      (name) => {
+        const message = errorOf({ DATABASE_URL, REDIS_URL, ...app, ...connect, [name]: '' });
+        expect(message).toContain(`${name}: is required to connect GitHub repositories`);
+        expect(message).not.toContain(connect.GITHUB_APP_CLIENT_SECRET);
+      },
+    );
   });
 
   it.each([

@@ -5,7 +5,7 @@
 // `X-Hub-Signature` is never accepted.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-const SIGNATURE_HEADER = /^sha256=([0-9a-f]{64})$/i;
+export const SIGNATURE_HEADER = /^sha256=([0-9a-f]{64})$/i;
 
 /**
  * Whether `header` is the signature of `rawBody` under `secret`. The comparison runs in constant

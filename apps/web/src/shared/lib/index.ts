@@ -1,4 +1,4 @@
-export { cn } from './utils';
+export { cn, MOVED_PRESS_GUARD_MS } from './utils';
 export { copyTextToClipboard } from './copy-text';
 export { uuidv7 } from './uuidv7';
 export { getRequestOrigin } from './request-origin';

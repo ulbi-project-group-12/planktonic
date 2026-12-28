@@ -15,7 +15,7 @@ import { AiRequestsService } from './ai-requests.service.js';
 import type { AiScopeAccess, ResolvedAiScope } from './ai-scope-access.js';
 import type { ProviderGate } from './provider-gate.js';
 
-function setup() {
+function setup(settings = settingsStub()) {
   const rows = new Map<string, AiRequestRow>();
   const hits = new Map<string, number>();
   const insertOrFind = vi.fn((input: NewAiRequest) => {
@@ -52,18 +52,20 @@ function setup() {
     hits.set(key, count + 1);
     return Promise.resolve({ allowed: true, retryAfterMs: 0 });
   });
+  const add = vi.fn();
+  const peek = vi.fn().mockResolvedValue({ allowed: true });
   const service = new AiRequestsService(
     repository,
     { resolve, canStillRead } as unknown as AiScopeAccess,
     {} as RealtimePublisher,
     {} as AiCancelBus,
     { consume } as unknown as RateLimiter,
-    settingsStub(),
-    {} as Queue<AiGenerateJob>,
-    { peek: () => Promise.resolve({ allowed: true }) } as unknown as ProviderGate,
+    settings,
+    { add } as unknown as Queue<AiGenerateJob>,
+    { peek } as unknown as ProviderGate,
     { forReader } as unknown as AiCitationAccess,
   );
-  return { service, resolve, consume, insertOrFind, forReader, canStillRead, rows };
+  return { service, resolve, consume, insertOrFind, forReader, canStillRead, rows, add, peek };
 }
 
 function body(): CreateAiRequest {
@@ -109,6 +111,39 @@ describe('AiRequestsService.createRequest limit (UL-385)', () => {
 
     await expect(service.createRequest(body(), 'user-1')).rejects.toMatchObject({ status: 404 });
     expect(consume).not.toHaveBeenCalled();
+  });
+});
+
+describe('AiRequestsService.createRequest and the switch ai.enabled (UL-868)', () => {
+  it('refuses a new request when the switch is off, spending and storing nothing', async () => {
+    const { service, consume, insertOrFind, add, peek } = setup(
+      settingsStub({ 'ai.enabled': false }),
+    );
+
+    await expect(service.createRequest(body(), 'user-1')).rejects.toMatchObject({
+      status: 503,
+      response: { code: 'ai.disabled' },
+    });
+    expect(peek).not.toHaveBeenCalled();
+    expect(consume).not.toHaveBeenCalled();
+    expect(insertOrFind).not.toHaveBeenCalled();
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it('still answers a retry of a stored request, and 404 for a scope out of sight', async () => {
+    let enabled = true;
+    const settings = settingsStub();
+    const get = settings.get.bind(settings);
+    settings.get = ((key: Parameters<typeof get>[0]) =>
+      key === 'ai.enabled' ? enabled : get(key)) as typeof settings.get;
+    const { service, resolve } = setup(settings);
+    const input = body();
+    const stored = await service.createRequest(input, 'user-1');
+    enabled = false;
+
+    await expect(service.createRequest(input, 'user-1')).resolves.toEqual(stored);
+    resolve.mockRejectedValueOnce(apiError(404, 'channel.not_found'));
+    await expect(service.createRequest(body(), 'user-1')).rejects.toMatchObject({ status: 404 });
   });
 });
 

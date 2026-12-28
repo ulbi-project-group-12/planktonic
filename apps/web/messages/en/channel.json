@@ -47,13 +47,17 @@
   "notificationLevel": {
     "title": "Channel notifications",
     "trigger": "Channel notifications: {level}",
+    "asProject": "As in the project",
     "all": "All",
     "mentions": "Mentions only",
     "none": "Nothing",
     "loadFailed": "Couldn't load the setting.",
     "retry": "Retry",
     "saveFailed": "Couldn't save the notification setting of “{channel}”",
-    "hint": "At “Nothing”, mentions still count in the channel badge and unread counter; only notifications stop."
+    "hint": "At “Nothing”, mentions still count in the channel badge and unread counter; only notifications stop.",
+    "fromChannel": "Set for this channel only.",
+    "fromProject": "Now “{level}”: that is the project’s setting.",
+    "fromDefault": "Now “{level}”: the default, nothing is set for the project."
   },
   "sidebar": {
     "label": "Project channels",

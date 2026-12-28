@@ -45,12 +45,15 @@ const pinRow: PinRow = {
     threadSeq: null,
     replyCount: 0,
     lastReplyAt: null,
+    kind: 'USER',
   },
 };
 
 function setup({ canPin = true, readable = true, created = true, removed = true } = {}) {
   const repository = {
-    pin: vi.fn<PinsRepository['pin']>().mockResolvedValue({ row: pinRow, created }),
+    pin: vi
+      .fn<PinsRepository['pin']>()
+      .mockResolvedValue({ row: pinRow, created, projectRepoId: null }),
     unpin: vi.fn<PinsRepository['unpin']>().mockResolvedValue(removed),
     list: vi.fn<PinsRepository['list']>().mockResolvedValue([pinRow]),
   };
@@ -60,7 +63,10 @@ function setup({ canPin = true, readable = true, created = true, removed = true 
     ),
     can: vi.fn<AccessService['can']>().mockResolvedValue(canPin),
   };
-  const realtime = { publishToChannel: vi.fn().mockResolvedValue(undefined) };
+  const realtime = {
+    publishToChannel: vi.fn().mockResolvedValue(undefined),
+    publishToPeople: vi.fn().mockResolvedValue(undefined),
+  };
   const service = new PinsService(
     repository as unknown as PinsRepository,
     access as unknown as AccessService,
@@ -128,6 +134,22 @@ describe('PinsService', () => {
     const pin = await service.pin(CHANNEL, MESSAGE, USER);
 
     expect(realtime.publishToChannel).toHaveBeenCalledWith(CHANNEL, 'pin:added', { pin });
+  });
+
+  it.each([
+    ['only while the channel is its notification channel', 'repo', 1],
+    ['to nobody once the repository is disconnected', null, 0],
+  ])('announces a pinned pull request message %s (UL-330)', async (_, projectRepoId, times) => {
+    const { service, repository, realtime } = setup();
+    const row = { ...pinRow, message: { ...pinRow.message, kind: 'GITHUB' as const } };
+    repository.pin.mockResolvedValue({ row, created: true, projectRepoId });
+
+    const pin = await service.pin(CHANNEL, MESSAGE, USER);
+
+    expect(pin.message.body).toBe('hello');
+    const sent = [{ channelId: CHANNEL, projectRepoId }, 'pin:added', { pin }];
+    expect(realtime.publishToPeople.mock.calls).toEqual(times === 1 ? [sent] : []);
+    expect(realtime.publishToChannel).not.toHaveBeenCalled();
   });
 
   it('announces nothing for a repeated pin or an unpin of a message that is not pinned', async () => {

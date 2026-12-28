@@ -5,6 +5,7 @@ import {
   BoardColumnsChangedEvent,
   type BoardResponse,
   TASK_MOVED_EVENT,
+  TASK_PULL_REQUESTS_CHANGED_EVENT,
   TASK_UPDATED_EVENT,
   TaskMovedEvent,
   TaskUpdatedEvent,
@@ -21,6 +22,7 @@ import {
   type AppSocket,
 } from '@/shared/api';
 import { applyBoardEvent, needsRead } from '../model/apply-board-event';
+import { applyTaskPullRequestsChanged } from './task-pull-requests';
 import { refreshMyTasks, refreshTaskQuery, taskKeys } from './tasks';
 
 /**
@@ -119,13 +121,18 @@ export function subscribeToTaskRealtime(
   const onBoardColumnsChanged = (payload: unknown) => {
     applyBoardColumnsChanged(queryClient, payload);
   };
+  const onPullRequestsChanged = (payload: unknown) => {
+    applyTaskPullRequestsChanged(queryClient, payload);
+  };
   socket.on(TASK_UPDATED_EVENT, onTaskUpdated);
   socket.on(TASK_MOVED_EVENT, onTaskMoved);
   socket.on(BOARD_COLUMNS_CHANGED_EVENT, onBoardColumnsChanged);
+  socket.on(TASK_PULL_REQUESTS_CHANGED_EVENT, onPullRequestsChanged);
   return () => {
     socket.off(TASK_UPDATED_EVENT, onTaskUpdated);
     socket.off(TASK_MOVED_EVENT, onTaskMoved);
     socket.off(BOARD_COLUMNS_CHANGED_EVENT, onBoardColumnsChanged);
+    socket.off(TASK_PULL_REQUESTS_CHANGED_EVENT, onPullRequestsChanged);
   };
 }
 

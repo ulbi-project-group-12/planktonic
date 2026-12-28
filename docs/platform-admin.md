@@ -84,6 +84,85 @@ back. Refusals are not recorded.
 lock that accepting an invite and creating a workspace take (ADR-0007 decision 1.3). A `grant` and an invite accepted at the same moment run one after the other: either the
 membership exists and `grant` refuses, or the role is set and the invite is refused.
 
+## Index a channel for the AI search
+
+Set the `EMBED_*` variables on a server only once every api and every worker there runs a version with
+UL-389. An older api leaves the text of a deleted or edited message in the index, and an older worker
+can drop the job that builds the windows around it again. See
+[after a rollback](#after-a-rollback-to-a-version-without-ul-389) if the versions did mix.
+
+The same CLI queues the indexing of one public or private channel (UL-387):
+
+```bash
+docker compose exec api node dist/cli.js ai reindex-channel <channel id> --reason "UL-600: pilot"
+```
+
+The command writes an outbox row and an audit record (`ai_index.reindex_channel`, the channel in
+`target_id`) in one transaction. The worker does the work in the background, sends message text to the
+embedding provider and logs how the job ended, with its counts unless it failed:
+
+- `DONE`: every message up to `upToSeq=N` was checked and is indexed. Newer ones may be in the index
+  too, so N is no upper bound of what was sent. When a message the job had already passed was edited or
+  deleted meanwhile, its old text is gone from the index, but the windows around it may still wait for
+  a job of their own. A message longer than 2000 characters is cut to that length, and the rest of it
+  is not in the index. An empty index is normal for a channel without text.
+- `PARTIAL`: `refused=N` pieces of text got no usable answer, or `unsettled=N` changed at every try, or
+  a worker with another model wrote rows meanwhile. The rest is indexed. Run the command again. Every
+  run sends the refused pieces again, and they count against the daily limit (`AI_SHARED_EMBED_TPD`)
+  each time, so do not repeat it when the log shows the same pieces refused for the same reason.
+- failed: pieces were refused and nothing of the channel is indexed with the current model, or 20 were
+  refused on one page of 50 windows. Look at the worker's log first: the lines with
+  `no usable vector for the chunks` name the pieces and the reason: the HTTP status when the request
+  failed, or what was wrong with the answer, such as `no_direction` for a vector of zeros. The same
+  reason for all of them points to `AI_EMBED_MODEL` or the provider; otherwise the texts
+  themselves may be at fault. Run the command again once the cause is gone.
+- `SKIPPED`: the channel was deleted meanwhile.
+- `DISABLED`: the worker saw AI switched off (`ai.enabled`) while the job ran. It makes no more calls;
+  text that earlier calls sent stays sent. When it had seen that before the job started, or the
+  `EMBED_*` variables are missing, nothing is sent and no line with counts is logged. Run the command
+  again later.
+
+Switching AI off normally reaches the worker within 2 seconds, through Redis. If that notice is lost,
+the worker can go on sending for up to 60 seconds: its copy of the system settings counts for that long
+after it was read. When the copy is older and cannot be read again, the job waits and sends nothing
+(`nothing more is sent` in the log).
+
+A deleted message, or the old text of an edited one, leaves the index at once, and the worker builds the
+windows around it again. If AI was off at that moment, run the command for the channel once it is on.
+
+Running the command twice is safe: windows that did not change are not sent again.
+
+After a change of `AI_EMBED_MODEL` or `EMBED_BASE_URL` everything has to be sent, and paid for, again;
+until then the search does not find the old rows. Stop every worker with the old settings first, then
+run the command for each channel. An old worker that still runs can overwrite new rows even after
+`DONE`. If that may have happened, run the command once more after it has stopped.
+
+Direct and group conversations are
+refused (`ai_index.channel_not_indexed`), an unknown id too (`ai_index.channel_not_found`). Text that
+somebody forwarded from such a conversation to a channel is not sent either, only the note on it. The
+same goes for text whose source channel no longer exists; if it was indexed before that, run the
+command for the channel it was forwarded to.
+
+### After a rollback to a version without UL-389
+
+This also holds for a deploy during which old and new versions ran side by side while something was
+indexed. Messages that were edited or deleted through an old api still have their old text in
+`ai_chunks`, and going back to the newer version does not remove it: deleting such a message again
+changes nothing. Once every api and every worker runs the newer version, with AI switched on and the
+`EMBED_*` variables set, run the command for every indexed channel. These are the channels
+with rows and those the command was run for, as a small one may have lost its only rows:
+
+```sql
+SELECT channel_id::text FROM ai_chunks WHERE channel_id IS NOT NULL
+UNION
+SELECT target_id FROM audit_log WHERE action = 'ai_index.reindex_channel';
+```
+
+The run compares every window with the live messages. It deletes the rows whose text is gone, replaces
+the changed ones and builds what a dropped job left out; what did not change is not sent again. The
+old text is out for certain only when the job has ended `DONE` or `PARTIAL`: a changed row stays until
+its new text has been sent. A run that ends `DISABLED` or fails proves nothing, so run it again.
+
 ## Locally
 
 With `pnpm services:up` and the root `.env`, after `pnpm --filter @app/api build`:

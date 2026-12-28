@@ -168,7 +168,10 @@ describe('reconnect catch-up integration (UL-186)', () => {
       },
       { timeout: SYNCING_MIN_VISIBLE_MS + 1000 },
     );
-    expect(queryClient.getQueryState(channelListKey)?.isInvalidated).toBe(false);
+    // The list was cached before the first connect, so it may have missed an event (UL-845).
+    expect(queryClient.getQueryState(channelListKey)?.isInvalidated).toBe(true);
+    // As good as read again, so the reconnect below is what has to mark it.
+    queryClient.setQueryData(channelListKey, []);
 
     act(() => {
       transport.drop();
