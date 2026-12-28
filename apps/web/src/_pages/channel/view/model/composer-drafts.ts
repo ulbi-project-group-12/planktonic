@@ -578,6 +578,24 @@ export function confirmFromFeed(channelId: string, message: MessageResponse): vo
 }
 
 /**
+ * The server has answered a send with its message, which the feed does not show yet. From here on the
+ * key alone confirms it, as for any other send: the message may be edited or deleted before the feed
+ * is read (UL-1051).
+ */
+export function noteSendAnswered(channelId: string, clientMsgId: string): void {
+  const row = getPendingChannelSend(channelId, clientMsgId);
+  if (row?.draft === undefined) return;
+  composerDraftsStore.setState(({ pendingSends }) => ({
+    pendingSends: {
+      ...pendingSends,
+      [channelId]: (pendingSends[channelId] ?? []).map((other) =>
+        other === row ? { ...row, draft: undefined } : other,
+      ),
+    },
+  }));
+}
+
+/**
  * The key of a send went out with the other text of its scheduled message (UL-1051), so this text was
  * never sent. It goes back to the field if that is empty, with its mentions, and the row goes. What
  * was typed or added there meanwhile is left alone: then the row stays, failed for good, with the

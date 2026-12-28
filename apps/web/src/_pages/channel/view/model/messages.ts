@@ -64,6 +64,7 @@ import {
   getPendingChannelSend,
   giveBackUnsent,
   hasPendingChannelSend,
+  noteSendAnswered,
   removePendingChannelSend,
 } from './composer-drafts';
 import {
@@ -1153,6 +1154,8 @@ export function useSendMessage() {
         const hasCanonical = committed || isExactMessageInCache(queryClient, queryKey, message);
         if (hasCanonical) {
           confirmPendingChannelSend(variables.channelId, message.clientMsgId);
+        } else {
+          noteSendAnswered(variables.channelId, message.clientMsgId);
         }
       },
       onError: (error, variables, stamp) => {
