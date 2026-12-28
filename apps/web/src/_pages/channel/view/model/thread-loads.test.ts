@@ -17,6 +17,7 @@ import {
 import { startTestSession } from '@/shared/lib/testing';
 import { noteMessageChange, READ_CHANGES_LIMIT, readUnderWay } from './message-copies';
 import { appendTaskToMessage, applyTaskCreatedEvent } from './messages';
+import { applyReactionChangedEvent } from './reactions';
 import {
   applyAnswer,
   catchUpThread,
@@ -231,6 +232,23 @@ function createWorld(total: number) {
       });
       void appendTaskToMessage(queryClient, CHANNEL, ROOT, TASK);
     },
+    /** Somebody reacts to the root. */
+    reactToRoot: () => {
+      applyReactionChangedEvent(
+        queryClient,
+        CHANNEL,
+        {
+          channelId: CHANNEL,
+          messageId: ROOT,
+          actorId: idOf(9, 2),
+          emoji: '👍',
+          added: true,
+          actorReacted: true,
+          reactions: [{ emoji: '👍', count: 1 }],
+        },
+        idOf(9, 1),
+      );
+    },
     /** The task of the root is deleted; the thread hears nothing. */
     removeTask: () => {
       const { tasks, ...rest } = root;
@@ -371,6 +389,16 @@ describe.each(LOADS)('$name', ({ total, at, prepare, load }) => {
       change: (world: World) => {
         world.makeTask();
         world.editRoot();
+      },
+    },
+    {
+      // The panel shows no chips: a reaction only must not disturb the read or the task.
+      what: 'a task made from the root and a reaction to it',
+      change: (world: World) => {
+        world.reactToRoot();
+        world.makeTask();
+        world.reactToRoot();
+        expect(world.requests).toHaveLength(1);
       },
     },
   ])('keeps $what that comes while it is on its way', async ({ change }) => {

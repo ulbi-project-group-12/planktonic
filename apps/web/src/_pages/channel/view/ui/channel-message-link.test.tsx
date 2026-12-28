@@ -25,6 +25,7 @@ import {
   returnToLatestMessages,
 } from '../model/messages';
 import { getNewMessagesStore } from '../model/new-messages';
+import { applyReactionChangedEvent } from '../model/reactions';
 import { unreadWindowsKey } from '../model/unread-window';
 import { ChannelMessages } from './channel-messages';
 
@@ -1350,6 +1351,45 @@ describe('a link to a message of the channel (UL-859)', () => {
       }
       expect(screen.queryByText('edited 36 v3')).not.toBeInTheDocument();
       expect(screen.getByText('foreign 37')).toBeInTheDocument();
+    });
+
+    it('opens the window with the reactions that came meanwhile (UL-903)', async () => {
+      const { channelId, asked, byId } = await serveChannel({ count: 80, liveFrom: 41 });
+      const view = open(channelId);
+      await screen.findByText('foreign 80');
+      const { held, release } = gate();
+      byId.held = held;
+      view.go(38);
+      await waitFor(() => {
+        expect(asked.byId).toHaveLength(1);
+      });
+      act(() => {
+        applyReactionChangedEvent(
+          view.queryClient,
+          channelId,
+          {
+            channelId,
+            messageId: idOf(38),
+            actorId: uuidv7(),
+            emoji: '👍',
+            added: true,
+            actorReacted: true,
+            reactions: [{ emoji: '👍', count: 7 }],
+          },
+          undefined,
+        );
+      });
+      release();
+      expect(await screen.findByText('foreign 38')).toBeInTheDocument();
+      const [window] = view.queryClient.getQueriesData<{
+        pages: { messages: MessageResponse[] }[];
+      }>({
+        queryKey: unreadWindowsKey(channelId),
+      });
+      const rows = window?.[1]?.pages.flatMap((page) => page.messages) ?? [];
+      expect(rows.find((row) => row.id === idOf(38))?.reactions).toEqual([
+        { emoji: '👍', count: 7, mine: false },
+      ]);
     });
 
     it('keeps the threads of messages that are edited meanwhile', async () => {
