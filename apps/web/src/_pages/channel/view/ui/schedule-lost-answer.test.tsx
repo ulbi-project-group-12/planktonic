@@ -1,4 +1,4 @@
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -8,16 +8,24 @@ import {
   type MessageResponse,
   type ScheduledMessageResponse,
 } from '@app/contracts';
-import { getScheduledMessagesListQueryKey, signOut } from '@/shared/api';
+import {
+  getScheduledMessagesListQueryKey,
+  sessionStore,
+  setRefreshHandler,
+  signOut,
+} from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { holdAnswer, renderWithApi, startTestSession } from '@/shared/lib/testing';
 import * as toastModule from '@/shared/ui/toast';
 import {
   getPendingChannelSend,
+  getScheduleAttempt,
+  notePublishedKeys,
   requestToName,
   resetComposerDrafts,
   setChannelDraft,
   setChannelMentions,
+  useIsKeyPublished,
 } from '../model/composer-drafts';
 import { messagesQueryKey } from '../model/messages';
 import { MessageComposer } from './message-composer';
@@ -939,6 +947,76 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
     expect(api.sends[0]?.clientMsgId).not.toBe(api.posts[0]?.clientMsgId);
   });
 
+  it('forgets the doubt together with the text when the server ends the session', async () => {
+    startTestSession();
+    const api = fakeServer();
+    const toasts = spyOnToasts();
+    const user = userEvent.setup();
+    renderWithApi(composer());
+    await leaveInDoubt(user, api, toasts, { stored: true });
+
+    // The refresh was refused, and the same person signs in again.
+    act(() => {
+      sessionStore.setState({ accessToken: undefined });
+    });
+    expect(field()).toHaveValue('');
+    act(startTestSession);
+    expect(field()).toHaveValue('');
+    expect(getScheduleAttempt(CHANNEL)).toBeUndefined();
+  });
+
+  it.each([
+    ['Send', 'The message was not sent', 5_000],
+    ['Schedule', 'Could not confirm that the message is scheduled', 35_000],
+  ])(
+    'ends %s in time when a token refresh waits for another tab, and keeps text and doubt',
+    async (action, title, limit) => {
+      startTestSession();
+      const api = fakeServer();
+      const toasts = spyOnToasts();
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderWithApi(composer());
+      await leaveInDoubt(user, api, toasts, { stored: false });
+      let refreshed: (result: 'refreshed') => void = () => undefined;
+      setRefreshHandler(
+        () =>
+          new Promise((resolve) => {
+            refreshed = resolve;
+          }),
+      );
+      api.next.push(() => refusal(401, 'auth.unauthorized'));
+      api.list = () => refusal(401, 'auth.unauthorized');
+      const said = toasts.titles().length;
+      if (action === 'Send') await user.click(sendButton());
+      else await pickTime(user);
+      await waitFor(() => {
+        expect(api.posts).toHaveLength(2);
+      });
+      expect(getScheduleAttempt(CHANNEL)?.busy).not.toBe(false);
+      await act(() => vi.advanceTimersByTimeAsync(limit + 1_000));
+
+      expect(toasts.titles().slice(said)).toEqual([title]);
+      expect(field()).toHaveValue('Helo later');
+      expect(getScheduleAttempt(CHANNEL)).toMatchObject({
+        clientMsgId: api.posts[0]?.clientMsgId,
+        busy: false,
+      });
+      // The other tab is done at last: the abandoned request does not go out after all.
+      refreshed('refreshed');
+      await settle();
+      expect(api.posts).toHaveLength(2);
+      await user.click(sendButton());
+      await waitFor(() => {
+        expect(api.sends).toHaveLength(1);
+      });
+      expect(api.sends[0]?.clientMsgId).toBe(api.posts[0]?.clientMsgId);
+    },
+  );
+
   it.each([
     ['the list check', 'list', 200],
     ['the question before Send, stored', 'question', 201],
@@ -1104,6 +1182,21 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
       expect(question()?.textContent.replace(/\s/g, ' ')).toContain(time.replace(/\s/g, ' '));
     });
 
+    it('names no time when every requested time has passed', async () => {
+      const api = fakeServer();
+      const toasts = spyOnToasts();
+      const user = userEvent.setup();
+      renderWithApi(page());
+      await leaveInDoubt(user, api, toasts, { stored: false });
+      const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 2 * 60 * 60 * 1000);
+      onTestFinished(() => {
+        now.mockRestore();
+      });
+      await user.type(field(), '!{Enter}');
+      await screen.findByRole('dialog', { name: 'Send this one anyway?' });
+      expect(question()).toHaveTextContent('may still go out: “Helo later”');
+    });
+
     it('names the other text when the present one was requested too, with names, not ids', async () => {
       const api = fakeServer();
       const toasts = spyOnToasts();
@@ -1176,13 +1269,21 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
           });
         });
       };
+      const showNothing = () => {
+        act(() => {
+          queryClient.setQueryData(messagesQueryKey(CHANNEL), {
+            pages: [{ messages: [], hasMore: false }],
+            pageParams: [null],
+          });
+        });
+      };
       const readAgain = () =>
         act(() =>
           queryClient.invalidateQueries({
             queryKey: getScheduledMessagesListQueryKey({ channelId: CHANNEL }),
           }),
         );
-      return { api, user, showMessageOf, readAgain };
+      return { api, user, showMessageOf, showNothing, readAgain };
     }
 
     it('offers only Delete', async () => {
@@ -1204,6 +1305,52 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
         expect(screen.getByRole('button', { name })).toBeDisabled();
       }
       expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
+    });
+
+    it('remembers that it is out when its page leaves the loaded feed, for this session', async () => {
+      startTestSession();
+      const { user, showMessageOf, showNothing } = await openPanel();
+      await user.click(screen.getByRole('button', { name: 'Close' }));
+      showMessageOf(USER);
+      showNothing();
+      await user.click(await screen.findByRole('button', { name: /1 scheduled/ }));
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
+      });
+      act(() => {
+        sessionStore.setState({ accessToken: undefined });
+      });
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Edit' })).toBeEnabled();
+      });
+    });
+
+    it('remembers a bounded number of keys, the latest ones', () => {
+      const isKnown = (key: string) => {
+        const { result, unmount } = renderHook(() => useIsKeyPublished(CHANNEL, key));
+        unmount();
+        return result.current;
+      };
+      notePublishedKeys(CHANNEL, ['first', 'second']);
+      expect(isKnown('first')).toBe(true);
+      notePublishedKeys(
+        CHANNEL,
+        Array.from({ length: 1_999 }, (_, index) => `key-${String(index)}`),
+      );
+      expect(isKnown('first')).toBe(false);
+      expect(isKnown('second')).toBe(true);
+    });
+
+    it('lets the time dialog be closed: only its confirm button is off', async () => {
+      const { user, showMessageOf } = await openPanel();
+      await user.click(await screen.findByRole('button', { name: 'Reschedule' }));
+      const dialog = await screen.findByRole('dialog', { name: 'Reschedule message' });
+      showMessageOf(USER);
+      await waitFor(() => {
+        expect(within(dialog).getByRole('button', { name: 'Reschedule' })).toBeDisabled();
+      });
+      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog', { name: 'Reschedule message' })).toBeNull();
     });
 
     it('says nothing about an ordinary one that has just been sent', async () => {

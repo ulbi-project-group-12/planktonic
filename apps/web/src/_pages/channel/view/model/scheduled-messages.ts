@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 import { type InfiniteData, useQueryClient } from '@tanstack/react-query';
 import {
   SCHEDULED_MESSAGE_MAX_DAYS_AHEAD,
@@ -12,6 +12,7 @@ import {
   getSocket,
   type MessagesList200,
   registerCatchUp,
+  RequestTimeoutError,
   scheduledMessagesCreate,
   scheduledMessagesList,
   useAuthMe,
@@ -21,12 +22,39 @@ import {
   useScheduledMessagesSendNow,
   useScheduledMessagesUpdate,
 } from '@/shared/api';
-import type { ScheduleAttempt } from './composer-drafts';
+import { notePublishedKeys, type ScheduleAttempt } from './composer-drafts';
 import { messagesQueryKey } from './messages';
 import { classifySendError, keyOf, OfflineError } from './outgoing-messages';
 
 /** How long a check of a scheduling whose answer was lost may take. */
 const CHECK_TIMEOUT_MS = 5_000;
+const SCHEDULE_TIMEOUT_MS = 30_000;
+
+/**
+ * Ends the wait for `request` after `limitMs`, whatever it waits for. The limit of `apiFetch` covers
+ * each attempt but not the token refresh between them, and that may wait for another tab without an
+ * end; the draft can be neither sent nor scheduled until then. An abandoned request sends nothing
+ * more: its signal is aborted.
+ */
+async function withinTime<T>(
+  limitMs: number,
+  request: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      const timeout = new RequestTimeoutError();
+      reject(timeout);
+      controller.abort(timeout);
+    }, limitMs);
+  });
+  try {
+    return await Promise.race([request(controller.signal), limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * Scheduled messages of one channel (UL-201), the author's own. The list is read on open and
@@ -67,30 +95,35 @@ export function useChannelScheduledMessages(channelId: string) {
 }
 
 /**
- * Whether the loaded feed has the author's own message under this key. A scheduled one with that key
- * never goes out any more: it was stored after an ordinary send had used the key (UL-1039), or has
- * just been sent and leaves the list.
+ * Notes the keys of the user's own messages in the channel's feed (`useIsKeyPublished`). A scheduled
+ * message with such a key never goes out any more: it was stored after an ordinary send had used the
+ * key (UL-1039), or has just been sent and leaves the list.
  */
-export function useIsMessageOut(channelId: string, clientMsgId: string): boolean {
+export function useNotePublishedKeys(channelId: string): void {
   const queryClient = useQueryClient();
   const userId = useAuthMe().data?.id;
-  const subscribe = useCallback(
-    (onChange: () => void) => queryClient.getQueryCache().subscribe(onChange),
-    [queryClient],
-  );
-  return useSyncExternalStore(
-    subscribe,
-    () =>
-      queryClient
-        .getQueryData<InfiniteData<MessagesList200>>(messagesQueryKey(channelId))
-        ?.pages.some((page) =>
-          page.messages.some(
-            (message) =>
-              message.authorId === userId && keyOf(message.clientMsgId) === keyOf(clientMsgId),
-          ),
-        ) ?? false,
-    () => false,
-  );
+  useEffect(() => {
+    if (userId === undefined) return undefined;
+    let seen: InfiniteData<MessagesList200> | undefined;
+    const note = () => {
+      const feed = queryClient.getQueryData<InfiniteData<MessagesList200>>(
+        messagesQueryKey(channelId),
+      );
+      if (feed === seen) return;
+      seen = feed;
+      const own = (feed?.pages ?? [])
+        .flatMap((page) => page.messages)
+        .filter((message) => message.authorId === userId);
+      notePublishedKeys(
+        channelId,
+        own.map((message) => message.clientMsgId),
+      );
+    };
+    note();
+    return queryClient.getQueryCache().subscribe((event) => {
+      if (event.type === 'updated') note();
+    });
+  }, [channelId, queryClient, userId]);
 }
 
 /**
@@ -108,8 +141,8 @@ export function useIsLeftOver(channelId: string, isOut: boolean): boolean {
     const reads = () => queryClient.getQueryState(queryKey)?.dataUpdateCount ?? 0;
     const before = reads();
     // Not the promise of the read below: if that one fails, the next good one counts.
-    const unsubscribe = queryClient.getQueryCache().subscribe(() => {
-      if (reads() > before) setReadAgain(true);
+    const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+      if (event.type === 'updated' && reads() > before) setReadAgain(true);
     });
     // Drops a read that is under way: it may have been asked for before the message.
     void queryClient.invalidateQueries({ queryKey });
@@ -138,7 +171,9 @@ export function useScheduleMessage(channelId: string) {
       networkMode: 'always',
       mutationFn: async ({ channelId: id, data }) => {
         if (!navigator.onLine) throw new OfflineError();
-        return scheduledMessagesCreate(id, data);
+        return withinTime(SCHEDULE_TIMEOUT_MS, (signal) =>
+          scheduledMessagesCreate(id, data, { signal }),
+        );
       },
       // Not awaited: the author hears the outcome without waiting for the list.
       onSettled: () => {
@@ -169,7 +204,9 @@ export async function findInScheduledList(
   clientMsgId: string,
 ): Promise<ScheduledMessageResponse | undefined> {
   try {
-    const list = await scheduledMessagesList({ channelId }, { timeoutMs: CHECK_TIMEOUT_MS });
+    const list = await withinTime(CHECK_TIMEOUT_MS, (signal) =>
+      scheduledMessagesList({ channelId }, { signal }),
+    );
     return list.scheduledMessages.find((item) => keyOf(item.clientMsgId) === keyOf(clientMsgId));
   } catch {
     return undefined;
@@ -189,10 +226,12 @@ export async function askForScheduled(
   { clientMsgId, requests }: ScheduleAttempt,
 ): Promise<ScheduledMessageResponse | undefined> {
   try {
-    return await scheduledMessagesCreate(
-      channelId,
-      { clientMsgId, body: requests[0]?.body ?? '-', sendAt: new Date(0).toISOString() },
-      { timeoutMs: CHECK_TIMEOUT_MS },
+    return await withinTime(CHECK_TIMEOUT_MS, (signal) =>
+      scheduledMessagesCreate(
+        channelId,
+        { clientMsgId, body: requests[0]?.body ?? '-', sendAt: new Date(0).toISOString() },
+        { signal },
+      ),
     );
   } catch (error) {
     if (getApiErrorCode(error)?.code === 'scheduled_message.send_at_invalid') return undefined;

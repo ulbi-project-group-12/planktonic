@@ -54,6 +54,8 @@ interface ComposerDraftsState {
   /** Backup of sends that have not been confirmed by the server yet. Kept outside the query cache
    * so a failed or pending send can be restored even if the channel page is evicted from the cache. */
   pendingSends: Record<string, OutgoingMessage[]>;
+  /** Keys of the user's own messages seen in the feeds (`<channelId>:<key>`), the oldest first. */
+  publishedKeys: ReadonlySet<string>;
 }
 
 const composerDraftsStore = createStore<ComposerDraftsState>()(() => ({
@@ -61,6 +63,7 @@ const composerDraftsStore = createStore<ComposerDraftsState>()(() => ({
   mentions: {},
   scheduleAttempts: {},
   pendingSends: {},
+  publishedKeys: new Set(),
 }));
 
 /**
@@ -410,6 +413,34 @@ export function setScheduleAttempt(draftKey: string, attempt: ScheduleAttempt | 
   composerDraftsStore.setState((state) => ({
     scheduleAttempts: { ...state.scheduleAttempts, [draftKey]: attempt },
   }));
+}
+
+/** More than anybody sends in a session; it only keeps the memory bounded. */
+const PUBLISHED_KEYS_MAX = 2_000;
+
+const publishedKey = (channelId: string, clientMsgId: string) =>
+  `${channelId}:${keyOf(clientMsgId)}`;
+
+/**
+ * Remembers that these keys are messages of the channel: the feed keeps only some of its pages, but
+ * a key once used stays used. Kept here to go with the session.
+ */
+export function notePublishedKeys(channelId: string, clientMsgIds: readonly string[]): void {
+  const { publishedKeys } = composerDraftsStore.getState();
+  const added = clientMsgIds
+    .map((clientMsgId) => publishedKey(channelId, clientMsgId))
+    .filter((key) => !publishedKeys.has(key));
+  if (added.length === 0) return;
+  composerDraftsStore.setState({
+    publishedKeys: new Set([...publishedKeys, ...added].slice(-PUBLISHED_KEYS_MAX)),
+  });
+}
+
+/** Whether a message with this key has been seen in the channel in this session. */
+export function useIsKeyPublished(channelId: string, clientMsgId: string): boolean {
+  return useStore(composerDraftsStore, (state) =>
+    state.publishedKeys.has(publishedKey(channelId, clientMsgId)),
+  );
 }
 
 const NO_MENTIONS: readonly MentionPick[] = [];

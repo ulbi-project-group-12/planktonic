@@ -463,7 +463,8 @@ export function MessageComposer({
       setQuestion({
         isShown: true,
         text: named?.text.trim() ?? '',
-        time: named ? sendTime(named) : '',
+        // A time that has passed is no longer the time it would go out.
+        time: named && Date.parse(named.sendAt) > Date.now() ? sendTime(named) : '',
       });
     }
   };
@@ -897,7 +898,9 @@ export function MessageComposer({
         }}
       >
         <Typography className="wrap-anywhere line-clamp-6">
-          {tSchedule('sendAnywayText', { time: question.time, text: question.text })}
+          {question.time === ''
+            ? tSchedule('sendAnywayTextNoTime', { text: question.text })
+            : tSchedule('sendAnywayText', { time: question.time, text: question.text })}
         </Typography>
       </Modal>
       {filesAllowed ? (

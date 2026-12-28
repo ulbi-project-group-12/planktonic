@@ -22,10 +22,11 @@ import {
   useChannelScheduledMessages,
   useDeleteScheduledMessage,
   useIsLeftOver,
-  useIsMessageOut,
+  useNotePublishedKeys,
   useSendScheduledMessageNow,
   useUpdateScheduledMessage,
 } from '../model/scheduled-messages';
+import { useIsKeyPublished } from '../model/composer-drafts';
 import {
   decodeMentions,
   encodeMentions,
@@ -49,6 +50,8 @@ export function ScheduledMessagesPanel({
 }) {
   const t = useTranslations('chat.schedule');
   const list = useChannelScheduledMessages(channelId);
+  // Here and not in the row: the message may leave the loaded feed before the list is opened.
+  useNotePublishedKeys(channelId);
   const members = useWorkspaceMembers(workspaceSlug);
   const me = useAuthMe();
   const currentUserId = me.data?.id;
@@ -134,7 +137,7 @@ function ScheduledMessageItem({
   const overLimit = encoded.length > MESSAGE_BODY_MAX_LENGTH;
   // Its key is a message of the channel already (UL-1039): it will not go out again, whatever is
   // written in it now, so only Delete is left.
-  const isOut = useIsMessageOut(channelId, item.clientMsgId);
+  const isOut = useIsKeyPublished(channelId, item.clientMsgId);
   const isLeftOver = useIsLeftOver(channelId, isOut);
   const busy =
     item.status === 'sending' || update.isPending || sendNow.isPending || remove.isPending;
@@ -289,7 +292,8 @@ function ScheduledMessageItem({
         title={t('moveTitle')}
         confirmLabel={t('move')}
         initial={new Date(item.sendAt)}
-        pending={update.isPending || isOut}
+        pending={update.isPending}
+        confirmDisabled={isOut}
         error={update.isError ? errorText(update.error) : undefined}
         onConfirm={(sendAt) => {
           update.mutate(

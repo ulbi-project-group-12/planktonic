@@ -17,6 +17,8 @@ interface ScheduleTimeDialogProps {
   /** The time the picker opens on; an hour from now when absent or already past. */
   initial?: Date;
   pending?: boolean;
+  /** The time can no longer be set; the dialog can still be closed. */
+  confirmDisabled?: boolean;
   /** The server's refusal, if the last attempt failed. */
   error?: string;
   onConfirm: (sendAt: Date) => void;
@@ -37,6 +39,7 @@ function ScheduleTimeForm({
   confirmLabel,
   initial,
   pending = false,
+  confirmDisabled = false,
   error,
   onConfirm,
   onClose,
@@ -61,7 +64,7 @@ function ScheduleTimeForm({
       title={title}
       primaryAction={{
         label: confirmLabel,
-        disabled: pending,
+        disabled: pending || confirmDisabled,
         onClick: () => {
           const picked = fromLocalInputValue(value);
           const valid = picked !== null && isValidSendAt(picked, new Date());
