@@ -211,6 +211,8 @@ export const ERROR_MESSAGES = {
   'decision.write_forbidden': 'Decision write forbidden',
   'decision.source_message_forbidden': 'A decision cannot be saved from this message',
   'decision.already_superseded': 'The decision has already been replaced',
+  'decision.client_request_id_reused':
+    'clientRequestId was already used to save a decision with other content',
 
   'ticket.key_invalid': 'Expected a ticket key like UL-12',
 

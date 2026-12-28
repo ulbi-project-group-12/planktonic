@@ -56,11 +56,17 @@ export type DecisionStatus = z.infer<typeof DecisionStatusSchema>;
  * Body of `POST /workspaces/:slug/projects/:key/decisions`. The source message must live in a
  * channel of this very project and be readable by the author: a DM or another project's
  * channel belongs to nobody the decision tab shows it to.
+ *
+ * `clientRequestId` makes the call idempotent (UL-1037): a repeat with the same id and content
+ * returns the decision stored by the first call, and the same id with other content is refused
+ * (`409 decision.client_request_id_reused`). Without it, or with `null`, which generated clients may
+ * send for an unset field, every call saves a new decision.
  */
 export const CreateDecisionRequestSchema = z.object({
   title: DecisionTitleSchema,
   body: DecisionBodySchema,
   sourceMessageId: z.uuidv7(),
+  clientRequestId: z.uuid().nullish(),
 });
 
 export type CreateDecisionRequest = z.infer<typeof CreateDecisionRequestSchema>;

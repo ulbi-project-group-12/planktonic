@@ -855,6 +855,7 @@ export * from './decisionCreate400StatusCode';
 export * from './decisionCreate401';
 export * from './decisionCreate403';
 export * from './decisionCreate404';
+export * from './decisionCreate409';
 export * from './decisionCreateBody';
 export * from './decisionGetById200';
 export * from './decisionGetById200Author';

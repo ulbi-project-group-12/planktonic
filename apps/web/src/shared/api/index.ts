@@ -20,7 +20,14 @@ export {
   isApiError,
   type ApiIssue,
 } from './errors';
+export {
+  createAttemptStore,
+  type CreateAttempt,
+  type CreateFailure,
+  type CreateOutcome,
+} from './create-attempts';
 export { createQueryClient } from './query-client';
+export { withinTime } from './within-time';
 export { useIsQueryInvalidated } from './use-is-query-invalidated';
 export { queuePushSave } from './push-binding';
 export { getSessionGeneration } from './session-generation';

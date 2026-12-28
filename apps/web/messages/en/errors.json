@@ -309,7 +309,8 @@
       "read_forbidden": "You cannot see the decisions of this project.",
       "write_forbidden": "You cannot save decisions in this project.",
       "source_message_forbidden": "This message cannot be saved as a decision of the project.",
-      "already_superseded": "This decision has already been replaced."
+      "already_superseded": "This decision has already been replaced.",
+      "client_request_id_reused": "This decision is already saved with another text."
     },
     "settings": {
       "unknown_key": "There is no such setting.",

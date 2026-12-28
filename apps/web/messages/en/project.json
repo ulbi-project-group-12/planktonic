@@ -146,7 +146,15 @@
       "submit": "Save decision",
       "failed": "Couldn’t save the decision",
       "saved": "Decision saved",
-      "openDecisions": "Open decisions"
+      "openDecisions": "Open decisions",
+      "unclearTitle": "The decision may already be saved",
+      "unclear": "No clear answer came. You can save again: until this page is reloaded, the same text won’t be saved twice.",
+      "unclearEdited": "No clear answer came about the earlier version. If it is already saved, this text won’t be, and you will see that here.",
+      "unclearClosed": "No clear answer came. Choose “Save as decision” on that message and save again: your text is kept there, and it won’t be saved twice.",
+      "earlierSavedTitle": "An earlier version is already saved",
+      "earlierSaved": "This text was not saved. To change the decision, replace it on the project’s decisions page. If you save now, this text becomes a separate decision.",
+      "earlierSavedClosed": "The changed text was not saved. It is kept: choose “Save as decision” on that message.",
+      "failedClosed": "{reason} Your text is kept: choose “Save as decision” on that message."
     },
     "form": {
       "title": "Decision",

@@ -43,6 +43,22 @@ describe('decision contracts', () => {
     ).toEqual({ title: 'Use PostgreSQL', body: 'Because.', sourceMessageId: messageId });
   });
 
+  it('takes a request key, and its absence from older clients', () => {
+    const request = { title: 'Use PostgreSQL', body: 'Because.', sourceMessageId: messageId };
+    const clientRequestId = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+    expect(CreateDecisionRequestSchema.parse({ ...request, clientRequestId })).toEqual({
+      ...request,
+      clientRequestId,
+    });
+    expect(CreateDecisionRequestSchema.safeParse(request).success).toBe(true);
+    expect(
+      CreateDecisionRequestSchema.safeParse({ ...request, clientRequestId: null }).success,
+    ).toBe(true);
+    expect(
+      CreateDecisionRequestSchema.safeParse({ ...request, clientRequestId: 'again' }).success,
+    ).toBe(false);
+  });
+
   it('requires a title, a description and a source message', () => {
     expect(
       CreateDecisionRequestSchema.safeParse({ title: ' ', body: 'x', sourceMessageId: messageId })

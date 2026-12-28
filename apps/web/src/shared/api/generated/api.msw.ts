@@ -425,6 +425,7 @@ import type {
   DecisionCreate401,
   DecisionCreate403,
   DecisionCreate404,
+  DecisionCreate409,
   DecisionCreateBody,
   DecisionGetById200,
   DecisionGetById400,
@@ -20250,6 +20251,27 @@ export const getDecisionCreateResponseMock403 = (
 export const getDecisionCreateResponseMock404 = (
   overrideResponse: Partial<Extract<DecisionCreate404, object>> = {},
 ): DecisionCreate404 => ({
+  statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
+  code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getDecisionCreateResponseMock409 = (
+  overrideResponse: Partial<Extract<DecisionCreate409, object>> = {},
+): DecisionCreate409 => ({
   statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
   code: faker.helpers.arrayElement(Object.values(ErrorCode)),
   params: faker.helpers.arrayElement([
@@ -47944,6 +47966,34 @@ export const getDecisionCreateMockHandler404 = (
             : overrideResponse
           : getDecisionCreateResponseMock404(),
         { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getDecisionCreateMockHandler409 = (
+  overrideResponse?:
+    | DecisionCreate409
+    | ((
+        info: Parameters<
+          HttpResponseResolver<{ slug: string; key: string }, DecisionCreateBody>
+        >[0],
+      ) => Promise<DecisionCreate409> | DecisionCreate409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string }, DecisionCreateBody>(
+    '*/api/workspaces/:slug/projects/:key/decisions',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string }, DecisionCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getDecisionCreateResponseMock409(),
+        { status: 409 },
       );
     },
     options,
