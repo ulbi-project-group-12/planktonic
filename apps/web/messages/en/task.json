@@ -50,6 +50,9 @@
     "move": {
       "failed": "Couldn’t move {key}",
       "noAnswer": "No answer from the server. Check your connection: the move may not have been saved.",
+      "conflict": "Somebody else changed the task or the board meanwhile. Check where the card should stand now.",
+      "cardChanged": "The card has changed meanwhile. Check where it should stand now.",
+      "notMoved": "{count, plural, one {{key} was not moved} other {{key} were not moved}}",
       "moving": "Moving {key}…",
       "moved": "{key} moved",
       "movedTo": "{key} moved to {column}, place {place} of {count}"

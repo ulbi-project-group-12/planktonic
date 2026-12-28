@@ -13,6 +13,7 @@ export {
   aiTaskDraftsMock,
   type AiRequestMockScenario,
 } from './ai-requests';
+export { mockMoveTask, mockPositionBetween } from './board';
 export { startApiMocks, type StartApiMocksOptions } from './browser';
 export {
   createApiHandlers,

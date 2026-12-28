@@ -6,6 +6,7 @@ import type { BoardColumnWithTasks, BoardResponse } from '@app/contracts';
 import { columnLabel } from '@/entities/task';
 import {
   DraggableTask,
+  type MoveFailure,
   TaskDropColumn,
   useIsDraggingTask,
   useMoveTask,
@@ -23,14 +24,15 @@ interface KanbanBoardProps {
 /**
  * The kanban board of a project (UL-293): the columns side by side, each with its task cards.
  * The api answers both in board order (`position`), so nothing is sorted here. A card is a link to
- * the task, and can be dragged to any place of any column (UL-296, UL-297).
+ * the task, and can be dragged to any place of any column (UL-296, UL-297). It stands there at once
+ * and goes back when the server does not take the move (UL-298).
  */
-export function KanbanBoard({ board, workspaceSlug, projectKey }: KanbanBoardProps) {
+export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: KanbanBoardProps) {
   const t = useTranslations('task');
-  const errorText = useApiErrorText();
-  const { move, isBusy, pendingTaskKey, moved, error, dismiss } = useMoveTask(
+  const { board, move, pendingTaskKeys, landed, failures, retry, dismiss } = useMoveTask(
     workspaceSlug,
     projectKey,
+    readBoard,
   );
   const boardId = `${workspaceSlug}/${projectKey}`;
   const isDragging = useIsDraggingTask(boardId);
@@ -41,45 +43,70 @@ export function KanbanBoard({ board, workspaceSlug, projectKey }: KanbanBoardPro
   useLayoutEffect(() => {
     lostFocusRef.current = null;
   });
+  const boardRef = useRef<HTMLDivElement>(null);
+  const retriedRef = useRef<string[]>([]);
+  // The message goes with its button: a focus that was there goes to the cards it was about, not to
+  // <body>. In this very change the card still stands where it was, and it takes the focus along.
+  useLayoutEffect(() => {
+    const retried = retriedRef.current;
+    retriedRef.current = [];
+    if (retried.length === 0 || document.activeElement !== document.body) return;
+    const cards = [...(boardRef.current?.querySelectorAll<HTMLElement>('[data-task-id]') ?? [])];
+    const card = retried
+      .map((taskId) => cards.find(({ dataset }) => dataset.taskId === taskId))
+      .find((found) => found !== undefined);
+    (card?.querySelector('a') ?? boardRef.current)?.focus({ preventScroll: true });
+  });
+  const lastPendingKey = pendingTaskKeys.at(-1);
   let announcement = '';
-  if (pendingTaskKey) {
-    announcement = t('board.move.moving', { key: pendingTaskKey });
-  } else if (moved?.landed) {
-    const { column, place, count } = moved.landed;
+  if (landed?.place) {
+    const { column, place, count } = landed.place;
     announcement = t('board.move.movedTo', {
-      key: moved.taskKey,
+      key: landed.taskKey,
       column: columnLabel(column, (status) => t(`status.${status}`)),
       place,
       count,
     });
-  } else if (moved) {
-    announcement = t('board.move.moved', { key: moved.taskKey });
+  } else if (landed) {
+    announcement = t('board.move.moved', { key: landed.taskKey });
+  } else if (lastPendingKey) {
+    announcement = t('board.move.moving', { key: lastPendingKey });
   }
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      {/* Laid over the page: it is seen however far the board is scrolled, and moves no card. */}
-      {error ? (
-        // While a card is dragged the drop goes through it, to the column under it.
-        <div
-          className={cn(
-            'fixed inset-x-4 bottom-4 z-40 mx-auto max-w-lg rounded-xl bg-surface shadow-elevation-5',
-            isDragging && 'pointer-events-none',
-          )}
-        >
-          <Alert
-            palette="danger"
-            title={t('board.move.failed', { key: error.taskKey })}
-            description={error.source ? errorText(error.source) : t('board.move.noAnswer')}
-            closable
-            onClose={dismiss}
-          />
-        </div>
-      ) : null}
+      {/* Each has its own edge of the screen: one that comes or goes does not move the other. */}
+      <MoveFailures
+        className="top-4"
+        failures={failures.filter(({ retryable }) => !retryable)}
+        isDragging={isDragging}
+        onClose={() => {
+          dismiss(false);
+        }}
+      />
+      <MoveFailures
+        className="bottom-4"
+        failures={failures.filter(({ retryable }) => retryable)}
+        isDragging={isDragging}
+        onRetry={
+          retry &&
+          (() => {
+            // Also a click with the mouse, which most browsers give the focus to.
+            retriedRef.current = failures
+              .filter(({ retryable }) => retryable)
+              .map(({ taskId }) => taskId);
+            retry();
+          })
+        }
+        onClose={() => {
+          dismiss(true);
+        }}
+      />
       {/* Mounted all the time, so a screen reader announces the text when it appears. */}
       <p role="status" className="sr-only">
         {announcement}
       </p>
       <div
+        ref={boardRef}
         role="region"
         aria-label={t('board.label')}
         // A board is wider than a phone: the columns scroll sideways and snap one by one. Not while
@@ -103,16 +130,57 @@ export function KanbanBoard({ board, workspaceSlug, projectKey }: KanbanBoardPro
             workspaceSlug={workspaceSlug}
             projectKey={projectKey}
             boardId={boardId}
-            pendingTaskKey={pendingTaskKey}
+            pendingTaskKeys={pendingTaskKeys}
             lostFocus={lostFocusRef}
-            canDrag={() => !isBusy()}
             onDropTask={(drag, element, nextTo) => {
               showColumn(element, pickupScrollRef.current);
-              move(board, drag, { columnId: column.id, nextTo });
+              move(drag, { columnId: column.id, nextTo });
             }}
           />
         ))}
       </div>
+    </div>
+  );
+}
+
+interface MoveFailuresProps {
+  failures: MoveFailure[];
+  isDragging: boolean;
+  onRetry?: () => void;
+  onClose: () => void;
+  className: string;
+}
+
+/**
+ * The cards that went back, and why. Laid over the page: it is seen however far the board is
+ * scrolled, and moves no card.
+ */
+function MoveFailures({ failures, isDragging, onRetry, onClose, className }: MoveFailuresProps) {
+  const t = useTranslations('task.board.move');
+  const tCommon = useTranslations('common');
+  const errorText = useApiErrorText();
+  if (failures.length === 0) return null;
+  const reasons = failures.map(({ changed, source }) => {
+    if (changed) return t(changed === 'card' ? 'cardChanged' : 'conflict');
+    return source ? errorText(source) : t('noAnswer');
+  });
+  return (
+    // While a card is dragged the drop goes through it, to the column under it.
+    <div
+      className={cn(
+        'fixed inset-x-4 z-40 mx-auto max-w-lg rounded-xl bg-surface shadow-elevation-5',
+        isDragging && 'pointer-events-none',
+        className,
+      )}
+    >
+      <Alert
+        palette="danger"
+        title={t('failed', { key: failures.map(({ taskKey }) => taskKey).join(', ') })}
+        description={[...new Set(reasons)].join(' ')}
+        action={onRetry && { label: tCommon('actions.retry'), onClick: onRetry }}
+        closable
+        onClose={onClose}
+      />
     </div>
   );
 }
@@ -135,8 +203,7 @@ interface KanbanColumnProps {
   workspaceSlug: string;
   projectKey: string;
   boardId: string;
-  pendingTaskKey: string | undefined;
-  canDrag: () => boolean;
+  pendingTaskKeys: string[];
   lostFocus: ComponentProps<typeof DraggableTask>['lostFocus'];
   onDropTask: ComponentProps<typeof TaskDropColumn>['onDropTask'];
 }
@@ -146,8 +213,7 @@ function KanbanColumn({
   workspaceSlug,
   projectKey,
   boardId,
-  pendingTaskKey,
-  canDrag,
+  pendingTaskKeys,
   lostFocus,
   onDropTask,
 }: KanbanColumnProps) {
@@ -183,8 +249,7 @@ function KanbanColumn({
               className="after:absolute after:inset-x-3 after:-bottom-px after:hidden after:h-0.5 after:bg-brand-primary last:group-data-drop-end/column:after:block"
               boardId={boardId}
               columnId={column.id}
-              pending={task.key === pendingTaskKey}
-              canDrag={canDrag}
+              pending={pendingTaskKeys.includes(task.key)}
               lostFocus={lostFocus}
               task={task}
               columnCategory={column.category}

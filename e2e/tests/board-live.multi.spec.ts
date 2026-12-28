@@ -64,6 +64,51 @@ test.describe('the live board on two api instances', () => {
     await expect(cardIn(member, todo, title)).toHaveCount(0);
   });
 
+  test('a dropped card stands in its new place before the server answers (UL-298)', async ({
+    browser,
+    baseURL,
+    locale,
+  }) => {
+    browsers = await openOnDistinctInstances(browser, 1, { baseURL, locale });
+    const [{ page }] = browsers as [BoundBrowser];
+    await loginAsSeedUser(page, seedUsers.owner);
+    const title = `Quick card ${randomUUID().slice(0, 8)}`;
+    await page.goto(`${PROJECT_PATH}/tasks`);
+    await createTask(page, title);
+    await page.goto(`${PROJECT_PATH}/board`);
+
+    // The first try is held and then cut off, the second one reaches the server.
+    let cutOff: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      cutOff = resolve;
+    });
+    await page.route(
+      '**/move',
+      async (route) => {
+        await held;
+        await route.abort();
+      },
+      { times: 1 },
+    );
+    const todo = t('task.status.todo');
+    const inProgress = t('task.status.inProgress');
+    await cardIn(page, todo, title).dragTo(
+      page.getByRole('region', { name: inProgress, exact: true }),
+    );
+    await expect(cardIn(page, inProgress, title)).toHaveAttribute('aria-busy', 'true');
+
+    cutOff();
+    await expect(cardIn(page, todo, title)).toBeVisible();
+    const answered = page.waitForResponse((response) => response.url().endsWith('/move'));
+    await page
+      .getByRole('alert')
+      .getByRole('button', { name: t('common.actions.retry') })
+      .click();
+    expect((await answered).ok()).toBe(true);
+    await page.reload();
+    await expect(cardIn(page, inProgress, title)).toBeVisible();
+  });
+
   test('a card dropped between two cards stays there after a reload (UL-297)', async ({
     browser,
     baseURL,
