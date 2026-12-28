@@ -4,11 +4,12 @@ import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { sessionStore } from '@/shared/api';
-import { renderWithApi } from '@/shared/lib/testing';
+import { holdAnswer, renderWithApi } from '@/shared/lib/testing';
 import { CreateTaskFromMessageDialog } from './create-task-from-message-dialog';
-import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
-import { toast } from '@/shared/ui/toast';
 vi.mock('@/shared/ui/toast', () => ({ toast: vi.fn() }));
+
+// jsdom does not implement scrollIntoView; the window calls it to show a refusal.
+Element.prototype.scrollIntoView = vi.fn();
 
 const SLUG = 'team';
 const MESSAGE = {
@@ -114,6 +115,7 @@ describe('CreateTaskFromMessageDialog', () => {
       title: 'Bug: login fails',
       description: MESSAGE.body,
       sourceMessageId: MESSAGE.id,
+      clientRequestId: expect.any(String) as string,
     });
     await waitFor(() => {
       expect(onClose).toHaveBeenCalled();
@@ -176,40 +178,26 @@ describe('CreateTaskFromMessageDialog', () => {
       screen.queryByText('There is no project in this workspace where you can create tasks.'),
     ).not.toBeInTheDocument();
   });
-});
 
-describe('an answer after the session ended', () => {
-  it.each([
-    ['before anyone signs in', false],
-    ['after somebody else signed in', true],
-  ])('raises no toast %s', async (_name, nextUserSignsIn) => {
-    startTestSession();
-    useApi();
+  it('drops a refusal of one project once another is chosen, and keeps the choice while sending', async () => {
+    useApi({
+      projects: ['WEB', 'OPS'].map((key) => ({ id: key, key, name: key, canCreateChannel: true })),
+    });
     const held = holdAnswer(() =>
-      HttpResponse.json({ ...AUTHORlessTask, title: 'Bug' }, { status: 201 }),
+      HttpResponse.json({ statusCode: 403, code: 'task.write_forbidden' }, { status: 403 }),
     );
     server.use(http.post(`/api/workspaces/${SLUG}/projects/WEB/tasks`, held.handler));
-    const { queryClient } = renderWithApi(
-      <CreateTaskFromMessageDialog
-        workspaceSlug={SLUG}
-        sourceMessage={MESSAGE}
-        channelProjectKey="WEB"
-        isShown
-        onClose={vi.fn()}
-      />,
-    );
     const user = userEvent.setup();
+    renderDialog();
     const trigger = screen.getByRole('button', { name: 'Project' });
-    await waitFor(() => expect(trigger).toHaveTextContent('WEB — Website'));
+    await waitFor(() => expect(trigger).toHaveTextContent('WEB — WEB'));
     await user.click(screen.getByRole('button', { name: 'Create task' }));
     await held.asked;
-
-    await leaveFromAnotherTab({ nextUserSignsIn });
+    expect(trigger).toBeDisabled();
     held.answer();
-    await waitFor(() => {
-      expect(queryClient.isMutating()).toBe(0);
-    });
-
-    expect(toast).not.toHaveBeenCalled();
+    expect(await screen.findByText('Couldn’t create the task')).toBeInTheDocument();
+    await user.click(trigger);
+    await user.click(await screen.findByRole('option', { name: /OPS/ }));
+    expect(screen.queryByText('Couldn’t create the task')).not.toBeInTheDocument();
   });
 });

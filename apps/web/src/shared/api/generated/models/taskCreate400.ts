@@ -4,13 +4,29 @@
  * API
  * OpenAPI spec version: 1.0.0
  */
-import type { TaskCreate400Code } from './taskCreate400Code';
-import type { TaskCreate400IssuesItem } from './taskCreate400IssuesItem';
-import type { TaskCreate400StatusCode } from './taskCreate400StatusCode';
+import type { ErrorCode } from './errorCode';
+import type { ErrorParams } from './errorParams';
 
-export type TaskCreate400 = {
-  statusCode: TaskCreate400StatusCode;
-  code: TaskCreate400Code;
-  message: string;
-  issues: TaskCreate400IssuesItem[];
-};
+export type TaskCreate400 =
+  | {
+      statusCode: 400;
+      code: 'validation.failed';
+      message: string;
+      issues: {
+        path: string;
+        code: ErrorCode;
+        params?: ErrorParams;
+        message: string;
+      }[];
+    }
+  | {
+      /**
+       * @minimum -9007199254740991
+       * @maximum 9007199254740991
+       */
+      statusCode: number;
+      code: ErrorCode;
+      params?: ErrorParams;
+      message: string;
+      error: string;
+    };

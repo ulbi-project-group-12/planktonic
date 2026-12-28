@@ -342,8 +342,8 @@ describe('live task plaque (UL-285)', () => {
     // once it has arrived, a `task:created` sent before it would have arrived too.
     await patchTask(workspace.slug, task.key, { version: task.version, title: 'Renamed' });
 
-    await listener.updated.waitForCount(1);
-    expect(listener.updated.events[0]?.task.title).toBe('Renamed');
+    await listener.updated.waitForCount(2);
+    expect(listener.updated.events.map(({ task }) => task.title)).toEqual(['From a DM', 'Renamed']);
     expect(listener.created.events).toEqual([]);
   });
 

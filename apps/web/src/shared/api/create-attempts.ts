@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 import { createStore, useStore } from 'zustand';
 import { MOVED_PRESS_GUARD_MS } from '../lib/utils';
 import { uuidv7 } from '../lib/uuidv7';
@@ -35,6 +35,21 @@ export type CreateOutcome<Created> =
   | { readonly status: 'created'; readonly created: Created; readonly isShown: boolean }
   | (CreateFailure & { readonly isShown: boolean });
 
+/** One stay of a form on screen, from its opening to its closing. */
+interface Opening {
+  /** Something was created while it was open: it is closing, and makes nothing more. */
+  isDone: boolean;
+  /** When a `keyUsed` came up in it, by `performance.now()`: its button means another thing now. */
+  keyUsedAt: number;
+}
+
+/** A press on the button of a form. */
+export interface FormPress {
+  readonly id: string;
+  readonly opening: Opening;
+  readonly at: number;
+}
+
 function failureOf(error: unknown, keyUsedCode: string): CreateFailure {
   if (getApiErrorCode(error)?.code === keyUsedCode) return { status: 'keyUsed', error };
   // The api refused the old token before it read the request.
@@ -54,24 +69,22 @@ function failureOf(error: unknown, keyUsedCode: string): CreateFailure {
  * (`keyUsedCode`). A new key at that point could make a second thing.
  *
  * `id` names what the form is about, for example the source message.
+ *
+ * A press belongs to the opening of the form it was made in. An opening creates one thing: it closes
+ * then, and a press on it meanwhile (a double click) must not make a second one. A form opened after
+ * that may send at once, however fast the person is.
  */
 export function createAttemptStore<Content>(keyUsedCode: string) {
   type Attempt = CreateAttempt<Content>;
   const store = createStore<Readonly<Record<string, Attempt | undefined>>>()(() => ({}));
   /** The forms on screen. */
-  const shown = new Set<string>();
-  /**
-   * When the key of an id was last used up (`created` or `keyUsed`), by `performance.now()`: from then
-   * on a press makes another thing. Outlives the closed form.
-   */
-  const settledAt = new Map<string, number>();
+  const shown = new Map<string, Opening>();
 
   let session = getSessionStamp();
   sessionStore.subscribe(() => {
     if (session === getSessionStamp()) return;
     session = getSessionStamp();
     store.setState({}, true);
-    settledAt.clear();
   });
 
   const get = (id: string): Attempt | undefined => store.getState()[id];
@@ -87,15 +100,24 @@ export function createAttemptStore<Content>(keyUsedCode: string) {
 
     useAttempt: (id: string): Attempt | undefined => useStore(store, (all) => all[id]),
 
-    /** Notes that the form of `id` is on screen. */
+    /** Notes that the form of `id` is on screen. In time for the first press on it. */
     useShownForm(id: string, isShown: boolean): void {
-      useEffect(() => {
+      useLayoutEffect(() => {
         if (!isShown) return;
-        shown.add(id);
+        shown.set(id, { isDone: false, keyUsedAt: -Infinity });
         return () => {
           shown.delete(id);
         };
       }, [id, isShown]);
+    },
+
+    /**
+     * Call it in the event of the press, before anything that waits (a validation does): by the time
+     * `run` is reached the form may have closed, or opened again. `null`: the form is not on screen.
+     */
+    press(id: string): FormPress | null {
+      const opening = shown.get(id);
+      return opening ? { id, opening, at: performance.now() } : null;
     },
 
     /** The person closed the form. What may be stored is remembered, a refusal they saw is not. */
@@ -105,19 +127,21 @@ export function createAttemptStore<Content>(keyUsedCode: string) {
     },
 
     /**
-     * Sends `content`. `null` when there is nothing to tell: a request of `id` is already on its way,
-     * the last one has only just ended with `created` or `keyUsed` (from then on a press makes a
-     * separate thing, and the second press of a double click must not), or the session has ended
-     * meanwhile. `send` must come to an end (`withinTime`).
+     * Sends `content`. `null` when there is nothing to tell: the form was closed or is closing, for
+     * its thing exists; a request of `id` is already on its way; a `keyUsed` has only just come up in
+     * the form (from then on a press makes a separate thing, and the second press of a double click
+     * must not); or the session has ended meanwhile. `send` must come to an end (`withinTime`).
      */
     async run<Created>(
-      id: string,
+      press: FormPress | null,
       content: Content,
       send: (clientRequestId: string) => Promise<Created>,
     ): Promise<CreateOutcome<Created> | null> {
+      if (press === null || press.opening.isDone) return null;
+      const { id, opening } = press;
+      if (press.at - opening.keyUsedAt < MOVED_PRESS_GUARD_MS) return null;
       const earlier = get(id);
       if (earlier?.sending) return null;
-      if (performance.now() - (settledAt.get(id) ?? -Infinity) < MOVED_PRESS_GUARD_MS) return null;
       const unanswered = earlier?.unanswered ?? [];
       const clientRequestId = earlier && unanswered.length > 0 ? earlier.clientRequestId : uuidv7();
       const attempt: Attempt = {
@@ -134,8 +158,8 @@ export function createAttemptStore<Content>(keyUsedCode: string) {
         if (navigator.onLine) {
           const created = await send(clientRequestId);
           if (sentIn !== getSessionStamp()) return null;
-          // Before the form can be pressed again: it may stay for a moment while it closes.
-          settledAt.set(id, performance.now());
+          // Also the form opened since: it shows this request, and closes with it.
+          for (const one of [opening, shown.get(id)]) if (one) one.isDone = true;
           forget(id);
           return { status: 'created', created, isShown: shown.has(id) };
         }
@@ -144,7 +168,10 @@ export function createAttemptStore<Content>(keyUsedCode: string) {
       } catch (error) {
         if (sentIn !== getSessionStamp()) return null;
         failure = failureOf(error, keyUsedCode);
-        if (failure.status === 'keyUsed') settledAt.set(id, performance.now());
+        if (failure.status === 'keyUsed') {
+          // A form opened later says so from the start, so a press on it is meant.
+          for (const one of [opening, shown.get(id)]) if (one) one.keyUsedAt = performance.now();
+        }
       }
       const inDoubt = { lost: [...unanswered, content], refused: unanswered, keyUsed: [] };
       store.setState({

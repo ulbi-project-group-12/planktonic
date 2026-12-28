@@ -194,6 +194,7 @@ export const ERROR_MESSAGES = {
   'task.read_forbidden': 'Task read forbidden',
   'task.write_forbidden': 'Task write forbidden',
   'task.version_conflict': 'The task has been changed by someone else',
+  'task.client_request_id_reused': 'clientRequestId was already used to create a task',
   'task.source_message_forbidden': 'Task creation from this message is forbidden',
   'task.checklist_item_not_found': 'Checklist item not found',
   'task.checklist_full': 'The checklist has reached its item limit',

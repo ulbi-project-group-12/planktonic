@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { ConflictException, Injectable } from '@nestjs/common';
 import {
   BOARD_COLUMNS_CHANGED_EVENT,
@@ -15,6 +16,7 @@ import {
   ListMyTasksResponseSchema,
   type ListTasksResponse,
   ListTasksResponseSchema,
+  type TaskKeyUsedResponse,
   type TaskResponse,
   TaskResponseSchema,
   type MoveTaskRequest,
@@ -37,7 +39,7 @@ import { ChecklistRepository } from './checklist.repository.js';
 import { TaskFilesRepository } from './task-files.repository.js';
 import { toTaskFile } from './task-files.service.js';
 import { taskMovedPayload, taskUpdatedPayload, toPlaque } from './task-realtime-payloads.js';
-import { TasksRepository, type TaskRow } from './tasks.repository.js';
+import { type KeyedTaskRow, TasksRepository, type TaskRow } from './tasks.repository.js';
 
 const POSTGRES_INT4_MAX = 2_147_483_647;
 
@@ -61,6 +63,26 @@ function toResponse(task: TaskRow): TaskResponse {
     dueAt: task.dueAt?.toISOString() ?? null,
     blockedReason: task.blockedReason,
   };
+}
+
+/**
+ * What a creation asks for. A field that is not sent is not part of it, so a field added later does
+ * not change the hash of a request without it.
+ */
+function createRequestHash(projectId: string, input: CreateTaskRequest): string {
+  const { title, description, sourceMessageId, assigneeId } = input;
+  return createHash('sha256')
+    .update(
+      JSON.stringify({
+        projectId,
+        title,
+        description,
+        // The same id in another letter case is the same request.
+        sourceMessageId: sourceMessageId?.toLowerCase(),
+        assigneeId: assigneeId?.toLowerCase(),
+      }),
+    )
+    .digest('hex');
 }
 
 @Injectable()
@@ -535,12 +557,129 @@ export class TasksService {
     );
   }
 
+  /**
+   * Creates a task, idempotently on `(author, clientRequestId)` when the client sends the key
+   * (UL-1022): a repeat gets the task of the first call, as it is now, whatever became of its source
+   * message, its assignee or the author's right to create. It writes and announces nothing.
+   *
+   * The lookup before the creation is the usual path of a repeat. After a failed creation it is asked
+   * once more: another copy of the request may have committed since, and then this one failed on the
+   * unique index, or on a source or an assignee gone right after that commit.
+   */
   async createTask(
     slug: WorkspaceSlug,
     key: string,
     input: CreateTaskRequest,
     userId: string,
   ): Promise<TaskResponse> {
+    const repeated = await this.findRepeated(slug, key, input, userId);
+    if (repeated !== null) return repeated;
+    try {
+      return await this.createNew(slug, key, input, userId);
+    } catch (error) {
+      const stored = await this.findRepeated(slug, key, input, userId);
+      if (stored !== null) return stored;
+      throw error;
+    }
+  }
+
+  /**
+   * What the author has made under the key of this request; `null` without a key or a task.
+   *
+   * The same key with other content is a 409, not the stored task: its author has to learn that this
+   * text was not saved. So is a task the author cannot read any more: there is nothing to give back,
+   * and a 404 would leave the client in doubt about its key. The 409 names the task only while its
+   * author can read it.
+   */
+  private async findRepeated(
+    slug: string,
+    key: string,
+    input: CreateTaskRequest,
+    userId: string,
+  ): Promise<TaskResponse | null> {
+    if (input.clientRequestId == null) return null;
+    const task = await this.repository.findByClientRequestId(userId, input.clientRequestId);
+    if (task === null) return null;
+    const user = { id: userId };
+    const workspace = await this.repository.findWorkspaceBySlug(slug);
+    if (!workspace || (await this.access.getWorkspaceRole(user, workspace.id)) === null) {
+      throw apiError(404, 'project.not_found');
+    }
+    const readable =
+      task.project.workspaceId === workspace.id && (await this.canReadKeyedTask(task, user));
+    const project = await this.repository.findProjectByKey(workspace.id, key);
+    if (
+      readable &&
+      project !== null &&
+      task.clientRequestHash === createRequestHash(project.id, input)
+    ) {
+      return TaskResponseSchema.parse(await this.toDetailedResponse(task, user));
+    }
+    const response: TaskKeyUsedResponse = {
+      ...errorBody(409, 'task.client_request_id_reused'),
+      statusCode: 409,
+      code: 'task.client_request_id_reused',
+      taskKey: readable ? `${task.project.key}-${String(task.number)}` : null,
+    };
+    throw new ConflictException(response);
+  }
+
+  private canReadKeyedTask(task: KeyedTaskRow, user: { id: string }): Promise<boolean> {
+    return this.access.can(user, 'project.task.read', {
+      workspaceId: task.project.workspaceId,
+      projectId: task.projectId,
+    });
+  }
+
+  /**
+   * A deadlock victim wrote nothing, so the creation runs again, access checks included, like the
+   * PATCH: with an assignee it holds the actor's membership while it waits for theirs. The events go
+   * out once, after the commit.
+   */
+  private async createNew(
+    slug: WorkspaceSlug,
+    key: string,
+    input: CreateTaskRequest,
+    userId: string,
+  ): Promise<TaskResponse> {
+    const { project, task, sourceMessage, thread } = await withDeadlockRetry(() =>
+      this.writeNew(slug, key, input, userId),
+    );
+    // Everyone who reads both the source message and the project's tasks sees the plaque appear under
+    // the message (UL-285). The creator's own feed already has it from the create answer; the event
+    // changes nothing there.
+    if (sourceMessage !== undefined) {
+      await this.realtime.publishToTaskReaders(
+        { projectId: project.id, channelId: sourceMessage.channelId },
+        TASK_CREATED_EVENT,
+        {
+          workspaceSlug: slug,
+          channelId: sourceMessage.channelId,
+          messageId: sourceMessage.messageId,
+          task: toPlaque({
+            projectKey: task.project.key,
+            number: task.number,
+            title: task.title,
+            column: task.column,
+          }),
+          version: task.version,
+        },
+      );
+    }
+    // Every new task: the open boards, lists and "My work" of the project read it (UL-1022).
+    await this.realtime.publishToTaskReaders(
+      { projectId: project.id },
+      TASK_UPDATED_EVENT,
+      taskUpdatedPayload(slug, task),
+    );
+    // Without a linked message the keys stay out of the answer entirely, as in the task list.
+    return TaskResponseSchema.parse({
+      ...toResponse(task),
+      ...(sourceMessage === undefined ? {} : { sourceMessage, thread }),
+    });
+  }
+
+  private async writeNew(slug: string, key: string, input: CreateTaskRequest, userId: string) {
     const { user, workspace, project } = await this.requireReadableProject(slug, key, userId);
     if (
       !(await this.access.can(user, 'project.task.write', {
@@ -589,39 +728,28 @@ export class TasksService {
         channelId: message.channelId,
       };
     }
-    const task = await this.repository.createTask(
+    const result = await this.repository.createTask(
       workspace.id,
       project.id,
       input,
       userId,
       (workspaceRole, projectRole) => this.access.canWriteTaskFacts(workspaceRole, projectRole),
-      thread?.rootId,
-    );
-    if (task === undefined) throw apiError(404, 'project.not_found');
-    if (task === 'forbidden') throw apiError(403, 'task.write_forbidden');
-    // Without a linked message the key stays out of the answer entirely, as in the task list.
-    if (sourceMessage === undefined) {
-      return TaskResponseSchema.parse(toResponse(task));
-    }
-    // The task is committed: everyone who reads both the source message and the project's tasks
-    // sees the plaque appear under the message (UL-285). The creator's own feed already has it
-    // from the create answer; the event changes nothing there.
-    await this.realtime.publishToTaskReaders(
-      { projectId: project.id, channelId: sourceMessage.channelId },
-      TASK_CREATED_EVENT,
       {
-        workspaceSlug: slug,
-        channelId: sourceMessage.channelId,
-        messageId: sourceMessage.messageId,
-        task: toPlaque({
-          projectKey: task.project.key,
-          number: task.number,
-          title: task.title,
-          column: task.column,
-        }),
-        version: task.version,
+        threadRootId: thread?.rootId,
+        key:
+          input.clientRequestId == null
+            ? undefined
+            : {
+                clientRequestId: input.clientRequestId,
+                clientRequestHash: createRequestHash(project.id, input),
+              },
       },
     );
-    return TaskResponseSchema.parse({ ...toResponse(task), sourceMessage, thread });
+    if (result.status === 'project_not_found') throw apiError(404, 'project.not_found');
+    if (result.status === 'forbidden') throw apiError(403, 'task.write_forbidden');
+    if (result.status === 'assignee_not_member') {
+      throw apiError(400, 'task.assignee_not_member');
+    }
+    return { project, task: result.task, sourceMessage, thread };
   }
 }

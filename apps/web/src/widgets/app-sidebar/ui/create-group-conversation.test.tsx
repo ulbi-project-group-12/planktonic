@@ -171,7 +171,8 @@ describe('creating a group conversation', () => {
     const page = show(api.slug);
     await page.open();
     await page.toggle('Boris', 'Ann');
-    const passTheGuard = stopClock();
+    // Not even a moment passes between the two.
+    stopClock();
     await page.create();
     await page.closed();
     expect(api.sent).toEqual([
@@ -180,7 +181,6 @@ describe('creating a group conversation', () => {
     expect(push).toHaveBeenCalledExactlyOnceWith(chat(api.slug, api.groupId(0)));
     expect(toast).not.toHaveBeenCalled();
 
-    passTheGuard();
     await page.open();
     expect(await page.box('Ann')).not.toBeChecked();
     await page.toggle('Ann', 'Boris');

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { fn, screen, userEvent } from 'storybook/test';
 import { startApiMocks } from '@/shared/api-mocks';
 import { uuidv7 } from '@/shared/lib';
+import { Button } from '@/shared/ui';
 import { SaveDecisionDialog } from './save-decision-dialog';
 
 /** The answers to the saves of a story, in turn; the last one repeats. */
@@ -65,7 +66,17 @@ const meta = {
   render: function Render(args, { id }) {
     const [messageId] = useState(uuidv7);
     const [isOpen, setIsOpen] = useState(true);
-    if (!isOpen) return <></>;
+    if (!isOpen) {
+      return (
+        <Button
+          onClick={() => {
+            setIsOpen(true);
+          }}
+        >
+          Open
+        </Button>
+      );
+    }
     return (
       <SaveDecisionDialog
         key={id}

@@ -785,6 +785,7 @@ import type {
   TaskCreate401,
   TaskCreate403,
   TaskCreate404,
+  TaskCreate409,
   TaskCreateBody,
   TaskFilesAttach201,
   TaskFilesAttach400,
@@ -10881,15 +10882,33 @@ export const getTaskCreateResponseMock201 = (
   ...overrideResponse,
 });
 
-export const getTaskCreateResponseMock400 = (
-  overrideResponse: Partial<Extract<TaskCreate400, object>> = {},
-): TaskCreate400 => ({
-  statusCode: faker.helpers.arrayElement([400] as const),
-  code: faker.helpers.arrayElement(['validation.failed'] as const),
-  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-  issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
-    () => ({
-      path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+export const getTaskCreateResponseMock400 = (): TaskCreate400 =>
+  faker.helpers.arrayElement([
+    {
+      statusCode: faker.helpers.arrayElement([400] as const),
+      code: faker.helpers.arrayElement(['validation.failed'] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      issues: Array.from({ length: faker.number.int({ min: 1, max: 10 }) }, (_, i) => i + 1).map(
+        () => ({
+          path: faker.string.alpha({ length: { min: 10, max: 20 } }),
+          code: faker.helpers.arrayElement(Object.values(ErrorCode)),
+          params: faker.helpers.arrayElement([
+            {
+              ...{
+                [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+                  faker.string.alpha({ length: { min: 10, max: 20 } }),
+                  faker.number.float({ fractionDigits: 2 }),
+                ]),
+              },
+            },
+            undefined,
+          ]),
+          message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+        }),
+      ),
+    },
+    {
+      statusCode: faker.number.int({ min: -9007199254740991, max: 9007199254740991 }),
       code: faker.helpers.arrayElement(Object.values(ErrorCode)),
       params: faker.helpers.arrayElement([
         {
@@ -10903,10 +10922,9 @@ export const getTaskCreateResponseMock400 = (
         undefined,
       ]),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
-    }),
-  ),
-  ...overrideResponse,
-});
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+    },
+  ]);
 
 export const getTaskCreateResponseMock401 = (
   overrideResponse: Partial<Extract<TaskCreate401, object>> = {},
@@ -10956,6 +10974,31 @@ export const getTaskCreateResponseMock404 = (
   ]),
   message: faker.string.alpha({ length: { min: 10, max: 20 } }),
   error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  ...overrideResponse,
+});
+
+export const getTaskCreateResponseMock409 = (
+  overrideResponse: Partial<Extract<TaskCreate409, object>> = {},
+): TaskCreate409 => ({
+  statusCode: faker.helpers.arrayElement([409] as const),
+  code: faker.helpers.arrayElement(['task.client_request_id_reused'] as const),
+  params: faker.helpers.arrayElement([
+    {
+      ...{
+        [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([
+          faker.string.alpha({ length: { min: 10, max: 20 } }),
+          faker.number.float({ fractionDigits: 2 }),
+        ]),
+      },
+    },
+    undefined,
+  ]),
+  message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+  taskKey: faker.helpers.arrayElement([
+    faker.helpers.fromRegExp('^[A-Z][A-Z0-9]{1,9}-[1-9]\\d*$'),
+    null,
+  ]),
   ...overrideResponse,
 });
 
@@ -38177,6 +38220,32 @@ export const getTaskCreateMockHandler404 = (
             : overrideResponse
           : getTaskCreateResponseMock404(),
         { status: 404 },
+      );
+    },
+    options,
+  );
+};
+
+export const getTaskCreateMockHandler409 = (
+  overrideResponse?:
+    | TaskCreate409
+    | ((
+        info: Parameters<HttpResponseResolver<{ slug: string; key: string }, TaskCreateBody>>[0],
+      ) => Promise<TaskCreate409> | TaskCreate409),
+  options?: RequestHandlerOptions,
+) => {
+  return http.post<{ slug: string; key: string }, TaskCreateBody>(
+    '*/api/workspaces/:slug/projects/:key/tasks',
+    async (
+      info: Parameters<HttpResponseResolver<{ slug: string; key: string }, TaskCreateBody>>[0],
+    ) => {
+      return HttpResponse.json(
+        overrideResponse !== undefined
+          ? typeof overrideResponse === 'function'
+            ? await overrideResponse(info)
+            : overrideResponse
+          : getTaskCreateResponseMock409(),
+        { status: 409 },
       );
     },
     options,

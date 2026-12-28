@@ -1,12 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { MessageTask } from '@app/contracts';
-import {
-  refreshMyTasks,
-  refreshTaskQuery,
-  taskKeys,
-  useCreateTaskInProject,
-} from '@/entities/task';
+import { refreshMyTasks, refreshTaskQuery, taskKeys, useCreateTask } from '@/entities/task';
 import { getSessionStamp, isApiError, useTaskUpdate } from '@/shared/api';
 import type { DraftTask } from './task-drafts-schema';
 import {
@@ -64,9 +59,10 @@ export interface StoppedRun {
 
 /**
  * Creates drafts through the ordinary task API (UL-410), one after another: the task, then its
- * assignee, which `POST` does not take. `POST` has no idempotency key either, so a request without
- * an answer is never repeated here. The run stops at the first one, since the connection is gone,
- * and when the window closes; the task under way is finished, the rest stay in the draft.
+ * assignee. It does not use the request key and the assignee that `POST` takes since UL-1022, so a
+ * request without an answer is never repeated here. The run stops at the first one, since the
+ * connection is gone, and when the window closes; the task under way is finished, the rest stay in
+ * the draft.
  */
 export function useCreateDraftTasks({
   key,
@@ -78,7 +74,7 @@ export function useCreateDraftTasks({
   onStopped,
 }: UseCreateDraftTasksOptions) {
   const queryClient = useQueryClient();
-  const createTask = useCreateTaskInProject(workspaceSlug);
+  const createTask = useCreateTask(workspaceSlug);
   const updateTask = useTaskUpdate({ mutation: { networkMode: 'always' } });
   // One object per opening: opening the window again does not go on with the run it stopped.
   const openRef = useRef({ isOpen: false });

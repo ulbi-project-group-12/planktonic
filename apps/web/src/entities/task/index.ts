@@ -5,7 +5,6 @@ export {
   useBoard,
   useBoardColumns,
   useCreateTask,
-  useCreateTaskInProject,
   useMyTasks,
   useTask,
   useTasks,
@@ -38,7 +37,8 @@ export { useTaskEvents } from './api/task-events';
 export { applyTaskMoved, useTaskRealtimeEvents } from './api/use-task-realtime-events';
 export { applyBoardEvent, type BoardEvent } from './model/apply-board-event';
 export type { TaskSummary } from './model/types';
-export { taskFormSchema, type TaskFormValues, type TaskValidationKey } from './model/form-schema';
+export { taskFormSchema } from './model/form-schema';
+export { CreateTaskWindow } from './ui/create-task-window';
 export { TaskAssignee } from './ui/task-assignee';
 export { dueAtTimeZone, isTaskOverdue } from './model/due';
 export { TaskStatusChip } from './ui/task-status-chip';

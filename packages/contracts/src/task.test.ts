@@ -13,6 +13,7 @@ import {
   TASK_TITLE_MAX_LENGTH,
   TASK_MENTIONS_MAX_KEYS,
   TaskKeyParamsSchema,
+  TaskKeyUsedResponseSchema,
   TaskMentionsQuerySchema,
   TaskResponseSchema,
   TaskVersionConflictResponseSchema,
@@ -90,6 +91,33 @@ describe('task contracts', () => {
     expect(TASK_KEY_PATTERN.test('1WEB-12')).toBe(false);
     expect(TaskResponseSchema.safeParse({ ...task, key: 'web-12' }).success).toBe(false);
     expect(TaskResponseSchema.safeParse({ ...task, number: 0 }).success).toBe(false);
+  });
+
+  it('takes an assignee and a request key, or neither from older clients (UL-1022)', () => {
+    const id = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+    const sent = { title: 'Task', description: '', assigneeId: id, clientRequestId: id };
+    expect(CreateTaskRequestSchema.parse(sent)).toEqual(sent);
+    for (const field of ['assigneeId', 'clientRequestId']) {
+      expect(CreateTaskRequestSchema.safeParse({ title: 'Task', [field]: null }).success).toBe(
+        true,
+      );
+      expect(CreateTaskRequestSchema.safeParse({ title: 'Task', [field]: 'me' }).success).toBe(
+        false,
+      );
+    }
+  });
+
+  it('names the earlier task in the refusal of a used key, or none (UL-1022)', () => {
+    const refusal = {
+      statusCode: 409,
+      code: 'task.client_request_id_reused',
+      message: 'Used',
+      error: 'Conflict',
+    };
+    for (const taskKey of ['WEB-12', null]) {
+      expect(TaskKeyUsedResponseSchema.safeParse({ ...refusal, taskKey }).success).toBe(true);
+    }
+    expect(TaskKeyUsedResponseSchema.safeParse(refusal).success).toBe(false);
   });
 
   it('accepts a create request with a source message id (UL-283)', () => {

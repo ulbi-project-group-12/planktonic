@@ -460,4 +460,33 @@ describe('live board (UL-299)', () => {
     await reader.expectColumns([{ workspaceSlug: slug, projectKey: WEB }]);
     await outside.expectColumns([]);
   });
+
+  it('tells the project members about a new task once, and nobody else (UL-1022)', async () => {
+    const { slug, member, outsider } = await team();
+    const reader = await listenOnSecond('member', member.id);
+    const outside = await listenOnSecond('outsider', outsider.id);
+    const input = { title: 'Four', clientRequestId: randomUUID() };
+    const create = async () => {
+      const response = await post(`/workspaces/${slug}/projects/WEB/tasks`, input);
+      expect(response.status).toBe(201);
+      return TaskResponseSchema.parse(await response.json());
+    };
+
+    const { key } = await create();
+    await create();
+    // Another change after the repeat: an event of the repeat would come between the two.
+    input.clientRequestId = randomUUID();
+    const { key: next } = await create();
+
+    await reader.updated.waitForCount(2);
+    expect(reader.updated.events).toEqual(
+      [key, next].map((taskKey) => ({
+        workspaceSlug: slug,
+        task: { key: taskKey, projectKey: 'WEB', title: 'Four', status: 'TODO' },
+        version: 1,
+      })),
+    );
+    await outside.expectMoves([]);
+    expect(outside.updated.events).toEqual([]);
+  });
 });
