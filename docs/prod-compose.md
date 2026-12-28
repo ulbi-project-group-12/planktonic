@@ -272,7 +272,8 @@ a time and check `/api/health`.
   the pull; an older version has to be pulled again ("Disk space and old images"). A limit that only
   the newer api knows (for example the daily one for sign-in codes, UL-924) does not count while a
   replica of the previous version answers: for the minutes of a deploy, or for as long as a rollback
-  stays; the older limits still apply.
+  stays; the older limits still apply. Nor does such a replica know a request key that only the newer
+  api takes (saving a decision, UL-1037): a repeat after a lost answer can save a second one.
 - A bare `up -d` recreates both replicas at once. `scripts/deploy.sh` starts the new replicas
   next to the old ones and stops the old ones only when the new ones are healthy; this file
   guarantees that Traefik routes only to a replica that is healthy (`/api/health` every 5 s, and

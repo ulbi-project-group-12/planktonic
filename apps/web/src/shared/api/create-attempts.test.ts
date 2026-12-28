@@ -76,6 +76,11 @@ describe('createAttemptStore', () => {
     await fail('one', lost);
     expect(await fail('two', keyUsed)).toMatchObject({ status: 'keyUsed' });
     expect(attempts.get('message')).toMatchObject({ content: 'two', unanswered: [] });
+    // The second press of a double click must not make a separate thing.
+    expect(await succeed('two')).toBeNull();
+    expect(keys).toHaveLength(2);
+    const now = performance.now();
+    vi.spyOn(performance, 'now').mockReturnValue(now + 1_000);
     await succeed('two');
     expect(keys[1]).toBe(keys[0]);
     expect(keys[2]).not.toBe(keys[0]);

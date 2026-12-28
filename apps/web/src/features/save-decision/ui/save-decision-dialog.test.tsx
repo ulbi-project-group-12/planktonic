@@ -351,6 +351,9 @@ describe('saving again after a lost answer (UL-1037)', () => {
     await dialog.save();
     await doubt();
     await dialog.retitle('Use MySQL');
+    // The clock stands still: a slow machine must not run past the guard.
+    const now = performance.now();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(now);
     await dialog.save();
 
     expect(await screen.findByText('An earlier version is already saved')).toBeVisible();
@@ -361,8 +364,7 @@ describe('saving again after a lost answer (UL-1037)', () => {
     expect(api.titles()).toEqual(['Use PostgreSQL']);
     expect(api.sent).toHaveLength(2);
 
-    const now = performance.now();
-    const clock = vi.spyOn(performance, 'now').mockReturnValue(now + 1_000);
+    clock.mockReturnValue(now + 1_000);
     await dialog.save();
     await dialog.closed();
     clock.mockRestore();
@@ -421,6 +423,24 @@ describe('saving again after a lost answer (UL-1037)', () => {
     held.answer();
     await dialog.closed();
     height.mockRestore();
+  });
+
+  it('announces a second lost answer too, though the text is the same', async () => {
+    useDecisionsApi(['not stored, answer lost', 'not stored, answer lost']);
+    const dialog = openDialog();
+    await dialog.save();
+    await doubt();
+    const first = screen.getByRole('alert');
+    // Typing does not repeat it.
+    await dialog.user.type(dialog.title(), '!');
+    expect(screen.getByRole('alert')).toBe(first);
+
+    await dialog.save();
+    // A screen reader reads an alert that comes, not one that stays as it was.
+    await waitFor(() => {
+      expect(first).not.toBeInTheDocument();
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent(EDITED);
   });
 
   it('keeps the height of a form opened while the save is running', async () => {
@@ -513,6 +533,28 @@ describe('saving again after a lost answer (UL-1037)', () => {
       await dialog.reopen();
       expect(dialog.title()).toHaveValue('PostgreSQL it is');
       expect(screen.getAllByText(told)[0]).toBeInTheDocument();
+    });
+
+    it('ignores a press right after a 409 in the window opened again', async () => {
+      const { dialog, answer } = await closeWhileSaving(
+        error(409, 'decision.client_request_id_reused'),
+      );
+      await dialog.reopen();
+      const api = useDecisionsApi([]);
+      // The clock stands still: a slow machine must not run past the guard.
+      const now = performance.now();
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(now);
+      answer();
+      expect(await screen.findByText('An earlier version is already saved')).toBeVisible();
+      await dialog.save();
+      expect(dialog.queryClient.isMutating()).toBe(0);
+      expect(api.sent).toEqual([]);
+
+      clock.mockReturnValue(now + 1_000);
+      await dialog.save();
+      await dialog.closed();
+      clock.mockRestore();
+      expect(api.titles()).toEqual(['PostgreSQL it is']);
     });
 
     it('shows the save still running when opened again, and closes with it', async () => {

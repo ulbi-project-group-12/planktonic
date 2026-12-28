@@ -17,6 +17,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { authorization } from './support/http.js';
 import { useStand } from './support/stand.js';
+import { LOCK_HOLD_TIMEOUT_MS } from './support/wait.js';
 
 const stand = useStand({ instances: ['test-api-1'], realtime: false });
 
@@ -479,15 +480,18 @@ describe('decisions (UL-377)', () => {
         return Number(rows[0]?.count);
       };
       // The other copy has inserted and not committed: the lookup misses it, the index does not.
-      const { id, answer } = await stand.prisma.$transaction(async (tx) => {
-        const row = await tx.decision.create({
-          data: { ...input, clientRequestId, projectId: web.id, authorId: DEFAULT_AUTHOR_ID },
-        });
-        const pending = saveDecision(workspace.slug, { ...input, clientRequestId });
-        await expect.poll(countWaiting, { timeout: 4_000 }).toBe(1);
-        // Wrapped: a returned promise would be awaited before the commit it waits for.
-        return { id: row.id, answer: { pending } };
-      });
+      const { id, answer } = await stand.prisma.$transaction(
+        async (tx) => {
+          const row = await tx.decision.create({
+            data: { ...input, clientRequestId, projectId: web.id, authorId: DEFAULT_AUTHOR_ID },
+          });
+          const pending = saveDecision(workspace.slug, { ...input, clientRequestId });
+          await expect.poll(countWaiting, { timeout: 4_000 }).toBe(1);
+          // Wrapped: a returned promise would be awaited before the commit it waits for.
+          return { id: row.id, answer: { pending } };
+        },
+        { timeout: LOCK_HOLD_TIMEOUT_MS },
+      );
       const response = await answer.pending;
       expect(response.status).toBe(201);
       expect(DecisionResponseSchema.parse(await response.json()).id).toBe(id);

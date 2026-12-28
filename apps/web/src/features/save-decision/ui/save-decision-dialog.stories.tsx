@@ -23,6 +23,7 @@ const answering = (...answers: (() => Response)[]) => [
     return {};
   },
 ];
+const saved = () => HttpResponse.json({ id: 'decision' }, { status: 201 });
 const lost = () => HttpResponse.error();
 const refused = (statusCode: number, code: string) => () =>
   HttpResponse.json(
@@ -31,12 +32,16 @@ const refused = (statusCode: number, code: string) => () =>
   );
 
 // Both languages: the stories also run in Russian.
-const save = async () => {
+const save = async (result: RegExp) => {
   await userEvent.click(
     await screen.findByRole('button', { name: /^(Save decision|Сохранить решение)$/ }),
   );
-  await screen.findByRole('alert');
+  // Not any alert: the one of the save before stays on screen. Its text is there twice (one hidden).
+  await screen.findAllByText(result);
 };
+const UNCLEAR = /^(The decision may already be saved|Возможно, решение уже сохранено)$/;
+const EARLIER_SAVED = /^(An earlier version is already saved|Прежний вариант уже сохранён)$/;
+const FAILED = /^(Couldn’t save the decision|Не удалось сохранить решение)$/;
 const editTitle = async () => {
   await userEvent.type(await screen.findByLabelText(/^(Decision|Решение)/), ', version 18');
 };
@@ -71,10 +76,11 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = {};
+// Its own answer: the handlers of the story opened before stay until the next `startApiMocks`.
+export const Default: Story = { loaders: answering(saved) };
 
 /** The answer was lost: the decision may be saved. */
-export const Unclear: Story = { loaders: answering(lost), play: save };
+export const Unclear: Story = { loaders: answering(lost), play: () => save(UNCLEAR) };
 
 export const UnclearRussian: Story = { ...Unclear, globals: { locale: 'ru' } };
 
@@ -82,7 +88,7 @@ export const UnclearRussian: Story = { ...Unclear, globals: { locale: 'ru' } };
 export const UnclearEdited: Story = {
   loaders: answering(lost),
   play: async () => {
-    await save();
+    await save(UNCLEAR);
     await editTitle();
   },
 };
@@ -91,9 +97,9 @@ export const UnclearEdited: Story = {
 export const EarlierSaved: Story = {
   loaders: answering(lost, refused(409, 'decision.client_request_id_reused')),
   play: async () => {
-    await save();
+    await save(UNCLEAR);
     await editTitle();
-    await save();
+    await save(EARLIER_SAVED);
   },
 };
 
@@ -101,8 +107,8 @@ export const EarlierSaved: Story = {
 export const RefusedInDoubtRussian: Story = {
   loaders: answering(lost, refused(403, 'decision.source_message_forbidden')),
   play: async () => {
-    await save();
-    await save();
+    await save(UNCLEAR);
+    await save(FAILED);
   },
   globals: { locale: 'ru' },
 };

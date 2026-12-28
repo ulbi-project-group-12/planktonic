@@ -9,7 +9,7 @@ import { DECISION_BODY_MAX_LENGTH, DECISION_TITLE_MAX_LENGTH } from '@app/contra
 import { useSaveDecision } from '@/entities/decision';
 import { isApiError, useApiErrorText } from '@/shared/api';
 import { routes } from '@/shared/config';
-import { cn, MOVED_PRESS_GUARD_MS } from '@/shared/lib';
+import { cn } from '@/shared/lib';
 import { Alert, Button, Field, Input, Modal, Textarea } from '@/shared/ui';
 import { toast } from '@/shared/ui/toast';
 import { decisionDraftFromMessage } from '../model/draft';
@@ -110,11 +110,7 @@ export function SaveDecisionDialog({
     if (failure) actionsRef.current?.scrollIntoView({ block: 'nearest' });
   }, [failure]);
 
-  const keyUsedAtRef = useRef(Number.NEGATIVE_INFINITY);
-
   const onSubmit = handleSubmit(async (values) => {
-    // From now on a press saves a second decision: not the second press of a double click.
-    if (performance.now() - keyUsedAtRef.current < MOVED_PRESS_GUARD_MS) return;
     // Not the rectangle: the opening animation scales it.
     setFormHeight((height) => height ?? formRef.current?.offsetHeight);
     const outcome = await saveAttempts.run(sourceMessage.id, values, (clientRequestId) =>
@@ -139,7 +135,6 @@ export function SaveDecisionDialog({
       });
       return;
     }
-    if (outcome.status === 'keyUsed') keyUsedAtRef.current = performance.now();
     if (outcome.isShown) return;
     switch (outcome.status) {
       case 'lost':
@@ -215,8 +210,9 @@ export function SaveDecisionDialog({
           </Field>
         </div>
         {unanswered.length > 0 ? (
-          // One place for both texts, as tall as the taller one: typing switches them.
-          <div role="alert" className="grid grid-cols-1">
+          // One place for both texts, as tall as the taller one: typing switches them. The key
+          // makes a new region for each lost answer: the same text again would not be read out.
+          <div key={unanswered.length} role="alert" className="grid grid-cols-1">
             {[false, true].map((isForEdited) => (
               <Alert
                 key={String(isForEdited)}
