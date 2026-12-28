@@ -1,9 +1,17 @@
-import { screen, waitFor } from '@testing-library/react';
+import type { QueryClient } from '@tanstack/react-query';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
-import type { ListNotificationsResponse, NotificationItem } from '@app/contracts';
-import { applyNotificationNew } from '@/entities/notification';
+import {
+  CHANNEL_REMOVED_EVENT,
+  type ListNotificationsResponse,
+  type NotificationItem,
+  PROJECT_REMOVED_EVENT,
+} from '@app/contracts';
+import { subscribeToChannelAccess } from '@/entities/channel';
+import { applyNotificationNew, applyNotificationRead } from '@/entities/notification';
+import { type AppSocket } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import {
   holdAnswer,
@@ -62,6 +70,30 @@ async function openCenter() {
   renderWithApi(<NotificationCenter />);
   await user.click(screen.getByRole('button', { name: 'Notifications' }));
   return user;
+}
+
+type AccessListener = (payload?: unknown) => void;
+
+/** The app's access listener over a socket the test fires by hand. */
+function accessEvents(queryClient: QueryClient) {
+  const listeners = new Map<string, Set<AccessListener>>();
+  const socket = {
+    on(event: string, listener: AccessListener) {
+      listeners.set(event, (listeners.get(event) ?? new Set<AccessListener>()).add(listener));
+    },
+    off(event: string, listener: AccessListener) {
+      listeners.get(event)?.delete(listener);
+    },
+  } as unknown as Pick<AppSocket, 'on' | 'off'>;
+  const stop = subscribeToChannelAccess(queryClient, socket);
+  return {
+    stop,
+    emit(event: string, payload: unknown) {
+      act(() => {
+        for (const listener of [...(listeners.get(event) ?? [])]) listener(payload);
+      });
+    },
+  };
 }
 
 describe('NotificationCenter (UL-341)', () => {
@@ -285,6 +317,245 @@ describe('NotificationCenter (UL-341)', () => {
       expect(row).not.toHaveAttribute('href');
     },
   );
+
+  async function expectAccessLossHidesRow({
+    event,
+    payload,
+    visible,
+    hidden,
+    visibleText,
+    hiddenText,
+  }: {
+    event: string;
+    payload: unknown;
+    visible: NotificationItem;
+    hidden: NotificationItem;
+    visibleText: string;
+    hiddenText: string;
+  }) {
+    let reads = 0;
+    server.use(
+      http.get('*/api/notifications', () => {
+        reads += 1;
+        return HttpResponse.json({
+          items: [reads === 1 ? visible : hidden],
+          nextCursor: null,
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(<NotificationCenter />);
+    await user.click(screen.getByRole('button', { name: 'Notifications' }));
+    expect(await screen.findByText(visibleText)).toBeInTheDocument();
+    const readsBefore = reads;
+    const access = accessEvents(queryClient);
+    try {
+      access.emit(event, payload);
+
+      expect(await screen.findByText(hiddenText)).toBeInTheDocument();
+      expect(screen.queryByText(visibleText)).not.toBeInTheDocument();
+      expect(reads).toBeGreaterThan(readsBefore);
+    } finally {
+      access.stop();
+    }
+  }
+
+  it('rereads the open list when the person loses a channel (UL-1043)', async () => {
+    const visible = mention('00000000-0000-7000-8000-000000000109');
+    await expectAccessLossHidesRow({
+      event: CHANNEL_REMOVED_EVENT,
+      payload: { channelIds: [CHANNEL] },
+      visible,
+      hidden: { ...visible, message: null },
+      visibleText: 'Ann mentioned you in #general',
+      hiddenText: 'Ann mentioned you in a channel you can no longer see',
+    });
+  });
+
+  it('rereads the open list when the person loses a project (UL-1043)', async () => {
+    const visible = taskItem('task_assigned', {
+      id: '00000000-0000-7000-8000-00000000010a',
+    });
+    await expectAccessLossHidesRow({
+      event: PROJECT_REMOVED_EVENT,
+      payload: { workspaceSlug: 'team', projectKey: 'WEB', removedAt: '2026-12-28T10:00:00.000Z' },
+      visible,
+      hidden: { ...visible, actor: null, payload: {}, task: null },
+      visibleText: 'Ann assigned you WEB-7: Fix {login}',
+      hiddenText: 'A task you can no longer see',
+    });
+  });
+
+  it.each([
+    [
+      'a channel',
+      CHANNEL_REMOVED_EVENT,
+      { channelIds: [CHANNEL] },
+      mention('00000000-0000-7000-8000-00000000010b'),
+      'Ann mentioned you in #general',
+    ],
+    [
+      'a project',
+      PROJECT_REMOVED_EVENT,
+      { workspaceSlug: 'team', projectKey: 'WEB', removedAt: '2026-12-28T10:00:00.000Z' },
+      taskItem('task_assigned', { id: '00000000-0000-7000-8000-00000000010c' }),
+      'Ann assigned you WEB-7: Fix {login}',
+    ],
+  ])(
+    'keeps the names of %s hidden when the reread fails and a read event follows (UL-1043)',
+    async (_case, event, payload, visible, visibleText) => {
+      serve({ items: [visible], nextCursor: null });
+      const user = userEvent.setup();
+      const { queryClient } = renderWithApi(<NotificationCenter />);
+      await user.click(screen.getByRole('button', { name: 'Notifications' }));
+      expect(await screen.findByText(visibleText)).toBeInTheDocument();
+      const access = accessEvents(queryClient);
+      try {
+        serve('error');
+        access.emit(event, payload);
+        expect(await screen.findByText('Could not load notifications.')).toBeInTheDocument();
+
+        act(() => {
+          applyNotificationRead(queryClient, { id: visible.id, readAt: new Date().toISOString() });
+        });
+
+        expect(await screen.findByText(/you can no longer see/)).toBeInTheDocument();
+        expect(screen.queryByText(visibleText)).not.toBeInTheDocument();
+      } finally {
+        access.stop();
+      }
+    },
+  );
+
+  it('reads the older page after a reread that is still running (UL-1043)', async () => {
+    const visible = mention('00000000-0000-7000-8000-00000000010d');
+    // A name only the reread knows: the row hidden in place would still say Ann.
+    const hidden = { ...visible, message: null, actor: { id: ANN, name: 'Anna' } };
+    const older = mention('00000000-0000-7000-8000-00000000010a', {
+      actor: { id: ANN, name: 'Olga' },
+    });
+    const reread = Promise.withResolvers<undefined>();
+    let first = true;
+    server.use(
+      http.get('*/api/notifications', async ({ request }) => {
+        if (new URL(request.url).searchParams.has('cursor')) {
+          return HttpResponse.json({ items: [older], nextCursor: null });
+        }
+        if (!first) await reread.promise;
+        const items = [first ? visible : hidden];
+        first = false;
+        return HttpResponse.json({ items, nextCursor: visible.id });
+      }),
+    );
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(<NotificationCenter />);
+    await user.click(screen.getByRole('button', { name: 'Notifications' }));
+    expect(await screen.findByText('Ann mentioned you in #general')).toBeInTheDocument();
+    const access = accessEvents(queryClient);
+    try {
+      access.emit(CHANNEL_REMOVED_EVENT, { channelIds: [CHANNEL] });
+      await user.click(screen.getByRole('menuitem', { name: 'Show older' }));
+      reread.resolve(undefined);
+
+      expect(await screen.findByText('Olga mentioned you in #general')).toBeInTheDocument();
+      expect(
+        screen.getByText('Anna mentioned you in a channel you can no longer see'),
+      ).toBeInTheDocument();
+    } finally {
+      access.stop();
+    }
+  });
+
+  /** An open center with an older page to load, its reread held until `answer` is called. */
+  async function pressDuringReread() {
+    const newer = mention('00000000-0000-7000-8000-00000000010e');
+    const older = mention('00000000-0000-7000-8000-00000000010a', {
+      actor: { id: ANN, name: 'Olga' },
+    });
+    const reread = Promise.withResolvers<number>();
+    const asked = { first: 0, older: 0 };
+    server.use(
+      http.get('*/api/notifications', async ({ request }) => {
+        if (new URL(request.url).searchParams.has('cursor')) {
+          asked.older += 1;
+          return HttpResponse.json({ items: [older], nextCursor: null });
+        }
+        asked.first += 1;
+        const status = asked.first === 2 ? await reread.promise : 200;
+        return HttpResponse.json({ items: [newer], nextCursor: newer.id }, { status });
+      }),
+    );
+    startTestSession();
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(<NotificationCenter />);
+    await user.click(screen.getByRole('button', { name: /^Notifications/ }));
+    const more = await screen.findByRole('menuitem', { name: 'Show older' });
+    const access = accessEvents(queryClient);
+    access.emit(CHANNEL_REMOVED_EVENT, { channelIds: [CHANNEL] });
+    await waitFor(() => {
+      expect(asked.first).toBe(2);
+    });
+    act(() => {
+      more.focus();
+    });
+    await user.keyboard('{Enter}');
+    return {
+      user,
+      more,
+      asked,
+      stop: access.stop,
+      answer: async (status = 200) => {
+        reread.resolve(status);
+        await waitFor(() => {
+          expect(queryClient.isFetching()).toBe(0);
+        });
+      },
+    };
+  }
+
+  it('loads the older page once for two presses during a reread (UL-1043)', async () => {
+    const { user, more, asked, stop, answer } = await pressDuringReread();
+    try {
+      expect(more).toHaveAttribute('aria-disabled', 'true');
+      expect(within(more).getByLabelText('Loading')).toBeInTheDocument();
+      expect(more).toHaveFocus();
+      await user.keyboard('{Enter}');
+      await answer();
+
+      expect(await screen.findByText('Olga mentioned you in #general')).toBeInTheDocument();
+      expect(asked.older).toBe(1);
+    } finally {
+      stop();
+    }
+  });
+
+  it('asks for no older page after a sign-out during the reread (UL-1043)', async () => {
+    const { asked, stop, answer } = await pressDuringReread();
+    try {
+      await leaveFromAnotherTab();
+      await answer();
+      // A next page asked for after the wait would arrive by now.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(asked.older).toBe(0);
+    } finally {
+      stop();
+    }
+  });
+
+  it('loads the older page on a second try after a failed reread (UL-1043)', async () => {
+    const { user, asked, stop, answer } = await pressDuringReread();
+    try {
+      await answer(500);
+      expect(asked.older).toBe(0);
+      await user.click(await screen.findByRole('menuitem', { name: 'Try again' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Show older' }));
+
+      expect(await screen.findByText('Olga mentioned you in #general')).toBeInTheDocument();
+    } finally {
+      stop();
+    }
+  });
 
   it('lists the rows of an api that does not know `task` yet (UL-345)', async () => {
     // An api rolled back under an open tab: its answer is not checked against the schema.

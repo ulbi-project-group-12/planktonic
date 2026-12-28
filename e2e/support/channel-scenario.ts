@@ -98,6 +98,14 @@ export async function openOwnerApi(baseURL: string) {
       const { id } = (await created.json()) as { id: string };
       return { id, name, path: `/workspaces/${seedWorkspace.slug}/channels/${id}` };
     },
+    async createInvite(channelId: string, recipientId: string): Promise<string> {
+      const created = await api.post(
+        `/api/workspaces/${seedWorkspace.slug}/channels/${channelId}/invites`,
+        { headers, data: { recipientId } },
+      );
+      expect(created.status(), await created.text()).toBe(201);
+      return ((await created.json()) as { id: string }).id;
+    },
     async send(channelId: string, body: string): Promise<void> {
       // Faster than a person types: over the per-user send limit (UL-417: 5 per 5 s).
       if (sent % 5 === 0) await resetMessageSendQuota();

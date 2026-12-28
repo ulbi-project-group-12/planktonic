@@ -221,23 +221,86 @@ function holdDuringListRead(queryClient: QueryClient) {
 }
 
 /**
+ * Reads the open list again after a fact outside the notification stream may have changed what its
+ * rows may show. A first load still in flight is cancelled first: it may have read before that
+ * fact, and an invalidation would join it instead of replacing it. The invalidation itself cancels
+ * a reread of cached pages, so no answer that may predate the fact survives either.
+ */
+export function refetchNotificationList(queryClient: QueryClient): Promise<void> {
+  return queryClient
+    .cancelQueries({
+      predicate: (query) => isNotificationListQuery(query) && query.state.data === undefined,
+    })
+    .then(() => queryClient.invalidateQueries({ predicate: isNotificationListQuery }))
+    .then(() => undefined);
+}
+
+/** The lost project, named as its task rows name it. */
+interface LostProject {
+  workspaceSlug: string;
+  projectKey: string;
+}
+
+/** The row as the server lists it once its message is closed to the reader. */
+function withoutMessage(item: NotificationItem): NotificationItem {
+  const { channelId, rootMessageId } = item.payload;
+  const payload = item.type === 'thread_replies' ? { channelId, rootMessageId } : item.payload;
+  return { ...item, payload, message: null };
+}
+
+/**
+ * Hides at once what the loaded rows name of these channels (lower-case ids), then reads the list
+ * again. Not the reread alone: it may fail or be replaced by "load more", and the next live change
+ * of the list would show the old names again (UL-1043).
+ */
+export function dropNotificationsOfChannels(
+  queryClient: QueryClient,
+  channelIds: readonly string[],
+): Promise<void> {
+  return hideRows(queryClient, (item) =>
+    item.message && channelIds.includes(item.message.channelId.toLowerCase())
+      ? withoutMessage(item)
+      : item,
+  );
+}
+
+/** The same for the task rows of a project; its channels come with `channel:removed`. */
+export function dropNotificationsOfProject(
+  queryClient: QueryClient,
+  { workspaceSlug, projectKey }: LostProject,
+): Promise<void> {
+  return hideRows(queryClient, (item) =>
+    item.task?.workspaceSlug === workspaceSlug && item.task.projectKey === projectKey
+      ? { ...item, payload: {}, actor: null, task: null }
+      : item,
+  );
+}
+
+function hideRows(
+  queryClient: QueryClient,
+  hide: (item: NotificationItem) => NotificationItem,
+): Promise<void> {
+  queryClient.setQueriesData<InfiniteData<ListNotificationsResponse>>(
+    { predicate: isNotificationListQuery },
+    (data) => data && mapItems(data, hide),
+  );
+  return refetchNotificationList(queryClient);
+}
+
+/**
  * Every connect invalidates the count and the list: events missed while the socket was down are
  * lost (at most once), so only a fresh read knows what came in. The count read is cancelled first,
- * as in {@link refetchUnreadCount}, and so is a first load of the list: without data an invalidate
- * would join that older read instead of starting a new one. Subscribing on a live connection (a remount) runs the catch-up
- * quietly (`runCatchUp`), without the syncing banner.
+ * as in {@link refetchUnreadCount}, and the list goes through {@link refetchNotificationList}.
+ * Subscribing on a live connection (a remount) runs the catch-up quietly (`runCatchUp`), without
+ * the syncing banner.
  */
 function refetchNotifications(queryClient: QueryClient): Promise<void> {
   return queryClient
-    .cancelQueries({
-      predicate: (query) =>
-        isUnreadCountQuery(query) ||
-        (isNotificationListQuery(query) && query.state.data === undefined),
-    })
+    .cancelQueries({ predicate: isUnreadCountQuery })
     .then(() =>
       Promise.all([
         queryClient.invalidateQueries({ predicate: isUnreadCountQuery }),
-        queryClient.invalidateQueries({ predicate: isNotificationListQuery }),
+        refetchNotificationList(queryClient),
       ]),
     )
     .then(() => undefined);

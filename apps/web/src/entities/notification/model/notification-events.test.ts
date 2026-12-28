@@ -15,6 +15,9 @@ import {
 import {
   applyNotificationNew,
   applyNotificationRead,
+  dropNotificationsOfChannels,
+  dropNotificationsOfProject,
+  refetchNotificationList,
   subscribeToNotifications,
 } from './notification-events';
 
@@ -355,6 +358,85 @@ function openCenter() {
   return { queryClient, observer, queryFn, answers, emit, answer, settled, unsubscribe, close };
 }
 
+describe('refetchNotificationList (UL-1043)', () => {
+  function accessLossRows() {
+    const visible = mention('019a8f00-0000-7000-8000-0000000000b1');
+    return { visible, hidden: { ...visible, message: null } };
+  }
+
+  it('replaces the first load still in flight, whose answer may predate the access loss', async () => {
+    const center = openCenter();
+    const { visible, hidden } = accessLossRows();
+    const stale = center.answers.shift()!;
+
+    const reread = refetchNotificationList(center.queryClient);
+    await vi.waitFor(() => {
+      expect(center.queryFn).toHaveBeenCalledTimes(2);
+    });
+    stale(page([visible]));
+    await center.answer(page([hidden]));
+    await reread;
+    await center.settled();
+
+    expect(listedItems(center.queryClient)).toEqual([hidden]);
+    center.close();
+    center.unsubscribe();
+  });
+
+  it('replaces a reread with data still in flight, whose answer may predate the access loss', async () => {
+    const center = openCenter();
+    const { visible, hidden } = accessLossRows();
+    await center.answer(page([visible]));
+    await center.settled();
+
+    void center.observer.refetch();
+    await vi.waitFor(() => {
+      expect(center.queryFn).toHaveBeenCalledTimes(2);
+    });
+    const stale = center.answers.shift()!;
+    const reread = refetchNotificationList(center.queryClient);
+    await vi.waitFor(() => {
+      expect(center.queryFn).toHaveBeenCalledTimes(3);
+    });
+    stale(page([visible]));
+    await center.answer(page([hidden]));
+    await reread;
+    await center.settled();
+
+    expect(listedItems(center.queryClient)).toEqual([hidden]);
+    expect(center.queryFn).toHaveBeenCalledTimes(3);
+    center.close();
+    center.unsubscribe();
+  });
+
+  it('replaces a next-page read still in flight, whose answer may predate the access loss', async () => {
+    const center = openCenter();
+    const { visible, hidden } = accessLossRows();
+    const oldest = mention('019a8f00-0000-7000-8000-0000000000b0');
+    await center.answer({ items: [visible], nextCursor: visible.id });
+    await center.settled();
+
+    void center.observer.fetchNextPage();
+    await vi.waitFor(() => {
+      expect(center.queryFn).toHaveBeenCalledTimes(2);
+    });
+    const staleNextPage = center.answers.shift()!;
+    const reread = refetchNotificationList(center.queryClient);
+    await vi.waitFor(() => {
+      expect(center.queryFn).toHaveBeenCalledTimes(3);
+    });
+    staleNextPage({ items: [oldest], nextCursor: null });
+    await center.answer(page([hidden]));
+    await reread;
+    await center.settled();
+
+    expect(listedItems(center.queryClient)).toEqual([hidden]);
+    expect(center.queryFn).toHaveBeenCalledTimes(3);
+    center.close();
+    center.unsubscribe();
+  });
+});
+
 describe('notification:new while the list is being read', () => {
   const older = mention('019a8f00-0000-7000-8000-0000000000a1');
   const oldest = mention('019a8f00-0000-7000-8000-0000000000a0');
@@ -545,6 +627,47 @@ function watchedCount(queryClient: ReturnType<typeof createQueryClient>, unreadC
     });
   return { server, shown, reads, close };
 }
+
+describe('hiding the loaded rows after lost access (UL-1043)', () => {
+  function cached(items: NotificationItem[]) {
+    const queryClient = createQueryClient({ retry: false });
+    queryClient.setQueryData(getNotificationListQueryKey(), {
+      pages: [{ items, nextCursor: null }],
+      pageParams: [undefined],
+    });
+    return queryClient;
+  }
+
+  it('keeps only the channel and the thread of a hidden digest', async () => {
+    const thread = { channelId: CHANNEL, rootMessageId: MESSAGE };
+    const queryClient = cached([
+      mention('019a8f00-0000-7000-8000-000000000041', {
+        type: 'thread_replies',
+        payload: { ...thread, count: 3, authorIds: [ANN] },
+      }),
+    ]);
+
+    await dropNotificationsOfChannels(queryClient, [CHANNEL]);
+
+    expect(listedItems(queryClient)[0]?.payload).toStrictEqual(thread);
+  });
+
+  it('leaves the task of a project with the same key in another workspace', async () => {
+    const task = (id: string, workspaceSlug: string) =>
+      mention(id, {
+        type: 'task_assigned',
+        message: null,
+        task: { id, key: 'WEB-7', title: 'Fix', projectKey: 'WEB', workspaceSlug },
+      });
+    const other = task('019a8f00-0000-7000-8000-000000000042', 'other-team');
+    const queryClient = cached([task('019a8f00-0000-7000-8000-000000000043', 'team'), other]);
+
+    await dropNotificationsOfProject(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' });
+
+    expect(listedItems(queryClient)[0]?.task).toBeNull();
+    expect(listedItems(queryClient)[1]).toEqual(other);
+  });
+});
 
 describe('applyNotificationRead (UL-343)', () => {
   const readAt = '2026-12-21T10:00:00.000Z';

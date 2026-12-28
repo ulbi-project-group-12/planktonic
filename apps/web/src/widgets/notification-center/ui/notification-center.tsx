@@ -104,6 +104,24 @@ export function NotificationCenter({ className }: { className?: string }) {
   };
 
   const label = count > 0 ? t('triggerUnread', { count }) : t('trigger');
+  // A press during a reread waits for it: a next page would cancel it and keep the older rows.
+  // The item is off while it waits, so a second press asks for no second page.
+  const [waiting, setWaiting] = useState(false);
+  const loadMore = async () => {
+    if (notifications.isRefetching) {
+      const session = getSessionStamp();
+      setWaiting(true);
+      try {
+        const { isSuccess } = await notifications.refetch({ cancelRefetch: false });
+        // A sign-out cancels the reread, which then looks successful.
+        if (!isSuccess || session !== getSessionStamp()) return;
+      } finally {
+        setWaiting(false);
+      }
+    }
+    await notifications.fetchNextPage();
+  };
+  const loadingMore = waiting || notifications.isFetchingNextPage;
   const items = notifications.data?.pages.flatMap((page) => page.items) ?? [];
   const readOne = (item: (typeof items)[number]) => {
     if (item.readAt === null) markRead.mutate({ id: item.id });
@@ -214,14 +232,14 @@ export function NotificationCenter({ className }: { className?: string }) {
             <DropdownSeparator />
             <DropdownItem
               className="justify-center font-bold text-brand-text"
-              disabled={notifications.isFetchingNextPage}
+              disabled={loadingMore}
               onSelect={(event) => {
                 // Keep the center open while the older page loads.
                 event.preventDefault();
-                void notifications.fetchNextPage();
+                void loadMore();
               }}
             >
-              {notifications.isFetchingNextPage ? <Spinner size="s" /> : null}
+              {loadingMore ? <Spinner size="s" /> : null}
               {t('loadMore')}
             </DropdownItem>
           </>
