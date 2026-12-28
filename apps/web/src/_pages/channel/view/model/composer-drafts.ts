@@ -15,6 +15,7 @@ import {
   sessionStore,
   type StoredSend,
 } from '@/shared/api';
+import type { CallSummaries, MessageEdit, ReplyEdit, ScheduledEdits } from './kept-texts';
 import { encodeMentions, type MentionPick } from './mention-input';
 import { keyOf, type OutgoingMessage, type OutgoingMessageFailure } from './outgoing-messages';
 
@@ -51,6 +52,14 @@ interface ComposerDraftsState {
   mentions: Record<string, MentionPick[]>;
   /** The unsettled scheduling of each draft, kept with the text: it survives a channel change. */
   scheduleAttempts: Record<string, ScheduleAttempt | undefined>;
+  /** The open edit of a message, by channel: one at a time in each (`kept-texts.ts`). */
+  messageEdits: Record<string, MessageEdit | undefined>;
+  /** The open edit of a reply, by the root of its thread: one at a time in each. */
+  replyEdits: Record<string, ReplyEdit | undefined>;
+  /** The open edits of scheduled messages, by channel and then by scheduled message. */
+  scheduledEdits: Record<string, ScheduledEdits | undefined>;
+  /** The call summary being written, by channel. */
+  callSummaries: CallSummaries;
   /** Backup of sends that have not been confirmed by the server yet. Kept outside the query cache
    * so a failed or pending send can be restored even if the channel page is evicted from the cache. */
   pendingSends: Record<string, OutgoingMessage[]>;
@@ -58,10 +67,16 @@ interface ComposerDraftsState {
   publishedKeys: ReadonlySet<string>;
 }
 
-const composerDraftsStore = createStore<ComposerDraftsState>()(() => ({
+/** Everything typed and not sent yet. Its parts are read and written by the functions below and
+ * those of `kept-texts.ts` only. */
+export const composerDraftsStore = createStore<ComposerDraftsState>()(() => ({
   drafts: {},
   mentions: {},
   scheduleAttempts: {},
+  messageEdits: {},
+  replyEdits: {},
+  scheduledEdits: {},
+  callSummaries: {},
   pendingSends: {},
   publishedKeys: new Set(),
 }));

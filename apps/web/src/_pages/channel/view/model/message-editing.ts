@@ -1,54 +1,44 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { MessageResponse } from '@app/contracts';
-import { getApiErrorCode, type MessagesUpdateMutationVariables } from '@/shared/api';
 import {
-  decodeMentions,
-  encodeMentions,
-  keepPresentPicks,
-  type MentionPick,
-} from './mention-input';
+  getApiErrorCode,
+  getSessionStamp,
+  type MessagesUpdateMutationVariables,
+} from '@/shared/api';
+import { useEditNotices } from './edit-notices';
+import {
+  bodyOf,
+  getMessageEdit,
+  isEditShown,
+  type MessageEdit,
+  nextEditSession,
+  setMessageEdit,
+  useIsLeftEdit,
+  useMessageEdit,
+  useShowsEditOf,
+} from './kept-texts';
+import { decodeMentions, keepPresentPicks } from './mention-input';
 import { fetchLatestMessage, messagesQueryKey, useEditMessage } from './messages';
 
-/** The stored text (its mentions as `@Name`) and version read after a version conflict. */
-export interface LatestVersion {
-  body: string;
-  version: number;
+type SessionTarget = Pick<MessageEdit, 'session' | 'channelId' | 'messageId' | 'seq'>;
+
+/** The edit `target` was taken from, if it is still open. */
+function openEditOf({ channelId, session }: SessionTarget): MessageEdit | null {
+  const edit = getMessageEdit(channelId);
+  return edit?.session === session ? edit : null;
 }
 
-/** One inline edit: what the user typed and the version that text is based on. */
-export interface EditingDraft {
-  /** Distinguishes edits of the same message: a late answer applies only to its own session. */
-  session: number;
-  /** The channel it was opened in: switching channels leaves it behind. */
-  channelId: string;
-  messageId: string;
-  seq: string;
-  /** What the editor shows: `@Name` for the mentions in `picks`, not the stored `<@userId>`. */
-  text: string;
-  picks: MentionPick[];
-  version: number;
-  /** The newest stored version seen since a conflict; never moves `version` by itself. */
-  latest: LatestVersion | null;
-  latestStatus: 'idle' | 'loading' | 'error';
-}
-
-/** The body a save sends: the draft with its mentions encoded again (`setText` keeps `picks` true). */
-function bodyOf({ text, picks }: Pick<EditingDraft, 'text' | 'picks'>): string {
-  return encodeMentions(text, picks);
-}
-
-type SessionTarget = Pick<EditingDraft, 'session' | 'channelId' | 'messageId' | 'seq'>;
-
-/** Whether `draft` is the very session `target` was taken from (same channel, same session). */
-function isSession(draft: EditingDraft | null, target: SessionTarget): draft is EditingDraft {
-  return draft?.session === target.session && draft.channelId === target.channelId;
+function patchEdit(target: SessionTarget, change: Partial<MessageEdit>): void {
+  const edit = openEditOf(target);
+  if (edit) setMessageEdit(target.channelId, { ...edit, ...change });
 }
 
 /**
- * The inline-edit session of one channel feed. It lives in the feed, not in the editor, so the
- * draft and the outcome of a save survive the editor unmounting: the row scrolling out of the
- * virtual list, the message leaving the cached pages, or the feed passing through its error state.
+ * The inline-edit session of one channel feed. It is kept beside the drafts (`kept-texts.ts`), so
+ * the text and the outcome of a save survive the editor unmounting: the row scrolling out of the
+ * virtual list, the message leaving the cached pages, the feed passing through its error state, or
+ * the person going to another channel. A save that fails while they are away is told by a toast.
  *
  * `nameOf` turns the mentions of the stored body into names for the editor; one it does not know
  * stays as the stored token.
@@ -63,153 +53,174 @@ export function useMessageEditing(
     nameOfRef.current = nameOf;
   });
   const queryClient = useQueryClient();
-  const [storedDraft, setStoredDraft] = useState<EditingDraft | null>(null);
-  const draft = storedDraft?.channelId === channelId ? storedDraft : null;
-  const sessionRef = useRef(0);
-  // Which session each in-flight save belongs to, keyed by that request's own variables: several
+  const { tellNotSaved, tellClosed } = useEditNotices();
+  const draft = useMessageEdit(channelId);
+  const isLeft = useIsLeftEdit(channelId, draft !== null);
+  useShowsEditOf(channelId);
+  // Which edit each in-flight save belongs to, keyed by that request's own variables: several
   // saves can be pending at once (another channel, another message), and each answer is applied
-  // to the session that sent it, never to whichever draft is open when it arrives.
+  // to the edit that sent it, never to whichever is open when it arrives.
   const savingRef = useRef(new WeakMap<MessagesUpdateMutationVariables, SessionTarget>());
   // The newest read of the stored version per edit session: a read for one session (a late
   // conflict in another channel) never makes another session's read look stale.
   const latestRequestRef = useRef(new Map<number, number>());
 
-  /**
-   * The message of `target` was deleted elsewhere: there is nothing left to save, so its session
-   * closes, and the feed is read again so the row shows the tombstone.
-   */
-  const closeDeleted = useCallback(
+  /** The message is gone: there is nothing left to save. A text of the person's own is offered. */
+  const closeGone = useCallback(
     (target: SessionTarget) => {
-      setStoredDraft((current) => (isSession(current, target) ? null : current));
-      void queryClient.invalidateQueries({ queryKey: messagesQueryKey(target.channelId) });
+      const edit = openEditOf(target);
+      if (!edit) return;
+      setMessageEdit(target.channelId, null);
+      if (edit.text !== edit.initialText) tellClosed(edit.text);
     },
-    [queryClient],
+    [tellClosed],
   );
 
+  /** The feed shows that the edited message was deleted elsewhere. */
+  const closeDeleted = useCallback(() => {
+    const edit = getMessageEdit(channelId);
+    if (edit) closeGone(edit);
+  }, [channelId, closeGone]);
+
   const loadLatest = useCallback(
-    (target: SessionTarget) => {
+    async (target: SessionTarget): Promise<void> => {
       const requests = latestRequestRef.current;
       const request = (requests.get(target.session) ?? 0) + 1;
       requests.set(target.session, request);
       const isNewestRequest = () => requests.get(target.session) === request;
-      const update = (change: (current: EditingDraft) => EditingDraft) => {
-        setStoredDraft((current) => (isSession(current, target) ? change(current) : current));
-      };
-      update((current) => ({ ...current, latestStatus: 'loading' }));
-      fetchLatestMessage(target.channelId, target.messageId, target.seq).then(
-        (message) => {
-          // `null`: the message is deleted (or gone), which no later answer can undo.
-          if (message === null) {
-            closeDeleted(target);
-            return;
-          }
-          update((current) => {
-            const latestStatus = isNewestRequest() ? 'idle' : current.latestStatus;
-            // Answers can arrive out of order: an older version never replaces a newer one.
-            if (current.latest && current.latest.version >= message.version) {
-              return { ...current, latestStatus };
-            }
-            return {
-              ...current,
-              latestStatus,
-              latest: {
-                body: decodeMentions(message.body, nameOfRef.current).text,
-                version: message.version,
-              },
-            };
-          });
+      const stamp = getSessionStamp();
+      patchEdit(target, { latestStatus: 'loading' });
+      let message: MessageResponse | null;
+      try {
+        message = await fetchLatestMessage(target.channelId, target.messageId, target.seq);
+      } catch {
+        if (isNewestRequest()) patchEdit(target, { latestStatus: 'error' });
+        return;
+      }
+      if (stamp !== getSessionStamp()) return;
+      // `null`: the message is deleted (or gone), which no later answer can undo. The feed is read
+      // again so the row shows the tombstone.
+      if (message === null) {
+        closeGone(target);
+        void queryClient.invalidateQueries({ queryKey: messagesQueryKey(target.channelId) });
+        return;
+      }
+      const edit = openEditOf(target);
+      if (!edit) return;
+      // An earlier save whose answer was lost, or the same words from another tab: it is saved.
+      if (message.version > edit.version && message.body === bodyOf(edit)) {
+        setMessageEdit(target.channelId, null);
+        void queryClient.invalidateQueries({ queryKey: messagesQueryKey(target.channelId) });
+        return;
+      }
+      if (isNewestRequest()) patchEdit(target, { latestStatus: 'idle' });
+      // Answers can arrive out of order: an older version never replaces a newer one.
+      if (edit.latest && edit.latest.version >= message.version) return;
+      patchEdit(target, {
+        latest: {
+          body: decodeMentions(message.body, nameOfRef.current).text,
+          version: message.version,
         },
-        () => {
-          if (isNewestRequest()) update((current) => ({ ...current, latestStatus: 'error' }));
-        },
-      );
+      });
     },
-    [closeDeleted],
+    [closeGone, queryClient],
   );
 
-  const edit = useEditMessage({
+  const { mutate } = useEditMessage({
     onSaved: (_, variables) => {
       const saved = savingRef.current.get(variables);
-      if (saved) setStoredDraft((current) => (isSession(current, saved) ? null : current));
+      if (saved && openEditOf(saved)) setMessageEdit(saved.channelId, null);
     },
     onError: (error, variables) => {
       const failed = savingRef.current.get(variables);
+      if (!failed) return;
       const code = getApiErrorCode(error)?.code;
-      if (failed && code === 'message.version_conflict') {
-        loadLatest(failed);
+      // `useEditMessage` has already invalidated the feed; only the edit is left to close.
+      if (code === 'message.not_found') {
+        closeGone(failed);
+        return;
       }
-      // `useEditMessage` has already invalidated the feed; only the session is left to close.
-      if (failed && code === 'message.not_found') {
-        setStoredDraft((current) => (isSession(current, failed) ? null : current));
-      }
+      const isConflict = code === 'message.version_conflict';
+      patchEdit(failed, { saving: false, error });
+      const tell = () => {
+        if (openEditOf(failed) && !isEditShown(failed.channelId)) tellNotSaved(error, isConflict);
+      };
+      // After the read: it may show that the text is saved, or that the message is gone.
+      if (isConflict) void loadLatest(failed).then(tell);
+      else tell();
     },
   });
-  const { mutate, reset } = edit;
 
   const start = (message: Pick<MessageResponse, 'id' | 'seq' | 'body' | 'version'>) => {
     // An open draft is never replaced silently: the feed disables Edit on other rows meanwhile.
-    if (draft !== null) return;
-    reset();
-    sessionRef.current += 1;
-    setStoredDraft({
-      session: sessionRef.current,
+    if (getMessageEdit(channelId)) return;
+    const decoded = decodeMentions(message.body, nameOf);
+    setMessageEdit(channelId, {
+      session: nextEditSession(),
       channelId,
       messageId: message.id,
       seq: message.seq,
-      ...decodeMentions(message.body, nameOf),
+      ...decoded,
+      initialText: decoded.text,
       version: message.version,
       latest: null,
       latestStatus: 'idle',
+      saving: false,
+      error: null,
     });
   };
 
   const close = () => {
-    reset();
-    setStoredDraft(null);
+    setMessageEdit(channelId, null);
   };
 
   const setText = (text: string) => {
-    setStoredDraft((current) =>
-      // A mention that was deleted is forgotten: the same name typed again by hand is text.
-      current ? { ...current, text, picks: keepPresentPicks(text, current.picks) } : current,
-    );
-    if (edit.isError) reset();
+    const edit = getMessageEdit(channelId);
+    if (!edit) return;
+    // A mention that was deleted is forgotten: the same name typed again by hand is text.
+    const picks = keepPresentPicks(text, edit.picks);
+    setMessageEdit(channelId, { ...edit, text, picks, error: null });
   };
 
-  const saveAt = (current: EditingDraft, version: number) => {
+  const saveAt = (versionOf: (edit: MessageEdit) => number | undefined) => {
+    // As of now: a second click in one frame must see what the first one started.
+    const edit = getMessageEdit(channelId);
+    const version = edit ? versionOf(edit) : undefined;
+    if (!edit || version === undefined || edit.saving) return;
+    setMessageEdit(channelId, { ...edit, version, saving: true, error: null });
     const variables: MessagesUpdateMutationVariables = {
-      channelId: current.channelId,
-      messageId: current.messageId,
-      data: { body: bodyOf(current), version },
+      channelId,
+      messageId: edit.messageId,
+      data: { body: bodyOf(edit), version },
     };
-    savingRef.current.set(variables, current);
+    savingRef.current.set(variables, edit);
     mutate(variables);
   };
 
   const save = () => {
-    if (draft) saveAt(draft, draft.version);
+    saveAt((edit) => edit.version);
   };
 
   /** The user chose to save over the newer stored version: only now does the base move. */
   const saveOverLatest = () => {
-    const latest = draft?.latest;
-    if (!draft || !latest) return;
-    setStoredDraft({ ...draft, version: latest.version });
-    saveAt(draft, latest.version);
+    saveAt((edit) => edit.latest?.version);
   };
 
   const retryLatest = () => {
-    if (draft) loadLatest(draft);
+    if (draft) void loadLatest(draft);
   };
 
   return {
     draft,
     /** The length the server checks: a mention is longer stored than shown. */
     bodyLength: draft ? bodyOf(draft).length : 0,
-    isSaving: edit.isPending,
-    saveError: edit.isError ? edit.error : null,
+    isSaving: draft?.saving ?? false,
+    saveError: draft?.error ?? null,
+    /** The edit was left here on an earlier visit: it is shown under the feed, not in its row. */
+    isLeft,
     start,
     close,
+    closeDeleted,
     setText,
     save,
     saveOverLatest,

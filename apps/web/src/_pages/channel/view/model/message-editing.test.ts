@@ -1,10 +1,11 @@
 import { act, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { createElement } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MessageResponse } from '@app/contracts';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
+import { resetComposerDrafts } from './composer-drafts';
 import { type MessageEditing, useMessageEditing } from './message-editing';
 import { fetchLatestMessage, messagesQueryKey } from './messages';
 
@@ -64,6 +65,10 @@ function Probe({ channelId }: { channelId: string }) {
 }
 
 describe('useMessageEditing', () => {
+  beforeEach(() => {
+    resetComposerDrafts();
+  });
+
   it('shows mentions as names, in a newer version too, and saves them as mentions (UL-841)', async () => {
     const token = `<@${ANN}>`;
     const bodies: unknown[] = [];

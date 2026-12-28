@@ -626,6 +626,17 @@ export function useEditReply() {
   });
 }
 
+/** The cached copy of a reply, live events included. */
+export function getCachedReply(
+  queryClient: QueryClient,
+  channelId: string,
+  rootId: string,
+  replyId: string,
+): ThreadReplyResponse | null {
+  const data = queryClient.getQueryData<ThreadData>(threadQueryKey(channelId, rootId));
+  return data?.pages.flatMap((page) => page.replies).find(({ id }) => id === replyId) ?? null;
+}
+
 /** Deletes a reply; the tombstone keeps its place (and its `threadSeq`) in the thread. */
 export function useDeleteReply() {
   const queryClient = useQueryClient();

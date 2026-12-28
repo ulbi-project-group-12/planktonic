@@ -4310,8 +4310,8 @@ describe('ChannelView', () => {
       const message = await createOwnMessage(first.id, 'before');
       await createOwnMessage(second.id, 'in b');
       const user = userEvent.setup();
-      // The second channel is visited first, so the switch back to it finds it cached and the feed
-      // (with its editing session) stays mounted across the switch.
+      // The second channel is visited first, so the switch back to it finds it cached. The app would
+      // remount the page (`kept-texts.test.tsx`); a feed that stays mounted must do as well.
       const { queryClient, rerender } = renderWithApi(view(second.id));
       expect(await screen.findByText('in b')).toBeInTheDocument();
       rerender(view(first.id));

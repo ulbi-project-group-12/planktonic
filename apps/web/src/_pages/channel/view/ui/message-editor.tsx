@@ -15,7 +15,7 @@ interface MessageEditorProps {
 /**
  * Inline editor for an existing message. It only renders the feed's editing session, so it can
  * unmount and mount again (a virtual list, a feed error) without losing the draft or a save's
- * outcome. Keeps the user's text on any error and validates length before sending. After a version
+ * outcome. Keeps the user's text on any error; Cancel and Escape drop it, and validates length before sending. After a version
  * conflict it shows the text saved elsewhere and lets the user save theirs over it: only that
  * explicit choice moves the draft to the newer version.
  */
@@ -58,11 +58,18 @@ export function MessageEditor({ editing }: MessageEditorProps) {
           setTouched(true);
           editing.setText(event.target.value);
         }}
+        onKeyDown={(event) => {
+          // Not the Escape that ends an input method's composition.
+          if (event.key !== 'Escape' || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          editing.close();
+        }}
         disabled={isSaving}
         status={errorMessage ? 'error' : 'default'}
         message={errorMessage}
         aria-label={t('label')}
-        autoFocus
+        // One left on an earlier visit must not take what is typed for the composer.
+        autoFocus={!editing.isLeft}
         rows={3}
         className="min-h-[60px] resize-none"
       />

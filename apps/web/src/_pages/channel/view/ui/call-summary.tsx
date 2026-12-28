@@ -2,7 +2,7 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useTranslations } from 'next-intl';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { NotebookPen } from 'lucide-react';
 import { z } from 'zod';
@@ -11,6 +11,7 @@ import { useIsInVoiceCall, type VoiceRoomStore } from '@/features/voice-room';
 import { uuidv7 } from '@/shared/lib';
 import { Button, Field, Modal, Textarea } from '@/shared/ui';
 import { addPendingChannelSend } from '../model/composer-drafts';
+import { setCallSummary, useCallSummary } from '../model/kept-texts';
 import { useSendMessage } from '../model/messages';
 
 /**
@@ -45,6 +46,8 @@ export function CallSummary({ channelId, disabled = false, onSend, voiceStore }:
   const inCall = useIsInVoiceCall(channelId, voiceStore);
   const send = useSendMessage();
   const [open, setOpen] = useState(false);
+  // Beside the drafts: it survives the way to another channel and back (UL-1040).
+  const kept = useCallSummary(channelId);
 
   const marker = t('marker');
   // The marker counts toward the message limit.
@@ -61,13 +64,18 @@ export function CallSummary({ channelId, disabled = false, onSend, voiceStore }:
     handleSubmit,
     reset,
     clearErrors,
-    watch,
+    getValues,
     formState: { errors },
-  } = useForm<{ text: string }>({ resolver: zodResolver(schema), defaultValues: { text: '' } });
+  } = useForm<{ text: string }>({ resolver: zodResolver(schema), defaultValues: { text: kept } });
 
-  // A started write-up stays reachable after the call ends (Esc hides it, see below); a new one
-  // is offered only during this channel's call.
-  const hasDraft = watch('text').trim() !== '';
+  // The kept text was erased (the session ended, access was lost) or belongs to another channel.
+  useEffect(() => {
+    if (getValues('text') !== kept) reset({ text: kept });
+  }, [getValues, kept, reset]);
+
+  // A started write-up stays reachable after the call ends (Esc hides it, see below), on the next
+  // visit and in an archived channel; a new one is offered only during this channel's call.
+  const hasDraft = kept.trim() !== '';
 
   // Esc, an overlay click or a swipe only hide the form: a long write-up survives a stray click.
   // Cancel and a successful send start the next one empty.
@@ -76,6 +84,7 @@ export function CallSummary({ channelId, disabled = false, onSend, voiceStore }:
   };
   const discard = () => {
     setOpen(false);
+    setCallSummary(channelId, '');
     reset({ text: '' });
   };
 
@@ -111,7 +120,8 @@ export function CallSummary({ channelId, disabled = false, onSend, voiceStore }:
           type="button"
           variant="subtle"
           size="s"
-          disabled={disabled}
+          // The archive takes no summary, but a text already written can still be read and copied.
+          disabled={disabled && !hasDraft}
           data-voice-row
           className="max-desktop-s:relative max-desktop-s:size-11 max-desktop-s:px-0"
           onClick={() => {
@@ -127,7 +137,16 @@ export function CallSummary({ channelId, disabled = false, onSend, voiceStore }:
       <Modal isShown={open} onClose={hide} title={t('title')} size="m">
         <form onSubmit={onSubmit} noValidate className="flex flex-col gap-5">
           <Field label={t('label')} hint={disabled ? t('archived') : t('hint')} error={error}>
-            <Textarea placeholder={t('placeholder')} rows={6} autoFocus {...register('text')} />
+            <Textarea
+              placeholder={t('placeholder')}
+              rows={6}
+              autoFocus
+              {...register('text', {
+                onChange: (event: { target: { value: string } }) => {
+                  setCallSummary(channelId, event.target.value);
+                },
+              })}
+            />
           </Field>
           <div className="flex justify-end gap-3 pt-1">
             <Button type="button" variant="secondary" onClick={discard}>

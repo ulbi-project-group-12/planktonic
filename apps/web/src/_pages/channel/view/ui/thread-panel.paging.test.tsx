@@ -1,9 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ThreadReplyResponse } from '@app/contracts';
 import { act, screen, waitFor } from '@testing-library/react';
 import { renderWithApi } from '@/shared/lib/testing';
+import { resetComposerDrafts } from '../model/composer-drafts';
+import { setReplyEdit } from '../model/kept-texts';
 import { useThread } from '../model/thread';
-import { type ReplyEdit, ThreadPanel } from './thread-panel';
+import { ThreadPanel } from './thread-panel';
 
 // The read of the thread is played by hand here: which renders a real one gives depends on timing.
 vi.mock('../model/thread', async (importOriginal) => ({
@@ -30,7 +32,7 @@ const reply = (threadSeq: number): ThreadReplyResponse => ({
   deletedByModerator: false,
 });
 
-const panel = (targetReplyId = TARGET, editing: ReplyEdit | null = null) => (
+const panel = (targetReplyId: string | null = TARGET) => (
   <ThreadPanel
     workspaceSlug="team"
     channelId={CHANNEL}
@@ -38,8 +40,6 @@ const panel = (targetReplyId = TARGET, editing: ReplyEdit | null = null) => (
     isArchived={false}
     canModerate={false}
     targetReplyId={targetReplyId}
-    editing={editing}
-    onEditChange={() => undefined}
   />
 );
 
@@ -80,7 +80,20 @@ describe('ThreadPanel: reading on to a linked reply (UL-841)', () => {
       fetchNextPage: vi.fn(),
     } as unknown as ReturnType<typeof useThread>);
     const edited = reply(2);
-    renderWithApi(panel(edited.id, { reply: edited, text: 'draft', picks: [] }));
+    const { rerender } = renderWithApi(panel(null));
+    act(() => {
+      setReplyEdit(ROOT, {
+        session: 1,
+        channelId: CHANNEL,
+        reply: edited,
+        text: 'draft',
+        picks: [],
+        saving: false,
+        error: null,
+      });
+    });
+    onTestFinished(resetComposerDrafts);
+    rerender(panel(edited.id));
 
     const editor = screen.getByRole('textbox', { name: 'Edit message' });
     await waitFor(() => {

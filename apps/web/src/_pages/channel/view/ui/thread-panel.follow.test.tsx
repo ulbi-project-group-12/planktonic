@@ -17,6 +17,7 @@ import {
   subscribeToThreadEvents,
   threadQueryKey,
 } from '../model/thread';
+import { nextEditSession, setReplyEdit } from '../model/kept-texts';
 import { ThreadPanel } from './thread-panel';
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
@@ -215,7 +216,7 @@ function scrollTo(top: number) {
   fireEvent.scroll(list());
 }
 
-const panel = (target: string | null, edited: ThreadReplyResponse | null = null) => (
+const panel = (target: string | null) => (
   <ThreadPanel
     workspaceSlug="team"
     channelId={CHANNEL}
@@ -223,8 +224,6 @@ const panel = (target: string | null, edited: ThreadReplyResponse | null = null)
     isArchived={false}
     canModerate={false}
     targetReplyId={target}
-    editing={edited && { reply: edited, text: edited.body, picks: [] }}
-    onEditChange={() => undefined}
   />
 );
 const renderPanel = (targetReplyId: string | null = null) => renderWithApi(panel(targetReplyId));
@@ -253,10 +252,22 @@ async function openThread(lastLoaded: number, targetReplyId: string | null = nul
   };
   /** Opens the editor of a reply. */
   const openEditor = (edited: ThreadReplyResponse) => {
-    rerender(panel(null, edited));
+    act(() => {
+      setReplyEdit(ROOT, {
+        session: nextEditSession(),
+        channelId: CHANNEL,
+        reply: edited,
+        text: edited.body,
+        picks: [],
+        saving: false,
+        error: null,
+      });
+    });
   };
   const closeEditor = () => {
-    rerender(panel(null));
+    act(() => {
+      setReplyEdit(ROOT, null);
+    });
   };
   /** The same, and the reader stands in the field. */
   const edit = (edited: ThreadReplyResponse) => {

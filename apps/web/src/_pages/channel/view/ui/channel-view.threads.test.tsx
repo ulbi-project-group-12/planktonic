@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GetThreadResponse, ThreadReplyResponse } from '@app/contracts';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
+import { resetComposerDrafts } from '../model/composer-drafts';
 import { closeThread, openThread } from '../model/thread';
 import { ChannelView } from './channel-view';
 
@@ -48,6 +49,7 @@ const threadOf = (rootId: string): GetThreadResponse => ({
 let answerSave: (() => void) | undefined;
 
 beforeEach(() => {
+  resetComposerDrafts();
   answerSave = undefined;
   (Element.prototype as { scrollIntoView?: () => void }).scrollIntoView ??= () => undefined;
   window.history.replaceState(null, '', `/workspaces/team/channels/${CHANNEL}`);
