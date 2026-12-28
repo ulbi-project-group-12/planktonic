@@ -510,23 +510,24 @@ async function refreshHistoryWindow(
     // The rows are loaded, so `version` guards their edits; their chips have no such guard.
     const followed = followMessageChanges(queryClient, channelId, { limit: READ_CHANGES_LIMIT });
     const since = reactionMoment();
-    const page = await messagesList(
-      channelId,
-      { beforeSeq, limit: String(CHANNEL_MESSAGES_LIMIT) },
-      { signal },
-    )
-      .then((answer) => ({
-        ...answer,
-        messages: followed.withReactions(answer.messages, since),
-      }))
-      .finally(followed.stop);
-    // The reader may have returned to the latest page meanwhile: its rows are read on their own.
-    if (signal?.aborted) return;
-    queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) =>
-      current && isViewingHistory(current)
-        ? applyMessageChanges(current, page.messages, true)
-        : current,
-    );
+    let page: MessagesList200;
+    try {
+      page = await messagesList(
+        channelId,
+        { beforeSeq, limit: String(CHANNEL_MESSAGES_LIMIT) },
+        { signal },
+      );
+      // The reader may have returned to the latest page meanwhile: its rows are read on their own.
+      if (signal?.aborted) return;
+      const messages = followed.withHeard(page.messages, since);
+      queryClient.setQueryData<ChannelMessagesData>(queryKey, (current) =>
+        current && isViewingHistory(current)
+          ? applyMessageChanges(current, messages, true)
+          : current,
+      );
+    } finally {
+      followed.stop();
+    }
     if (!isViewingHistory(queryClient.getQueryData<ChannelMessagesData>(queryKey))) return;
     const first = page.messages[0];
     if (!page.hasMore || !first || BigInt(first.seq) <= oldest) return;
@@ -568,16 +569,15 @@ export async function catchUpChannelMessages(
   const stamp = getSessionStamp();
   const followed = followMessageChanges(queryClient, channelId, { limit: READ_CHANGES_LIMIT });
   const since = reactionMoment();
-  const result = await catchUp(confirmed, (query) => messagesList(channelId, query))
-    .then(({ kind, messages }) => ({
-      kind,
-      messages: withNewerCopies(
-        followed.withReactions([...messages], since),
-        [],
-        followed.changes(),
-      ),
-    }))
-    .finally(followed.stop);
+  let result: Awaited<ReturnType<typeof catchUp>>;
+  try {
+    const { kind, messages } = await catchUp(confirmed, (query) => messagesList(channelId, query));
+    // Nothing is waited for from here to the write below, so nothing can come between.
+    const rows = followed.withHeard([...messages], since);
+    result = { kind, messages: withNewerCopies(rows, [], followed.changes()) };
+  } finally {
+    followed.stop();
+  }
   // It was read as somebody else: the feed is the next person's by now.
   if (stamp !== getSessionStamp()) return;
   // The reader may have scrolled into history while the request ran.
@@ -906,13 +906,13 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
         return replaceEqualDeep(previous, next);
       }
       const current = previous as ChannelMessagesData | undefined;
-      // A read has no regard to what was edited, deleted or reacted to since it began: the message can
-      // be in the cache, or on a page that this read is the first to bring.
+      // A read has no regard to what was edited, deleted, reacted to or made a task since it began: the
+      // message can be in the cache, or on a page that this read is the first to bring.
       const read = readUnderWay(queryClient, queryKey);
       const result = next as ChannelMessagesData;
       const incoming = withNewerPages(
         current,
-        read?.withReactions(result) ?? result,
+        read?.withHeard(result) ?? result,
         read?.changes() ?? [],
       );
       const oldest = incoming.pages.at(-1);
@@ -1352,13 +1352,13 @@ export function applyFileReadyEvent(
 /**
  * Attaches the plaque of a task just created from a message to the cached feed row, in place
  * (UL-284): the creator sees the plaque at once, without invalidating the feed and losing the
- * reading position. A row outside the loaded pages stays without the plaque until the next
- * read — exactly what the other participants see. A key already present (a double answer, a
- * repeated dialog submit) is not duplicated. A cached read still in flight started before the
- * task existed and would land without it, overwriting the plaque with an equal-version copy, so
- * it is cancelled first — the same guard as `replaceMessageInCache`. Reads started afterwards
- * bring the plaque from the server itself. The thread under the message has its own copy of it:
- * it is told (`noteMessageTask`).
+ * reading position. A row outside the loaded pages comes with the plaque: a page on its way takes
+ * it as it lands (`noteMessageTask`), and a later read brings it. A key already present (a double
+ * answer, a repeated dialog submit) is not duplicated. A cached read still in flight started before
+ * the task existed and would land without it, overwriting the plaque with an equal-version copy, so
+ * it is cancelled first — the same guard as `replaceMessageInCache`. Reads started afterwards bring
+ * the plaque from the server itself. The thread under the message has its own copy of it: it is
+ * told in the same way.
  */
 export async function appendTaskToMessage(
   queryClient: QueryClient,

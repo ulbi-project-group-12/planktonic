@@ -208,19 +208,23 @@ export function useToggleReaction(
       failedBaseOf(queryClient).delete(`${channelId}:${messageId}:${emoji}`);
       // Only toggles of this message can be wiped by its older summary; one queued on another
       // message must not keep this one unreconciled.
-      if (pendingToggles(queryClient, channelId, messageId) > 1) return;
-      updateMessageReactions(queryClient, channelId, messageId, () => summary.reactions);
-      if (changedWhileTogglingOf(queryClient).delete(`${channelId}:${messageId}`)) {
-        reconcile(queryClient, channelId);
-      } else {
-        // A read that began after the click can have missed it, and its event can be lost.
-        // The clicks before it in the queue have noted nothing: the summary has the marks of all.
+      const last = pendingToggles(queryClient, channelId, messageId) <= 1;
+      const changed = changedWhileTogglingOf(queryClient);
+      const key = `${channelId}:${messageId}`;
+      if (last) updateMessageReactions(queryClient, channelId, messageId, () => summary.reactions);
+      if (!changed.has(key)) {
+        // A read that began after the click can have missed it, and its event can be lost. Each
+        // click of the queue is noted: the last summary does not name an emoji an earlier one took
+        // back, and the last click can fail.
         const { reactions } = summary;
         const mine = new Map([
           [emoji, false],
           ...reactions.map((chip) => [chip.emoji, chip.mine] as const),
         ]);
         noteReactionChange(queryClient, channelId, { messageId, mine, reactions });
+      } else if (last) {
+        changed.delete(key);
+        reconcile(queryClient, channelId);
       }
     },
     onError: (error, { messageId, emoji }, context) => {

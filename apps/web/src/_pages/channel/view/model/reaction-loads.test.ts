@@ -1,10 +1,10 @@
 import { focusManager, type InfiniteData, QueryClientProvider } from '@tanstack/react-query';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MessageReaction, MessageResponse } from '@app/contracts';
-import { createQueryClient, type MessagesList200 } from '@/shared/api';
+import { createQueryClient, messagesList, type MessagesList200 } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
 import {
@@ -18,6 +18,11 @@ import {
 import { applyReactionChangedEvent, useToggleReaction } from './reactions';
 import { threadQuery, threadQueryKey } from './thread';
 import { unreadWindowKey, useUnreadWindow } from './unread-window';
+
+vi.mock('@/shared/api', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@/shared/api')>();
+  return { ...original, messagesList: vi.fn(original.messagesList) };
+});
 
 const CHANNEL = '00000000-0000-7000-8000-0000000000c1';
 const ME = '00000000-0000-7000-8000-0000000000a1';
@@ -73,12 +78,17 @@ function react(client: Client, seq: number, emoji: string, counts: Counts, own?:
   });
 }
 
-function chipsIn(client: Client, key: readonly unknown[], seq: number) {
+function rowIn(client: Client, key: readonly unknown[], seq: number) {
   return client
     .getQueryData<Data>(key)
     ?.pages.flatMap((page) => page.messages)
-    .find((row) => row.id === msg(seq).id)?.reactions;
+    .find((row) => row.id === msg(seq).id);
 }
+
+const chipsIn = (client: Client, key: readonly unknown[], seq: number) =>
+  rowIn(client, key, seq)?.reactions;
+
+const plaque = { key: 'WEB-2', projectKey: 'WEB', title: 'Task', status: 'TODO' as const };
 
 const wrapperOf =
   (client: Client) =>
@@ -266,6 +276,18 @@ describe.each(loads)('a reaction during $name (UL-903)', ({ key, writes = false,
     expect(chipsIn(other, key, 1)).toBeUndefined();
   });
 
+  it('comes with the plaque of a task made meanwhile', async () => {
+    const before = { ...plaque, key: 'WEB-1' };
+    const client = await run(undefined, (current) => {
+      act(() => {
+        void appendTaskToMessage(current, CHANNEL, msg(1).id, before);
+        void appendTaskToMessage(current, CHANNEL, msg(1).id, plaque);
+        void appendTaskToMessage(current, CHANNEL, msg(1).id, plaque);
+      });
+    });
+    expect(rowIn(client, key, 1)?.tasks).toEqual([before, plaque]);
+  });
+
   it('does not touch what the answer says when it came before the request', async () => {
     const row = msg(1, { reactions: [chip('👍', 3)] });
     const client = createQueryClient({ retry: false });
@@ -391,6 +413,35 @@ describe('a reaction while pages load (UL-903)', () => {
     });
   });
 
+  // A read outside a query: between its answer and its write a few promises are settled.
+  it.each(loads.filter(({ name }) => name === 'a catch-up' || name.includes('history window')))(
+    'is not lost between the answer and the write of $name',
+    async ({ key, start }) => {
+      const chips: unknown[] = [];
+      for (let delay = 0; delay < 20; delay += 1) {
+        const client = createQueryClient({ retry: false });
+        const begin = start(client, msg(1));
+        let heard = false;
+        vi.mocked(messagesList).mockImplementationOnce(() => {
+          void (async () => {
+            for (let step = 0; step < delay; step += 1) await Promise.resolve();
+            react(client, 1, '👍', { '👍': 1 });
+            heard = true;
+          })();
+          return Promise.resolve({ messages: [msg(1)], hasMore: false });
+        });
+        server.use(http.get(MESSAGES, () => HttpResponse.json({ messages: [], hasMore: false })));
+        await act(() => begin());
+        await waitFor(() => {
+          expect(heard && client.isFetching() === 0).toBe(true);
+        });
+        chips.push(chipsIn(client, key, 1));
+        cleanup();
+      }
+      expect(chips).toEqual(Array.from({ length: 20 }, () => [chip('👍', 1)]));
+    },
+  );
+
   it('is forgotten with the session', async () => {
     startTestSession();
     const client = createQueryClient({ retry: false });
@@ -478,6 +529,64 @@ describe('this reader’s own reaction while a page loads (UL-903)', () => {
     await act(() => read);
 
     expect(chipsIn(client, feedKey, 1)).toEqual(both);
+  });
+
+  /** Takes 👍 and 🎉 back, one after the other; a read begun after the clicks still has both. */
+  async function takeBothBack(second: () => Response) {
+    const client = createQueryClient({ retry: false });
+    const row = msg(1, { reactions: [chip('👍', 1, true), chip('🎉', 1, true)] });
+    seedFeed(client, [row]);
+    const { result } = renderHook(
+      () => {
+        useChannelMessages(CHANNEL, ME);
+        return useToggleReaction(CHANNEL);
+      },
+      { wrapper: wrapperOf(client) },
+    );
+    const first = holdAnswer(() =>
+      HttpResponse.json({ messageId: row.id, reactions: [chip('🎉', 1, true)] }),
+    );
+    const page = holdAnswer(() => HttpResponse.json({ messages: [row], hasMore: false }));
+    server.use(
+      http.delete(REACTION, first.handler, { once: true }),
+      http.delete(REACTION, second),
+      http.get(MESSAGES, page.handler),
+    );
+    const clicks = Promise.allSettled(
+      ['👍', '🎉'].map((emoji) =>
+        result.current.mutateAsync({ messageId: row.id, emoji, on: false }),
+      ),
+    );
+    await first.asked;
+    await waitFor(() => {
+      expect(chipsIn(client, feedKey, 1)).toEqual([]);
+    });
+    const read = client.refetchQueries({ queryKey: feedKey });
+    await page.asked;
+    first.answer();
+    await act(() => clicks);
+    return { client, page, read };
+  }
+
+  it('does not come back when two are taken back and somebody else puts the first one', async () => {
+    const { client, page, read } = await takeBothBack(() =>
+      HttpResponse.json({ messageId: msg(1).id, reactions: [] }),
+    );
+    react(client, 1, '👍', { '👍': 1 });
+    page.answer();
+    await act(() => read);
+
+    expect(chipsIn(client, feedKey, 1)).toEqual([chip('👍', 1)]);
+  });
+
+  it('does not come back when only the second of two take-backs fails', async () => {
+    const { client, page, read } = await takeBothBack(
+      () => new HttpResponse(null, { status: 500 }),
+    );
+    page.answer();
+    await act(() => read);
+
+    expect(chipsIn(client, feedKey, 1)).toEqual([chip('🎉', 1, true)]);
   });
 
   it('stays when the page is answered first', async () => {

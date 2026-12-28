@@ -173,7 +173,7 @@ export function noteReactionChange(
 }
 
 /**
- * The moment a request is sent, for `withReactions`. A reaction heard before it was stored before
+ * The moment a request is sent, for `withHeard`. A reaction heard before it was stored before
  * it, so the answer has it; one heard after it may be missing there.
  */
 export function reactionMoment(): number {
@@ -222,6 +222,17 @@ function withHeardReactions<T extends MessageCopy>(
   return next.some((row, index) => row !== rows[index]) ? next : rows;
 }
 
+/** The rows of an answer with the plaques of the tasks made while it was on its way. */
+function withHeardTasks<T extends MessageCopy>(rows: T[], tasks: readonly NewMessageTask[]): T[] {
+  const next = rows.map((row) =>
+    tasks.reduce(
+      (copy, { messageId, task }) => (messageId === copy.id ? withTask(copy, task) : copy),
+      row,
+    ),
+  );
+  return next.some((row, index) => row !== rows[index]) ? next : rows;
+}
+
 /** The edits and deletes since a page was asked for. */
 export interface FollowedChanges {
   /** The newest copy of each message that has changed. */
@@ -232,10 +243,11 @@ export interface FollowedChanges {
   isCut: () => boolean;
   /**
    * The rows of an answer asked for at `since` (`reactionMoment`) with the reactions heard after
-   * it. A reaction does not change `version`, so `withNewerCopies` cannot tell. Goes before it: a
-   * newer copy of a row takes the chips from here, and a tombstone takes none.
+   * it, and the plaques of the tasks made meanwhile. Neither changes `version`, so
+   * `withNewerCopies` cannot tell. Goes before it: a newer copy of a row takes both from here, and
+   * a tombstone takes no chips. To be called as the rows are written, before `stop`.
    */
-  withReactions: <T extends MessageCopy>(rows: T[], since: number) => T[];
+  withHeard: <T extends MessageCopy>(rows: T[], since: number) => T[];
   /** Ends it and forgets the messages. */
   stop: () => void;
 }
@@ -300,7 +312,7 @@ export function followMessageChanges(
     changes: () => [...newest.values()],
     tasks: () => [...tasks],
     isCut: () => cut,
-    withReactions: (rows, since) => withHeardReactions(rows, heard, since),
+    withHeard: (rows, since) => withHeardTasks(withHeardReactions(rows, heard, since), tasks),
     stop,
   };
 }
@@ -323,10 +335,10 @@ export interface QueryRead {
    */
   pages: WeakMap<object, number>;
   /**
-   * The result with the reactions heard meanwhile (`FollowedChanges.withReactions`). Without a page
-   * of this read it is a write into the cache by hand, and stays as it is.
+   * The result with the reactions and tasks heard meanwhile (`FollowedChanges.withHeard`). Without a
+   * page of this read it is a write into the cache by hand, and stays as it is.
    */
-  withReactions: <Data extends { pages: { messages: MessageResponse[] }[] }>(result: Data) => Data;
+  withHeard: <Data extends { pages: { messages: MessageResponse[] }[] }>(result: Data) => Data;
 }
 
 /** One request of a read. */
@@ -382,7 +394,7 @@ export function followRead(
   const pages: QueryRead['pages'] = new WeakMap();
   if (!query) {
     return forRequest(
-      { changes: () => [], tasks: () => [], pages, withReactions: (result) => result },
+      { changes: () => [], tasks: () => [], pages, withHeard: (result) => result },
       () => false,
     );
   }
@@ -406,16 +418,16 @@ export function followRead(
       });
     }
   });
-  const withReactions: QueryRead['withReactions'] = (result) => {
+  const withHeard: QueryRead['withHeard'] = (result) => {
     if (!result.pages.some((page) => pages.has(page))) return result;
     const next = result.pages.map((page) => {
-      const messages = followed.withReactions(page.messages, pages.get(page) ?? since);
+      const messages = followed.withHeard(page.messages, pages.get(page) ?? since);
       return messages === page.messages ? page : { ...page, messages };
     });
     return { ...result, pages: next };
   };
   const { changes, tasks, isCut } = followed;
-  const read = { changes, tasks, isCut, pages, withReactions, signal, end };
+  const read = { changes, tasks, isCut, pages, withHeard, signal, end };
   reads.set(query, read);
   return forRequest(read, isCut);
 }

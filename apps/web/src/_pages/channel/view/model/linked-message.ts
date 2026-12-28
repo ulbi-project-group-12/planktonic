@@ -16,7 +16,7 @@ export interface LinkedMessage {
   page: MessagesList200;
   /** The session the answer belongs to: a sign-out in another tab can come before it is used. */
   sessionStamp: ReturnType<typeof getSessionStamp>;
-  /** When it was asked for, for `withReactions`. */
+  /** When it was asked for, for `withHeard`. */
   since: number;
 }
 
@@ -175,7 +175,7 @@ export function useLinkedMessage({
     /** The rows of `found` with the reactions heard since then. */
     withReactions: useCallback(
       ({ page, since }: LinkedMessage) =>
-        followedRef.current?.withReactions(page.messages, since) ?? page.messages,
+        followedRef.current?.withHeard(page.messages, since) ?? page.messages,
       [],
     ),
     /** Where the window for this link was opened, `null` before that. */

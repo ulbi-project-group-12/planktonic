@@ -131,7 +131,7 @@ describe('followMessageChanges', () => {
   });
 });
 
-describe('withReactions (UL-903)', () => {
+describe('withHeard (UL-903)', () => {
   const chip = (count: number, mine = false) => ({ emoji: '👍', count, mine });
   const heard = (count: number, mine?: boolean) => ({
     messageId: 'a',
@@ -141,21 +141,18 @@ describe('withReactions (UL-903)', () => {
 
   it('takes only what was heard after the request, this reader’s mark included', () => {
     const client = createQueryClient();
-    const { withReactions } = followMessageChanges(client, CHANNEL);
+    const { withHeard } = followMessageChanges(client, CHANNEL);
     noteReactionChange(client, CHANNEL, heard(1, true));
     const since = reactionMoment();
     // The mark was taken back meanwhile, and that event was lost.
     const rows = [{ ...row('a', 1), reactions: [chip(4)] }, row('b', 1)];
-    expect(withReactions(rows, since)).toBe(rows);
+    expect(withHeard(rows, since)).toBe(rows);
 
     noteReactionChange(client, CHANNEL, heard(5));
-    expect(withReactions(rows, since)).toEqual([
-      { ...row('a', 1), reactions: [chip(5)] },
-      row('b', 1),
-    ]);
+    expect(withHeard(rows, since)).toEqual([{ ...row('a', 1), reactions: [chip(5)] }, row('b', 1)]);
     noteReactionChange(client, CHANNEL, heard(6, true));
     noteReactionChange(client, CHANNEL, heard(7));
-    expect(withReactions(rows, since)[0]?.reactions).toEqual([chip(7, true)]);
+    expect(withHeard(rows, since)[0]?.reactions).toEqual([chip(7, true)]);
   });
 
   it('puts none on a tombstone, on replies or after the end', () => {
@@ -167,10 +164,10 @@ describe('withReactions (UL-903)', () => {
     noteReactionChange(client, 'another', heard(2));
     const live = [row('a', 1)];
     const deleted = [row('a', 2, DELETED_AT)];
-    expect(feed.withReactions(live, since)[0]?.reactions).toEqual([chip(1)]);
-    expect(feed.withReactions(deleted, since)).toBe(deleted);
-    expect(thread.withReactions(live, since)).toBe(live);
+    expect(feed.withHeard(live, since)[0]?.reactions).toEqual([chip(1)]);
+    expect(feed.withHeard(deleted, since)).toBe(deleted);
+    expect(thread.withHeard(live, since)).toBe(live);
     feed.stop();
-    expect(feed.withReactions(live, since)).toBe(live);
+    expect(feed.withHeard(live, since)).toBe(live);
   });
 });
