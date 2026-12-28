@@ -212,6 +212,13 @@ services:
       GITHUB_OAUTH_NATIVE_REDIRECT_URI: ${GITHUB_OAUTH_NATIVE_REDIRECT_URI:-}
       GITHUB_OAUTH_NATIVE_CLIENT_ID: ${GITHUB_OAUTH_NATIVE_CLIENT_ID:-}
       GITHUB_OAUTH_NATIVE_CLIENT_SECRET: ${GITHUB_OAUTH_NATIVE_CLIENT_SECRET:-}
+      # GitHub App (UL-312, docs/prod-compose.md "GitHub App"): webhooks and repository connections.
+      # All empty means off (503). The worker needs it too, to read pull requests from GitHub.
+      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+      GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
+      GITHUB_APP_WEBHOOK_SECRET: ${GITHUB_APP_WEBHOOK_SECRET:-}
+      GITHUB_APP_CLIENT_ID: ${GITHUB_APP_CLIENT_ID:-}
+      GITHUB_APP_CLIENT_SECRET: ${GITHUB_APP_CLIENT_SECRET:-}
       # Sign-in with Google (UL-526): the OAuth client ids accepted as the ID token audience.
       # Public values; neither set means unavailable.
       GOOGLE_OAUTH_WEB_CLIENT_ID: ${GOOGLE_OAUTH_WEB_CLIENT_ID:-}

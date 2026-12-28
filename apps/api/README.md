@@ -369,7 +369,6 @@ Repository permissions, **read-only**, nothing else (everything not listed stays
 | ------------- | --------- | ------------------------------------------------- |
 | Pull requests | Read-only | PR state, title, branch, reviews                  |
 | Checks        | Read-only | CI results of a PR (`check_suite`)                |
-| Actions       | Read-only | workflow runs behind those checks                 |
 | Metadata      | Read-only | mandatory for every App; repository names and ids |
 
 Subscribe to these events (architecture §8 "Events"):
@@ -779,9 +778,11 @@ variables on a stack only when both the running version **and the one a rollback
 contain UL-330. No such message can exist before that: without the variables the webhook route answers
 503 and queues nothing, and no repository can be connected. The worker does not look at the variables
 itself, so taking them away does not stop deliveries that are queued already. Once a message exists, do
-not roll back below UL-330. Before a rollback to such a version **stop the worker first**, since a deploy
-replaces the api before it, then make sure that
-`SELECT count(*) FROM messages WHERE kind = 'GITHUB'` gives 0. UL-331 adds nothing an api or a worker with
+not roll back below UL-330. Before a rollback to such a version **remove the worker first**
+(`docker compose rm -sf worker`; `scripts/deploy.sh` would start a stopped one again), since a deploy
+replaces the api before it. Then roll back only if
+`SELECT count(*) FROM messages WHERE kind = 'GITHUB'` gives 0; otherwise stay on this version and bring
+the worker back with `docker compose up -d --no-deps worker`. UL-331 adds nothing an api or a worker with
 UL-330 cannot read. A worker with UL-330 (a rollback, or the time of the deploy) leaves the text as it is,
 and the first event that the newer worker handles brings it up to date. A pull request without another
 event, one merged meanwhile for example, keeps the older text; `pullRequest` is right at every read.
