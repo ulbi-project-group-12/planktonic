@@ -2,7 +2,7 @@
 // event times are then set by hand, to place them around the period. Run with
 // `pnpm test:integration`.
 import { randomUUID } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { TaskResponseSchema } from '@app/contracts';
 import { BASE_BOARD_COLUMNS } from '../../src/core/prisma/base-board-columns.js';
 import { ProjectRole, WsRole } from '../../src/generated/prisma/client.js';
@@ -274,6 +274,31 @@ describe('open blockers (UL-412)', () => {
       { id: again.id, reason: 'API again', blockedSince: INSIDE },
       { id: edited.id, reason: 'Design', blockedSince: BEFORE },
     ]);
+  });
+});
+
+describe('the two lists of task numbers (UL-412)', () => {
+  it('are one moment: a task finished between the reads stays a blocker', async () => {
+    const { workspace, web } = await team();
+    const task = await newTask(workspace.slug, web);
+    await task.block('API', INSIDE);
+    const provider: unknown = stand.apps[0]!.get(TaskNumbersRepository);
+    const repository = provider as {
+      blockers(tx: unknown, projectId: string): Promise<unknown>;
+    };
+    const blockers = repository.blockers.bind(repository);
+    const spy = vi.spyOn(repository, 'blockers').mockImplementationOnce(async (tx, projectId) => {
+      // Committed on another connection, after `closed` was read.
+      await task.move('Done', LATER);
+      return blockers(tx, projectId);
+    });
+
+    const result = await numbers(web.id);
+    spy.mockRestore();
+
+    expect(result.closed.count).toBe(0);
+    expect(result.blockers.tasks.map(({ id }) => id)).toEqual([task.id]);
+    expect((await numbers(web.id)).closed.count).toBe(1);
   });
 });
 

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import {
   type BlockedTaskRef,
   type ClosedTaskRef,
@@ -12,6 +13,15 @@ import {
 import { TASK_STATUS_EVENT_KIND } from './task-status.repository.js';
 
 const DAY_MS = 86_400_000;
+
+/**
+ * One snapshot for both lists, so that a task finished between the two reads cannot show in both
+ * or in neither. It writes nothing, so REPEATABLE READ cannot fail it with a serialization error.
+ */
+const ONE_SNAPSHOT = {
+  isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
+  timeout: 10_000,
+};
 
 /**
  * Task numbers of one project (UL-412). Each list and its count come from one statement
@@ -38,11 +48,13 @@ export class TaskNumbersRepository {
     if (!(length > 0 && length <= TASK_NUMBERS_PERIOD_MAX_DAYS * DAY_MS)) {
       throw new RangeError('Task numbers: the period must be 1 ms to 93 days long');
     }
-    const [closed, blockers] = await Promise.all([
-      this.closed(projectId, from, to),
-      this.blockers(projectId),
-    ]);
-    return { closed, blockers };
+    return this.prisma.$transaction(
+      async (tx) => ({
+        closed: await this.closed(tx, projectId, from, to),
+        blockers: await this.blockers(tx, projectId),
+      }),
+      ONE_SNAPSHOT,
+    );
   }
 
   /**
@@ -53,11 +65,12 @@ export class TaskNumbersRepository {
    * column renamed or re-categorised later does not rewrite the move.
    */
   private async closed(
+    tx: Prisma.TransactionClient,
     projectId: string,
     from: Date,
     to: Date,
   ): Promise<CountedTasks<ClosedTaskRef>> {
-    const rows = await this.prisma.$queryRaw<(ClosedTaskRef & { total: number })[]>`
+    const rows = await tx.$queryRaw<(ClosedTaskRef & { total: number })[]>`
       SELECT t.id, p.key || '-' || t.number AS key, t.title, t.assignee_id AS "assigneeId",
         last.created_at AS "closedAt", count(*) OVER ()::int AS total
       FROM tasks t
@@ -83,8 +96,11 @@ export class TaskNumbersRepository {
    * Blocked tasks outside DONE, as of now. The block started with the last `BLOCKED` event whose
    * `before` is JSON null: editing the reason writes an event too and must not restart the clock.
    */
-  private async blockers(projectId: string): Promise<CountedTasks<BlockedTaskRef>> {
-    const rows = await this.prisma.$queryRaw<(BlockedTaskRef & { total: number })[]>`
+  private async blockers(
+    tx: Prisma.TransactionClient,
+    projectId: string,
+  ): Promise<CountedTasks<BlockedTaskRef>> {
+    const rows = await tx.$queryRaw<(BlockedTaskRef & { total: number })[]>`
       SELECT t.id, p.key || '-' || t.number AS key, t.title, t.assignee_id AS "assigneeId",
         t.blocked_reason AS reason, started.created_at AS "blockedSince",
         count(*) OVER ()::int AS total

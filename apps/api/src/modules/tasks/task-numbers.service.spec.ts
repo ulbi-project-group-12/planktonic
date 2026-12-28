@@ -16,14 +16,18 @@ const TO = new Date('2026-12-21T00:00:00.000Z');
 const access = { can: vi.fn<AccessService['can']>() };
 const queryRaw = vi.fn<() => Promise<unknown[]>>();
 const count = vi.fn<() => Promise<number>>();
+const transaction = vi.fn<(read: (tx: unknown) => unknown, options: unknown) => unknown>((read) =>
+  read({ $queryRaw: queryRaw }),
+);
 const repository = new TaskNumbersRepository({
-  $queryRaw: queryRaw,
+  $transaction: transaction,
   project: { count },
 } as unknown as PrismaService);
 const service = new TaskNumbersService(repository, access as unknown as AccessService);
 
 beforeEach(() => {
-  vi.resetAllMocks();
+  vi.clearAllMocks();
+  access.can.mockReset();
   queryRaw.mockResolvedValue([]);
   count.mockResolvedValue(1);
 });
@@ -83,6 +87,15 @@ describe('the period of TaskNumbersRepository.forProject', () => {
   ])('refuses a period that is %s', async (_name, to) => {
     await expect(repository.forProject(SCOPE.projectId, FROM, to)).rejects.toThrow(RangeError);
     expect(queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('reads both lists from one snapshot', async () => {
+    await repository.forProject(SCOPE.projectId, FROM, after(day));
+    expect(queryRaw).toHaveBeenCalledTimes(2);
+    expect(transaction).toHaveBeenCalledExactlyOnceWith(expect.any(Function), {
+      isolationLevel: 'RepeatableRead',
+      timeout: 10_000,
+    });
   });
 
   it.each([
