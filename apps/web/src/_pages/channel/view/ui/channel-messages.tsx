@@ -44,6 +44,7 @@ import { firstUnreadPosition, readFeedPosition, type ReadingPosition } from '../
 import { useMarkRead } from '../model/use-mark-read';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { getApiErrorCode, getSessionStamp, useApiErrorText, useAuthMe } from '@/shared/api';
+import { cn } from '@/shared/lib';
 import {
   Button,
   MentionsProvider,
@@ -1026,8 +1027,8 @@ export function ChannelMessages({
     editingId !== undefined &&
     confirmed.some((message) => message.id === editingId && message.deletedAt !== null);
   useEffect(() => {
-    if (editedDeleted) closeEditor();
-  }, [editedDeleted, closeEditor]);
+    if (editedDeleted) closeEditor(editingId);
+  }, [editedDeleted, editingId, closeEditor]);
 
   // The reader asked for the end (an own message, the "new messages" button): what they did in the
   // feed before that no longer explains its scrolls.
@@ -1837,6 +1838,7 @@ export function ChannelMessages({
   } else if (link.notice === 'failed') {
     feedStatusText = t(link.offline ? 'offlineHint' : 'loadFailed');
   }
+  const hasLeftEdit = editing.isLeft && !accessDenied;
   const feedStatusRegion = (
     <p role="status" aria-label={t('feedStatus')} className="sr-only">
       {feedStatusText}
@@ -1864,9 +1866,7 @@ export function ChannelMessages({
         }}
         onDeleted={(deleted) => {
           forgetPinnedMessage(queryClient, channelId, deleted.id);
-          if (editingId === deleted.id) {
-            editing.close();
-          }
+          closeEditor(deleted.id);
         }}
       />
       <ReactionPicker
@@ -1976,11 +1976,12 @@ export function ChannelMessages({
           list.scrollTop += delta;
         }}
       />
-      {feed}
-      {editing.isLeft && !accessDenied ? (
+      <div className={cn('flex flex-1 flex-col', hasLeftEdit ? 'min-h-12' : 'min-h-0')}>{feed}</div>
+      {hasLeftEdit ? (
         // Left here before going to another channel. Under the feed from the first render on, in
         // whatever state the feed is: its row may be far from the place the channel opens at.
-        <div className="shrink-0 border-t border-line px-3 py-2">
+        // Where the column is short (a phone with its keyboard), it gives way and the feed keeps a row.
+        <div className="flex min-h-0 flex-col border-t border-line px-3 py-2">
           <MessageEditor editing={editing} />
         </div>
       ) : null}

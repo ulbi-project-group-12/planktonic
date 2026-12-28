@@ -14,7 +14,9 @@ import { applyChannelRemoved } from '@/entities/channel';
 import type { VoiceRoomStore } from '@/features/voice-room';
 import {
   createQueryClient,
+  getChannelGetByIdQueryKey,
   getScheduledMessagesListQueryKey,
+  getSocket,
   sessionStore,
   signOut,
 } from '@/shared/api';
@@ -22,6 +24,7 @@ import { server } from '@/shared/api-mocks-node';
 import { renderWithApi, startTestSession } from '@/shared/lib/testing';
 import * as toastModule from '@/shared/ui/toast';
 import { resetComposerDrafts } from '../model/composer-drafts';
+import { eraseKeptTexts, nextKeptId, setScheduledEdit } from '../model/kept-texts';
 import { messagesQueryKey } from '../model/messages';
 import { closeThread, openThread, threadQueryKey } from '../model/thread';
 import { CallSummary } from './call-summary';
@@ -86,6 +89,8 @@ let db: {
   lost: Set<string>;
   archived: Set<string>;
   scheduled: ScheduledMessageResponse[];
+  /** The reads that get no answer: of the scheduled list, of the thread, of a channel. */
+  down: Set<'scheduled' | 'thread' | 'channel'>;
 };
 interface Sent {
   body: string;
@@ -119,6 +124,7 @@ beforeEach(() => {
     lost: new Set(),
     archived: new Set(),
     scheduled: [],
+    down: new Set(),
   };
   server.use(
     http.get('*/api/auth/me', () => HttpResponse.json({ id: ME, name: 'Me', email: 'm@e.com' })),
@@ -128,8 +134,9 @@ beforeEach(() => {
         { userId: ANN, name: 'Ann', role: 'MEMBER' },
       ]),
     ),
-    http.get<{ id: string }>('*/api/workspaces/:slug/channels/:id', ({ params }) =>
-      db.lost.has(params.id)
+    http.get<{ id: string }>('*/api/workspaces/:slug/channels/:id', ({ params }) => {
+      if (db.down.has('channel')) return HttpResponse.error();
+      return db.lost.has(params.id)
         ? refusal(404, 'channel.not_found')
         : HttpResponse.json({
             id: params.id,
@@ -139,8 +146,8 @@ beforeEach(() => {
             projectKey: 'WEB',
             archivedAt: db.archived.has(params.id) ? '2026-12-10T10:00:00.000Z' : null,
             canManageChannel: false,
-          }),
-    ),
+          });
+    }),
     http.get<{ id: string }>('*/api/channels/:id/messages', ({ params, request }) => {
       if (db.lost.has(params.id)) return refusal(404, 'channel.not_found');
       const after = new URL(request.url).searchParams.get('afterSeq');
@@ -158,11 +165,13 @@ beforeEach(() => {
       return HttpResponse.json(own());
     }),
     http.get('*/api/channels/:id/messages/:rootId/replies', () =>
-      HttpResponse.json({
-        root: { ...message(A, 8, 'root'), id: ROOT },
-        replies: [reply],
-        hasMore: false,
-      }),
+      db.down.has('thread')
+        ? HttpResponse.error()
+        : HttpResponse.json({
+            root: { ...message(A, 8, 'root'), id: ROOT },
+            replies: [reply],
+            hasMore: false,
+          }),
     ),
     http.patch('*/api/channels/:id/messages/:rootId/replies/:replyId', async ({ request }) => {
       const data = (await request.json()) as Sent;
@@ -171,6 +180,7 @@ beforeEach(() => {
       return answer ?? HttpResponse.json({ ...reply, body: data.body, version: 2 });
     }),
     http.get('*/api/scheduled-messages', ({ request }) => {
+      if (db.down.has('scheduled')) return HttpResponse.error();
       const id = new URL(request.url).searchParams.get('channelId');
       return HttpResponse.json({
         scheduledMessages: db.scheduled.filter(({ channelId }) => channelId === id),
@@ -258,6 +268,22 @@ async function editFirst(user: ReturnType<typeof userEvent.setup>, typed = ' typ
   await user.click(feedButton('Message actions', row));
   await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
   await user.type(editor()!, typed);
+}
+
+/** The server tells that the access to A is gone; `db` still has it, as when it is given back. */
+async function loseAccess(queryClient: ReturnType<typeof createQueryClient>) {
+  await act(() => applyChannelRemoved(queryClient, { channelIds: [A] }));
+}
+
+/** The socket is connected again: what it could not tell meanwhile is read. */
+async function reconnect(queryClient: ReturnType<typeof createQueryClient>) {
+  await act(async () => {
+    for (const listener of getSocket().listeners('connect')) listener();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  await waitFor(() => {
+    expect(queryClient.isFetching()).toBe(0);
+  });
 }
 
 /** An answer the test gives when it wants to. */
@@ -518,6 +544,153 @@ describe('an open edit of a message', () => {
     },
   );
 
+  it.each(['succeeds', 'fails'])(
+    'hears nothing of the save of an edit erased with the access, which %s late',
+    async (outcome) => {
+      const { user, goTo, queryClient } = openApp();
+      await editFirst(user, ' old');
+      const save = held();
+      patch = () => save.response;
+      await user.click(feedButton('Save'));
+      await enter(goTo, B);
+      await loseAccess(queryClient);
+      await enter(goTo, A);
+      await editFirst(user, ' new');
+      save.answer(
+        outcome === 'fails'
+          ? refusal(403, 'message.edit_forbidden')
+          : HttpResponse.json({ ...own(), body: 'hi old', version: 2 }),
+      );
+      await settled(queryClient);
+
+      expect(editor()).toHaveValue('hi @Ann new');
+      expect(editor()).toBeEnabled();
+      expect(editor()).not.toHaveAttribute('aria-invalid', 'true');
+      expect(toasts).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not tell of a failed save once the text is being saved again', async () => {
+    const { user, goTo, queryClient } = openApp();
+    await editFirst(user);
+    // The read of the stored text after the conflict is slow.
+    const read = held();
+    server.use(
+      http.get(`*/api/channels/${A}/messages`, async ({ request }) =>
+        new URL(request.url).searchParams.get('limit') === '1' ? await read.response : undefined,
+      ),
+    );
+    patch = () => refusal(409, 'message.version_conflict');
+    await user.click(feedButton('Save'));
+    await settled(queryClient);
+    const second = held();
+    patch = () => second.response;
+    await user.click(feedButton('Save'));
+    await enter(goTo, B);
+    await act(async () => {
+      read.answer(HttpResponse.json({ messages: [own()], hasMore: false }));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(sent).toHaveLength(2);
+    expect(toasts).not.toHaveBeenCalled();
+    second.answer();
+    await settled(queryClient);
+  });
+
+  it('gives the text back when its message is deleted here', async () => {
+    const { user, goTo } = openApp();
+    await editFirst(user);
+    await enter(goTo, B);
+    await enter(goTo, A);
+    server.use(
+      http.delete('*/api/channels/:id/messages/:messageId', () => {
+        Object.assign(own(), { body: '', version: 2, deletedAt: '2026-12-10T11:00:00.000Z' });
+        return HttpResponse.json(own());
+      }),
+    );
+    const row = document.querySelector<HTMLElement>(`[data-message-id="${own().id}"]`)!;
+    await user.click(feedButton('Message actions', row));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }),
+    );
+
+    await waitFor(() => {
+      expect(editor()).toBeNull();
+    });
+    expect(titles()).toEqual(['The message is no longer there, so your edit was closed']);
+  });
+
+  it.each(['lost access', 'sign-out'])(
+    'offers no text to copy any more after a %s',
+    async (end) => {
+      const { user, goTo, queryClient } = openApp();
+      await editFirst(user);
+      await enter(goTo, B);
+      Object.assign(own(), { body: '', version: 2, deletedAt: '2026-12-10T11:00:00.000Z' });
+      await enter(goTo, A);
+      await waitFor(() => {
+        expect(toasts).toHaveBeenCalledOnce();
+      });
+      const dismiss = vi.spyOn(toastModule, 'dismissToast');
+      await act(async () => {
+        if (end === 'sign-out') await signOut();
+        else await applyChannelRemoved(queryClient, { channelIds: [A] });
+      });
+
+      expect(dismiss).toHaveBeenCalledWith(toasts.mock.results[0]!.value);
+      // It is on screen for a moment more.
+      const write = vi.spyOn(navigator.clipboard, 'writeText').mockClear();
+      act(() => {
+        toasts.mock.calls[0]![0].action?.onClick();
+      });
+      expect(write).not.toHaveBeenCalled();
+      dismiss.mockRestore();
+    },
+  );
+
+  it('is erased after a reconnect when the loss was not heard of', async () => {
+    const { user, goTo, queryClient } = openApp();
+    await editFirst(user);
+    await enter(goTo, B);
+    db.lost.add(A);
+    await reconnect(queryClient);
+    db.lost.delete(A);
+    // As after a long time away: nothing of A is cached.
+    queryClient.removeQueries({ queryKey: getChannelGetByIdQueryKey('team', A) });
+    await enter(goTo, A);
+
+    expect(editor()).toBeNull();
+    expect(toasts).not.toHaveBeenCalled();
+  });
+
+  it.each(['is still there', 'gives no answer'])(
+    'stays after a reconnect when its channel %s',
+    async (state) => {
+      const { user, goTo, queryClient } = openApp();
+      await editFirst(user);
+      await enter(goTo, B);
+      if (state === 'gives no answer') db.down.add('channel');
+      await reconnect(queryClient);
+      db.down.clear();
+      await enter(goTo, A);
+
+      expect(editor()).toHaveValue('hi @Ann typed');
+    },
+  );
+
+  it('shows the way over a text saved elsewhere before that text', async () => {
+    const { user } = openApp();
+    await editFirst(user);
+    store('a very long text');
+    await user.click(feedButton('Save'));
+    const text = await screen.findByText('a very long text', { selector: 'section *' });
+    const button = feedButton('Save my text over it');
+
+    expect(button.compareDocumentPosition(text)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it('is hidden while the feed is refused, and there again with it', async () => {
     const { user, goTo, queryClient } = openApp();
     await editFirst(user);
@@ -607,6 +780,69 @@ describe('an open edit of a reply', () => {
     expect(editor()).toHaveValue('my reply typed');
     expect(thread().queryByRole('alert')).toBeNull();
     expect(toasts).not.toHaveBeenCalled();
+  });
+
+  it('is not moved to the version saved by an edit cancelled before it', async () => {
+    const { user, queryClient } = openApp();
+    await editReply(user);
+    const save = held();
+    patch = () => save.response;
+    await user.click(thread().getByRole('button', { name: 'Save' }));
+    await user.click(thread().getByRole('button', { name: 'Cancel' }));
+    await editReply(user);
+    save.answer();
+    await settled(queryClient);
+    expect(editor()).toHaveValue('my reply typed');
+    patch = () => refusal(409, 'message.version_conflict');
+    await user.type(editor()!, ' more');
+    await user.click(thread().getByRole('button', { name: 'Save' }));
+    await settled(queryClient);
+
+    // The api can still tell that the reply has changed since this edit was opened.
+    expect(sent.map(({ version }) => version)).toEqual([1, 1]);
+    expect(editor()).toHaveValue('my reply typed more');
+  });
+
+  it('waits for its own save when an earlier one fails meanwhile', async () => {
+    const { user, queryClient } = openApp();
+    await editReply(user);
+    const [first, second] = [held(), held()];
+    patch = () => first.response;
+    await user.click(thread().getByRole('button', { name: 'Save' }));
+    await user.click(thread().getByRole('button', { name: 'Cancel' }));
+    await editReply(user);
+    patch = () => second.response;
+    await user.click(thread().getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    await act(async () => {
+      first.answer(refusal(403, 'message.edit_forbidden'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(thread().queryByRole('alert')).toBeNull();
+    await user.click(thread().getByRole('button', { name: 'Save' }));
+    expect(sent).toHaveLength(2);
+    second.answer();
+    await settled(queryClient);
+    expect(editor()).toBeNull();
+  });
+
+  it('is there while the thread is loading and when it could not be loaded', async () => {
+    const { user, goTo, queryClient } = openApp();
+    await editReply(user);
+    await enter(goTo, B);
+    queryClient.removeQueries({ queryKey: threadQueryKey(A, ROOT) });
+    db.down.add('thread');
+    await enter(goTo, A);
+    open();
+    expect(editor()).toHaveValue('my reply typed');
+    await thread().findByRole('button', { name: 'Retry' });
+
+    expect(editor()).toHaveValue('my reply typed');
+    await user.click(thread().getByRole('button', { name: 'Cancel' }));
+    expect(editor()).toBeNull();
   });
 
   it('tells of a save that fails after leaving, and keeps the text', async () => {
@@ -723,6 +959,21 @@ describe('a call summary being written', () => {
 
     expect(field()).toHaveValue('We ship');
     expect(screen.getByRole('button', { name: 'Post to channel' })).toBeDisabled();
+  });
+
+  it('is not touched by what comes of the one posted before it', async () => {
+    const answer = held();
+    server.use(http.post('*/api/channels/:id/messages', () => answer.response));
+    const { user, goTo, queryClient } = await write();
+    goTo(A);
+    await user.click(button()!);
+    await user.click(screen.getByRole('button', { name: 'Post to channel' }));
+    await user.click(button()!);
+    await user.type(field(), 'And another');
+    answer.answer(refusal(403, 'message.send_forbidden'));
+    await settled(queryClient);
+
+    expect(field()).toHaveValue('And another');
   });
 
   it('is erased by Cancel', async () => {
@@ -872,11 +1123,141 @@ describe('an edit of a scheduled message', () => {
     expect(field()).toHaveValue('good morning all');
   });
 
-  it('asks before it replaces a text written in another tab', async () => {
-    const { user, queryClient } = await startEdit();
-    db.scheduled = [scheduled({ body: 'from the other tab' })];
-    await readList(queryClient);
+  it.each(['after a return', 'in the same visit'])(
+    'reads the list anew before a save %s, and sends nothing for a message that has left it',
+    async (when) => {
+      const { user, goTo } = await startEdit();
+      if (when === 'after a return') {
+        goTo(B);
+        goTo(A);
+        await user.click(await screen.findByRole('button', { name: '1 scheduled' }));
+      }
+      db.scheduled = [];
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+
+      expect(
+        await screen.findByText('No longer scheduled. Your text is here.'),
+      ).toBeInTheDocument();
+      expect(field()).toHaveValue('good morning all');
+      expect(field()).toBeEnabled();
+      expect(sent).toEqual([]);
+    },
+  );
+
+  it('sends nothing when it could not look at the list first', async () => {
+    const { user } = await startEdit();
+    db.down.add('scheduled');
     await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(titles()).toEqual(['That did not work']);
+    });
+
+    expect(sent).toEqual([]);
+    expect(field()).toHaveValue('good morning all');
+    expect(field()).toBeEnabled();
+  });
+
+  it.each(['the save', 'the read before it'])(
+    'hears nothing from the edit erased with the access (%s answers late)',
+    async (late) => {
+      const { user, goTo, queryClient } = await startEdit();
+      const answer = held();
+      if (late === 'the save') patch = () => answer.response;
+      else {
+        server.use(http.get('*/api/scheduled-messages', () => answer.response, { once: true }));
+      }
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      if (late === 'the save') {
+        await waitFor(() => {
+          expect(sent).toHaveLength(1);
+        });
+      }
+      act(() => {
+        eraseKeptTexts(A);
+      });
+      const row = (await screen.findByText('good morning')).closest('li')!;
+      goTo(B);
+      goTo(A);
+      expect(row).not.toBeInTheDocument();
+      await user.click(await screen.findByRole('button', { name: '1 scheduled' }));
+      await user.click(await screen.findByRole('button', { name: 'Edit' }));
+      await user.type(field()!, ' new');
+      answer.answer(
+        late === 'the save' ? undefined : HttpResponse.json({ scheduledMessages: [scheduled()] }),
+      );
+      await settled(queryClient);
+
+      expect(field()).toHaveValue('good morning new');
+      expect(sent).toHaveLength(late === 'the save' ? 1 : 0);
+      expect(toasts).not.toHaveBeenCalled();
+    },
+  );
+
+  it('hears nothing of the failed save of an edit erased with the access', async () => {
+    const { user, queryClient } = await startEdit();
+    const save = held();
+    patch = () => save.response;
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    act(() => {
+      setScheduledEdit(A, SCHEDULED, {
+        session: nextKeptId(),
+        item: scheduled(),
+        base: 'good morning',
+        text: 'new',
+        picks: [],
+        saving: nextKeptId(),
+      });
+    });
+    save.answer(refusal(404, 'scheduled_message.not_found'));
+    await settled(queryClient);
+
+    // The new edit still waits for its own save.
+    expect(field()).toBeDisabled();
+    expect(toasts).not.toHaveBeenCalled();
+  });
+
+  it('is there to copy while the list is not, and can be saved once it is', async () => {
+    const { user, goTo, queryClient } = await startEdit();
+    goTo(B);
+    queryClient.removeQueries({ queryKey: getScheduledMessagesListQueryKey({ channelId: A }) });
+    db.down.add('scheduled');
+    goTo(A);
+    // From the first render on, whatever becomes of the read.
+    await user.click(screen.getByRole('button', { name: 'Unsaved text' }));
+    const note = 'The list is not loaded. Your text is here.';
+    expect(await screen.findByText(note)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(queryClient.isFetching()).toBe(0);
+    });
+    expect(screen.getByText(note)).toBeInTheDocument();
+    expect(field()).toHaveValue('good morning all');
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    const write = vi.spyOn(navigator.clipboard, 'writeText');
+    await user.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(write).toHaveBeenCalledWith('good morning all');
+
+    // Opening the list asks for it again.
+    await user.keyboard('{Escape}');
+    db.down.clear();
+    await user.click(screen.getByRole('button', { name: 'Unsaved text' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    });
+    expect(screen.queryByText(note)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Copy' })).toBeNull();
+  });
+
+  it('asks before it replaces a text written in another tab', async () => {
+    const { user } = await startEdit();
+    // This tab has not heard of it.
+    db.scheduled = [scheduled({ body: 'from the other tab' })];
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(toasts).toHaveBeenCalled();
+    });
     expect(sent).toEqual([]);
     expect(titles()).toEqual(['The scheduled message was changed elsewhere']);
     expect(toasts.mock.calls[0]![0].description).toContain('from the other tab');

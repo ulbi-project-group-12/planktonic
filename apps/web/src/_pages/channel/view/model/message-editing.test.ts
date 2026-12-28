@@ -139,6 +139,21 @@ describe('useMessageEditing', () => {
     expect(editing?.draft).toMatchObject({ messageId: MESSAGE.id, text: 'typed' });
   });
 
+  it('is not closed by the late deletion of another message', () => {
+    renderWithApi(createElement(Probe, { channelId: CHANNEL }));
+    act(() => {
+      editing?.start(MESSAGE);
+    });
+    act(() => {
+      editing?.closeDeleted(message(CHANNEL, 2).id);
+    });
+    expect(editing?.draft?.messageId).toBe(MESSAGE.id);
+    act(() => {
+      editing?.closeDeleted(MESSAGE.id);
+    });
+    expect(editing?.draft).toBeNull();
+  });
+
   it('keeps a name typed by hand as text once its mention was deleted', () => {
     renderWithApi(createElement(Probe, { channelId: CHANNEL }));
     const type = (text: string) => {

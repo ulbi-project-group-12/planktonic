@@ -10,9 +10,10 @@ import type { MessageEditing } from '../model/message-editing';
 
 /**
  * An edit left on an earlier visit stands outside the list, which would give all its height to a long
- * text: it takes a third of the screen at most, and its fields scroll above Save and Cancel.
+ * text: it takes a third of the screen at most, less where the column is short, and its fields scroll
+ * above Save and Cancel.
  */
-export const leftEditClass = 'max-h-[max(35svh,9rem)]';
+export const leftEditClass = 'min-h-0 max-h-[max(35svh,9rem)]';
 /** The margin and the padding leave room for the focus ring, which the scrolling would cut off. */
 export const leftEditFieldsClass = '-m-1 min-h-0 overflow-y-auto overscroll-contain p-1';
 
@@ -82,39 +83,42 @@ export function MessageEditor({ editing }: MessageEditorProps) {
             aria-label={t('conflict.latestLabel')}
             className="flex flex-col gap-2 rounded-md border border-line bg-sunken p-2"
           >
-            <Typography size="caption" color="text-muted">
-              {t('conflict.latestLabel')}
-            </Typography>
-            {newerVersion ? (
-              <Typography className="whitespace-pre-wrap break-words">
-                {newerVersion.body}
+            {/* The buttons before the text: a long one would push them out of sight. */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Typography size="caption" color="text-muted">
+                {t('conflict.latestLabel')}
               </Typography>
-            ) : null}
+              <div className="flex gap-2">
+                {latestStatus === 'error' ? (
+                  <Button type="button" variant="secondary" size="s" onClick={editing.retryLatest}>
+                    {t('conflict.retryLatest')}
+                  </Button>
+                ) : null}
+                {newerVersion ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="s"
+                    onClick={() => {
+                      save(editing.saveOverLatest);
+                    }}
+                    disabled={!canSave}
+                  >
+                    {t('conflict.overwrite')}
+                  </Button>
+                ) : null}
+              </div>
+            </div>
             {latestStatus === 'error' ? (
               <Typography size="caption" color="danger">
                 {t('conflict.latestFailed')}
               </Typography>
             ) : null}
-            <div className="flex justify-end gap-2">
-              {latestStatus === 'error' ? (
-                <Button type="button" variant="secondary" size="s" onClick={editing.retryLatest}>
-                  {t('conflict.retryLatest')}
-                </Button>
-              ) : null}
-              {newerVersion ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="s"
-                  onClick={() => {
-                    save(editing.saveOverLatest);
-                  }}
-                  disabled={!canSave}
-                >
-                  {t('conflict.overwrite')}
-                </Button>
-              ) : null}
-            </div>
+            {newerVersion ? (
+              <Typography className="whitespace-pre-wrap break-words">
+                {newerVersion.body}
+              </Typography>
+            ) : null}
           </section>
         ) : null}
       </div>

@@ -69,7 +69,7 @@ export function ChannelView({
   const tCommon = useTranslations('common.actions');
   const channel = useChannel(workspaceSlug, channelId);
   const denied = channel.isError && hasApiStatus(channel.error, 404);
-  useKeptTextsOf(channelId, denied);
+  useKeptTextsOf(workspaceSlug, channelId, denied);
   const workspace = useWorkspace(workspaceSlug);
   // Counts this user's submits, so the feed follows to the optimistic row they just created.
   const [sendCount, setSendCount] = useState(0);

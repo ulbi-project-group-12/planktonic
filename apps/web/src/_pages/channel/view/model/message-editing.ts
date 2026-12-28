@@ -12,8 +12,11 @@ import {
   getMessageEdit,
   isEditShown,
   type MessageEdit,
-  nextEditSession,
+  messageSlot,
+  nextKeptId,
   setMessageEdit,
+  settleSave,
+  startSave,
   useIsLeftEdit,
   useMessageEdit,
   useShowsEditOf,
@@ -57,10 +60,12 @@ export function useMessageEditing(
   const draft = useMessageEdit(channelId);
   const isLeft = useIsLeftEdit(channelId, draft !== null);
   useShowsEditOf(channelId);
-  // Which edit each in-flight save belongs to, keyed by that request's own variables: several
+  // The edit and the try behind each in-flight save, keyed by that request's own variables: several
   // saves can be pending at once (another channel, another message), and each answer is applied
   // to the edit that sent it, never to whichever is open when it arrives.
-  const savingRef = useRef(new WeakMap<MessagesUpdateMutationVariables, SessionTarget>());
+  const savingRef = useRef(
+    new WeakMap<MessagesUpdateMutationVariables, { edit: MessageEdit; attempt: number }>(),
+  );
   // The newest read of the stored version per edit session: a read for one session (a late
   // conflict in another channel) never makes another session's read look stale.
   const latestRequestRef = useRef(new Map<number, number>());
@@ -71,16 +76,19 @@ export function useMessageEditing(
       const edit = openEditOf(target);
       if (!edit) return;
       setMessageEdit(target.channelId, null);
-      if (edit.text !== edit.initialText) tellClosed(edit.text);
+      if (edit.text !== edit.initialText) tellClosed(target.channelId, edit.text);
     },
     [tellClosed],
   );
 
-  /** The feed shows that the edited message was deleted elsewhere. */
-  const closeDeleted = useCallback(() => {
-    const edit = getMessageEdit(channelId);
-    if (edit) closeGone(edit);
-  }, [channelId, closeGone]);
+  /** This message was deleted, here or elsewhere: ends the edit that is open now if it is of it. */
+  const closeDeleted = useCallback(
+    (messageId: string) => {
+      const edit = getMessageEdit(channelId);
+      if (edit?.messageId === messageId) closeGone(edit);
+    },
+    [channelId, closeGone],
+  );
 
   const loadLatest = useCallback(
     async (target: SessionTarget): Promise<void> => {
@@ -129,11 +137,13 @@ export function useMessageEditing(
   const { mutate } = useEditMessage({
     onSaved: (_, variables) => {
       const saved = savingRef.current.get(variables);
-      if (saved && openEditOf(saved)) setMessageEdit(saved.channelId, null);
+      if (saved) settleSave(messageSlot(variables.channelId), saved.attempt, () => null);
     },
     onError: (error, variables) => {
-      const failed = savingRef.current.get(variables);
-      if (!failed) return;
+      const sent = savingRef.current.get(variables);
+      const slot = messageSlot(variables.channelId);
+      if (!sent || !settleSave(slot, sent.attempt, (edit) => ({ ...edit, error }))) return;
+      const failed = sent.edit;
       const code = getApiErrorCode(error)?.code;
       // `useEditMessage` has already invalidated the feed; only the edit is left to close.
       if (code === 'message.not_found') {
@@ -141,9 +151,10 @@ export function useMessageEditing(
         return;
       }
       const isConflict = code === 'message.version_conflict';
-      patchEdit(failed, { saving: false, error });
       const tell = () => {
-        if (openEditOf(failed) && !isEditShown(failed.channelId)) tellNotSaved(error, isConflict);
+        // Not once the text was changed or sent again meanwhile: it is another try then.
+        if (openEditOf(failed)?.error !== error || isEditShown(failed.channelId)) return;
+        tellNotSaved(failed.channelId, error, isConflict);
       };
       // After the read: it may show that the text is saved, or that the message is gone.
       if (isConflict) void loadLatest(failed).then(tell);
@@ -156,7 +167,7 @@ export function useMessageEditing(
     if (getMessageEdit(channelId)) return;
     const decoded = decodeMentions(message.body, nameOf);
     setMessageEdit(channelId, {
-      session: nextEditSession(),
+      session: nextKeptId(),
       channelId,
       messageId: message.id,
       seq: message.seq,
@@ -165,7 +176,7 @@ export function useMessageEditing(
       version: message.version,
       latest: null,
       latestStatus: 'idle',
-      saving: false,
+      saving: null,
       error: null,
     });
   };
@@ -183,17 +194,17 @@ export function useMessageEditing(
   };
 
   const saveAt = (versionOf: (edit: MessageEdit) => number | undefined) => {
-    // As of now: a second click in one frame must see what the first one started.
-    const edit = getMessageEdit(channelId);
-    const version = edit ? versionOf(edit) : undefined;
-    if (!edit || version === undefined || edit.saving) return;
-    setMessageEdit(channelId, { ...edit, version, saving: true, error: null });
+    const current = getMessageEdit(channelId);
+    const version = current ? versionOf(current) : undefined;
+    if (version === undefined) return;
+    const started = startSave(messageSlot(channelId), { version, error: null });
+    if (!started) return;
     const variables: MessagesUpdateMutationVariables = {
       channelId,
-      messageId: edit.messageId,
-      data: { body: bodyOf(edit), version },
+      messageId: started.edit.messageId,
+      data: { body: bodyOf(started.edit), version },
     };
-    savingRef.current.set(variables, edit);
+    savingRef.current.set(variables, started);
     mutate(variables);
   };
 
@@ -214,7 +225,7 @@ export function useMessageEditing(
     draft,
     /** The length the server checks: a mention is longer stored than shown. */
     bodyLength: draft ? bodyOf(draft).length : 0,
-    isSaving: draft?.saving ?? false,
+    isSaving: draft !== null && draft.saving !== null,
     saveError: draft?.error ?? null,
     /** The edit was left here on an earlier visit: it is shown under the feed, not in its row. */
     isLeft,

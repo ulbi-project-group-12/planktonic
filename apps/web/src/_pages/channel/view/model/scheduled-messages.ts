@@ -194,6 +194,17 @@ export function mayBeScheduled(error: unknown, inDoubt: boolean): boolean {
   return inDoubt && getApiErrorCode(error)?.code !== 'message.client_msg_id_reused';
 }
 
+/** One of the author's scheduled messages as it is stored now; `undefined`: it is not there any more. */
+export async function readScheduled(
+  channelId: string,
+  id: string,
+): Promise<ScheduledMessageResponse | undefined> {
+  const list = await withinTime(CHECK_TIMEOUT_MS, (signal) =>
+    scheduledMessagesList({ channelId }, { signal }),
+  );
+  return list.scheduledMessages.find((item) => item.id === id);
+}
+
 /**
  * Looks for a scheduling whose answer was lost in the author's list, read now: a cached one may be
  * older than the request. `undefined` proves nothing: the read may have failed, the request may

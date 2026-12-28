@@ -5,7 +5,7 @@ import { useMemo, useState } from 'react';
 import { AlertCircle, CalendarClock } from 'lucide-react';
 import { MESSAGE_BODY_MAX_LENGTH, type ScheduledMessageResponse } from '@app/contracts';
 import { useWorkspaceMembers } from '@/entities/workspace';
-import { getSessionStamp, useApiErrorText, useAuthMe } from '@/shared/api';
+import { useApiErrorText, useAuthMe } from '@/shared/api';
 import { cn } from '@/shared/lib';
 import {
   Button,
@@ -19,20 +19,26 @@ import {
 import { toast } from '@/shared/ui/toast';
 import {
   browserTimeZone,
+  readScheduled,
   useChannelScheduledMessages,
   useDeleteScheduledMessage,
+  useInvalidateScheduled,
   useIsLeftOver,
   useNotePublishedKeys,
   useSendScheduledMessageNow,
   useUpdateScheduledMessage,
 } from '../model/scheduled-messages';
 import { useIsKeyPublished } from '../model/composer-drafts';
-import { useCopyTypedText } from '../model/edit-notices';
+import { toastOfChannel, useCopyTypedText } from '../model/edit-notices';
 import {
   bodyOf,
   getScheduledEdit,
+  nextKeptId,
+  scheduledSlot,
   type ScheduledEdits,
   setScheduledEdit,
+  settleSave,
+  startSave,
   useScheduledEdits,
 } from '../model/kept-texts';
 import { decodeMentions, keepPresentPicks } from '../model/mention-input';
@@ -41,27 +47,32 @@ import { ScheduleTimeDialog } from './schedule-time-dialog';
 /** How much of a text changed elsewhere a toast quotes. */
 const QUOTE_MAX_LENGTH = 200;
 
+/**
+ * Where the message of a row is: in the list; not in it any more (sent or deleted), so only its edit is
+ * left; or nobody knows, while there is no list: it is loading or could not be loaded.
+ */
+type RowPlace = 'listed' | 'left' | 'unknown';
+
 interface PanelRow {
   item: ScheduledMessageResponse;
-  /** The message is in the list. Otherwise only its edit is left: it was sent or deleted. */
-  isListed: boolean;
+  place: RowPlace;
 }
 
 /**
  * The list with the messages that have left it while their text was being edited, each in the place
  * it had: the server orders the list by time, then by id.
  */
-function withLeftEdits(
-  items: readonly ScheduledMessageResponse[],
+function withKeptEdits(
+  list: readonly ScheduledMessageResponse[] | undefined,
   edits: ScheduledEdits,
 ): PanelRow[] {
-  const rows: PanelRow[] = items.map((item) => ({ item, isListed: true }));
+  const rows: PanelRow[] = (list ?? []).map((item) => ({ item, place: 'listed' }));
   const isBefore = (a: ScheduledMessageResponse, b: ScheduledMessageResponse) =>
     a.sendAt === b.sendAt ? a.id < b.id : Date.parse(a.sendAt) < Date.parse(b.sendAt);
   for (const { item } of Object.values(edits)) {
-    if (items.some(({ id }) => id === item.id)) continue;
+    if (list?.some(({ id }) => id === item.id)) continue;
     const next = rows.findIndex((row) => isBefore(item, row.item));
-    rows.splice(next === -1 ? rows.length : next, 0, { item, isListed: false });
+    rows.splice(next === -1 ? rows.length : next, 0, { item, place: list ? 'left' : 'unknown' });
   }
   return rows;
 }
@@ -98,8 +109,7 @@ export function ScheduledMessagesPanel({
   const [open, setOpen] = useState(false);
   const items = list.data?.scheduledMessages ?? [];
   const edits = useScheduledEdits(channelId);
-  // Not before the list is there: until then nobody knows whether the message has left it.
-  const rows = list.data ? withLeftEdits(items, edits) : [];
+  const rows = withKeptEdits(list.data?.scheduledMessages, edits);
   // Closed with its last row: it must not open by itself with the next scheduled message.
   if (open && rows.length === 0) setOpen(false);
   if (rows.length === 0) return null;
@@ -114,6 +124,7 @@ export function ScheduledMessagesPanel({
           variant="subtle"
           onClick={() => {
             setOpen(true);
+            if (list.isError) void list.refetch();
           }}
         >
           {failed > 0 ? <AlertCircle className="text-danger" /> : <CalendarClock />}
@@ -135,12 +146,12 @@ export function ScheduledMessagesPanel({
       >
         <MentionsProvider value={directory}>
           <ul className="flex flex-col divide-y divide-line">
-            {rows.map(({ item, isListed }) => (
+            {rows.map(({ item, place }) => (
               <ScheduledMessageItem
                 key={item.id}
                 channelId={channelId}
                 item={item}
-                isListed={isListed}
+                place={place}
                 nameOf={directory.nameOf}
               />
             ))}
@@ -154,12 +165,12 @@ export function ScheduledMessagesPanel({
 function ScheduledMessageItem({
   channelId,
   item,
-  isListed,
+  place,
   nameOf,
 }: {
   channelId: string;
   item: ScheduledMessageResponse;
-  isListed: boolean;
+  place: RowPlace;
   nameOf: MentionDirectory['nameOf'];
 }) {
   const t = useTranslations('chat.schedule');
@@ -168,6 +179,7 @@ function ScheduledMessageItem({
   const update = useUpdateScheduledMessage(channelId);
   const sendNow = useSendScheduledMessageNow(channelId);
   const remove = useDeleteScheduledMessage(channelId);
+  const readListAgain = useInvalidateScheduled(channelId);
   const edit = useScheduledEdits(channelId)[item.id] ?? null;
   const copy = useCopyTypedText();
   const [moving, setMoving] = useState(false);
@@ -179,17 +191,21 @@ function ScheduledMessageItem({
   // Its key is a message of the channel already (UL-1039): it will not go out again, whatever is
   // written in it now, so only Delete is left.
   const isOut = useIsKeyPublished(channelId, item.clientMsgId);
+  const isListed = place === 'listed';
   const isLeftOver = useIsLeftOver(channelId, isOut && isListed);
   // Nothing written in it can go out any more: the text can only be taken along.
-  const isOver = isOut || !isListed;
+  const isOver = isOut || place === 'left';
+  const isUnknown = place === 'unknown' && !isOut;
+  const isSaving = edit !== null && edit.saving !== null;
   let note: string | null = null;
   if (edit !== null && isOut) note = t('sentKept');
-  else if (edit !== null && !isListed) note = t('goneKept');
+  else if (edit !== null && place === 'left') note = t('goneKept');
+  else if (isUnknown) note = t('unknownKept');
   else if (isLeftOver) note = t('isOut');
   const busy =
     (isListed && item.status === 'sending') ||
     update.isPending ||
-    edit?.saving === true ||
+    isSaving ||
     sendNow.isPending ||
     remove.isPending;
 
@@ -205,36 +221,45 @@ function ScheduledMessageItem({
   const closeEdit = () => {
     setScheduledEdit(channelId, item.id, null);
   };
-  /** Its outcome counts after the list or the channel has been left too. */
+  /** Its outcome counts after the list or the channel has been left too, for the edit that sent it. */
   const save = async () => {
-    // As of now: a second click in one frame must see what the first one started.
-    const current = getScheduledEdit(channelId, item.id);
-    if (!current || current.saving) return;
-    const body = bodyOf(current);
-    // The api takes the last text without a word about an earlier one: ask before replacing a text
-    // that was written elsewhere.
-    if (item.body !== current.base && item.body !== body) {
-      patch({ base: item.body });
-      const { text } = decodeMentions(item.body, nameOf);
-      toast({
-        palette: 'warning',
-        title: t('changedElsewhere'),
-        description: t('changedText', {
-          text: text.length > QUOTE_MAX_LENGTH ? `${text.slice(0, QUOTE_MAX_LENGTH)}…` : text,
-        }),
-      });
-      return;
-    }
-    const stamp = getSessionStamp();
-    patch({ saving: true });
+    const slot = scheduledSlot(channelId, item.id);
+    const started = startSave(slot);
+    if (!started) return;
+    const { edit: sent, attempt } = started;
+    const body = bodyOf(sent);
+    const settle = (change?: Partial<typeof sent>) =>
+      settleSave(slot, attempt, (current) => ({ ...current, ...change }));
     try {
+      // The api takes the last text without a word about an earlier one: ask before replacing a text
+      // that was written elsewhere. The list on screen may be older than that text, so it is read
+      // anew; what is written between this read and the save is still replaced.
+      const stored = await readScheduled(channelId, item.id);
+      if (slot.get()?.saving !== attempt) return;
+      if (!stored) {
+        // Sent or deleted meanwhile: the row says so once the list has been read.
+        await readListAgain();
+        settle();
+        return;
+      }
+      if (stored.body !== sent.base && stored.body !== body) {
+        settle({ base: stored.body });
+        void readListAgain();
+        const { text } = decodeMentions(stored.body, nameOf);
+        toastOfChannel(channelId, {
+          palette: 'warning',
+          title: t('changedElsewhere'),
+          description: t('changedText', {
+            text: text.length > QUOTE_MAX_LENGTH ? `${text.slice(0, QUOTE_MAX_LENGTH)}…` : text,
+          }),
+        });
+        return;
+      }
       await update.mutateAsync({ ...id, data: { body } });
-      if (stamp === getSessionStamp()) closeEdit();
+      settleSave(slot, attempt, () => null);
     } catch (error) {
-      // Nothing is told of an edit that has gone with the access to its channel.
-      if (stamp !== getSessionStamp() || !getScheduledEdit(channelId, item.id)) return;
-      patch({ saving: false });
-      report(error);
+      // Nothing is told of an edit that has gone with the session or the access to its channel.
+      if (settle()) report(error);
     }
   };
 
@@ -287,7 +312,7 @@ function ScheduledMessageItem({
             value={edit.text}
             maxLength={MESSAGE_BODY_MAX_LENGTH}
             // Locked while saving: what is typed now would not be in the request it waits for.
-            disabled={edit.saving}
+            disabled={isSaving}
             aria-invalid={overLimit || undefined}
             onChange={(event) => {
               const text = event.target.value;
@@ -300,7 +325,9 @@ function ScheduledMessageItem({
               size="s"
               // One button that changes what it does: it keeps the focus, and both labels lie in one
               // place, so that nothing moves when the time comes (UL-836).
-              disabled={isOver ? edit.saving : busy || overLimit || edit.text.trim() === ''}
+              disabled={
+                isOver ? isSaving : busy || isUnknown || overLimit || edit.text.trim() === ''
+              }
               onClick={() => {
                 void (isOver ? copy(edit.text) : save());
               }}
@@ -320,15 +347,23 @@ function ScheduledMessageItem({
                 </span>
               </span>
             </Button>
-            <Button
-              type="button"
-              size="s"
-              variant="subtle"
-              disabled={edit.saving}
-              onClick={closeEdit}
-            >
+            <Button type="button" size="s" variant="subtle" disabled={isSaving} onClick={closeEdit}>
               {isOver ? t('discard') : t('cancel')}
             </Button>
+            {isUnknown ? (
+              // The last one: nothing moves, and no other button comes under the finger, when the list
+              // is there.
+              <Button
+                type="button"
+                size="s"
+                variant="subtle"
+                onClick={() => {
+                  void copy(edit.text);
+                }}
+              >
+                {t('copy')}
+              </Button>
+            ) : null}
           </div>
           {overLimit && !isOver ? (
             <p className="text-caption text-danger">
@@ -369,10 +404,11 @@ function ScheduledMessageItem({
             onClick={() => {
               const decoded = decodeMentions(item.body, nameOf);
               setScheduledEdit(channelId, item.id, {
+                session: nextKeptId(),
                 item,
                 base: item.body,
                 ...decoded,
-                saving: false,
+                saving: null,
               });
             }}
           >

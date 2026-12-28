@@ -17,7 +17,7 @@ import {
   subscribeToThreadEvents,
   threadQueryKey,
 } from '../model/thread';
-import { nextEditSession, setReplyEdit } from '../model/kept-texts';
+import { nextKeptId, setReplyEdit } from '../model/kept-texts';
 import { ThreadPanel } from './thread-panel';
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
@@ -254,12 +254,12 @@ async function openThread(lastLoaded: number, targetReplyId: string | null = nul
   const openEditor = (edited: ThreadReplyResponse) => {
     act(() => {
       setReplyEdit(ROOT, {
-        session: nextEditSession(),
+        session: nextKeptId(),
         channelId: CHANNEL,
         reply: edited,
         text: edited.body,
         picks: [],
-        saving: false,
+        saving: null,
         error: null,
       });
     });

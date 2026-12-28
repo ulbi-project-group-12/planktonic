@@ -40,7 +40,7 @@ import { appendTaskToMessage } from '../model/messages';
 import {
   bodyOf,
   getReplyEdit,
-  nextEditSession,
+  nextKeptId,
   type ReplyEdit,
   setReplyEdit,
   useIsLeftEdit,
@@ -182,6 +182,7 @@ export function ThreadPanel({
   });
 
   const isEditing = editing !== null;
+  const hasLeftEdit = editing !== null && isLeft && !unavailable;
   const replyActions = useMemo<MessageRowAction[]>(
     () => [
       {
@@ -195,11 +196,11 @@ export function ThreadPanel({
           const reply = replies?.find((item) => item.id === message.id);
           if (!reply || getReplyEdit(rootId)) return;
           setReplyEdit(rootId, {
-            session: nextEditSession(),
+            session: nextKeptId(),
             channelId,
             reply,
             ...decodeMentions(reply.body, mentionDirectory.nameOf),
-            saving: false,
+            saving: null,
             error: null,
           });
         },
@@ -389,7 +390,7 @@ export function ThreadPanel({
           <X className="size-4" aria-hidden />
         </Button>
       </header>
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className={cn('relative flex flex-1 flex-col', hasLeftEdit ? 'min-h-12' : 'min-h-0')}>
         <div
           ref={follow.scrollerRef}
           // At its end a wheel must not go on to the page and take the panel out of view.
@@ -492,8 +493,9 @@ export function ThreadPanel({
           </div>
         ) : null}
       </div>
-      {root && !unavailable && editing && isLeft ? (
-        <div className="shrink-0 border-t border-line pt-2">
+      {hasLeftEdit ? (
+        // Also while the thread is loading or could not be loaded: the text needs nothing of it.
+        <div className="flex min-h-0 flex-col border-t border-line pt-2">
           <ReplyEditor key={editing.session} rootId={rootId} edit={editing} />
         </div>
       ) : null}
@@ -707,7 +709,7 @@ function ReplyEditor({ rootId, edit, isInList = false }: ReplyEditorProps) {
           type="button"
           size="s"
           disabled={empty || overLimit}
-          loading={edit.saving}
+          loading={edit.saving !== null}
           onClick={save}
         >
           {t('save')}
