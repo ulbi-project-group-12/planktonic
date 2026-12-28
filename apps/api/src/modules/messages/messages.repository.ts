@@ -19,6 +19,7 @@ import {
   type PullRequestSummaryRow,
 } from '../github/pull-requests/pull-request-message.js';
 import { messagePlainText } from './message-plain-text.js';
+import { SCHEDULE_ALREADY_SENT } from './scheduled-key.js';
 
 export interface MessageRow {
   id: string;
@@ -68,6 +69,8 @@ export interface CreateMessageRowResult {
   created: boolean;
   /** Who got a `mentions` row in this insert (UL-234); empty or absent for a retry. */
   mentions?: MentionTarget[];
+  /** This insert settled the author's scheduled message of the same key (UL-1051). */
+  settledSchedule?: boolean;
 }
 
 /** The message a set of mentions belongs to (UL-234, UL-341). */
@@ -182,7 +185,7 @@ type CreateTxResult =
   | { status: 'missing' }
   | { status: 'forbidden' }
   | { status: 'attachment_invalid' }
-  | { status: 'created'; row: MessageRow; mentions: MentionTarget[] };
+  | { status: 'created'; row: MessageRow; mentions: MentionTarget[]; settledSchedule: boolean };
 
 /** The only place that talks to the database for messages (STACK §3.1). */
 @Injectable()
@@ -328,7 +331,9 @@ export class MessagesRepository {
           targets,
         );
         await this.queueReindex(tx, facts, row);
-        return { status: 'created', row, mentions: targets };
+        // Last: the scheduled sender's own row is marked by its `mentions` callback above.
+        const settledSchedule = await this.settleSchedule(tx, row);
+        return { status: 'created', row, mentions: targets, settledSchedule };
       });
       if (outcome.status === 'missing') return null;
       if (outcome.status === 'forbidden') return 'forbidden';
@@ -339,7 +344,12 @@ export class MessagesRepository {
         const stored = await this.findByKey(authorId, clientMsgId);
         return stored === null ? 'attachment_invalid' : { row: stored, created: false };
       }
-      return { row: outcome.row, created: true, mentions: outcome.mentions };
+      return {
+        row: outcome.row,
+        created: true,
+        mentions: outcome.mentions,
+        settledSchedule: outcome.settledSchedule,
+      };
     } catch (error) {
       if (!isUniqueViolation(error)) {
         throw error;
@@ -856,6 +866,45 @@ export class MessagesRepository {
       ) AS repliers
       WHERE rank <= ${limit}
       ORDER BY parent_id, rank`;
+  }
+
+  /**
+   * An ordinary message has just taken the key of the author's scheduled one (UL-1051): that one can
+   * never go out under it, so it is settled now, while the message still has the text it was sent
+   * with. The same text is sent; a text edited meanwhile fails with a reason, and stays with its
+   * author. An edit that races with this waits for the row, or this waits for it and compares the
+   * new text. Returns whether there was one, for the author's list to be read again.
+   */
+  private async settleSchedule(
+    tx: Prisma.TransactionClient,
+    message: MessageRow,
+  ): Promise<boolean> {
+    // A forward is another message, whatever its note says: no scheduled text equals null.
+    const sentText = message.forwardedFromId === null ? message.body : null;
+    const isSent = Prisma.sql`body = ${sentText}::text`;
+    const settled = await tx.$executeRaw`
+      UPDATE scheduled_messages
+      SET status = (CASE WHEN ${isSent} THEN 'SENT' ELSE 'FAILED' END)::scheduled_message_status,
+          message_id = CASE WHEN ${isSent} THEN ${message.id}::uuid END,
+          failure_code = CASE WHEN ${isSent} THEN NULL ELSE ${SCHEDULE_ALREADY_SENT}::text END,
+          updated_at = now()
+      WHERE author_id = ${message.authorId}::uuid
+        AND client_msg_id = ${message.clientMsgId}::uuid
+        AND channel_id = ${message.channelId}::uuid
+        AND status <> 'SENT'`;
+    return settled > 0;
+  }
+
+  /**
+   * The text this message went out with, if it was scheduled (UL-1051): a sent scheduled message
+   * never changes, so it tells also after the message was edited or deleted. Null for any other.
+   */
+  async findScheduledText({ authorId, clientMsgId, id }: MessageRow): Promise<string | null> {
+    const scheduled = await this.prisma.scheduledMessage.findUnique({
+      where: { authorId_clientMsgId: { authorId, clientMsgId }, status: 'SENT', messageId: id },
+      select: { body: true },
+    });
+    return scheduled?.body ?? null;
   }
 
   /** The author's message stored under this idempotency key, in any channel, or null. */

@@ -346,10 +346,11 @@ export function MessageComposer({
   };
 
   /**
-   * One key per logical message; Retry on the failed row reuses it. `uncertain`: an earlier request
-   * under this key may still go through, so a failure of this one does not mean "not sent".
+   * One key per logical message; Retry on the failed row reuses it. `sharesScheduledKey`: an earlier
+   * request that schedules it may still go through, so a failure of this one does not mean "not sent".
+   * The row then keeps what is in the field, should that request have gone out with another text.
    */
-  const submit = (clientMsgId: string, uncertain = false) => {
+  const submit = (clientMsgId: string, sharesScheduledKey = false) => {
     // A message of files alone has no text; text with only spaces is still sent as typed, with
     // its mentions encoded (UL-253).
     const sentBody = trimmed === '' ? '' : body;
@@ -362,7 +363,9 @@ export function MessageComposer({
       ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
       createdAt: Date.now(),
       status: 'pending',
-      ...(uncertain ? { uncertain } : {}),
+      ...(sharesScheduledKey
+        ? { uncertain: true, draft: { text: draft, mentions: mentionPicks } }
+        : {}),
     });
     if (onSubmitMessage) onSubmitMessage(clientMsgId, sentBody);
     else {

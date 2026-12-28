@@ -56,6 +56,7 @@ import {
 import { toast } from '@/shared/ui/toast';
 import { getNewMessagesStore } from '../model/new-messages';
 import { dividerRowKey, useNewMessagesDivider } from '../model/new-divider';
+import { useCopyTypedText } from '../model/edit-notices';
 import { useMessageEditing } from '../model/message-editing';
 import {
   appendTaskToMessage,
@@ -373,6 +374,8 @@ export function ChannelMessages({
     [channelId, giveUpLink, leaveUnreadWindow, newestLiveSeq],
   );
   const send = useSendMessage();
+  const copyTyped = useCopyTypedText();
+  const tEditor = useTranslations('chat.editor');
   const pendingSends = usePendingChannelSends(channelId);
   const members = useWorkspaceMembers(workspaceSlug);
   // Pins are shared by the channel (UL-248): anyone who can read an active channel pins and unpins.
@@ -1784,6 +1787,18 @@ export function ChannelMessages({
               }}
             >
               {tCommon('retry')}
+            </Button>
+          ) : row.draft ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="s"
+              aria-describedby={captionId}
+              onClick={() => {
+                void copyTyped(row.draft?.text ?? row.body);
+              }}
+            >
+              {tEditor('copyText')}
             </Button>
           ) : (
             <Typography as="span" size="caption" color="text-muted">

@@ -223,6 +223,31 @@ describe('sendAnnouncement', () => {
   });
 });
 
+describe('a send that shares the key of a scheduled message (UL-1051)', () => {
+  const row: OutgoingMessage = {
+    ...pending(CLIENT_MSG_ID, 'mine'),
+    draft: { text: 'mine', mentions: [] },
+  };
+  const other = confirmed('m-1', CLIENT_MSG_ID_LOWER);
+  const same = { ...other, body: 'mine' };
+
+  it('is hidden only by a message with its text', () => {
+    expect(buildFeedRows([other], [row], 'author').map((item) => item.status)).toEqual([
+      'confirmed',
+      'pending',
+    ]);
+    expect(buildFeedRows([same], [row], 'author').map((item) => item.status)).toEqual([
+      'confirmed',
+    ]);
+  });
+
+  it('is not announced as sent when it left the feed for the field', () => {
+    const history: OutgoingHistory = { prev: [row], missing: new Set() };
+    expect(nextOutgoingHistory(history, [], [other]).announcement).toBeNull();
+    expect(nextOutgoingHistory(history, [], [same]).announcement).toEqual({ kind: 'sent' });
+  });
+});
+
 describe('nextOutgoingHistory', () => {
   function history(prev: OutgoingMessage[] = [], missing: string[] = []): OutgoingHistory {
     return { prev, missing: new Set(missing) };

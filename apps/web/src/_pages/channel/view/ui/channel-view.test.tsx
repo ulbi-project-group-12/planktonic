@@ -29,7 +29,11 @@ import {
   FEED_RECOVERY_INTERVAL_MS,
   messagesQueryKey,
 } from '../model/messages';
-import { resetComposerDrafts } from '../model/composer-drafts';
+import {
+  addPendingChannelSend,
+  resetComposerDrafts,
+  setChannelDraft,
+} from '../model/composer-drafts';
 import { getNewMessagesStore } from '../model/new-messages';
 import { uuidv7 } from '@/shared/lib';
 import { renderWithApi } from '@/shared/lib/testing';
@@ -1853,11 +1857,48 @@ describe('ChannelView', () => {
       const article = row.closest('article');
       expect(article).not.toBeNull();
       expect(article).toHaveTextContent(
-        'This message key was already used in another channel. Send the message again.',
+        'This message key was already used for another message. Send the message again.',
       );
       // The HTTP status is not shown to the reader.
       expect(article).not.toHaveTextContent('409');
       expect(within(article!).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    });
+  });
+
+  it('keeps a send that its key cannot carry, to copy or delete, beside the other text (UL-1051)', async () => {
+    const channel = await postChannel({ name: 'key-replaced' });
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, () =>
+        HttpResponse.json(
+          { statusCode: 409, code: 'message.client_msg_id_reused', message: 'Reused' },
+          { status: 409 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    // Its answer was lost, and the page was closed since.
+    addPendingChannelSend(channel.id, {
+      clientMsgId: uuidv7(),
+      body: `<@${PEER_ID}> earlier`,
+      draft: { text: '@Ann earlier', mentions: [{ label: 'Ann', userId: PEER_ID }] },
+      createdAt: Date.now(),
+      status: 'failed',
+      failure: { retryable: true, reason: 'interrupted', outcomeUnknown: true },
+      uncertain: true,
+    });
+    setChannelDraft(channel.id, 'typed since');
+    renderWithApi(view(channel.id));
+
+    await user.click(await screen.findByRole('button', { name: 'Retry' }));
+    await user.click(await screen.findByRole('button', { name: 'Copy my text' }));
+    expect(writeText).toHaveBeenCalledWith('@Ann earlier');
+    expect(screen.getByLabelText('Message')).toHaveValue('typed since');
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await waitFor(() => {
+      expect(screen.queryByText(/earlier/)).not.toBeInTheDocument();
     });
   });
 

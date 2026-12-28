@@ -36,7 +36,7 @@ export class ScheduledMessagesController {
   )
   @ApiZodResponse(403, 'Sending to this channel is forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'No such channel', HttpErrorResponse)
-  @ApiZodResponse(409, 'clientMsgId was already used in another channel', HttpErrorResponse)
+  @ApiZodResponse(409, 'clientMsgId was already used for another message', HttpErrorResponse)
   create(
     @Param({ schema: ChannelScheduledMessagesParams })
     { channelId }: ChannelScheduledMessagesParams,

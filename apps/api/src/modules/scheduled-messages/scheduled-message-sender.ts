@@ -9,6 +9,7 @@ import { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { userRoom } from '../../core/realtime/rooms.js';
 import { MessagesRepository } from '../messages/messages.repository.js';
 import { MessagesService, toResponse } from '../messages/messages.service.js';
+import { SCHEDULE_ALREADY_SENT, wasSentWith } from '../messages/scheduled-key.js';
 import {
   type ScheduledMessageRow,
   ScheduledMessagesRepository,
@@ -36,6 +37,10 @@ export type SendOutcome =
  * Duplicates: the send uses the scheduled message's `clientMsgId`, so a second run, whichever
  * layer let it through, gets the stored message back from `(authorId, clientMsgId)` and the
  * channel still has one message (UL-126).
+ *
+ * An ordinary message may have taken that key with another text (UL-1051). The insert of either one
+ * settles the scheduled message, so the comparison here is for one stored before that rule, or claimed
+ * just before that insert: it fails with `scheduled_message.already_sent` and keeps its text.
  *
  * Late senders (UL-590): the row is marked sent in the transaction that inserts the message, and only
  * while it is still the claimed version. A sender that froze past the sweep's release therefore
@@ -94,7 +99,8 @@ export class ScheduledMessageSender {
   /**
    * Marks it failed after the last attempt of a transient error, so the author is not left waiting.
    * Unless the message was in fact sent and only marking it failed (`markSent` threw): then it is
-   * marked sent. If even that lookup fails, it stays SENDING and the sweep takes it back later.
+   * marked sent, or failed as `send` would if the channel has another text. If even that lookup fails,
+   * it stays SENDING and the sweep takes it back later.
    * A message another sender owns by now is left alone, and nobody is told. If this version was sent
    * (its commit went through, then something threw), the author is told though no row changes here:
    * nobody has heard of it yet (UL-590).
@@ -105,12 +111,17 @@ export class ScheduledMessageSender {
     authorId: string;
     channelId: string;
     clientMsgId: string;
+    body: string;
   }): Promise<void> {
     const sent = await this.messagesRepository.findByKey(row.authorId, row.clientMsgId);
-    const marked =
-      sent !== null && sent.channelId === row.channelId && sent.parentId === null
-        ? await this.repository.markSent(row.id, row.version, sent.id)
-        : await this.repository.markFailed(row.id, row.version, 'server.internal');
+    let marked: boolean;
+    if (sent?.channelId !== row.channelId || sent.parentId !== null) {
+      marked = await this.repository.markFailed(row.id, row.version, 'server.internal');
+    } else if (hasTextOf(row, toResponse(sent))) {
+      marked = await this.repository.markSent(row.id, row.version, sent.id);
+    } else {
+      marked = await this.repository.markFailed(row.id, row.version, SCHEDULE_ALREADY_SENT);
+    }
     if (marked || (await this.repository.findSent(row.id, row.version)) !== null) this.notify(row);
   }
 
@@ -124,15 +135,19 @@ export class ScheduledMessageSender {
   /**
    * The channel already has the message of this `clientMsgId`. That alone does not make it this
    * send: it is, if the claimed version is marked sent now or was by another run of the same claim.
-   * Otherwise a later version sent it, and this sender lost its claim (UL-590).
+   * Otherwise a later version sent it, and this sender lost its claim (UL-590), or it is an ordinary
+   * message with another text (UL-1051).
    */
   private async sentAlready(
     row: ScheduledMessageRow,
     message: MessageResponse,
   ): Promise<SendOutcome> {
-    if (!(await this.repository.markSent(row.id, row.version, message.id))) {
+    const isItsText = hasTextOf(row, message);
+    if (!isItsText || !(await this.repository.markSent(row.id, row.version, message.id))) {
       const sent = await this.repository.findSent(row.id, row.version);
-      if (sent?.messageId !== message.id) return this.stale(row);
+      if (sent?.messageId !== message.id) {
+        return isItsText ? this.stale(row) : this.fail(row, 409, SCHEDULE_ALREADY_SENT);
+      }
     }
     this.notify(row);
     return { outcome: 'sent', message };
@@ -143,7 +158,11 @@ export class ScheduledMessageSender {
     status: 403 | 404 | 409 | 410,
     code: string,
   ): Promise<SendOutcome> {
-    if (!(await this.repository.markFailed(row.id, row.version, code))) return this.stale(row);
+    if (!(await this.repository.markFailed(row.id, row.version, code))) {
+      // The insert of the message that took the key has failed this very version, and told the author.
+      const isFailed = await this.repository.isFailed(row.id, row.version, code);
+      return isFailed ? { outcome: 'failed', status, code } : this.stale(row);
+    }
     this.logger.log(`Scheduled message ${row.id} not sent: ${code}`);
     this.notify(row);
     return { outcome: 'failed', status, code };
@@ -156,6 +175,14 @@ export class ScheduledMessageSender {
     );
     return { outcome: 'stale' };
   }
+}
+
+/** Whether `message`, stored under the key of the scheduled `row`, was sent with the row's text. */
+function hasTextOf(row: { body: string; version: number }, message: MessageResponse): boolean {
+  return wasSentWith(
+    { body: row.body, isUnchanged: row.version === 1 },
+    { ...message, isForward: message.forwarded !== undefined },
+  );
 }
 
 /** A refusal of the send path (no access, archived, key reused): final, not worth a retry. */

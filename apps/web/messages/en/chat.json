@@ -54,7 +54,7 @@
       "timeout": "the server didn't answer in time",
       "unavailable": "the server is unavailable right now",
       "notFound": "the channel was not found",
-      "keyReused": "this message key was already used in another channel",
+      "keyReused": "this message key was already used for another message",
       "tooLarge": "the message is too large",
       "rejected": "the server rejected the message",
       "invalidResponse": "the server sent an unexpected response"
@@ -223,6 +223,9 @@
     "keptButton": "Unsaved text",
     "copy": "Copy",
     "discard": "Discard text",
+    "replacedTitle": "Not sent: a changed version is already in the channel",
+    "replacedText": "You scheduled this message, then changed it, and the changed version went out. Your text is back in the field.",
+    "replacedKept": "Your text is still in the feed as not sent: copy it there.",
     "changedElsewhere": "The scheduled message was changed elsewhere",
     "changedText": "Now it says: “{text}”. Save again to replace it."
   },
@@ -297,7 +300,7 @@
       "timeout": "the server didn't answer in time",
       "unavailable": "the server is unavailable right now",
       "notFound": "the channel was not found",
-      "keyReused": "this message key was already used in another channel",
+      "keyReused": "this message key was already used for another message",
       "tooLarge": "the message is too large",
       "rejected": "the server rejected the message",
       "invalidResponse": "the server sent an unexpected response"

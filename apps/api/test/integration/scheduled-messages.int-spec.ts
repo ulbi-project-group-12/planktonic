@@ -12,6 +12,7 @@ import {
   GetScheduledMessagesResponse,
   MESSAGE_NEW_EVENT,
   MessageNewEvent,
+  MessageResponse,
   SCHEDULED_MESSAGES_CHANGED_EVENT,
   ScheduledMessageResponse,
 } from '@app/contracts';
@@ -35,10 +36,10 @@ import { WorkerModule } from '../../src/worker.module.js';
 import { recordEvents, waitForEvent } from './support/events.js';
 import { authorization, createChannel } from './support/http.js';
 import { waitingOn } from './support/locks.js';
-import { useStand } from './support/stand.js';
+import { NO_RATE_LIMITS, useStand } from './support/stand.js';
 import { caseTimeout, LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
 
-const stand = useStand({ instances: ['test-api-1'] });
+const stand = useStand({ instances: ['test-api-1'], rateLimits: NO_RATE_LIMITS });
 const workers: TestingModule[] = [];
 
 async function startWorker(): Promise<TestingModule> {
@@ -475,4 +476,225 @@ describe('a scheduled message whose sender lost its claim (UL-590)', () => {
     },
     caseTimeout(2),
   ); // Three waits of EVENT_TIMEOUT_MS, half of WAIT each.
+});
+
+// UL-1051: after a lost answer the same message may go out as an ordinary one under the key of the
+// scheduled one. What was edited in either must not vanish.
+describe('a scheduled message and an ordinary one under one key (UL-1051)', () => {
+  const HOUR_MS = 60 * 60 * 1000;
+  const ALREADY_SENT = { status: 'failed', failureCode: 'scheduled_message.already_sent' };
+
+  function scheduleUnder(channelId: string, clientMsgId: string, body: string) {
+    return request('POST', `/channels/${channelId}/scheduled-messages`, {
+      clientMsgId,
+      body,
+      sendAt: new Date(Date.now() + HOUR_MS).toISOString(),
+    });
+  }
+
+  async function scheduledUnder(channelId: string, clientMsgId: string, body: string) {
+    const response = await scheduleUnder(channelId, clientMsgId, body);
+    expect(response.status).toBe(201);
+    return ScheduledMessageResponse.parse(await response.json());
+  }
+
+  function send(channelId: string, clientMsgId: string, body: string) {
+    return request('POST', `/channels/${channelId}/messages`, { clientMsgId, body });
+  }
+
+  async function sent(channelId: string, clientMsgId: string, body: string) {
+    const response = await send(channelId, clientMsgId, body);
+    expect(response.status).toBe(201);
+    return MessageResponse.parse(await response.json());
+  }
+
+  async function editInChannel(message: MessageResponse, body: string) {
+    const path = `/channels/${message.channelId}/messages/${message.id}`;
+    const response = await request('PATCH', path, { body, version: message.version });
+    expect(response.status).toBe(200);
+  }
+
+  async function deleteInChannel(message: MessageResponse) {
+    const path = `/channels/${message.channelId}/messages/${message.id}`;
+    expect((await request('DELETE', path)).status).toBe(200);
+  }
+
+  async function editScheduled(id: string, change: { body?: string; sendAt?: string }) {
+    const response = await request('PATCH', `/scheduled-messages/${id}`, change);
+    expect(response.status).toBe(200);
+    return ScheduledMessageResponse.parse(await response.json());
+  }
+
+  function stored(id: string) {
+    return stand.prisma.scheduledMessage.findUniqueOrThrow({ where: { id } });
+  }
+
+  async function texts(channelId: string) {
+    const messages = await messagesOf(channelId);
+    return messages.map((message) => message.body).sort();
+  }
+
+  it('is sent when the ordinary message has its text, also once that was edited', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const author = await stand.connect(stand.apps[0]!, 'author');
+    const notices = recordEvents(author, SCHEDULED_MESSAGES_CHANGED_EVENT);
+    const key = randomUUIDv7();
+    const { id } = await scheduledUnder(channelId, key, 'hello');
+    const message = await sent(channelId, key, 'hello');
+    // One for the scheduling, one for the send that settled it.
+    await notices.waitForCount(2);
+
+    expect(await stored(id)).toMatchObject({ status: 'SENT', messageId: message.id });
+    await editInChannel(message, 'hello, edited');
+    expect(await listScheduled(channelId)).toEqual([]);
+    // Neither an edit nor "send now" can bring it back.
+    for (const response of [
+      await request('PATCH', `/scheduled-messages/${id}`, { body: 'late' }),
+      await request('POST', `/scheduled-messages/${id}/send`),
+    ]) {
+      expect(response.status).toBe(404);
+    }
+    expect(await texts(channelId)).toEqual(['hello, edited']);
+  });
+
+  it('keeps an edited text with the reason, whatever happens to the message', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const key = randomUUIDv7();
+    const scheduled = await scheduledUnder(channelId, key, 'hello');
+    await editScheduled(scheduled.id, { body: 'hello, changed' });
+    const message = await sent(channelId, key, 'hello');
+    const kept = { ...scheduled, body: 'hello, changed', ...ALREADY_SENT };
+
+    expect(await listScheduled(channelId)).toEqual([kept]);
+    await editInChannel(message, 'hello, changed');
+    expect(await listScheduled(channelId)).toEqual([kept]);
+    // Its text alone does not send it.
+    expect(await editScheduled(scheduled.id, { body: 'changed again' })).toMatchObject({
+      ...ALREADY_SENT,
+      clientMsgId: key,
+    });
+    expect(await messagesOf(channelId)).toHaveLength(1);
+  });
+
+  it('sends the kept text now, as a message of its own', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const key = randomUUIDv7();
+    const { id } = await scheduledUnder(channelId, key, 'hello');
+    await editScheduled(id, { body: 'hello, changed' });
+    await sent(channelId, key, 'hello');
+
+    const response = await request('POST', `/scheduled-messages/${id}/send`);
+    expect(response.status).toBe(201);
+    const message = MessageResponse.parse(await response.json());
+    expect(message.body).toBe('hello, changed');
+    expect(message.clientMsgId).not.toBe(key);
+    expect(await listScheduled(channelId)).toEqual([]);
+    expect(await texts(channelId)).toEqual(['hello', 'hello, changed']);
+    // The first message still answers its own retry.
+    expect((await sent(channelId, key, 'hello')).body).toBe('hello');
+  });
+
+  it('schedules the kept text again, and the worker sends it', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const key = randomUUIDv7();
+    const { id } = await scheduledUnder(channelId, key, 'hello');
+    await editScheduled(id, { body: 'hello, changed' });
+    await sent(channelId, key, 'hello');
+
+    const moved = await editScheduled(id, { sendAt: new Date(Date.now() + 1_000).toISOString() });
+    expect(moved).toMatchObject({ status: 'pending', failureCode: null });
+    expect(moved.clientMsgId).not.toBe(key);
+    await startWorker();
+    await expect
+      .poll(() => texts(channelId), { timeout: 10_000 })
+      .toEqual(['hello', 'hello, changed']);
+  });
+
+  it.each([
+    ['as it was sent', () => Promise.resolve()],
+    ['edited since', (message: MessageResponse) => editInChannel(message, 'edited')],
+    ['deleted since', deleteInChannel],
+  ])('is sent at once when it is stored after the message, %s', async (_state, change) => {
+    const channelId = await createChannel(stand.prisma);
+    const key = randomUUIDv7();
+    const message = await sent(channelId, key, 'hello');
+    await change(message);
+
+    const late = await scheduledUnder(channelId, key, 'hello');
+    expect(late).toMatchObject({ status: 'sent', failureCode: null });
+    expect(await stored(late.id)).toMatchObject({ messageId: message.id });
+    expect(await listScheduled(channelId)).toEqual([]);
+    expect(await messagesOf(channelId)).toHaveLength(1);
+  });
+
+  it('is kept when it is stored after a message with another text', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const key = randomUUIDv7();
+    await sent(channelId, key, 'hello');
+    expect(await scheduledUnder(channelId, key, 'another')).toMatchObject({
+      body: 'another',
+      ...ALREADY_SENT,
+    });
+    expect(await texts(channelId)).toEqual(['hello']);
+  });
+
+  it('settles it in either order when both are stored at the same time', async () => {
+    const channelId = await createChannel(stand.prisma);
+    for (let round = 0; round < 10; round += 1) {
+      const key = randomUUIDv7();
+      const [scheduled] = await Promise.all([
+        scheduledUnder(channelId, key, `round ${String(round)}`),
+        sent(channelId, key, `round ${String(round)}`),
+      ]);
+      expect(await stored(scheduled.id)).toMatchObject({ status: 'SENT' });
+    }
+    expect(await messagesOf(channelId)).toHaveLength(10);
+  });
+
+  it('is left alone by a message with its key in another channel', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const otherChannelId = await createChannel(stand.prisma);
+    const key = randomUUIDv7();
+    const { id } = await scheduledUnder(channelId, key, 'hello');
+    await sent(otherChannelId, key, 'hello');
+    expect(await stored(id)).toMatchObject({ status: 'PENDING', clientMsgId: key });
+  });
+
+  it.each([
+    ['as it was sent', () => Promise.resolve(), 'changed'],
+    [
+      'edited since',
+      (message: MessageResponse) => editInChannel(message, 'changed, edited'),
+      'changed, edited',
+    ],
+    ['deleted since', deleteInChannel, ''],
+  ])(
+    'refuses an ordinary send of the text from before the edit; the message is %s',
+    async (_state, change, body) => {
+      const channelId = await createChannel(stand.prisma);
+      const key = randomUUIDv7();
+      const { id } = await scheduledUnder(channelId, key, 'hello');
+      await editScheduled(id, { body: 'changed' });
+      const response = await request('POST', `/scheduled-messages/${id}/send`);
+      const message = MessageResponse.parse(await response.json());
+      await change(message);
+
+      const refused = await send(channelId, key, 'hello');
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({ code: 'message.client_msg_id_reused' });
+      // A true retry of the text that went out gets its message, as it is now.
+      expect(await sent(channelId, key, 'changed')).toMatchObject({ id: message.id, body });
+      expect(await messagesOf(channelId)).toHaveLength(1);
+    },
+  );
+
+  it('answers a retry of a message that was never scheduled as before, whatever it says', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const key = randomUUIDv7();
+    const message = await sent(channelId, key, 'hello');
+    await editInChannel(message, 'edited');
+    for (const body of ['hello', 'something else']) {
+      expect(await sent(channelId, key, body)).toMatchObject({ id: message.id, body: 'edited' });
+    }
+  });
 });

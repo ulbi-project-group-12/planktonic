@@ -227,7 +227,7 @@
       "client_request_id_reused": "This group conversation was already created."
     },
     "message": {
-      "client_msg_id_reused": "This message key was already used in another channel. Send the message again.",
+      "client_msg_id_reused": "This message key was already used for another message. Send the message again.",
       "send_forbidden": "You cannot send messages to this channel.",
       "not_found": "Message not found.",
       "edit_forbidden": "You cannot edit this message.",
@@ -244,7 +244,8 @@
       "not_found": "Scheduled message not found: it may have been sent or deleted already.",
       "send_at_invalid": "Pick a time in the future, at most a year ahead.",
       "sending": "The message is being sent right now. Refresh the list.",
-      "expired": "The server could not send the message in time. Reschedule it or delete it."
+      "expired": "The server could not send the message in time. Reschedule it or delete it.",
+      "already_sent": "An earlier version of this message is already in the channel, so this text was not sent. Reschedule it, send it now or copy it."
     },
     "file": {
       "not_found": "File not found.",

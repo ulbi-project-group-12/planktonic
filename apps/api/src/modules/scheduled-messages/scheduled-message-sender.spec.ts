@@ -60,6 +60,7 @@ function setup(create: MessagesService['create'], earlier: MessageRow | null = n
     markFailed: vi.fn().mockResolvedValue(true),
     markSentIn: vi.fn(),
     findSent: vi.fn().mockResolvedValue(null),
+    isFailed: vi.fn().mockResolvedValue(false),
   };
   const publish = vi.fn();
   const sender = new ScheduledMessageSender(
@@ -236,7 +237,7 @@ describe('ScheduledMessageSender', () => {
     ['found before the send', stored],
     ['stored by a concurrent run', null],
   ])('a message %s', (_where, earlier) => {
-    const message = { id: stored.id } as never;
+    const message = { id: stored.id, body: stored.body, version: 1 } as never;
     const setupStored = () => setup(() => Promise.resolve({ message, created: false }), earlier);
 
     it('is this send when its own version is marked now', async () => {
@@ -272,6 +273,90 @@ describe('ScheduledMessageSender', () => {
       expect(repository.markFailed).not.toHaveBeenCalled();
       expect(publish).not.toHaveBeenCalled();
     });
+  });
+
+  // The key went out as an ordinary message with the text from before an edit.
+  describe.each([
+    ['found before the send', true],
+    ['stored while it was sending', false],
+  ])('a message with another text %s (UL-1051)', (_when, isEarlier) => {
+    const other = { ...stored, body: 'good mornin' };
+    const code = 'scheduled_message.already_sent';
+    const setupOther = (change: Partial<MessageRow> = {}) => {
+      const message = { ...other, ...change };
+      return setup(
+        () => Promise.resolve({ message: message as never, created: false }),
+        isEarlier ? message : null,
+      );
+    };
+
+    it('fails with the reason and is not marked sent', async () => {
+      const { sender, repository, publish } = setupOther();
+      await expect(sender.send(scheduled, onTime)).resolves.toEqual({
+        outcome: 'failed',
+        status: 409,
+        code,
+      });
+      expect(repository.markSent).not.toHaveBeenCalled();
+      expect(repository.markFailed).toHaveBeenCalledWith(scheduled.id, 2, code);
+      expect(publish).toHaveBeenCalledOnce();
+    });
+
+    it('says the same when the insert of that message has failed it already', async () => {
+      const { sender, repository, publish } = setupOther();
+      repository.markFailed.mockResolvedValue(false);
+      repository.isFailed.mockResolvedValue(true);
+      await expect(sender.send(scheduled, onTime)).resolves.toMatchObject({
+        outcome: 'failed',
+        code,
+      });
+      expect(repository.isFailed).toHaveBeenCalledWith(scheduled.id, 2, code);
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('is stale when a later version is there', async () => {
+      const { sender, repository } = setupOther();
+      repository.markFailed.mockResolvedValue(false);
+      await expect(sender.send(scheduled, onTime)).resolves.toEqual({ outcome: 'stale' });
+    });
+
+    it('is this send if the message was only edited since: its version is marked', async () => {
+      const { sender, repository } = setupOther({ version: 2 });
+      repository.findSent.mockResolvedValue({ ...scheduled, messageId: stored.id });
+      await expect(sender.send(scheduled, onTime)).resolves.toMatchObject({ outcome: 'sent' });
+      expect(repository.markFailed).not.toHaveBeenCalled();
+    });
+
+    it('keeps the text when both were edited: nothing tells what went out', async () => {
+      const { sender, repository } = setupOther({ version: 2 });
+      await expect(sender.send(scheduled, onTime)).resolves.toMatchObject({
+        outcome: 'failed',
+        code,
+      });
+      expect(repository.markSent).not.toHaveBeenCalled();
+    });
+
+    it('counts as sent when nobody changed the scheduled text and the message was edited', async () => {
+      const { sender, repository } = setupOther({ version: 2 });
+      await expect(sender.send({ ...scheduled, version: 1 }, onTime)).resolves.toMatchObject({
+        outcome: 'sent',
+      });
+      expect(repository.markSent).toHaveBeenCalledWith(scheduled.id, 1, stored.id);
+    });
+  });
+
+  it('gives up with that reason when the channel has another text under the key (UL-1051)', async () => {
+    const { sender, repository } = setup(() => Promise.reject(new Error('unused')), {
+      ...stored,
+      body: 'good mornin',
+    });
+    await sender.giveUp(scheduled);
+    expect(repository.markSent).not.toHaveBeenCalled();
+    expect(repository.markFailed).toHaveBeenCalledWith(
+      scheduled.id,
+      2,
+      'scheduled_message.already_sent',
+    );
   });
 
   it('tells nobody when it gives up on a message another sender owns by now', async () => {

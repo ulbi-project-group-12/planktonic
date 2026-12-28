@@ -91,6 +91,28 @@ describe('ScheduledMessagesService.create', () => {
   });
 
   it.each([
+    [{ status: 'SENT' as const, messageId: 'm-1' }, 'sent', null],
+    [
+      { status: 'FAILED' as const, failureCode: 'scheduled_message.already_sent' },
+      'failed',
+      'scheduled_message.already_sent',
+    ],
+  ])(
+    'queues nothing for one whose key is a message already (UL-1051)',
+    async (settled, status, failureCode) => {
+      const { service, queue, sender } = setup({
+        create: vi.fn().mockResolvedValue({ row: { ...row, ...settled }, created: true }),
+      });
+      await expect(service.create(CHANNEL, AUTHOR, input, NOW)).resolves.toMatchObject({
+        status,
+        failureCode,
+      });
+      expect(queue.enqueueOrLeaveToSweep).not.toHaveBeenCalled();
+      expect(sender.notify).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([
     ['in the past', '2026-12-10T17:59:59.000Z'],
     ['now', NOW.toISOString()],
     ['more than a year ahead', '2027-12-11T18:00:00.000Z'],

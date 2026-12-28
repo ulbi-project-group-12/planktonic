@@ -51,7 +51,8 @@ curl http://127.0.0.1:3001/api/channels/00000000-0000-7000-8000-000000000001/mes
 `POST` is idempotent (UL-126). `clientMsgId` is a UUIDv7 the client makes once per message and
 sends again on every retry. A retry with a key the author already used returns the stored
 message: same `id` and `seq`, `201` again, and nothing new is saved. The stored message wins
-even if the retried `body` differs. The channel's `last_seq` does not move, because the
+even if the retried `body` differs, unless it went out as a scheduled message with another text
+(below). The channel's `last_seq` does not move, because the
 conflicting insert rolls back the transaction that took the number. Reusing a key in another
 channel is a client bug and returns `409`. Run the `POST` above twice to see it.
 `MessagesService.create` also returns `created` (`true` for the insert, `false` for a retry),
@@ -60,6 +61,15 @@ so the `message:new` broadcast (UL-127) goes out once.
 A scheduled message (UL-201) goes through the same `create` with its own `clientMsgId`, so two runs
 of its job make one message. The insert's transaction also marks it sent, only while it is still the
 version its sender claimed: a sender that froze and lost its claim publishes nothing (UL-590).
+
+After a lost answer a client may send the same text as an ordinary message under the key of the
+scheduled one (UL-1039). The edited text of either must not vanish then (UL-1051). `messages` does not
+keep the text a message was sent with, so the two are compared while it is still there: the insert of
+the message settles the scheduled one in its transaction, and a scheduled one stored later is settled
+as it is stored. The same text is `SENT`; an edited one is `FAILED` with
+`scheduled_message.already_sent`, and gets a new key when its author moves it or sends it now. The
+other way round, an ordinary send whose key went out as a scheduled message with another text is
+answered `409 message.client_msg_id_reused`.
 
 `PATCH /api/channels/:channelId/messages/:messageId` edits one of the caller's own messages
 (UL-195). The body carries the `version` the client read; the update is atomic on

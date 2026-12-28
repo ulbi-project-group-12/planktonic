@@ -1,5 +1,6 @@
 import type { MessageResponse } from '@app/contracts';
 import { ApiError, SessionRefreshError } from '@/shared/api';
+import type { MentionPick } from './mention-input';
 
 /** Why a send did not go through, as shown on its row. */
 export type OutgoingFailureReason =
@@ -34,6 +35,12 @@ export interface OutgoingMessageFailure {
   readonly outcomeUnknown?: boolean;
 }
 
+/** What the author had in the field, mentions as `@Name`. */
+export interface UnsentDraft {
+  readonly text: string;
+  readonly mentions: readonly MentionPick[];
+}
+
 /** One message this client sent that the server has not confirmed yet. */
 export type OutgoingMessage =
   | {
@@ -48,6 +55,12 @@ export type OutgoingMessage =
        * already hold the message, so a later failure must not make the row deletable again.
        */
       readonly uncertain?: boolean;
+      /**
+       * Only on a send that took the key of a scheduling whose answer was lost (UL-1039). That key may
+       * have gone out with another text: the scheduled message changed in another tab (UL-1051). So
+       * the key alone does not confirm this send, and its text may have to go back to the field.
+       */
+      readonly draft?: UnsentDraft;
     }
   | {
       readonly clientMsgId: string;
@@ -57,6 +70,7 @@ export type OutgoingMessage =
       readonly status: 'failed';
       readonly failure: OutgoingMessageFailure;
       readonly uncertain?: boolean;
+      readonly draft?: UnsentDraft;
     };
 
 /** The match key for a `clientMsgId`. The server stores it lower-cased (UL-126). */
@@ -136,9 +150,19 @@ export function failOutgoing(
   return [...outgoing.slice(0, index), failed, ...outgoing.slice(index + 1)];
 }
 
-/** Whether the server already confirmed this key in the feed. */
-function isConfirmed(confirmed: readonly MessageResponse[], clientMsgId: string): boolean {
-  return confirmed.some((message) => keyOf(message.clientMsgId) === keyOf(clientMsgId));
+/**
+ * Whether the user's own `message` with the key of `row` is that very send. Where a scheduled message
+ * may have used the key, only the same text tells (UL-1051): another one may be the scheduled text or
+ * a later edit of this one, and the answer to the send says which.
+ */
+export function isMessageOf(
+  message: Pick<MessageResponse, 'clientMsgId' | 'body'>,
+  row: OutgoingMessage,
+): boolean {
+  return (
+    keyOf(message.clientMsgId) === keyOf(row.clientMsgId) &&
+    (row.draft === undefined || message.body === row.body)
+  );
 }
 
 /**
@@ -148,7 +172,7 @@ function isConfirmed(confirmed: readonly MessageResponse[], clientMsgId: string)
  * the outgoing row and lets the canonical message take its natural `seq` position.
  */
 /** What the merge needs of a confirmed message: a channel message or a thread reply (UL-243). */
-type ConfirmedMessage = Pick<MessageResponse, 'id' | 'clientMsgId' | 'authorId'>;
+type ConfirmedMessage = Pick<MessageResponse, 'id' | 'clientMsgId' | 'authorId' | 'body'>;
 
 export type FeedRow<M extends ConfirmedMessage = MessageResponse> =
   | { readonly status: 'confirmed'; readonly key: string; readonly message: M }
@@ -168,13 +192,16 @@ export function buildFeedRows<M extends ConfirmedMessage = MessageResponse>(
   // in the feed is never shown next to it, not even for the frame before the cleanup effect runs
   // (or while the current user is still unknown and the cleanup waits). With a known user only
   // their own messages count, so a foreign message reusing the key does not hide the row.
-  const confirmedKeys = new Set(
+  const own = new Map(
     confirmed
       .filter((message) => currentUserId === undefined || message.authorId === currentUserId)
-      .map((message) => keyOf(message.clientMsgId)),
+      .map((message) => [keyOf(message.clientMsgId), message]),
   );
   const outgoingRows: FeedRow<M>[] = outgoing
-    .filter((row) => !confirmedKeys.has(keyOf(row.clientMsgId)))
+    .filter((row) => {
+      const message = own.get(keyOf(row.clientMsgId));
+      return message === undefined || !isMessageOf(message, row);
+    })
     .map((row) => ({ ...row, key: `unsent:${row.clientMsgId}` }));
   return [...confirmedRows, ...outgoingRows];
 }
@@ -201,7 +228,7 @@ export function sendAnnouncement(
 
   for (const row of prev) {
     const key = keyOf(row.clientMsgId);
-    if (!after.has(key) && isConfirmed(confirmed, key)) {
+    if (!after.has(key) && confirmed.some((message) => isMessageOf(message, row))) {
       said = { kind: 'sent' };
     }
   }
@@ -233,14 +260,15 @@ export function nextOutgoingHistory(
   pendingSends: readonly OutgoingMessage[],
   confirmed: readonly MessageResponse[],
 ): { readonly next: OutgoingHistory; readonly announcement: SendAnnouncement | null } {
-  const confirmedKeys = new Set(confirmed.map((message) => keyOf(message.clientMsgId)));
+  const confirmedByKey = new Map(confirmed.map((message) => [keyOf(message.clientMsgId), message]));
   const pendingKeys = new Set(pendingSends.map((row) => keyOf(row.clientMsgId)));
   const nextRows: OutgoingMessage[] = [...pendingSends];
   const nextMissing = new Set<string>();
 
   for (const row of history.prev) {
     const key = keyOf(row.clientMsgId);
-    if (confirmedKeys.has(key)) continue;
+    const message = confirmedByKey.get(key);
+    if (message !== undefined && isMessageOf(message, row)) continue;
     if (pendingKeys.has(key)) continue;
     nextRows.push(row);
     nextMissing.add(key);

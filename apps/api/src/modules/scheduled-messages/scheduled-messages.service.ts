@@ -64,7 +64,8 @@ export class ScheduledMessagesService {
   /**
    * Schedules a message. The send permission is checked now too, so the author learns at once
    * that the channel is archived or closed to them, but it is checked again when it is sent.
-   * Idempotent on `clientMsgId`: a retry returns the stored one.
+   * Idempotent on `clientMsgId`: a retry returns the stored one. When the key is a message of the
+   * channel already, it comes back sent or failed, and waits for nothing (UL-1051).
    */
   async create(
     channelId: string,
@@ -90,7 +91,7 @@ export class ScheduledMessagesService {
       sendAt,
     });
     if (!created) return this.retried(row, channelId);
-    await this.queue.enqueueOrLeaveToSweep(row);
+    if (row.status === 'PENDING') await this.queue.enqueueOrLeaveToSweep(row);
     this.sender.notify(row);
     return toScheduledResponse(row);
   }
