@@ -50,6 +50,9 @@ const stand = useStand({ instances: ['test-api-1'] });
 const config = new ConfigService<Env, true>(validateEnv(process.env));
 let publisher: RedisRelayPublisher;
 
+/** What is left of a row whose message the reader can no longer read (UL-884). */
+const HIDDEN_MESSAGE = { entityId: '', groupKey: null, actor: null, message: null };
+
 beforeEach(async () => {
   publisher = new RedisRelayPublisher(config, 'test-worker-1', defaultRelayClientFactory);
   // It connects in the background and drops what is published before that.
@@ -281,7 +284,10 @@ describe('notification center (UL-341)', () => {
     // Out of the project, out of the channel: the row stays, its message says nothing.
     await stand.prisma.projectMember.deleteMany({ where: { userId: member } });
     const after = await list(member, `?limit=2&cursor=${first.nextCursor!}`);
-    expect(after.items[0]?.message).toBeNull();
+    expect(after.items[0]).toMatchObject(HIDDEN_MESSAGE);
+    for (const id of [message.id, channelId, DEFAULT_AUTHOR_ID]) {
+      expect(JSON.stringify(after)).not.toContain(id);
+    }
   });
 });
 
@@ -411,7 +417,10 @@ describe('notification:new events (UL-342)', () => {
     await writer().processor.process(job!);
 
     await mine.waitForCount(1);
-    expect(mine.events[0]?.notification.message).toBeNull();
-    expect((await list(member)).items[0]?.message).toBeNull();
+    expect(mine.events[0]?.notification).toMatchObject(HIDDEN_MESSAGE);
+    expect((await list(member)).items[0]).toMatchObject(HIDDEN_MESSAGE);
+    for (const id of [channelId, DEFAULT_AUTHOR_ID]) {
+      expect(JSON.stringify(mine.events)).not.toContain(id);
+    }
   });
 });

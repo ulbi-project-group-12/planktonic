@@ -243,9 +243,7 @@ interface LostProject {
 
 /** The row as the server lists it once its message is closed to the reader. */
 function withoutMessage(item: NotificationItem): NotificationItem {
-  const { channelId, rootMessageId } = item.payload;
-  const payload = item.type === 'thread_replies' ? { channelId, rootMessageId } : item.payload;
-  return { ...item, payload, message: null };
+  return { ...item, entityId: '', payload: {}, groupKey: null, actor: null, message: null };
 }
 
 /**

@@ -92,8 +92,7 @@ export const THREAD_REPLIES_AUTHORS_LIMIT = 3;
 
 /**
  * `payload` of a `thread_replies` digest (docs/notifications.md, "thread_replies"): the replies in one
- * thread this person has not seen, without their text. Once they cannot read the channel (the item's
- * `message` is `null`), only `channelId` and `rootMessageId` are sent.
+ * thread this person has not seen, without their text.
  */
 export const ThreadRepliesNotificationPayload = z.object({
   channelId: z.uuid(),
@@ -154,7 +153,8 @@ export type NotificationActor = z.infer<typeof NotificationActor>;
 /**
  * The message a `MESSAGE` notification points at, resolved when the list is read. `null` when the
  * caller can no longer read its channel (ADR-0002 §4) or the message is gone: the row stays, but
- * says nothing about the channel.
+ * says nothing about the channel, the message or its people (UL-884): `payload` is empty, `entityId`
+ * is an empty string, `groupKey` and `actor` are `null`.
  */
 export const NotificationMessage = z.object({
   id: z.uuid(),
@@ -192,6 +192,7 @@ export const NotificationItem = z.object({
   /** One of `NOTIFICATION_TYPES`, or a newer one this client does not know yet. */
   type: z.string(),
   entityType: z.string(),
+  /** Empty for a `MESSAGE` row whose `message` is `null`. */
   entityId: z.string(),
   /** The type's own fields (for `mention`, `MentionNotificationPayload`). */
   payload: z.record(z.string(), z.unknown()),

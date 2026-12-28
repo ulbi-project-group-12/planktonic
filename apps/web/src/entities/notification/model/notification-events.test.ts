@@ -638,18 +638,25 @@ describe('hiding the loaded rows after lost access (UL-1043)', () => {
     return queryClient;
   }
 
-  it('keeps only the channel and the thread of a hidden digest', async () => {
-    const thread = { channelId: CHANNEL, rootMessageId: MESSAGE };
-    const queryClient = cached([
-      mention('019a8f00-0000-7000-8000-000000000041', {
-        type: 'thread_replies',
-        payload: { ...thread, count: 3, authorIds: [ANN] },
-      }),
-    ]);
+  it('keeps nothing of the channel, the message or the people in a hidden row (UL-884)', async () => {
+    const row = mention('019a8f00-0000-7000-8000-000000000041', {
+      actor: { id: ANN, name: 'Ann' },
+    });
+    const digest = mention('019a8f00-0000-7000-8000-000000000044', {
+      type: 'thread_replies',
+      payload: { channelId: CHANNEL, rootMessageId: MESSAGE, count: 3, authorIds: [ANN] },
+      groupKey: `thread:${MESSAGE}`,
+    });
+    const queryClient = cached([row, digest]);
 
     await dropNotificationsOfChannels(queryClient, [CHANNEL]);
 
-    expect(listedItems(queryClient)[0]?.payload).toStrictEqual(thread);
+    // As the server lists them.
+    const hidden = { entityId: '', payload: {}, groupKey: null, actor: null, message: null };
+    expect(listedItems(queryClient)).toStrictEqual([
+      { ...row, ...hidden },
+      { ...digest, ...hidden },
+    ]);
   });
 
   it('leaves the task of a project with the same key in another workspace', async () => {
