@@ -10,7 +10,10 @@ export class SearchBusyError extends Error {
   override readonly name = 'SearchBusyError';
 }
 
-/** The time one search may still spend in the database, shared by all its queries (UL-907). */
+/**
+ * The time one search may still spend on the search pool, shared by its queries there (UL-907). The
+ * lookups on the pool of the app (workspace, access, names of mentions) are not limited by it.
+ */
 export class SearchBudget {
   private readonly endsAt: number;
 
@@ -23,5 +26,10 @@ export class SearchBudget {
     const left = Math.floor(this.endsAt - performance.now());
     if (left < this.limits.minStepMs) throw new SearchTimeoutError('The search ran out of time');
     return left;
+  }
+
+  /** Throws when the time is up: an answer that came too late is a time-out too. */
+  check(): void {
+    if (performance.now() >= this.endsAt) throw new SearchTimeoutError('The search ended too late');
   }
 }

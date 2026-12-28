@@ -44,9 +44,10 @@ pnpm --filter @app/api search:measure
 
 ## Limits in the api
 
-Whatever a search costs, the api stops it after 3 s, lets one person start 10 in 5 s and 30 in a
-minute, and runs all searches of a process on 3 connections of their own (UL-907; the values and the
-answers are in the [api README](../apps/api/README.md)). The measurement runs without the time limit,
+The search queries of one request share 3 s, after which the api stops them. One person may start 10
+searches in 5 s and 30 in a minute, and all searches of a process run on 3 connections of their own
+(UL-907; the values, the answers and what the 3 s leave out are in the
+[api README](../apps/api/README.md)). The measurement runs without the time limit,
 so a slow query shows its real time.
 
 Whether 3 s is right for a corpus of millions of messages is not measured. A growing

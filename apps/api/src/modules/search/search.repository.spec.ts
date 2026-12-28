@@ -158,7 +158,8 @@ class PostgresStandIn {
   }
 }
 
-const LIMITS: SearchLimits = { budgetMs: 1000, minStepMs: 100, poolSize: 2, poolWaitMs: 100 };
+// `poolWaitMs` also covers opening a connection, so only the tests about waiting make it short.
+const LIMITS: SearchLimits = { budgetMs: 1000, minStepMs: 100, poolSize: 2, poolWaitMs: 2000 };
 
 const SEARCH: MessageSearch = {
   readableChannelIds: ['00000000-0000-7000-8000-000000000003'],
@@ -230,6 +231,38 @@ describe('SearchRepository within its limits (UL-907)', () => {
     expect(first! - second!).toBeGreaterThanOrEqual(295);
   });
 
+  it('leaves no statement of the similarity search outside its time', async () => {
+    const { postgres, repository, budget } = await open();
+    await repository.searchMessagesBySimilarity(SEARCH, budget());
+
+    // One statement sets both, so the time left is not read before a second one runs.
+    const [settings, ...rest] = postgres.sql().filter((sql) => !/^(BEGIN|COMMIT)/.test(sql));
+    expect(settings).toContain("set_config('statement_timeout'");
+    expect(settings).toContain("set_config('pg_trgm.word_similarity_threshold'");
+    expect(rest).toEqual([expect.stringMatching(/^WITH hit AS/)]);
+  });
+
+  it.each(['searchMessages', 'searchMessagesBySimilarity'] as const)(
+    '%s: an answer that comes after the time is up is a time-out, not a success',
+    async (method) => {
+      const { postgres, repository, budget } = await open({ budgetMs: 800, minStepMs: 10 });
+      // Settings that come late leave the search a limit that ends after the budget. Prisma's own
+      // limit is a second later, so it is not what ends this one.
+      postgres.answer = async ({ sql }): Promise<Answer> => {
+        if (sql.includes('set_config')) await sleep(900);
+        return 'ok';
+      };
+      await expect(repository[method](SEARCH, budget())).rejects.toBeInstanceOf(SearchTimeoutError);
+      expect(postgres.statements.some(isSearch)).toBe(true);
+    },
+  );
+
+  it('keeps an answer that leaves less time than another query needs', async () => {
+    const { postgres, repository, budget } = await open({ budgetMs: 2000, minStepMs: 1500 });
+    postgres.answer = after(() => sleep(600));
+    await expect(repository.searchMessages(SEARCH, budget())).resolves.toEqual([]);
+  });
+
   it('does not start a query when too little time is left', async () => {
     const { postgres, repository } = await open();
     const spent = new SearchBudget({ budgetMs: 50, minStepMs: 100 });
@@ -262,7 +295,7 @@ describe('SearchRepository within its limits (UL-907)', () => {
   });
 
   it('is busy, not timed out, when every connection of the pool is taken', async () => {
-    const { postgres, repository, budget } = await open();
+    const { postgres, repository, budget } = await open({ budgetMs: 5000, poolWaitMs: 500 });
     let release: (() => void) | undefined;
     const held = new Promise<void>((resolve) => {
       release = resolve;
@@ -294,19 +327,19 @@ describe('SearchRepository within its limits (UL-907)', () => {
   });
 
   it('ends as timed out when the answer comes after the limit of the transaction', async () => {
-    const { postgres, repository, budget } = await open({ budgetMs: 200 });
+    const { postgres, repository, budget } = await open({ budgetMs: 500, minStepMs: 10 });
     // Postgres never cancels here: as with a server that is too busy to do it in time.
-    postgres.answer = after(() => sleep(1500));
+    postgres.answer = after(() => sleep(2000));
     await expect(repository.searchMessages(SEARCH, budget())).rejects.toBeInstanceOf(
       SearchTimeoutError,
     );
   });
 
   it('does not take a transaction that could not start for a time limit', async () => {
-    const { postgres, repository, budget } = await open();
+    const { postgres, repository, budget } = await open({ poolWaitMs: 500 });
     // The connection is there, but BEGIN gets no answer within Prisma's `maxWait`.
     postgres.answer = async ({ sql }): Promise<Answer> => {
-      if (sql.startsWith('BEGIN')) await sleep(1500);
+      if (sql.startsWith('BEGIN')) await sleep(2000);
       return 'ok';
     };
     const error: unknown = await repository

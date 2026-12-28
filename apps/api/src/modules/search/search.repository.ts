@@ -120,10 +120,13 @@ export class SearchRepository {
    * Runs one search query on the search pool, cut off by Postgres when the budget ends (UL-907).
    * The limit is local to the transaction, so the connection goes back to the pool without it.
    * The time spent waiting for a connection counts too: the budget is read again once it is there.
+   * `settings` (more `set_config` columns) go into the same statement, so they take no time of
+   * their own between the reading of the budget and the query.
    */
   private async bounded<T>(
     budget: SearchBudget,
     run: (tx: Prisma.TransactionClient) => Promise<T>,
+    settings: Prisma.Sql = Prisma.empty,
   ): Promise<T> {
     // Both limits of Prisma are only a backstop, so they end later than the ones that matter.
     const options = {
@@ -131,10 +134,13 @@ export class SearchRepository {
       timeout: budget.next() + BACKSTOP_MS,
     };
     try {
-      return await this.searchPrisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT set_config('statement_timeout', ${String(budget.next())}, true)`;
+      const result = await this.searchPrisma.$transaction(async (tx) => {
+        await tx.$queryRaw`
+          SELECT set_config('statement_timeout', ${String(budget.next())}, true)${settings}`;
         return run(tx);
       }, options);
+      budget.check();
+      return result;
     } catch (error) {
       if (isQueryTimeout(error)) {
         throw new SearchTimeoutError('The database did not finish the search', { cause: error });
@@ -308,13 +314,12 @@ export class SearchRepository {
   ): Promise<MessageHitRow[]> {
     const { readableChannelIds, text, after, take } = search;
     if (readableChannelIds.length === 0) return [];
-    return this.bounded(budget, async (tx) => {
-      // `true`: local to this transaction, so no other query on the pooled connection sees it.
-      await tx.$queryRaw`
-        SELECT set_config('pg_trgm.word_similarity_threshold', ${WORD_SIMILARITY_THRESHOLD}, true)`;
-      return this.page(
-        tx,
-        Prisma.sql`
+    return this.bounded(
+      budget,
+      (tx) =>
+        this.page(
+          tx,
+          Prisma.sql`
           SELECT m.id, m.seq, m.channel_id, m.author_id, m.body, m.body_text, m.created_at, m.edited_at,
                  word_similarity(${text}::text, m.body_text) AS rank
           FROM messages m
@@ -322,10 +327,12 @@ export class SearchRepository {
             ${this.filters(search)}
             AND numnode(websearch_to_tsquery('russian', ${text})) > 0
             AND ${text}::text <% m.body_text`,
-        after,
-        take,
-        null,
-      );
-    });
+          after,
+          take,
+          null,
+        ),
+      // `true`: local to this transaction, so no other query on the pooled connection sees it.
+      Prisma.sql`, set_config('pg_trgm.word_similarity_threshold', ${WORD_SIMILARITY_THRESHOLD}, true)`,
+    );
   }
 }

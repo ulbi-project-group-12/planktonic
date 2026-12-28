@@ -81,14 +81,18 @@ their `bodyText` (idempotent, safe next to a running app).
 
 A search is limited three ways (UL-907), so it cannot take the database away from the rest of the app:
 
-- **Time.** All its queries share 3 s (`SEARCH_LIMITS` in `core/prisma/search-limits.ts`). Each runs
-  in a transaction whose `statement_timeout` is what is left. Past it the answer is
-  `422 search.timeout`, never an empty page, and `search_timeouts_total` counts it. It is not a 5xx,
-  because the web repeats those by itself.
-- **Connections.** The queries run on `SearchPrismaService`, a pool of 3 per process. Only
+- **Time.** Its search queries (full text, similarity, the second highlight) share 3 s
+  (`SEARCH_LIMITS` in `core/prisma/search-limits.ts`). Each runs in a transaction whose
+  `statement_timeout` is what is left. Past it the answer is `422 search.timeout`, never an empty
+  page, and `search_timeouts_total` counts it. It is not a 5xx, because the web repeats those by
+  itself. The lookups before and between them (workspace, access, names in mentions) have no time
+  limit of their own, so the whole request can take longer.
+- **Connections.** Those queries run on `SearchPrismaService`, a pool of 3 per process. Only
   `SearchRepository` uses it; access checks and names stay on the pool of the app. No free connection
   within 1 s is `429 request.rate_limited`.
-- **Rate.** The policy `search`: 10 per 5 s and 30 per minute for one user, every page counted.
+- **Rate.** The policy `search`: 10 per 5 s and 30 per minute for one user, every page counted. A
+  support session counts for its administrator, not for the person, and a refusal is journaled
+  (ADR-0007 §7.10). `@RateLimit` does both for any route.
 
 A search the browser has cancelled still runs in Postgres until it ends or its time is up: Prisma has
 no way to cancel a statement.

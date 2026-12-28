@@ -1,5 +1,5 @@
 export interface SearchLimits {
-  /** The time of all database queries of one search together. */
+  /** The time of all queries of one search on the search pool together. */
   budgetMs: number;
   /** With less than this left the next query of the search does not start. */
   minStepMs: number;

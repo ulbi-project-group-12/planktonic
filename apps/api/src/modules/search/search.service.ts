@@ -131,7 +131,10 @@ export class SearchService {
     }
   }
 
-  /** The database part of a search, all of it within one time budget (UL-907). */
+  /**
+   * The search itself. Its queries on the search pool share one time budget (UL-907); the lookup of
+   * mention names is on the pool of the app and has no limit of its own.
+   */
   private async findPage(
     workspaceId: string,
     query: SearchMessagesQuery,

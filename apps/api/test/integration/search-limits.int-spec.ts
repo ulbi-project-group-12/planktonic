@@ -11,6 +11,7 @@ import { RATE_LIMIT_POLICIES } from '../../src/core/rate-limit/rate-limit.polici
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { getMessages, postMessage } from './support/http.js';
+import { impersonate } from './support/impersonate.js';
 import { searchHelpers } from './support/search.js';
 import { useStand } from './support/stand.js';
 import { LOCK_HOLD_TIMEOUT_MS, waitFor } from './support/wait.js';
@@ -196,5 +197,42 @@ describe('the search limit of one person', () => {
       (await postMessage(stand.apps[0]!, f.publicChannelId, 'sent', undefined, DEFAULT_AUTHOR_ID))
         .status,
     ).toBe(201);
+  });
+
+  it('counts a support session for the administrator and journals its refusal once', async () => {
+    const [BURST] = RATE_LIMIT_POLICIES.search;
+    const f = await fixture();
+    const person = await member(f);
+    const support = await impersonate(stand, person);
+    const asSupport = (q: string) => searchRaw(f.slug, { q }, undefined, support);
+    const started = Date.now();
+    for (let i = 0; i < BURST.limit; i += 1) {
+      expect((await asSupport(`word${String(i)}`)).status).toBe(200);
+    }
+    const refused = await asSupport('onemore');
+    // The same window for the person: only a count of their own can let them in.
+    const own = await searchRaw(f.slug, { q: 'onemore' }, person);
+    expect(Date.now() - started, 'the searches took longer than the window').toBeLessThan(
+      BURST.windowMs,
+    );
+    expect(refused.status).toBe(429);
+    expect(own.status).toBe(200);
+
+    const journal = await stand.prisma.auditLog.findMany({
+      where: {
+        subjectUserId: person,
+        action: { in: ['impersonation.request', 'impersonation.refused'] },
+      },
+    });
+    expect(journal.filter((row) => row.action === 'impersonation.request')).toHaveLength(
+      BURST.limit,
+    );
+    const refusals = journal.filter((row) => row.action === 'impersonation.refused');
+    expect(refusals).toHaveLength(1);
+    expect(refusals[0]?.meta).toMatchObject({
+      route: '/api/workspaces/:slug/search/messages',
+      refusal: 'request.rate_limited',
+    });
+    expect(JSON.stringify(refusals)).not.toContain('onemore');
   });
 });
