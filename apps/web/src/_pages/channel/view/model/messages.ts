@@ -1152,10 +1152,9 @@ export function useSendMessage() {
         // bring it and the post-commit effect in useChannelMessages will confirm it (UL-193).
         // The key alone is not enough: another author could reuse the same clientMsgId.
         const hasCanonical = committed || isExactMessageInCache(queryClient, queryKey, message);
+        noteSendAnswered(variables.channelId, message.clientMsgId);
         if (hasCanonical) {
           confirmPendingChannelSend(variables.channelId, message.clientMsgId);
-        } else {
-          noteSendAnswered(variables.channelId, message.clientMsgId);
         }
       },
       onError: (error, variables, stamp) => {

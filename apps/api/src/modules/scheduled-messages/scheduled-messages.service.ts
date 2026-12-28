@@ -148,9 +148,11 @@ export class ScheduledMessagesService {
     const claimed = await this.repository.claimForSendNow(id, authorId, now);
     if (typeof claimed === 'string') refused(claimed);
     const { row, previous } = claimed;
+    // The claim itself raised the version: the one before it tells whether the text was changed.
+    const isUnchanged = previous.version === 1;
     let outcome;
     try {
-      outcome = await this.sender.send(row, { enforceLateness: false });
+      outcome = await this.sender.send(row, { enforceLateness: false, isUnchanged });
     } catch (error) {
       if (error instanceof HttpException && error.getStatus() === 429) {
         // Other tabs may have read it as "sending" meanwhile: tell them it is back.
@@ -158,7 +160,7 @@ export class ScheduledMessagesService {
         throw error;
       }
       // Not a refusal: leave it failed rather than SENDING forever, so the author can retry.
-      await this.sender.giveUp(row);
+      await this.sender.giveUp(row, isUnchanged);
       await this.queue.discard(row.id, previous.version);
       throw error;
     }

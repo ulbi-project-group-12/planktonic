@@ -241,6 +241,18 @@ describe('a send that shares the key of a scheduled message (UL-1051)', () => {
     ]);
   });
 
+  it('is announced as sent by its key once the server has answered it', () => {
+    const history: OutgoingHistory = { prev: [row], missing: new Set() };
+    const { next, announcement } = nextOutgoingHistory(
+      history,
+      [],
+      [other],
+      new Set([CLIENT_MSG_ID_LOWER]),
+    );
+    expect(announcement).toEqual({ kind: 'sent' });
+    expect(next).toEqual({ prev: [], missing: new Set() });
+  });
+
   it('is not announced as sent when it left the feed for the field', () => {
     const history: OutgoingHistory = { prev: [row], missing: new Set() };
     expect(nextOutgoingHistory(history, [], [other]).announcement).toBeNull();

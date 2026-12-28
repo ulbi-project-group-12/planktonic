@@ -336,6 +336,14 @@ describe('ScheduledMessageSender', () => {
       expect(repository.markSent).not.toHaveBeenCalled();
     });
 
+    it('takes the word of "send now" that its claim alone raised the version', async () => {
+      const { sender, repository } = setupOther({ version: 2 });
+      await expect(
+        sender.send(scheduled, { enforceLateness: false, isUnchanged: true }),
+      ).resolves.toMatchObject({ outcome: 'sent' });
+      expect(repository.markFailed).not.toHaveBeenCalled();
+    });
+
     it('counts as sent when nobody changed the scheduled text and the message was edited', async () => {
       const { sender, repository } = setupOther({ version: 2 });
       await expect(sender.send({ ...scheduled, version: 1 }, onTime)).resolves.toMatchObject({
@@ -357,6 +365,14 @@ describe('ScheduledMessageSender', () => {
       2,
       'scheduled_message.already_sent',
     );
+  });
+
+  it('gives up as sent when only its own claim raised the version (UL-1051)', async () => {
+    const edited = { ...stored, body: 'good mornin', version: 2 };
+    const { sender, repository } = setup(() => Promise.reject(new Error('unused')), edited);
+    await sender.giveUp(scheduled, true);
+    expect(repository.markSent).toHaveBeenCalledWith(scheduled.id, 2, stored.id);
+    expect(repository.markFailed).not.toHaveBeenCalled();
   });
 
   it('tells nobody when it gives up on a message another sender owns by now', async () => {

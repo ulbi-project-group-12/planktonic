@@ -69,7 +69,8 @@ the message settles the scheduled one in its transaction, and a scheduled one st
 as it is stored. The same text is `SENT`; an edited one is `FAILED` with
 `scheduled_message.already_sent`, and gets a new key when its author moves it or sends it now. The
 other way round, an ordinary send whose key went out as a scheduled message with another text is
-answered `409 message.client_msg_id_reused`.
+answered `409 message.client_msg_id_reused`, unless the message has the sent text by now
+([ADR-0012](../../docs/adr/0012-reused-key-of-a-scheduled-message.md)).
 
 `PATCH /api/channels/:channelId/messages/:messageId` edits one of the caller's own messages
 (UL-195). The body carries the `version` the client read; the update is atomic on

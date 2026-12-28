@@ -357,7 +357,9 @@ export class MessagesService {
   /**
    * `retried` for a send of `body`. Only a message that was scheduled is compared, by the text it went
    * out with: that stays known after an edit or a delete in the channel, so a true retry still gets
-   * its message. For any other message a different `body` is answered as it always was.
+   * its message. So does a message that says `body` by now: the text is in the channel, and "not sent"
+   * would make its author send it twice. For any other message a different `body` is answered as it
+   * always was (ADR-0012).
    */
   private async retriedSend(
     row: MessageRow,

@@ -688,6 +688,19 @@ describe('a scheduled message and an ordinary one under one key (UL-1051)', () =
     },
   );
 
+  it('gives the message back when it was edited to the very text that is sent again', async () => {
+    const channelId = await createChannel(stand.prisma);
+    const key = randomUUIDv7();
+    const { id } = await scheduledUnder(channelId, key, 'hello');
+    await editScheduled(id, { body: 'changed' });
+    const response = await request('POST', `/scheduled-messages/${id}/send`);
+    const message = MessageResponse.parse(await response.json());
+    await editInChannel(message, 'hello');
+    // "Not sent" would be wrong here, and would make the author send it twice.
+    expect(await sent(channelId, key, 'hello')).toMatchObject({ id: message.id, body: 'hello' });
+    expect(await messagesOf(channelId)).toHaveLength(1);
+  });
+
   it('answers a retry of a message that was never scheduled as before, whatever it says', async () => {
     const channelId = await createChannel(stand.prisma);
     const key = randomUUIDv7();

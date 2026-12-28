@@ -78,6 +78,7 @@ import {
 import {
   retryPendingChannelSend,
   useOutbox,
+  useAnsweredSends,
   usePendingChannelSends,
 } from '../model/composer-drafts';
 import { useLiveChannelReactions, useToggleReaction } from '../model/reactions';
@@ -377,6 +378,7 @@ export function ChannelMessages({
   const copyTyped = useCopyTypedText();
   const tEditor = useTranslations('chat.editor');
   const pendingSends = usePendingChannelSends(channelId);
+  const answeredSends = useAnsweredSends();
   const members = useWorkspaceMembers(workspaceSlug);
   // Pins are shared by the channel (UL-248): anyone who can read an active channel pins and unpins.
   const pinnedIds = usePinnedMessageIds(channelId);
@@ -885,12 +887,13 @@ export function ChannelMessages({
       outgoingHistoryRef.current,
       pendingSends,
       confirmed,
+      answeredSends,
     );
     if (nextAnnouncement) {
       setAnnouncement((current) => ({ value: nextAnnouncement, id: current.id + 1, channelId }));
     }
     outgoingHistoryRef.current = next;
-  }, [pendingSends, confirmed, channelId]);
+  }, [pendingSends, confirmed, answeredSends, channelId]);
 
   const loadOlder = useCallback(() => {
     if (!hasNextPage || isFetching) return;

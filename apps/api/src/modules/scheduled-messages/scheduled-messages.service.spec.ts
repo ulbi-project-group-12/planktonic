@@ -247,7 +247,26 @@ describe('ScheduledMessagesService changes', () => {
     // Claimed as due now, so an abandoned send is taken back as due now.
     expect(claimForSendNow).toHaveBeenCalledWith(row.id, AUTHOR, NOW);
     expect(queue.discard).toHaveBeenCalledWith(row.id, 1);
-    expect(sender.send).toHaveBeenCalledWith(claimed, { enforceLateness: false });
+    expect(sender.send).toHaveBeenCalledWith(claimed, {
+      enforceLateness: false,
+      isUnchanged: true,
+    });
+  });
+
+  it('does not vouch for the text of one that was changed before "send now" (UL-1051)', async () => {
+    const { service, sender } = setup({
+      claimForSendNow: vi.fn().mockResolvedValue({
+        row: { ...row, version: 3 },
+        previous: { ...row, version: 2 },
+      }),
+    });
+    sender.send.mockRejectedValue(new Error('connection reset'));
+    await expect(service.sendNow(row.id, AUTHOR)).rejects.toThrow('connection reset');
+    expect(sender.send).toHaveBeenCalledWith(expect.anything(), {
+      enforceLateness: false,
+      isUnchanged: false,
+    });
+    expect(sender.giveUp).toHaveBeenCalledWith(expect.anything(), false);
   });
 
   it('answers "send now" with the refusal when the author may no longer send there', async () => {
@@ -311,7 +330,7 @@ describe('ScheduledMessagesService changes', () => {
     sender.send.mockRejectedValue(new Error('connection reset'));
 
     await expect(service.sendNow(row.id, AUTHOR)).rejects.toThrow('connection reset');
-    expect(sender.giveUp).toHaveBeenCalledWith(claimed);
+    expect(sender.giveUp).toHaveBeenCalledWith(claimed, true);
     expect(unclaimSendNow).not.toHaveBeenCalled();
     expect(queue.discard).toHaveBeenCalledWith(row.id, 1);
   });

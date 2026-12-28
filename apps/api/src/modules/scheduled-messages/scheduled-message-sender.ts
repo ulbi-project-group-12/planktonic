@@ -57,16 +57,21 @@ export class ScheduledMessageSender {
     private readonly realtime: RealtimePublisher,
   ) {}
 
+  /**
+   * `isUnchanged`: nobody has changed the text since it was scheduled. By default the first version
+   * tells; a caller whose own claim raised the version says it itself.
+   */
   async send(
     row: ScheduledMessageRow,
-    options: { now?: Date; enforceLateness: boolean },
+    options: { now?: Date; enforceLateness: boolean; isUnchanged?: boolean },
   ): Promise<SendOutcome> {
+    const { isUnchanged = row.version === 1 } = options;
     // Sent by an earlier run that died before marking it: done, whatever access says now. Only a
     // root message of this channel: the same key on a message elsewhere or on a thread reply
     // (UL-242) is not this one, and the send below then refuses it as a reused key.
     const earlier = await this.messagesRepository.findByKey(row.authorId, row.clientMsgId);
     if (earlier !== null && earlier.channelId === row.channelId && earlier.parentId === null) {
-      return this.sentAlready(row, toResponse(earlier));
+      return this.sentAlready(row, toResponse(earlier), isUnchanged);
     }
 
     const now = options.now ?? new Date();
@@ -85,7 +90,7 @@ export class ScheduledMessageSender {
         (tx) => this.repository.markSentIn(tx, row),
       );
       // A concurrent run stored it first: nothing was inserted here, so nothing was marked either.
-      if (!created) return await this.sentAlready(row, message);
+      if (!created) return await this.sentAlready(row, message, isUnchanged);
       this.notify(row);
       return { outcome: 'sent', message };
     } catch (error) {
@@ -103,21 +108,24 @@ export class ScheduledMessageSender {
    * it stays SENDING and the sweep takes it back later.
    * A message another sender owns by now is left alone, and nobody is told. If this version was sent
    * (its commit went through, then something threw), the author is told though no row changes here:
-   * nobody has heard of it yet (UL-590).
+   * nobody has heard of it yet (UL-590). `isUnchanged` is as in `send`.
    */
-  async giveUp(row: {
-    id: string;
-    version: number;
-    authorId: string;
-    channelId: string;
-    clientMsgId: string;
-    body: string;
-  }): Promise<void> {
+  async giveUp(
+    row: {
+      id: string;
+      version: number;
+      authorId: string;
+      channelId: string;
+      clientMsgId: string;
+      body: string;
+    },
+    isUnchanged = row.version === 1,
+  ): Promise<void> {
     const sent = await this.messagesRepository.findByKey(row.authorId, row.clientMsgId);
     let marked: boolean;
     if (sent?.channelId !== row.channelId || sent.parentId !== null) {
       marked = await this.repository.markFailed(row.id, row.version, 'server.internal');
-    } else if (hasTextOf(row, toResponse(sent))) {
+    } else if (hasTextOf(row, toResponse(sent), isUnchanged)) {
       marked = await this.repository.markSent(row.id, row.version, sent.id);
     } else {
       marked = await this.repository.markFailed(row.id, row.version, SCHEDULE_ALREADY_SENT);
@@ -141,8 +149,9 @@ export class ScheduledMessageSender {
   private async sentAlready(
     row: ScheduledMessageRow,
     message: MessageResponse,
+    isUnchanged: boolean,
   ): Promise<SendOutcome> {
-    const isItsText = hasTextOf(row, message);
+    const isItsText = hasTextOf(row, message, isUnchanged);
     if (!isItsText || !(await this.repository.markSent(row.id, row.version, message.id))) {
       const sent = await this.repository.findSent(row.id, row.version);
       if (sent?.messageId !== message.id) {
@@ -178,9 +187,9 @@ export class ScheduledMessageSender {
 }
 
 /** Whether `message`, stored under the key of the scheduled `row`, was sent with the row's text. */
-function hasTextOf(row: { body: string; version: number }, message: MessageResponse): boolean {
+function hasTextOf(row: { body: string }, message: MessageResponse, isUnchanged: boolean): boolean {
   return wasSentWith(
-    { body: row.body, isUnchanged: row.version === 1 },
+    { body: row.body, isUnchanged },
     { ...message, isForward: message.forwarded !== undefined },
   );
 }

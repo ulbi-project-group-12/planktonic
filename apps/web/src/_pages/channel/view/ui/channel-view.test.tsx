@@ -1902,6 +1902,49 @@ describe('ChannelView', () => {
     });
   });
 
+  it('announces an answered send as sent although its message was edited since (UL-1051)', async () => {
+    const channel = await postChannel({ name: 'answered-edited' });
+    const clientMsgId = uuidv7();
+    server.use(
+      http.post(`*/api/channels/${channel.id}/messages`, () =>
+        HttpResponse.json(
+          {
+            id: uuidv7(),
+            clientMsgId,
+            channelId: channel.id,
+            authorId: CURRENT_USER_ID,
+            seq: '1',
+            body: 'edited elsewhere',
+            createdAt: new Date().toISOString(),
+            deletedAt: null,
+            deletedByModerator: false,
+            version: 2,
+            editedAt: new Date().toISOString(),
+          },
+          { status: 201 },
+        ),
+      ),
+    );
+    addPendingChannelSend(channel.id, {
+      clientMsgId,
+      body: 'earlier',
+      draft: { text: 'earlier', mentions: [] },
+      createdAt: Date.now(),
+      status: 'failed',
+      failure: { retryable: true, reason: 'interrupted', outcomeUnknown: true },
+      uncertain: true,
+    });
+    const user = userEvent.setup();
+    renderWithApi(view(channel.id));
+    await user.click(await screen.findByRole('button', { name: 'Retry' }));
+
+    expect(await screen.findByText('edited elsewhere')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByRole('status', { name: 'Send status' })).toHaveTextContent('Message sent');
+    });
+    expect(screen.queryByText('earlier')).not.toBeInTheDocument();
+  });
+
   it('announces the first send into an empty channel from the same live region', async () => {
     const channel = await postChannel({ name: 'announce-empty' });
     const user = userEvent.setup();

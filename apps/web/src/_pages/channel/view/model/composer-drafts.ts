@@ -68,6 +68,8 @@ interface ComposerDraftsState {
   /** Backup of sends that have not been confirmed by the server yet. Kept outside the query cache
    * so a failed or pending send can be restored even if the channel page is evicted from the cache. */
   pendingSends: Record<string, OutgoingMessage[]>;
+  /** Keys of sends under a scheduled key that the server has answered with their message. */
+  answeredSends: ReadonlySet<string>;
   /** Keys of the user's own messages seen in the feeds (`<channelId>:<key>`), the oldest first. */
   publishedKeys: ReadonlySet<string>;
 }
@@ -83,6 +85,7 @@ export const composerDraftsStore = createStore<ComposerDraftsState>()(() => ({
   scheduledEdits: {},
   callSummaries: {},
   pendingSends: {},
+  answeredSends: new Set(),
   publishedKeys: new Set(),
 }));
 
@@ -509,6 +512,11 @@ export function usePendingChannelSends(channelId: string): readonly OutgoingMess
   );
 }
 
+/** Keys (`keyOf`) of the sends that `noteSendAnswered` was told of. */
+export function useAnsweredSends(): ReadonlySet<string> {
+  return useStore(composerDraftsStore, (state) => state.answeredSends);
+}
+
 /** The backed-up outgoing send of one channel under this `clientMsgId`, if any. */
 export function getPendingChannelSend(
   channelId: string,
@@ -578,14 +586,15 @@ export function confirmFromFeed(channelId: string, message: MessageResponse): vo
 }
 
 /**
- * The server has answered a send with its message, which the feed does not show yet. From here on the
- * key alone confirms it, as for any other send: the message may be edited or deleted before the feed
- * is read (UL-1051).
+ * The server has answered a send with its message. From here on the key alone confirms it, as for any
+ * other send, in the feed and in what is announced: the message may be edited or deleted by now, or
+ * before the feed is read (UL-1051).
  */
 export function noteSendAnswered(channelId: string, clientMsgId: string): void {
   const row = getPendingChannelSend(channelId, clientMsgId);
   if (row?.draft === undefined) return;
-  composerDraftsStore.setState(({ pendingSends }) => ({
+  composerDraftsStore.setState(({ pendingSends, answeredSends }) => ({
+    answeredSends: new Set([...answeredSends, keyOf(clientMsgId)]),
     pendingSends: {
       ...pendingSends,
       [channelId]: (pendingSends[channelId] ?? []).map((other) =>

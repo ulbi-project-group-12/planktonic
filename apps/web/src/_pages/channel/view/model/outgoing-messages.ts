@@ -212,14 +212,28 @@ export type SendAnnouncement =
   | { readonly kind: 'sent' }
   | { readonly kind: 'failed'; readonly failure: OutgoingMessageFailure };
 
+const NONE_ANSWERED: ReadonlySet<string> = new Set();
+
+/** `isMessageOf` for a row of the past: one the server has answered since is known by its key. */
+function isSettledBy(
+  message: MessageResponse,
+  row: OutgoingMessage,
+  answered: ReadonlySet<string>,
+): boolean {
+  const key = keyOf(row.clientMsgId);
+  return isMessageOf(message, row) || (answered.has(key) && keyOf(message.clientMsgId) === key);
+}
+
 /**
  * Derives a screen-reader announcement from the outgoing list change. A failure that arrived after
  * the row was confirmed is never announced; a failed row later confirmed is announced as sent.
+ * `answered`: keys the server has answered with their message, whatever text it has by now.
  */
 export function sendAnnouncement(
   prev: readonly OutgoingMessage[],
   next: readonly OutgoingMessage[],
   confirmed: readonly MessageResponse[],
+  answered: ReadonlySet<string> = NONE_ANSWERED,
 ): SendAnnouncement | null {
   if (prev === next) return null;
   let said: SendAnnouncement | null = null;
@@ -228,7 +242,7 @@ export function sendAnnouncement(
 
   for (const row of prev) {
     const key = keyOf(row.clientMsgId);
-    if (!after.has(key) && confirmed.some((message) => isMessageOf(message, row))) {
+    if (!after.has(key) && confirmed.some((message) => isSettledBy(message, row, answered))) {
       said = { kind: 'sent' };
     }
   }
@@ -259,6 +273,7 @@ export function nextOutgoingHistory(
   history: OutgoingHistory,
   pendingSends: readonly OutgoingMessage[],
   confirmed: readonly MessageResponse[],
+  answered: ReadonlySet<string> = NONE_ANSWERED,
 ): { readonly next: OutgoingHistory; readonly announcement: SendAnnouncement | null } {
   const confirmedByKey = new Map(confirmed.map((message) => [keyOf(message.clientMsgId), message]));
   const pendingKeys = new Set(pendingSends.map((row) => keyOf(row.clientMsgId)));
@@ -268,13 +283,13 @@ export function nextOutgoingHistory(
   for (const row of history.prev) {
     const key = keyOf(row.clientMsgId);
     const message = confirmedByKey.get(key);
-    if (message !== undefined && isMessageOf(message, row)) continue;
+    if (message !== undefined && isSettledBy(message, row, answered)) continue;
     if (pendingKeys.has(key)) continue;
     nextRows.push(row);
     nextMissing.add(key);
   }
 
-  const announcement = sendAnnouncement(history.prev, nextRows, confirmed);
+  const announcement = sendAnnouncement(history.prev, nextRows, confirmed, answered);
   return { next: { prev: nextRows, missing: nextMissing }, announcement };
 }
 
