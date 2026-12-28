@@ -81,6 +81,10 @@ services:
       - --metrics.prometheus.entrypoint=internal
       - --accesslog=true
       - --accesslog.format=json
+      # The access log holds paths only: a query can carry an email address or search text, and a
+      # Referer header carries an address too (UL-842).
+      - --accesslog.fields.queryparameters.defaultmode=drop
+      - --accesslog.fields.headers.defaultmode=drop
     ports:
       # The only published port. Loopback by default; the server sets HTTP_BIND=0.0.0.0 and
       # HTTP_PORT=80. TLS (entrypoint 443, Let's Encrypt) arrives with UL-163.
