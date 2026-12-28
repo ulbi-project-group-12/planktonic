@@ -1381,8 +1381,9 @@ e.g. `pnpm --filter @app/api start | pnpm dlx pino-pretty`.
   URL loses the `token`, `code`, `q` (search text) and `X-Amz-*` query params and the invite
   token of `/api/invites/:token` (logged as `/api/invites/[redacted]`). A new route with a secret
   in its path must be added to `SECRET_PATH_SEGMENTS` in `src/core/logging/request-logging.ts`.
-  Traefik's access log is separate and keeps the query string; Alloy cuts it before Loki
-  (docs/prod-compose.md).
+  Traefik's access log is separate. It holds no query string once Traefik is recreated with the
+  drop flags ([Traefik's access log](../../docs/prod-compose.md#traefiks-access-log)); Alloy cuts
+  one before Loki in any case.
 - `redact` is the second net for values a manual log call or a future serializer accidentally
   includes: the authorization, proxy-authorization, cookie, set-cookie, `x-hub-signature-256`
   and Telegram secret headers of any `headers` object one level down (`req`, `res`, a socket
