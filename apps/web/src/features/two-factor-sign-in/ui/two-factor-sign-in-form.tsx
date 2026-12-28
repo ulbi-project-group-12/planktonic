@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { LoginRateLimitResponseSchema, TwoFactorRateLimitResponseSchema } from '@app/contracts';
 import { completeTwoFactorSignIn, hasApiStatus, isApiError, useApiErrorText } from '@/shared/api';
 import { Alert, Button, Field, Input } from '@/shared/ui';
+import { CodesLimitNotice } from './codes-limit-notice';
 import { TwoFactorRecoveryRequest } from './two-factor-recovery-request';
 
 const MIN_NOTICE_MS = 20_000;
@@ -35,10 +36,9 @@ export function TwoFactorSignInForm({
   const [busy, setBusy] = useState(false);
   const [retryNotice, setRetryNotice] = useState<{ seconds: number }>();
   const [isRateLimited, setIsRateLimited] = useState(false);
-  // Seconds until authenticator codes are accepted again: up to a day. It does not lock the form,
-  // because a recovery code still signs in.
-  const [codesLimitedFor, setCodesLimitedFor] = useState<number>();
-  const codesLimitedMinutes = Math.ceil((codesLimitedFor ?? 0) / 60);
+  // When authenticator codes are accepted again (epoch ms): up to a day ahead. It does not lock the
+  // form, because a recovery code still signs in.
+  const [codesLimitedUntil, setCodesLimitedUntil] = useState<number>();
   const editsRef = useRef(0);
 
   useEffect(() => {
@@ -68,7 +68,7 @@ export function TwoFactorSignInForm({
     event.preventDefault();
     if (busy || isRateLimited || !code.trim()) return;
     setRetryNotice(undefined);
-    setCodesLimitedFor(undefined);
+    setCodesLimitedUntil(undefined);
     setSubmitError(undefined);
     setBusy(true);
     const editsAtSubmit = editsRef.current;
@@ -85,7 +85,7 @@ export function TwoFactorSignInForm({
       if (isApiError(error) && error.status === 429) {
         const daily = TwoFactorRateLimitResponseSchema.safeParse(error.body);
         if (daily.success) {
-          setCodesLimitedFor(daily.data.retryAfterSeconds);
+          setCodesLimitedUntil(Date.now() + daily.data.retryAfterSeconds * 1000);
           return;
         }
         const limit = LoginRateLimitResponseSchema.safeParse(error.body);
@@ -111,16 +111,8 @@ export function TwoFactorSignInForm({
             isRateLimited ? t('login.form.retryIn', { seconds: retryNotice.seconds }) : undefined
           }
         />
-      ) : codesLimitedFor !== undefined ? (
-        <Alert
-          palette="warning"
-          title={t('login.twoFactor.limited')}
-          description={
-            codesLimitedMinutes < 120
-              ? t('login.twoFactor.limitedMinutes', { minutes: codesLimitedMinutes })
-              : t('login.twoFactor.limitedHours', { hours: Math.ceil(codesLimitedMinutes / 60) })
-          }
-        />
+      ) : codesLimitedUntil !== undefined ? (
+        <CodesLimitNotice until={codesLimitedUntil} />
       ) : submitError ? (
         <Alert palette="danger" title={t('login.form.failed')} description={submitError} />
       ) : null}

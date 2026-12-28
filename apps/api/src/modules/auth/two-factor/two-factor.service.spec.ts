@@ -38,25 +38,37 @@ function wrongCode(): string {
 
 /** The counting rules of RateLimitStore, in memory; the real scripts run in the integration spec. */
 function memoryLimiter() {
-  const counts = new Map<string, number>();
+  const windows = new Map<string, { count: number; generation: string }>();
   const take = (buckets: readonly RateLimitBucket[]): AttemptDecision => {
     const keys = buckets.map(({ scope, subject }) => `${scope}:${subject}`);
-    const full = buckets.filter(({ limit }, i) => (counts.get(keys[i]!) ?? 0) >= limit);
+    const full = buckets.filter(({ limit }, i) => (windows.get(keys[i]!)?.count ?? 0) >= limit);
     if (full.length > 0) {
       return { allowed: false, retryAfterMs: Math.max(...full.map(({ windowMs }) => windowMs)) };
     }
-    for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + 1);
-    return { allowed: true, receipt: { keys, generations: keys } };
+    const generations = keys.map((key) => {
+      const window = windows.get(key) ?? { count: 0, generation: randomUUID() };
+      windows.set(key, { ...window, count: window.count + 1 });
+      return window.generation;
+    });
+    return { allowed: true, receipt: { keys, generations } };
   };
   return {
     consume: vi.fn<RateLimiter['consume']>((buckets) => Promise.resolve(take(buckets))),
     consumeAttempt: vi.fn<RateLimiter['consumeAttempt']>((buckets) =>
       Promise.resolve(take(buckets)),
     ),
-    release: vi.fn<RateLimiter['release']>(({ keys }) => {
-      for (const key of keys) counts.set(key, (counts.get(key) ?? 0) - 1);
+    release: vi.fn<RateLimiter['release']>(({ keys, generations }) => {
+      keys.forEach((key, i) => {
+        const window = windows.get(key);
+        if (!window || window.generation !== generations[i]) return;
+        windows.set(key, { ...window, count: window.count - 1 });
+      });
       return Promise.resolve();
     }),
+    /** Ends every window: the next attempt opens a new one. */
+    endWindows: () => {
+      windows.clear();
+    },
   };
 }
 
@@ -185,6 +197,43 @@ describe('the daily limit of failed second factors at sign-in (UL-924)', () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  it('keeps the refusal, and its wait, when the mark of the log line cannot be written', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    try {
+      await spendLimit();
+      h.limiter.consume.mockRejectedValue(apiError(503, 'service.unavailable'));
+      expect(await refusal(h.signIn(wrongCode()))).toMatchObject({
+        status: 429,
+        body: { code: 'auth.too_many_two_factor_attempts', retryAfterSeconds: DAY_SECONDS },
+      });
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        `Daily limit of sign-in codes reached, the log mark was not written user=${userId}`,
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('gives a right code back only to the window it was counted in', async () => {
+    let accept: (accepted: boolean) => void = () => undefined;
+    h.repository.acceptTotpStep.mockReturnValueOnce(
+      new Promise<boolean>((resolve) => {
+        accept = resolve;
+      }),
+    );
+    const slow = h.signIn(totpAt(secret, step()));
+    await vi.waitFor(() => {
+      expect(h.repository.acceptTotpStep).toHaveBeenCalledOnce();
+    });
+    h.limiter.endWindows();
+    await spendLimit();
+
+    accept(true);
+    await expect(slow).resolves.toMatchObject({ accessToken: 'a' });
+    expect(h.limiter.release).toHaveBeenCalledOnce();
+    expect((await refusal(h.signIn(wrongCode()))).status).toBe(429);
   });
 
   it('does not count right codes, and a right code does not clear the failures before it', async () => {

@@ -79,6 +79,10 @@ const MANAGE_ATTEMPT_LIMITS = [
  * Wrong authenticator codes at sign-in, per account and day (UL-924): the short limit of the
  * login attempts store starts over every 15 minutes, this one does not. Only a sign-in whose first
  * factor was right reaches it, whatever that factor was.
+ *
+ * An attempt is counted before its check and given back after it. If Redis fails or the process
+ * stops in between, it stays counted until the window ends; that is accepted, since the other way
+ * round a failure would open the limit.
  */
 const SIGN_IN_FAILURE_LIMITS = [{ limit: 20, windowMs: DAY_MS }] as const;
 
@@ -552,18 +556,7 @@ export class TwoFactorService {
       attemptBuckets('two-factor:login:user', row.id, SIGN_IN_FAILURE_LIMITS),
     );
     if (!decision.allowed) {
-      // One line per window, not one per refused attempt; the mark expires with the window.
-      const firstRefusal = await this.limiter.consume([
-        {
-          scope: 'two-factor:login:limit-logged:user',
-          subject: row.id,
-          limit: 1,
-          windowMs: decision.retryAfterMs,
-        },
-      ]);
-      if (firstRefusal.allowed) {
-        this.logger.warn(`Daily limit of sign-in codes reached user=${row.id}`);
-      }
+      await this.logSpentSignInLimit(row.id, decision.retryAfterMs);
       throw tooManyTwoFactorAttempts(decision.retryAfterMs);
     }
     let wrong = false;
@@ -573,6 +566,23 @@ export class TwoFactorService {
       return valid;
     } finally {
       if (!wrong) await this.limiter.release(decision.receipt);
+    }
+  }
+
+  /**
+   * One line per window, not one per refused attempt; the mark expires with the window. Never
+   * throws: the refusal is already decided and does not depend on its log line.
+   */
+  private async logSpentSignInLimit(userId: string, windowMs: number): Promise<void> {
+    try {
+      const mark = await this.limiter.consume([
+        { scope: 'two-factor:login:limit-logged:user', subject: userId, limit: 1, windowMs },
+      ]);
+      if (mark.allowed) this.logger.warn(`Daily limit of sign-in codes reached user=${userId}`);
+    } catch {
+      this.logger.warn(
+        `Daily limit of sign-in codes reached, the log mark was not written user=${userId}`,
+      );
     }
   }
 
