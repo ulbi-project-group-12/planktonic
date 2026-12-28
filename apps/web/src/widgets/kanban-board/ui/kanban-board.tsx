@@ -43,6 +43,20 @@ export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: Kan
   useLayoutEffect(() => {
     lostFocusRef.current = null;
   });
+  const boardRef = useRef<HTMLDivElement>(null);
+  const retriedRef = useRef<string[]>([]);
+  // The message goes with its button: a focus that was there goes to the cards it was about, not to
+  // <body>. In this very change the card still stands where it was, and it takes the focus along.
+  useLayoutEffect(() => {
+    const retried = retriedRef.current;
+    retriedRef.current = [];
+    if (retried.length === 0 || document.activeElement !== document.body) return;
+    const cards = [...(boardRef.current?.querySelectorAll<HTMLElement>('[data-task-id]') ?? [])];
+    const card = retried
+      .map((taskId) => cards.find(({ dataset }) => dataset.taskId === taskId))
+      .find((found) => found !== undefined);
+    (card?.querySelector('a') ?? boardRef.current)?.focus({ preventScroll: true });
+  });
   const lastPendingKey = pendingTaskKeys.at(-1);
   let announcement = '';
   if (landed?.place) {
@@ -73,7 +87,16 @@ export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: Kan
         className="bottom-4"
         failures={failures.filter(({ retryable }) => retryable)}
         isDragging={isDragging}
-        onRetry={retry}
+        onRetry={
+          retry &&
+          (() => {
+            // Also a click with the mouse, which most browsers give the focus to.
+            retriedRef.current = failures
+              .filter(({ retryable }) => retryable)
+              .map(({ taskId }) => taskId);
+            retry();
+          })
+        }
         onClose={() => {
           dismiss(true);
         }}
@@ -83,6 +106,7 @@ export function KanbanBoard({ board: readBoard, workspaceSlug, projectKey }: Kan
         {announcement}
       </p>
       <div
+        ref={boardRef}
         role="region"
         aria-label={t('board.label')}
         // A board is wider than a phone: the columns scroll sideways and snap one by one. Not while
@@ -137,7 +161,7 @@ function MoveFailures({ failures, isDragging, onRetry, onClose, className }: Mov
   const errorText = useApiErrorText();
   if (failures.length === 0) return null;
   const reasons = failures.map(({ changed, source }) => {
-    if (changed) return t('conflict');
+    if (changed) return t(changed === 'card' ? 'cardChanged' : 'conflict');
     return source ? errorText(source) : t('noAnswer');
   });
   return (

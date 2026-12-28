@@ -1,16 +1,21 @@
-import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
+import { NextIntlClientProvider } from 'next-intl';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BoardResponse, BoardTask, MoveTaskRequest } from '@app/contracts';
 import { applyTaskMoved, taskKeys, useBoard } from '@/entities/task';
 import { createQueryClient } from '@/shared/api';
+import { toast } from '@/shared/ui/toast';
 import type { DropPlace } from '../lib/move-target';
 import { useMoveTask } from './use-move-task';
+import messages from '../../../../messages/en/task.json';
+
+vi.mock('@/shared/ui/toast', () => ({ toast: vi.fn() }));
 
 /**
- * Moves, answers, failures, conflicts, events and reads in random order (UL-298), against a plain
- * model: a server that keeps lists of cards, and a list of the drops that have not been answered.
+ * Moves, answers, failures, conflicts, events, reads, drops made offline and the board left and
+ * opened again, in random order (UL-298), against a plain model: a server that keeps lists of cards, and a list of the drops that have not been answered.
  */
 
 const SLUG = 'alpha-team';
@@ -147,6 +152,8 @@ interface ModelDrop {
   taskId: string;
   place: DropPlace;
   version: number;
+  /** The board it was made on has been left: nobody there hears of its failure. */
+  isLeft?: boolean;
 }
 
 async function run(seed: number) {
@@ -186,15 +193,20 @@ async function run(seed: number) {
   const boardKey = taskKeys.board(SLUG, KEY);
   queryClient.setQueryData(boardKey, server.board());
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    <NextIntlClientProvider locale="en" messages={{ task: messages }}>
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    </NextIntlClientProvider>
   );
-  const { result, unmount } = renderHook(
-    () => {
-      const { data } = useBoard(SLUG, KEY);
-      return useMoveTask(SLUG, KEY, data!);
-    },
-    { wrapper },
-  );
+  const open = () =>
+    renderHook(
+      () => {
+        const { data } = useBoard(SLUG, KEY);
+        return useMoveTask(SLUG, KEY, data!);
+      },
+      { wrapper },
+    );
+  let view = open();
+  const now = () => view.result.current;
   await settle();
 
   let waiting: ModelDrop[] = [];
@@ -224,20 +236,52 @@ async function run(seed: number) {
     told()
       .columns.flatMap(({ tasks }) => tasks)
       .find(({ id }) => id === taskId)!;
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const toldPlace = (taskId: string) => ({
+    columnId: told().columns.find(({ tasks }) => tasks.some(({ id }) => id === taskId))!.id,
+    position: cachedCard(taskId).position,
+  });
+  type ToldPlace = ReturnType<typeof toldPlace> & { version: number };
+  /** Where each card stood when its user last chose a place for it, or was last told of one. */
+  const seen = new Map<string, ToldPlace>();
+  const own: (ToldPlace & { taskId: string })[] = [];
+  /** The moves without an answer: maybe done. */
+  const lost: ModelDrop[] = [];
+  const see = (taskId: string) => {
+    seen.set(taskId, { ...toldPlace(taskId), version: cachedCard(taskId).version });
+  };
+  /** Whether the card stands where its user knows it or has put it. */
+  const isWhereLeft = (taskId: string) => {
+    const place = toldPlace(taskId);
+    const { version: known, ...before } = seen.get(taskId)!;
+    const cards = idsOf(told());
+    return (
+      same(place, before) ||
+      waiting.some((other) => other.taskId === taskId) ||
+      own.some(
+        ({ taskId: id, version, ...to }) => id === taskId && version > known && same(to, place),
+      ) ||
+      lost.some(
+        (drop) =>
+          drop.taskId === taskId &&
+          drop.version + 1 === cachedCard(taskId).version &&
+          same(put(cards, taskId, drop.place), cards),
+      )
+    );
+  };
+  const onBoard = (drops: ModelDrop[]) =>
+    drops.reduce((cards, { taskId, place }) => put(cards, taskId, place), idsOf(told()));
+  const failureOf = (taskId: string) => now().failures.find((failure) => failure.taskId === taskId);
+  const toastsOf = (taskId: string) =>
+    vi.mocked(toast).mock.calls.filter(([{ title }]) => title.includes(keyOf(taskId))).length;
   const moveRequest = () => requests.find(({ taskId }) => taskId !== undefined);
   const newest = new Map<string, number>();
 
   const check = (step: string) => {
     const where = `seed ${String(seed)}, ${step}`;
     // The screen: what the server and its events have said, with the waiting drops on top.
-    const expected = waiting.reduce(
-      (cards, { taskId, place }) => put(cards, taskId, place),
-      idsOf(told()),
-    );
-    expect(idsOf(result.current.board), where).toEqual(expected);
-    expect(result.current.pendingTaskKeys, where).toEqual(
-      waiting.map(({ taskId }) => keyOf(taskId)),
-    );
+    expect(idsOf(now().board), where).toEqual(onBoard(waiting));
+    expect(now().pendingTaskKeys, where).toEqual(waiting.map(({ taskId }) => keyOf(taskId)));
     // One request at a time, for the oldest drop, with the version its user saw.
     const sent = requests.filter(({ taskId }) => taskId !== undefined);
     expect(sent.length, where).toBe(waiting.length === 0 ? 0 : 1);
@@ -254,15 +298,15 @@ async function run(seed: number) {
       newest.set(id, now);
     }
     // One message per card.
-    const failed = result.current.failures.map(({ taskId }) => taskId);
+    const failed = now().failures.map(({ taskId }) => taskId);
     expect(new Set(failed).size, where).toBe(failed.length);
   };
 
   /** Drops the hook ends by itself, without a request: they stand there, or their place is gone. */
   const skipUnsent = () => {
-    while (waiting.length > result.current.pendingTaskKeys.length) {
+    while (waiting.length > now().pendingTaskKeys.length) {
       const head = waiting.shift()!;
-      if (result.current.failures.some(({ taskId }) => taskId === head.taskId)) giveUp(head);
+      if (!same(onBoard([head]), idsOf(told()))) giveUp(head);
     }
   };
   /** The model of a failure: later drops of the card and those beside it go with it. */
@@ -276,7 +320,7 @@ async function run(seed: number) {
   };
 
   const drop = async () => {
-    const shown = idsOf(result.current.board);
+    const shown = idsOf(now().board);
     const taskId = pick(cardIds);
     const columnId = pick(columnIds);
     const beside = [undefined, ...(shown[columnId] ?? []).filter((id) => id !== taskId)];
@@ -284,15 +328,21 @@ async function run(seed: number) {
     const place: DropPlace = nextTo
       ? { columnId, nextTo: { taskId: nextTo, edge: random(2) === 0 ? 'top' : 'bottom' } }
       : { columnId };
-    const moves = JSON.stringify(put(shown, taskId, place)) !== JSON.stringify(shown);
+    const moves = !same(put(shown, taskId, place), shown);
     const { position, version } = cachedCard(taskId);
+    const isOffline = random(5) === 0;
+    if (moves) see(taskId);
     act(() => {
-      result.current.move(
-        { taskId, taskKey: keyOf(taskId), position, version, leftColumn: false },
-        place,
-      );
+      onlineManager.setOnline(!isOffline);
+      now().move({ taskId, taskKey: keyOf(taskId), position, version, leftColumn: false }, place);
+      onlineManager.setOnline(true);
     });
-    if (moves) waiting.push({ taskId, place, version });
+    if (moves && isOffline) {
+      expect(failureOf(taskId), `seed ${String(seed)}, offline`).toMatchObject({
+        retryable: true,
+        place,
+      });
+    } else if (moves) waiting.push({ taskId, place, version });
     await settle();
   };
 
@@ -306,10 +356,18 @@ async function run(seed: number) {
     const outcome = how < 2 ? 'failed' : server.move(taskId, body);
     if (outcome === 'done') events.push(server.event(taskId));
     waiting.shift();
+    const before = failureOf(taskId);
+    vi.mocked(toast).mockClear();
     if (outcome === 'done' && how > 2) {
       const card = cardOnServer(taskId);
       answers.set(taskId, { columnId: body.toColumnId, card });
-      for (const later of waiting) if (later.taskId === taskId) later.version = card.version;
+      const place = { columnId: body.toColumnId, position: card.position, version: card.version };
+      own.push({ taskId, ...place });
+      for (const later of waiting) {
+        if (later.taskId !== taskId) continue;
+        later.version = card.version;
+        seen.set(taskId, place);
+      }
       request.answer(json({ ...card, column: { id: body.toColumnId } }));
     } else {
       giveUp(head);
@@ -318,9 +376,21 @@ async function run(seed: number) {
       } else if (outcome === 'neighbors') {
         request.answer(json({ code: 'task.move_neighbors_not_adjacent', message: 'x' }, 400));
       } else if (how === 0) request.answer(json({ code: 'server.internal', message: 'x' }, 500));
-      else request.fail();
+      else {
+        lost.push(head);
+        request.fail();
+      }
     }
     await settle();
+    const where = `seed ${String(seed)}, ${outcome}`;
+    const isTold = outcome !== 'done' || how <= 2;
+    expect(toastsOf(taskId), where).toBe(isTold && head.isLeft ? 1 : 0);
+    if (outcome === 'conflict' && !head.isLeft && !before) {
+      const isMaybeOwn = lost.some(
+        (drop) => drop.taskId === taskId && drop.version === head.version,
+      );
+      expect(failureOf(taskId)?.changed, where).toBe(isMaybeOwn ? 'card' : 'others');
+    }
   };
   const cardOnServer = (taskId: string) =>
     server
@@ -354,32 +424,38 @@ async function run(seed: number) {
     await settle();
   };
   const retry = async () => {
-    const { retry: again, failures } = result.current;
+    const { retry: again, failures } = now();
     if (!again) return;
-    const before = waiting.length;
-    act(again);
-    await settle();
-    // What it sent is taken from the hook: the drops of the failed cards, in their order.
-    const keys = result.current.pendingTaskKeys.slice(before);
-    for (const key of keys) {
-      const { taskId, place } = failures.find(({ taskKey }) => taskKey === key)!;
-      const shown = waiting.reduce(
-        (cards, next) => put(cards, next.taskId, next.place),
-        idsOf(told()),
-      );
+    // What it has to send, from the messages on the screen: nothing here is taken from the hook.
+    const refused: string[] = [];
+    for (const { taskId, place, retryable } of failures) {
+      if (!retryable) continue;
+      const shown = onBoard(waiting);
       const stands = place.nextTo && shown[place.columnId]?.includes(place.nextTo.taskId);
-      waiting.push({
-        taskId,
-        place: stands ? place : { columnId: place.columnId },
-        version: cachedCard(taskId).version,
-      });
+      const goal = stands ? place : { columnId: place.columnId };
+      if (same(put(shown, taskId, goal), shown)) continue;
+      if (isWhereLeft(taskId)) {
+        waiting.push({ taskId, place: goal, version: cachedCard(taskId).version });
+        see(taskId);
+      } else refused.push(taskId);
     }
+    act(again);
+    for (const taskId of refused) {
+      expect(failureOf(taskId), `seed ${String(seed)}, retry`).toMatchObject({ retryable: false });
+    }
+    await settle();
+  };
+  const leaveAndReturn = async () => {
+    view.unmount();
+    view = open();
+    for (const drop of waiting) drop.isLeft = true;
+    await settle();
   };
 
-  const steps = [drop, drop, drop, somebodyMoves, hearEvent, hearEvent, answerRead, retry];
+  const steps = [drop, drop, drop, somebodyMoves, hearEvent, hearEvent, answerRead, retry, retry];
   for (let step = 0; step < STEPS; step += 1) {
     const kind = random(steps.length + 4);
-    const action = steps[kind];
+    const action = random(25) === 0 ? leaveAndReturn : steps[kind];
     if (action) await action();
     else await answerMove(random(9));
     skipUnsent();
@@ -402,14 +478,13 @@ async function run(seed: number) {
     await settle();
   }
   await read;
-  expect(idsOf(result.current.board), `seed ${String(seed)}, at the end`).toEqual(
-    idsOf(server.board()),
-  );
-  unmount();
+  expect(idsOf(now().board), `seed ${String(seed)}, at the end`).toEqual(idsOf(server.board()));
+  view.unmount();
   queryClient.clear();
 }
 
 afterEach(() => {
+  onlineManager.setOnline(true);
   vi.unstubAllGlobals();
 });
 

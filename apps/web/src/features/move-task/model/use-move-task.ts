@@ -1,8 +1,16 @@
-import { useState } from 'react';
-import { useMutation, useMutationState, useQueryClient } from '@tanstack/react-query';
-import type { BoardResponse } from '@app/contracts';
+import { useEffect, useRef, useState } from 'react';
+import {
+  onlineManager,
+  type QueryClient,
+  useMutation,
+  useMutationState,
+  useQueryClient,
+} from '@tanstack/react-query';
+import { useTranslations } from 'next-intl';
+import type { BoardResponse, BoardTask } from '@app/contracts';
 import { applyTaskMoved, refreshMyTasks, refreshTaskQuery, taskKeys } from '@/entities/task';
-import { getSessionStamp } from '@/shared/api';
+import { getSessionStamp, hasApiStatus } from '@/shared/api';
+import { toast } from '@/shared/ui/toast';
 import { type DropPlace, findBoardTask, moveTarget } from '../lib/move-target';
 import { movesLeaningOn, placeStillThere, withPendingMoves } from '../lib/pending-moves';
 import type { TaskDragData } from './drag-data';
@@ -20,20 +28,36 @@ import {
   pendingDrops,
   removeDrops,
   sendDrop,
+  unansweredMoves,
   withAnswers,
 } from './move-queue';
 import {
+  CARD_CHANGED,
   CHANGED_MEANWHILE,
   failureReason,
   type MoveFailure,
+  type MoveFailureReason,
+  NO_ANSWER,
   NO_OUTCOMES,
   refusesBoard,
+  standsIn,
   withBoardRead,
   withFailures,
   withLanded,
   withNewMove,
   withoutFailures,
 } from './move-outcomes';
+
+/** Of a 409, or of what would end in one: the user may have changed the card without knowing it. */
+function conflictReason(
+  queryClient: QueryClient,
+  drop: Pick<Drop, 'slug' | 'key' | 'taskId' | 'version'>,
+): MoveFailureReason {
+  const isMaybeOwn = unansweredMoves(queryClient, drop).some(
+    ({ version }) => version === drop.version,
+  );
+  return isMaybeOwn ? CARD_CHANGED : CHANGED_MEANWHILE;
+}
 
 /**
  * Moving cards on the board (UL-296, UL-297) without waiting for the server (UL-298).
@@ -47,9 +71,18 @@ import {
  * callbacks: the next move starts, and the card stops being busy, only when they return.
  */
 export function useMoveTask(workspaceSlug: string, projectKey: string, readBoard: BoardResponse) {
+  const t = useTranslations('task.board.move');
   const queryClient = useQueryClient();
   const address: BoardAddress = { slug: workspaceSlug, key: projectKey };
   const [outcomes, setOutcomes] = useState(NO_OUTCOMES);
+  /** The board whose messages are on the screen; the callbacks below also run after it has gone. */
+  const shownRef = useRef<BoardAddress | null>(null);
+  useEffect(() => {
+    shownRef.current = { slug: workspaceSlug, key: projectKey };
+    return () => {
+      shownRef.current = null;
+    };
+  }, [workspaceSlug, projectKey]);
 
   const moves = useMutationState({
     filters: boardMoves(address),
@@ -100,7 +133,21 @@ export function useMoveTask(workspaceSlug: string, projectKey: string, readBoard
       const waiting = pendingDrops(queryClient, drop).filter((other) => other !== drop);
       const lost = refusesBoard(error) ? waiting : movesLeaningOn(drop, waiting);
       removeDrops(queryClient, drop, lost);
-      setOutcomes((known) => withFailures(known, [drop, ...lost], failureReason(error)));
+      const reason = hasApiStatus(error, 409)
+        ? conflictReason(queryClient, drop)
+        : failureReason(error);
+      setOutcomes((known) => withFailures(known, [drop, ...lost], reason));
+      // Of a board the user may not change any more nothing is told elsewhere.
+      if (refusesBoard(error)) return;
+      if (shownRef.current && isSameBoard(shownRef.current, drop)) return;
+      const keys = [...new Set([drop, ...lost].map(({ taskKey }) => taskKey))];
+      const key = keys.join(', ');
+      // Without an answer nobody knows whether it was moved.
+      const told =
+        reason === NO_ANSWER
+          ? { title: t('failed', { key }), description: t('noAnswer') }
+          : { title: t('notMoved', { key, count: keys.length }) };
+      toast({ palette: 'danger', ...told });
     },
     onSettled: (answer, error, drop) => {
       const { slug, key, taskKey, stamp } = drop;
@@ -119,39 +166,76 @@ export function useMoveTask(workspaceSlug: string, projectKey: string, readBoard
     },
   });
 
-  const move = (drag: Omit<TaskDragData, 'boardId'>, place: DropPlace) => {
-    const { taskId, taskKey } = drag;
-    const waiting = pendingDrops(queryClient, address);
+  /** Whether this user has put the card where it stands now, after they saw that version of it. */
+  const isOwnPlace = (taskId: string, version: number) => {
+    const told = findBoardTask(board, taskId);
+    return (
+      pendingDrops(queryClient, address).some((waiting) => waiting.taskId === taskId) ||
+      answers.some(
+        (answer) =>
+          answer?.id === taskId &&
+          answer.version > version &&
+          answer.column.id === told?.columnId &&
+          answer.position === told.task.position,
+      ) ||
+      unansweredMoves(queryClient, { ...address, taskId }).some(
+        (lost) => lost.version + 1 === told?.task.version && standsIn(board, lost),
+      )
+    );
+  };
+
+  /** Sends the card to the place, unless somebody else has changed it since the user saw it. */
+  const send = (
+    { taskId, taskKey, version }: Pick<Drop, 'taskId' | 'taskKey' | 'version'>,
+    place: DropPlace,
+    isTaken: (now: { task: BoardTask; columnId: string }) => boolean,
+  ) => {
     // Judged on what is on the screen, the waiting moves included: back to where the card stood
     // before one of them is a move too.
-    const target = moveTarget(withPendingMoves(board, waiting), taskId, place);
+    const shown = withPendingMoves(board, pendingDrops(queryClient, address));
+    const target = moveTarget(shown, taskId, place);
     // Where it stands already, maybe because somebody else has put it where the user wants it.
     if ('skip' in target && target.skip === 'same') return;
     const told = findBoardTask(board, taskId);
-    // Whether somebody else has changed the card since it was picked up. It also leaves its column
-    // when an earlier move of this tab fails, and has a new position when one is answered.
-    const isTakenAway =
-      drag.leftColumn &&
-      !(told?.task.version === drag.version && told.task.position === drag.position);
-    const isOwnMove =
-      waiting.some((other) => other.taskId === taskId) ||
-      answers.some((answer) => answer?.id === taskId && answer.position === told?.task.position);
-    // A new order inside the old column matters only to a drop into that column: a move to another
-    // one takes nothing back.
-    const isReordered =
-      told?.columnId === place.columnId && told.task.position !== drag.position && !isOwnMove;
+    const drop = {
+      ...address,
+      taskId,
+      taskKey,
+      place,
+      version: told?.task.version ?? version,
+      from: { columnId: told?.columnId ?? '', position: told?.task.position ?? '' },
+    };
+    const refuse = (reason: MoveFailureReason) => {
+      setOutcomes((known) => withFailures(withNewMove(known, drop), [drop], reason));
+    };
     // The user chose a place for a card they saw elsewhere, or next to one that has left: do not
     // override the other change.
-    if (!told || 'skip' in target || isTakenAway || isReordered) {
-      const failed = { ...address, taskId, taskKey, place };
-      setOutcomes((known) => withFailures(known, [failed], CHANGED_MEANWHILE));
+    if (!told || 'skip' in target || isTaken(told)) {
+      refuse(conflictReason(queryClient, { ...drop, version }));
       void readAgain(address);
       return;
     }
-    const { version } = told.task;
-    const drop = { ...address, taskId, taskKey, place, version, stamp: getSessionStamp() };
+    // Now, not at its turn: by then the connection may be back, and the move would go out later.
+    if (!onlineManager.isOnline()) {
+      refuse(NO_ANSWER);
+      return;
+    }
     setOutcomes((known) => withNewMove(known, drop));
-    mutate(drop);
+    mutate({ ...drop, stamp: getSessionStamp() });
+  };
+
+  const move = (drag: Omit<TaskDragData, 'boardId'>, place: DropPlace) => {
+    const { taskId, version, position, leftColumn } = drag;
+    send(drag, place, ({ task, columnId }) => {
+      // It also leaves its column when an earlier move of this tab fails, and has a new position
+      // when one is answered.
+      const isTakenAway = leftColumn && !(task.version === version && task.position === position);
+      // A new order inside the old column matters only to a drop into that column: a move to
+      // another one takes nothing back.
+      const isReordered =
+        columnId === place.columnId && task.position !== position && !isOwnPlace(taskId, version);
+      return isTakenAway || isReordered;
+    });
   };
 
   const failures = outcomes.failures.filter((failure) => isSameBoard(failure, address));
@@ -167,12 +251,17 @@ export function useMoveTask(workspaceSlug: string, projectKey: string, readBoard
       // One that stands there by now is not sent again.
       withoutFailures(withBoardRead(known, address, board), (failure) => again.includes(failure)),
     );
-    for (const { taskId, taskKey, place } of again) {
+    for (const failure of again) {
+      const { taskId, place, version, from } = failure;
       const shown = withPendingMoves(board, pendingDrops(queryClient, address));
-      const { position = '', version = 0 } = findBoardTask(board, taskId)?.task ?? {};
-      move(
-        { taskId, taskKey, position, version, leftColumn: false },
+      // The place was chosen for a card that stood elsewhere: the user has to choose again. A new
+      // title takes nothing back.
+      send(
+        failure,
         placeStillThere(shown, { taskId, place }),
+        ({ task, columnId }) =>
+          !(columnId === from.columnId && task.position === from.position) &&
+          !isOwnPlace(taskId, version),
       );
     }
   };

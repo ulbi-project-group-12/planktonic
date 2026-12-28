@@ -1,8 +1,11 @@
+import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
 import { delay, HttpResponse, http } from 'msw';
 import type { BoardResponse, MoveTaskRequest } from '@app/contracts';
 import { useBoard } from '@/entities/task';
-import { startApiMocks } from '@/shared/api-mocks';
+import { mockMoveTask, startApiMocks } from '@/shared/api-mocks';
+import { Button } from '@/shared/ui';
+import { Toaster } from '@/shared/ui/toast';
 import { KanbanBoard } from './kanban-board';
 
 const base = [
@@ -99,13 +102,32 @@ function LiveBoard({ workspaceSlug, projectKey }: { workspaceSlug: string; proje
   ) : null;
 }
 
+/** The page of the board, which can be left while moves are on their way. */
+function LeavableBoard(props: { workspaceSlug: string; projectKey: string }) {
+  const [isOpen, setIsOpen] = useState(true);
+  return (
+    <div className="flex flex-col items-start gap-4">
+      <Button
+        variant="secondary"
+        onClick={() => {
+          setIsOpen(!isOpen);
+        }}
+      >
+        {isOpen ? 'Leave the board' : 'Open the board'}
+      </Button>
+      {isOpen ? <LiveBoard {...props} /> : null}
+      <Toaster />
+    </div>
+  );
+}
+
 /**
  * Drag the cards: the server takes 2 seconds, moves WEB-4, fails on WEB-7 and answers that
- * somebody else has changed WEB-2.
+ * somebody else has changed WEB-2. A move that fails after the board was left is told in a toast.
  */
 export const SlowServer: Story = {
   render: ({ workspaceSlug, projectKey }) => (
-    <LiveBoard workspaceSlug={workspaceSlug} projectKey={projectKey} />
+    <LeavableBoard workspaceSlug={workspaceSlug} projectKey={projectKey} />
   ),
   loaders: [
     async () => {
@@ -119,24 +141,13 @@ export const SlowServer: Story = {
           http.post<{ taskKey: string }, MoveTaskRequest>(
             '*/api/workspaces/:slug/projects/:key/tasks/:taskKey/move',
             async ({ params, request }) => {
-              const { toColumnId, beforeId, version } = await request.json();
+              const body = await request.json();
               await delay(2000);
               if (params.taskKey === 'WEB-7') return refuse(503, 'server.internal');
-              const cards = current.columns.flatMap(({ tasks }) => tasks);
-              const card = cards.find(({ key }) => key === params.taskKey);
-              if (!card || params.taskKey === 'WEB-2') return refuse(409, 'task.version_conflict');
-              const before = cards.find(({ id }) => id === beforeId);
-              const position = before ? `${before.position}V` : 'Zz';
-              const moved = { ...card, position, version: version + 1 };
-              current = {
-                columns: current.columns.map((column) => {
-                  const tasks = column.tasks.filter(({ id }) => id !== card.id);
-                  if (column.id !== toColumnId) return { ...column, tasks };
-                  const slot = tasks.findIndex(({ id }) => id === beforeId) + 1;
-                  return { ...column, tasks: tasks.toSpliced(slot, 0, moved) };
-                }),
-              };
-              return HttpResponse.json({ ...moved, column: { id: toColumnId } });
+              const done = mockMoveTask(current, params.taskKey, body);
+              if (!done || params.taskKey === 'WEB-2') return refuse(409, 'task.version_conflict');
+              current = done.board;
+              return HttpResponse.json(done.answer);
             },
           ),
         ],

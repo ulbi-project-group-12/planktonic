@@ -129,6 +129,7 @@ export function DraggableTask({
     // The first item also covers the space under the column header: a drop there is the start.
     <li
       ref={itemRef}
+      data-task-id={taskId}
       className={cn('group/card relative -mx-3 px-3 py-1 first:-mt-2 first:pt-3', className)}
     >
       <TaskBoardCard {...card} ref={ref} aria-busy={pending || undefined} />

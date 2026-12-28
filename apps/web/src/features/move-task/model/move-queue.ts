@@ -6,6 +6,7 @@ import {
   getSessionStamp,
   getTaskMoveMutationKey,
   isAccessRefusal,
+  isApiError,
   taskMove,
 } from '@/shared/api';
 import { moveTarget } from '../lib/move-target';
@@ -14,6 +15,12 @@ import type { PlacedTask } from '../lib/pending-moves';
 export interface BoardAddress {
   slug: string;
   key: string;
+}
+
+/** Where the server has a card. */
+export interface ServerPlace {
+  columnId: string;
+  position: string;
 }
 
 /**
@@ -28,6 +35,8 @@ export interface Drop extends BoardAddress, PlacedTask {
    * of this card in the same queue raises it (`moveAnswered`).
    */
   version: number;
+  /** Where the card stood for the server then. Follows the user's own moves as the version does. */
+  from: ServerPlace;
   /** The session of the drop: no other one sends or shows it. */
   stamp: string;
 }
@@ -119,10 +128,33 @@ export function loadedBoard(
   return withAnswers(read.data, answers);
 }
 
+/** A gateway gave up waiting: the api may have gone on. */
+const GATEWAY_STATUSES = [502, 504];
+
+/**
+ * The moves of a card whose fate is unknown: the server may have done them and only the answer was
+ * lost. Kept for some minutes, as every ended mutation.
+ */
+export function unansweredMoves(
+  queryClient: QueryClient,
+  { taskId, ...address }: BoardAddress & { taskId: string },
+): Drop[] {
+  const failed = queryClient
+    .getMutationCache()
+    .findAll({ ...boardMoves(address), status: 'error' }) as unknown as Move[];
+  return failed.flatMap(({ state: { error, variables } }) =>
+    variables?.taskId === taskId && (!isApiError(error) || GATEWAY_STATUSES.includes(error.status))
+      ? variables
+      : [],
+  );
+}
+
 /** Later moves of the card were dropped on top of this one, so they follow its version. */
 export function moveAnswered(queryClient: QueryClient, drop: Drop, answer: MoveTaskResponse): void {
   for (const waiting of pendingDrops(queryClient, drop)) {
-    if (waiting.taskId === drop.taskId) waiting.version = answer.version;
+    if (waiting.taskId !== drop.taskId) continue;
+    waiting.version = answer.version;
+    waiting.from = { columnId: answer.column.id, position: answer.position };
   }
 }
 
