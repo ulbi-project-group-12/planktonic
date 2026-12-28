@@ -1,6 +1,6 @@
 'use client';
 
-import { GROUP_CONVERSATION_MAX_OTHER_PARTICIPANTS } from '@app/contracts';
+import { type DirectMessagePeer, GROUP_CONVERSATION_MAX_OTHER_PARTICIPANTS } from '@app/contracts';
 import { Plus } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -18,8 +18,16 @@ import { Alert, Button, Checkbox, Modal, Spinner, Typography } from '@/shared/ui
 import { toast } from '@/shared/ui/toast';
 import { earlierGroupId, groupAttempts, isSamePeople } from '../model/group-attempts';
 
-/** As many names as say which group it is; the list of people would push the action out of sight. */
+/** Enough names to say which group it is: more would push the action out of sight. */
 const MAX_NAMES = 3;
+const MAX_NAMES_LENGTH = 40;
+
+function shortNames(participants: readonly DirectMessagePeer[] | undefined): string {
+  const names = Array.from(groupConversationTitle(participants?.slice(0, MAX_NAMES), ''));
+  const isCut = names.length > MAX_NAMES_LENGTH || (participants?.length ?? 0) > MAX_NAMES;
+  const text = names.slice(0, MAX_NAMES_LENGTH).join('').trimEnd();
+  return isCut ? `${text}…` : text;
+}
 
 /**
  * The «new group conversation» button and its window.
@@ -55,6 +63,8 @@ export function CreateGroupConversation({ workspaceSlug }: { workspaceSlug: stri
   const peopleFailed = members.isError || me.isError;
   const selectionValid =
     selectedIds.length >= 2 && selectedIds.length <= GROUP_CONVERSATION_MAX_OTHER_PARTICIPANTS;
+  // A closed window stays for its animation, and a press in it must not make another group.
+  const canSubmit = open && !creating && !peopleFailed && selectionValid;
   // A group of other people than the chosen ones may exist. Unknown until the people are read.
   const isEdited =
     candidates.length > 0 && unanswered.some((people) => !isSamePeople(selectedIds, people));
@@ -89,7 +99,7 @@ export function CreateGroupConversation({ workspaceSlug }: { workspaceSlug: stri
     isApiError(error) ? errorText(error) : tCommon('errors.network');
 
   async function submit() {
-    if (creating || peopleFailed || !selectionValid) return;
+    if (!canSubmit) return;
     const pathname = window.location.pathname;
     const outcome = await groupAttempts.run(workspaceSlug, selectedIds, (clientRequestId) =>
       create.mutateAsync({ userIds: selectedIds, clientRequestId }),
@@ -151,10 +161,8 @@ export function CreateGroupConversation({ workspaceSlug }: { workspaceSlug: stri
   function keyUsedText() {
     if (earlierId === null) return t('left');
     const group = groups.data?.find(({ channelId }) => channelId === earlierId);
-    const names = groupConversationTitle(group?.participants.slice(0, MAX_NAMES), '');
-    if (names === '') return t('earlier');
-    const hasMore = (group?.participants.length ?? 0) > MAX_NAMES;
-    return t('earlierWith', { names: hasMore ? `${names}…` : names });
+    const names = shortNames(group?.participants);
+    return names === '' ? t('earlier') : t('earlierWith', { names });
   }
 
   return (
@@ -177,7 +185,7 @@ export function CreateGroupConversation({ workspaceSlug }: { workspaceSlug: stri
         primaryAction={{
           // The same label while it waits: another width would move Cancel.
           label: t('create'),
-          disabled: creating || peopleFailed || !selectionValid,
+          disabled: !canSubmit,
           onClick: () => {
             void submit();
           },

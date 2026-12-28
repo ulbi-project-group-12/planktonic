@@ -88,3 +88,5 @@ export {
   startTestSession,
   testRefreshOutage,
 } from './late-answer';
+
+export { holdExitAnimation } from './exit-animation';

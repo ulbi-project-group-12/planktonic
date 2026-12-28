@@ -14,8 +14,8 @@ const people = names.map((name, index) => ({
   name,
 }));
 
-/** The answers to the creations of a story, in turn; the last one repeats. */
-const answering = (...answers: (() => Response)[]) => [
+/** `members`: who is in the group that exists. */
+const answeringIn = (members: typeof people, answers: (() => Response)[]) => [
   async () => {
     let asked = 0;
     await startApiMocks({
@@ -29,7 +29,7 @@ const answering = (...answers: (() => Response)[]) => [
           HttpResponse.json([
             {
               channelId: GROUP_ID,
-              participants: people.slice(0, 2).map((person) => ({ ...person, active: true })),
+              participants: members.map((person) => ({ ...person, active: true })),
               lastReadSeq: '0',
               unreadCount: 0,
               mentionCount: 0,
@@ -46,6 +46,8 @@ const answering = (...answers: (() => Response)[]) => [
     return {};
   },
 ];
+/** The answers to the creations of a story, in turn; the last one repeats. */
+const answering = (...answers: (() => Response)[]) => answeringIn(people.slice(0, 2), answers);
 const created = () => HttpResponse.json({ channelId: GROUP_ID }, { status: 201 });
 const lost = () => HttpResponse.error();
 const refused = (statusCode: number, code: string, more: object = {}) => {
@@ -129,6 +131,18 @@ export const EarlierExists: Story = {
 };
 
 export const EarlierExistsRussian: Story = { ...EarlierExists, globals: { locale: 'ru' } };
+
+/** People with long names: the link stays in sight. */
+export const EarlierExistsLongNamesRussian: Story = {
+  ...EarlierExistsRussian,
+  loaders: answeringIn(
+    people.slice(0, 4).map((person) => ({
+      ...person,
+      name: `${person.name}-Maximiliana Konstantinopolskaya-Rozhdestvenskaya`,
+    })),
+    [lost, keyUsed(GROUP_ID)],
+  ),
+};
 
 /** The group was created, and the reader has left it since. */
 export const AlreadyLeft: Story = {

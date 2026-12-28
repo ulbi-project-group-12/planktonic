@@ -60,15 +60,18 @@ export function createAttemptStore<Content>(keyUsedCode: string) {
   const store = createStore<Readonly<Record<string, Attempt | undefined>>>()(() => ({}));
   /** The forms on screen. */
   const shown = new Set<string>();
-  /** When an id last ended with `keyUsed`, by `performance.now()`: outlives the closed form. */
-  const keyUsedAt = new Map<string, number>();
+  /**
+   * When the key of an id was last used up (`created` or `keyUsed`), by `performance.now()`: from then
+   * on a press makes another thing. Outlives the closed form.
+   */
+  const settledAt = new Map<string, number>();
 
   let session = getSessionStamp();
   sessionStore.subscribe(() => {
     if (session === getSessionStamp()) return;
     session = getSessionStamp();
     store.setState({}, true);
-    keyUsedAt.clear();
+    settledAt.clear();
   });
 
   const get = (id: string): Attempt | undefined => store.getState()[id];
@@ -103,9 +106,9 @@ export function createAttemptStore<Content>(keyUsedCode: string) {
 
     /**
      * Sends `content`. `null` when there is nothing to tell: a request of `id` is already on its way,
-     * the last one has only just ended with `keyUsed` (from then on a press makes a separate thing,
-     * and the second press of a double click must not), or the session has ended meanwhile. `send`
-     * must come to an end (`withinTime`).
+     * the last one has only just ended with `created` or `keyUsed` (from then on a press makes a
+     * separate thing, and the second press of a double click must not), or the session has ended
+     * meanwhile. `send` must come to an end (`withinTime`).
      */
     async run<Created>(
       id: string,
@@ -114,7 +117,7 @@ export function createAttemptStore<Content>(keyUsedCode: string) {
     ): Promise<CreateOutcome<Created> | null> {
       const earlier = get(id);
       if (earlier?.sending) return null;
-      if (performance.now() - (keyUsedAt.get(id) ?? -Infinity) < MOVED_PRESS_GUARD_MS) return null;
+      if (performance.now() - (settledAt.get(id) ?? -Infinity) < MOVED_PRESS_GUARD_MS) return null;
       const unanswered = earlier?.unanswered ?? [];
       const clientRequestId = earlier && unanswered.length > 0 ? earlier.clientRequestId : uuidv7();
       const attempt: Attempt = {
@@ -131,6 +134,8 @@ export function createAttemptStore<Content>(keyUsedCode: string) {
         if (navigator.onLine) {
           const created = await send(clientRequestId);
           if (sentIn !== getSessionStamp()) return null;
+          // Before the form can be pressed again: it may stay for a moment while it closes.
+          settledAt.set(id, performance.now());
           forget(id);
           return { status: 'created', created, isShown: shown.has(id) };
         }
@@ -139,7 +144,7 @@ export function createAttemptStore<Content>(keyUsedCode: string) {
       } catch (error) {
         if (sentIn !== getSessionStamp()) return null;
         failure = failureOf(error, keyUsedCode);
-        if (failure.status === 'keyUsed') keyUsedAt.set(id, performance.now());
+        if (failure.status === 'keyUsed') settledAt.set(id, performance.now());
       }
       const inDoubt = { lost: [...unanswered, content], refused: unanswered, keyUsed: [] };
       store.setState({

@@ -10,6 +10,7 @@ import { uuidv7 } from '@/shared/lib';
 import { SaveDecisionDialog } from './save-decision-dialog';
 import {
   holdAnswer,
+  holdExitAnimation,
   leaveFromAnotherTab,
   renderWithApi,
   startTestSession,
@@ -71,13 +72,13 @@ function useApi(status = 201) {
   return () => posted;
 }
 
-function renderDialog() {
+function renderDialog(sourceMessage = MESSAGE) {
   const onClose = vi.fn();
   renderWithApi(
     <SaveDecisionDialog
       workspaceSlug={SLUG}
       projectKey="WEB"
-      sourceMessage={MESSAGE}
+      sourceMessage={sourceMessage}
       isShown
       onClose={onClose}
     />,
@@ -137,7 +138,7 @@ describe('SaveDecisionDialog', () => {
   it('shows the server refusal and stays open', async () => {
     useApi(403);
     const user = userEvent.setup();
-    const { onClose } = renderDialog();
+    const { onClose } = renderDialog({ ...MESSAGE, id: uuidv7() });
 
     await screen.findByLabelText(/^Decision/);
     await user.click(screen.getByRole('button', { name: 'Save decision' }));
@@ -163,7 +164,7 @@ describe('an answer after the session ended', () => {
       <SaveDecisionDialog
         workspaceSlug={SLUG}
         projectKey="WEB"
-        sourceMessage={MESSAGE}
+        sourceMessage={{ ...MESSAGE, id: uuidv7() }}
         isShown
         onClose={vi.fn()}
       />,
@@ -492,6 +493,47 @@ describe('saving again after a lost answer (UL-1037)', () => {
     expect(dialog.title()).toHaveValue('Use PostgreSQL');
     expect(screen.queryByText('Couldn’t save the decision')).not.toBeInTheDocument();
     expect(api.titles()).toEqual([]);
+  });
+
+  it('ignores a press right after the save, also in a window opened again', async () => {
+    const api = useDecisionsApi([]);
+    const dialog = openDialog();
+    // The clock stands still: a slow machine must not run past the guard.
+    const now = performance.now();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(now);
+    onTestFinished(() => {
+      clock.mockRestore();
+    });
+    await dialog.save();
+    await dialog.closed();
+    await dialog.reopen();
+    await dialog.save();
+    expect(dialog.queryClient.isMutating()).toBe(0);
+    expect(api.sent).toHaveLength(1);
+    // Later it is a separate decision, made on purpose.
+    clock.mockReturnValue(now + 1_000);
+    await dialog.save();
+    await dialog.closed();
+    expect(api.sent).toHaveLength(2);
+  });
+
+  it('cannot be submitted while the window closes', () => {
+    holdExitAnimation();
+    const window = (isShown: boolean) => (
+      <SaveDecisionDialog
+        workspaceSlug={SLUG}
+        projectKey="WEB"
+        sourceMessage={MESSAGE}
+        isShown={isShown}
+        onClose={vi.fn()}
+      />
+    );
+    const { rerender } = renderWithApi(window(true), { locale: 'en' });
+    const button = screen.getByRole('button', { name: 'Save decision' });
+    expect(button).toBeEnabled();
+    rerender(window(false));
+    expect(button).toBeInTheDocument();
+    expect(button).toBeDisabled();
   });
 
   it('leaves the window of another message alone', async () => {

@@ -1,11 +1,12 @@
 import { onlineManager } from '@tanstack/react-query';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import {
   holdAnswer,
+  holdExitAnimation,
   leaveFromAnotherTab,
   renderWithApi,
   startTestSession,
@@ -170,6 +171,7 @@ describe('creating a group conversation', () => {
     const page = show(api.slug);
     await page.open();
     await page.toggle('Boris', 'Ann');
+    const passTheGuard = stopClock();
     await page.create();
     await page.closed();
     expect(api.sent).toEqual([
@@ -178,6 +180,7 @@ describe('creating a group conversation', () => {
     expect(push).toHaveBeenCalledExactlyOnceWith(chat(api.slug, api.groupId(0)));
     expect(toast).not.toHaveBeenCalled();
 
+    passTheGuard();
     await page.open();
     expect(await page.box('Ann')).not.toBeChecked();
     await page.toggle('Ann', 'Boris');
@@ -185,6 +188,48 @@ describe('creating a group conversation', () => {
     await page.closed();
     // The same people again, on purpose: another group.
     expect(api.made()).toHaveLength(2);
+  });
+
+  it.each([
+    ['at once', 0],
+    ['however long it takes to close', 5_000],
+  ])('makes one group for presses on a window that is closing, %s', async (_name, later) => {
+    holdExitAnimation();
+    const api = groupsApi();
+    const page = show(api.slug);
+    await page.open();
+    await page.toggle('Ann', 'Boris');
+    const button = screen.getByRole('button', { name: 'Create conversation' });
+    const now = performance.now();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(now);
+    onTestFinished(() => {
+      clock.mockRestore();
+    });
+    await page.create();
+    await waitFor(() => {
+      expect(button.closest('[role="dialog"]')).toHaveAttribute('data-state', 'closed');
+    });
+    clock.mockReturnValue(now + later);
+    // Still in the page, as during the animation in a browser.
+    expect(button).toBeInTheDocument();
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    await waitFor(() => {
+      expect(page.view.queryClient.isMutating()).toBe(0);
+    });
+    expect(api.sent).toHaveLength(1);
+  });
+
+  it('sends nothing from a window that was cancelled and is closing', async () => {
+    holdExitAnimation();
+    const api = groupsApi();
+    const page = show(api.slug);
+    await page.open();
+    await page.toggle('Ann', 'Boris');
+    const button = screen.getByRole('button', { name: 'Create conversation' });
+    await page.cancel();
+    expect(button).toBeInTheDocument();
+    expect(button).toBeDisabled();
   });
 
   it('says why it was refused, and forgets a refusal that was seen', async () => {
@@ -299,6 +344,28 @@ describe('creating again after a lost answer (UL-1038)', () => {
     expect(api.made()).toEqual(['Ann, Boris']);
     await page.open();
     expect(await page.box('Vera')).not.toBeChecked();
+  });
+
+  it.each([
+    ['long names', 2, 'A'.repeat(30), /It is with A{30}, A{8}…\. A new one/],
+    ['more than three names', 4, 'Al', /It is with Al, Al, Al…\. A new one/],
+  ])('cuts %s, so that the link to the group stays in sight', async (_case, count, name, text) => {
+    const { api, page } = await chooseOthersAfterLoss();
+    const participants = ['a1', 'a2', 'a3', 'a4'].slice(0, count).map((end) => ({
+      userId: `0197a000-0000-7000-8000-0000000000${end}`,
+      name,
+      active: true,
+    }));
+    const group = {
+      channelId: api.groupId(0),
+      participants,
+      lastReadSeq: '0',
+      unreadCount: 0,
+      mentionCount: 0,
+    };
+    server.use(http.get(api.path, () => HttpResponse.json([group])));
+    await page.create();
+    expect(await screen.findByText(text)).toBeVisible();
   });
 
   it('makes a separate group only on a new press, not on a double click', async () => {
