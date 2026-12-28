@@ -214,7 +214,17 @@
     "cancel": "Cancel",
     "delete": "Delete",
     "actionFailed": "That did not work",
-    "noFiles": "Files cannot be scheduled: send them now or remove them first."
+    "noFiles": "Files cannot be scheduled: send them now or remove them first.",
+    "sentKept": "Already sent. Your text is here.",
+    "goneKept": "No longer scheduled. Your text is here.",
+    "goneTitle": "Not saved: the message is no longer scheduled",
+    "goneText": "Your text is still under “Scheduled”: copy it there.",
+    "unknownKept": "The list is not loaded. Your text is here.",
+    "keptButton": "Unsaved text",
+    "copy": "Copy",
+    "discard": "Discard text",
+    "changedElsewhere": "The scheduled message was changed elsewhere",
+    "changedText": "Now it says: “{text}”. Save again to replace it."
   },
   "typing": {
     "one": "{name} is typing…",
@@ -234,7 +244,14 @@
       "overwrite": "Save my text over it",
       "latestFailed": "Couldn't load the latest saved version.",
       "retryLatest": "Load again"
-    }
+    },
+    "notSaved": "Your edit was not saved",
+    "unconfirmed": "Could not confirm that your edit was saved",
+    "textKept": "Your text is still there: go back to the channel to finish it.",
+    "closed": "The message is no longer there, so your edit was closed",
+    "copyText": "Copy my text",
+    "copied": "Text copied",
+    "copyFailed": "Could not copy the text. Select it and copy it by hand."
   },
   "connection": {
     "banner": {

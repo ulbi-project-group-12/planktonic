@@ -1411,11 +1411,14 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
       expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
       expect(note()).toBeNull();
       showMessageOf(USER);
+      // The open edit cannot be saved any more; its text can be taken along (UL-1040).
+      expect(await screen.findByText('Already sent. Your text is here.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Copy' })).toBeEnabled();
+      await user.click(screen.getByRole('button', { name: 'Discard text' }));
       await waitFor(() => {
         expect(note()).toBeInTheDocument();
       });
-      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
-      await user.click(screen.getByRole('button', { name: 'Cancel' }));
       for (const name of ['Send now', 'Reschedule', 'Edit']) {
         expect(screen.getByRole('button', { name })).toBeDisabled();
       }

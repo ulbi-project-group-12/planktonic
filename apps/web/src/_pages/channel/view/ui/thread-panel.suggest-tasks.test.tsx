@@ -62,8 +62,6 @@ function renderPanel(
       canModerate={false}
       suggestTasksIn={suggestTasksIn}
       isPrivate={isPrivate}
-      editing={null}
-      onEditChange={() => undefined}
     />,
   );
   // What the sidebar has loaded.

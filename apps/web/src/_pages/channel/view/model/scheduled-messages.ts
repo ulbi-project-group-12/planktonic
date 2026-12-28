@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { type InfiniteData, useQueryClient } from '@tanstack/react-query';
+import { type InfiniteData, type QueryClient, useQueryClient } from '@tanstack/react-query';
 import {
   SCHEDULED_MESSAGE_MAX_DAYS_AHEAD,
   SCHEDULED_MESSAGES_CHANGED_EVENT,
@@ -14,6 +14,7 @@ import {
   registerCatchUp,
   RequestTimeoutError,
   scheduledMessagesCreate,
+  type ScheduledMessagesList200,
   scheduledMessagesList,
   useAuthMe,
   useScheduledMessagesCreate,
@@ -28,6 +29,8 @@ import { classifySendError, keyOf, OfflineError } from './outgoing-messages';
 
 /** How long a check of a scheduling whose answer was lost may take. */
 const CHECK_TIMEOUT_MS = 5_000;
+/** The same for the look at the list before an edit is saved: the author waits for it with the text. */
+const SAVE_CHECK_TIMEOUT_MS = 2_000;
 const SCHEDULE_TIMEOUT_MS = 30_000;
 
 /**
@@ -194,6 +197,29 @@ export function mayBeScheduled(error: unknown, inDoubt: boolean): boolean {
   return inDoubt && getApiErrorCode(error)?.code !== 'message.client_msg_id_reused';
 }
 
+type ScheduledList = readonly ScheduledMessageResponse[];
+
+/**
+ * The channel's lists that tell what is stored now: one read for this, and the one on screen when it
+ * has come during that read, for either may be the newer, or when that read failed or took too long.
+ */
+export async function readScheduledNow(
+  queryClient: QueryClient,
+  channelId: string,
+): Promise<ScheduledList[]> {
+  const queryKey = getScheduledMessagesListQueryKey({ channelId });
+  const updates = () => queryClient.getQueryState(queryKey)?.dataUpdateCount ?? 0;
+  const before = updates();
+  const read = await withinTime(SAVE_CHECK_TIMEOUT_MS, (signal) =>
+    scheduledMessagesList({ channelId }, { signal }),
+  ).catch(() => null);
+  const isOnScreenNewer = read === null || updates() !== before;
+  const onScreen = isOnScreenNewer
+    ? queryClient.getQueryData<ScheduledMessagesList200>(queryKey)
+    : undefined;
+  return [onScreen, read].flatMap((list) => (list ? [list.scheduledMessages] : []));
+}
+
 /**
  * Looks for a scheduling whose answer was lost in the author's list, read now: a cached one may be
  * older than the request. `undefined` proves nothing: the read may have failed, the request may
@@ -241,7 +267,10 @@ export async function askForScheduled(
 
 export function useUpdateScheduledMessage(channelId: string) {
   const invalidate = useInvalidateScheduled(channelId);
-  return useScheduledMessagesUpdate({ mutation: { onSettled: invalidate } });
+  // As `useScheduleMessage`: a paused one would go out behind the author's back.
+  return useScheduledMessagesUpdate({
+    mutation: { networkMode: 'always', onSettled: invalidate },
+  });
 }
 
 /** The message itself reaches the feed as `message:new`, like any send. */

@@ -1549,6 +1549,8 @@ export function useEditMessage(callbacks: EditMessageCallbacks = {}) {
   const queryClient = useQueryClient();
   return useMessagesUpdate({
     mutation: {
+      // Offline it fails at once: a paused one would lock the editor and go out by itself later.
+      networkMode: 'always',
       onMutate: () => getSessionStamp(),
       onSuccess: async (message, variables, stamp) => {
         if (await replaceMessageInCache(queryClient, variables.channelId, message, stamp)) {
@@ -1598,6 +1600,16 @@ export function useDeleteMessage(callbacks: DeleteMessageCallbacks = {}) {
       },
     },
   });
+}
+
+/** The cached copy of a message of the feed, live events included. */
+export function getCachedMessage(
+  queryClient: QueryClient,
+  channelId: string,
+  messageId: string,
+): MessageResponse | null {
+  const data = queryClient.getQueryData<ChannelMessagesData>(messagesQueryKey(channelId));
+  return data?.pages.flatMap((page) => page.messages).find(({ id }) => id === messageId) ?? null;
 }
 
 /**

@@ -608,6 +608,8 @@ export function useSendReply() {
 export function useEditReply() {
   const queryClient = useQueryClient();
   return useMutation({
+    // As `useEditMessage`: a paused one would go out even after its edit was cancelled.
+    networkMode: 'always',
     mutationFn: async (variables: {
       channelId: string;
       rootId: string;
@@ -624,6 +626,17 @@ export function useEditReply() {
       applyAnswer(queryClient, channelId, reply, stamp);
     },
   });
+}
+
+/** The cached copy of a reply, live events included. */
+export function getCachedReply(
+  queryClient: QueryClient,
+  channelId: string,
+  rootId: string,
+  replyId: string,
+): ThreadReplyResponse | null {
+  const data = queryClient.getQueryData<ThreadData>(threadQueryKey(channelId, rootId));
+  return data?.pages.flatMap((page) => page.replies).find(({ id }) => id === replyId) ?? null;
 }
 
 /** Deletes a reply; the tombstone keeps its place (and its `threadSeq`) in the thread. */

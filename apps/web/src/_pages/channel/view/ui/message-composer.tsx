@@ -171,7 +171,7 @@ export function MessageComposer({
     clear: clearUploads,
   } = useFileUploads({ channelId }, undefined, { max: MESSAGE_ATTACHMENTS_MAX });
   // How many files of the last pick or drop did not fit into the message (UL-867), per channel:
-  // the composer is not remounted when the channel changes.
+  // the app remounts the page for another channel, but nothing here relies on it.
   const [skipped, setSkipped] = useState({ channelId, count: 0, pick: 0 });
   // Not over an empty list: a channel left and opened again has no files any more.
   const skippedCount = skipped.channelId === channelId && uploads.length > 0 ? skipped.count : 0;
@@ -193,8 +193,8 @@ export function MessageComposer({
   // A thread reply carries no files (UL-242), so a composer with its own send shows no file UI.
   const filesAllowed = onSubmitMessage === undefined;
   const mentionPicks = useComposerMentions(draftKey);
-  // The caret as of the last change or selection, per draft: the composer is not remounted
-  // when the channel changes.
+  // The caret as of the last change or selection, per draft: a composer that is
+  // given another one must not take it over.
   const [caret, setCaret] = useState<{ key: string; position: number } | null>(null);
   // The `@` whose list was closed with Escape: it stays closed until another `@` is typed.
   const [dismissed, setDismissed] = useState<{ key: string; start: number } | null>(null);
@@ -415,7 +415,7 @@ export function MessageComposer({
   const closeQuestion = () => {
     setQuestion((asked) => ({ ...asked, isShown: false }));
   };
-  // The composer is not remounted when the channel changes: the question must not come back with it.
+  // The question belongs to its draft: a composer that is given another one closes it for good.
   const [questionKey, setQuestionKey] = useState(draftKey);
   if (questionKey !== draftKey) {
     setQuestionKey(draftKey);

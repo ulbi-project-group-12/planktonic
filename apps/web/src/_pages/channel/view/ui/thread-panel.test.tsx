@@ -13,7 +13,8 @@ import { createQueryClient, getSocket } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi } from '@/shared/lib/testing';
 import { applyReply, applyThreadRoot, catchUpThread, threadQueryKey } from '../model/thread';
-import { type ReplyEdit, ThreadPanel } from './thread-panel';
+import { resetComposerDrafts } from '../model/composer-drafts';
+import { ThreadPanel } from './thread-panel';
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
 const ROOT = '00000000-0000-7000-8000-000000000003';
@@ -68,10 +69,9 @@ function serveThread(total: number, failFrom = Infinity) {
   return asked;
 }
 
-/** The panel under its owner, which keeps the edit while "Toggle panel" closes it. */
+/** The panel, which "Toggle panel" closes and opens anew. */
 function Host({ targetReplyId }: { targetReplyId: string | null }) {
   const [open, setOpen] = useState(true);
-  const [editing, setEditing] = useState<ReplyEdit | null>(null);
   return (
     <>
       <button
@@ -95,8 +95,6 @@ function Host({ targetReplyId }: { targetReplyId: string | null }) {
             people: [{ userId: AUTHOR, name: 'Boris' }],
             offerHere: false,
           }}
-          editing={editing}
-          onEditChange={setEditing}
         />
       ) : null}
     </>
@@ -112,6 +110,7 @@ const LINK_NOT_FOUND =
 let scrollIntoView: MockInstance;
 
 beforeEach(() => {
+  resetComposerDrafts();
   (Element.prototype as { scrollIntoView?: () => void }).scrollIntoView ??= () => undefined;
   scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView');
 });
@@ -371,9 +370,10 @@ describe('ThreadPanel: a linked reply (UL-841)', () => {
     };
     await user.click(save());
     await saved(1);
-    // The panel opened anew does not know of the save in flight, so a second one can overtake it.
-    await toggle(user);
-    await toggle(user);
+    // An edit cancelled during its save and begun anew has a save of its own, which can overtake it.
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await openMenu(user, (await screen.findByText('@Boris')).closest('article'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }));
     await user.click(await screen.findByRole('button', { name: 'Save' }));
     await saved(2);
     const reopened = screen.getByRole('textbox', { name: 'Edit message' });

@@ -27,19 +27,63 @@ import {
   useUpdateScheduledMessage,
 } from '../model/scheduled-messages';
 import { useIsKeyPublished } from '../model/composer-drafts';
+import { useCopyTypedText } from '../model/edit-notices';
 import {
-  decodeMentions,
-  encodeMentions,
-  keepPresentPicks,
-  type MentionPick,
-} from '../model/mention-input';
+  bodyOf,
+  getScheduledEdit,
+  nextKeptId,
+  type ScheduledEdits,
+  setScheduledEdit,
+  useScheduledEdits,
+} from '../model/kept-texts';
+import { decodeMentions, keepPresentPicks } from '../model/mention-input';
+import { useSaveScheduledEdit } from '../model/scheduled-editing';
 import { ScheduleTimeDialog } from './schedule-time-dialog';
+
+/**
+ * Where the message of a row is: in the list; not in it any more (sent or deleted), so only its edit is
+ * left; or nobody knows, while there is no list: it is loading or could not be loaded.
+ */
+type RowPlace = 'listed' | 'left' | 'unknown';
+
+interface PanelRow {
+  item: ScheduledMessageResponse;
+  place: RowPlace;
+}
+
+/**
+ * The list with the messages that have left it while their text was being edited, each in the place
+ * it had: the server orders the list by time, then by id.
+ */
+function withKeptEdits(
+  list: readonly ScheduledMessageResponse[] | undefined,
+  edits: ScheduledEdits,
+): PanelRow[] {
+  const rows: PanelRow[] = (list ?? []).map((item) => ({
+    item,
+    place: edits[item.id]?.isGone ? 'left' : 'listed',
+  }));
+  const isBefore = (a: ScheduledMessageResponse, b: ScheduledMessageResponse) =>
+    a.sendAt === b.sendAt ? a.id < b.id : Date.parse(a.sendAt) < Date.parse(b.sendAt);
+  for (const { item, isGone } of Object.values(edits)) {
+    if (list?.some(({ id }) => id === item.id)) continue;
+    const next = rows.findIndex((row) => isBefore(item, row.item));
+    rows.splice(next === -1 ? rows.length : next, 0, {
+      item,
+      place: list || isGone ? 'left' : 'unknown',
+    });
+  }
+  return rows;
+}
 
 /**
  * "Scheduled" of one channel (UL-201): the author's messages waiting for their time, each with
  * edit, move, send now and delete. Hidden while there are none. A failed one says why, in the
  * author's language, and stays until it is moved or deleted. A body shows its mentions as the feed
  * does (`@Name`, not `<@userId>`), and edits as the composer writes them.
+ *
+ * A text being edited is kept beside the drafts (UL-1040): it survives closing the list and another
+ * channel, and stays with a Copy button when its message has been sent or deleted meanwhile.
  */
 export function ScheduledMessagesPanel({
   workspaceSlug,
@@ -63,7 +107,11 @@ export function ScheduledMessagesPanel({
   }, [members.data, currentUserId]);
   const [open, setOpen] = useState(false);
   const items = list.data?.scheduledMessages ?? [];
-  if (items.length === 0) return null;
+  const edits = useScheduledEdits(channelId);
+  const rows = withKeptEdits(list.data?.scheduledMessages, edits);
+  // Closed with its last row: it must not open by itself with the next scheduled message.
+  if (open && rows.length === 0) setOpen(false);
+  if (rows.length === 0) return null;
   const failed = items.filter((item) => item.status === 'failed').length;
 
   return (
@@ -75,10 +123,11 @@ export function ScheduledMessagesPanel({
           variant="subtle"
           onClick={() => {
             setOpen(true);
+            if (list.isError) void list.refetch();
           }}
         >
           {failed > 0 ? <AlertCircle className="text-danger" /> : <CalendarClock />}
-          {t('listButton', { count: items.length })}
+          {items.length > 0 ? t('listButton', { count: items.length }) : t('keptButton')}
         </Button>
         {failed > 0 ? (
           <Typography size="caption" className="text-danger">
@@ -96,11 +145,12 @@ export function ScheduledMessagesPanel({
       >
         <MentionsProvider value={directory}>
           <ul className="flex flex-col divide-y divide-line">
-            {items.map((item) => (
+            {rows.map(({ item, place }) => (
               <ScheduledMessageItem
                 key={item.id}
                 channelId={channelId}
                 item={item}
+                place={place}
                 nameOf={directory.nameOf}
               />
             ))}
@@ -114,10 +164,12 @@ export function ScheduledMessagesPanel({
 function ScheduledMessageItem({
   channelId,
   item,
+  place,
   nameOf,
 }: {
   channelId: string;
   item: ScheduledMessageResponse;
+  place: RowPlace;
   nameOf: MentionDirectory['nameOf'];
 }) {
   const t = useTranslations('chat.schedule');
@@ -126,26 +178,53 @@ function ScheduledMessageItem({
   const update = useUpdateScheduledMessage(channelId);
   const sendNow = useSendScheduledMessageNow(channelId);
   const remove = useDeleteScheduledMessage(channelId);
-  const [editing, setEditing] = useState<string | null>(null);
-  // The mentions of the text being edited, so `@Name` goes back as `<@userId>` on save.
-  const [picks, setPicks] = useState<MentionPick[]>([]);
+  const edit = useScheduledEdits(channelId)[item.id] ?? null;
+  const copy = useCopyTypedText();
   const [moving, setMoving] = useState(false);
   const tComposer = useTranslations('chat.composer');
   // What Save sends: the decoded `@Name` turns back into the longer `<@userId>`, so the limit is
   // checked on that, not on the text in the box.
-  const encoded = editing === null ? '' : encodeMentions(editing, picks);
+  const encoded = edit === null ? '' : bodyOf(edit);
   const overLimit = encoded.length > MESSAGE_BODY_MAX_LENGTH;
   // Its key is a message of the channel already (UL-1039): it will not go out again, whatever is
   // written in it now, so only Delete is left.
   const isOut = useIsKeyPublished(channelId, item.clientMsgId);
-  const isLeftOver = useIsLeftOver(channelId, isOut);
+  const isListed = place === 'listed';
+  const isLeftOver = useIsLeftOver(channelId, isOut && isListed);
+  // Nothing written in it can go out any more: the text can only be taken along.
+  const isOver = isOut || place === 'left';
+  const isUnknown = place === 'unknown' && !isOut;
+  const isSaving = edit !== null && edit.saving !== null;
+  // Why it failed, as the list said last. The line keeps its room once the message has left the list:
+  // the buttons below stay under the finger (UL-836).
+  const failureNow = item.status === 'failed' ? (item.failureCode ?? 'server.internal') : null;
+  const [failure, setFailure] = useState(failureNow);
+  if (isListed && failure !== failureNow) setFailure(failureNow);
+  let note: string | null = null;
+  if (edit !== null && isOut) note = t('sentKept');
+  else if (edit !== null && place === 'left') note = t('goneKept');
+  else if (isUnknown) note = t('unknownKept');
+  else if (isLeftOver) note = t('isOut');
   const busy =
-    item.status === 'sending' || update.isPending || sendNow.isPending || remove.isPending;
+    (isListed && item.status === 'sending') ||
+    update.isPending ||
+    isSaving ||
+    sendNow.isPending ||
+    remove.isPending;
 
   const report = (error: unknown) => {
     toast({ palette: 'danger', title: t('actionFailed'), description: errorText(error) });
   };
   const id = { scheduledMessageId: item.id };
+
+  const patch = (change: Partial<NonNullable<typeof edit>>) => {
+    const current = getScheduledEdit(channelId, item.id);
+    if (current) setScheduledEdit(channelId, item.id, { ...current, ...change });
+  };
+  const closeEdit = () => {
+    setScheduledEdit(channelId, item.id, null);
+  };
+  const save = useSaveScheduledEdit(channelId, item.id, nameOf);
 
   return (
     <li className="flex flex-col gap-2 py-3" aria-busy={busy || undefined}>
@@ -156,7 +235,7 @@ function ScheduledMessageItem({
           <Typography
             size="caption"
             color="text-secondary"
-            className={cn('col-start-1 row-start-1', isLeftOver && 'invisible')}
+            className={cn('col-start-1 row-start-1', note !== null && 'invisible')}
           >
             {t('sendAt', {
               time: format.dateTime(new Date(item.sendAt), 'dateTime', {
@@ -164,79 +243,105 @@ function ScheduledMessageItem({
               }),
             })}
           </Typography>
-          {isLeftOver ? (
-            <Typography size="caption" color="text-secondary" className="col-start-1 row-start-1">
-              {t('isOut')}
-            </Typography>
-          ) : null}
+          {/* Always there: a live region that appears already filled is not reliably announced. */}
+          <Typography
+            as="span"
+            role="status"
+            size="caption"
+            color="text-secondary"
+            className="col-start-1 row-start-1"
+          >
+            {note}
+          </Typography>
         </span>
-        {item.status === 'sending' ? (
+        {isListed && item.status === 'sending' ? (
           <Typography size="caption" color="text-secondary">
             {t('sending')}
           </Typography>
         ) : null}
       </div>
-      {item.status === 'failed' ? (
-        <p role="alert" className="flex items-start gap-1.5 text-caption text-danger">
+      {failure !== null ? (
+        <p
+          role="alert"
+          className={cn(
+            'flex items-start gap-1.5 text-caption text-danger',
+            !isListed && 'invisible',
+          )}
+        >
           <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          {errorText({ code: item.failureCode ?? 'server.internal' })}
+          {errorText({ code: failure })}
         </p>
       ) : null}
-      {editing === null ? (
+      {edit === null ? (
         <Markdown content={item.body} className="wrap-anywhere" softBreaks mentions />
       ) : (
         <div className="flex flex-col gap-2">
           <Textarea
             aria-label={t('editLabel')}
-            value={editing}
+            value={edit.text}
             maxLength={MESSAGE_BODY_MAX_LENGTH}
             // Locked while saving: what is typed now would not be in the request it waits for.
-            disabled={update.isPending}
+            disabled={isSaving}
             aria-invalid={overLimit || undefined}
             onChange={(event) => {
-              setEditing(event.target.value);
-              setPicks(keepPresentPicks(event.target.value, picks));
+              const text = event.target.value;
+              patch({ text, picks: keepPresentPicks(text, edit.picks) });
             }}
           />
           <div className="flex gap-2">
             <Button
               type="button"
               size="s"
-              disabled={busy || isOut || overLimit || editing.trim() === ''}
+              // One button that changes what it does: both labels lie in one place, so that nothing
+              // moves when the time comes (UL-836).
+              disabled={
+                isOver ? isSaving : busy || isUnknown || overLimit || edit.text.trim() === ''
+              }
               onClick={() => {
-                update.mutate(
-                  { ...id, data: { body: encoded } },
-                  {
-                    onSuccess: () => {
-                      setEditing(null);
-                    },
-                    onError: report,
-                  },
-                );
+                void (isOver ? copy(edit.text) : save());
               }}
             >
-              {t('save')}
+              <span className="grid">
+                <span
+                  aria-hidden={isOver}
+                  className={cn('col-start-1 row-start-1', isOver && 'invisible')}
+                >
+                  {t('save')}
+                </span>
+                <span
+                  aria-hidden={!isOver}
+                  className={cn('col-start-1 row-start-1', !isOver && 'invisible')}
+                >
+                  {t('copy')}
+                </span>
+              </span>
             </Button>
-            <Button
-              type="button"
-              size="s"
-              variant="subtle"
-              disabled={update.isPending}
-              onClick={() => {
-                setEditing(null);
-              }}
-            >
-              {t('cancel')}
+            <Button type="button" size="s" variant="subtle" disabled={isSaving} onClick={closeEdit}>
+              {isOver ? t('discard') : t('cancel')}
             </Button>
+            {isUnknown ? (
+              // The last one: nothing moves, and no other button comes under the finger, when the list
+              // is there.
+              <Button
+                type="button"
+                size="s"
+                variant="subtle"
+                onClick={() => {
+                  void copy(edit.text);
+                }}
+              >
+                {t('copy')}
+              </Button>
+            ) : null}
           </div>
           {overLimit ? (
-            <p className="text-caption text-danger">
+            <p className={cn('text-caption text-danger', isOver && 'invisible')}>
               {tComposer('tooLong', { max: MESSAGE_BODY_MAX_LENGTH })}
             </p>
           ) : null}
         </div>
       )}
-      {editing === null ? (
+      {edit === null ? (
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
@@ -267,8 +372,14 @@ function ScheduledMessageItem({
             disabled={busy || isOut}
             onClick={() => {
               const decoded = decodeMentions(item.body, nameOf);
-              setPicks(decoded.picks);
-              setEditing(decoded.text);
+              setScheduledEdit(channelId, item.id, {
+                session: nextKeptId(),
+                item,
+                seen: [item.body],
+                isGone: false,
+                ...decoded,
+                saving: null,
+              });
             }}
           >
             {t('edit')}

@@ -44,6 +44,7 @@ import { firstUnreadPosition, readFeedPosition, type ReadingPosition } from '../
 import { useMarkRead } from '../model/use-mark-read';
 import { useWorkspace, useWorkspaceMembers } from '@/entities/workspace';
 import { getApiErrorCode, getSessionStamp, useApiErrorText, useAuthMe } from '@/shared/api';
+import { cn } from '@/shared/lib';
 import {
   Button,
   MentionsProvider,
@@ -395,12 +396,12 @@ export function ChannelMessages({
     );
     return { currentUserId, nameOf: (userId) => names.get(userId.toLowerCase()) };
   }, [members.data, currentUserId]);
-  // The inline edit lives here, not in the editor: the virtual list unmounts rows scrolled out of
-  // view and the feed may pass through its error state, and neither may lose the draft or the
-  // outcome of a save. Switching channels leaves the draft behind.
+  // The inline edit is kept beside the drafts, not in the editor: the virtual list unmounts rows
+  // scrolled out of view, the feed may pass through its error state, and another channel is another
+  // page. None of that may lose the text or the outcome of a save.
   const editing = useMessageEditing(channelId, mentionDirectory.nameOf);
   const editingId = editing.draft?.messageId;
-  const { close: closeEditor } = editing;
+  const { closeDeleted: closeEditor } = editing;
   const [deletingMessage, setDeletingMessage] = useState<MessageResponse | null>(null);
   // The message the create-task dialog is open for (UL-283); null while it is closed.
   const [taskSource, setTaskSource] = useState<MessageResponse | null>(null);
@@ -428,9 +429,9 @@ export function ChannelMessages({
   const [decisionSource, setDecisionSource] = useState<MessageResponse | null>(null);
   // The message the forward dialog is open for (UL-200); null while it is closed.
   const [forwardSource, setForwardSource] = useState<MessageResponse | null>(null);
-  // The feed is not remounted on a channel switch: a delete or a task draft chosen in the previous
-  // channel must not stay open here (the DELETE or the POST would go with the other channel's
-  // message id).
+  // The page is remounted on a channel switch. Should this feed ever get another `channelId` all the
+  // same, a delete or a task draft chosen in the previous channel must not stay open here (the DELETE
+  // or the POST would go with the other channel's message id).
   const [deletingIn, setDeletingIn] = useState(channelId);
   if (deletingIn !== channelId) {
     setDeletingIn(channelId);
@@ -1026,8 +1027,8 @@ export function ChannelMessages({
     editingId !== undefined &&
     confirmed.some((message) => message.id === editingId && message.deletedAt !== null);
   useEffect(() => {
-    if (editedDeleted) closeEditor();
-  }, [editedDeleted, closeEditor]);
+    if (editedDeleted) closeEditor(editingId);
+  }, [editedDeleted, editingId, closeEditor]);
 
   // The reader asked for the end (an own message, the "new messages" button): what they did in the
   // feed before that no longer explains its scrolls.
@@ -1692,7 +1693,7 @@ export function ChannelMessages({
   const renderFeedRow = (row: FeedRow) => {
     if (row.status === 'confirmed') {
       const message = row.message;
-      return editingId === message.id ? (
+      return editingId === message.id && !editing.isLeft ? (
         <div className="px-3 py-2">
           <MessageEditor editing={editing} />
         </div>
@@ -1846,6 +1847,7 @@ export function ChannelMessages({
   } else if (link.notice === 'failed') {
     feedStatusText = t(link.offline ? 'offlineHint' : 'loadFailed');
   }
+  const hasLeftEdit = editing.isLeft && !accessDenied;
   const feedStatusRegion = (
     <p role="status" aria-label={t('feedStatus')} className="sr-only">
       {feedStatusText}
@@ -1873,9 +1875,7 @@ export function ChannelMessages({
         }}
         onDeleted={(deleted) => {
           forgetPinnedMessage(queryClient, channelId, deleted.id);
-          if (editingId === deleted.id) {
-            editing.close();
-          }
+          closeEditor(deleted.id);
         }}
       />
       <ReactionPicker
@@ -1985,7 +1985,15 @@ export function ChannelMessages({
           list.scrollTop += delta;
         }}
       />
-      {feed}
+      <div className={cn('flex flex-1 flex-col', hasLeftEdit ? 'min-h-12' : 'min-h-0')}>{feed}</div>
+      {hasLeftEdit ? (
+        // Left here before going to another channel. Under the feed from the first render on, in
+        // whatever state the feed is: its row may be far from the place the channel opens at.
+        // Where the column is short (a phone with its keyboard), it gives way and the feed keeps a row.
+        <div className="flex min-h-0 flex-col border-t border-line px-3 py-2">
+          <MessageEditor editing={editing} />
+        </div>
+      ) : null}
       {dialogs}
     </MentionsProvider>
   );
@@ -2153,7 +2161,9 @@ export function ChannelMessages({
           </div>
         )}
       />
-      {editingId !== undefined && !confirmed.some((message) => message.id === editingId) ? (
+      {editingId !== undefined &&
+      !editing.isLeft &&
+      !confirmed.some((message) => message.id === editingId) ? (
         // The edited message left the loaded pages: the draft stays editable below the feed.
         <div className="border-t border-line px-3 py-2">
           <MessageEditor editing={editing} />
