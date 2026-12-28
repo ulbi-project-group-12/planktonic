@@ -1835,12 +1835,22 @@ describe('moving without waiting for the server (UL-298)', () => {
     },
   );
 
-  it('drops what waits when the board of another project is opened, and queues again after', async () => {
+  it('sends what waits to its own board while the board of another project is open', async () => {
     const api = serve(accepted);
     const answerNext = holdMoves(api);
+    const appTask = task(7);
+    const appMoves: MoveTaskRequest[] = [];
+    let app = board({ TODO: [appTask] });
     server.use(
-      http.get('/api/workspaces/alpha-team/projects/APP/board', () =>
-        HttpResponse.json(board({ TODO: [task(7)] })),
+      http.get('/api/workspaces/alpha-team/projects/APP/board', () => HttpResponse.json(app)),
+      http.post<{ taskKey: string }, MoveTaskRequest>(
+        '/api/workspaces/alpha-team/projects/APP/tasks/:taskKey/move',
+        async ({ request }) => {
+          appMoves.push(await request.json());
+          const after = { ...appTask, version: 2 };
+          app = board({ REVIEW: [after] });
+          return HttpResponse.json({ ...after, column: { id: reviewId } });
+        },
       ),
     );
     const view = renderWithApi(<LiveProject projectKey="APP" />);
@@ -1853,19 +1863,35 @@ describe('moving without waiting for the server (UL-298)', () => {
 
     view.rerender(<LiveProject projectKey="APP" />);
     await screen.findByRole('link', { name: /Task 7/ });
-    expect(titles('Done')).toEqual([]);
-    expect(screen.getByRole('status')).toBeEmptyDOMElement();
-    view.rerender(<LiveProject projectKey="WEB" />);
-    // The one on its way is still shown and still first in the queue.
-    await shows('Done', ['Task 1']);
-    dragTo(cardLink(/Task 2/), region('Review'));
+    const showsOnlyApp = (column: string, said: string) => {
+      expect(screen.getAllByRole('link')).toHaveLength(1);
+      expect(titles(column)).toEqual(['Task 7']);
+      expect(screen.getByRole('status').textContent).toBe(said);
+      expect(alerts()).toEqual([]);
+    };
+    showsOnlyApp('To do', '');
+    // The moves of this board do not wait for those of the other one.
+    dragTo(cardLink(/Task 7/), region('Review'));
+    const said = 'WEB-7 moved to Review, place 1 of 1';
+    await waitFor(() => {
+      expect(screen.getByRole('status')).toHaveTextContent(said);
+    });
+    expect(appMoves).toHaveLength(1);
+    expect(sentKeys(api)).toEqual(['WEB-1']);
+
     await answerNext();
+    showsOnlyApp('Review', said);
     await answerNext();
     await settled(view.queryClient);
+    showsOnlyApp('Review', said);
     expect(api.moves.map(({ taskKey, body }) => [taskKey, body.toColumnId])).toEqual([
       ['WEB-1', doneId],
-      ['WEB-2', reviewId],
+      ['WEB-2', doneId],
     ]);
+    expect(appMoves).toHaveLength(1);
+
+    view.rerender(<LiveProject projectKey="WEB" />);
+    await shows('Done', ['Task 1', 'Task 2']);
   });
 
   it('still shows a move on its way when the board is opened again', async () => {

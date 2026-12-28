@@ -40,6 +40,10 @@ type Move = Mutation<MoveAnswer, unknown, Drop>;
 export const isSameBoard = (a: BoardAddress, b: BoardAddress) =>
   a.slug === b.slug && a.key === b.key;
 
+/**
+ * With the board in it: a hook that is given another board then lets go of the moves on their way,
+ * and they go on in the queue of their own one.
+ */
 export const moveKey = ({ slug, key }: BoardAddress) => [...getTaskMoveMutationKey(), slug, key];
 
 /** The moves of this session, on this board, in the order of the drops. */
@@ -85,19 +89,6 @@ export function removeDrops(queryClient: QueryClient, address: BoardAddress, dro
     findPending(queryClient, address).filter(({ state }) =>
       drops.some((drop) => drop === state.variables),
     ),
-  );
-}
-
-/** Drops the moves of other projects that have not been sent: another board has been opened. */
-export function removeWaitingElsewhere(queryClient: QueryClient, address: BoardAddress): void {
-  const waiting = queryClient
-    .getMutationCache()
-    .findAll({ mutationKey: getTaskMoveMutationKey(), status: 'pending' }) as unknown as Move[];
-  remove(
-    queryClient,
-    waiting.filter(({ state: { isPaused, variables } }) => {
-      return isPaused && variables !== undefined && !isSameBoard(variables, address);
-    }),
   );
 }
 

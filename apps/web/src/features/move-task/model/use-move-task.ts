@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useMutation, useMutationState, useQueryClient } from '@tanstack/react-query';
 import type { BoardResponse } from '@app/contracts';
 import { applyTaskMoved, refreshMyTasks, refreshTaskQuery, taskKeys } from '@/entities/task';
@@ -19,7 +19,6 @@ import {
   MoveNotSentError,
   pendingDrops,
   removeDrops,
-  removeWaitingElsewhere,
   sendDrop,
   withAnswers,
 } from './move-queue';
@@ -64,10 +63,6 @@ export function useMoveTask(workspaceSlug: string, projectKey: string, readBoard
   /** What the server has told, on the screen now. */
   const board = withAnswers(readBoard, answers);
   const pending = moves.filter(({ status }) => status === 'pending').map(({ drop }) => drop);
-
-  useEffect(() => {
-    removeWaitingElsewhere(queryClient, { slug: workspaceSlug, key: projectKey });
-  }, [queryClient, workspaceSlug, projectKey]);
 
   /** Reads the board again; the failures it shows to be none are taken back. */
   const readAgain = async ({ slug, key }: BoardAddress) => {
