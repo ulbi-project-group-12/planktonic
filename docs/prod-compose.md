@@ -1312,6 +1312,113 @@ Not done in the repository: these steps need the server, DNS and the firewall.
    `LIVEKIT_URL=wss://livekit.<domain>`, two people on different networks (one on mobile data).
    Note the memory of `livekit-livekit-1` before and during the call in the ticket.
 
+## GitHub App
+
+The GitHub integration (architecture §8) is off, its endpoints answering 503, until the stack's
+`.env` holds the settings of a GitHub App. `compose.prod.yml` passes them to the api and the worker
+only. Each stack has its own App, since an App has one webhook address. What the integration does:
+[api README](../apps/api/README.md#github-app-for-development).
+
+| Variable                    | Value                                                          |
+| --------------------------- | -------------------------------------------------------------- |
+| `GITHUB_APP_ID`             | the number "App ID"                                            |
+| `GITHUB_APP_PRIVATE_KEY`    | the generated `.pem`, on one line in double quotes (see below) |
+| `GITHUB_APP_WEBHOOK_SECRET` | the webhook secret, 32+ characters                             |
+| `GITHUB_APP_CLIENT_ID`      | "Client ID"                                                    |
+| `GITHUB_APP_CLIENT_SECRET`  | a generated client secret                                      |
+
+The first three go together and the client pair needs them; the pair also needs `APP_PUBLIC_URL`.
+With a partial or malformed set the new api does not start, so the deploy keeps the old replicas:
+correct the lines before the next deploy.
+
+### Which versions must run
+
+Before the variables are set on a stack, **both the running version and the one a rollback would
+return to** (`PREVIOUS=` in `.env.keep-tags`) must contain UL-334, and every api replica and the
+worker must run it. In the stack's clone, for the commit of each of the two versions (on staging the
+part of the tag after `sha-`), this prints `ok`:
+
+```bash
+git merge-base --is-ancestor c24325033 <commit> && echo ok
+```
+
+### Register the App and switch it on
+
+1. In the organisation: **Settings → Developer settings → GitHub Apps → New GitHub App**.
+2. **Homepage URL**: the stack's site. **Callback URL**:
+   `<APP_PUBLIC_URL>/api/github/connect/callback`. **Request user authorization (OAuth) during
+   installation**: off, since GitHub then returns without our `state`. **Expire user authorization
+   tokens**: leave on. **Enable Device Flow**: off.
+3. **Setup URL**: `<APP_PUBLIC_URL>/api/github/connect/installed`, with **Redirect on update** on.
+4. **Webhook**: **Active**; URL `<APP_PUBLIC_URL>/api/github/webhooks`; secret from
+   `openssl rand -hex 32`; **SSL verification** enabled.
+5. **Repository permissions**, all **Read-only**: Pull requests, Checks, Metadata. Nothing else, and
+   no account or organisation permission.
+6. **Subscribe to events**: Pull request, Pull request review, Check suite. (`installation` events
+   arrive without a tick.)
+7. **Only on this account**, then **Create GitHub App**.
+8. Note the **App ID** and **Client ID**, **Generate a new client secret** (shown once) and
+   **Generate a private key** (a `.pem` download).
+9. Add the five lines to the stack's `.env` (mode 600). This prints the key's line:
+
+   ```bash
+   printf 'GITHUB_APP_PRIVATE_KEY="%s"\n' "$(awk '{printf "%s\\n", $0}' <key>.pem)"
+   ```
+
+10. Recreate the api and the worker from the stack's directory, with the tag that runs
+    (`APP_VERSION` in `.env`):
+
+    ```bash
+    scripts/deploy.sh <running tag> --no-pull
+    ```
+
+11. On the App's **Advanced** page, under **Recent deliveries**, open the `ping` and press
+    **Redeliver**: it answers 202, and `github_deliveries` gets a row `ping` with status `IGNORED`.
+    The first try, made when the App was created, failed with 503.
+
+Never put the key or a secret in the repository, a ticket, a pull request or a chat, and delete the
+`.pem` once it is in `.env`.
+
+### Refused and lost deliveries
+
+GitHub does not send a failed delivery again by itself. The App's **Advanced** page lists the
+deliveries of the last 3 days: redeliver the failed ones there, for example after a deploy, an
+outage or a changed webhook secret. Redelivering one the api already has does no harm.
+
+### Rollback
+
+A rollback by the workflows also checks out the older `compose.prod.yml`: below UL-321 it passes
+none of these variables, and the webhook route answers 503. Deliveries already queued are still
+processed, so emptying the variables does not stop the worker either. Staying at or above UL-334
+needs no other step. Below it, read "Webhook" and "Switching the App on, and rollback" in the api
+README first; in short:
+
+The commands run in the stack's directory, where `COMPOSE_FILE` in `.env` picks the files; without
+it add `-f compose.prod.yml -f compose.prod.server.yml` after `docker compose`.
+
+- **Below UL-334:** a job queued by the older version can lose the first move of a pull request
+  linked by hand; move that card by hand.
+- **Below UL-330:** an api cannot read a channel with a pull request message. **Stop the worker
+  first** (`docker compose stop worker`), then roll back only if this gives 0:
+
+  ```bash
+  docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+    -c "SELECT count(*) FROM messages WHERE kind = '\''GITHUB'\''"'
+  ```
+
+- **Below UL-316:** the older api neither shows nor changes a project's move rules, while its worker
+  still follows them. Reset them to the defaults before the rollback:
+
+  ```bash
+  docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" \
+    -c "UPDATE project_repos SET rules = '\''{}'\''"'
+  ```
+
+- **After a rollback below UL-323:** once the newer version is back, redeliver the reviews and check
+  results that the older worker settled, as the api README ("Webhook") shows.
+
+After a deploy that follows a rollback, read each connected project's move rules back.
+
 ## Limits and health
 
 - Memory limits: api 512 MB per replica, web 512 MB, Postgres 1 GB, SeaweedFS 512 MB, Redis
