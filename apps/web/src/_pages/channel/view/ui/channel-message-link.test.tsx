@@ -214,7 +214,12 @@ async function serveChannel({
   server.use(
     http.post(`*/api/channels/${id}/read`, async ({ request }) => {
       reads.push(await request.json());
-      return HttpResponse.json({ lastReadSeq: '1', unreadCount: 0, mentionCount: 0 });
+      return HttpResponse.json({
+        channelId: id,
+        lastReadSeq: '1',
+        unreadCount: 0,
+        mentionCount: 0,
+      });
     }),
     http.get(`*/api/workspaces/${SLUG}/projects/${KEY}/channels`, async () => {
       await list.held;
