@@ -110,7 +110,8 @@ not roles, and a resource the user cannot see answers `404`, not `403` (rule P-4
   rule P-4; a missing or unattached file answers `404`. The batch `POST /files/sign` (feed images
   and previews) marks an unreadable file `unavailable`, exactly like a missing one. A signed link
   cannot be revoked, so it stays valid until it expires: download links 120 s
-  (`FILE_DOWNLOAD_URL_TTL_SECONDS`, can be shortened), batch links 600 s, upload links 300 s.
+  (`FILE_DOWNLOAD_URL_TTL_SECONDS`, can be shortened), batch links 600 s, upload links 300 s. A
+  support session gets batch links only to images of PUBLIC channels, and no link past its own end.
   Their negative access tests are UL-423 (still open). The AI assistant has no endpoints yet, so it has no checks yet.
 
 ## Further reading

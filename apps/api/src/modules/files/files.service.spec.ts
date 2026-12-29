@@ -8,9 +8,10 @@ import {
   FILE_UPLOAD_URL_TTL_SECONDS,
 } from '@app/contracts';
 import type { ConfigService } from '@nestjs/config';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../../core/config/env.js';
 import type { AccessService } from '../../core/access/access.service.js';
+import { ActorContext } from '../../core/access/actor-context.js';
 import type { OutboxService } from '../../core/outbox/outbox.service.js';
 import type { StorageService } from '../../core/storage/storage.service.js';
 import type { DownloadTargetRow, FileRow, FilesRepository } from './files.repository.js';
@@ -801,6 +802,95 @@ describe('FilesService.sign (UL-265)', () => {
     const { expiresAt } = await service.sign(USER, [id(1)]);
     expect(FILE_SIGN_URL_TTL_SECONDS).toBe(600);
     expect(new Date(expiresAt).getTime()).toBeGreaterThanOrEqual(before + 600_000);
+  });
+});
+
+describe('links of a support session (UL-894)', () => {
+  const FOREIGN_CHANNEL = '00000000-0000-7000-8000-0000000000c2';
+  const id = (n: number) => `00000000-0000-7000-8000-${n.toString(16).padStart(12, '0')}`;
+  const image = (n: number, overrides: Partial<DownloadTargetRow> = {}) =>
+    attached({ id: id(n), name: 'cat.png', mime: 'image/png', width: 10, ...overrides });
+  const NOW = new Date('2026-12-10T10:00:00.000Z');
+  const asSupport = <T>(work: () => Promise<T>, endsAt?: Date) =>
+    ActorContext.run(work, { id: 'i', adminUserId: 'a', parentSessionId: 's', endsAt });
+  const inSeconds = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
+  const lives = () => storage.presignGet.mock.calls.map(([input]) => input.expiresIn);
+
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
+    access.listAllReadableChannelIds.mockResolvedValue([CHANNEL]);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('signs images of messages only: no other type, no task file, no unsent file', async () => {
+    const rows = [
+      image(1),
+      image(2, { mime: 'application/pdf' }),
+      image(3, { mime: 'image/svg+xml' }),
+      image(4, { message: null, task: { projectId: 'p' } }),
+      image(5, { message: null }),
+      image(6, { status: 'PENDING' }),
+      image(7, { message: { channelId: CHANNEL, deletedAt: NOW } }),
+      image(8, { message: { channelId: FOREIGN_CHANNEL, deletedAt: null } }),
+    ];
+    repository.findDownloadTargets.mockResolvedValue(rows);
+    const ids = rows.map((row) => row.id);
+    const signedIds = ({ files }: Awaited<ReturnType<FilesService['sign']>>) =>
+      files.filter(({ status }) => status === 'signed').map((file) => file.id);
+
+    expect(signedIds(await asSupport(() => service.sign(USER, ids), inSeconds(1800)))).toEqual([
+      id(1),
+    ]);
+    expect(access.can).not.toHaveBeenCalled();
+    // The same files for the user themself: the difference is the session.
+    expect(signedIds(await service.sign(USER, ids))).toEqual([id(1), id(2), id(3), id(4)]);
+  });
+
+  it.each([
+    { left: 1800, life: FILE_SIGN_URL_TTL_SECONDS },
+    { left: 90.9, life: 89 },
+    { left: 2, life: 1 },
+  ])('gives a batch link $life s with $left s of the session left', async ({ left, life }) => {
+    repository.findDownloadTargets.mockResolvedValue([image(1)]);
+    const { expiresAt } = await asSupport(() => service.sign(USER, [id(1)]), inSeconds(left));
+    // The original and both previews.
+    expect(lives()).toEqual([life, life, life]);
+    expect(expiresAt).toBe(inSeconds(life).toISOString());
+  });
+
+  it('counts the life after the access check, not before it', async () => {
+    repository.findDownloadTargets.mockResolvedValue([image(1)]);
+    access.listAllReadableChannelIds.mockImplementation(() => {
+      vi.setSystemTime(inSeconds(40));
+      return Promise.resolve([CHANNEL]);
+    });
+    await asSupport(() => service.sign(USER, [id(1)]), inSeconds(100));
+    expect(lives()).toEqual([59, 59, 59]);
+  });
+
+  it.each([
+    { name: 'about to end', endsAt: inSeconds(1.9) },
+    { name: 'over', endsAt: inSeconds(-5) },
+    { name: 'of an unknown end', endsAt: undefined },
+  ])('gives no link at all when the session is $name', async ({ endsAt }) => {
+    repository.findDownloadTargets.mockResolvedValue([image(1)]);
+    repository.findDownloadTarget.mockResolvedValue(image(1));
+    const { files } = await asSupport(() => service.sign(USER, [id(1)]), endsAt);
+    expect(files).toEqual([{ id: id(1), status: 'unavailable' }]);
+    await expect(asSupport(() => service.download(USER, id(1)), endsAt)).rejects.toMatchObject({
+      response: { statusCode: 403, code: 'file.download_forbidden' },
+    });
+    expect(storage.presignGet).not.toHaveBeenCalled();
+  });
+
+  it('cuts a download link to the rest of the session too', async () => {
+    repository.findDownloadTarget.mockResolvedValue(image(1));
+    await asSupport(() => service.download(USER, id(1)), inSeconds(1800));
+    const { expiresAt } = await asSupport(() => service.download(USER, id(1)), inSeconds(31));
+    expect(lives()).toEqual([FILE_DOWNLOAD_URL_TTL_SECONDS, 30]);
+    expect(expiresAt).toBe(inSeconds(30).toISOString());
   });
 });
 

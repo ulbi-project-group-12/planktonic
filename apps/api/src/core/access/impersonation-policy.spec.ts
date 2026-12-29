@@ -9,6 +9,7 @@ import {
   impersonationVerdict,
   isForbiddenGet,
   READABLE_GET,
+  READING_POST,
   routeKey,
 } from './impersonation-policy.js';
 
@@ -64,19 +65,31 @@ describe('impersonation policy (UL-550, ADR-0007 §7.3)', () => {
     expect(both).toEqual([]);
 
     const all = new Set(routes.map((r) => routeKey(r.method, r.path)));
-    const stale = [...READABLE_GET, ...IMPERSONATION_SELF_ROUTES].filter((r) => !all.has(r));
+    const stale = [...READABLE_GET, ...READING_POST, ...IMPERSONATION_SELF_ROUTES].filter(
+      (r) => !all.has(r),
+    );
     expect(stale, 'impersonation-policy.ts names routes the app no longer has').toEqual([]);
   });
 
-  it('refuses every write of the app but its own stop', async () => {
-    const routes = await appRoutes();
-    for (const { method, path } of routes) {
-      if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') continue;
-      const expected = IMPERSONATION_SELF_ROUTES.has(routeKey(method, path))
-        ? 'allow'
-        : 'read_only';
-      expect(impersonationVerdict(method, path), `${method} ${path}`).toBe(expected);
-    }
+  it('lets exactly one POST read: the links of images (UL-894)', () => {
+    expect([...READING_POST]).toEqual(['POST /api/files/sign']);
+  });
+
+  // The two routes are spelled out, not read from the sets: a third one must fail here.
+  it('refuses every write of the app but its own stop and the image links', async () => {
+    const writes = (await appRoutes()).filter(
+      ({ method }) => method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS',
+    );
+    const verdicts = writes.map(({ method, path }) => ({
+      route: routeKey(method, path),
+      verdict: impersonationVerdict(method, path),
+    }));
+    const allowed = verdicts.filter(({ verdict }) => verdict !== 'read_only');
+    expect(allowed.sort((a, b) => a.route.localeCompare(b.route))).toEqual([
+      { route: 'POST /api/auth/impersonation/stop', verdict: 'allow' },
+      { route: 'POST /api/files/sign', verdict: 'allow' },
+    ]);
+    expect(verdicts.length).toBeGreaterThan(allowed.length);
   });
 
   it.each([
@@ -95,6 +108,10 @@ describe('impersonation policy (UL-550, ADR-0007 §7.3)', () => {
     ['POST', '/api/channels/:channelId/messages', 'read_only'],
     ['PATCH', '/api/users/me', 'read_only'],
     ['DELETE', '/api/auth/sessions/:sessionId', 'read_only'],
+    ['POST', '/api/files/sign', 'allow'],
+    ['PUT', '/api/files/sign', 'read_only'],
+    ['POST', '/api/files/upload-url', 'read_only'],
+    ['POST', '/api/files/:fileId/complete', 'read_only'],
     ['POST', '/api/auth/impersonation/stop', 'allow'],
     ['GET', '/api/auth/impersonation', 'allow'],
   ] as const)('%s %s → %s', (method, path, verdict) => {

@@ -8,6 +8,11 @@ export interface ImpersonationActor {
   adminUserId: string;
   /** The admin's own session the sign-in hangs on. */
   parentSessionId: string;
+  /**
+   * When the session ends at the latest: its own end, or the end of the admin's session or Admin
+   * Mode if that comes first. Nothing handed out may outlive it (UL-894); without it no link is.
+   */
+  endsAt?: Date;
 }
 
 interface ActorStore {

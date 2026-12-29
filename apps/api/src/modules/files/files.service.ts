@@ -16,6 +16,7 @@ import {
   type UploadUrlResponse,
 } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
+import { ActorContext } from '../../core/access/actor-context.js';
 import type { Env } from '../../core/config/env.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { OutboxService } from '../../core/outbox/outbox.service.js';
@@ -108,6 +109,28 @@ function isServable(
   if (file?.status !== 'READY') return false;
   if (file.message !== null) return file.message.deletedAt === null;
   return file.task !== null;
+}
+
+/**
+ * Whether `sign` may serve this file to the current request at all, before the channel or project
+ * check. A support session gets the images of messages only (UL-894, ADR-0007 §7.3): not the files
+ * of tasks and not other types. Which channels it reads (PUBLIC) is the access layer's rule.
+ */
+function isSignable(file: DownloadTargetRow): boolean {
+  if (!ActorContext.isImpersonating()) return true;
+  return file.message !== null && isInlineFileType(file.mime);
+}
+
+/**
+ * The life of a link made now, in seconds: `usual`, but in a support session never past the
+ * session's end (UL-894), since a link cannot be recalled. One second is kept for the signing
+ * itself. Zero means no link may be made.
+ */
+function linkLifetime(usual: number): number {
+  const impersonation = ActorContext.impersonation();
+  if (impersonation === null) return usual;
+  const left = ((impersonation.endsAt?.getTime() ?? 0) - Date.now()) / 1000;
+  return Math.max(0, Math.min(usual, Math.floor(left) - 1));
 }
 
 /**
@@ -432,7 +455,8 @@ export class FilesService {
     if (!isServable(file)) throw apiError(404, 'file.not_found');
 
     // FILE_DOWNLOAD_URL_TTL_SECONDS: the contracts' 120 s unless the environment shortens it (UL-273).
-    const ttl = this.config.get('FILE_DOWNLOAD_URL_TTL_SECONDS', { infer: true });
+    const ttl = linkLifetime(this.config.get('FILE_DOWNLOAD_URL_TTL_SECONDS', { infer: true }));
+    if (ttl === 0) throw apiError(403, 'file.download_forbidden');
     const expiresAt = new Date(Date.now() + ttl * 1000);
     const url = await this.signOriginal(file, ttl, as === 'attachment');
     return { url, expiresAt: expiresAt.toISOString() };
@@ -444,13 +468,17 @@ export class FilesService {
    * their messages, one look-up of the channels the caller may read (ADR-0002 §4), then signing,
    * which is local. A file the caller may not have is `unavailable`, like a missing one: the
    * answer never tells whether a foreign id exists, and one bad id does not fail the others.
+   *
+   * The one POST a support session may call (UL-894): it gets images of PUBLIC channels only
+   * (`isSignable`, and the look-up lists no other channel for it), for no longer than the session
+   * lasts (`linkLifetime`); every other file is `unavailable`.
    */
   async sign(userId: string, ids: readonly string[]): Promise<SignFilesResponse> {
     const unique = [...new Set(ids)];
     const files = new Map(
       (await this.repository.findDownloadTargets(unique)).map((file) => [file.id, file]),
     );
-    const servable = [...files.values()].filter(isServable);
+    const servable = [...files.values()].filter((file) => isServable(file) && isSignable(file));
     const user = { id: userId };
     // One look-up of the readable channels covers every message file (ADR-0002 §4) — and runs
     // only when the batch has any: a batch of task files never waits for a list it does not
@@ -477,7 +505,7 @@ export class FilesService {
       return readable;
     };
 
-    const expiresAt = new Date(Date.now() + FILE_SIGN_URL_TTL_SECONDS * 1000);
+    const expiresAt = new Date(Date.now() + linkLifetime(FILE_SIGN_URL_TTL_SECONDS) * 1000);
     const signed = await Promise.all(
       unique.map(async (id): Promise<SignedFile> => {
         // Every element is isolated (UL-765): an exception inside one — a dropped connection in
@@ -486,13 +514,15 @@ export class FilesService {
         // their links.
         try {
           const file = files.get(id);
-          if (!isServable(file)) return { id, status: 'unavailable' };
+          if (!isServable(file) || !isSignable(file)) return { id, status: 'unavailable' };
           const readable =
             file.message !== null
               ? (await readableChannels).has(file.message.channelId)
               : await taskReadable(file as DownloadTargetRow & { task: { projectId: string } });
-          if (!readable) return { id, status: 'unavailable' };
-          return { id, status: 'signed', ...(await this.signWithPreviews(file)) };
+          // Read after the checks, right before signing: a slow check must not add to the life.
+          const expiresIn = linkLifetime(FILE_SIGN_URL_TTL_SECONDS);
+          if (!readable || expiresIn === 0) return { id, status: 'unavailable' };
+          return { id, status: 'signed', ...(await this.signWithPreviews(file, expiresIn)) };
         } catch (error) {
           this.logger.warn(
             `sign: file ${id} degraded to unavailable: ${error instanceof Error ? error.message : String(error)}`,
@@ -524,8 +554,8 @@ export class FilesService {
    */
   private async signWithPreviews(
     file: DownloadTargetRow,
+    expiresIn: number,
   ): Promise<{ url: string; thumbUrl: string | null; previewUrl: string | null }> {
-    const expiresIn = FILE_SIGN_URL_TTL_SECONDS;
     const url = await this.signOriginal(file, expiresIn);
     if (!isInlineFileType(file.mime)) return { url, thumbUrl: null, previewUrl: null };
     if (file.width === null) return { url, thumbUrl: url, previewUrl: url };

@@ -4,7 +4,8 @@
  * names them, so `impersonation-policy.spec.ts` can walk every route of the app and fail on one
  * this file does not classify.
  *
- * - Anything but GET, HEAD and OPTIONS answers 403 `impersonation.read_only`, except stopping.
+ * - Anything but GET, HEAD and OPTIONS answers 403 `impersonation.read_only`, except stopping and
+ *   the reads in READING_POST.
  * - A GET in FORBIDDEN_GET (sensitive data or side effects: password, mail, 2FA, passkeys,
  *   sessions and devices, linked accounts, profile, invites, AI, the whole admin) answers 403
  *   `impersonation.forbidden`.
@@ -19,6 +20,13 @@ export const IMPERSONATION_SELF_ROUTES: ReadonlySet<string> = new Set([
   'POST /api/auth/impersonation/stop',
   'GET /api/auth/impersonation',
 ]);
+
+/**
+ * The one POST that only reads (UL-894): the web asks for the links of feed images with it, the ids
+ * in the body. It changes nothing, and FilesService.sign narrows it to images of PUBLIC channels.
+ * Adding a route here opens a hole in the read-only rule: it needs a decision in ADR-0007 §7.3.
+ */
+export const READING_POST: ReadonlySet<string> = new Set(['POST /api/files/sign']);
 
 /** GET routes an impersonation session reads as the user does, minus closed channels. */
 export const READABLE_GET: ReadonlySet<string> = new Set([
@@ -146,7 +154,7 @@ export function isForbiddenGet(route: string): boolean {
 export function impersonationVerdict(method: string, path: string): ImpersonationVerdict {
   const upper = method.toUpperCase();
   const route = routeKey(upper === 'HEAD' ? 'GET' : upper, path);
-  if (IMPERSONATION_SELF_ROUTES.has(route)) return 'allow';
+  if (IMPERSONATION_SELF_ROUTES.has(route) || READING_POST.has(route)) return 'allow';
   if (!READ_METHODS.has(upper)) return 'read_only';
   if (upper === 'OPTIONS') return 'allow';
   if (isForbiddenGet(route)) return 'forbidden';

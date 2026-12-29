@@ -31,6 +31,7 @@ interface ActiveSessionJoinRow {
   parent_session_id: string | null;
   i_id: string | null;
   impersonation_live: boolean;
+  impersonation_ends_at: Date;
 }
 
 /** The session of the consistency join, its owner nested as prisma's `include` would shape it. */
@@ -57,6 +58,8 @@ export interface ActiveSessionWithUser {
     adminUserId: string;
     parentSessionId: string | null;
     live: boolean;
+    /** The earliest end of the session, the admin's own session and their Admin Mode (UL-894). */
+    endsAt: Date;
   } | null;
   user: {
     id: string;
@@ -335,7 +338,8 @@ export class SessionRepository {
                AND p.revoked_at IS NULL AND p.expires_at > clock_timestamp()
                AND p.admin_mode_until > clock_timestamp()
                AND a.deactivated_at IS NULL AND a.platform_role IS NOT NULL
-             )) AS impersonation_live
+             )) AS impersonation_live,
+             LEAST(s.expires_at, p.expires_at, p.admin_mode_until) AS impersonation_ends_at
       FROM sessions s JOIN users u ON u.id = s.user_id
       LEFT JOIN impersonations i ON i.session_id = s.id
       LEFT JOIN sessions p ON p.id = s.parent_session_id
@@ -362,6 +366,7 @@ export class SessionRepository {
             adminUserId: row.impersonator_id,
             parentSessionId: row.parent_session_id,
             live: row.impersonation_live,
+            endsAt: row.impersonation_ends_at,
           }
         : null,
       user: {
