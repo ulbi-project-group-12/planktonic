@@ -394,9 +394,25 @@ export function ChannelMessages({
   const atBottomRef = useRef(true);
   const newestLiveSeq = messages.data?.messages.at(-1)?.seq;
   const { giveUp: giveUpLink } = link;
+  // The bar's Go button disappears with the click, and the panel of pins closes: the row they lead
+  // to takes the focus as soon as a feed has rendered it.
+  const [focusUnreadRequest, setFocusUnreadRequest] = useState<{
+    channelId: string;
+    seq: string;
+  } | null>(null);
+  // Until then the reader can have gone on to another place, and the old row must not take it.
+  const askedPlace = `${channelId}:${targetKey ?? ''}:${jumpToSeq ?? ''}`;
+  const [focusPlace, setFocusPlace] = useState(askedPlace);
+  if (focusPlace !== askedPlace) {
+    setFocusPlace(askedPlace);
+    setFocusUnreadRequest(null);
+  }
   const leaveWindowAt = useCallback(
     (newestSeq?: string) => {
-      if (newestSeq === undefined) giveUpLink();
+      if (newestSeq === undefined) {
+        giveUpLink();
+        setFocusUnreadRequest(null);
+      }
       if (newestSeq !== undefined && newestLiveSeq !== undefined) {
         atBottomRef.current = BigInt(newestLiveSeq) <= BigInt(newestSeq);
       }
@@ -1170,12 +1186,6 @@ export function ChannelMessages({
     if (!onFocusComposer?.()) scrollerRef.current?.focus();
   };
 
-  // The bar's Go button disappears with the click: the row it leads to takes the focus as soon as a
-  // feed has rendered it.
-  const [focusUnreadRequest, setFocusUnreadRequest] = useState<{
-    channelId: string;
-    seq: string;
-  } | null>(null);
   // A jump the reader asked for ends a follow still pending from an arrival. It moves the feed at
   // once, so where the feed stands then says whether it left the end: a jump to the last message, or
   // in a short feed, does not, and no scroll event would tell.
@@ -1296,6 +1306,7 @@ export function ChannelMessages({
   // take them away again. A history page does not have the newest messages, so it is left too.
   const goToLatest = () => {
     giveUpLink();
+    setFocusUnreadRequest(null);
     if (windowMissing) leaveWindowAt();
     if (viewingHistory) {
       returnToLatestMessages(queryClient, channelId);

@@ -25,13 +25,15 @@ then got `201` with the other text, and its own text was lost without a word.
 2. **A text that is in the channel is not refused.** If the message was edited to the repeated text,
    the answer is `201`: "not sent" would be wrong, and would lead to a second message.
 3. **Every other repeat is answered as before**, with `201` and the stored message.
-4. **The other order.** A scheduled message whose key is an ordinary message already is settled when
-   the second of the two is stored: sent if the ordinary message went out with the same text,
-   otherwise failed with `scheduled_message.already_sent`. If the scheduled message is the second one
-   and the ordinary message has been edited or deleted by then, the text it went out with is not
-   known any more, and the scheduled message counts as sent: a client shares the key only for the
-   very same text. A forward under that key is never the same text. The failed one keeps its text and
-   gets a new key when it is moved or sent.
+4. **The other order.** A scheduled message whose key a top-level message of the same channel has
+   already is settled when the second of the two is stored: sent if the ordinary message went out
+   with the same text, otherwise failed with `scheduled_message.already_sent`. If the scheduled
+   message is the second one and the ordinary message has been edited or deleted by then, the text
+   it went out with is not known any more, and the scheduled message counts as sent: a client shares
+   the key only for the very same text. A forward under that key is never the same text. The failed
+   one keeps its text and gets a new key when it is moved or sent. A message of another channel or a
+   thread reply under that key settles nothing: the scheduled message waits for its time and then
+   fails with `message.client_msg_id_reused`.
 
 ## Consequences
 
