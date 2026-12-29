@@ -44,6 +44,14 @@ export class AiAfterAnswerError extends Error {
   }
 }
 
+/** The prompt is over the ceiling (AI_CONTEXT_MAX_TOKENS): a mistake of its handler. Nothing was sent. */
+export class AiPromptTooLongError extends Error {
+  constructor(tokens: number) {
+    super(`The AI prompt is too long: about ${String(tokens)} tokens`);
+    this.name = 'AiPromptTooLongError';
+  }
+}
+
 export type AiResponseProblem = 'empty' | 'truncated' | 'not_json' | 'schema';
 
 /**

@@ -11,13 +11,14 @@ import {
   TASK_DESCRIPTION_MAX_LENGTH,
   TASK_TITLE_MAX_LENGTH,
 } from '@app/contracts';
+import { AI_CONTEXT_MAX_CHARS } from '../ai-context-budget.js';
 import type { AiChainRequest, AiModelChain } from '../ai-model-chain.js';
 import type { AiRequestRow } from '../ai-requests.repository.js';
 import type { AiSourcesRepository, ThreadMessage } from '../ai-sources.repository.js';
 import { TaskDraftsHandler } from './task-drafts.handler.js';
 import {
   AI_ASSIGNEES_MAX,
-  AI_THREAD_MAX_CHARS,
+  AI_ASSIGNEES_MIN_CHARS,
   AI_THREAD_MAX_REPLIES,
   type TaskDraftsAnswer,
   taskDraftsAnswerSchema,
@@ -139,19 +140,62 @@ describe('TaskDraftsHandler: the prompt', () => {
     expect(counted.prompt()).not.toContain('"reply 1."');
     expect(counted.prompt()).toContain('"reply 2."');
     expect(counted.prompt()).toContain('are left out');
+  });
 
-    const long = setup({
-      replies: [message(1, 'old'), message(2, 'x'.repeat(AI_THREAD_MAX_CHARS - 30))],
-    });
-    await long.run();
-    expect(long.prompt()).toContain('"old"');
+  /** All that is sent, as the ceiling of a prompt counts it. */
+  const sizeOf = (chat: { mock: { calls: AiChainRequest<TaskDraftsAnswer>[][] } }) => {
+    const { messages } = chat.mock.calls[0]![0]!;
+    const sent = typeof messages === 'function' ? messages() : messages;
+    return sent.reduce((sum, { content }) => sum + content.length, 0);
+  };
 
-    const longer = setup({
-      replies: [message(1, 'old'), message(2, 'x'.repeat(AI_THREAD_MAX_CHARS - 24))],
+  it('keeps the newest replies of a long thread and stays under the ceiling', async () => {
+    const replies = Array.from({ length: 12 }, (_, n) =>
+      message(n + 1, `reply-${String(n + 1)}-${'x'.repeat(2_000)}`),
+    );
+    const { run, prompt, chat } = setup({ replies });
+    await run();
+
+    expect(sizeOf(chat)).toBeLessThanOrEqual(AI_CONTEXT_MAX_CHARS);
+    // One more reply would not have fitted: the ceiling is what cut the thread.
+    expect(sizeOf(chat)).toBeGreaterThan(AI_CONTEXT_MAX_CHARS - 2_500);
+    expect(prompt()).toContain('We must move the launch');
+    expect(prompt()).toContain('reply-12-');
+    expect(prompt()).not.toContain('"reply-1-');
+    expect(prompt()).toContain('are left out');
+  });
+
+  it('counts a text as it is sent, not as it was written', async () => {
+    // Every character of these takes six in the prompt.
+    const hostile = '<'.repeat(4_000);
+    const { run, prompt, chat } = setup({
+      root: { ...message(0, hostile), forwardedBody: hostile },
+      replies: Array.from({ length: 5 }, (_, n) => message(n + 1, hostile)),
     });
-    await longer.run();
-    expect(longer.prompt()).not.toContain('"old"');
-    expect(longer.prompt()).toContain('are left out');
+    await run();
+
+    expect(sizeOf(chat)).toBeLessThanOrEqual(AI_CONTEXT_MAX_CHARS);
+    expect(prompt()).toContain('<source id="1">');
+    expect(prompt()).toContain('are left out');
+    // Whole escapes only.
+    expect(prompt()).toMatch(/"text":"(\\u003c)+"/);
+  });
+
+  it('leaves room for the people next to a long thread, those who take part first', async () => {
+    const crowd = Array.from({ length: AI_ASSIGNEES_MAX }, (_, n) => ({
+      id: id(1000 + n),
+      name: `Member ${String(n)} ${'n'.repeat(80)}`,
+    }));
+    const { run, prompt, chat } = setup({
+      members: [...crowd, ANNA],
+      replies: Array.from({ length: 12 }, (_, n) => message(n + 1, 'x'.repeat(2_000))),
+    });
+    await run();
+
+    expect(sizeOf(chat)).toBeLessThanOrEqual(AI_CONTEXT_MAX_CHARS);
+    const members = /<members>\n([^]*?)<\/members>/.exec(prompt())![1]!;
+    expect(members.length).toBeGreaterThan(AI_ASSIGNEES_MIN_CHARS - 200);
+    expect(members.split('\n')[0]).toContain(ANNA.id);
   });
 
   it('puts the people of the thread first when the project has more than fit', async () => {

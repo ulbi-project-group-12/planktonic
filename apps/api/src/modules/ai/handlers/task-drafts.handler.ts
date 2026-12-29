@@ -6,6 +6,7 @@ import {
   TASK_DESCRIPTION_MAX_LENGTH,
   TASK_TITLE_MAX_LENGTH,
 } from '@app/contracts';
+import { AI_KIND_OUTPUT_TOKENS } from '../ai-context-budget.js';
 import { AiAfterAnswerError } from '../ai-errors.js';
 import type { AiHandler, AiHandlerContext, AiHandlerOutput } from '../ai-handler.js';
 import { AiModelChain } from '../ai-model-chain.js';
@@ -20,9 +21,6 @@ import {
   type TaskDraftsAnswer,
   taskDraftsAnswerSchema,
 } from './task-drafts.prompt.js';
-
-/** Ten tasks with descriptions, and what a reasoning model spends before it answers. */
-const MAX_OUTPUT_TOKENS = 6_000;
 
 const SUMMARY_MAX_LENGTH = 500;
 
@@ -69,7 +67,7 @@ export class TaskDraftsHandler implements AiHandler {
       priority: request.priority as AiPriority,
       askedAt: request.createdAt,
       deadlineAt,
-      maxOutputTokens: MAX_OUTPUT_TOKENS,
+      maxOutputTokens: AI_KIND_OUTPUT_TOKENS.TASKS,
       signal,
       beforeSend: () => untilAborted(signal, confirmAccess()),
     });
