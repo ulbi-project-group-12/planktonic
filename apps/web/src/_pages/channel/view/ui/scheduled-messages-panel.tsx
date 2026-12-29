@@ -188,7 +188,11 @@ function ScheduledMessageItem({
   const overLimit = encoded.length > MESSAGE_BODY_MAX_LENGTH;
   // Its key is a message of the channel already (UL-1039): it will not go out again, whatever is
   // written in it now, so only Delete is left.
-  const isOut = useIsKeyPublished(channelId, item.clientMsgId);
+  // Unless the server has failed it for that (UL-1051): then it gets a new key once it is moved or
+  // sent now.
+  const wasReplaced =
+    item.status === 'failed' && item.failureCode === 'scheduled_message.already_sent';
+  const isOut = useIsKeyPublished(channelId, item.clientMsgId) && !wasReplaced;
   const isListed = place === 'listed';
   const isLeftOver = useIsLeftOver(channelId, isOut && isListed);
   // Nothing written in it can go out any more: the text can only be taken along.
@@ -396,6 +400,19 @@ function ScheduledMessageItem({
           >
             {t('delete')}
           </Button>
+          {/* The last one: no other button moves when it comes with the reason. */}
+          {wasReplaced ? (
+            <Button
+              type="button"
+              size="s"
+              variant="subtle"
+              onClick={() => {
+                void copy(decodeMentions(item.body, nameOf).text);
+              }}
+            >
+              {t('copy')}
+            </Button>
+          ) : null}
         </div>
       ) : null}
       <ScheduleTimeDialog

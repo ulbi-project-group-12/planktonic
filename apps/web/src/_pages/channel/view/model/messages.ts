@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useTranslations } from 'next-intl';
 import {
   focusManager,
   type InfiniteData,
@@ -52,14 +53,18 @@ import {
   type MessagesDeleteMutationVariables,
   useMessagesDelete,
 } from '@/shared/api';
+import { toast } from '@/shared/ui/toast';
 import { invalidateChannelDetail } from '@/entities/channel';
 import { markFileSettled } from '@/entities/message';
 import {
   addPendingChannelSend,
+  confirmFromFeed,
   confirmPendingChannelSend,
   failPendingChannelSend,
   getPendingChannelSend,
+  giveBackUnsent,
   hasPendingChannelSend,
+  noteSendAnswered,
   removePendingChannelSend,
 } from './composer-drafts';
 import {
@@ -76,7 +81,7 @@ import {
 } from './message-copies';
 import { getNewMessagesStore, isUnseenMessage } from './new-messages';
 import { patchUnreadWindows } from './unread-window';
-import { classifySendError, keyOf, OfflineError } from './outgoing-messages';
+import { classifySendError, isMessageOf, keyOf, OfflineError } from './outgoing-messages';
 
 /** Number of messages requested for one page. */
 export const CHANNEL_MESSAGES_LIMIT = 50;
@@ -150,8 +155,12 @@ async function findStoredSend(
     ]);
     if (!page) return undefined;
     const key = keyOf(clientMsgId);
+    const row = getPendingChannelSend(channelId, clientMsgId);
     return page.messages.find(
-      (message) => keyOf(message.clientMsgId) === key && message.authorId === currentUserId,
+      (message) =>
+        keyOf(message.clientMsgId) === key &&
+        message.authorId === currentUserId &&
+        (row === undefined || isMessageOf(message, row)),
     );
   } catch {
     return undefined;
@@ -745,7 +754,7 @@ function applyMessage(
     queryClient.setQueryData<ChannelMessagesData>(queryKey, updated);
     const committed = isExactMessageInCache(queryClient, queryKey, message);
     if (committed && message.authorId === currentUserId) {
-      confirmPendingChannelSend(channelId, message.clientMsgId);
+      confirmFromFeed(channelId, message);
     } else if (ownSend) {
       // The own confirmed message fell outside the loaded window: bring the reader back to the
       // newest page so the canonical copy becomes visible before the outgoing reserve is removed.
@@ -1010,7 +1019,7 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
     if (!messages || !currentUserId) return;
     for (const message of messages) {
       if (message.authorId === currentUserId) {
-        confirmPendingChannelSend(channelId, message.clientMsgId);
+        confirmFromFeed(channelId, message);
       }
     }
   }, [channelId, currentUserId, feed.data]);
@@ -1054,6 +1063,7 @@ export function useChannelMessages(channelId: string, currentUserId: string | un
  * variables, so a send stays with the channel it was submitted to even after a channel switch.
  */
 export function useSendMessage() {
+  const t = useTranslations('chat.schedule');
   const queryClient = useQueryClient();
   const me = useAuthMe();
   return useMessagesCreate({
@@ -1142,6 +1152,7 @@ export function useSendMessage() {
         // bring it and the post-commit effect in useChannelMessages will confirm it (UL-193).
         // The key alone is not enough: another author could reuse the same clientMsgId.
         const hasCanonical = committed || isExactMessageInCache(queryClient, queryKey, message);
+        noteSendAnswered(variables.channelId, message.clientMsgId);
         if (hasCanonical) {
           confirmPendingChannelSend(variables.channelId, message.clientMsgId);
         }
@@ -1151,7 +1162,19 @@ export function useSendMessage() {
         // a failed send (`restorePendingSends`).
         if (stamp !== getSessionStamp()) return;
         const failure = classifySendError(error);
-        failPendingChannelSend(variables.channelId, variables.data.clientMsgId, failure);
+        const { clientMsgId } = variables.data;
+        const isBack =
+          failure.code === 'message.client_msg_id_reused'
+            ? giveBackUnsent(variables.channelId, clientMsgId, failure)
+            : null;
+        if (isBack === null) failPendingChannelSend(variables.channelId, clientMsgId, failure);
+        else {
+          toast({
+            palette: 'warning',
+            title: t('replacedTitle'),
+            description: t(isBack ? 'replacedText' : 'replacedKept'),
+          });
+        }
         // A 403 says the channel changed under the page — it was archived or the write right
         // went away (UL-465). Reread its detail so the composer and controls follow the fresh
         // state, even when the `channel:updated` event never arrived.

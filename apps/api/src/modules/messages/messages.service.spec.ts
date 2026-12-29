@@ -88,6 +88,7 @@ async function setup(repository: Partial<MessagesRepository>, access: Partial<Ac
         useValue: {
           findByKey: vi.fn().mockResolvedValue(null),
           findAttachments: vi.fn().mockResolvedValue([]),
+          findScheduledText: vi.fn().mockResolvedValue(null),
           ...repository,
         },
       },
@@ -230,6 +231,65 @@ describe('MessagesService', () => {
     expect(result.created).toBe(false);
     expect(result.message).toMatchObject({ id: row.id, seq: '7', body: 'hello' });
   });
+
+  // UL-1051: what a scheduled message went out with is known also once it was edited or deleted.
+  describe.each([
+    ['as it was sent', { body: 'changed' }],
+    ['edited since', { body: 'changed later', version: 2 }],
+    ['deleted since', { body: '', version: 2, deletedAt: new Date() }],
+  ])('a key that went out as a scheduled message, %s', (_state, change) => {
+    const found = { ...row, ...change };
+    const findScheduledText = vi.fn().mockResolvedValue('changed');
+
+    it.each([
+      ['before the insert', { findByKey: vi.fn().mockResolvedValue(found) }],
+      ['by the insert', { create: vi.fn().mockResolvedValue({ row: found, created: false }) }],
+    ])('refuses a send of another text, found %s', async (_when, repository) => {
+      const service = await setup({ findScheduledText, ...repository });
+      await expect(service.create(CHANNEL, AUTHOR, KEY, 'hello')).rejects.toMatchObject({
+        status: 409,
+        response: { code: 'message.client_msg_id_reused' },
+      });
+      expect(publish).not.toHaveBeenCalled();
+    });
+
+    it('gives a retry of its own text the message back', async () => {
+      const service = await setup({ findScheduledText, findByKey: () => Promise.resolve(found) });
+      await expect(service.create(CHANNEL, AUTHOR, KEY, 'changed')).resolves.toMatchObject({
+        created: false,
+        message: { id: row.id },
+      });
+    });
+  });
+
+  it('gives the message back when it says by now what is sent (UL-1051)', async () => {
+    const service = await setup({
+      findScheduledText: vi.fn().mockResolvedValue('changed'),
+      findByKey: vi.fn().mockResolvedValue({ ...row, body: 'hello', version: 2 }),
+    });
+    await expect(service.create(CHANNEL, AUTHOR, KEY, 'hello')).resolves.toMatchObject({
+      created: false,
+    });
+  });
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])(
+    "tells the author's list when the send settled a scheduled message (%s)",
+    async (settledSchedule, times) => {
+      const service = await setup({
+        create: vi.fn().mockResolvedValue({ row, created: true, settledSchedule }),
+      });
+      await service.create(CHANNEL, AUTHOR, KEY, 'hello');
+      expect(publishToUser).toHaveBeenCalledTimes(times);
+      if (settledSchedule) {
+        expect(publishToUser).toHaveBeenCalledWith(`user:${AUTHOR}`, 'scheduled-messages:changed', {
+          channelId: CHANNEL,
+        });
+      }
+    },
+  );
 
   it('treats an uppercase channel id in the path as the same channel', async () => {
     const service = await setup({ create: vi.fn().mockResolvedValue({ row, created: false }) });

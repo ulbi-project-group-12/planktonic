@@ -36,7 +36,7 @@ export class MessagesController {
   )
   @ApiZodResponse(403, 'Sending to this channel is forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'No such channel', HttpErrorResponse)
-  @ApiZodResponse(409, 'clientMsgId was already used in another channel', HttpErrorResponse)
+  @ApiZodResponse(409, 'clientMsgId was already used for another message', HttpErrorResponse)
   @ApiZodResponse(
     429,
     'Over the per-user send limit; `Retry-After` and `retryAfterMs` say when to retry',
@@ -72,7 +72,7 @@ export class MessagesController {
     HttpErrorResponse,
   )
   @ApiZodResponse(404, 'No such channel or message', HttpErrorResponse)
-  @ApiZodResponse(409, 'clientMsgId was already used in another channel', HttpErrorResponse)
+  @ApiZodResponse(409, 'clientMsgId was already used for another message', HttpErrorResponse)
   async forward(
     @Param({ schema: ChannelMessageParams }) { channelId, messageId }: ChannelMessageParams,
     @Body({ schema: ForwardMessageBody }) body: ForwardMessageBody,

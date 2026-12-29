@@ -235,6 +235,7 @@ export const ErrorCode = {
   scheduled_messagesend_at_invalid: 'scheduled_message.send_at_invalid',
   scheduled_messagesending: 'scheduled_message.sending',
   scheduled_messageexpired: 'scheduled_message.expired',
+  scheduled_messagealready_sent: 'scheduled_message.already_sent',
   filenot_found: 'file.not_found',
   filetoo_large: 'file.too_large',
   fileupload_forbidden: 'file.upload_forbidden',

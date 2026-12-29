@@ -259,7 +259,7 @@ export const ERROR_MESSAGES = {
   'channel.client_request_id_reused':
     'clientRequestId was already used to create a group conversation',
 
-  'message.client_msg_id_reused': 'clientMsgId was already used in another channel',
+  'message.client_msg_id_reused': 'clientMsgId was already used for another message',
   'message.send_forbidden': 'Message sending forbidden',
   'message.not_found': 'Message not found',
   'notification.not_found': 'Notification not found',
@@ -277,6 +277,8 @@ export const ERROR_MESSAGES = {
     'The send time must be in the future and at most a year ahead',
   'scheduled_message.sending': 'The scheduled message is being sent right now',
   'scheduled_message.expired': 'The server could not send the message in time',
+  'scheduled_message.already_sent':
+    'Another version of this message is already in the channel; this text was not sent',
   'file.not_found': 'File not found',
   'file.too_large': 'Files may be at most {maximum} bytes',
   'file.upload_forbidden': 'File upload is forbidden',
@@ -380,7 +382,7 @@ export const ValidationErrorResponse = z.object({
 export type ValidationErrorResponse = z.infer<typeof ValidationErrorResponse>;
 
 /**
- * Any other error the api raises (`404` channel not found, `409` key reused in another channel,
+ * Any other error the api raises (`404` channel not found, `409` key used for another message,
  * ...): Nest's default body plus `code` and, when the text has placeholders, `params`.
  */
 export const HttpErrorResponse = z.object({

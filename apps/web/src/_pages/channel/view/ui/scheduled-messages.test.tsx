@@ -7,7 +7,7 @@ import { signOut } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { holdAnswer, renderWithApi, startTestSession } from '@/shared/lib/testing';
 import * as toastModule from '@/shared/ui/toast';
-import { resetComposerDrafts, setChannelDraft } from '../model/composer-drafts';
+import { notePublishedKeys, resetComposerDrafts, setChannelDraft } from '../model/composer-drafts';
 import { MessageComposer, type MentionSource } from './message-composer';
 import { ScheduledMessagesPanel } from './scheduled-messages-panel';
 
@@ -425,6 +425,53 @@ describe('ScheduledMessagesPanel', () => {
     answer?.();
     await waitFor(() => {
       expect(within(dialog).queryByLabelText('Scheduled message text')).not.toBeInTheDocument();
+    });
+  });
+});
+
+describe('a scheduled text whose earlier version is in the channel already (UL-1051)', () => {
+  const failed = scheduled({
+    body: `Hi <@${IRINA}>, changed`,
+    status: 'failed',
+    failureCode: 'scheduled_message.already_sent',
+  });
+
+  it('says why, and can be copied, changed, moved and sent although its key is used', async () => {
+    notePublishedKeys(CHANNEL, [failed.clientMsgId]);
+    const sent = vi.fn();
+    server.use(
+      http.get('*/api/scheduled-messages', () =>
+        HttpResponse.json({ scheduledMessages: [failed] }),
+      ),
+      http.get(`*/api/workspaces/${WORKSPACE}/members`, () =>
+        HttpResponse.json([{ userId: IRINA, name: 'Ирина', role: 'MEMBER' }]),
+      ),
+      http.post(`*/api/scheduled-messages/${failed.id}/send`, () => {
+        sent();
+        return HttpResponse.error();
+      }),
+    );
+    const user = userEvent.setup();
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    renderWithApi(<ScheduledMessagesPanel workspaceSlug={WORKSPACE} channelId={CHANNEL} />);
+    await user.click(await screen.findByRole('button', { name: /1 scheduled/ }));
+
+    expect(await screen.findByText('@Ирина')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'An earlier version of this message is already in the channel, so this text was not sent.',
+    );
+    for (const name of ['Reschedule', 'Edit']) {
+      expect(screen.getByRole('button', { name })).toBeEnabled();
+    }
+    expect(screen.queryByText('Already in the channel')).toBeNull();
+    // The last button: the others stay where they were before it came.
+    const copy = screen.getByRole('button', { name: 'Copy' });
+    expect(copy.parentElement?.lastElementChild).toBe(copy);
+    await user.click(copy);
+    expect(writeText).toHaveBeenCalledWith('Hi @Ирина, changed');
+    await user.click(screen.getByRole('button', { name: 'Send now' }));
+    await waitFor(() => {
+      expect(sent).toHaveBeenCalledOnce();
     });
   });
 });

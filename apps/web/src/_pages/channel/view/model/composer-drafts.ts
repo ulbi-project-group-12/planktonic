@@ -17,7 +17,12 @@ import {
 } from '@/shared/api';
 import type { CallSummaries, MessageEdit, ReplyEdit, ScheduledEdits } from './kept-texts';
 import { encodeMentions, type MentionPick } from './mention-input';
-import { keyOf, type OutgoingMessage, type OutgoingMessageFailure } from './outgoing-messages';
+import {
+  isMessageOf,
+  keyOf,
+  type OutgoingMessage,
+  type OutgoingMessageFailure,
+} from './outgoing-messages';
 
 /** One request that schedules a draft. */
 export interface ScheduleRequest {
@@ -63,6 +68,8 @@ interface ComposerDraftsState {
   /** Backup of sends that have not been confirmed by the server yet. Kept outside the query cache
    * so a failed or pending send can be restored even if the channel page is evicted from the cache. */
   pendingSends: Record<string, OutgoingMessage[]>;
+  /** Keys of sends under a scheduled key that the server has answered with their message. */
+  answeredSends: ReadonlySet<string>;
   /** Keys of the user's own messages seen in the feeds (`<channelId>:<key>`), the oldest first. */
   publishedKeys: ReadonlySet<string>;
 }
@@ -78,6 +85,7 @@ export const composerDraftsStore = createStore<ComposerDraftsState>()(() => ({
   scheduledEdits: {},
   callSummaries: {},
   pendingSends: {},
+  answeredSends: new Set(),
   publishedKeys: new Set(),
 }));
 
@@ -230,6 +238,7 @@ function restoredRow(row: OutgoingMessage): OutgoingMessage {
     status: 'failed',
     failure: { retryable: true, reason: 'interrupted', outcomeUnknown: true },
     uncertain: true,
+    ...(row.draft === undefined ? {} : { draft: row.draft }),
   };
 }
 
@@ -346,13 +355,10 @@ export function useOutbox(
   }, [currentUserId]);
   useEffect(() => {
     if (currentUserId === undefined || pendingSends.length === 0) return;
-    const own = new Set(
-      confirmed
-        .filter((message) => message.authorId === currentUserId)
-        .map((message) => keyOf(message.clientMsgId)),
-    );
-    for (const row of pendingSends) {
-      if (own.has(keyOf(row.clientMsgId))) confirmPendingChannelSend(channelId, row.clientMsgId);
+    const own = confirmed.filter((message) => message.authorId === currentUserId);
+    const keys = new Set(pendingSends.map((row) => keyOf(row.clientMsgId)));
+    for (const message of own) {
+      if (keys.has(keyOf(message.clientMsgId))) confirmFromFeed(channelId, message);
     }
   }, [channelId, confirmed, currentUserId, pendingSends]);
 }
@@ -506,6 +512,11 @@ export function usePendingChannelSends(channelId: string): readonly OutgoingMess
   );
 }
 
+/** Keys (`keyOf`) of the sends that `noteSendAnswered` was told of. */
+export function useAnsweredSends(): ReadonlySet<string> {
+  return useStore(composerDraftsStore, (state) => state.answeredSends);
+}
+
 /** The backed-up outgoing send of one channel under this `clientMsgId`, if any. */
 export function getPendingChannelSend(
   channelId: string,
@@ -542,6 +553,7 @@ export function addPendingChannelSend(channelId: string, row: OutgoingMessage): 
       ...row,
       createdAt: old.createdAt,
       ...(old.uncertain || row.uncertain ? { uncertain: true } : {}),
+      ...(old.draft === undefined ? {} : { draft: old.draft }),
     };
     return { pendingSends: { ...state.pendingSends, [channelId]: next } };
   });
@@ -565,6 +577,66 @@ export function confirmPendingChannelSend(channelId: string, clientMsgId: string
   if (!hasPendingChannelSend(channelId, clientMsgId)) return;
   removePendingChannelSend(channelId, clientMsgId);
   if (outboxOwner !== undefined) void deleteStoredSend(keyOf(clientMsgId));
+}
+
+/** Confirms the send that this own message of the feed is, if there is one (`isMessageOf`). */
+export function confirmFromFeed(channelId: string, message: MessageResponse): void {
+  const row = getPendingChannelSend(channelId, message.clientMsgId);
+  if (row && isMessageOf(message, row)) confirmPendingChannelSend(channelId, row.clientMsgId);
+}
+
+/**
+ * The server has answered a send with its message. From here on the key alone confirms it, as for any
+ * other send, in the feed and in what is announced: the message may be edited or deleted by now, or
+ * before the feed is read (UL-1051).
+ */
+export function noteSendAnswered(channelId: string, clientMsgId: string): void {
+  const row = getPendingChannelSend(channelId, clientMsgId);
+  if (row?.draft === undefined) return;
+  composerDraftsStore.setState(({ pendingSends, answeredSends }) => ({
+    answeredSends: new Set([...answeredSends, keyOf(clientMsgId)]),
+    pendingSends: {
+      ...pendingSends,
+      [channelId]: (pendingSends[channelId] ?? []).map((other) =>
+        other === row ? { ...row, draft: undefined } : other,
+      ),
+    },
+  }));
+}
+
+/**
+ * The key of a send went out with the other text of its scheduled message (UL-1051), so this text was
+ * never sent. It goes back to the field if that is empty, with its mentions, and the row goes. What
+ * was typed or added there meanwhile is left alone: then the row stays, failed for good, with the
+ * text. Returns whether it is back in the field; null when the send was no such one.
+ */
+export function giveBackUnsent(
+  channelId: string,
+  clientMsgId: string,
+  failure: OutgoingMessageFailure,
+): boolean | null {
+  const row = getPendingChannelSend(channelId, clientMsgId);
+  if (row?.draft === undefined) return null;
+  const { text, mentions } = row.draft;
+  if (
+    (composerDraftsStore.getState().drafts[channelId] ?? '') === '' &&
+    !hasDraftFiles(channelId)
+  ) {
+    setChannelDraft(channelId, text);
+    setChannelMentions(channelId, mentions);
+    removePendingChannelSend(channelId, clientMsgId);
+    return true;
+  }
+  // Certain now, whatever became of the earlier tries: the server has this key with another text.
+  composerDraftsStore.setState(({ pendingSends }) => ({
+    pendingSends: {
+      ...pendingSends,
+      [channelId]: (pendingSends[channelId] ?? []).map((other) =>
+        other === row ? { ...row, status: 'failed', failure, uncertain: undefined } : other,
+      ),
+    },
+  }));
+  return false;
 }
 
 /** Marks a backed-up send as failed. */
@@ -613,6 +685,7 @@ export function retryPendingChannelSend(channelId: string, clientMsgId: string):
       createdAt: row.createdAt,
       status: 'pending',
       ...(row.uncertain || row.failure.outcomeUnknown ? { uncertain: true } : {}),
+      ...(row.draft === undefined ? {} : { draft: row.draft }),
     };
     return { pendingSends: { ...state.pendingSends, [channelId]: next } };
   });

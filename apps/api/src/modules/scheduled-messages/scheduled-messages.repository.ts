@@ -1,6 +1,8 @@
+import { randomUUIDv7 } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service.js';
 import { Prisma, ScheduledMessageStatus } from '../../generated/prisma/client.js';
+import { SCHEDULE_ALREADY_SENT, wasSentWith } from '../messages/scheduled-key.js';
 
 export interface ScheduledMessageRow {
   id: string;
@@ -28,6 +30,20 @@ const LISTED: ScheduledMessageStatus[] = [
   ScheduledMessageStatus.SENDING,
   ScheduledMessageStatus.FAILED,
 ];
+
+/**
+ * Failures that mean the key belongs to another message for good. Moving or sending such a one again
+ * gives it a key of its own (UL-1051), or it could never go out.
+ */
+const KEY_TAKEN: readonly (string | null)[] = [
+  SCHEDULE_ALREADY_SENT,
+  'message.client_msg_id_reused',
+];
+
+/** A new key for a message that can never go out under its own; nothing for any other. */
+function freeKey({ failureCode }: { failureCode: string | null }): { clientMsgId?: string } {
+  return KEY_TAKEN.includes(failureCode) ? { clientMsgId: randomUUIDv7() } : {};
+}
 
 /** Why a change to the author's own scheduled message did not apply. */
 export type ScheduledChangeRefusal = 'not_found' | 'sending';
@@ -63,6 +79,11 @@ export class ScheduledMessagesRepository {
   /**
    * Stores a new scheduled message, idempotently on `(authorId, clientMsgId)`: a retry returns the
    * row the first request stored (`created: false`), whatever it says now.
+   *
+   * After a lost answer the author may have sent the same message as an ordinary one under this key
+   * (UL-1039). Then the row is stored settled, sent or failed, and never waits for a time (UL-1051).
+   * The channel row is locked against the insert of a message: either that insert settles this row,
+   * or this one sees its message.
    */
   async create(data: {
     channelId: string;
@@ -72,7 +93,32 @@ export class ScheduledMessagesRepository {
     sendAt: Date;
   }): Promise<{ row: ScheduledMessageRow; created: boolean }> {
     try {
-      return { row: await this.prisma.scheduledMessage.create({ data }), created: true };
+      const row = await this.prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM channels WHERE id = ${data.channelId}::uuid FOR SHARE`;
+        const message = await tx.message.findUnique({
+          where: {
+            authorId_clientMsgId: { authorId: data.authorId, clientMsgId: data.clientMsgId },
+          },
+        });
+        const isTaken =
+          message !== null &&
+          message.channelId === data.channelId.toLowerCase() &&
+          message.parentId === null;
+        if (!isTaken) return tx.scheduledMessage.create({ data });
+        const isSent = wasSentWith(
+          { body: data.body, isUnchanged: true },
+          { ...message, isForward: message.forwardedFromId !== null },
+        );
+        return tx.scheduledMessage.create({
+          data: {
+            ...data,
+            ...(isSent
+              ? { status: ScheduledMessageStatus.SENT, messageId: message.id }
+              : { status: ScheduledMessageStatus.FAILED, failureCode: SCHEDULE_ALREADY_SENT }),
+          },
+        });
+      });
+      return { row, created: true };
     } catch (error) {
       if (!isUniqueViolation(error)) throw error;
       const row = await this.prisma.scheduledMessage.findUnique({
@@ -104,6 +150,12 @@ export class ScheduledMessagesRepository {
     });
   }
 
+  /** Whether exactly this `version` was failed with `failureCode`. */
+  async isFailed(id: string, version: number, failureCode: string): Promise<boolean> {
+    const where = { id, version, status: ScheduledMessageStatus.FAILED, failureCode };
+    return (await this.prisma.scheduledMessage.count({ where })) > 0;
+  }
+
   /** The author's unsent scheduled messages, soonest first. */
   listOwn(authorId: string, channelId?: string): Promise<ScheduledMessageRow[]> {
     return this.prisma.scheduledMessage.findMany({
@@ -119,7 +171,9 @@ export class ScheduledMessagesRepository {
   /**
    * Edits the text and/or moves the time of the author's own pending or failed message. A move
    * puts a failed one back in the queue; a text-only edit leaves a failed one failed. The version
-   * goes up either way, so the job queued for the old one does nothing.
+   * goes up either way, so the job queued for the old one does nothing. A move of one whose key
+   * belongs to another message takes a new key; should the key be taken just now, the move is refused
+   * rather than put in the queue under it (UL-1051).
    */
   async update(
     id: string,
@@ -130,11 +184,22 @@ export class ScheduledMessagesRepository {
     if (current === null) return 'not_found';
     const reschedule = change.sendAt !== undefined;
     const { count } = await this.prisma.scheduledMessage.updateMany({
-      where: { id, authorId, version: current.version, status: { in: EDITABLE } },
+      where: {
+        id,
+        authorId,
+        version: current.version,
+        status: { in: EDITABLE },
+        ...(reschedule ? { failureCode: current.failureCode } : {}),
+      },
       data: {
         ...(change.body === undefined ? {} : { body: change.body }),
         ...(reschedule
-          ? { sendAt: change.sendAt, status: ScheduledMessageStatus.PENDING, failureCode: null }
+          ? {
+              sendAt: change.sendAt,
+              status: ScheduledMessageStatus.PENDING,
+              failureCode: null,
+              ...freeKey(current),
+            }
           : {}),
         version: { increment: 1 },
       },
@@ -182,7 +247,7 @@ export class ScheduledMessagesRepository {
    * Claims the author's own pending or failed message for "send now". The version goes up, so the
    * job still queued for it does nothing when it fires. `sendAt` becomes `now`: the author asked
    * for it now, so if this send is abandoned the sweep takes it back as due now (not at the old
-   * time, and not as expired because the old time is long past).
+   * time, and not as expired because the old time is long past). The key is as in `update`.
    */
   async claimForSendNow(
     id: string,
@@ -192,8 +257,19 @@ export class ScheduledMessagesRepository {
     const current = await this.findOwn(id, authorId);
     if (current === null) return 'not_found';
     const [row] = await this.prisma.scheduledMessage.updateManyAndReturn({
-      where: { id, authorId, version: current.version, status: { in: EDITABLE } },
-      data: { status: ScheduledMessageStatus.SENDING, sendAt: now, version: { increment: 1 } },
+      where: {
+        id,
+        authorId,
+        version: current.version,
+        status: { in: EDITABLE },
+        failureCode: current.failureCode,
+      },
+      data: {
+        status: ScheduledMessageStatus.SENDING,
+        sendAt: now,
+        version: { increment: 1 },
+        ...freeKey(current),
+      },
     });
     if (row === undefined) return this.refusal(id, authorId);
     return { row, previous: current };
@@ -202,7 +278,8 @@ export class ScheduledMessagesRepository {
   /**
    * Undoes a "send now" claim that did not send (the author is over the send limit): the status,
    * failure, time and version it had before, so its queued job, if it still has one, stays valid. Only
-   * while it is still that claim; false when something else changed it meanwhile.
+   * while it is still that claim; false when something else changed it meanwhile. A new key stays: the
+   * old one is another message's.
    */
   async unclaimSendNow(
     claimed: { id: string; version: number },

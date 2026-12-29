@@ -2445,7 +2445,7 @@ function createMessageHandlers(
               {
                 statusCode: 409,
                 code: 'message.client_msg_id_reused',
-                message: 'clientMsgId was already used in another channel',
+                message: 'clientMsgId was already used for another message',
                 error: 'Conflict',
               },
               { status: 409 },

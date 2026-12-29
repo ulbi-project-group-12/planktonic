@@ -64,7 +64,8 @@ export class ScheduledMessagesService {
   /**
    * Schedules a message. The send permission is checked now too, so the author learns at once
    * that the channel is archived or closed to them, but it is checked again when it is sent.
-   * Idempotent on `clientMsgId`: a retry returns the stored one.
+   * Idempotent on `clientMsgId`: a retry returns the stored one. When the key is a message of the
+   * channel already, it comes back sent or failed, and waits for nothing (UL-1051).
    */
   async create(
     channelId: string,
@@ -90,7 +91,7 @@ export class ScheduledMessagesService {
       sendAt,
     });
     if (!created) return this.retried(row, channelId);
-    await this.queue.enqueueOrLeaveToSweep(row);
+    if (row.status === 'PENDING') await this.queue.enqueueOrLeaveToSweep(row);
     this.sender.notify(row);
     return toScheduledResponse(row);
   }
@@ -147,9 +148,11 @@ export class ScheduledMessagesService {
     const claimed = await this.repository.claimForSendNow(id, authorId, now);
     if (typeof claimed === 'string') refused(claimed);
     const { row, previous } = claimed;
+    // The claim itself raised the version: the one before it tells whether the text was changed.
+    const isUnchanged = previous.version === 1;
     let outcome;
     try {
-      outcome = await this.sender.send(row, { enforceLateness: false });
+      outcome = await this.sender.send(row, { enforceLateness: false, isUnchanged });
     } catch (error) {
       if (error instanceof HttpException && error.getStatus() === 429) {
         // Other tabs may have read it as "sending" meanwhile: tell them it is back.
@@ -157,7 +160,7 @@ export class ScheduledMessagesService {
         throw error;
       }
       // Not a refusal: leave it failed rather than SENDING forever, so the author can retry.
-      await this.sender.giveUp(row);
+      await this.sender.giveUp(row, isUnchanged);
       await this.queue.discard(row.id, previous.version);
       throw error;
     }

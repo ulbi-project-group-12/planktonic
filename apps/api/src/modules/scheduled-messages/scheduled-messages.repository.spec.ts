@@ -53,7 +53,13 @@ describe('ScheduledMessagesRepository (UL-201)', () => {
 
     const claimed = await repository.claimForSendNow(ID, AUTHOR, NOW);
     expect(scheduledMessage.updateManyAndReturn).toHaveBeenCalledWith({
-      where: { id: ID, authorId: AUTHOR, version: 1, status: { in: ['PENDING', 'FAILED'] } },
+      where: {
+        id: ID,
+        authorId: AUTHOR,
+        version: 1,
+        status: { in: ['PENDING', 'FAILED'] },
+        failureCode: null,
+      },
       data: { status: 'SENDING', sendAt: NOW, version: { increment: 1 } },
     });
     if (typeof claimed === 'string') throw new Error(claimed);
@@ -63,6 +69,115 @@ describe('ScheduledMessagesRepository (UL-201)', () => {
       where: { id: ID, version: 2, status: 'SENDING' },
       data: { status: 'PENDING', failureCode: null, sendAt: NEXT_WEEK, version: 1 },
     });
+  });
+});
+
+describe('ScheduledMessagesRepository.create when its key is a message already (UL-1051)', () => {
+  const CHANNEL = '019a8f00-0000-7000-8000-0000000000bb';
+  const data = {
+    channelId: CHANNEL,
+    authorId: AUTHOR,
+    clientMsgId: ID,
+    body: 'hello',
+    sendAt: NOW,
+  };
+  const message = {
+    id: 'm-1',
+    channelId: CHANNEL,
+    parentId: null,
+    forwardedFromId: null,
+    body: 'hello',
+    version: 1,
+  };
+  const SENT = { status: 'SENT', messageId: 'm-1' };
+  const FAILED = { status: 'FAILED', failureCode: 'scheduled_message.already_sent' };
+
+  it.each([
+    ['no message', null, {}],
+    ['the same text', message, SENT],
+    ['the same text, edited since', { ...message, body: 'edited', version: 2 }, SENT],
+    ['the same text, deleted since', { ...message, body: '', version: 2 }, SENT],
+    ['another text', { ...message, body: 'other' }, FAILED],
+    ['a forward with that note', { ...message, forwardedFromId: 'm-0' }, FAILED],
+    // As before: the send path refuses those with its own reason.
+    ['a message of another channel', { ...message, channelId: AUTHOR }, {}],
+    ['a thread reply', { ...message, parentId: 'm-0' }, {}],
+  ])('%s', async (_what, found, settled) => {
+    const steps: string[] = [];
+    const create = vi.fn().mockResolvedValue({ id: ID });
+    const tx = {
+      $queryRaw: vi.fn((sql: TemplateStringsArray) => {
+        steps.push(sql.join('?'));
+        return Promise.resolve([]);
+      }),
+      message: {
+        findUnique: vi.fn(() => {
+          steps.push('read');
+          return Promise.resolve(found);
+        }),
+      },
+      scheduledMessage: { create },
+    };
+    const repository = new ScheduledMessagesRepository({
+      $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx),
+    } as unknown as PrismaService);
+
+    await expect(repository.create(data)).resolves.toEqual({ row: { id: ID }, created: true });
+    expect(create).toHaveBeenCalledExactlyOnceWith({ data: { ...data, ...settled } });
+    // The lock comes first, or a message inserted between the two would be missed by both.
+    expect(steps).toEqual([expect.stringMatching(/FROM channels .* FOR SHARE$/), 'read']);
+  });
+});
+
+describe('ScheduledMessagesRepository: a key that belongs to another message (UL-1051)', () => {
+  const failed = (failureCode: string | null) => ({
+    id: ID,
+    authorId: AUTHOR,
+    version: 3,
+    status: 'FAILED',
+    failureCode,
+    clientMsgId: 'old-key',
+    sendAt: NOW,
+  });
+  /** The data of the only change made. */
+  const written = (change: ReturnType<typeof vi.fn>) =>
+    (change.mock.calls[0]![0] as { data: { clientMsgId?: string } }).data;
+
+  it.each([
+    ['scheduled_message.already_sent', true],
+    ['message.client_msg_id_reused', true],
+    ['message.send_forbidden', false],
+    [null, false],
+  ])('%s: a new key on a move and on "send now": %s', async (failureCode, isNew) => {
+    const key: unknown = isNew ? expect.stringMatching(/^[0-9a-f-]{36}$/) : undefined;
+    const { repository, scheduledMessage } = setup({ findFirst: failed(failureCode) });
+
+    await repository.update(ID, AUTHOR, { sendAt: NEXT_WEEK });
+    expect(written(scheduledMessage.updateMany).clientMsgId).toEqual(key);
+    await repository.claimForSendNow(ID, AUTHOR, NOW);
+    expect(written(scheduledMessage.updateManyAndReturn).clientMsgId).toEqual(key);
+  });
+
+  it('keeps the key and the failure when only the text changes', async () => {
+    const { repository, scheduledMessage } = setup({
+      findFirst: failed('scheduled_message.already_sent'),
+    });
+    await repository.update(ID, AUTHOR, { body: 'again' });
+    expect(written(scheduledMessage.updateMany)).toEqual({
+      body: 'again',
+      version: { increment: 1 },
+    });
+  });
+
+  it('moves only what it has read: a key taken since then refuses the move', async () => {
+    const { repository, scheduledMessage } = setup({
+      findFirst: { ...failed(null), status: 'PENDING' },
+    });
+    scheduledMessage.updateMany.mockResolvedValue({ count: 0 });
+    await expect(repository.update(ID, AUTHOR, { sendAt: NEXT_WEEK })).resolves.toBe('sending');
+    expect(scheduledMessage.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: expect.objectContaining({ failureCode: null }) as unknown }),
+    );
   });
 });
 

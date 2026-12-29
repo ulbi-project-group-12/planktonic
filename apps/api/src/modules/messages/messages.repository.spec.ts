@@ -116,6 +116,44 @@ describe('MessagesRepository.create', () => {
     expect(findUnique).toHaveBeenCalledTimes(1);
   });
 
+  // The statement itself runs in `scheduled-messages.int-spec.ts`.
+  it.each([
+    ['the same key', 1, 'hello', null, true],
+    ['no scheduled message', 0, 'hello', null, false],
+    ['a forward, which has no text of its own', 1, null, CHANNEL, true],
+  ])(
+    'settles the scheduled message of its key last, after the mentions (UL-1051): %s',
+    async (_what, count, sentText, forwardedFromId, settledSchedule) => {
+      const steps: string[] = [];
+      let settled: unknown[] = [];
+      const queryRaw = mockQueryRaw([...publicChannelFacts, [{ last_seq: 1n }]]);
+      const $transaction = vi.fn((callback: (tx: unknown) => Promise<unknown>) =>
+        callback({
+          $queryRaw: queryRaw,
+          $executeRaw: (sql: TemplateStringsArray | Prisma.Sql, ...values: unknown[]) => {
+            // Other statements come as one `Prisma.sql`.
+            if (!Array.isArray(sql) || !sql.join('').includes('UPDATE scheduled_messages'))
+              return Promise.resolve(0);
+            steps.push('settle');
+            settled = values;
+            return Promise.resolve(count);
+          },
+          message: { create: () => Promise.resolve({ ...row, body: 'hello', forwardedFromId }) },
+        }),
+      );
+      const repository = setup(vi.fn().mockResolvedValue(null), $transaction);
+
+      await expect(
+        repository.create(CHANNEL, AUTHOR, KEY, 'hello', canSend, () => {
+          steps.push('mentions');
+          return Promise.resolve([]);
+        }),
+      ).resolves.toMatchObject({ created: true, settledSchedule });
+      expect(steps).toEqual(['mentions', 'settle']);
+      expect((settled[0] as Prisma.Sql).values).toEqual([sentText]);
+    },
+  );
+
   describe('when a file is already attached (UL-881)', () => {
     const FILE = '00000000-0000-7000-8000-0000000000f1';
     const attachedFile = {

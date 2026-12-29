@@ -20,6 +20,7 @@ import * as toastModule from '@/shared/ui/toast';
 import {
   getPendingChannelSend,
   getScheduleAttempt,
+  noteDraftFiles,
   notePublishedKeys,
   requestToName,
   resetComposerDrafts,
@@ -49,23 +50,33 @@ const refusal = (status: number, code: string) =>
 /**
  * A server that treats a key as the real one does. `ScheduledMessagesService.create`: a stored key
  * gives its row back whatever else the request says, and the time is checked only for a new one.
- * `MessagesService.create`: a key that is a message already gives that message back.
- * `ScheduledMessageSender`: a row whose key is a message already is marked sent and publishes nothing.
+ * `MessagesService.create`: a key that is a message already gives that message back, unless it went
+ * out as a scheduled message with another text. A row whose key is an ordinary message is settled at
+ * once: sent, or failed when its text is another one (UL-1051).
  */
 function fakeServer() {
   const rows = new Map<string, ScheduledMessageResponse>();
   const published = new Map<string, MessageResponse>();
   /** Requests that got no answer and have not reached the server yet. */
   const onTheWay: CreateScheduledMessageBody[] = [];
+  const settled = (row: ScheduledMessageResponse): ScheduledMessageResponse => {
+    const message = published.get(row.clientMsgId);
+    if (message === undefined || row.status !== 'pending') return row;
+    return message.body === row.body
+      ? { ...row, status: 'sent' }
+      : { ...row, status: 'failed', failureCode: 'scheduled_message.already_sent' };
+  };
   const store = (input: CreateScheduledMessageBody) => {
-    const row: ScheduledMessageResponse = rows.get(input.clientMsgId) ?? {
-      id: crypto.randomUUID(),
-      channelId: CHANNEL,
-      ...input,
-      status: 'pending',
-      failureCode: null,
-      createdAt: new Date().toISOString(),
-    };
+    const row =
+      rows.get(input.clientMsgId) ??
+      settled({
+        id: crypto.randomUUID(),
+        channelId: CHANNEL,
+        ...input,
+        status: 'pending',
+        failureCode: null,
+        createdAt: new Date().toISOString(),
+      });
     rows.set(input.clientMsgId, row);
     return row;
   };
@@ -84,6 +95,8 @@ function fakeServer() {
       deletedByModerator: false,
     };
     published.set(clientMsgId, message);
+    const row = rows.get(clientMsgId);
+    if (row) rows.set(clientMsgId, settled(row));
     return message;
   };
   const state = {
@@ -112,7 +125,6 @@ function fakeServer() {
       for (const [key, row] of rows) {
         if (row.status !== 'pending') continue;
         publish(key, row.body);
-        rows.set(key, { ...row, status: 'sent' });
       }
     },
     /** The texts of the channel's messages. */
@@ -150,6 +162,10 @@ function fakeServer() {
       const input = CreateMessageBody.parse(await request.json());
       state.sends.push(input);
       state.meanwhile();
+      const scheduled = rows.get(input.clientMsgId);
+      if (scheduled?.status === 'sent' && scheduled.body !== input.body) {
+        return refusal(409, 'message.client_msg_id_reused');
+      }
       return HttpResponse.json(publish(input.clientMsgId, input.body), { status: 201 });
     }),
   );
@@ -1547,6 +1563,93 @@ describe('a scheduled message whose answer was lost (UL-1039)', () => {
       expect(note()).toHaveClass('col-start-1', 'row-start-1');
       expect(note()?.parentElement).toBe(cell);
       expect(header?.childElementCount).toBe(items);
+    });
+  });
+
+  describe('whose key went out with another text (UL-1051)', () => {
+    const NOT_SENT = 'Not sent: a changed version is already in the channel';
+
+    /**
+     * An ordinary send takes the key. Before the server sees it, the first request is stored after
+     * all, changed in another tab, and sent.
+     */
+    async function sendReplaced(during: () => void = () => undefined) {
+      const api = fakeServer();
+      const toasts = spyOnToasts();
+      const user = userEvent.setup();
+      const page = renderWithApi(composer());
+      act(() => {
+        setChannelMentions(CHANNEL, [{ label: 'Ada', userId: USER }]);
+        setChannelDraft(CHANNEL, '@Ada ');
+      });
+      await leaveInDoubt(user, api, toasts, { stored: false }, '@Ada Helo later');
+      api.meanwhile = () => {
+        if (api.sends.length === 0) return;
+        api.arriveLate();
+        const row = api.only();
+        if (row.status === 'pending') api.rows.set(row.clientMsgId, { ...row, body: 'Changed' });
+        api.timeComes();
+        during();
+      };
+      const said = toasts.titles().length;
+      await user.click(sendButton());
+      const key = api.posts[0]?.clientMsgId ?? '';
+      return { api, toasts, user, page, key, news: () => toasts.titles().slice(said) };
+    }
+
+    it('gives the text back to the field, with its mentions, and says why', async () => {
+      const { api, toasts, user, key, news } = await sendReplaced();
+      await waitFor(() => {
+        expect(news()).toEqual([NOT_SENT]);
+      });
+      expect(toasts.last()?.description).toMatch(/Your text is back in the field\.$/);
+      expect(field()).toHaveValue('@Ada Helo later');
+      expect(getPendingChannelSend(CHANNEL, key)).toBeUndefined();
+      expect(api.published()).toEqual(['Changed']);
+
+      // Sent again, it is a message of its own: another key, the mention still encoded.
+      await user.click(sendButton());
+      await waitFor(() => {
+        expect(api.published()).toEqual(['Changed', `<@${USER}> Helo later`]);
+      });
+    });
+
+    it('leaves what was typed meanwhile alone and keeps the text in the feed', async () => {
+      const { toasts, key, news } = await sendReplaced(() => {
+        setChannelDraft(CHANNEL, 'Something new');
+      });
+      await waitFor(() => {
+        expect(news()).toEqual([NOT_SENT]);
+      });
+      expect(toasts.last()?.description).toMatch(/^Your text is still in the feed/);
+      expect(field()).toHaveValue('Something new');
+      const row = getPendingChannelSend(CHANNEL, key);
+      expect(row).toMatchObject({ status: 'failed', draft: { text: '@Ada Helo later' } });
+      // Certain: the row can be deleted, not only hidden.
+      expect(row?.status === 'failed' && row.failure.outcomeUnknown).toBeFalsy();
+      expect(row?.uncertain).toBeUndefined();
+    });
+
+    it('does not put the text beside files that were added meanwhile', async () => {
+      const { key, news } = await sendReplaced(() => {
+        noteDraftFiles(CHANNEL, true);
+      });
+      await waitFor(() => {
+        expect(news()).toEqual([NOT_SENT]);
+      });
+      expect(field()).toHaveValue('');
+      expect(getPendingChannelSend(CHANNEL, key)).toMatchObject({ status: 'failed' });
+    });
+
+    it('does nothing for the session that came after it', async () => {
+      startTestSession();
+      const { news } = await sendReplaced(() => {
+        sessionStore.setState({ accessToken: undefined });
+        startTestSession();
+      });
+      await settle();
+      expect(news()).toEqual([]);
+      expect(field()).toHaveValue('');
     });
   });
 

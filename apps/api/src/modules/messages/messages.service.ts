@@ -12,6 +12,7 @@ import {
   mentionedUserIds,
   mentionsHere,
   type MessageTask,
+  SCHEDULED_MESSAGES_CHANGED_EVENT,
   THREAD_RECENT_REPLIERS_LIMIT,
   type ThreadReplyResponse,
   type ThreadSummary,
@@ -119,10 +120,12 @@ export class MessagesService {
 
   /**
    * Saves a message, idempotently on `(authorId, clientMsgId)`. A retry returns the stored message
-   * (even if its `body` differs: the stored one is canonical) and spends no channel `seq`.
+   * (even if its `body` differs: the stored one is canonical) and spends no channel `seq`. One
+   * exception (UL-1051): when the key went out as a scheduled message with another text, this one was
+   * never sent, and the answer is 409, so that the client gives the text back to its author.
    * Throws 404 for a missing channel or one the author cannot read, 403 when a new message may not
    * be sent there (including an archived channel; a retry of a stored message still gets it back),
-   * and 409 when the key was already used in another channel.
+   * and 409 when the key was already used for another message.
    *
    * Then announces a fresh message to the channel's readers (UL-127, ADR-0006): read after the
    * commit, so a user whose access ended before it gets nothing. The repository's transaction has
@@ -159,7 +162,7 @@ export class MessagesService {
     // insert needs the send permission (and the re-check under row locks in the repository).
     const earlier = await this.repository.findByKey(authorId, clientMsgId);
     if (earlier !== null) {
-      return this.retried(earlier, channelId);
+      return this.retriedSend(earlier, channelId, body);
     }
     // The per-user send limit (UL-417) counts new messages only: a retry of a stored one is
     // answered above, so a lost response stays recoverable however fast the user was sending.
@@ -195,9 +198,14 @@ export class MessagesService {
     }
     if (!result.created) {
       // A concurrent copy of the same send won the insert.
-      return this.retried(result.row, channelId);
+      return this.retriedSend(result.row, channelId, body);
     }
     const message = await this.attachmentsOf(toResponse(result.row));
+    if (result.settledSchedule) {
+      this.realtime.publish(userRoom(authorId), SCHEDULED_MESSAGES_CHANGED_EVENT, {
+        channelId: message.channelId,
+      });
+    }
     await this.realtime.publishToChannel(message.channelId, MESSAGE_NEW_EVENT, { message });
     await this.announceMentions(message, result.mentions ?? []);
     // Push to phones (UL-497): queued for the worker without holding the response or the latency
@@ -344,6 +352,27 @@ export class MessagesService {
     }
     const message = await this.attachmentsOf(toResponse(row));
     return { message, created: false };
+  }
+
+  /**
+   * `retried` for a send of `body`. Only a message that was scheduled is compared, by the text it went
+   * out with: that stays known after an edit or a delete in the channel, so a true retry still gets
+   * its message. So does a message that says `body` by now: the text is in the channel, and "not sent"
+   * would make its author send it twice. For any other message a different `body` is answered as it
+   * always was (ADR-0012).
+   */
+  private async retriedSend(
+    row: MessageRow,
+    channelId: string,
+    body: string,
+  ): Promise<CreateMessageResult> {
+    if (row.body !== body) {
+      const scheduledText = await this.repository.findScheduledText(row);
+      if (scheduledText !== null && scheduledText !== body) {
+        throw apiError(409, 'message.client_msg_id_reused');
+      }
+    }
+    return this.retried(row, channelId);
   }
 
   /** One message with its files. */
