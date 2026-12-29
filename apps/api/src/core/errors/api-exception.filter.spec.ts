@@ -4,6 +4,7 @@ import {
   Get,
   HttpException,
   NotFoundException,
+  Param,
   PayloadTooLargeException,
   Post,
 } from '@nestjs/common';
@@ -29,9 +30,9 @@ class ProbeController {
     throw new PayloadTooLargeException('Too big');
   }
 
-  @Get('quota')
-  quota(): never {
-    throw new HttpException({ code: 'ai.quota_exhausted', retryAfterMs: 90_001 }, 429);
+  @Get('quota/:code')
+  quota(@Param('code') code: string): never {
+    throw new HttpException({ code, retryAfterMs: 90_001 }, 429);
   }
 
   @Post('echo')
@@ -107,9 +108,12 @@ it('codes an unknown route and a malformed JSON body', async () => {
   expect(await response.json()).toMatchObject({ statusCode: 400, code: 'request.invalid' });
 });
 
-it('names the wait of a spent AI quota in Retry-After, in whole seconds', async () => {
-  const response = await fetch(`${base}/quota`);
+it.each(['ai.quota_exhausted', 'ai.token_budget_exhausted', 'ai.workspace_token_budget_exhausted'])(
+  'names the wait of %s in Retry-After, in whole seconds',
+  async (code) => {
+    const response = await fetch(`${base}/quota/${code}`);
 
-  expect(response.status).toBe(429);
-  expect(response.headers.get('retry-after')).toBe('91');
-});
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe('91');
+  },
+);

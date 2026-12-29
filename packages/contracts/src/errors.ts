@@ -315,6 +315,10 @@ export const ERROR_MESSAGES = {
   // The shared daily quota of the server (body: `AiQuotaExhaustedResponse`), not the per-user
   // limit `request.rate_limited`: clients show the two with different texts.
   'ai.quota_exhausted': 'The daily AI limit is reached',
+  // The daily token budgets (body: `AiTokenBudgetExhaustedResponse`, UL-386): the user's own, and the
+  // one everybody in the workspace shares.
+  'ai.token_budget_exhausted': 'Your AI budget for today is spent',
+  'ai.workspace_token_budget_exhausted': 'The AI budget of the workspace for today is spent',
   'ai.disabled': 'The AI assistant is switched off',
   'ai.queue_timeout': 'The AI request waited too long in the queue',
   'ai.generation_failed': 'The AI could not prepare an answer',

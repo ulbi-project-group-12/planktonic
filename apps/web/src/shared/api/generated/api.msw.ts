@@ -98,6 +98,7 @@ import type {
   AiRequestGet400,
   AiRequestGet401,
   AiRequestGet404,
+  AiTokenBudgetExhaustedResponse,
   AuthAppleAndroidComplete400,
   AuthAppleAndroidComplete401,
   AuthAppleAndroidComplete403,
@@ -21197,7 +21198,7 @@ export const getAiRequestCreateResponseMock404 = (
 });
 
 export const getAiRequestCreateResponseMock429 = ():
-  RateLimitedResponse | AiQuotaExhaustedResponse =>
+  RateLimitedResponse | AiQuotaExhaustedResponse | AiTokenBudgetExhaustedResponse =>
   faker.helpers.arrayElement([
     {
       statusCode: faker.helpers.arrayElement([429] as const),
@@ -21209,6 +21210,17 @@ export const getAiRequestCreateResponseMock429 = ():
     {
       statusCode: faker.helpers.arrayElement([429] as const),
       code: faker.helpers.arrayElement(['ai.quota_exhausted'] as const),
+      message: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      error: faker.string.alpha({ length: { min: 10, max: 20 } }),
+      retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
+      resetAt: faker.date.past().toISOString().slice(0, 19) + 'Z',
+    },
+    {
+      statusCode: faker.helpers.arrayElement([429] as const),
+      code: faker.helpers.arrayElement([
+        'ai.token_budget_exhausted',
+        'ai.workspace_token_budget_exhausted',
+      ] as const),
       message: faker.string.alpha({ length: { min: 10, max: 20 } }),
       error: faker.string.alpha({ length: { min: 10, max: 20 } }),
       retryAfterMs: faker.number.int({ min: 1, max: 9007199254740991 }),
@@ -48933,12 +48945,14 @@ export const getAiRequestCreateMockHandler429 = (
   overrideResponse?:
     | RateLimitedResponse
     | AiQuotaExhaustedResponse
+    | AiTokenBudgetExhaustedResponse
     | ((
         info: Parameters<HttpResponseResolver<PathParams, AiRequestCreateBody>>[0],
       ) =>
-        | Promise<RateLimitedResponse | AiQuotaExhaustedResponse>
+        | Promise<RateLimitedResponse | AiQuotaExhaustedResponse | AiTokenBudgetExhaustedResponse>
         | RateLimitedResponse
-        | AiQuotaExhaustedResponse),
+        | AiQuotaExhaustedResponse
+        | AiTokenBudgetExhaustedResponse),
   options?: RequestHandlerOptions,
 ) => {
   return http.post<PathParams, AiRequestCreateBody>(

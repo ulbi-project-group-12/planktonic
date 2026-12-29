@@ -298,3 +298,21 @@ export const AiQuotaExhaustedResponse = z
   });
 
 export type AiQuotaExhaustedResponse = z.infer<typeof AiQuotaExhaustedResponse>;
+
+/**
+ * `429` on `POST /ai/requests` when a daily token budget has no room for one more request (UL-386):
+ * the caller's own, or the one of the workspace, which others have spent as well. Both come back at
+ * `resetAt`. Told apart by the code, so each has its own text. The other fields are those of
+ * {@link AiQuotaExhaustedResponse}.
+ */
+export const AI_TOKEN_BUDGET_EXHAUSTED_CODE = 'ai.token_budget_exhausted';
+export const AI_WORKSPACE_TOKEN_BUDGET_EXHAUSTED_CODE = 'ai.workspace_token_budget_exhausted';
+
+export const AiTokenBudgetExhaustedResponse = AiQuotaExhaustedResponse.extend({
+  code: z.enum([AI_TOKEN_BUDGET_EXHAUSTED_CODE, AI_WORKSPACE_TOKEN_BUDGET_EXHAUSTED_CODE]),
+}).meta({
+  id: 'AiTokenBudgetExhaustedResponse',
+  description: 'The daily token budget of the caller or of the workspace is spent until `resetAt`.',
+});
+
+export type AiTokenBudgetExhaustedResponse = z.infer<typeof AiTokenBudgetExhaustedResponse>;
