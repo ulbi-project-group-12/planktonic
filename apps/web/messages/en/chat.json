@@ -107,8 +107,7 @@
     "unpinFrom": "Unpin the message by {author}",
     "pinned": "pinned",
     "pinFailed": "Couldn't pin the message.",
-    "unpinFailed": "Couldn't unpin the message.",
-    "notLoaded": "This message is further back than the loaded history. Scroll up to load it."
+    "unpinFailed": "Couldn't unpin the message."
   },
   "composer": {
     "form": "Send a message",

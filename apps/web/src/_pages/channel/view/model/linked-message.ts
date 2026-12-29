@@ -63,10 +63,12 @@ interface LinkState {
 /**
  * The message of a `?message=` link that is not among the loaded rows (UL-861). Such a link carries
  * only an id, and the window (`useUnreadWindow`) opens at a `seq`: this asks the api for the page
- * around the id once, and the caller opens the window with that page.
+ * around the id once, and the caller opens the window with that page. A pin takes the same way
+ * (UL-865); `target.key` tells one press of it from the next.
  *
  * `shown`: the live feed holds the message and shows it by itself (UL-859), nothing is asked.
- * `feedReady`: the feed has its newest page, so a message missing there is really not in it.
+ * `feedReady`: the feed has its newest page, so a message missing there is really not in it, or
+ * could not load it and an open window stands in for it (`feedLoaded` then too).
  *
  * `refused`: the api refuses the channel (`useChannelRefused`). Nothing is asked until that is over,
  * and an answer from before it waits as well.
@@ -76,20 +78,21 @@ interface LinkState {
  */
 export function useLinkedMessage({
   channelId,
-  messageId,
+  target,
   shown,
   feedLoaded,
   feedReady,
   refused,
 }: {
   channelId: string;
-  messageId: string | null;
+  target: { key: string; messageId: string } | null;
   shown: boolean;
   feedLoaded: boolean;
   feedReady: boolean;
   refused: boolean;
 }) {
-  const key = messageId === null ? null : `${channelId}:${messageId}`;
+  const key = target?.key ?? null;
+  const messageId = target?.messageId ?? '';
   const opened: LinkState = {
     key,
     asked: false,
@@ -104,11 +107,11 @@ export function useLinkedMessage({
   if (open && !refused && feedReady && !current.asked) current = { ...current, asked: true };
 
   const query = useQuery({
-    queryKey: [...linkedMessagesKey(channelId), messageId ?? ''],
+    queryKey: [...linkedMessagesKey(channelId), key ?? ''],
     // Not switched off by a failure: a request paused offline has not been sent, and is only sent
     // later while somebody still wants it.
     enabled: open && !refused && current.asked && current.outcome !== 'notFound',
-    queryFn: ({ signal }) => fetchLinkedMessage(channelId, messageId ?? '', signal),
+    queryFn: ({ signal }) => fetchLinkedMessage(channelId, messageId, signal),
     staleTime: Number.POSITIVE_INFINITY,
     // The same link opened again asks again: the message can have changed since.
     gcTime: 0,

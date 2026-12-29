@@ -34,11 +34,12 @@ function setup(status: number, code: string) {
     ),
   );
   const queryClient = createQueryClient({ retry: false });
+  const target = { key: LINKED, messageId: LINKED };
   const { result, unmount } = renderHook(
     () =>
       useLinkedMessage({
         channelId: CHANNEL,
-        messageId: LINKED,
+        target,
         shown: false,
         feedLoaded: true,
         feedReady: true,

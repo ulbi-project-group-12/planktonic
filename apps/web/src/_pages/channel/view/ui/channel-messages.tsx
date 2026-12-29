@@ -89,11 +89,12 @@ import { MessageEditor } from './message-editor';
 import { FeedRowFrame, UnreadWindowFeed, useJumpHighlight } from './unread-window-feed';
 import { LinkedMessageNotice } from './linked-message-notice';
 import { showStartOfTallRow } from './tall-row';
+import { type JumpRequest, useFeedTarget } from '../model/feed-target';
 import { useLinkedMessage } from '../model/linked-message';
 import { withNewerCopies } from '../model/message-copies';
 import { useChannelRefused } from '../model/channel-access';
 import { useReaderScroll } from '../model/reader-scroll';
-import { useUnreadWindow, useUnreadWindowTarget } from '../model/unread-window';
+import { unreadWindowKey, useUnreadWindow, useUnreadWindowTarget } from '../model/unread-window';
 
 interface ChannelMessagesProps {
   workspaceSlug: string;
@@ -137,15 +138,11 @@ interface ChannelMessagesProps {
    * window around it, centred and briefly highlighted, instead of at the first unread or newest.
    */
   jumpToSeq?: string | null;
-  /** A pin chosen in the "Pinned" panel (UL-248): scroll to that message and focus it. */
+  /**
+   * A pin chosen in the "Pinned" panel (UL-248): the feed goes to that message as it does for a
+   * link, wherever it is (UL-865), highlights it for a moment and gives it the focus.
+   */
   jumpRequest?: JumpRequest | null;
-}
-
-/** Go to a message of the loaded feed; a new `nonce` repeats the request for the same message. */
-export interface JumpRequest {
-  channelId: string;
-  messageId: string;
-  nonce: number;
 }
 
 /** How close to the end (px) still counts as "reading the newest messages". */
@@ -201,6 +198,13 @@ function watchListScrolls(
       },
     });
   }
+}
+
+/** Whether the reader is typing somewhere: the focus stays there. */
+function isTyping(): boolean {
+  return (
+    document.activeElement?.closest('input, textarea, select, [contenteditable="true"]') != null
+  );
 }
 
 /** Whether the end of message `seq` is on screen, or as near as counts as the end of the feed. */
@@ -292,28 +296,44 @@ export function ChannelMessages({
     currentUserId,
     jumpToSeq,
   );
-  /** The message of a `?message=` link that the feed has found and shows, `null` before that. */
+  /** A pin or the message of a `?message=` link, whichever was asked for last. */
+  const target = useFeedTarget({
+    channelId,
+    linkedId: targetMessageId ?? null,
+    hitSeq: jumpToSeq,
+    request: jumpRequest,
+  });
+  const targetKey = target?.key ?? null;
+  const targetId = target?.messageId;
+  /** That message once the feed has found it and shows it, `null` before that. */
   const [shownTarget, setShownTarget] = useState<{
     key: string;
-    opensList: boolean;
+    seq: string;
+    /** The live list goes to it, or opens on it; or the open window has it (UL-865). */
+    place: 'list' | 'newList' | 'window';
     /**
      * Whether the channel is still finding out where its unread messages start. A row known from
      * an earlier visit can go meanwhile, with the refresh of the feed.
      */
     unconfirmed: boolean;
   } | null>(null);
-  const targetKey = targetMessageId === undefined ? null : `${channelId}:${targetMessageId}`;
+  const isTargetShown = shownTarget !== null && shownTarget.key === targetKey;
   // One decision for the live feed, the window and the link: whichever is refused, all of them are.
   const accessDenied = useChannelRefused(channelId);
+  // The reader can be in a window, a search hit's for one, over a live feed that has not loaded.
+  const hasWindow =
+    unreadTarget.aroundSeq !== null &&
+    queryClient.getQueryData(unreadWindowKey(channelId, unreadTarget.aroundSeq)) !== undefined;
   const link = useLinkedMessage({
     channelId,
-    messageId: jumpToSeq === null ? (targetMessageId ?? null) : null,
-    shown: shownTarget !== null && shownTarget.key === targetKey,
-    feedLoaded: messages.data !== undefined,
+    target,
+    shown: isTargetShown,
+    feedLoaded: messages.data !== undefined || hasWindow,
     feedReady:
-      messages.data !== undefined &&
-      (!messages.isFetching || messages.isFetchingNextPage) &&
-      !messages.data.messages.some((message) => message.id === targetMessageId),
+      messages.data === undefined
+        ? hasWindow && messages.fetchStatus !== 'fetching'
+        : (!messages.isFetching || messages.isFetchingNextPage) &&
+          !messages.data.messages.some((message) => message.id === targetId),
     refused: accessDenied,
   });
   // Until the api has said where the link leads, a channel that is only being opened shows neither
@@ -331,14 +351,24 @@ export function ChannelMessages({
   const showWindow =
     inUnreadWindow && (unreadWindow.data !== undefined || liveShownRef.current !== channelId);
   // A window opened by a jump (UL-366, UL-861) rather than at the first unread message.
-  const jumpSeq = jumpToSeq ?? link.seq;
+  const isPin = target?.isPin === true;
+  const jumpSeq = isPin ? (isTargetShown ? shownTarget.seq : link.seq) : (jumpToSeq ?? link.seq);
   const inJumpWindow = jumpSeq !== null && windowSeq === jumpSeq;
+  /** The pin that the list of the open window was mounted for; it stays there without the pin. */
+  const windowId = `${String(windowSeq)}:${String(unreadTarget.revision)}`;
+  const [windowPin, setWindowPin] = useState<{
+    windowId: string;
+    key: string;
+    seq: string;
+  } | null>(null);
+  const goToInWindow = windowPin?.windowId === windowId ? windowPin : null;
   // The highlight lives here, not in the window: a hit among the newest messages hands over to the
   // live feed at once, and the row must stay highlighted there. Its time starts once a page with
   // the row has loaded, in whichever feed shows it.
   const highlightSeq = useJumpHighlight(
     jumpSeq,
     inUnreadWindow ? unreadWindow.data !== undefined : messages.data !== undefined,
+    isPin ? targetKey : null,
   );
   const windowMessages = unreadWindow.data?.messages;
   const { leave: leaveUnreadWindow } = unreadTarget;
@@ -349,7 +379,7 @@ export function ChannelMessages({
   }, []);
   // Where the live feed opens after the window: at the window's last message when the window reached
   // its end, so messages that arrived meanwhile wait below instead of being skipped over, or with
-  // the first unread message at the top. With `center` it is the message of a `?message=` link.
+  // the first unread message at the top. With `center` it is the message of a link or a pin.
   const [liveAnchor, setLiveAnchor] = useState<{
     channelId: string;
     seq: string;
@@ -491,7 +521,7 @@ export function ChannelMessages({
   }, []);
   /** Whether the list opens at its newest message, not at the place the unread window ended. */
   const opensAtEndRef = useRef(true);
-  /** Whether it opens on the message of a `?message=` link: the reader is not at the end then. */
+  /** Whether it opens on the message of a link or a pin: the reader is not at the end then. */
   const opensOnTargetRef = useRef(false);
   /**
    * The list is still opening on that message: by estimated heights it can stand at its end for a
@@ -1194,13 +1224,21 @@ export function ChannelMessages({
     let attempts = 0;
     let frame = 0;
     const focusRow = () => {
+      if (isTyping()) {
+        setFocusUnreadRequest(null);
+        return;
+      }
       const row = scroller.querySelector<HTMLElement>(
         `[data-message-seq="${focusUnreadRequest.seq}"]`,
       );
-      row?.focus({ preventScroll: true });
+      // The panel of pins hides the page from a screen reader until it has closed.
+      if (!row?.closest('[aria-hidden="true"]')) row?.focus({ preventScroll: true });
       // A list that is only opening keeps its rows hidden, and those take no focus yet.
       if (row && document.activeElement === row) {
-        if (!inUnreadWindow) atBottomRef.current = isAtBottom(scroller);
+        // One that opens on a link or a pin finds out by itself where it stands.
+        if (!inUnreadWindow && !openingOnTargetRef.current) {
+          atBottomRef.current = isAtBottom(scroller);
+        }
         setFocusUnreadRequest(null);
         return;
       }
@@ -1453,10 +1491,12 @@ export function ChannelMessages({
     };
   }, [scrollerElement]);
 
-  // `?message=` (UL-250): once the target is in the loaded rows, show it in the middle of the
-  // viewport and highlight it, once per link. A list that is only being mounted opens on it: the
-  // list's own first scroll comes some frames later and would undo any other (UL-859). One that is
-  // still opening somewhere else, with the cached rows of an earlier visit, is mounted anew for it.
+  // Once the target is in the loaded rows, show it in the middle of the viewport and highlight it,
+  // once per link (`?message=`, UL-250) or press of a pin (UL-865). A list that is only being
+  // mounted opens on it: the list's own first scroll comes some frames later and would undo any
+  // other (UL-859). One that is still opening somewhere else, with the cached rows of an earlier
+  // visit, is mounted anew for it. A pin among the rows of the open window is shown there, unless
+  // the window has reached the live feed's end and would hand over to it just then.
   // Changes when the list has to open anew: on the target, or at its end without it.
   const [listRevision, setListRevision] = useState(0);
   if (shownTarget !== null && shownTarget.key !== targetKey) {
@@ -1466,20 +1506,31 @@ export function ChannelMessages({
   } else if (accessDenied) {
     // A refusal the unread window has received stays in force: leaving the window would forget it
     // and show the cached messages again.
-  } else if (shownTarget === null && targetKey !== null && jumpToSeq === null && !link.done) {
-    const target = confirmed.find((message) => message.id === targetMessageId);
-    if (target) {
+  } else if (shownTarget === null && targetKey !== null && !link.done) {
+    const isTarget = (message: MessageResponse) => message.id === targetId;
+    const inFeed = confirmed.find(isTarget);
+    const keepsWindow = isPin && showWindow && (unreadWindow.hasNextPage || !inFeed);
+    const inWindow = keepsWindow ? windowMessages?.find(isTarget) : undefined;
+    const found = inWindow ?? inFeed;
+    if (isPin && found) setFocusUnreadRequest({ channelId, seq: found.seq });
+    if (inWindow) {
+      const { seq } = inWindow;
+      setShownTarget({ key: targetKey, seq, place: 'window', unconfirmed: false });
+      setWindowPin({ windowId, key: targetKey, seq });
+    } else if (inFeed) {
+      const { seq } = inFeed;
       const reopensList = liveShownRef.current === channelId && listOpeningRef.current;
       if (reopensList) setListRevision((revision) => revision + 1);
       const opensList = reopensList || liveShownRef.current !== channelId;
-      const unconfirmed = unreadTarget.pending;
-      setShownTarget({ key: targetKey, opensList, unconfirmed });
-      if (opensList) setLiveAnchor({ channelId, seq: target.seq, align: 'center' });
-      // The link wins over the unread window; the unread bar leads to the first unread message.
+      // An open window has been decided on already.
+      const unconfirmed = unreadTarget.pending && !inUnreadWindow;
+      setShownTarget({ key: targetKey, seq, place: opensList ? 'newList' : 'list', unconfirmed });
+      if (opensList) setLiveAnchor({ channelId, seq, align: 'center' });
+      // The target wins over the unread window; the unread bar leads to the first unread message.
       if (!unconfirmed) leaveUnreadWindow();
     }
   } else if (shownTarget?.unconfirmed && !unreadTarget.pending) {
-    if (confirmed.some((message) => message.id === targetMessageId)) {
+    if (confirmed.some((message) => message.id === targetId)) {
       setShownTarget({ ...shownTarget, unconfirmed: false });
       leaveUnreadWindow();
     } else {
@@ -1489,7 +1540,8 @@ export function ChannelMessages({
       setListRevision((revision) => revision + 1);
     }
   }
-  const highlightedId = shownTarget === null ? undefined : targetMessageId;
+  // A link stays in the address, and so does the mark on its message. That of a pin fades.
+  const highlightedId = shownTarget === null || isPin ? undefined : targetId;
   // Not a new start: a message missing below a loaded one (42 came before 41) is still to come.
   const takeAsKnown = useCallback((loaded: readonly MessageResponse[]) => {
     const seen = seenLiveSeqsRef.current;
@@ -1558,34 +1610,28 @@ export function ChannelMessages({
       linkChanges(),
     );
     openWindowRef.current(linkFound.seq, { ...page, messages });
-    // The pressed Retry goes away: the row it was pressed for takes the focus.
-    if (linkRetriedRef.current === targetKey) {
+    // The pressed Retry goes away, and so does the panel of pins: the row takes the focus.
+    if (isPin || linkRetriedRef.current === targetKey) {
       setFocusUnreadRequest({ channelId, seq: linkFound.seq });
     }
     linkRetriedRef.current = null;
-  }, [channelId, linkChanges, linkFound, markLinkOpened, targetKey, withLinkReactions]);
+  }, [channelId, isPin, linkChanges, linkFound, markLinkOpened, targetKey, withLinkReactions]);
 
   const jumpedToRef = useRef<string | null>(null);
   useEffect(() => {
     if (shownTarget === null) {
       jumpedToRef.current = null;
-      return undefined;
+      return;
     }
-    if (shownTarget.opensList || jumpedToRef.current === shownTarget.key) return undefined;
+    if (shownTarget.place !== 'list' || jumpedToRef.current === shownTarget.key) return;
     const index = rows.findIndex(
-      (row) => row.status === 'confirmed' && row.message.id === targetMessageId,
+      (row) => row.status === 'confirmed' && row.message.id === targetId,
     );
-    if (index < 0) return undefined;
-    const frame = requestAnimationFrame(() => {
-      // Marked done only when the jump runs: a frame cancelled by a re-run (Strict Mode, new
-      // rows) leaves it to the next run.
-      jumpedToRef.current = shownTarget.key;
-      jumpInFeed({ index, align: 'center' });
-    });
-    return () => {
-      cancelAnimationFrame(frame);
-    };
-  }, [jumpInFeed, rows, shownTarget, targetMessageId]);
+    if (index < 0) return;
+    jumpedToRef.current = shownTarget.key;
+    // At once: in a stream of messages a frame would be put off by every one of them.
+    jumpInFeed({ index, align: 'center' });
+  }, [jumpInFeed, rows, shownTarget, targetId]);
 
   // A message taller than the feed is shown from its start, once per link as well: a list mounted
   // later opens somewhere else.
@@ -1593,17 +1639,19 @@ export function ChannelMessages({
   rowsRef.current = rows;
   const shownKey = shownTarget?.key ?? null;
   const startShownRef = useRef<string | null>(null);
+  // The window does the same for a pin of its own.
+  const shownInWindow = shownTarget?.place === 'window';
   useEffect(() => {
-    if (shownKey === null) startShownRef.current = null;
-    if (!scrollerElement || targetMessageId === undefined || startShownRef.current === shownKey) {
+    if (shownKey === null || shownInWindow) startShownRef.current = shownKey;
+    if (!scrollerElement || targetId === undefined || startShownRef.current === shownKey) {
       return undefined;
     }
     return showStartOfTallRow(
       scrollerElement,
-      `[data-message-id="${targetMessageId}"]`,
+      `[data-message-id="${targetId}"]`,
       () => {
         const index = rowsRef.current.findIndex(
-          (row) => row.status === 'confirmed' && row.message.id === targetMessageId,
+          (row) => row.status === 'confirmed' && row.message.id === targetId,
         );
         if (index >= 0) jumpInFeed({ index, align: 'start' });
       },
@@ -1611,7 +1659,7 @@ export function ChannelMessages({
         startShownRef.current = shownKey;
       },
     );
-  }, [jumpInFeed, scrollerElement, shownKey, targetMessageId]);
+  }, [jumpInFeed, scrollerElement, shownInWindow, shownKey, targetId]);
 
   // A feed that opened on the target can stand at one of its ends with no scroll event to tell of
   // it: at the bottom (a short feed, a target among the last messages) new messages are followed, at
@@ -1658,43 +1706,6 @@ export function ChannelMessages({
       cancelAnimationFrame(frame);
     };
   }, [followNewest, loadOlderSoon, newestLiveSeq, noteEndReached, scrollerElement, unseenStore]);
-
-  // A pin chosen in the panel: scroll to it in the loaded pages and focus the row (UL-248). A
-  // message older than the loaded history is not fetched here: that needs a window around its
-  // `seq` (UL-233), so the user is told to scroll up instead.
-  const handledJumpRef = useRef<JumpRequest | null>(null);
-  useEffect(() => {
-    if (jumpRequest === null || handledJumpRef.current === jumpRequest) return;
-    if (jumpRequest.channelId !== channelId || !messages.data) return;
-    handledJumpRef.current = jumpRequest;
-    giveUpLink();
-    const index = rows.findIndex(
-      (row) => row.status === 'confirmed' && row.message.id === jumpRequest.messageId,
-    );
-    if (index < 0) {
-      toast({ title: tPins('notLoaded') });
-      return;
-    }
-    jumpInFeed({ index, align: 'center' });
-    // The row is mounted once Virtuoso has scrolled to it: focus it then, which also shows the ring.
-    let attempts = 0;
-    let frame = 0;
-    const focusRow = () => {
-      const row = scrollerRef.current?.querySelector<HTMLElement>(
-        `[data-message-id="${jumpRequest.messageId}"]`,
-      );
-      if (row) {
-        row.focus({ preventScroll: true });
-      } else if (attempts < 10) {
-        attempts += 1;
-        frame = requestAnimationFrame(focusRow);
-      }
-    };
-    frame = requestAnimationFrame(focusRow);
-    return () => {
-      cancelAnimationFrame(frame);
-    };
-  }, [jumpRequest, channelId, giveUpLink, jumpInFeed, messages.data, rows, tPins]);
 
   const renderFeedRow = (row: FeedRow) => {
     if (row.status === 'confirmed') {
@@ -2029,7 +2040,8 @@ export function ChannelMessages({
         renderRow={renderFeedRow}
         scrollerRef={setWindowScrollerElement}
         onLeave={leaveWindowAt}
-        centered={inJumpWindow}
+        goTo={goToInWindow}
+        centered={inJumpWindow || goToInWindow !== null}
         highlightSeq={highlightSeq}
         busy={link.resolving}
       />,

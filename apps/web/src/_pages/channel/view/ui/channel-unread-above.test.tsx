@@ -13,7 +13,8 @@ import { renderWithApi } from '@/shared/lib/testing';
 import { addPendingChannelSend } from '../model/composer-drafts';
 import { applyMessageNewEvent, messagesQueryKey } from '../model/messages';
 import { createStore } from 'zustand';
-import { ChannelMessages, type JumpRequest } from './channel-messages';
+import type { JumpRequest } from '../model/feed-target';
+import { ChannelMessages } from './channel-messages';
 import { ChannelUnreadAbove } from './channel-unread-above';
 
 // Every render of the feed calls this hook once: lets a test count them.
