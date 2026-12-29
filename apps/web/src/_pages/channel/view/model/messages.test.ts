@@ -162,6 +162,88 @@ function fakeSocket(connected = false) {
 }
 
 describe('applyMessageNewEvent', () => {
+  describe('on a full page that the reader holds (UL-852)', () => {
+    const seqs = (from: number, to: number) =>
+      Array.from({ length: to - from + 1 }, (_, index) => from + index);
+    function holdFullPage() {
+      const queryClient = createQueryClient({ retry: false });
+      const messages = seqs(1, CHANNEL_MESSAGES_LIMIT).map((seq) => msg(seq));
+      queryClient.setQueryData(queryKey(), feedData({ messages, hasMore: true }));
+      getNewMessagesStore(queryClient, CHANNEL).setState({ isHeld: true, isReadingHistory: true });
+      const pages = () => {
+        const data = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey());
+        return data?.pages.map((page) => page.messages.map(({ seq }) => Number(seq)));
+      };
+      const arrive = (seq: number) => {
+        applyMessageNewEvent(queryClient, CHANNEL, { message: msg(seq) }, OTHER_AUTHOR);
+      };
+      return { queryClient, pages, arrive };
+    }
+
+    it('starts a page for the new messages, and drops no row', () => {
+      const { queryClient, pages, arrive } = holdFullPage();
+      arrive(51);
+      arrive(52);
+      expect(pages()).toEqual([[51, 52], seqs(1, 50)]);
+      const data = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey());
+      // A refetch asks for the same rows again.
+      expect(data?.pageParams).toEqual([null, { beforeSeq: '51', endOffset: 50 }]);
+
+      // The pages stay when the reader lets go.
+      getNewMessagesStore(queryClient, CHANNEL).setState({ isHeld: false });
+      arrive(53);
+      expect(pages()).toEqual([[51, 52, 53], seqs(1, 50)]);
+    });
+
+    it('drops no row for a message that comes late', () => {
+      const queryClient = createQueryClient({ retry: false });
+      const messages = [...seqs(1, 49), 51].map((seq) => msg(seq));
+      queryClient.setQueryData(queryKey(), feedData({ messages, hasMore: true }));
+      getNewMessagesStore(queryClient, CHANNEL).setState({ isHeld: true });
+      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(50) }, OTHER_AUTHOR);
+      const data = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey());
+      expect(data?.pages.map((page) => page.messages.length)).toEqual([51]);
+    });
+
+    it('keeps both pages when a refresh was under way', async () => {
+      const { queryClient, pages, arrive } = holdFullPage();
+      let newest = 50;
+      let answer = () => {};
+      let held: Promise<void> | undefined = new Promise((resolve) => {
+        answer = resolve;
+      });
+      const asked: (string | null)[] = [];
+      server.use(
+        http.get(`*/api/channels/${CHANNEL}/messages`, async ({ request }) => {
+          const beforeSeq = new URL(request.url).searchParams.get('beforeSeq');
+          asked.push(beforeSeq);
+          const end = beforeSeq === null ? newest : Number(beforeSeq) - 1;
+          await held;
+          const messages = seqs(Math.max(1, end - 49), end).map((seq) => msg(seq));
+          return HttpResponse.json({ messages, hasMore: false });
+        }),
+      );
+      renderWithApi(createElement(MessagesProbe), { queryClient });
+      act(() => {
+        void queryClient.invalidateQueries({ queryKey: queryKey() });
+      });
+      await waitFor(() => {
+        expect(asked).toEqual([null]);
+      });
+      newest = 51;
+      act(() => {
+        arrive(51);
+      });
+      held = undefined;
+      answer();
+      await waitFor(() => {
+        expect(asked).toEqual([null, null, '51']);
+        expect(queryClient.isFetching()).toBe(0);
+      });
+      expect(pages()).toEqual([[51], seqs(1, 50)]);
+    });
+  });
+
   it('appends a live message to the cached newest page, once for a repeated event', () => {
     const queryClient = createQueryClient({ retry: false });
     queryClient.setQueryData(queryKey(), feedData({ messages: [msg(1)], hasMore: false }));

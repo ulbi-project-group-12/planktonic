@@ -241,6 +241,18 @@ function insertMessage(
   };
 }
 
+/**
+ * Puts `message` on a page of its own after `page`, the only one, which stays whole: a full page
+ * would drop its oldest row for it. A refetch reads `page` again by its cursor, like any older one.
+ */
+function startNewPage(page: ChannelMessagesPage, message: MessageResponse): ChannelMessagesData {
+  const endOffset = (page.offset ?? 0) + page.messages.length;
+  return {
+    pages: [{ messages: [message], hasMore: true, offset: endOffset }, page],
+    pageParams: [null, { beforeSeq: message.seq, endOffset }],
+  };
+}
+
 function mergeRefetchedPage(
   current: ChannelMessagesPage | undefined,
   page: MessagesList200,
@@ -723,12 +735,23 @@ function applyMessage(
   const belowBoundary = keepBoundary && oldest && BigInt(message.seq) < BigInt(oldest.seq);
 
   if (!belowBoundary) {
-    const updated = {
-      ...data,
-      // An own confirmation is never trimmed off a full newest page (its ACK may arrive after
-      // fifty newer messages): the row leaves only once its canonical copy is reachable.
-      pages: [insertMessage(page, message, keepBoundary || ownSend), ...data.pages.slice(1)],
-    };
+    const newest = page.messages.at(-1);
+    const isHeld =
+      !keepBoundary &&
+      page.messages.length >= CHANNEL_MESSAGES_LIMIT &&
+      getNewMessagesStore(queryClient, channelId).getState().isHeld;
+    const startsPage = isHeld && newest !== undefined && BigInt(message.seq) > BigInt(newest.seq);
+    const updated = startsPage
+      ? startNewPage(page, message)
+      : {
+          ...data,
+          // An own confirmation is never trimmed off a full newest page (its ACK may arrive after
+          // fifty newer messages): the row leaves only once its canonical copy is reachable.
+          pages: [
+            insertMessage(page, message, keepBoundary || ownSend || isHeld),
+            ...data.pages.slice(1),
+          ],
+        };
     const foreign = message.authorId !== currentUserId || message.pullRequest !== undefined;
     if (!loadingHistory && foreign) {
       const { isReadingHistory, addHistoryMessages } = getNewMessagesStore(
@@ -752,6 +775,12 @@ function applyMessage(
     }
 
     queryClient.setQueryData<ChannelMessagesData>(queryKey, updated);
+    if (startsPage && state?.fetchStatus !== 'idle') {
+      // The refresh under way knows of one page only, and would take the other away.
+      void queryClient
+        .cancelQueries({ queryKey }, { revert: false })
+        .then(() => queryClient.invalidateQueries({ queryKey }));
+    }
     const committed = isExactMessageInCache(queryClient, queryKey, message);
     if (committed && message.authorId === currentUserId) {
       confirmFromFeed(channelId, message);

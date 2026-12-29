@@ -783,8 +783,14 @@ describe('ChannelMessages unread-above bar', () => {
         'with a finger in a burst',
         true,
         (feed: HTMLElement) => {
-          fireEvent.touchStart(feed, { touches: [{ clientY: 400 }] });
-          fireEvent.touchMove(feed, { touches: [{ clientY: 100 }] });
+          fireEvent.touchStart(feed, {
+            touches: [{ clientY: 400 }],
+            targetTouches: [{ clientY: 400 }],
+          });
+          fireEvent.touchMove(feed, {
+            touches: [{ clientY: 100 }],
+            targetTouches: [{ clientY: 100 }],
+          });
         },
       ],
     ])('follows right after the reader came back down %s', async (_way, burst, goDown) => {

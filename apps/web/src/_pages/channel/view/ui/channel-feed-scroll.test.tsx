@@ -199,21 +199,21 @@ describe('ChannelMessages scroll (UL-830)', () => {
   );
 
   /** A feed of 1000 px in a 300 px viewport, read to its end, with a clock the test moves. */
-  async function openAtEnd(channelId: string) {
+  async function openAtEnd(channelId: string, { last = 20, height: content = 1000 } = {}) {
     let now = 1_000_000;
     const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
     const viewport = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300);
-    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000);
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(content);
     const { queryClient, rerender } = renderWithApi(subject(channelId), {
       queryClient: createQueryClient({ retry: false }),
     });
     const feed = await screen.findByRole('log', { name: 'Channel messages' });
-    await screen.findByText('foreign 20');
+    await screen.findByText(`foreign ${String(last)}`);
     const scrollTo = (top: number) => {
       feed.scrollTop = top;
       fireEvent.scroll(feed);
     };
-    scrollTo(700);
+    scrollTo(content - 300);
     now += 1_000;
     return {
       feed,
@@ -1141,6 +1141,8 @@ describe('ChannelMessages scroll (UL-830)', () => {
           );
         });
         expect(view.feed.scrollTop).toBe(300);
+        // Their own message is not a new one to them.
+        expect(view.pill()).not.toBeInTheDocument();
         fireEvent.touchEnd(row, NO_TOUCH);
         expect(view.feed.scrollTop).toBe(760);
       } finally {
@@ -1164,72 +1166,201 @@ describe('ChannelMessages scroll (UL-830)', () => {
       }
     });
 
-    it.each([
-      ['let go at once', 0],
-      ['dragged up and brought back later', 100],
-    ])('keeps a full page in a long hold, and has the newest one after it: %s', async (_, up) => {
-      const { channel, rows } = await serveChannel({ count: 50, lastReadSeq: 50 });
-      let now = 1_000_000;
-      const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
-      const viewport = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(300);
-      const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(3000);
-      try {
-        const { queryClient } = renderWithApi(subject(channel.id), {
-          queryClient: createQueryClient({ retry: false }),
-        });
-        const feed = await screen.findByRole('log', { name: 'Channel messages' });
-        await screen.findByText('foreign 50');
-        feed.scrollTop = 2700;
-        fireEvent.scroll(feed);
-        now += 1_000;
-        fireEvent.touchStart(feed, touch(100));
-        const loaded = () =>
-          queryClient
-            .getQueryData<{ pages: { messages: { seq: string }[] }[] }>(
-              messagesQueryKey(channel.id),
-            )!
-            .pages.flatMap((page) => page.messages.map(({ seq }) => Number(seq)));
-        for (let seq = 51; seq <= 60; seq += 1) {
-          height.mockReturnValue(3000 + (seq - 50) * 60);
-          const arrived = message(seq, channel.id);
-          rows.push(arrived);
-          act(() => {
-            applyMessageNewEvent(queryClient, channel.id, { message: arrived }, 'someone-else');
-          });
-          fireEvent.scroll(feed);
-          now += 200;
-          const count = new RegExp(`^${String(seq - 50)} new message`);
-          await screen.findByRole('button', { name: count });
-        }
-        // Rows go while the end is near; from a screen on the page stays as it is.
-        expect(loaded()[0]).toBe(7);
-        expect(feed.scrollTop).toBe(2700);
+    describe('with a full page of messages', () => {
+      /** 50 messages, 3000 px, read to the end: the page drops a row for each new one. */
+      async function openFullPage() {
+        const { channel, rows } = await serveChannel({ count: 50, lastReadSeq: 50 });
+        const view = await openAtEnd(channel.id, { last: 50, height: 3000 });
+        const loaded = () => {
+          const key = messagesQueryKey(channel.id);
+          const data = view.queryClient.getQueryData<{ pages: { messages: { seq: string }[] }[] }>(
+            key,
+          );
+          return (data?.pages ?? [])
+            .toReversed()
+            .flatMap((page) => page.messages.map(({ seq }) => Number(seq)));
+        };
+        const serve = (seq: number) => {
+          view.growTo(3000 + (seq - 50) * 60);
+          rows.push(message(seq, channel.id));
+        };
+        const arrive = async (seq: number) => {
+          serve(seq);
+          view.arrive(seq);
+          fireEvent.scroll(view.feed);
+          view.wait(200);
+          const name = new RegExp(`^${String(seq - 50)} new message`);
+          await screen.findByRole('button', { name });
+        };
+        const store = getNewMessagesStore(view.queryClient, channel.id);
+        return { view, channel, loaded, serve, arrive, store };
+      }
+      const seqs = (last: number) => Array.from({ length: last }, (_, index) => index + 1);
 
-        if (up > 0) {
-          fireEvent.touchMove(feed, touch(100 + up));
-          feed.scrollTop = 2700 - up;
-          fireEvent.scroll(feed);
+      it.each<[string, (feed: HTMLElement) => () => void]>([
+        [
+          'a finger',
+          (feed) => {
+            fireEvent.touchStart(feed, touch(100));
+            return () => fireEvent.touchEnd(feed, NO_TOUCH);
+          },
+        ],
+        [
+          'a selection',
+          (feed) => {
+            const row = screen.getByText('foreign 50');
+            fireEvent.pointerDown(row, { buttons: 1, clientY: 100, pointerType: 'mouse' });
+            fireEvent.pointerMove(feed, { buttons: 1, clientY: 120, pointerType: 'mouse' });
+            return () => fireEvent.pointerUp(document.body);
+          },
+        ],
+      ])('drops no row under %s, and goes to the end after it', async (_, hold) => {
+        const { view, loaded, arrive, store } = await openFullPage();
+        try {
+          const letGo = hold(view.feed);
+          for (let seq = 51; seq <= 60; seq += 1) {
+            await arrive(seq);
+            // From the first one on: a row that goes moves the others.
+            expect(loaded()).toEqual(seqs(seq));
+          }
+          expect(view.feed.scrollTop).toBe(2700);
+
+          letGo();
+          expect(view.feed.scrollTop).toBe(3300);
+          await waitFor(() => {
+            expect(view.pill()).not.toBeInTheDocument();
+          });
+          // The same list, with what was selected in it.
+          expect(screen.getByRole('log', { name: 'Channel messages' })).toBe(view.feed);
+          expect(store.getState()).toMatchObject({ isHeld: false, isReadingHistory: false });
+        } finally {
+          view.restore();
         }
-        fireEvent.touchEnd(feed, NO_TOUCH);
-        if (up > 0) {
-          now += 2_000;
-          expect(feed.scrollTop).toBe(2600);
-          // The end of the page they kept; the messages after it are a press away.
-          fireEvent.wheel(feed, { deltaY: 5_000 });
-          feed.scrollTop = 3300;
-          fireEvent.scroll(feed);
-          fireEvent.click(screen.getByRole('button', { name: '10 new messages' }));
+      });
+
+      it('has the newest messages below a finger that dragged it up', async () => {
+        const { view, loaded, arrive } = await openFullPage();
+        try {
+          fireEvent.touchStart(view.feed, touch(100));
+          for (let seq = 51; seq <= 60; seq += 1) await arrive(seq);
+          fireEvent.touchMove(view.feed, touch(200));
+          view.scrollTo(2600);
+          fireEvent.touchEnd(view.feed, NO_TOUCH);
+          view.wait(2_000);
+          expect(view.feed.scrollTop).toBe(2600);
+          expect(loaded()).toEqual(seqs(60));
+
+          fireEvent.wheel(view.feed, { deltaY: 5_000 });
+          view.scrollTo(3300);
+          await waitFor(() => {
+            expect(view.pill()).not.toBeInTheDocument();
+          });
+        } finally {
+          view.restore();
         }
-        await waitFor(() => {
-          expect(loaded().at(-1)).toBe(60);
-        });
-        await waitFor(() => {
-          expect(screen.queryByRole('button', { name: /new message/ })).not.toBeInTheDocument();
-        });
-        const store = getNewMessagesStore(queryClient, channel.id);
-        expect(store.getState().isReadingHistory).toBe(false);
+      });
+
+      it('keeps the page when a refresh brings the messages, and reads the newest after it', async () => {
+        const { view, channel, loaded, serve } = await openFullPage();
+        try {
+          fireEvent.touchStart(view.feed, touch(100));
+          for (let seq = 51; seq <= 60; seq += 1) serve(seq);
+          act(() => {
+            void view.queryClient.invalidateQueries({ queryKey: messagesQueryKey(channel.id) });
+          });
+          expect(
+            await screen.findByRole('button', { name: 'Back to latest messages' }),
+          ).toBeVisible();
+          expect(loaded()).toEqual(seqs(50));
+          expect(view.feed.scrollTop).toBe(2700);
+
+          fireEvent.touchEnd(view.feed, NO_TOUCH);
+          await waitFor(() => {
+            expect(loaded().at(-1)).toBe(60);
+          });
+        } finally {
+          view.restore();
+        }
+      });
+
+      it('takes new messages again once a tap elsewhere follows a long press', async () => {
+        const { view, loaded, serve, store } = await openFullPage();
+        try {
+          fireEvent.touchStart(view.feed, touch(100));
+          fireEvent.touchCancel(view.feed, NO_TOUCH);
+          expect(store.getState()).toMatchObject({ isHeld: false, isReadingHistory: true });
+          fireEvent.pointerDown(document.body, { pointerType: 'touch' });
+          serve(51);
+          view.arrive(51);
+          await screen.findByText('foreign 51');
+          expect(loaded().at(-1)).toBe(51);
+          expect(view.feed.scrollTop).toBe(2760);
+          expect(view.pill()).not.toBeInTheDocument();
+        } finally {
+          view.restore();
+        }
+      });
+
+      it('does not leave a page of history at a tap', async () => {
+        const { view, loaded, arrive } = await openFullPage();
+        try {
+          fireEvent.wheel(view.feed, { deltaY: -400 });
+          view.scrollTo(2300);
+          await arrive(51);
+          view.growTo(3000);
+          fireEvent.wheel(view.feed, { deltaY: 5_000 });
+          view.scrollTo(2700);
+          view.wait(2_000);
+          fireEvent.touchStart(view.feed, touch(100));
+          fireEvent.touchEnd(view.feed, NO_TOUCH);
+          await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+          expect(loaded()).toEqual(seqs(50));
+          expect(view.pill()).toBeVisible();
+        } finally {
+          view.restore();
+        }
+      });
+    });
+
+    it('stays with its messages counted when the browser takes the touch over', async () => {
+      const { view, row } = await openHeld();
+      try {
+        fireEvent.touchStart(row, touch(100));
+        view.wait(500);
+        // A long press that selects a word: the finger is still there, and nothing tells when it goes.
+        fireEvent.touchCancel(row, NO_TOUCH);
+        view.wait(3_000);
+        await arriveTaller(view, [21, 22]);
+        expect(view.feed.scrollTop).toBe(700);
+
+        // The next tap does not take it away either, the end does.
+        fireEvent.touchStart(row, touch(100));
+        fireEvent.touchEnd(row, NO_TOUCH);
+        expect(view.feed.scrollTop).toBe(700);
+        fireEvent.wheel(view.feed, { deltaY: 500 });
+        view.scrollTo(820);
+        view.growTo(1180);
+        view.arrive(23);
+        await screen.findByText('foreign 23');
+        expect(view.feed.scrollTop).toBe(880);
       } finally {
-        for (const spy of [clock, viewport, height]) spy.mockRestore();
+        view.restore();
+      }
+    });
+
+    it('follows on from the next touch when nothing came after a long press', async () => {
+      const { view, row } = await openHeld();
+      try {
+        fireEvent.touchStart(row, touch(100));
+        fireEvent.touchCancel(row, NO_TOUCH);
+        fireEvent.touchStart(row, touch(100));
+        fireEvent.touchEnd(row, NO_TOUCH);
+        view.growTo(1060);
+        view.arrive(21);
+        await screen.findByText('foreign 21');
+        expect(view.feed.scrollTop).toBe(760);
+      } finally {
+        view.restore();
       }
     });
   });
@@ -1281,61 +1412,69 @@ describe('ChannelMessages scroll (UL-830)', () => {
     }
   });
 
-  it('marks nothing read that comes while a finger holds the feed', async () => {
-    // Every row the list renders counts as on screen; it renders the newest ones only at its end.
-    vi.stubGlobal(
-      'IntersectionObserver',
-      class {
-        private readonly callback: (entries: unknown[]) => void;
-        constructor(callback: (entries: unknown[]) => void) {
-          this.callback = callback;
-        }
-        observe(target: Element) {
-          const seen = { isIntersecting: true, intersectionRatio: 1 };
-          const sizes = { intersectionRect: { height: 60 }, rootBounds: { height: 300 } };
-          this.callback([{ target, ...seen, ...sizes }]);
-        }
-        unobserve() {
-          return undefined;
-        }
-        disconnect() {
-          return undefined;
-        }
-      },
-    );
-    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
-    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
-    const marked: string[] = [];
-    server.use(
-      http.post(`*/api/channels/${channel.id}/read`, async ({ request }) => {
-        marked.push(((await request.json()) as { seq: string }).seq);
-        return HttpResponse.json({ lastReadSeq: '21', unreadCount: 0, mentionCount: 0 });
-      }),
-    );
-    const view = await openAtEnd(channel.id);
-    const readingTime = () => act(() => new Promise((resolve) => setTimeout(resolve, 1_300)));
-    try {
-      fireEvent.touchStart(view.feed, { touches: [{ clientY: 100 }] });
-      view.growTo(1060);
-      view.arrive(21);
-      expect(await screen.findByRole('button', { name: '1 new message' })).toBeVisible();
-      await readingTime();
-      expect(marked).toEqual([]);
-
-      fireEvent.touchEnd(view.feed);
-      await screen.findByText('foreign 21');
-      await waitFor(
-        () => {
-          expect(marked).toEqual(['21']);
+  it.each([20, 50])(
+    'marks nothing read that comes while a finger holds %d messages',
+    async (count) => {
+      // Every row the list renders counts as on screen; it renders the newest ones only at its end.
+      vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+          private readonly callback: (entries: unknown[]) => void;
+          constructor(callback: (entries: unknown[]) => void) {
+            this.callback = callback;
+          }
+          observe(target: Element) {
+            const seen = { isIntersecting: true, intersectionRatio: 1 };
+            const sizes = { intersectionRect: { height: 60 }, rootBounds: { height: 300 } };
+            this.callback([{ target, ...seen, ...sizes }]);
+          }
+          unobserve() {
+            return undefined;
+          }
+          disconnect() {
+            return undefined;
+          }
         },
-        { timeout: 3_000 },
       );
-    } finally {
-      focus.mockRestore();
-      view.restore();
-      vi.unstubAllGlobals();
-    }
-  }, 15_000);
+      const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+      const { channel } = await serveChannel({ count, lastReadSeq: count });
+      const marked: string[] = [];
+      server.use(
+        http.post(`*/api/channels/${channel.id}/read`, async ({ request }) => {
+          marked.push(((await request.json()) as { seq: string }).seq);
+          return HttpResponse.json({
+            lastReadSeq: String(count + 1),
+            unreadCount: 0,
+            mentionCount: 0,
+          });
+        }),
+      );
+      const view = await openAtEnd(channel.id, { last: count });
+      const readingTime = () => act(() => new Promise((resolve) => setTimeout(resolve, 1_300)));
+      try {
+        fireEvent.touchStart(view.feed, { touches: [{ clientY: 100 }] });
+        view.growTo(1060);
+        view.arrive(count + 1);
+        expect(await screen.findByRole('button', { name: '1 new message' })).toBeVisible();
+        await readingTime();
+        expect(marked).toEqual([]);
+
+        fireEvent.touchEnd(view.feed);
+        await screen.findByText(`foreign ${String(count + 1)}`);
+        await waitFor(
+          () => {
+            expect(marked).toEqual([String(count + 1)]);
+          },
+          { timeout: 3_000 },
+        );
+      } finally {
+        focus.mockRestore();
+        view.restore();
+        vi.unstubAllGlobals();
+      }
+    },
+    15_000,
+  );
 
   it.each(Array.from({ length: 5 }, (_, seed) => seed + 1))(
     'never moves under the reader and never parks without a way back, in any order (%d)',
@@ -1398,7 +1537,10 @@ describe('ChannelMessages scroll (UL-830)', () => {
         if (gap() < 1 || (wentFar && gap() <= 48)) away = false;
         fireEvent.scroll(feed);
       };
-      const finger = () => ({ touches: [{ clientY: fingerY }] });
+      const finger = () => ({
+        touches: [{ clientY: fingerY }],
+        targetTouches: [{ clientY: fingerY }],
+      });
       const letGo = () => {
         if (hand.holds === 'finger') {
           if (random(4) === 0) fireEvent.blur(window);

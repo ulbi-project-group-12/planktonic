@@ -1130,32 +1130,38 @@ export function ChannelMessages({
     return cancel;
   }, [follow, scrollToNewest]);
 
-  /** A long hold keeps the page of messages as it is, as history. */
-  const heldPageRef = useRef(false);
+  /** Whether the feed had its newest messages when the reader took hold of it. */
+  const heldLiveRef = useRef(false);
   const onFree = (behind: boolean) => {
-    const wasHeldPage = heldPageRef.current;
-    heldPageRef.current = false;
     if (follow.hasLeft()) return;
     if (!viewingHistory) {
+      unseenStore.setState({ isReadingHistory: false });
       if (behind || unseenStore.getState().count > 0) followNewest();
-    } else if (wasHeldPage) {
-      // A page of history does not have the messages that came meanwhile.
+    } else if (heldLiveRef.current) {
+      // A refresh would have dropped rows under the reader's hand, so the page became history.
       returnToLatestMessages(queryClient, channelId);
     }
   };
   const onFreeRef = useRef(onFree);
   onFreeRef.current = onFree;
+  const viewingHistoryRef = useRef(viewingHistory);
+  viewingHistoryRef.current = viewingHistory;
   useEffect(() => {
     if (!scrollerElement) return undefined;
-    const stop = follow.listen(scrollerElement, (behind) => {
-      onFreeRef.current(behind);
-      noteAway(scrollerElement);
-    });
-    return () => {
-      heldPageRef.current = false;
-      stop();
-    };
-  }, [follow, noteAway, scrollerElement]);
+    return follow.listen(
+      scrollerElement,
+      (behind) => {
+        onFreeRef.current(behind);
+        noteAway(scrollerElement);
+      },
+      (held) => {
+        if (held) heldLiveRef.current = !viewingHistoryRef.current;
+        // Until the scroll of a fling, or its end, says where the reader is.
+        const isReadingHistory = held || follow.hasLeft() || follow.isLeaving();
+        unseenStore.setState({ isHeld: held, isReadingHistory });
+      },
+    );
+  }, [follow, noteAway, scrollerElement, unseenStore]);
 
   // The unread bar, a growing composer or the window take height from the feed, and nothing scrolls
   // then: a reader at the end must not lose the last message. Measured after the layout, which
@@ -1254,16 +1260,6 @@ export function ChannelMessages({
     // The reader's input is known before its scroll: a follow in between would undo a big step up.
     if (follow.isFollowing() && !follow.isLeaving()) return followNewest();
     unseenStore.setState(({ count }) => ({ count: count + arrivals.length - own.length }));
-    // A full page drops its oldest rows for new ones: a long hold would lose the rows it is on.
-    const scroller = scrollerRef.current;
-    if (
-      follow.isHeld() &&
-      scroller &&
-      scroller.scrollHeight - scroller.scrollTop > 2 * scroller.clientHeight
-    ) {
-      heldPageRef.current = true;
-      unseenStore.setState({ isReadingHistory: true });
-    }
   }, [
     confirmed,
     currentUserId,
@@ -1994,7 +1990,7 @@ export function ChannelMessages({
           follow.scrolled(event.currentTarget, () => {
             scrollListTo({ index: 'LAST', align: 'end' });
           });
-          const isReadingHistory = follow.hasLeft() || heldPageRef.current;
+          const isReadingHistory = follow.hasLeft() || follow.isHeld();
           if (unseenStore.getState().isReadingHistory !== isReadingHistory) {
             unseenStore.setState({ isReadingHistory });
           }
