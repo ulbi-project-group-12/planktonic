@@ -32,6 +32,8 @@ interface ToastProps {
   /** Uncontrolled initial state. */
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
+  /** Escape, pressed anywhere on the page: radix closes the newest toast on it. */
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
   palette?: ToastPalette;
   title: string;
   description?: string;
@@ -47,6 +49,7 @@ function Toast({
   open,
   defaultOpen,
   onOpenChange,
+  onEscapeKeyDown,
   palette = 'success',
   title,
   description,
@@ -60,6 +63,7 @@ function Toast({
       open={open}
       defaultOpen={defaultOpen}
       onOpenChange={onOpenChange}
+      onEscapeKeyDown={onEscapeKeyDown}
       duration={duration}
       data-slot="toast"
       data-palette={palette}

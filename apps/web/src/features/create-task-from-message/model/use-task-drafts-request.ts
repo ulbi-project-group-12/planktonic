@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { isAiTerminalStatus } from '@app/contracts';
 import {
   aiRequestGet,
+  getApiErrorCode,
   getAiRequestGetQueryKey,
   getSessionStamp,
   hasApiStatus,
@@ -12,10 +13,12 @@ import {
   useAiRequestGet,
   type AiRequest,
 } from '@/shared/api';
+import { loseDrafts } from './lost-drafts';
 import {
   acceptRequest,
   beginRequest,
   getThreadDrafts,
+  isToBeAsked,
   openForm,
   updateThreadDrafts,
   useThreadDrafts,
@@ -48,6 +51,7 @@ interface PollCounts {
 interface UseTaskDraftsRequestOptions {
   key: string;
   workspaceSlug: string;
+  projectKey: string;
   channelId: string;
   rootId: string;
 }
@@ -60,6 +64,7 @@ interface UseTaskDraftsRequestOptions {
 export function useTaskDraftsRequest({
   key,
   workspaceSlug,
+  projectKey,
   channelId,
   rootId,
 }: UseTaskDraftsRequestOptions) {
@@ -90,6 +95,7 @@ export function useTaskDraftsRequest({
           sendError: error,
           retry: waitMs > 0 ? { waitMs, at: Date.now() + waitMs } : null,
         }));
+        if (isThreadRefusal(error) && hasList(key)) loseDrafts(queryClient, [key]);
       },
     },
   });
@@ -140,6 +146,14 @@ export function useTaskDraftsRequest({
     if (read?.status === 'DONE') openForm(key, read.id, read.result?.taskDrafts ?? []);
   }, [key, read]);
 
+  // Hidden: the thread was deleted, or its reader has lost it. The list before it is of that thread.
+  const isRefused =
+    requestId !== null &&
+    (isThreadRefusal(request.error) || (read?.status === 'DONE' && read.result === null));
+  useEffect(() => {
+    if (isRefused && hasList(key)) loseDrafts(queryClient, [key]);
+  }, [queryClient, key, isRefused]);
+
   const cancel = useAiRequestCancel({
     mutation: {
       networkMode: 'always',
@@ -162,7 +176,7 @@ export function useTaskDraftsRequest({
   });
 
   const suggest = () => {
-    const clientRequestId = beginRequest(key);
+    const clientRequestId = beginRequest(key, { workspaceSlug, projectKey, channelId });
     if (clientRequestId === null) return;
     cancel.reset();
     create.mutate({
@@ -180,9 +194,9 @@ export function useTaskDraftsRequest({
     lost: requestId !== null && isLost(request.error),
     unreachable: failures.requestId === requestId && failures.count >= FAILURES_SHOWN,
     suggest,
-    /** For an opened window: asks only when the thread has no drafts or request yet. */
+    /** For an opened window: asks only when the thread has no drafts or request. */
     suggestOnce: () => {
-      if (!getThreadDrafts(key)) suggest();
+      if (isToBeAsked(getThreadDrafts(key))) suggest();
     },
     cancelling: cancel.isPending,
     cancelFailed: cancel.isError && !hasApiStatus(cancel.error, 409),
@@ -194,5 +208,17 @@ export function useTaskDraftsRequest({
 
 /** The request is gone, or was never ours. */
 function isLost(error: unknown): boolean {
-  return hasApiStatus(error, 404) || hasApiStatus(error, 400);
+  return [400, 403, 404].some((status) => hasApiStatus(error, status));
+}
+
+/** The api refuses the thread itself. A support session is refused the assistant, not the thread. */
+function isThreadRefusal(error: unknown): boolean {
+  if (hasApiStatus(error, 404)) return true;
+  return hasApiStatus(error, 403) && !getApiErrorCode(error)?.code.startsWith('impersonation.');
+}
+
+/** Whether there are drafts of the thread to hide, on screen or behind "Back to the previous list". */
+function hasList(key: string): boolean {
+  const drafts = getThreadDrafts(key);
+  return Boolean(drafts?.edited ?? drafts?.previous);
 }

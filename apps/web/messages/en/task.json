@@ -155,6 +155,16 @@
     "stoppedUnknown": "No answer about one task: it may have been created. Check the project’s tasks.",
     "stoppedRefused": "The assignee wasn’t set: {keys}.",
     "stoppedUnconfirmed": "The assignee isn’t confirmed, check it: {keys}.",
+    "lost": {
+      "title": "Task suggestions closed",
+      "reason": "This discussion is not available to you, or your access to it has changed.",
+      "typed": "The suggestions are gone. You can copy the titles and descriptions you edited.",
+      "unknown": "{count, plural, one {No answer about one task: it} other {No answer about # tasks: they}} may have been created.",
+      "left": "{left, plural, one {# task was} other {# tasks were}} not created.",
+      "copyText": "Copy my text",
+      "copied": "Text copied",
+      "copyFailed": "Could not copy the text. Try again."
+    },
     "result": {
       "sending": "Creating…",
       "created": "Created:",

@@ -2,7 +2,7 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useFormatter, useTranslations } from 'next-intl';
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import type { MessageTask } from '@app/contracts';
 import { isApiError, useApiErrorText, useTaskListAssignees } from '@/shared/api';
@@ -19,6 +19,7 @@ import {
   getThreadDrafts,
   keepEdits,
   needsCheck,
+  noteWindow,
   returnToPreviousDrafts,
   rowsToSend,
   threadDraftsKey,
@@ -51,24 +52,38 @@ interface AiTaskDraftsProps {
 
 interface AiTaskDraftsDialogProps extends AiTaskDraftsProps {
   isShown: boolean;
+  /** Access to the thread is lost: the window shows nothing more while it goes (UL-1075). */
+  isWithheld: boolean;
   onClose: () => void;
 }
+
+/** One height for every state, so that no button moves when the state changes. */
+const bodyClass = 'flex h-[min(44rem,70dvh)] flex-col gap-3 text-body-s';
 
 /**
  * "Suggest tasks" (UL-410): the assistant drafts tasks from a thread, the person edits them, and
  * only the "Create" button creates anything. Opening the window asks for the drafts once; closing
  * it keeps them, with the edits, for the next time in this tab.
  */
-export function AiTaskDraftsDialog({ isShown, onClose, ...drafts }: AiTaskDraftsDialogProps) {
+export function AiTaskDraftsDialog({
+  isShown,
+  isWithheld,
+  onClose,
+  ...drafts
+}: AiTaskDraftsDialogProps) {
   const t = useTranslations('task.aiDrafts');
   return (
     <Modal isShown={isShown} onClose={onClose} title={t('title')} size="l">
-      <AiTaskDrafts
-        key={threadDraftsKey(drafts.workspaceSlug, drafts.rootId)}
-        isShown={isShown}
-        onClose={onClose}
-        {...drafts}
-      />
+      {isWithheld ? (
+        <div className={bodyClass} />
+      ) : (
+        <AiTaskDrafts
+          key={threadDraftsKey(drafts.workspaceSlug, drafts.rootId)}
+          isShown={isShown}
+          onClose={onClose}
+          {...drafts}
+        />
+      )}
     </Modal>
   );
 }
@@ -86,7 +101,14 @@ function AiTaskDrafts({
 }: AiTaskDraftsProps & Pick<AiTaskDraftsDialogProps, 'isShown' | 'onClose'>) {
   const t = useTranslations('task.aiDrafts');
   const key = threadDraftsKey(workspaceSlug, rootId);
-  const ai = useTaskDraftsRequest({ key, workspaceSlug, channelId, rootId });
+  const ai = useTaskDraftsRequest({ key, workspaceSlug, projectKey, channelId, rootId });
+  useLayoutEffect(() => {
+    if (!isShown) return undefined;
+    noteWindow(key, true);
+    return () => {
+      noteWindow(key, false);
+    };
+  }, [key, isShown]);
   const { drafts, request } = ai;
   const edited = drafts?.edited ?? null;
   const members = useTaskListAssignees(workspaceSlug, projectKey, {
@@ -134,11 +156,7 @@ function AiTaskDrafts({
   };
 
   return (
-    // One height for every state, so that no button moves when the state changes.
-    <div
-      className="flex h-[min(44rem,70dvh)] flex-col gap-3 text-body-s"
-      onKeyDownCapture={onKeyDownCapture}
-    >
+    <div className={bodyClass} onKeyDownCapture={onKeyDownCapture}>
       {/* Always mounted, so that a screen reader hears each change. */}
       <div
         ref={statusRef}
@@ -370,13 +388,13 @@ function DraftsForm({
     projectKey,
     rootId,
     onCreated,
-    onStopped: ({ created, isUnanswered, left, assigneeRefused, assigneeUnconfirmed }) => {
+    onStopped: ({ created, isUnanswered, left, isLost, assigneeRefused, assigneeUnconfirmed }) => {
       const notes = [
-        isUnanswered && t('stoppedUnknown'),
+        isUnanswered && t(isLost ? 'lost.unknown' : 'stoppedUnknown', { count: 1 }),
         assigneeRefused.length > 0 && t('stoppedRefused', { keys: assigneeRefused.join(', ') }),
         assigneeUnconfirmed.length > 0 &&
           t('stoppedUnconfirmed', { keys: assigneeUnconfirmed.join(', ') }),
-        left > 0 && t('stoppedLeft', { left }),
+        left > 0 && t(isLost ? 'lost.left' : 'stoppedLeft', { left }),
       ].filter((note) => note !== false);
       const needsCheck =
         isUnanswered || assigneeRefused.length > 0 || assigneeUnconfirmed.length > 0;
