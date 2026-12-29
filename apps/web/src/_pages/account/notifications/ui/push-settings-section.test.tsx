@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearSignedOutFlag, ensurePushBinding, sessionStore } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
-import { renderWithApi } from '@/shared/lib/testing';
+import { goOffline, renderWithApi } from '@/shared/lib/testing';
 import { Toaster } from '@/shared/ui/toast';
 import { PushSettingsSection } from './push-settings-section';
 import { holdAnswer, leaveFromAnotherTab, startTestSession } from '@/shared/lib/testing';
@@ -125,6 +125,20 @@ describe('PushSettingsSection', () => {
     const actions = calls.filter(({ method }) => method === 'POST');
     expect(actions.map(({ path }) => path)).toEqual(['/api/push/test', '/api/push/unsubscribe']);
     expect(actions[1]?.body).toEqual({ endpoint: 'https://push.example/abc' });
+  });
+
+  it('says so at once without a network, and shows what is left in the browser (UL-843)', async () => {
+    browser.subscribed = true;
+    renderSection();
+    const turnOff = await screen.findByRole('button', { name: 'Turn off' });
+    const network = goOffline(server);
+    await userEvent.click(turnOff);
+
+    expect(
+      await screen.findByText('Check your internet connection and try again.'),
+    ).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Turn on' })).toBeEnabled();
+    expect(await network.comeBack()).toEqual([]);
   });
 
   it('tells the api about an existing browser subscription once per visit', async () => {

@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TaskResponse } from '@app/contracts';
 import { server } from '@/shared/api-mocks-node';
+import { goOffline, holdCancelQueries } from '@/shared/lib/testing';
 import {
   ApiError,
   createQueryClient,
@@ -425,17 +426,18 @@ describe('useTaskFieldMutation rollback after a read during the save (UL-817)', 
 });
 
 const titleSaved = () => HttpResponse.json({ ...task, title: 'Mine', version: 5 });
-const titleConflict = () =>
+const titleConflictWith = (title: string) =>
   HttpResponse.json(
     {
       statusCode: 409,
       code: 'task.version_conflict',
       message: 'The task has been changed by someone else',
       error: 'Conflict',
-      task: { ...task, title: 'Between', version: 5 },
+      task: { ...task, title, version: 5 },
     },
     { status: 409 },
   );
+const titleConflict = () => titleConflictWith('Between');
 const down = () => HttpResponse.json({ message: 'down' }, { status: 503 });
 
 describe('useTaskFieldMutation answered after a read of a newer task (UL-817)', () => {
@@ -742,25 +744,83 @@ describe('useTaskFieldMutation in a card opened again during a save (UL-817)', (
     expect(card.open().result.current.title.state.status).toBe('idle');
   });
 
-  it('stays locked while the save waits for the network, and opens after it', async () => {
-    onlineManager.setOnline(false);
-    try {
-      const card = await closedDuringSave(titleSaved);
-      const { result } = card.open();
-      expect(result.current.title.state.status).toBe('saving');
-      expect(card.patches).toEqual([]);
+  it('rolls back at once without a network and keeps the value for Retry (UL-843)', async () => {
+    const network = goOffline(server);
+    const patches: unknown[] = [];
+    const { queryClient, wrapper, options } = setup();
+    const open = () =>
+      renderHook(() => useTaskFieldMutation({ ...options, field: taskTitleField }), { wrapper });
+    const first = open();
+    act(() => {
+      first.result.current.save('Mine', { version: 4, value: 'Ship it' });
+    });
+    await waitFor(() => {
+      expect(first.result.current.state).toMatchObject({
+        status: 'error',
+        value: 'Mine',
+        retryable: true,
+      });
+    });
+    expect(cached(queryClient)?.title).toBe('Ship it');
+    first.unmount();
 
-      act(() => {
-        onlineManager.setOnline(true);
-      });
-      card.answerHeld.resolve();
-      await waitFor(() => {
-        expect(result.current.title.state.status).toBe('idle');
-      });
-      expect(cached(card.queryClient)).toMatchObject({ title: 'Mine', version: 5 });
-    } finally {
-      onlineManager.setOnline(true);
-    }
+    // The card is closed and opened again, and the network is back: nothing leaves by itself.
+    const { result } = open();
+    expect(result.current.state).toMatchObject({ status: 'error', value: 'Mine' });
+    server.use(
+      http.get(URL, () => HttpResponse.json(task)),
+      http.patch(URL, async ({ request }) => {
+        patches.push(await request.json());
+        return titleSaved();
+      }),
+    );
+    await act(async () => {
+      await network.comeBack();
+    });
+    expect(patches).toEqual([]);
+
+    act(() => {
+      result.current.retry(task);
+    });
+    await waitFor(() => {
+      expect(result.current.state.status).toBe('idle');
+    });
+    expect(patches).toEqual([{ version: 4, title: 'Mine' }]);
+  });
+
+  it('does not take the same value set by somebody else for its own after an offline failure', async () => {
+    const network = goOffline(server);
+    const patches: unknown[] = [];
+    const { wrapper, options } = setup();
+    const { result } = renderHook(
+      () => useTaskFieldMutation({ ...options, field: taskTitleField }),
+      { wrapper },
+    );
+    act(() => {
+      result.current.save('Mine', { version: 4, value: 'Ship it' });
+    });
+    await waitFor(() => {
+      expect(result.current.state.status).toBe('error');
+    });
+
+    // Meanwhile somebody else gives the task that very title: this save never left the browser.
+    server.use(
+      http.get(URL, () => new Promise<never>(() => undefined)),
+      http.patch(URL, async ({ request }) => {
+        patches.push(await request.json());
+        return titleConflictWith('Mine');
+      }),
+    );
+    await act(async () => {
+      await network.comeBack();
+    });
+    act(() => {
+      result.current.save('Second', result.current.baseOf(task));
+    });
+    await waitFor(() => {
+      expect(result.current.state).toEqual({ status: 'conflict', value: 'Second' });
+    });
+    expect(patches).toEqual([{ version: 4, title: 'Second' }]);
   });
 });
 
@@ -1153,26 +1213,21 @@ describe('useTaskFieldMutation and a cleared cache (UL-817)', () => {
     sessionStore.setState({ accessToken: undefined });
     server.use(
       http.get(URL, () => HttpResponse.json(task)),
-      // Never answers: the save stays in flight if it ever leaves.
+      // Never answers: the save stays in flight.
       http.patch(URL, () => new Promise<never>(() => undefined)),
     );
     const { queryClient, wrapper, options } = setup();
     const save = renderHook(() => useTaskFieldMutation({ ...options, field: taskPriorityField }), {
       wrapper,
     });
-    onlineManager.setOnline(false);
-    try {
-      act(() => {
-        save.result.current.save('HIGH', { version: 4, value: 'MEDIUM' });
-      });
-      await waitFor(() => {
-        expect(cached(queryClient)?.priority).toBe('HIGH');
-      });
-      // Signing out clears the client; the paused save goes with it and never settles.
-      queryClient.clear();
-    } finally {
-      onlineManager.setOnline(true);
-    }
+    act(() => {
+      save.result.current.save('HIGH', { version: 4, value: 'MEDIUM' });
+    });
+    await waitFor(() => {
+      expect(cached(queryClient)?.priority).toBe('HIGH');
+    });
+    // Signing out clears the client; the save in flight goes with it and never settles.
+    queryClient.clear();
     save.unmount();
 
     const card = renderHook(() => useTask(SLUG, KEY, 'WEB-7'), { wrapper });
@@ -1182,12 +1237,12 @@ describe('useTaskFieldMutation and a cleared cache (UL-817)', () => {
     });
   });
 
-  it('drops the unsent edits of a session at its end, while the next one saves something', async () => {
+  it('drops the unanswered edits of a session at its end, while the next one saves something', async () => {
     sessionStore.setState({ accessToken: undefined });
     const otherUrl = `/api/workspaces/${SLUG}/projects/${KEY}/tasks/WEB-8`;
     server.use(
       http.get(URL, () => HttpResponse.json(task)),
-      // Never answer: the first account's save stays paused, the next account's stays in flight.
+      // Never answer: the saves of both accounts stay in flight.
       http.patch(URL, () => new Promise<never>(() => undefined)),
       http.patch(otherUrl, () => new Promise<never>(() => undefined)),
     );
@@ -1195,20 +1250,15 @@ describe('useTaskFieldMutation and a cleared cache (UL-817)', () => {
     const save = renderHook(() => useTaskFieldMutation({ ...options, field: taskTitleField }), {
       wrapper,
     });
-    onlineManager.setOnline(false);
-    try {
-      act(() => {
-        save.result.current.save('Unsent draft', { version: 4, value: 'Ship it' });
-      });
-      await waitFor(() => {
-        expect(cached(queryClient)?.title).toBe('Unsent draft');
-      });
-      // The session ends: what SessionGate and the sign-out item do.
-      clearPendingTaskEdits(queryClient);
-      queryClient.clear();
-    } finally {
-      onlineManager.setOnline(true);
-    }
+    act(() => {
+      save.result.current.save('Unsent draft', { version: 4, value: 'Ship it' });
+    });
+    await waitFor(() => {
+      expect(cached(queryClient)?.title).toBe('Unsent draft');
+    });
+    // The session ends: what SessionGate and the sign-out item do.
+    clearPendingTaskEdits(queryClient);
+    queryClient.clear();
     save.unmount();
 
     // The next account saves another task; its save is still running when it opens the card.
@@ -1481,17 +1531,17 @@ describe('useTaskFieldMutation and the session (UL-817)', () => {
     expect(sent).toEqual([firstSent]);
   });
 
-  it('does not send a save that waited for the network as the next account', async () => {
-    const { queryClient, result, sent, save, switchAccount } = firstAccountSave(titleSaved);
-    onlineManager.setOnline(false);
-    try {
-      await save();
-      await switchAccount();
-    } finally {
-      act(() => {
-        onlineManager.setOnline(true);
-      });
-    }
+  it('does not send a save that waited for a cancelled read as the next account', async () => {
+    const { queryClient, result, sent, switchAccount } = firstAccountSave(titleSaved);
+    const held = holdCancelQueries(queryClient);
+    act(() => {
+      result.current.save('Mine', { version: 4, value: 'Ship it' });
+    });
+    await waitFor(() => {
+      expect(held.cancel).toHaveBeenCalled();
+    });
+    await switchAccount();
+    held.release();
 
     await waitFor(() => {
       expect(queryClient.isMutating()).toBe(0);

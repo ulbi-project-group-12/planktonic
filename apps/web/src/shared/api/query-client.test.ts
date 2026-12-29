@@ -1,5 +1,5 @@
-import { QueryObserver } from '@tanstack/react-query';
-import { afterEach, expect, it, vi } from 'vitest';
+import { MutationObserver, onlineManager, QueryObserver } from '@tanstack/react-query';
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest';
 import { ApiError, apiFetch, RequestTimeoutError, SessionRefreshError } from './http-client';
 import { createQueryClient, shouldRetryQuery } from './query-client';
 
@@ -62,4 +62,44 @@ it('makes one attempt when retries are switched off for tests and stories', asyn
 
 it('never retries mutations', () => {
   expect(createQueryClient().getDefaultOptions().mutations?.retry).toBe(false);
+});
+
+it('fails a mutation at once without a network, and sends nothing when it is back (UL-843)', async () => {
+  const client = createQueryClient();
+  client.mount();
+  onlineManager.setOnline(false);
+  onTestFinished(() => {
+    onlineManager.setOnline(true);
+    client.unmount();
+  });
+  const mutationFn = vi.fn(() => Promise.reject(new TypeError('Failed to fetch')));
+  const mutation = new MutationObserver(client, { mutationFn });
+  mutation.mutate().catch(() => undefined);
+  await vi.waitFor(() => {
+    expect(mutation.getCurrentResult()).toMatchObject({ status: 'error', isPaused: false });
+  });
+
+  onlineManager.setOnline(true);
+  await client.resumePausedMutations();
+  expect(mutationFn).toHaveBeenCalledOnce();
+});
+
+it('still holds a read back until the network is there', async () => {
+  const client = createQueryClient();
+  client.mount();
+  onlineManager.setOnline(false);
+  onTestFinished(() => {
+    onlineManager.setOnline(true);
+    client.unmount();
+  });
+  const queryFn = vi.fn(() => Promise.resolve('read'));
+  const observer = new QueryObserver(client, { queryKey: ['probe'], queryFn });
+  onTestFinished(observer.subscribe(() => undefined));
+  expect(observer.getCurrentResult().fetchStatus).toBe('paused');
+  expect(queryFn).not.toHaveBeenCalled();
+
+  onlineManager.setOnline(true);
+  await vi.waitFor(() => {
+    expect(observer.getCurrentResult().data).toBe('read');
+  });
 });

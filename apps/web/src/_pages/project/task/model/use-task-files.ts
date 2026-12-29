@@ -45,6 +45,10 @@ export function useTaskFiles({ workspaceSlug, projectKey, taskKey }: UseTaskFile
       assertSessionStamp(session);
       return taskFilesAttach(workspaceSlug, projectKey, taskKey, { fileId });
     },
+    // Not the client's `always`: nobody presses anything here. The upload attaches itself and its row
+    // goes away after a failure too, so a file uploaded just before the network was lost would belong
+    // to nothing. It waits for the network instead.
+    networkMode: 'online',
     // An attach is idempotent on the server (a repeat answers the stored row), so a dropped
     // connection or a 5xx is worth retrying — the answer may have been lost after the commit;
     // a 4xx is a verdict and never changes on a retry.
@@ -69,8 +73,20 @@ export function useTaskFiles({ workspaceSlug, projectKey, taskKey }: UseTaskFile
     },
     onMutate: async ({ fileId, session }) => {
       await queryClient.cancelQueries({ queryKey: detailKey });
-      if (session !== getSessionStamp()) return;
-      updateFiles((files) => files.filter((item) => item.id !== fileId));
+      if (session !== getSessionStamp()) return undefined;
+      const files = queryClient.getQueryData<TaskResponse>(detailKey)?.files ?? [];
+      updateFiles((current) => current.filter((item) => item.id !== fileId));
+      const index = files.findIndex((item) => item.id === fileId);
+      const file = files[index];
+      return file && { file, index };
+    },
+    // No answer from the server: the row is back at once, for the read below waits for the network.
+    onError: (error, { session }, detached) => {
+      if (!detached || session !== getSessionStamp() || isApiError(error)) return;
+      const { file, index } = detached;
+      updateFiles((files) =>
+        files.some((item) => item.id === file.id) ? files : files.toSpliced(index, 0, file),
+      );
     },
     // Success or failure, the card rereads the server: the row stays gone when the commit
     // happened and comes back when the detach never did.

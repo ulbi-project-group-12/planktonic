@@ -78,6 +78,8 @@ export function usePushSubscription() {
     queryKey: BROWSER_STATE_KEY,
     queryFn: readBrowserState,
     retry: false,
+    // Asks only the browser: offline too, the switch shows what an action has left there.
+    networkMode: 'always',
   });
   const config = usePushConfig({ query: { enabled: browser.data?.support === 'supported' } });
   // In one queue with the saves of a session start (`rebindPushSubscription`). The wait can outlive

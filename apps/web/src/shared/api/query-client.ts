@@ -60,8 +60,15 @@ export function createQueryClient({ retry = true }: { retry?: boolean } = {}): Q
         // two identical requests back-to-back.
         staleTime: 30 * 1000,
       },
-      // A repeated POST can create a duplicate; a screen that wants a retry asks for it.
-      mutations: { retry: false },
+      mutations: {
+        // A repeated POST can create a duplicate; a screen that wants a retry asks for it.
+        retry: false,
+        // By default React Query holds a mutation back while the browser is offline and sends it
+        // after the reconnect: its window can neither close nor say why, and the request goes out
+        // behind the person's back (UL-843). This way it fails at once. A change that is better kept
+        // waiting says `networkMode: 'online'` itself, with the reason.
+        networkMode: 'always',
+      },
     },
   });
 }

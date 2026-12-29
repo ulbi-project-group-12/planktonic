@@ -115,6 +115,10 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
 
   const mutation = useMutation({
     mutationFn: send,
+    // Not the client's `always`: without a network the changes wait on the card and leave in order
+    // when it is back. Failed at once, only the last could be repeated (`failure` holds one), and the
+    // text of the items typed before it would be lost.
+    networkMode: 'online',
     // One change at a time per task: two quick adds must reach the server in the order the user
     // typed them, or the reload would show them swapped; a quick mark/unmark likewise ends on
     // the last answer.

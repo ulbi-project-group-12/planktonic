@@ -119,6 +119,9 @@ then signs in in the same tab, gets drafts of their own. The stand shows the AI 
 (`AI_PANEL_ENABLED=true` for its web server) but has no provider, so the test answers for the
 assistant with a route. A web server reused by `E2E_REUSE_SERVERS` needs that variable too.
 
+`tests/offline-dialog.spec.ts` covers a window confirmed without a network (UL-843): leaving a channel
+fails at once, the window closes, and nothing is sent when the network is back.
+
 `tests/session-refresh-outage.spec.ts` covers two tabs of one account whose access tokens ran out
 while the refresh answers 503 (UL-940): pages and typed text stay, a message goes out once, when the
 person presses Retry, and both tabs go on with the same session, also after they reload at once.

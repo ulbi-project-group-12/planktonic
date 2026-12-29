@@ -15,6 +15,7 @@ import {
 } from './reactions';
 import { unreadWindowKey } from './unread-window';
 import {
+  goOffline,
   holdAnswer,
   holdCancelQueries,
   leaveFromAnotherTab,
@@ -162,6 +163,28 @@ describe('useToggleReaction (UL-246)', () => {
     });
     expect(deleted).toHaveBeenCalledWith('🎉');
     expect(chipsOf(queryClient, message.id)).toEqual([]);
+  });
+
+  it('puts the chips back at once without a network, and sends nothing later (UL-843)', async () => {
+    const message = msg(1, [{ emoji: '👍', count: 1, mine: false }]);
+    const other = msg(2, [{ emoji: '🎉', count: 2, mine: true }]);
+    const queryClient = seed([message, other]);
+    const onError = vi.fn();
+    const { result } = renderToggle(queryClient, onError);
+    const network = goOffline(server);
+
+    // A put and a take-back of one chip, and a chip of another message, in one queue.
+    act(() => {
+      result.current.mutate({ messageId: message.id, emoji: '👍', on: true });
+      result.current.mutate({ messageId: message.id, emoji: '👍', on: false });
+      result.current.mutate({ messageId: other.id, emoji: '🎉', on: false });
+    });
+    await waitFor(() => {
+      expect(onError).toHaveBeenCalledTimes(3);
+    });
+    expect(chipsOf(queryClient, message.id)).toEqual([{ emoji: '👍', count: 1, mine: false }]);
+    expect(chipsOf(queryClient, other.id)).toEqual([{ emoji: '🎉', count: 2, mine: true }]);
+    expect(await network.comeBack()).toEqual([]);
   });
 
   it('puts the chip back as it was when the server fails, and reports the error', async () => {

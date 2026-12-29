@@ -4,7 +4,7 @@ import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { sessionStore } from '@/shared/api';
-import { renderWithApi } from '@/shared/lib/testing';
+import { goOffline, renderWithApi } from '@/shared/lib/testing';
 import { TaskView } from './task-view';
 
 vi.mock('next/navigation', () => ({ notFound: vi.fn() }));
@@ -188,6 +188,31 @@ describe('TaskChecklist', () => {
         'Первый',
         'Второй',
       ]);
+    });
+  });
+
+  it('holds items added without a network on the card and sends them in order later (UL-843)', async () => {
+    const { add } = useWritableChecklistApi();
+    const user = userEvent.setup();
+    renderWithApi(view(), { locale: 'ru' });
+    const checklist = await findChecklist();
+    const network = goOffline(server);
+
+    const field = checklist.getByRole('textbox', { name: 'Новый пункт чеклиста' });
+    for (const text of ['Первый', 'Второй']) {
+      await user.click(field);
+      await user.paste(text);
+      await user.keyboard('{Enter}');
+    }
+    // Long enough for a request that is not held back to fail.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(checklist.getByText('Первый')).toBeInTheDocument();
+    expect(checklist.getByText('Второй')).toBeInTheDocument();
+    expect(add).not.toHaveBeenCalled();
+
+    await network.comeBack();
+    await waitFor(() => {
+      expect(add.mock.calls).toEqual([[{ text: 'Первый' }], [{ text: 'Второй' }]]);
     });
   });
 

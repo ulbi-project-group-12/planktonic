@@ -4,7 +4,8 @@ import { HttpResponse, http } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { sessionStore } from '@/shared/api';
-import { renderWithApi } from '@/shared/lib/testing';
+import { goOffline, renderWithApi } from '@/shared/lib/testing';
+import { Toaster } from '@/shared/ui/toast';
 import { TaskView } from './task-view';
 
 vi.mock('next/navigation', () => ({ notFound: vi.fn() }));
@@ -139,6 +140,30 @@ describe('TaskFiles', () => {
     });
     expect(detached).toHaveBeenCalled();
     expect(block.getByText('notes.txt')).toBeInTheDocument();
+  });
+
+  it('puts a file back at once when it could not be detached without a network (UL-843)', async () => {
+    useTaskApi([FILE_PDF, FILE_TXT]);
+    const user = userEvent.setup();
+    renderWithApi(
+      <>
+        {view()}
+        <Toaster />
+      </>,
+      { locale: 'ru' },
+    );
+    const block = await findFilesBlock();
+    const network = goOffline(server);
+    await user.click(block.getByRole('button', { name: 'Открепить spec.pdf' }));
+
+    expect(
+      await screen.findByText('Проверьте подключение к сети и попробуйте ещё раз.'),
+    ).toBeInTheDocument();
+    expect(block.getAllByRole('button', { name: /^Скачать/ }).map((row) => row.ariaLabel)).toEqual([
+      'Скачать spec.pdf',
+      'Скачать notes.txt',
+    ]);
+    expect(await network.comeBack()).toEqual([]);
   });
 
   it('uploads a picked file and attaches it to the task', async () => {
@@ -306,6 +331,47 @@ describe('TaskFiles', () => {
       expect(block.queryByRole('button', { name: 'Убрать b.txt' })).not.toBeInTheDocument();
     });
   });
+
+  it('holds the attach of a file uploaded just before the network was lost (UL-843)', async () => {
+    const api = useTaskApi();
+    const fileId = '00000000-0000-7000-8000-0000000000c4';
+    useTwoFileUpload({ 'notes.txt': fileId });
+    const attached = vi.fn();
+    let network: ReturnType<typeof goOffline> | undefined;
+    server.use(
+      http.post(FILES_PATH, async ({ request }) => {
+        const body = (await request.json()) as { fileId: string };
+        attached(body);
+        const file = { ...FILE_TXT, id: body.fileId };
+        api.files = [...api.files, file];
+        return HttpResponse.json(file, { status: 201 });
+      }),
+      http.post(
+        '*/api/files/:fileId/complete',
+        () => {
+          network = goOffline(server);
+          return undefined;
+        },
+        { once: true },
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(), { locale: 'ru' });
+    const block = await findFilesBlock();
+    const input = block.getByLabelText('Прикрепить файлы', { selector: 'input' });
+    await user.upload(input, new File(['x'.repeat(512)], 'notes.txt', { type: 'text/plain' }));
+    await waitFor(() => {
+      expect(network).toBeDefined();
+    });
+    // Longer than the attempts of an attach that is not held back (1 s and 2 s apart).
+    await new Promise((resolve) => setTimeout(resolve, 3_500));
+    expect(attached).not.toHaveBeenCalled();
+    expect(block.getByRole('button', { name: 'Убрать notes.txt' })).toBeInTheDocument();
+
+    await network?.comeBack();
+    expect(await block.findByRole('button', { name: 'Скачать notes.txt' })).toBeInTheDocument();
+    expect(attached.mock.calls).toEqual([[{ fileId }]]);
+  }, 10_000);
 
   it('retries the attach when the answer is lost to a server error', async () => {
     const api = useTaskApi();
