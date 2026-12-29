@@ -13,6 +13,7 @@ import type { AiGenerateJob } from './ai-priority.js';
 import type { AiRequestRow, AiRequestsRepository, NewAiRequest } from './ai-requests.repository.js';
 import { AiRequestsService } from './ai-requests.service.js';
 import type { AiScopeAccess, ResolvedAiScope } from './ai-scope-access.js';
+import { AiTokenBudgetStub } from './ai-token-budget.testing.js';
 import type { ProviderGate } from './provider-gate.js';
 
 function setup(settings = settingsStub()) {
@@ -54,6 +55,7 @@ function setup(settings = settingsStub()) {
   });
   const add = vi.fn();
   const peek = vi.fn().mockResolvedValue({ allowed: true });
+  const budget = new AiTokenBudgetStub();
   const service = new AiRequestsService(
     repository,
     { resolve, canStillRead } as unknown as AiScopeAccess,
@@ -64,8 +66,20 @@ function setup(settings = settingsStub()) {
     { add } as unknown as Queue<AiGenerateJob>,
     { peek } as unknown as ProviderGate,
     { forReader } as unknown as AiCitationAccess,
+    budget,
   );
-  return { service, resolve, consume, insertOrFind, forReader, canStillRead, rows, add, peek };
+  return {
+    service,
+    resolve,
+    consume,
+    insertOrFind,
+    forReader,
+    canStillRead,
+    rows,
+    add,
+    peek,
+    budget,
+  };
 }
 
 function body(): CreateAiRequest {

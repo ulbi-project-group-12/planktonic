@@ -20,6 +20,7 @@ import { AiGenerateProcessor } from '../../src/modules/ai/ai-generate.processor.
 import type { AiGenerateJob } from '../../src/modules/ai/ai-priority.js';
 import { AiRequestsRepository } from '../../src/modules/ai/ai-requests.repository.js';
 import { AiScopeAccess } from '../../src/modules/ai/ai-scope-access.js';
+import { AiTokenBudget } from '../../src/modules/ai/ai-token-budget.js';
 import { ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import { AiRequestSweepProcessor } from '../../src/modules/ai/sweep/ai-request-sweep.processor.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
@@ -63,6 +64,7 @@ function sweeper(rows = repository(), jobs = queue()) {
     new MetricsService(),
     jobs,
     {} as Queue,
+    stand.apps[0]!.get(AiTokenBudget),
   );
   return { processor, statuses };
 }
@@ -96,6 +98,7 @@ function startWorker() {
     app.get(ProviderGate),
     new MetricsService(),
     app.get(SettingsService),
+    app.get(AiTokenBudget),
   );
   const worker = new Worker<AiGenerateJob>(
     QUEUES.aiGenerate,

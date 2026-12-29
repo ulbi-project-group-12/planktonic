@@ -37,6 +37,7 @@ import { AiProvider } from '../../src/modules/ai/ai-provider.js';
 import { AI_CATALOG_SYNC_EVERY_MS } from '../../src/modules/ai/catalog/ai-catalog-sync.processor.js';
 import { AiRequestsRepository } from '../../src/modules/ai/ai-requests.repository.js';
 import { AiScopeAccess } from '../../src/modules/ai/ai-scope-access.js';
+import { AiTokenBudget } from '../../src/modules/ai/ai-token-budget.js';
 import { AI_CHAT_GATE_KEY, ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import {
@@ -211,6 +212,7 @@ function processor(using: AiModelChain, own?: AiProvider): AiGenerateProcessor {
     gate(),
     new MetricsService(),
     app.get(SettingsService),
+    app.get(AiTokenBudget),
   );
 }
 

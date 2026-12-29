@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   AiAccessLostError,
   AiAfterAnswerError,
+  AiPromptTooLongError,
   AiResponseInvalidError,
   AiRunLostError,
 } from './ai-errors.js';
@@ -13,6 +14,7 @@ import {
   asProviderThrottle,
   classifyAiFailure,
   classifyModelFailure,
+  hasUnknownUsage,
   isUpstreamThrottle,
   spentTokens,
 } from './ai-failure.js';
@@ -43,6 +45,7 @@ describe('classifyAiFailure', () => {
     [new AiResponseInvalidError('not_json', 'm', 10, 5), 'ai.generation_failed', false],
     [new ProviderGateUnavailableError(), 'ai.generation_failed', true],
     [new Error('bug'), 'ai.generation_failed', false],
+    [new AiPromptTooLongError(8_000), 'ai.generation_failed', false],
     [new AiModelUnavailableError('m'), 'ai.generation_failed', true],
     // An earlier model's bad answer was paid for: a second attempt would buy it again.
     [
@@ -161,3 +164,25 @@ describe('spentTokens', () => {
     expect(spentTokens(httpError(500))).toEqual({ model: null, tokensIn: 0, tokensOut: 0 });
   });
 });
+
+describe('hasUnknownUsage (UL-386)', () => {
+  it.each([
+    ['our time limit', new APIConnectionTimeoutError(), true],
+    ['a cancelled call', new APIUserAbortError(), true],
+    ['the same behind an earlier answer', wrapped(new APIUserAbortError()), true],
+    ['an answer without usage', new AiResponseInvalidError('not_json', 'm', 0, 0), true],
+    ['an answer with usage', new AiResponseInvalidError('not_json', 'm', 3, 0), false],
+    ['an earlier answer with usage, then a refusal', wrapped(httpError(503)), false],
+    ['a refusal', httpError(500), false],
+    ['a lost connection', new APIConnectionError({ message: 'socket hang up' }), false],
+    ['a closed gate', new ProviderGateBusyError({ reason: 'minute', retryInMs: 1 }), false],
+    ['a prompt we did not send', new AiPromptTooLongError(8_000), false],
+    ['a bug', new Error('bug'), false],
+  ])('%s: %s', (_name, error, unknown) => {
+    expect(hasUnknownUsage(error)).toBe(unknown);
+  });
+});
+
+function wrapped(cause: Error) {
+  return new AiTokensSpentError('m', 1, 1, { cause });
+}

@@ -7,6 +7,7 @@ import { MetricsService } from '../../../core/metrics/metrics.service.js';
 import type { RealtimePublisher } from '../../../core/realtime/realtime-publisher.js';
 import { AI_GENERATION_TIMEOUT_MS, type AiGenerateJob } from '../ai-priority.js';
 import type { AiRequestsRepository, OpenAiRequest } from '../ai-requests.repository.js';
+import { AiTokenBudgetStub } from '../ai-token-budget.testing.js';
 import {
   AI_REQUEST_SWEEP_GRACE_MS,
   AI_REQUEST_SWEEP_MAX_ROWS,
@@ -37,6 +38,7 @@ function setup(
     ),
     find: vi.fn().mockResolvedValue({ ...row('r'), status, priority: 10 }),
     failSeen: vi.fn().mockResolvedValue(true),
+    findSpent: vi.fn().mockResolvedValue({ status: 'ERROR', tokensIn: 10, tokensOut: 5 }),
   };
   const job = {
     data: { requestId: 'r' },
@@ -55,12 +57,14 @@ function setup(
   const upsertJobScheduler = vi.fn().mockResolvedValue(undefined);
   const publish = vi.fn();
   const metrics = new MetricsService();
+  const budget = new AiTokenBudgetStub();
   const processor = new AiRequestSweepProcessor(
     repository as unknown as AiRequestsRepository,
     { publish } as unknown as RealtimePublisher,
     metrics,
     jobs as unknown as Queue<AiGenerateJob>,
     { upsertJobScheduler } as unknown as Queue,
+    budget,
   );
   const expectUntouched = () => {
     const { updateData, updateProgress, retry, remove } = job;
@@ -69,6 +73,7 @@ function setup(
     }
     expect(repository.failSeen).not.toHaveBeenCalled();
     expect(publish).not.toHaveBeenCalled();
+    expect(budget.calls).toEqual([]);
   };
   return {
     processor,
@@ -78,6 +83,7 @@ function setup(
     publish,
     metrics,
     upsertJobScheduler,
+    budget,
     expectUntouched,
   };
 }
@@ -321,5 +327,26 @@ describe('AiRequestSweepProcessor', () => {
     processor.onModuleDestroy();
     vi.advanceTimersByTime(AI_REQUEST_SWEEP_RESCHEDULE_MS);
     expect(upsertJobScheduler).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('AiRequestSweepProcessor and the token budget (UL-386)', () => {
+  it('settles a request it ended in the queue', async () => {
+    const { processor, budget } = setup('QUEUED', 'failed', { repairs: 2 });
+    await expect(processor.process()).resolves.toEqual({ ...NOTHING, failed_queued: 1 });
+    expect(budget.calls).toEqual(['settle r 15']);
+  });
+
+  it('leaves the reservation of a RUNNING one, whose run may have paid for a call', async () => {
+    const { processor, budget } = setup('RUNNING', 'failed');
+    await expect(processor.process()).resolves.toEqual({ ...NOTHING, failed_running: 1 });
+    expect(budget.calls).toEqual([]);
+  });
+
+  it('settles nothing when someone else moved the row first', async () => {
+    const { processor, repository, budget } = setup('QUEUED', 'failed', { repairs: 2 });
+    repository.failSeen.mockResolvedValue(false);
+    await processor.process();
+    expect(budget.calls).toEqual([]);
   });
 });

@@ -14,6 +14,8 @@ import {
   type AiFailure,
   AiTokensSpentError,
   classifyAiFailure,
+  hasUnknownUsage,
+  isUnmetered,
   rootOf,
   spentTokens,
 } from './ai-failure.js';
@@ -33,6 +35,7 @@ import {
 } from './ai-requests.repository.js';
 import { AiScopeAccess } from './ai-scope-access.js';
 import { AiDisabledError, aiSwitchNow, aiSwitchState, AiSwitchUnknownError } from './ai-switch.js';
+import { AiTokenBudget } from './ai-token-budget.js';
 import {
   AI_CHAT_GATE_KEY,
   ProviderGate,
@@ -89,6 +92,9 @@ const TIMED_OUT = 'timed_out';
  *   reads them again at the start of a job, where the wait for them harms nothing. Right before a
  *   call it only looks at what it has, as the text is already read: too old, and the request goes
  *   back to QUEUED and its job waits in the delayed set. Neither spends an attempt.
+ * - The token budget (UL-386): the reservation made at `POST` is settled once the row has ended, by
+ *   whoever ended it from QUEUED, and by the run itself once it has started, also when a cancel or
+ *   the sweep ended the row first. Going back to QUEUED keeps it.
  * - A cancel aborts the run through `ai:cancel`; finishing moves only a RUNNING row, so a run
  *   whose cancel message was lost stores nothing but its tokens.
  *
@@ -108,6 +114,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     private readonly gate: ProviderGate,
     private readonly metrics: MetricsService,
     private readonly settings: SettingsService,
+    private readonly budget: AiTokenBudget,
   ) {
     super();
     this.handlers = new Map(handlers.map((handler) => [handler.kind, handler]));
@@ -284,6 +291,8 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     let refused = false;
     // Remembered here: the model chain may wrap the error, which then says nothing by its class.
     let stopped = null as 'off' | 'unknown' | null;
+    // An answer that is paid for and not stored yet: storing it may fail as well.
+    let unsaved: AiTokens | null = null;
     const controller = new AbortController();
     this.running.set(request.id, controller);
     const timer = setTimeout(() => {
@@ -326,18 +335,23 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
         tokensIn: output.tokensIn,
         tokensOut: output.tokensOut,
       };
+      if (isUnmetered(tokens)) await this.budget.keep(request.id);
       // The answer came after the deadline or a cancel: it is never stored as DONE.
       if (controller.signal.aborted) {
         return await this.failed(job, request, controller.signal, classifyAiFailure(null), tokens);
       }
       deltas.flush();
+      unsaved = tokens;
       const finished = this.repository.finish(request.id, output.result, tokens);
       if (!(await this.moved(request, tokens, finished))) return 'CANCELLED';
       publishAiStatus(this.publisher, request.userId, request.id, 'DONE');
+      await this.settle(request);
       return 'DONE';
     } catch (error) {
       const cause = rootOf(error);
-      const tokens = spentTokens(error);
+      const tokens = unsaved ?? spentTokens(error);
+      // Before the row moves: a cancel of a request that waits for its second attempt settles it.
+      if (hasUnknownUsage(error)) await this.budget.keep(request.id);
       // Another job took the last slot, or the provider said 429.
       if (cause instanceof ProviderGateBusyError && !controller.signal.aborted) {
         refused = true;
@@ -396,22 +410,31 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       throw new Error(`AI request ${request.id} failed (${failure.code}), retrying`);
     }
     this.logger.warn(`AI request ${request.id} failed: ${failure.code}`);
-    await this.moved(request, tokens, this.fail(request, 'RUNNING', failure.code, tokens));
+    const ended = this.fail(request, 'RUNNING', failure.code, tokens);
+    if (await this.moved(request, tokens, ended)) await this.settle(request);
     return 'ERROR';
   }
 
   /**
    * How `move`, which stores the run's tokens with the new status, went. When a cancel or the sweep
-   * ended the row first, they are added to the ended row: every way out of a run comes through here.
+   * ended the row first, they are added to the ended row, and the run settles its budget: every way
+   * out of a run comes through here.
    */
   private async moved(
-    { id }: AiRequestRow,
+    request: AiRequestRow,
     tokens: AiTokens,
     move: Promise<boolean>,
   ): Promise<boolean> {
     if (await move) return true;
-    if (tokens.tokensIn + tokens.tokensOut > 0) await this.repository.recordLateTokens(id, tokens);
+    if (tokens.tokensIn + tokens.tokensOut > 0) {
+      await this.repository.recordLateTokens(request.id, tokens);
+    }
+    await this.settle(request);
     return false;
+  }
+
+  private settle({ id }: AiRequestRow): Promise<void> {
+    return this.budget.settleRequest(this.repository, id);
   }
 
   private async fail(
@@ -422,6 +445,8 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
   ): Promise<boolean> {
     const moved = await this.repository.fail(request.id, from, code, tokens);
     if (moved) publishAiStatus(this.publisher, request.userId, request.id, 'ERROR', code);
+    // A RUNNING one is settled by its run, which may still be alive when another job ends the row.
+    if (moved && from === 'QUEUED') await this.settle(request);
     return moved;
   }
 }
