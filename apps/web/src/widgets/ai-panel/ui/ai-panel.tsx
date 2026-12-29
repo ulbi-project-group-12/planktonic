@@ -15,9 +15,14 @@ export function AiPanel({ workspaceSlug }: { workspaceSlug: string }) {
 
   // The dialog has no trigger of its own to give focus back to.
   useEffect(() => {
-    if (!isOpen && wasOpenRef.current) buttonRef.current?.focus();
+    // Without scrolling: a source opened from the panel is being scrolled to at that moment.
+    if (!isOpen && wasOpenRef.current) buttonRef.current?.focus({ preventScroll: true });
     wasOpenRef.current = isOpen;
   }, [isOpen]);
+
+  const close = () => {
+    setIsOpen(false);
+  };
 
   return (
     <>
@@ -33,14 +38,8 @@ export function AiPanel({ workspaceSlug }: { workspaceSlug: string }) {
       >
         <Sparkles className="size-5" />
       </Button>
-      <Modal
-        isShown={isOpen}
-        title={t('title')}
-        onClose={() => {
-          setIsOpen(false);
-        }}
-      >
-        <AskAi workspaceSlug={workspaceSlug} />
+      <Modal isShown={isOpen} title={t('title')} onClose={close}>
+        <AskAi workspaceSlug={workspaceSlug} onOpenSource={close} />
       </Modal>
     </>
   );

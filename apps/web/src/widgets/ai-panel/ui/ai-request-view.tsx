@@ -2,8 +2,9 @@
 
 import { useTranslations } from 'next-intl';
 import { useEffect, useRef } from 'react';
+import { AiAnswer } from '@/entities/ai-request';
 import { useApiErrorText, type AiRequest } from '@/shared/api';
-import { Button, Markdown, Spinner } from '@/shared/ui';
+import { Button, Spinner } from '@/shared/ui';
 import { PanelScroll } from './panel-scroll';
 import { focusIfLost } from '../model/focus-if-lost';
 
@@ -22,6 +23,8 @@ interface AiRequestViewProps {
   onNewQuestion: () => void;
   /** Drops a question whose state cannot be read, for good. */
   onForget: () => void;
+  /** A source of the answer was opened in this tab. */
+  onOpenSource?: () => void;
 }
 
 export function AiRequestView({
@@ -34,10 +37,12 @@ export function AiRequestView({
   onCancel,
   onNewQuestion,
   onForget,
+  onOpenSource,
 }: AiRequestViewProps) {
   const t = useTranslations('ai.request');
   const errorText = useApiErrorText();
   const status = request?.status;
+  const answer = status === 'DONE' ? request?.result : undefined;
   const waiting = status === 'QUEUED' || status === 'RUNNING';
 
   // The form is gone once the question is accepted, Cancel is disabled while it is loading and gone
@@ -80,7 +85,8 @@ export function AiRequestView({
             {t('loading')}
           </p>
         ) : null}
-        {unreachable ? <p>{t('unreachable')}</p> : null}
+        {/* Not above an answer: it would move the links in it, and a finished one is not polled. */}
+        {unreachable && answer === undefined ? <p>{t('unreachable')}</p> : null}
         {status === 'QUEUED' ? (
           <>
             <p>{t('queued')}</p>
@@ -95,7 +101,8 @@ export function AiRequestView({
             {t('running')}
           </p>
         ) : null}
-        {status === 'DONE' ? <p className="sr-only">{t('done')}</p> : null}
+        {answer ? <p className="sr-only">{t('done')}</p> : null}
+        {answer === null ? <p>{t('hidden')}</p> : null}
         {status === 'CANCELLED' ? <p>{t('cancelled')}</p> : null}
         {status === 'ERROR' ? (
           <p className="text-danger">{errorText(request?.error, 'ai.generation_failed')}</p>
@@ -103,21 +110,15 @@ export function AiRequestView({
       </div>
       {requestId !== null ? (
         <PanelScroll
-          label={
-            request
-              ? status === 'DONE' || preview !== null
-                ? t('content')
-                : t('question')
-              : undefined
-          }
+          label={request ? (answer || preview !== null ? t('content') : t('question')) : undefined}
         >
           {request?.question ? (
             <p className="border-l-2 border-line-strong pl-3 break-words whitespace-pre-wrap text-fg-primary">
               {request.question}
             </p>
           ) : null}
-          {status === 'DONE' && request?.result ? (
-            <Markdown content={request.result.text} className="break-words text-fg-primary" />
+          {answer ? (
+            <AiAnswer result={answer} onNavigate={onOpenSource} className="text-fg-primary" />
           ) : null}
           {cancelError && waiting ? (
             <p ref={cancelErrorRef} role="alert" className="text-danger">

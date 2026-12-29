@@ -202,6 +202,63 @@ describe('AskAi', () => {
     expect(window.sessionStorage.getItem(KEY)).toBeNull();
   });
 
+  it('shows the sources of a finished answer, and nothing of a link in its text', async () => {
+    server.use(...aiRequestHandlers('done'));
+    window.sessionStorage.setItem(KEY, AI_REQUEST_MOCK_ID);
+    render();
+
+    const sources = await screen.findByRole('list', { name: 'Sources' });
+    expect(sources.children).toHaveLength(3);
+    // The mark in the text and the row of the one source that can be opened.
+    expect(screen.getAllByRole('link')).toHaveLength(2);
+  });
+
+  it('says that an answer is hidden while its author may not read it', async () => {
+    server.use(...aiRequestHandlers('hidden'));
+    window.sessionStorage.setItem(KEY, AI_REQUEST_MOCK_ID);
+    const { queryClient } = render();
+    const hidden = 'The answer is hidden: you can’t open everything it is based on.';
+
+    expect(await screen.findByText(hidden)).toBeInTheDocument();
+    expect(screen.getByRole('status')).not.toHaveTextContent('ready');
+    expect(screen.getByRole('button', { name: 'New question' })).toBeInTheDocument();
+
+    const key = getAiRequestGetQueryKey(AI_REQUEST_MOCK_ID);
+    act(() => {
+      queryClient.setQueryData(key, aiRequestMock('done'));
+    });
+    expect(await screen.findByRole('list', { name: 'Sources' })).toBeInTheDocument();
+    expect(screen.queryByText(hidden)).not.toBeInTheDocument();
+
+    act(() => {
+      queryClient.setQueryData(key, aiRequestMock('hidden'));
+    });
+    expect(await screen.findByText(hidden)).toBeInTheDocument();
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('puts nothing above the links of an answer when later reads of it fail', async () => {
+    server.use(...aiRequestHandlers('done'));
+    window.sessionStorage.setItem(KEY, AI_REQUEST_MOCK_ID);
+    const { queryClient } = render();
+    await screen.findByRole('list', { name: 'Sources' });
+    const status = screen.getByRole('status').textContent;
+
+    server.use(
+      http.get('*/api/ai/requests/:requestId', () => new HttpResponse(null, { status: 503 })),
+    );
+    const calls = watchCalls();
+    for (let read = 0; read < 4; read += 1) {
+      await act(() =>
+        queryClient.refetchQueries({ queryKey: getAiRequestGetQueryKey(AI_REQUEST_MOCK_ID) }),
+      );
+    }
+
+    expect(calls.gets()).toHaveLength(4);
+    expect(screen.getByRole('status').textContent).toBe(status);
+    expect(screen.getByRole('list', { name: 'Sources' })).toBeInTheDocument();
+  });
+
   it('shows why a question failed', async () => {
     server.use(...aiRequestHandlers('error'));
     window.sessionStorage.setItem(KEY, AI_REQUEST_MOCK_ID);
