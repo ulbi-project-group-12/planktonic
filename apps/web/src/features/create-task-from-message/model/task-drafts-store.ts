@@ -22,16 +22,36 @@ export type DraftTaskResult =
    */
   | { status: 'unknown'; repeat?: { error: unknown; isUnanswered: boolean } };
 
+/** The model's own words in a row. */
+export type DraftedText = Pick<AiTaskDraft, 'title' | 'description'>;
+
 /** The drafts of one answer, as the person has edited them. A row is known by its index. */
 interface EditedDrafts {
   requestId: string;
   tasks: DraftTask[];
+  /** The rows as the model wrote them, to tell what the person has changed. */
+  drafted: DraftedText[];
   results: (DraftTaskResult | null)[];
   /** The new drafts came unticked: one of them may be a task above that has no answer yet. */
   startedUnticked: boolean;
 }
 
+/** Where the thread is: access to it goes with the channel or the project. */
+export interface DraftsPlace {
+  workspaceSlug: string;
+  projectKey: string;
+  channelId: string;
+}
+
 export interface ThreadDrafts {
+  place: DraftsPlace;
+  /**
+   * Access to the thread was lost (UL-1075): the window is closed, and no drafts are taken until the
+   * person opens it again, which asks the api anew.
+   */
+  isWithheld: boolean;
+  /** A task of a withheld list may exist: the next drafts come unticked. */
+  mayRepeat: boolean;
   /** The AI request on screen; its status lives in the query cache. */
   requestId: string | null;
   /** The form, `null` until the request has brought drafts. */
@@ -48,7 +68,7 @@ export interface ThreadDrafts {
   run: { done: number; total: number } | null;
 }
 
-const EMPTY: ThreadDrafts = {
+const EMPTY: Omit<ThreadDrafts, 'place' | 'isWithheld' | 'mayRepeat'> = {
   requestId: null,
   edited: null,
   previous: null,
@@ -99,8 +119,8 @@ export function updateThreadDrafts(
 }
 
 /** Notes a request on its way and returns its id; `null` while another one is, or tasks are. */
-export function beginRequest(key: string): string | null {
-  const current = getThreadDrafts(key) ?? EMPTY;
+export function beginRequest(key: string, place: DraftsPlace): string | null {
+  const current = getThreadDrafts(key) ?? { ...EMPTY, place, isWithheld: false, mayRepeat: false };
   if (current.sending || current.run) return null;
   const attemptId = current.attemptId ?? crypto.randomUUID();
   store.setState({
@@ -126,10 +146,12 @@ export function acceptRequest(key: string, requestId: string): void {
 export function openForm(key: string, requestId: string, drafts: readonly AiTaskDraft[]): void {
   const current = getThreadDrafts(key);
   if (current?.requestId !== requestId || current.edited || drafts.length === 0) return;
-  updateThreadDrafts(key, ({ previous }) => {
+  // Read before the loss, and only now handed over.
+  if (current.isWithheld) return;
+  updateThreadDrafts(key, ({ previous, mayRepeat }) => {
     const isKept = (_: unknown, index: number) => needsCheck(previous?.results[index]);
     const startedUnticked =
-      previous?.results.some((result) => result?.status === 'unknown') ?? false;
+      mayRepeat || (previous?.results.some((result) => result?.status === 'unknown') ?? false);
     return {
       edited: {
         requestId,
@@ -142,10 +164,15 @@ export function openForm(key: string, requestId: string, drafts: readonly AiTask
             assigneeId,
           })),
         ],
+        drafted: [
+          ...(previous?.drafted.filter(isKept) ?? []),
+          ...drafts.map(({ title, description }) => ({ title, description })),
+        ],
         results: [...(previous?.results.filter(isKept) ?? []), ...drafts.map(() => null)],
         startedUnticked,
       },
       previous: null,
+      mayRepeat: false,
     };
   });
 }
@@ -197,6 +224,90 @@ export function isFinished({ tasks, results, startedUnticked }: EditedDrafts): b
     tasks.every(
       (task, index) => (!task.create && !startedUnticked) || results[index]?.status === 'created',
     )
+  );
+}
+
+/** Whether an opened window has to ask for drafts: nothing was asked yet, or nothing is left of it. */
+export function isToBeAsked(drafts: ThreadDrafts | undefined): boolean {
+  return !drafts || (drafts.requestId === null && !drafts.sending && !drafts.sendError);
+}
+
+/** What the person has to be told of a withheld list; nothing of it is a word of the model alone. */
+export interface WithheldDrafts {
+  /** The window was open. */
+  wasShown: boolean;
+  /** The fields the person has changed, of the rows not known to be created. */
+  typed: string[];
+  /** Tasks that were sent and never answered. */
+  unknown: number;
+  /** The keys of the created tasks whose assignee is to be checked. */
+  toCheck: string[];
+}
+
+/** A line break that the browser has rewritten is no change of the person's. */
+const wordsOf = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+function typedIn({ tasks, drafted, results }: EditedDrafts): string[] {
+  return tasks.flatMap((task, index) => {
+    // The text of a created task is in the task.
+    if (results[index]?.status === 'created') return [];
+    const fields = [task.title, task.description];
+    const own = [drafted[index]?.title, drafted[index]?.description].flatMap((model, at) => {
+      const text = fields[at] ?? '';
+      return wordsOf(text) !== '' && wordsOf(text) !== wordsOf(model ?? '') ? [text] : [];
+    });
+    return own.length > 0 ? [own.join('\n')] : [];
+  });
+}
+
+/**
+ * Access to the thread is lost (UL-1075): its drafts go at once, the open window with them. What is
+ * left is the number of the request, for a later opening to read it again; not that of a list tasks
+ * were sent from, which would offer them a second time. Returns what the person has to be told.
+ */
+export function withholdDrafts(key: string): WithheldDrafts | null {
+  const current = getThreadDrafts(key);
+  if (!current) return null;
+  const { edited, previous, requestId, isWithheld, mayRepeat } = current;
+  const list = edited ?? previous;
+  const results = list?.results ?? [];
+  const count = (status: DraftTaskResult['status']) =>
+    results.filter((result) => result?.status === status).length;
+  updateThreadDrafts(key, () => ({
+    edited: null,
+    previous: null,
+    requestId: edited?.results.some((result) => result !== null) ? null : requestId,
+    sendError: null,
+    retry: null,
+    // The run goes on to the end of the request under way and finds its list gone.
+    run: null,
+    isWithheld: true,
+    mayRepeat:
+      mayRepeat || Boolean(list?.startedUnticked) || count('unknown') + count('sending') > 0,
+  }));
+  return {
+    wasShown: isWindowOpen(key) && !isWithheld,
+    typed: list ? typedIn(list) : [],
+    unknown: count('unknown'),
+    toCheck: results.flatMap((result) =>
+      result?.status === 'created' && result.assignee !== 'done' ? [result.taskKey] : [],
+    ),
+  };
+}
+
+/** The window is opened again after a loss. */
+export function readmitDrafts(key: string): void {
+  if (getThreadDrafts(key)?.isWithheld) updateThreadDrafts(key, () => ({ isWithheld: false }));
+}
+
+export function useIsWithheld(key: string): boolean {
+  return useStore(store, (all) => all[key]?.isWithheld ?? false);
+}
+
+/** The threads something is kept of whose place `matches`. */
+export function threadsIn(matches: (place: DraftsPlace) => boolean): string[] {
+  return Object.entries(store.getState()).flatMap(([key, drafts]) =>
+    drafts && matches(drafts.place) ? [key] : [],
   );
 }
 

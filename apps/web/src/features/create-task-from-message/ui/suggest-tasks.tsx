@@ -5,6 +5,8 @@ import { useTranslations } from 'next-intl';
 import { useEffect, useRef, useState } from 'react';
 import type { MessageTask } from '@app/contracts';
 import { Button } from '@/shared/ui';
+import { readmitDrafts, threadDraftsKey, useIsWithheld } from '../model/task-drafts-store';
+import { useLostDrafts } from '../model/lost-drafts';
 import { AiTaskDraftsDialog } from './ai-task-drafts-dialog';
 
 interface SuggestTasksProps {
@@ -16,9 +18,11 @@ interface SuggestTasksProps {
   shownTo: string | null;
   /**
    * Whether the button is there: the root is loaded and not deleted. A window that is open stays
-   * when this changes, with what the person has typed in it.
+   * when this changes, with what the person has typed in it, as long as the thread can be read.
    */
   isOffered: boolean;
+  /** The api refuses the thread: its drafts go at once (UL-1075). */
+  isRefused: boolean;
   onCreated?: (task: MessageTask) => void;
   /**
    * Takes the focus after the window has closed. Not this button's job: the Enter that closed the
@@ -28,9 +32,13 @@ interface SuggestTasksProps {
 }
 
 /** The "Suggest tasks" button of a thread and the window it opens (UL-410). */
-export function SuggestTasks({ isOffered, onClosed, ...drafts }: SuggestTasksProps) {
+export function SuggestTasks({ isOffered, isRefused, onClosed, ...drafts }: SuggestTasksProps) {
   const t = useTranslations('task.aiDrafts');
   const [isOpen, setIsOpen] = useState(false);
+  const key = threadDraftsKey(drafts.workspaceSlug, drafts.rootId);
+  useLostDrafts(key, isRefused);
+  const isWithheld = useIsWithheld(key);
+  if (isWithheld && isOpen) setIsOpen(false);
 
   // After the window has let go of the focus; while it is open it would take it back.
   const onClosedRef = useRef(onClosed);
@@ -55,6 +63,7 @@ export function SuggestTasks({ isOffered, onClosed, ...drafts }: SuggestTasksPro
           // Only the icon on narrow screens: the thread's header has no room for the words there.
           className="max-desktop-s:size-11 max-desktop-s:px-0"
           onClick={() => {
+            readmitDrafts(key);
             setIsOpen(true);
           }}
         >
@@ -65,6 +74,7 @@ export function SuggestTasks({ isOffered, onClosed, ...drafts }: SuggestTasksPro
       <AiTaskDraftsDialog
         {...drafts}
         isShown={isOpen}
+        isWithheld={isWithheld}
         onClose={() => {
           setIsOpen(false);
         }}

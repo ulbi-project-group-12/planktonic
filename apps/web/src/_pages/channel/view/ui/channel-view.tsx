@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { Archive, Hash, Lock, Mail } from 'lucide-react';
 import { groupConversationTitle, useChannel } from '@/entities/channel';
 import { useWorkspace } from '@/entities/workspace';
+import { useDraftsOfRefusedChannel } from '@/features/create-task-from-message';
 import { FileDropZone } from '@/features/upload-files';
 import { PinnedMessages } from '@/features/pin-message';
 import { ScreenShareStage, VoiceParticipants, VoiceRoomControls } from '@/features/voice-room';
@@ -70,7 +71,9 @@ export function ChannelView({
   const tCommon = useTranslations('common.actions');
   const channel = useChannel(workspaceSlug, channelId);
   const denied = channel.isError && hasApiStatus(channel.error, 404);
+  const forbidden = channel.isError && hasApiStatus(channel.error, 403);
   useKeptTextsOf(workspaceSlug, channelId, denied);
+  useDraftsOfRefusedChannel(channelId, denied || forbidden);
   const workspace = useWorkspace(workspaceSlug);
   // Counts this user's submits, so the feed follows to the optimistic row they just created.
   const [sendCount, setSendCount] = useState(0);
@@ -110,7 +113,6 @@ export function ChannelView({
 
   // A failed read in the background keeps the page: replacing it would drop the chosen files.
   // A refusal closes it at once.
-  const forbidden = channel.isError && hasApiStatus(channel.error, 403);
   if (channel.isError && (channel.data === undefined || denied || forbidden)) {
     return (
       <main className={columnClass}>

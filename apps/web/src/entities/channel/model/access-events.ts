@@ -255,6 +255,22 @@ export function onChannelsLost(queryClient: QueryClient, listener: LostListener)
   };
 }
 
+type ProjectLostListener = (project: { workspaceSlug: string; projectKey: string }) => void;
+const projectLostListeners = new WeakMap<QueryClient, Set<ProjectLostListener>>();
+
+/**
+ * The same for a project: tells `listener` at once that the user's membership has ended, unless the
+ * event is known to be about an earlier membership. Returns the way to stop.
+ */
+export function onProjectLost(queryClient: QueryClient, listener: ProjectLostListener): () => void {
+  const listeners = projectLostListeners.get(queryClient) ?? new Set<ProjectLostListener>();
+  projectLostListeners.set(queryClient, listeners);
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
 /**
  * `channel:removed` (ADR-0006): the user lost read access to these channels. Every channel list
  * refetches (the sidebar drops them), and so does an open channel, whose api answer is now 404:
@@ -277,8 +293,9 @@ export function applyChannelRemoved(queryClient: QueryClient, payload: unknown):
   }
   const ids = parsed.data.channelIds.map((id) => id.toLowerCase());
   const notifications = dropNotificationsOfChannels(queryClient, ids);
-  const aiAnswers = dropAiAnswers(queryClient);
   for (const listener of lostListeners.get(queryClient) ?? []) listener(ids);
+  // After the listeners: what they have closed is not read again.
+  const aiAnswers = dropAiAnswers(queryClient);
   const isLostChannel = (key: string) =>
     ids.some((id) => key.toLowerCase().endsWith(`/channels/${id}`));
   const isLostChannelData = (query: Query) => {
@@ -735,6 +752,9 @@ export function applyProjectRemoved(queryClient: QueryClient, payload: unknown):
         accessKeys.has(firstKey(query)) || isProtectedQuery(query) || isAiAnswerRead(query),
       (query) => isProtectedQuery(query) || isAiAnswerRead(query),
     );
+  }
+  for (const listener of projectLostListeners.get(queryClient) ?? []) {
+    listener({ workspaceSlug, projectKey });
   }
   const aiAnswers = dropAiAnswers(queryClient);
   const asked = new Set(

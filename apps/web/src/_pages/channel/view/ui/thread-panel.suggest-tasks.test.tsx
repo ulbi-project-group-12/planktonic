@@ -6,6 +6,7 @@ import { projectKeys } from '@/entities/project';
 import { aiRequestHandlers, aiTaskDraftsHandlers, aiTaskDraftsMock } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import { renderWithApi, startTestSession } from '@/shared/lib/testing';
+import { Toaster } from '@/shared/ui/toast';
 import { threadQueryKey } from '../model/thread';
 import { ThreadPanel } from './thread-panel';
 
@@ -54,15 +55,18 @@ function renderPanel(
     ),
   );
   const { queryClient } = renderWithApi(
-    <ThreadPanel
-      workspaceSlug="team"
-      channelId={CHANNEL}
-      rootId={ROOT}
-      isArchived={isArchived}
-      canModerate={false}
-      suggestTasksIn={suggestTasksIn}
-      isPrivate={isPrivate}
-    />,
+    <>
+      <ThreadPanel
+        workspaceSlug="team"
+        channelId={CHANNEL}
+        rootId={ROOT}
+        isArchived={isArchived}
+        canModerate={false}
+        suggestTasksIn={suggestTasksIn}
+        isPrivate={isPrivate}
+      />
+      <Toaster />
+    </>,
   );
   // What the sidebar has loaded.
   act(() => {
@@ -130,10 +134,12 @@ describe('ThreadPanel: "Suggest tasks" (UL-410)', () => {
     expect(button()).not.toBeInTheDocument();
   });
 
+  // Until UL-1075 the open window kept its text here (UL-410).
   it.each([403, 404])(
-    'goes when a refresh answers %i, and the open window keeps the text',
+    'closes the window when a refresh answers %i, and offers the typed text to copy',
     async (status) => {
       const user = userEvent.setup();
+      const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
       const { queryClient } = renderPanel('WEB');
       server.use(
         ...aiTaskDraftsHandlers(aiTaskDraftsMock(null).slice(0, 1)),
@@ -144,26 +150,22 @@ describe('ThreadPanel: "Suggest tasks" (UL-410)', () => {
       await user.clear(title);
       await user.type(title, 'My own words');
 
-      const refused = vi.fn();
       server.use(
-        http.get('*/api/channels/:channelId/messages/:rootId/replies', () => {
-          refused();
-          return HttpResponse.json(
+        http.get('*/api/channels/:channelId/messages/:rootId/replies', () =>
+          HttpResponse.json(
             { statusCode: status, code: 'channel.not_found', message: 'x', error: 'x' },
             { status },
-          );
-        }),
+          ),
+        ),
       );
       await act(() => queryClient.refetchQueries({ queryKey: threadQueryKey(CHANNEL, ROOT) }));
-      expect(refused).toHaveBeenCalled();
-      expect(screen.getByLabelText('Title')).toHaveValue('My own words');
-
-      await user.keyboard('{Escape}');
       await waitFor(() => {
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       });
       expect(button()).not.toBeInTheDocument();
       expect(screen.getByRole('complementary', { name: 'Thread' })).toHaveFocus();
+      await user.click(screen.getByRole('button', { name: 'Copy my text' }));
+      expect(writeText).toHaveBeenCalledWith('My own words');
     },
   );
 });

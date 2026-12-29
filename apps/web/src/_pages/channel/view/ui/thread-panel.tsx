@@ -370,6 +370,7 @@ export function ThreadPanel({
               rootId={rootId}
               projectKey={suggestTasksIn}
               shownTo={isPrivate ? (project?.name ?? suggestTasksIn) : null}
+              isRefused={unavailable}
               // As "Create task" in the feed: not for a deleted message or an archived channel. Nor
               // once the thread is refused.
               isOffered={canCreateTasks && root?.deletedAt === null && !isArchived && !unavailable}
