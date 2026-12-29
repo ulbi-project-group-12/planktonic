@@ -12,7 +12,6 @@ import {
   pageInstanceOf,
   type BoundBrowser,
 } from '../support/instances.js';
-import { diag, watchFrames, watchPresence } from '../support/diag.js';
 import { loginAsSeedUser } from '../support/login.js';
 import { t } from '../support/messages.js';
 import { seedUsers, seedWorkspace } from '../support/seed-users.js';
@@ -85,15 +84,12 @@ function feedMessage(page: Page, text: string): Locator {
   return page.getByRole('log', { name: t('chat.feed.label') }).getByText(text, { exact: true });
 }
 
-test.setTimeout(150_000);
 test('reading in one tab clears the other on another replica, and closing it keeps the user online', async ({
   browser,
   baseURL,
   locale,
 }) => {
   let tabs: BoundBrowser[] = [];
-  diag('=== unread-two-tabs');
-  const stop = await watchPresence();
   let ownerContext: BrowserContext | undefined;
   try {
     tabs = await openOnDistinctInstances(browser, 2, { baseURL, locale });
@@ -101,9 +97,6 @@ test('reading in one tab clears the other on another replica, and closing it kee
     // After the member's two: a request in between could put both of them on one replica.
     ownerContext = await browser.newContext({ baseURL, locale });
     const owner = await ownerContext.newPage();
-    watchFrames(owner, 'owner');
-    watchFrames(tabA.page, 'tab A');
-    watchFrames(tabB.page, 'tab B');
     expect(tabA.instanceId).not.toBe(tabB.instanceId);
 
     const channel = await createChannel(baseURL!);
@@ -143,7 +136,6 @@ test('reading in one tab clears the other on another replica, and closing it kee
     });
 
     await test.step('closing tab A leaves the member online', async () => {
-      diag('tab A closing');
       await tabA.context.close();
       // Watching from here covers the whole grace period after the close.
       // The outcome is a value, so a failure below leaves no rejected promise behind.
@@ -172,22 +164,10 @@ test('reading in one tab clears the other on another replica, and closing it kee
     await test.step('closing the last tab does take the member offline', async () => {
       // The control for the step above: this page does show "offline" when it comes, and within
       // the time watched there.
-      diag('tab B closing');
       await tabB.context.close();
-      const shown = await offline
-        .waitFor({ state: 'visible', timeout: OFFLINE_WATCH_MS })
-        .then(() => true)
-        .catch(() => false);
-      diag(`offline in time: ${String(shown)}`);
-      if (!shown) {
-        // How late it is, for the diagnosis only.
-        await offline.waitFor({ state: 'visible', timeout: 35_000 }).catch(() => undefined);
-        diag(`offline seen late: ${String(await offline.isVisible())}`);
-      }
-      expect(shown).toBe(true);
+      await expect(offline).toBeVisible({ timeout: OFFLINE_WATCH_MS });
     });
   } finally {
-    await stop();
     await Promise.all([...tabs.map(({ context }) => context.close()), ownerContext?.close()]);
     await disposeUnreadChannels();
   }

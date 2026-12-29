@@ -455,21 +455,7 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: scripts/e2e-playwright-install.sh install-deps
       - name: Run multi-instance browser tests
-        # TEMPORARY diagnosis of UL-251; reverted by the next commit.
-        run: |
-          rc=0
-          pnpm e2e:multi || rc=1
-          for i in 1 2 3 4 5 6 7 8; do
-            echo "=== ROUND $i" >> /tmp/diag.log
-            pnpm e2e:multi -- two-instances unread-two-tabs || rc=1
-          done
-          exit $rc
-      - name: Show the diagnosis
-        if: always()
-        run: |
-          cat /tmp/diag.log
-          docker compose -p app-e2e-multi --profile realtime logs --no-color --no-log-prefix traefik | grep socket.io || true
-          docker compose -p app-e2e-multi --profile realtime logs --no-color api | grep -v '"level":30' || true
+        run: pnpm e2e:multi
       - name: Show the stand's container logs
         if: failure()
         run: docker compose -p app-e2e-multi --profile realtime logs --no-color --tail 300 api web traefik
