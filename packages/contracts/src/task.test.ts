@@ -16,6 +16,7 @@ import {
   TaskKeyUsedResponseSchema,
   TaskMentionsQuerySchema,
   TaskResponseSchema,
+  TaskSourceMessageSchema,
   TaskVersionConflictResponseSchema,
   UpdateTaskRequestSchema,
 } from './task.js';
@@ -152,14 +153,35 @@ describe('task contracts', () => {
     expect(TaskResponseSchema.parse({ ...task, sourceMessage }).sourceMessage).toEqual(
       sourceMessage,
     );
-    // The tombstone shapes: deleted or no access — the text and the author are then null.
-    for (const hidden of [
-      { ...sourceMessage, authorName: null, preview: null, deleted: true },
-      { ...sourceMessage, authorName: null, preview: null, deleted: false, channelReadable: false },
-    ]) {
-      expect(TaskResponseSchema.safeParse({ ...task, sourceMessage: hidden }).success).toBe(true);
-    }
+    // The tombstone of a deleted message the reader could see.
+    const deleted = { ...sourceMessage, authorName: null, preview: null, deleted: true };
+    expect(TaskResponseSchema.safeParse({ ...task, sourceMessage: deleted }).success).toBe(true);
     expect(TaskResponseSchema.parse({ ...task, sourceMessage: null }).sourceMessage).toBeNull();
+  });
+
+  it('takes nothing but an empty block for a source the reader may not read (UL-884)', () => {
+    const hidden = {
+      messageId: null,
+      channelId: null,
+      authorName: null,
+      preview: null,
+      deleted: false,
+      channelReadable: false,
+    };
+    const accepts = (change: object) =>
+      TaskSourceMessageSchema.safeParse({ ...hidden, ...change }).success;
+    expect(accepts({})).toBe(true);
+    for (const leak of [
+      { messageId: '0198e99f-5b4d-7b3f-b58f-0e675c876ec1' },
+      { channelId: '0198e99f-5b4d-7b3f-b58f-0e675c876ec2' },
+      { authorName: 'Ann' },
+      { preview: 'the report text' },
+      { deleted: true },
+    ]) {
+      expect(accepts(leak)).toBe(false);
+    }
+    // A readable source is always named: the card links to it.
+    expect(accepts({ channelReadable: true })).toBe(false);
   });
 
   it('parses the task key path params and rejects malformed keys', () => {

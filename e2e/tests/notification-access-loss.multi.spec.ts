@@ -110,7 +110,10 @@ test.describe('the notification center after an access loss on two api instances
         }),
       ).toHaveCount(0);
 
-      const hidden = t('layout.notifications.mention.hidden', { name: seedUsers.owner.name });
+      // Not even who wrote it is named once the channel is lost (UL-884).
+      const hidden = t('layout.notifications.mention.hidden', {
+        name: t('layout.notifications.mention.someone'),
+      });
       await expect(firstRow).toHaveText(new RegExp(`^${escaped(hidden)}`));
       await expect(firstRow).not.toHaveAttribute('href');
     } finally {

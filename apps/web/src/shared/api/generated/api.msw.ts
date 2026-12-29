@@ -10741,8 +10741,8 @@ export const getTaskCreateResponseMock = (
   ]),
   sourceMessage: faker.helpers.arrayElement([
     {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       authorName: faker.helpers.arrayElement([
         faker.string.alpha({ length: { min: 10, max: 20 } }),
         null,
@@ -10826,8 +10826,8 @@ export const getTaskCreateResponseMock201 = (
   ]),
   sourceMessage: faker.helpers.arrayElement([
     {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       authorName: faker.helpers.arrayElement([
         faker.string.alpha({ length: { min: 10, max: 20 } }),
         null,
@@ -11030,8 +11030,8 @@ export const getTaskListResponseMock = (): TaskList200Item[] =>
     ]),
     sourceMessage: faker.helpers.arrayElement([
       {
-        messageId: faker.string.uuid(),
-        channelId: faker.string.uuid(),
+        messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
         authorName: faker.helpers.arrayElement([
           faker.string.alpha({ length: { min: 10, max: 20 } }),
           null,
@@ -11113,8 +11113,8 @@ export const getTaskListResponseMock200 = (): TaskList200Item[] =>
     ]),
     sourceMessage: faker.helpers.arrayElement([
       {
-        messageId: faker.string.uuid(),
-        channelId: faker.string.uuid(),
+        messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
         authorName: faker.helpers.arrayElement([
           faker.string.alpha({ length: { min: 10, max: 20 } }),
           null,
@@ -11325,8 +11325,8 @@ export const getTaskUpdateResponseMock = (
   ]),
   sourceMessage: faker.helpers.arrayElement([
     {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       authorName: faker.helpers.arrayElement([
         faker.string.alpha({ length: { min: 10, max: 20 } }),
         null,
@@ -11410,8 +11410,8 @@ export const getTaskUpdateResponseMock200 = (
   ]),
   sourceMessage: faker.helpers.arrayElement([
     {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       authorName: faker.helpers.arrayElement([
         faker.string.alpha({ length: { min: 10, max: 20 } }),
         null,
@@ -11606,8 +11606,8 @@ export const getTaskUpdateResponseMock409 = (
     ]),
     sourceMessage: faker.helpers.arrayElement([
       {
-        messageId: faker.string.uuid(),
-        channelId: faker.string.uuid(),
+        messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
         authorName: faker.helpers.arrayElement([
           faker.string.alpha({ length: { min: 10, max: 20 } }),
           null,
@@ -11692,8 +11692,8 @@ export const getTaskGetByKeyResponseMock = (
   ]),
   sourceMessage: faker.helpers.arrayElement([
     {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       authorName: faker.helpers.arrayElement([
         faker.string.alpha({ length: { min: 10, max: 20 } }),
         null,
@@ -11777,8 +11777,8 @@ export const getTaskGetByKeyResponseMock200 = (
   ]),
   sourceMessage: faker.helpers.arrayElement([
     {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       authorName: faker.helpers.arrayElement([
         faker.string.alpha({ length: { min: 10, max: 20 } }),
         null,
@@ -11940,8 +11940,8 @@ export const getTaskMoveResponseMock = (
   ]),
   sourceMessage: faker.helpers.arrayElement([
     {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       authorName: faker.helpers.arrayElement([
         faker.string.alpha({ length: { min: 10, max: 20 } }),
         null,
@@ -12026,8 +12026,8 @@ export const getTaskMoveResponseMock200 = (
   ]),
   sourceMessage: faker.helpers.arrayElement([
     {
-      messageId: faker.string.uuid(),
-      channelId: faker.string.uuid(),
+      messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+      channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
       authorName: faker.helpers.arrayElement([
         faker.string.alpha({ length: { min: 10, max: 20 } }),
         null,
@@ -12223,8 +12223,8 @@ export const getTaskMoveResponseMock409 = (
     ]),
     sourceMessage: faker.helpers.arrayElement([
       {
-        messageId: faker.string.uuid(),
-        channelId: faker.string.uuid(),
+        messageId: faker.helpers.arrayElement([faker.string.uuid(), null]),
+        channelId: faker.helpers.arrayElement([faker.string.uuid(), null]),
         authorName: faker.helpers.arrayElement([
           faker.string.alpha({ length: { min: 10, max: 20 } }),
           null,

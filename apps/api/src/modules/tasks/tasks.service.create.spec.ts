@@ -148,16 +148,41 @@ describe('a task created again under one key (UL-1022)', () => {
   });
 
   it('is the first task without the source text once its channel is closed to the author', async () => {
-    const { create, access } = setup();
+    const { create, access, deleteMessage } = setup();
     await create({ sourceMessageId: MESSAGE });
     access.can.mockImplementation((_user, permission) =>
       Promise.resolve(permission !== 'channel.read'),
     );
+    const hidden = {
+      messageId: null,
+      channelId: null,
+      authorName: null,
+      preview: null,
+      deleted: false,
+      channelReadable: false,
+    };
+    const closed = await create({ sourceMessageId: MESSAGE });
+    expect(closed).toMatchObject({ key: 'WEB-7', thread: { readable: false } });
+    expect(closed.sourceMessage).toEqual(hidden);
+    // Nor does it tell of a deletion there (UL-884).
+    deleteMessage();
+    expect((await create({ sourceMessageId: MESSAGE })).sourceMessage).toEqual(hidden);
+  });
+
+  it('asks once for the channel of the source and its thread (UL-884)', async () => {
+    const { create, access } = setup();
+    await create({ sourceMessageId: MESSAGE });
+    access.can.mockClear();
+    // One of two reads alone could still see a channel that was closed in between.
+    let asked = 0;
+    access.can.mockImplementation((_user, permission) =>
+      Promise.resolve(permission !== 'channel.read' || (asked += 1) > 1),
+    );
     expect(await create({ sourceMessageId: MESSAGE })).toMatchObject({
-      key: 'WEB-7',
-      sourceMessage: { channelReadable: false, preview: null, authorName: null },
+      sourceMessage: { channelReadable: false },
       thread: { readable: false },
     });
+    expect(asked).toBe(1);
   });
 
   it('is the first task after the assignee has left, without them', async () => {

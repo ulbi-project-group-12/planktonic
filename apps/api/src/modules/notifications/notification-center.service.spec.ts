@@ -6,6 +6,7 @@ import { NotificationCenterService } from './notification-center.service.js';
 import type { NotificationRow, NotificationsRepository } from './notifications.repository.js';
 
 const BOB = '0193b3a0-7c1e-7000-8000-0000000000b2';
+const ANN = '0193b3a0-7c1e-7000-8000-0000000000a1';
 const READABLE = '0193b3a0-7c1e-7000-8000-000000000011';
 const CLOSED = '0193b3a0-7c1e-7000-8000-000000000012';
 const M1 = '0193b3a0-7c1e-7000-8000-000000000021';
@@ -112,18 +113,44 @@ describe('NotificationCenterService.list (UL-341)', () => {
     expect(page.items[1]?.message).toBeNull();
   });
 
-  it('leaves the activity out of a digest of a channel the caller cannot read (UL-347)', async () => {
-    const digest = (entityId: string) => ({
+  it('names neither the channel, the message nor the people of a closed channel (UL-884)', async () => {
+    const actor = { id: ANN, name: 'Ann' };
+    const mention = (entityId: string, channelId: string) => ({
+      ...row(entityId, entityId),
+      payload: { channelId, messageId: entityId, parentId: null, authorId: ANN, kind: 'USER' },
+      actor,
+    });
+    const digest = (entityId: string, channelId: string) => ({
       ...row(entityId, entityId),
       type: 'thread_replies',
-      payload: { channelId: CLOSED, rootMessageId: entityId, count: 3, authorIds: [BOB] },
+      payload: { channelId, rootMessageId: entityId, count: 3, authorIds: [ANN] },
+      groupKey: `thread:${entityId}`,
     });
-    const { service } = setup([digest(M1), digest(M2)]);
+    const { service, access } = setup([
+      mention(M1, READABLE),
+      digest(M1, READABLE),
+      mention(M2, CLOSED),
+      digest(M2, CLOSED),
+    ]);
 
-    const { items } = await service.list(BOB, { limit: 2 });
+    const { items } = await service.list(BOB, { limit: 5 });
 
-    expect(items[0]?.payload).toMatchObject({ count: 3, authorIds: [BOB] });
-    expect(items[1]?.payload).toEqual({ channelId: CLOSED, rootMessageId: M2 });
+    expect(items[0]).toMatchObject({ entityId: M1, payload: { authorId: ANN }, actor });
+    expect(items[1]).toMatchObject({
+      entityId: M1,
+      payload: { count: 3, authorIds: [ANN] },
+      groupKey: `thread:${M1}`,
+    });
+    for (const hidden of items.slice(2)) {
+      expect(hidden).toMatchObject({ entityId: '', groupKey: null, actor: null, message: null });
+      expect(hidden.payload).toEqual({});
+      // The row's own id stays: it is what marks it read.
+      expect(hidden.id).toBe(M2);
+      expect(JSON.stringify({ ...hidden, id: '' })).not.toMatch(
+        new RegExp([CLOSED, M2, ANN].join('|')),
+      );
+    }
+    expect(access.listAllReadableChannelIds).toHaveBeenCalledOnce();
   });
 
   it('names a task only to whoever may read it now, and nothing of a hidden one (UL-345)', async () => {

@@ -27,16 +27,6 @@ function asObject(value: unknown): Record<string, unknown> {
     : {};
 }
 
-/**
- * The payload of a row whose message the caller cannot read. A digest keeps only what it is about:
- * how many people wrote, who and in which replies is activity of the closed channel.
- */
-function hiddenPayload(row: NotificationRow): Record<string, unknown> {
-  const payload = asObject(row.payload);
-  if (row.type !== 'thread_replies') return payload;
-  return { channelId: payload.channelId, rootMessageId: payload.rootMessageId };
-}
-
 function toMessage(row: NotificationMessageRow): NotificationMessage {
   return {
     id: row.id,
@@ -71,8 +61,9 @@ function entityIds(rows: readonly NotificationRow[], entityType: string): string
 /**
  * The reading side of the notification center (UL-341): the caller's own notifications only,
  * newest first. Access is checked when the list is read (ADR-0002 §4): a `MESSAGE` row from a
- * channel the caller can no longer read keeps its place, but its `message` is `null`, so it names
- * neither the channel nor the message. A `TASK` row works the same with `task` (UL-345).
+ * channel the caller can no longer read keeps its place, but its `message` is `null`, and it names
+ * neither the channel, the message nor its people (UL-884). A `TASK` row works the same with `task`
+ * (UL-345), except that it keeps the id of the task.
  */
 @Injectable()
 export class NotificationCenterService {
@@ -113,18 +104,20 @@ export class NotificationCenterService {
   ): NotificationItem {
     const message = row.entityType === 'MESSAGE' ? (messages.get(row.entityId) ?? null) : null;
     const task = row.entityType === 'TASK' ? (tasks.get(row.entityId) ?? null) : null;
-    // Who gave or blocked a task, and its deadline, are the project's activity too.
-    const hiddenTask = row.entityType === 'TASK' && task === null;
+    // Who wrote or gave a task, how many replies there are, a deadline: all of it is activity of the
+    // channel or the project. The group key of a digest names its thread.
+    const hiddenMessage = row.entityType === 'MESSAGE' && message === null;
+    const isHidden = hiddenMessage || (row.entityType === 'TASK' && task === null);
     return {
       id: row.id,
       type: row.type,
       entityType: row.entityType,
-      entityId: row.entityId,
-      payload: hiddenTask ? {} : message === null ? hiddenPayload(row) : asObject(row.payload),
-      groupKey: row.groupKey,
+      entityId: hiddenMessage ? '' : row.entityId,
+      payload: isHidden ? {} : asObject(row.payload),
+      groupKey: hiddenMessage ? null : row.groupKey,
       createdAt: row.createdAt.toISOString(),
       readAt: row.readAt?.toISOString() ?? null,
-      actor: hiddenTask ? null : row.actor,
+      actor: isHidden ? null : row.actor,
       message,
       task,
     };

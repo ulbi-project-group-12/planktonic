@@ -46,6 +46,18 @@ const POSTGRES_INT4_MAX = 2_147_483_647;
 /** How much of the source message text the card shows before the reader follows the link. */
 const SOURCE_PREVIEW_LENGTH = 200;
 
+/** A source the reader may not open: that there is one, and nothing else about it (UL-884). */
+const HIDDEN_SOURCE: TaskSourceMessage = {
+  messageId: null,
+  channelId: null,
+  authorName: null,
+  preview: null,
+  deleted: false,
+  channelReadable: false,
+};
+
+type SourceMessageRow = NonNullable<Awaited<ReturnType<TasksRepository['findMessageForSource']>>>;
+
 function toResponse(task: TaskRow): TaskResponse {
   return {
     id: task.id,
@@ -132,43 +144,64 @@ export class TasksService {
    * user and carries the checklist (UL-281). PATCH answers reuse it because clients replace their canonical card state with them.
    */
   private async toDetailedResponse(task: TaskRow, user: { id: string }): Promise<TaskResponse> {
-    const sourceMessage =
-      task.sourceMessageId === null
-        ? null
-        : await this.resolveSourceMessage(task.sourceMessageId, user);
+    const discussion = await this.resolveDiscussion(task, user);
     const checklist = await this.checklist.listForTask(task.id);
     const files = (await this.taskFiles.listForTask(task.id)).map((file) => toTaskFile(file));
     return {
       ...toResponse(task),
-      sourceMessage,
+      ...discussion,
       checklist,
       files,
-      thread: await this.resolveThread(task, user),
     };
   }
 
   /**
-   * The task's discussion thread (UL-288) for the requesting user. The thread lives in a channel
-   * and keeps that channel's read rule: a reader of the task without the channel gets only
-   * `readable: false`, and the thread api refuses them on its own as well.
-   *
-   * A task created from a message by an API instance that still ran the previous release during a
-   * rolling deploy has no stored root: the root is then derived from the source message the same
-   * way the create path picks it, so the card never loses the thread.
+   * The source block (UL-283) and the thread (UL-288) of the card for the requesting user. Both live
+   * in a channel and keep its read rule: a reader of the task without the channel learns only that
+   * they exist (UL-884). A channel is asked about once, after the message was read, so the two always
+   * agree; the source and its thread are in the same one.
    */
-  private async resolveThread(task: TaskRow, user: { id: string }): Promise<TaskThread | null> {
-    let root: { id: string; channelId: string } | null = null;
-    if (task.threadRootId !== null && task.threadRoot !== null) {
-      root = { id: task.threadRootId, channelId: task.threadRoot.channelId };
-    } else if (task.sourceMessage !== null) {
-      const { id, parentId, channelId } = task.sourceMessage;
-      root = { id: parentId ?? id, channelId };
+  private async resolveDiscussion(
+    task: TaskRow,
+    user: { id: string },
+  ): Promise<{ sourceMessage: TaskSourceMessage | null; thread: TaskThread | null }> {
+    const message =
+      task.sourceMessageId === null
+        ? null
+        : await this.repository.findMessageForSource(task.sourceMessageId);
+    const root = this.threadRootOf(task);
+    const readable = new Set<string>();
+    for (const channelId of new Set([message, root].flatMap((at) => at?.channelId ?? []))) {
+      if (await this.access.can(user, 'channel.read', { channelId })) readable.add(channelId);
     }
-    if (root === null) return null;
-    const readable = await this.access.can(user, 'channel.read', { channelId: root.channelId });
-    return readable
-      ? { readable, rootId: root.id, channelId: root.channelId }
-      : { readable: false };
+    return {
+      sourceMessage:
+        message === null
+          ? null
+          : readable.has(message.channelId)
+            ? this.toSourceMessage(message)
+            : HIDDEN_SOURCE,
+      thread:
+        root === null
+          ? null
+          : readable.has(root.channelId)
+            ? { readable: true, rootId: root.id, channelId: root.channelId }
+            : { readable: false },
+    };
+  }
+
+  /**
+   * The root of the task's thread. A task created from a message by an API instance that still ran
+   * the previous release during a rolling deploy has no stored one: it is then derived from the
+   * source message the same way the create path picks it, so the card never loses the thread.
+   */
+  private threadRootOf(task: TaskRow): { id: string; channelId: string } | null {
+    if (task.threadRootId !== null && task.threadRoot !== null) {
+      return { id: task.threadRootId, channelId: task.threadRoot.channelId };
+    }
+    if (task.sourceMessage === null) return null;
+    const { id, parentId, channelId } = task.sourceMessage;
+    return { id: parentId ?? id, channelId };
   }
 
   async listTasks(slug: string, key: string, userId: string): Promise<ListTasksResponse> {
@@ -353,34 +386,22 @@ export class TasksService {
     return { user, task, projectId: project.id, workspaceId: workspace.id };
   }
 
-  /**
-   * The source block of the card (UL-283), resolved for the requesting user: the text and the
-   * author's name stay behind the channel's read access even though the task itself is visible
-   * through the project. A soft-deleted message is a tombstone either way — its text is already
-   * erased in the database.
-   */
-  private async resolveSourceMessage(
-    messageId: string,
-    user: { id: string },
-  ): Promise<TaskSourceMessage | null> {
-    const message = await this.repository.findMessageForSource(messageId);
-    if (!message) return null;
-    const readable = await this.access.can(user, 'channel.read', { channelId: message.channelId });
+  /** The source block for a reader of its channel. A soft-deleted message is a tombstone. */
+  private toSourceMessage(message: SourceMessageRow): TaskSourceMessage {
     const deleted = message.deletedAt !== null;
-    const showText = readable && !deleted;
     return {
       messageId: message.id,
       channelId: message.channelId,
-      authorName: showText ? message.author.name : null,
+      authorName: deleted ? null : message.author.name,
       // Array.from counts Unicode code points: a bare slice() can end the preview in the
       // middle of a surrogate pair and render a broken character on the card.
-      preview: showText
-        ? Array.from(visibleMessageText(message.kind, message.bodyText))
+      preview: deleted
+        ? null
+        : Array.from(visibleMessageText(message.kind, message.bodyText))
             .slice(0, SOURCE_PREVIEW_LENGTH)
-            .join('')
-        : null,
+            .join(''),
       deleted,
-      channelReadable: readable,
+      channelReadable: true,
     };
   }
 
@@ -694,7 +715,7 @@ export class TasksService {
     // The block is built BEFORE the row is committed, from the same read the validation below
     // already makes: a read after the commit could fail and turn a created task into a 500
     // without its key, and the retried submit would then create a duplicate.
-    let sourceMessage: TaskSourceMessage | undefined;
+    let sourceMessage: (TaskSourceMessage & { messageId: string; channelId: string }) | undefined;
     let thread: (TaskThread & { readable: true }) | undefined;
     if (input.sourceMessageId !== undefined) {
       // The ticket pins 403 for both halves: no right in the project (above) and no right to

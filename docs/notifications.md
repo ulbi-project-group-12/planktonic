@@ -201,8 +201,7 @@ retried job, a second worker or a redelivered webhook computes the same key. A k
   reply 10 minutes late, and anything urgent in a thread is a mention, which is immediate.
 - `entityType = MESSAGE`, `entityId = rootMessageId`, no actor. `payload`: `channelId`,
   `rootMessageId`, `count`, `firstReplyId` and `lastReplyId` (the first and last counted reply; the
-  link opens the thread at the first), `lastThreadSeq`, `authorIds` (the latest three). To someone
-  who can no longer read the channel the center sends only `channelId` and `rootMessageId`.
+  link opens the thread at the first), `lastThreadSeq`, `authorIds` (the latest three).
 
 ### `standup_reminder`
 
@@ -285,6 +284,12 @@ re-checked by A5 when it runs. The row is visible in the center at once.
 message, Telegram and push get only "New mention in #channel" or "New mention in a direct
 message" plus a deep link. Public channels may carry a short preview. Logs never carry message
 text (TZ "Backend → Code quality").
+
+In the center a `MESSAGE` row whose channel the person can no longer read keeps its place in the list
+and in the unread count, but names neither the channel, the message nor the people: `message`,
+`actor` and `groupKey` are `null`, `payload` is empty and `entityId` is an empty string (UL-884). The
+stored row does not change, so all of it is back when the person gets the channel back. The live
+`notification:new` is built by the same code.
 
 **A8. Telegram and push carry the same set of types.** Web push (UL-362, beyond the spec) follows
 the Telegram column, the same quiet-time rule and the same text rule. Whether one user gets both

@@ -36,6 +36,7 @@ import {
   getStandupGetSettingsQueryKey,
   getStandupListRunsQueryKey,
   getTaskGetByKeyQueryKey,
+  getTaskLinkedMessagesListQueryKey,
   getTaskListAssigneesQueryKey,
   getTaskListEventsQueryKey,
   getTaskListMineQueryKey,
@@ -144,6 +145,129 @@ describe('applyChannelRemoved', () => {
     expect(queryClient.getQueryState(keys.list)?.isInvalidated).toBe(false);
     expect(queryClient.getQueryData(keys.lostFeed)).toEqual({ cached: true });
     warn.mockRestore();
+  });
+});
+
+describe('the messages of a lost channel on the task cards (UL-884)', () => {
+  const MESSAGE = '0190f5a2-7c1e-7b3a-9f4d-2a6b8c1d0e71';
+  const cardOf = (channelId: string) => ({
+    title: 'Fix login',
+    version: 1,
+    sourceMessage: {
+      messageId: MESSAGE,
+      channelId,
+      authorName: 'Ann',
+      preview: 'login is broken',
+      deleted: false,
+      channelReadable: true,
+    },
+    thread: { readable: true, rootId: MESSAGE, channelId },
+  });
+  const HIDDEN = {
+    title: 'Fix login',
+    version: 1,
+    sourceMessage: {
+      messageId: null,
+      channelId: null,
+      authorName: null,
+      preview: null,
+      deleted: false,
+      channelReadable: false,
+    },
+    thread: { readable: false },
+  };
+  const link = (channelId: string) => ({ messageId: MESSAGE, channelId, preview: 'text' });
+  const cases = [
+    {
+      block: 'the source of the card',
+      queryKey: getTaskGetByKeyQueryKey('team', 'WEB', 'WEB-1'),
+      lost: cardOf(LOST),
+      kept: cardOf(KEPT),
+      after: HIDDEN,
+    },
+    {
+      block: 'the linked messages',
+      queryKey: getTaskLinkedMessagesListQueryKey('team', 'WEB', 'WEB-1'),
+      lost: [link(LOST), link(KEPT)],
+      kept: [link(KEPT)],
+      after: [link(KEPT)],
+    },
+  ];
+
+  /** An open block whose reads stay unanswered until the test answers them, by their order. */
+  function open(queryKey: readonly unknown[], cached?: unknown) {
+    const queryClient = createQueryClient({ retry: false });
+    if (cached) queryClient.setQueryData(queryKey, cached);
+    const reads: { resolve: (answer: unknown) => void; reject: (error: Error) => void }[] = [];
+    const observer = new QueryObserver(queryClient, {
+      queryKey,
+      queryFn: () =>
+        new Promise<unknown>((resolve, reject) => {
+          reads.push({ resolve, reject });
+        }),
+      staleTime: Infinity,
+    });
+    const stop = observer.subscribe(() => undefined);
+    const readTimes = (times: number) =>
+      vi.waitFor(() => {
+        expect(reads).toHaveLength(times);
+      });
+    return { queryClient, reads, readTimes, stop, shown: () => queryClient.getQueryData(queryKey) };
+  }
+
+  describe.each(cases)('$block', ({ queryKey, lost, kept, after }) => {
+    it('goes at once and stays away when the read that follows fails', async () => {
+      const { queryClient, reads, readTimes, shown, stop } = open(queryKey, lost);
+      const applied = applyChannelRemoved(queryClient, { channelIds: [LOST.toUpperCase()] });
+      expect(shown()).toEqual(after);
+      await readTimes(1);
+      reads[0]!.reject(new Error('offline'));
+      await applied;
+      expect(shown()).toEqual(after);
+      stop();
+    });
+
+    it('is not brought back by a read from before the loss', async () => {
+      const { queryClient, reads, readTimes, shown, stop } = open(queryKey, lost);
+      void queryClient.refetchQueries({ queryKey });
+      await readTimes(1);
+      const applied = applyChannelRemoved(queryClient, { channelIds: [LOST] });
+      await readTimes(2);
+      reads[0]!.resolve(lost);
+      reads[1]!.reject(new Error('offline'));
+      await applied;
+      expect(shown()).toEqual(after);
+      stop();
+    });
+
+    it('is loaded again when the first load may be older than the loss', async () => {
+      const { queryClient, reads, readTimes, shown, stop } = open(queryKey);
+      await readTimes(1);
+      const applied = applyChannelRemoved(queryClient, { channelIds: [LOST] });
+      await readTimes(2);
+      reads[0]!.resolve(lost);
+      reads[1]!.resolve(after);
+      await applied;
+      expect(shown()).toEqual(after);
+      stop();
+    });
+
+    it('goes from a closed card too, which is read at its next opening', async () => {
+      const { queryClient, reads, shown, stop } = open(queryKey, lost);
+      stop();
+      await applyChannelRemoved(queryClient, { channelIds: [LOST] });
+      expect(shown()).toEqual(after);
+      expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true);
+      expect(reads).toHaveLength(0);
+    });
+
+    it('stays when it is of another channel', async () => {
+      const { queryClient, reads, shown, stop } = open(queryKey, kept);
+      await applyChannelRemoved(queryClient, { channelIds: [LOST] });
+      expect(shown()).toBe(kept);
+      expect(reads).toHaveLength(0);
+      stop();
+    });
   });
 });
 
