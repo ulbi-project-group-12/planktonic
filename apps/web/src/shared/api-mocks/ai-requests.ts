@@ -26,6 +26,8 @@ import type {
  * | `done`            | `201` queued        | `DONE`, answer with three citations   | `409`         |
  * | `hidden`          | `201` queued        | `DONE`, the reader may not see it     | `409`         |
  * | `error`           | `201` queued        | `ERROR` `ai.queue_timeout`            | `409`         |
+ * | `error-final`     | `201` queued        | `ERROR` `ai.disabled`, not retried    | `409`         |
+ * | `queued-long`     | `201` queued        | `QUEUED`, about 4 minutes             | `CANCELLED`   |
  * | `cancelled`       | `201` queued        | `CANCELLED`                           | `409`         |
  * | `quota-exhausted` | `429` quota         | (none: nothing was created)           | (none)        |
  * | `disabled`        | `503` switched off  | (none: nothing was created)           | (none)        |
@@ -43,6 +45,8 @@ export const AI_REQUEST_MOCK_SCENARIOS = [
   'done',
   'hidden',
   'error',
+  'error-final',
+  'queued-long',
   'cancelled',
   'quota-exhausted',
   'disabled',
@@ -116,6 +120,13 @@ const REQUESTS: Record<AiRequestMockState, AiRequest> = {
     finishedAt: FINISHED_AT,
     error: { code: 'ai.queue_timeout', message: errorMessage('ai.queue_timeout') },
   },
+  'error-final': {
+    ...base,
+    status: 'ERROR',
+    finishedAt: FINISHED_AT,
+    error: { code: 'ai.disabled', message: errorMessage('ai.disabled') },
+  },
+  'queued-long': { ...base, position: 40, etaMs: 4 * 60_000 },
   cancelled: { ...base, status: 'CANCELLED', finishedAt: FINISHED_AT },
 };
 
@@ -177,6 +188,7 @@ export function aiRequestHandlers(scenario: AiRequestMockScenario): RequestHandl
     scenario === 'done' ||
     scenario === 'hidden' ||
     scenario === 'error' ||
+    scenario === 'error-final' ||
     scenario === 'cancelled';
   return [
     getAiRequestCreateMockHandler201(async ({ request }) => {

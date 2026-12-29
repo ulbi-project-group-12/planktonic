@@ -17,7 +17,14 @@
     "waitOver": "You can ask again now.",
     "waitHours": "You can ask again in {hours, plural, one {# hour} other {# hours}}.",
     "waitDays": "You can ask again in {days, plural, one {# day} other {# days}}.",
-    "earlier": "{count, plural, one {Back to the earlier question} other {Back to earlier questions (#)}}"
+    "earlier": "{count, plural, one {Back to the earlier question} other {Back to earlier questions (#)}}",
+    "limit": {
+      "quota": "The AI limit for today is reached. The daily count starts over at {time}.",
+      "tokens": "Your AI budget for today is spent. The daily count starts over at {time}.",
+      "workspaceTokens": "This workspace’s AI budget for today is spent. The daily count starts over at {time}.",
+      "requests": "You have reached your limit of AI requests for today. The daily count starts over at {time}.",
+      "workspaceRequests": "This workspace has reached its limit of AI requests for today. The daily count starts over at {time}."
+    }
   },
   "request": {
     "loading": "Loading your question",
@@ -33,7 +40,11 @@
     "question": "Your question",
     "content": "Question and answer",
     "forget": "Forget",
-    "hidden": "The answer is hidden: you can’t open everything it is based on."
+    "hidden": "The answer is hidden: you can’t open everything it is based on.",
+    "retry": "Retry",
+    "etaSoon": "Estimated wait: less than a minute",
+    "etaMinutes": "Estimated wait: about {minutes, plural, one {# minute} other {# minutes}}",
+    "etaHours": "Estimated wait: about {hours, plural, one {# hour} other {# hours}}"
   },
   "answer": {
     "sources": "Sources",

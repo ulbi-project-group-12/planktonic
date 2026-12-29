@@ -1,5 +1,11 @@
 import type { Meta, StoryObj } from '@storybook/nextjs-vite';
-import { AI_REQUEST_MOCK_ID, aiRequestHandlers, startApiMocks } from '@/shared/api-mocks';
+import { ApiError } from '@/shared/api';
+import {
+  AI_REQUEST_MOCK_ID,
+  aiQuotaExhaustedMock,
+  aiRequestHandlers,
+  startApiMocks,
+} from '@/shared/api-mocks';
 import type { AiRequestMockScenario } from '@/shared/api-mocks';
 import { addAnswerPiece, FOLLOWED_LIMITS } from '../model/answer-preview';
 import { updateAskDraft } from '../model/ask-drafts';
@@ -74,6 +80,38 @@ export const Done: Story = state('done', id('3'));
 /** An answer whose sources its author can no longer read. */
 export const Hidden: Story = state('hidden', id('6'));
 export const Failed: Story = state('error', id('4'));
+/** A failure that asking again cannot cure: no "Retry". */
+export const FailedForGood: Story = state('error-final', id('7'));
+export const QueuedForMinutes: Story = state('queued-long', id('8'));
+
+/** A failed question while the per-user limit lasts: "Retry" waits it out. */
+export const FailedAndRateLimited: Story = {
+  args: { workspaceSlug: 'story-retry-waits' },
+  loaders: [
+    async () => {
+      await mockApi('error');
+      storeRequestId('story-retry-waits', id('9'));
+      updateAskDraft('story-retry-waits', { wait: startRateLimitWait(45_000) });
+      return {};
+    },
+  ],
+};
+
+/** The form after a spent day: it says when the count starts over. */
+export const QuotaExhausted: Story = {
+  args: { workspaceSlug: 'story-quota' },
+  loaders: [
+    async () => {
+      await mockApi('quota-exhausted');
+      clearStoredRequestId('story-quota');
+      updateAskDraft('story-quota', {
+        text: 'What did we decide about the launch?',
+        error: new ApiError(429, aiQuotaExhaustedMock()),
+      });
+      return {};
+    },
+  ],
+};
 
 /** The form after the per-user limit refused the question, with `ms` left to wait. */
 function rateLimited(name: string, ms: number): Pick<Story, 'loaders' | 'args'> {

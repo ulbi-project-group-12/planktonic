@@ -30,6 +30,10 @@ export function AskAi({
         cancelError={ai.cancelError}
         onCancel={ai.cancel}
         onNewQuestion={ai.startNew}
+        retrying={ai.retrying}
+        retryError={ai.retryError}
+        wait={ai.wait}
+        onRetry={ai.retry}
         onForget={ai.forget}
         onOpenSource={onOpenSource}
       />

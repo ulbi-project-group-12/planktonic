@@ -16,9 +16,27 @@ export interface AskDraft {
   error: unknown;
   /** Set while the rate limit is the error: how long until the next question may go. */
   wait: RateLimitWait | null;
+  /** The failed request being asked again; `sending` is set with it. */
+  retrying: string | null;
+  /**
+   * The `clientRequestId` of each retry not confirmed yet, by the id of the failed request: a
+   * repeat after a lost answer keeps it, and two failed requests never share one.
+   */
+  retryKeys: Readonly<Record<string, string>>;
+  /** Why the last retry was refused; apart from `error`, which is the form's. */
+  retryError: { requestId: string; error: unknown } | null;
 }
 
-const EMPTY: AskDraft = { text: '', attempt: null, sending: false, error: null, wait: null };
+const EMPTY: AskDraft = {
+  text: '',
+  attempt: null,
+  sending: false,
+  error: null,
+  wait: null,
+  retrying: null,
+  retryKeys: {},
+  retryError: null,
+};
 
 const store = createStore<Record<string, AskDraft>>()(() => ({}));
 
