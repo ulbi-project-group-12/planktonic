@@ -113,122 +113,125 @@ async function onlineIn(app: INestApplication, slug: string, asUserId: string): 
   return WorkspacePresenceResponseSchema.parse(await response.json()).onlineUserIds;
 }
 
-describe('phase 6 on the two-instance stand (UL-251)', () => {
-  it(
-    'keeps a user online who closes one of two sockets on different instances',
-    async () => {
-      const { ada, bob, carol, slug } = await arrange();
-      const of = watchPresence(await stand.connect(one(), 'bob', { as: bob }));
-      const first = await stand.connect(one(), 'ada-1', { as: ada });
-      const second = await stand.connect(two(), 'ada-2', { as: ada });
-      const control = await stand.connect(one(), 'carol', { as: carol });
-      const secondId = second.id!;
-      await expect.poll(() => entriesOf(ada), WAIT).toEqual([first.id!, secondId].sort());
-      await expect.poll(() => [of(ada), of(carol)], WAIT).toEqual([['online'], ['online']]);
+describe.each(Array.from({ length: 10 }, (_, index) => index + 1))(
+  'phase 6 on the two-instance stand (UL-251), run %i',
+  () => {
+    it(
+      'keeps a user online who closes one of two sockets on different instances',
+      async () => {
+        const { ada, bob, carol, slug } = await arrange();
+        const of = watchPresence(await stand.connect(one(), 'bob', { as: bob }));
+        const first = await stand.connect(one(), 'ada-1', { as: ada });
+        const second = await stand.connect(two(), 'ada-2', { as: ada });
+        const control = await stand.connect(one(), 'carol', { as: carol });
+        const secondId = second.id!;
+        await expect.poll(() => entriesOf(ada), WAIT).toEqual([first.id!, secondId].sort());
+        await expect.poll(() => [of(ada), of(carol)], WAIT).toEqual([['online'], ['online']]);
 
-      stand.disconnect(first);
-      // The server has handled the close, not only the client.
-      await expect.poll(() => entriesOf(ada), WAIT).toEqual([secondId]);
-      // The barrier: carol's only socket closes after ada's, on the same instance with the same
-      // grace, so an offline of ada's would be decided and sent before carol's.
-      stand.disconnect(control);
-      await expect.poll(() => of(carol), WAIT).toEqual(['online', 'offline']);
+        stand.disconnect(first);
+        // The server has handled the close, not only the client.
+        await expect.poll(() => entriesOf(ada), WAIT).toEqual([secondId]);
+        // The barrier: carol's only socket closes after ada's, on the same instance with the same
+        // grace, so an offline of ada's would be decided and sent before carol's.
+        stand.disconnect(control);
+        await expect.poll(() => of(carol), WAIT).toEqual(['online', 'offline']);
 
-      expect(of(ada)).toEqual(['online']);
-      const online = await onlineIn(one(), slug, bob);
-      expect(online).toContain(ada);
-      expect(online).not.toContain(carol);
-    },
-    caseTimeout(5),
-  );
-
-  it(
-    'takes the users of a stopped instance offline and leaves the others online',
-    async () => {
-      const { ada, bob, carol, slug } = await arrange();
-      const observer = await stand.connect(one(), 'bob', { as: bob });
-      const of = watchPresence(observer);
-      // ada is on the doomed instance only; carol is there and on a surviving one.
-      const doomed = await stand.startApp('test-api-3');
-      await stand.connect(doomed, 'ada', { as: ada });
-      const dead = await stand.connect(doomed, 'carol-dead', { as: carol });
-      const live = await stand.connect(two(), 'carol-live', { as: carol });
-      const deadId = dead.id!;
-      const liveId = live.id!;
-      await expect.poll(() => entriesOf(carol), WAIT).toEqual([deadId, liveId].sort());
-      await expect.poll(() => [of(ada), of(carol)], WAIT).toEqual([['online'], ['online']]);
-
-      await crash(stand, doomed);
-      await ageEntries(stand, ada);
-      await ageEntries(stand, carol, [deadId]);
-      await sweepEverywhere(stand);
-      await barrier(stand.apps, [observer]);
-
-      expect(of(ada)).toEqual(['online', 'offline']);
-      expect(of(carol)).toEqual(['online']);
-      expect(await entriesOf(carol)).toEqual([liveId]);
-      const online = await onlineIn(two(), slug, bob);
-      expect(online).toContain(carol);
-      expect(online).not.toContain(ada);
-    },
-    caseTimeout(4),
-  );
-
-  it(
-    'delivers typing from instance 1 to a reader on instance 2 and not to a non-reader',
-    async () => {
-      const { ada, bob, carol, channelId } = await arrange();
-      const reader = await stand.connect(two(), 'bob', { as: bob });
-      const readerPresence = watchPresence(reader);
-      const outsider = await stand.connect(two(), 'carol', { as: carol });
-      const outsiderPresence = watchPresence(outsider);
-      const typist = await stand.connect(one(), 'ada', { as: ada });
-      // `typing` is volatile: a socket that is busy sending something else misses it. The
-      // presence events are the only other traffic, so they are waited out first.
-      await expect
-        .poll(() => [readerPresence(ada), readerPresence(carol)], WAIT)
-        .toEqual([['online'], ['online']]);
-      await expect.poll(() => outsiderPresence(ada), WAIT).toEqual(['online']);
-      const record = (client: Socket) => recordEvents(client, TYPING_EVENT, TypingEvent.parse);
-      const [onReader, onOutsider, onTypist] = [record(reader), record(outsider), record(typist)];
-
-      typist.emit(TYPING_EVENT, { channelId });
-      await onReader.waitForCount(1);
-      // One broadcast carries every copy, so it is out by now: the ping comes after it.
-      await barrier([one()], [reader, outsider, typist]);
-
-      expect(onReader.events).toEqual([{ channelId, userId: ada }]);
-      expect(onOutsider.events).toEqual([]);
-      expect(onTypist.events).toEqual([]);
-    },
-    caseTimeout(3),
-  );
-
-  it("sends a read on instance 1 to the same user's socket on instance 2 only", async () => {
-    const { ada, bob, channelId } = await arrange();
-    const tab = await stand.connect(one(), 'ada-1', { as: ada });
-    const otherTab = await stand.connect(two(), 'ada-2', { as: ada });
-    // bob reads the same channel, and still must not learn how far ada has read it.
-    const reader = await stand.connect(two(), 'bob', { as: bob });
-    const record = (client: Socket) =>
-      recordEvents(client, READ_UPDATED_EVENT, ReadUpdatedEvent.parse);
-    const [onTab, onOtherTab, onReader] = [record(tab), record(otherTab), record(reader)];
-
-    const response = await fetch(`${await one().getUrl()}/api/channels/${channelId}/read`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: await authorization(one(), ada),
+        expect(of(ada)).toEqual(['online']);
+        const online = await onlineIn(one(), slug, bob);
+        expect(online).toContain(ada);
+        expect(online).not.toContain(carol);
       },
-      body: JSON.stringify({ seq: '50' }),
-    });
-    expect(response.status).toBe(200);
-    await onOtherTab.waitForCount(1);
-    await barrier([one()], [tab, otherTab, reader]);
+      caseTimeout(5),
+    );
 
-    const mark = { channelId, lastReadSeq: '50', unreadCount: 10, mentionCount: 0 };
-    expect(onOtherTab.events).toEqual([mark]);
-    expect(onTab.events).toEqual([mark]);
-    expect(onReader.events).toEqual([]);
-  });
-});
+    it(
+      'takes the users of a stopped instance offline and leaves the others online',
+      async () => {
+        const { ada, bob, carol, slug } = await arrange();
+        const observer = await stand.connect(one(), 'bob', { as: bob });
+        const of = watchPresence(observer);
+        // ada is on the doomed instance only; carol is there and on a surviving one.
+        const doomed = await stand.startApp('test-api-3');
+        await stand.connect(doomed, 'ada', { as: ada });
+        const dead = await stand.connect(doomed, 'carol-dead', { as: carol });
+        const live = await stand.connect(two(), 'carol-live', { as: carol });
+        const deadId = dead.id!;
+        const liveId = live.id!;
+        await expect.poll(() => entriesOf(carol), WAIT).toEqual([deadId, liveId].sort());
+        await expect.poll(() => [of(ada), of(carol)], WAIT).toEqual([['online'], ['online']]);
+
+        await crash(stand, doomed);
+        await ageEntries(stand, ada);
+        await ageEntries(stand, carol, [deadId]);
+        await sweepEverywhere(stand);
+        await barrier(stand.apps, [observer]);
+
+        expect(of(ada)).toEqual(['online', 'offline']);
+        expect(of(carol)).toEqual(['online']);
+        expect(await entriesOf(carol)).toEqual([liveId]);
+        const online = await onlineIn(two(), slug, bob);
+        expect(online).toContain(carol);
+        expect(online).not.toContain(ada);
+      },
+      caseTimeout(4),
+    );
+
+    it(
+      'delivers typing from instance 1 to a reader on instance 2 and not to a non-reader',
+      async () => {
+        const { ada, bob, carol, channelId } = await arrange();
+        const reader = await stand.connect(two(), 'bob', { as: bob });
+        const readerPresence = watchPresence(reader);
+        const outsider = await stand.connect(two(), 'carol', { as: carol });
+        const outsiderPresence = watchPresence(outsider);
+        const typist = await stand.connect(one(), 'ada', { as: ada });
+        // `typing` is volatile: a socket that is busy sending something else misses it. The
+        // presence events are the only other traffic, so they are waited out first.
+        await expect
+          .poll(() => [readerPresence(ada), readerPresence(carol)], WAIT)
+          .toEqual([['online'], ['online']]);
+        await expect.poll(() => outsiderPresence(ada), WAIT).toEqual(['online']);
+        const record = (client: Socket) => recordEvents(client, TYPING_EVENT, TypingEvent.parse);
+        const [onReader, onOutsider, onTypist] = [record(reader), record(outsider), record(typist)];
+
+        typist.emit(TYPING_EVENT, { channelId });
+        await onReader.waitForCount(1);
+        // One broadcast carries every copy, so it is out by now: the ping comes after it.
+        await barrier([one()], [reader, outsider, typist]);
+
+        expect(onReader.events).toEqual([{ channelId, userId: ada }]);
+        expect(onOutsider.events).toEqual([]);
+        expect(onTypist.events).toEqual([]);
+      },
+      caseTimeout(3),
+    );
+
+    it("sends a read on instance 1 to the same user's socket on instance 2 only", async () => {
+      const { ada, bob, channelId } = await arrange();
+      const tab = await stand.connect(one(), 'ada-1', { as: ada });
+      const otherTab = await stand.connect(two(), 'ada-2', { as: ada });
+      // bob reads the same channel, and still must not learn how far ada has read it.
+      const reader = await stand.connect(two(), 'bob', { as: bob });
+      const record = (client: Socket) =>
+        recordEvents(client, READ_UPDATED_EVENT, ReadUpdatedEvent.parse);
+      const [onTab, onOtherTab, onReader] = [record(tab), record(otherTab), record(reader)];
+
+      const response = await fetch(`${await one().getUrl()}/api/channels/${channelId}/read`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: await authorization(one(), ada),
+        },
+        body: JSON.stringify({ seq: '50' }),
+      });
+      expect(response.status).toBe(200);
+      await onOtherTab.waitForCount(1);
+      await barrier([one()], [tab, otherTab, reader]);
+
+      const mark = { channelId, lastReadSeq: '50', unreadCount: 10, mentionCount: 0 };
+      expect(onOtherTab.events).toEqual([mark]);
+      expect(onTab.events).toEqual([mark]);
+      expect(onReader.events).toEqual([]);
+    });
+  },
+);
