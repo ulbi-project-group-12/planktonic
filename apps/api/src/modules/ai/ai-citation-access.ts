@@ -7,11 +7,6 @@ import { AiSourcesRepository } from './ai-sources.repository.js';
 /** How much of a source a citation shows. */
 export const AI_CITATION_TEXT_MAX_LENGTH = 200;
 
-/** A citation as a handler stores it: a pointer with no text or link, closed until a read. */
-export function storedMessageCitation(n: number, messageId: string): AiCitation {
-  return { n, sourceType: 'MESSAGE', sourceId: messageId, state: 'NO_ACCESS' };
-}
-
 /**
  * Resolves stored citations for the person who reads the request, on every read (STACK §7.4): they
  * may have left the channel, and the source may have been edited or deleted since the answer.

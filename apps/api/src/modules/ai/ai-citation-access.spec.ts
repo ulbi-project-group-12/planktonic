@@ -3,18 +3,18 @@ import { describe, expect, it, vi } from 'vitest';
 import { AiCitation } from '@app/contracts';
 import type { AccessService } from '../../core/access/access.service.js';
 import { ActorContext } from '../../core/access/actor-context.js';
-import {
-  AI_CITATION_TEXT_MAX_LENGTH,
-  AiCitationAccess,
-  storedMessageCitation,
-} from './ai-citation-access.js';
+import { AI_CITATION_TEXT_MAX_LENGTH, AiCitationAccess } from './ai-citation-access.js';
 import type { AiSourcesRepository } from './ai-sources.repository.js';
+import { storedCitation } from './sources/ai-citations.js';
 
 const id = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const ROOT = id(1);
 const REPLY = id(2);
 const OPEN = id(10);
 const CLOSED = id(11);
+
+const storedMessageCitation = (n: number, messageId: string) =>
+  storedCitation(n, { type: 'MESSAGE', id: messageId });
 
 function message(messageId: string, change: object = {}) {
   return {
