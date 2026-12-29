@@ -13,6 +13,8 @@ interface ToastInput {
    * something. The key goes on to the page.
    */
   keepOnEscape?: boolean;
+  /** Called once, when the toast has left the store, whatever closed it. */
+  onRemoved?: () => void;
 }
 
 interface ToastRecord extends ToastInput {
@@ -66,8 +68,11 @@ function dismissToast(id: string): void {
   toasts = toasts.map((record) => (record.id === id ? { ...record, open: false } : record));
   emit();
   after(TOAST_EXIT_MS, () => {
-    toasts = toasts.filter((record) => record.id !== id);
+    // Gone already when it was dismissed twice: by hand and then by its timer.
+    const removed = toasts.find((record) => record.id === id);
+    toasts = toasts.filter((record) => record !== removed);
     emit();
+    removed?.onRemoved?.();
   });
 }
 
@@ -77,8 +82,10 @@ function resetToasts(): void {
     window.clearTimeout(timer);
   });
   timers.clear();
+  const removed = toasts;
   toasts = [];
   emit();
+  for (const { onRemoved } of removed) onRemoved?.();
 }
 
 /** Subscription for useSyncExternalStore. */

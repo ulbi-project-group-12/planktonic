@@ -154,10 +154,12 @@ function useTellLost(): Tell {
       duration: TYPED_TOAST_MS,
       // One Escape too many, meant for the window that has just gone, must not take the text.
       keepOnEscape: true,
+      onRemoved: () => {
+        stop();
+      },
       action: {
         label: t('lost.copyText'),
         onClick: () => {
-          stop();
           // A sign-out under way has changed the stamp already and tells its listeners at its end.
           if (stamp === getSessionStamp()) void copy(text, stamp);
         },
@@ -165,7 +167,6 @@ function useTellLost(): Tell {
     });
     const stop = sessionStore.subscribe(() => {
       if (stamp === getSessionStamp()) return;
-      stop();
       dismissToast(id);
     });
   };

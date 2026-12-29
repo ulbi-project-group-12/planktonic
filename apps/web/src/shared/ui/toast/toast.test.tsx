@@ -345,6 +345,38 @@ describe('Toaster (стек)', () => {
   });
 });
 
+describe('onRemoved', () => {
+  it.each([
+    [
+      'by its timer',
+      () => {
+        vi.advanceTimersByTime(1000);
+      },
+    ],
+    ['by hand, before its timer', dismissToast],
+    [
+      'twice',
+      (id: string) => {
+        dismissToast(id);
+        dismissToast(id);
+      },
+    ],
+  ])('is called once when the toast is closed %s', (_name, close) => {
+    vi.useFakeTimers();
+    try {
+      const onRemoved = vi.fn();
+      const id = toast({ title: 'x', duration: 1000, onRemoved });
+      toast({ title: 'other', duration: 60_000 });
+      expect(onRemoved).not.toHaveBeenCalled();
+      close(id);
+      vi.advanceTimersByTime(5000);
+      expect(onRemoved).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('resetToasts', () => {
   it('leaves no toast and no timer', () => {
     vi.useFakeTimers();

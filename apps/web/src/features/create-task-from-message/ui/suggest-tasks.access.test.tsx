@@ -311,6 +311,54 @@ describe('a loss of access with the form open', () => {
     });
   });
 
+  it.each<[string, () => unknown]>([
+    ['its time is over', () => vi.advanceTimersByTimeAsync(10 * 60_000)],
+    [
+      'it is closed by hand',
+      () => {
+        const notice = screen.getByText(CLOSED).closest<HTMLElement>('[data-slot="toast"]')!;
+        fireEvent.click(within(notice).getByRole('button', { name: 'Close' }));
+      },
+    ],
+    [
+      'the text is copied',
+      () => {
+        press('Copy my text');
+      },
+    ],
+    ['the session ends', () => leaveFromAnotherTab()],
+  ])('leaves no listener of the session once %s', async (_name, end) => {
+    useApi();
+    const view = renderThread();
+    await openForm();
+    type(1, 'Title', 'My title');
+    // The panel may go before the notice does.
+    const active = new Set<unknown>();
+    const { subscribe } = sessionStore;
+    vi.spyOn(sessionStore, 'subscribe').mockImplementation((listener) => {
+      const stop = subscribe(listener);
+      active.add(listener);
+      return () => {
+        active.delete(listener);
+        stop();
+      };
+    });
+    vi.useFakeTimers();
+    try {
+      loseChannel(view);
+      view.set({ isMounted: false });
+      expect(active.size).toBe(1);
+      await act(async () => {
+        await end();
+        await vi.advanceTimersByTimeAsync(500);
+      });
+      expect(notices()).toHaveLength(0);
+      expect(active.size).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('copies nothing once a sign-out has begun', async () => {
     useApi();
     // Told of the end of the session before the notice is.
@@ -430,6 +478,28 @@ describe('a reconnect, with an event missed meanwhile', () => {
     await reconnect(answer);
     expect(getThreadDrafts(`${SLUG}/${ROOT}`)?.edited?.tasks[0]?.title).toBe('My title');
     expect(notices()).toHaveLength(0);
+  });
+
+  it('takes a late refusal for the list opened again, and gives the text and the list back', async () => {
+    const api = useApi();
+    const view = renderThread();
+    await openForm();
+    const held = Promise.withResolvers<Response>();
+    await reconnect(() => held.promise.then((response) => response.clone()));
+    loseChannel(view);
+    // The same request is read again.
+    await openForm();
+    expect(api.asked).toHaveLength(1);
+    type(1, 'Title', 'My title');
+    await act(async () => {
+      held.resolve(refusal(404, 'channel.not_found'));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(dialog()).not.toBeInTheDocument();
+    expect(await copy()).toBe('My title');
+    await openForm();
+    expect(field(1, 'Title')).toHaveValue('Secret title 1');
+    expect(api.asked).toHaveLength(1);
   });
 
   it('asks for nothing when no list is kept', async () => {
