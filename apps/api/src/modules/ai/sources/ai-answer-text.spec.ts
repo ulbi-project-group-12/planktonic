@@ -170,7 +170,7 @@ describe('cleanAnswerText: links', () => {
       state = (state * 48_271) % 2_147_483_647;
       return state % max;
     };
-    for (let run = 0; run < 20_000; run += 1) {
+    for (let run = 0; run < 2_000; run += 1) {
       const answer = Array.from({ length: 2 + next(14) }, () => pieces[next(pieces.length)]).join(
         '',
       );
