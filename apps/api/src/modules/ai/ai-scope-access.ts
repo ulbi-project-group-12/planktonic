@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { AiScope } from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
+import type { AiReadScope } from './ai-handler.js';
 import { AiRequestsRepository } from './ai-requests.repository.js';
 
 /** A scope's ids, stored on the request for the worker's second check. */
@@ -87,5 +88,22 @@ export class AiScopeAccess {
       });
     }
     return true;
+  }
+
+  /** May the user read, right now, every channel and project an answer was written from? */
+  async canReadSources(
+    userId: string,
+    workspaceId: string,
+    { channelIds, projectIds }: AiReadScope,
+  ): Promise<boolean> {
+    const user = { id: userId };
+    const [channels, projects] = await Promise.all([
+      this.access.listReadableChannelIds(user, workspaceId),
+      this.access.listContentReadableProjectIds(user, workspaceId),
+    ]);
+    return (
+      channelIds.every((id) => channels.includes(id)) &&
+      projectIds.every((id) => projects.includes(id))
+    );
   }
 }

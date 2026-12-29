@@ -23,7 +23,7 @@ export function asData(value: Json): string {
 }
 
 /**
- * A text cut to `max` characters of what {@link asData} makes of it, where a `<` takes six and a
+ * A text cut to `max` characters, its `…` included, of what {@link asData} makes of it, where a `<` takes six and a
  * quote two: a text full of them must not take the place of the other sources.
  */
 export function clipData(text: string, max: number): string {
@@ -33,7 +33,7 @@ export function clipData(text: string, max: number): string {
   let length = 0;
   for (const character of text) {
     length += lengthOf(character);
-    if (length > max) break;
+    if (length > max - 1) break;
     kept += character;
   }
   return `${kept}\u2026`;

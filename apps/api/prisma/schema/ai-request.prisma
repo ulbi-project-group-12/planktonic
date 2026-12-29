@@ -47,7 +47,7 @@ model AiRequest {
   /// The BullMQ priority it was queued with (AI_PRIORITY in modules/ai/ai-priority.ts).
   priority        Int
   status          AiRequestStatus @default(QUEUED)
-  /// `AiResult` once DONE.
+  /// `AiResult` once DONE, or that with the places its sources came from (`ai-stored-answer.ts`).
   result          Json?
   /// One of AI_REQUEST_ERROR_CODES once ERROR; never the provider's own text.
   errorCode       String?         @map("error_code")

@@ -51,7 +51,9 @@ export class QaHandler implements AiHandler {
     const prepare = async () => {
       const docs = await this.sources.read({ userId, workspaceId }, messageIds);
       prompt = buildQaPrompt(question, docs);
-      // After the read, as it ends with the switch from memory: nothing waits between it and the send.
+      // Access may have been lost while the messages were read.
+      await this.retrieval.confirmReadable(userId, workspaceId, prompt.used);
+      // The last, as it ends with the switch from memory: nothing waits between it and the send.
       await confirmAccess();
       if (prompt.used.length === 0) throw new NoSourcesError();
     };

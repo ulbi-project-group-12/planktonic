@@ -104,11 +104,17 @@ describe('clipData', () => {
 
   it('cuts by the length the text has in the prompt', () => {
     expect(clipData('a "b"\n', 8)).toBe('a "b"\u2026');
+    expect(clipData('a "b"\n', 7)).toBe('a "b\u2026');
     expect(clipData('<<<<', 13)).toBe('<<\u2026');
   });
 
   it('splits no surrogate pair', () => {
-    expect(clipData('a\u{1F600}b', 3)).toBe('a\u{1F600}\u2026');
-    expect(clipData('a\u{1F600}b', 2)).toBe('a\u2026');
+    expect(clipData('a\u{1F600}bc', 4)).toBe('a\u{1F600}\u2026');
+    expect(clipData('a\u{1F600}b', 3)).toBe('a\u2026');
+  });
+
+  it('counts the ellipsis too', () => {
+    expect(clipData('a'.repeat(2_001), 2_000)).toBe(`${'a'.repeat(1_999)}\u2026`);
+    expect(clipData('a'.repeat(2_000), 2_000)).toBe('a'.repeat(2_000));
   });
 });

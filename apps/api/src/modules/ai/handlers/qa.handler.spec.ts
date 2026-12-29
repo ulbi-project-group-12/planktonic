@@ -13,7 +13,7 @@ import {
   AiEmbedNotConfiguredError,
   AiResponseInvalidError,
 } from '../ai-errors.js';
-import { spentTokens } from '../ai-failure.js';
+import { rootOf, spentTokens } from '../ai-failure.js';
 import type { AiModelBreaker } from '../ai-model-breaker.js';
 import { AiModelChain } from '../ai-model-chain.js';
 import type { AiProvider } from '../ai-provider.js';
@@ -114,7 +114,16 @@ function setup({
     { list: () => Promise.resolve(models) } as never,
     breaker as unknown as AiModelBreaker,
   );
-  const handler = new QaHandler({ search } as unknown as AiRetrievalService, sources, chain);
+  const confirmReadable = vi.fn<AiRetrievalService['confirmReadable']>((_user, _workspace, used) =>
+    used.every(({ channelId }) => now.channels.includes(channelId!))
+      ? Promise.resolve()
+      : Promise.reject(new AiAccessLostError()),
+  );
+  const handler = new QaHandler(
+    { search, confirmReadable } as unknown as AiRetrievalService,
+    sources,
+    chain,
+  );
   const controller = new AbortController();
   const confirmAccess = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
   const run = (change: Partial<AiRequestRow> = {}) =>
@@ -125,7 +134,18 @@ function setup({
       confirmAccess,
       emitDelta: () => undefined,
     });
-  return { run, now, search, findSourceMessages, sent, script, chat, controller, confirmAccess };
+  return {
+    run,
+    now,
+    search,
+    confirmReadable,
+    findSourceMessages,
+    sent,
+    script,
+    chat,
+    controller,
+    confirmAccess,
+  };
 }
 
 let warn: MockInstance<Logger['warn']>;
@@ -290,6 +310,38 @@ describe('QaHandler: what changes on the way', () => {
     expect(model).toBe('two');
     expect(result.citations).toEqual([cited(1, 2)]);
     expect(sent[1]).not.toContain('It is small');
+  });
+
+  it.each([0, 1])('sends nothing when a channel is lost during read %i', async (already) => {
+    const { run, now, sent, script, findSourceMessages } = setup({
+      rows: [row(1, 'open'), row(2, 'closed', 'c2')],
+    });
+    script.unshift(new AiResponseInvalidError('not_json', 'one', 7, 3));
+    const read = findSourceMessages.getMockImplementation()!;
+    findSourceMessages.mockImplementation(async (...args) => {
+      const rows = await read(...args);
+      if (sent.length === already) now.channels = ['c1'];
+      return rows;
+    });
+
+    const error = await fail(run());
+    expect(rootOf(error)).toBeInstanceOf(AiAccessLostError);
+    expect(sent).toHaveLength(already);
+  });
+
+  it('asks about the sources of the prompt before the last check', async () => {
+    const { run, confirmReadable, confirmAccess } = setup();
+    confirmReadable.mockImplementation(() => {
+      // Once before the question was embedded.
+      expect(confirmAccess).toHaveBeenCalledTimes(1);
+      return Promise.resolve();
+    });
+    await run();
+    expect(confirmReadable).toHaveBeenCalledExactlyOnceWith('u', 'w', [
+      expect.objectContaining({ channelId: 'c1', ref: { type: 'MESSAGE', id: id(1) } }),
+      expect.objectContaining({ channelId: 'c1', ref: { type: 'MESSAGE', id: id(2) } }),
+    ]);
+    expect(confirmAccess).toHaveBeenCalledTimes(2);
   });
 
   it('confirms after the last read, and nothing waits before the send', async () => {

@@ -36,7 +36,11 @@ export interface AiHandlerOutput {
   model: string | null;
   tokensIn: number;
   tokensOut: number;
-  /** Empty lists when the result holds nothing of any source. Not stored yet (UL-399). */
+  /**
+   * Of every source in the prompt, cited or not; empty lists when the result holds nothing of any.
+   * Stored with the result, which its author sees only while they can read all of it. Without it
+   * the result is shown for the scope of one channel only.
+   */
   readScope?: AiReadScope;
 }
 

@@ -247,6 +247,14 @@ describe('cleanAnswerText: markers and size', () => {
     });
   });
 
+  it('removes a number that is no source, however long it is', () => {
+    const long = '1'.repeat(30);
+    expect(cleanAnswerText(`One [1000000000], [${long}] and [2, ${long}].`, prompt)).toEqual({
+      text: 'One, and [2].',
+      cited: [2],
+    });
+  });
+
   it('writes a list of numbers as one marker each', () => {
     expect(clean('So [1, 2] and [3;7].')).toBe('So [1][2] and [3].');
   });
@@ -263,6 +271,17 @@ describe('cleanAnswerText: markers and size', () => {
     expect(clean('a'.repeat(AI_ANSWER_MAX_CHARS + 1))).toHaveLength(AI_ANSWER_MAX_CHARS);
     const before = 'b'.repeat(AI_ANSWER_MAX_CHARS - 20);
     expect(clean(`${before} https://docs.example.org/a?b=1`)).toBe(before);
+  });
+
+  it.each([
+    ['a block the cut opens', `\`\`\`\n${'[1,2]'.repeat(1_000)}\n\`\`\``],
+    ['spans in a block the cut opens', `\`\`\`\n${'[1,2]`[2,3]` '.repeat(500)}\n\`\`\``],
+    ['blocks one after another', '```\n[1,2][1,2]\n```\n'.repeat(400)],
+  ])('stays within its size after the last change: %s', (_name, answer) => {
+    const { text, cited } = cleanAnswerText(answer, prompt);
+    expect(text.length).toBeLessThanOrEqual(AI_ANSWER_MAX_CHARS);
+    expect(text.length).toBeGreaterThan(AI_ANSWER_MAX_CHARS / 2);
+    expect(cleanAnswerText(text, prompt)).toEqual({ text, cited });
   });
 
   it('reads no further than an honest answer goes', () => {

@@ -3,7 +3,6 @@ import {
   AI_STATUS_EVENT,
   type AiRequest,
   type AiRequestErrorCode,
-  AiResult,
   AiScope,
   type AiStatus,
   errorMessage,
@@ -12,6 +11,7 @@ import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.j
 import { userRoom } from '../../core/realtime/rooms.js';
 import type { AiPriority } from './ai-priority.js';
 import type { AiRequestRow, AiRequestsRepository } from './ai-requests.repository.js';
+import { readStoredAnswer } from './ai-stored-answer.js';
 import { AI_CHAT_GATE_KEY, type ProviderGate } from './provider-gate.js';
 
 /** Where a QUEUED request stands. */
@@ -42,11 +42,10 @@ function requestError(code: string | null): AiRequest['error'] {
 }
 
 /**
- * The row as its author reads it; `place` only for a QUEUED one. Citations are returned as stored:
- * the service checks the result and its citations against the reader.
+ * The row as its author reads it; `place` only for a QUEUED one. The result and its
+ * citations are returned as stored: the service checks them against the reader.
  */
 export function toAiRequest(row: AiRequestRow, place: AiQueuePlace | null = null): AiRequest {
-  const result = row.status === 'DONE' ? AiResult.safeParse(row.result) : null;
   return {
     id: row.id,
     kind: row.kind,
@@ -55,7 +54,7 @@ export function toAiRequest(row: AiRequestRow, place: AiQueuePlace | null = null
     status: row.status,
     position: null,
     ...(row.status === 'QUEUED' ? place : null),
-    result: result?.success ? result.data : null,
+    result: row.status === 'DONE' ? (readStoredAnswer(row.result)?.result ?? null) : null,
     error: row.status === 'ERROR' ? requestError(row.errorCode) : null,
     createdAt: row.createdAt.toISOString(),
     finishedAt: row.finishedAt?.toISOString() ?? null,

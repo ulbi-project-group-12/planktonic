@@ -175,6 +175,10 @@ async function ask(userId = DEFAULT_AUTHOR_ID): Promise<string> {
   return AiRequest.parse(body).id;
 }
 
+/** The user out of one channel, as its admin removes them. */
+const leave = (channelId: string, userId: string) =>
+  stand.prisma.channelMember.deleteMany({ where: { channelId, userId } });
+
 async function read(requestId: string, userId = DEFAULT_AUTHOR_ID): Promise<AiRequest> {
   const header = await authorization(stand.apps[0]!, userId);
   return AiRequest.parse((await call('GET', `/${requestId}`, header)).body);
@@ -290,6 +294,81 @@ describe('a QA request (UL-397)', () => {
     await run(await ask(userId));
     expect(embeddings.requests).toHaveLength(1);
     expect(model.bodies).toHaveLength(0);
+  });
+
+  describe('about a private channel the author is removed from', () => {
+    let userId: string;
+    let channelId: string;
+
+    beforeEach(async () => {
+      userId = await member(f);
+      channelId = await privateChannel(f, [userId]);
+      await index(f.publicChannelId, [(await send(f.publicChannelId, 'open words')).id]);
+      await index(channelId, [(await send(channelId, 'private words')).id]);
+      // The answer cites the open message only: every source of the prompt counts, not the cited.
+      const { bodies } = model;
+      model.script(CHAT_MODEL, () => {
+        const open = /<source id=\\"(\d)\\">(?:(?!<source).)*open words/.exec(bodies.at(-1)!);
+        return answers(`It is so [${open![1]!}].`, []);
+      });
+    });
+
+    it('sends nothing when it happens while the messages are read', async () => {
+      const found: number[] = [];
+      const { findSourceMessages } = AiSourcesRepository.prototype;
+      const reading = vi
+        .spyOn(AiSourcesRepository.prototype, 'findSourceMessages')
+        .mockImplementation(async function (this: AiSourcesRepository, ...args) {
+          const rows = await findSourceMessages.apply(this, args);
+          found.push(rows.length);
+          await leave(channelId, userId);
+          return rows;
+        });
+      try {
+        const requestId = await ask(userId);
+        expect(await run(requestId)).toBe('ERROR');
+        expect(found).toEqual([2]);
+        expect(model.bodies).toHaveLength(0);
+        expect(await read(requestId, userId)).toMatchObject({ status: 'ERROR', result: null });
+      } finally {
+        reading.mockRestore();
+      }
+    });
+
+    it('hides the answer when it happens while the model answers', async () => {
+      model.script(CHAT_MODEL, async () => {
+        await leave(channelId, userId);
+        return answers('Because of private words.', []);
+      });
+      const requestId = await ask(userId);
+      expect(await run(requestId)).toBe('DONE');
+      expect(model.bodies[0]).toContain('private words');
+      expect(await read(requestId, userId)).toMatchObject({ status: 'DONE', result: null });
+    });
+
+    it('hides a finished answer from every way to it, until they are back', async () => {
+      const header = await authorization(stand.apps[0]!, userId);
+      const sent = question();
+      const { id } = AiRequest.parse((await call('POST', '', header, sent)).body);
+      expect(await run(id)).toBe('DONE');
+      const shown = await call('GET', `/${id}`, header);
+      expect(AiRequest.parse(shown.body).result).toMatchObject({
+        text: expect.stringMatching(/^It is so \[\d\]\.$/) as string,
+        citations: [{ state: 'AVAILABLE', text: 'open words' }],
+      });
+      expect(JSON.stringify(shown.body)).not.toMatch(/readScope/);
+
+      await leave(channelId, userId);
+      for (const { body } of [
+        await call('GET', `/${id}`, header),
+        await call('POST', '', header, sent),
+      ]) {
+        expect(body).toMatchObject({ id, status: 'DONE', result: null });
+      }
+
+      await stand.prisma.channelMember.create({ data: { channelId, userId, role: 'MEMBER' } });
+      expect((await call('GET', `/${id}`, header)).body).toEqual(shown.body);
+    });
   });
 
   it('ends in ERROR on an answer that is not the JSON asked for, with its tokens', async () => {

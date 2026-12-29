@@ -41,7 +41,15 @@ export function cleanAnswerText(
   const known = knownAddresses(prompt.used);
   // Twice: the cut may leave the start of an address, which is another address, or half a block.
   const whole = cleanAroundCode(answer.slice(0, MAX_INPUT_CHARS), prompt.byNumber, known);
-  return cleanAroundCode(cutText(whole.text, AI_ANSWER_MAX_CHARS), prompt.byNumber, known);
+  // Half a block is cleaned as text and may grow by that: then less is taken, in growing steps.
+  let limit = AI_ANSWER_MAX_CHARS;
+  for (let step = 0; ;) {
+    const cut = cleanAroundCode(cutText(whole.text, limit), prompt.byNumber, known);
+    const over = cut.text.length - AI_ANSWER_MAX_CHARS;
+    if (over <= 0) return cut;
+    step = Math.max(over, step * 2);
+    limit = Math.max(0, limit - step);
+  }
 }
 
 function cleanAroundCode(
@@ -118,8 +126,8 @@ function readEntity(entity: string): string {
   return text?.type === 'text' ? text.value : entity;
 }
 
-const MARKER = /\[([1-9]\d{0,8})\]/g;
-const MARKER_LIST = /\[ {0,3}\d{1,9}(?: {0,3}[,;] {0,3}\d{1,9}){1,50} {0,3}\]/g;
+const MARKER = /\[([1-9]\d*)\]/g;
+const MARKER_LIST = /\[ {0,3}\d+(?: {0,3}[,;] {0,3}\d+){1,50} {0,3}\]/g;
 
 function withCheckedMarkers(text: string, byNumber: AnsweredPrompt['byNumber']): string {
   return text
@@ -127,9 +135,7 @@ function withCheckedMarkers(text: string, byNumber: AnsweredPrompt['byNumber']):
       const numbers = Array.from(list.matchAll(/\d+/g), ([n]) => n);
       return numbers.some((n) => n.startsWith('0')) ? list : numbers.map((n) => `[${n}]`).join('');
     })
-    .replace(/ ?\[([1-9]\d{0,8})\]/g, (marker, n: string) =>
-      byNumber.has(Number(n)) ? marker : '',
-    );
+    .replace(/ ?\[([1-9]\d*)\]/g, (marker, n: string) => (byNumber.has(Number(n)) ? marker : ''));
 }
 
 /** `[label](address "title")`, the label with at most one level of brackets inside. */
