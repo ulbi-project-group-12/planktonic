@@ -448,6 +448,67 @@ describe('a link to a message of the channel (UL-859)', () => {
     expect(screen.queryByRole('button', { name: /new message/ })).not.toBeInTheDocument();
   });
 
+  it('does not move under a finger for a message that comes while the link opens (UL-852)', async () => {
+    const { channelId } = await serveChannel();
+    const view = open(channelId, 39);
+    await screen.findByText('foreign 39');
+    // It comes before the feed has found out that it opened at its end.
+    view.arrive();
+    await screen.findByRole('button', { name: '1 new message' });
+    fireEvent.touchStart(feed(), { touches: [{ clientY: 100 }] });
+    await waitFor(() => {
+      expect(feed().scrollTop).toBe(END);
+    });
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(41 * ROW);
+    // Longer than the feed takes to find out where it has opened.
+    await expectAt(END);
+    await expectAt(END);
+
+    fireEvent.touchEnd(feed());
+    await waitFor(() => {
+      expect(feed().scrollTop).toBe(END + ROW);
+    });
+    expect(screen.queryByRole('button', { name: /new message/ })).not.toBeInTheDocument();
+  });
+
+  it('finds its end after a touch and a message, in that order, while the link opens (UL-852)', async () => {
+    const { channelId } = await serveChannel();
+    const view = open(channelId, 39);
+    await waitFor(() => {
+      expect(feed().scrollTop).toBe(END);
+    });
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get');
+    fireEvent.touchStart(feed(), { touches: [{ clientY: 100 }] });
+    view.arrive();
+    height.mockReturnValue(41 * ROW);
+    await screen.findByRole('button', { name: '1 new message' });
+    await expectAt(END);
+    fireEvent.touchEnd(feed());
+    await waitFor(() => {
+      expect(feed().scrollTop).toBe(END + ROW);
+    });
+    view.arrive(42);
+    height.mockReturnValue(42 * ROW);
+    await screen.findByText('foreign 42');
+    expect(screen.queryByRole('button', { name: /new message/ })).not.toBeInTheDocument();
+  });
+
+  it('stays where the scrollbar has moved it while the link opens (UL-852)', async () => {
+    const { channelId } = await serveChannel();
+    const view = open(channelId, 39);
+    await waitFor(() => {
+      expect(feed().scrollTop).toBe(END);
+    });
+    fireEvent.scroll(feed());
+    fireEvent.pointerDown(feed(), { buttons: 1, pointerType: 'mouse' });
+    feed().scrollTop = END - 20;
+    fireEvent.scroll(feed());
+    fireEvent.pointerUp(document.body);
+    view.arrive();
+    await expectAt(END - 20);
+    expect(screen.getByRole('button', { name: '1 new message' })).toBeInTheDocument();
+  });
+
   it('loads older messages when the link names the oldest loaded one', async () => {
     const { channelId, asked } = await serveChannel({ liveFrom: 11 });
     open(channelId, 11);

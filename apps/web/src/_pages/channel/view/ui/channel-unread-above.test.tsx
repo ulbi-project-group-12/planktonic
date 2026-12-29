@@ -739,7 +739,8 @@ describe('ChannelMessages unread-above bar', () => {
       const view = await openAtEnd();
       const frames = holdFrames();
       try {
-        fireEvent.pointerDown(view.feed);
+        // The middle button; a click is no scroll.
+        fireEvent.pointerDown(view.feed, { button: 1 });
         view.wait(800);
         view.growTo(1062);
         view.arrive(21);
@@ -782,8 +783,14 @@ describe('ChannelMessages unread-above bar', () => {
         'with a finger in a burst',
         true,
         (feed: HTMLElement) => {
-          fireEvent.touchStart(feed, { touches: [{ clientY: 400 }] });
-          fireEvent.touchMove(feed, { touches: [{ clientY: 100 }] });
+          fireEvent.touchStart(feed, {
+            touches: [{ clientY: 400 }],
+            targetTouches: [{ clientY: 400 }],
+          });
+          fireEvent.touchMove(feed, {
+            touches: [{ clientY: 100 }],
+            targetTouches: [{ clientY: 100 }],
+          });
         },
       ],
     ])('follows right after the reader came back down %s', async (_way, burst, goDown) => {
@@ -797,6 +804,8 @@ describe('ChannelMessages unread-above bar', () => {
         view.scrollTo(300);
         goDown(view.feed);
         view.scrollTo(700);
+        fireEvent.pointerUp(view.feed);
+        fireEvent.touchEnd(view.feed);
         view.arrive(22);
         await screen.findByText('foreign 22');
         view.growTo(1062);
@@ -832,7 +841,9 @@ describe('ChannelMessages unread-above bar', () => {
         fireEvent.touchStart(view.feed);
         view.wait(2_000);
         view.arrive(21);
-        await screen.findByText('foreign 21');
+        await waitFor(() => {
+          expect(view.pill()).toBeInTheDocument();
+        });
         fireEvent.touchMove(view.feed);
         view.scrollTo(500);
         expect(view.feed.scrollTop).toBe(500);

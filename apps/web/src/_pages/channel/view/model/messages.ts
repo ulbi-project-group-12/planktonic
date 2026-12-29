@@ -177,6 +177,25 @@ function selectMessages(data: ChannelMessagesData) {
   };
 }
 
+/** `page` as pages a refetch can read whole, the newest first. `olderCursor` of each reads the next. */
+function cutPage(page: ChannelMessagesPage): ChannelMessagesPage[] {
+  const offset = page.offset ?? 0;
+  const pages: ChannelMessagesPage[] = [];
+  for (let end = page.messages.length; end > 0; end -= CHANNEL_MESSAGES_LIMIT) {
+    const start = Math.max(0, end - CHANNEL_MESSAGES_LIMIT);
+    pages.push({
+      messages: page.messages.slice(start, end),
+      offset: offset + start,
+      hasMore: start > 0 || page.hasMore,
+    });
+  }
+  return pages;
+}
+
+function cursorsAfter(pages: readonly ChannelMessagesPage[]): HistoryCursor[] {
+  return pages.slice(0, -1).flatMap((page) => olderCursor(page) ?? []);
+}
+
 // A live page can receive messages beyond one server page. Roll over in batches so an open
 // channel stays bounded even when the user has loaded history and keeps receiving messages.
 function splitLivePage(data: ChannelMessagesData): ChannelMessagesData {
@@ -185,23 +204,10 @@ function splitLivePage(data: ChannelMessagesData): ChannelMessagesData {
     return data;
   }
 
-  const liveOffset = live.offset ?? 0;
-  const pages: ChannelMessagesPage[] = [];
-  const pageParams: ChannelMessagesData['pageParams'] = [null];
-  for (let end = live.messages.length; end > 0;) {
-    const start = Math.max(0, end - CHANNEL_MESSAGES_LIMIT);
-    const messages = live.messages.slice(start, end);
-    pages.push({ messages, offset: liveOffset + start, hasMore: start > 0 || live.hasMore });
-    const oldest = messages[0];
-    if (start > 0 && oldest) {
-      pageParams.push({ beforeSeq: oldest.seq, endOffset: liveOffset + start });
-    }
-    end = start;
-  }
-
+  const pages = cutPage(live);
   return {
     pages: [...pages, ...history],
-    pageParams: [...pageParams, ...data.pageParams.slice(1)],
+    pageParams: [null, ...cursorsAfter(pages), ...data.pageParams.slice(1)],
   };
 }
 
@@ -239,6 +245,23 @@ function insertMessage(
     messages: keepBoundary ? [...merged] : merged.slice(-CHANNEL_MESSAGES_LIMIT),
     hasMore: page.hasMore || merged.length > CHANNEL_MESSAGES_LIMIT,
   };
+}
+
+/** Whether `messages` are all there from the first one to `next`. */
+function followsWithoutGap(messages: readonly MessageResponse[], next: MessageResponse): boolean {
+  const [oldest] = messages;
+  return oldest !== undefined && BigInt(next.seq) - BigInt(oldest.seq) === BigInt(messages.length);
+}
+
+/**
+ * Puts `message` on a page of its own after `page`, the only one, which keeps every row: a full page
+ * would drop its oldest one. A refetch reads the older pages by their cursors, a server page each,
+ * so a page that has grown over the limit is cut.
+ */
+function startNewPage(page: ChannelMessagesPage, message: MessageResponse): ChannelMessagesData {
+  const offset = (page.offset ?? 0) + page.messages.length;
+  const pages = [{ messages: [message], hasMore: true, offset }, ...cutPage(page)];
+  return { pages, pageParams: [null, ...cursorsAfter(pages)] };
 }
 
 function mergeRefetchedPage(
@@ -411,27 +434,17 @@ function preserveHistoryWindow(queryClient: QueryClient, channelId: string): boo
   // Live events that arrived while an older page loaded can grow the open page past what one
   // request may ask for. Split it into regular pages: a refetch reads the first one by this
   // cursor and every older one by `olderCursor`, with the default page size.
-  const pages: ChannelMessagesPage[] = [];
-  const pageParams: ChannelMessagesData['pageParams'] = [];
-  const pageOffset = page.offset ?? 0;
-  for (let end = page.messages.length; end > 0;) {
-    const start = Math.max(0, end - CHANNEL_MESSAGES_LIMIT);
-    const messages = page.messages.slice(start, end);
-    const above = page.messages[end];
-    pageParams.push({
-      beforeSeq: above ? above.seq : cursor.beforeSeq,
-      endOffset: pageOffset + end,
-      ...(above ? {} : { limit: messages.length }),
-    });
-    pages.push({ messages, offset: pageOffset + start, hasMore: start > 0 || page.hasMore });
-    end = start;
-  }
+  const pages = cutPage(page);
   queryClient.setQueryData<ChannelMessagesData>(
     queryKey,
     limitPages(
       {
         pages: [...pages, ...data.pages.slice(1)],
-        pageParams: [...pageParams, ...data.pageParams.slice(1)],
+        pageParams: [
+          { ...cursor, limit: CHANNEL_MESSAGES_LIMIT },
+          ...cursorsAfter(pages),
+          ...data.pageParams.slice(1),
+        ],
       },
       'oldest',
     ),
@@ -637,8 +650,17 @@ export async function catchUpChannelMessages(
  * the new messages count is cleared too, whatever returned the feed (the pill, an own send).
  */
 export function returnToLatestMessages(queryClient: QueryClient, channelId: string): void {
-  getNewMessagesStore(queryClient, channelId).getState().clear();
+  const store = getNewMessagesStore(queryClient, channelId);
+  store.setState({ returnsOnceFree: false });
+  store.getState().clear();
   void queryClient.resetQueries({ queryKey: messagesQueryKey(channelId), exact: true });
+}
+
+/** The same for an own message, which waits until the reader lets go of the feed (UL-852). */
+function returnToOwnMessage(queryClient: QueryClient, channelId: string): void {
+  const store = getNewMessagesStore(queryClient, channelId);
+  if (store.getState().isHeld) store.setState({ returnsOnceFree: true });
+  else returnToLatestMessages(queryClient, channelId);
 }
 
 /** Drops any older in-flight read, then refetches the newest page. */
@@ -706,7 +728,7 @@ function applyMessage(
   // else's message never moves the reader; the reader's own confirmed send returns the feed to
   // the latest page, exactly like its POST answer would have.
   if (isViewingHistory(data)) {
-    if (ownSend) returnToLatestMessages(queryClient, channelId);
+    if (ownSend) returnToOwnMessage(queryClient, channelId);
     return false;
   }
   const page = data?.pages[0];
@@ -723,12 +745,24 @@ function applyMessage(
   const belowBoundary = keepBoundary && oldest && BigInt(message.seq) < BigInt(oldest.seq);
 
   if (!belowBoundary) {
-    const updated = {
-      ...data,
-      // An own confirmation is never trimmed off a full newest page (its ACK may arrive after
-      // fifty newer messages): the row leaves only once its canonical copy is reachable.
-      pages: [insertMessage(page, message, keepBoundary || ownSend), ...data.pages.slice(1)],
-    };
+    const isHeld =
+      !keepBoundary &&
+      page.messages.length >= CHANNEL_MESSAGES_LIMIT &&
+      getNewMessagesStore(queryClient, channelId).getState().isHeld;
+    // With a message missing a refetch would put it on the older page, and drop a row for it. The
+    // page grows then, and the catch-up keeps it as history.
+    const startsPage = isHeld && followsWithoutGap(page.messages, message);
+    const updated = startsPage
+      ? startNewPage(page, message)
+      : {
+          ...data,
+          // An own confirmation is never trimmed off a full newest page (its ACK may arrive after
+          // fifty newer messages): the row leaves only once its canonical copy is reachable.
+          pages: [
+            insertMessage(page, message, keepBoundary || ownSend || isHeld),
+            ...data.pages.slice(1),
+          ],
+        };
     const foreign = message.authorId !== currentUserId || message.pullRequest !== undefined;
     if (!loadingHistory && foreign) {
       const { isReadingHistory, addHistoryMessages } = getNewMessagesStore(
@@ -752,13 +786,19 @@ function applyMessage(
     }
 
     queryClient.setQueryData<ChannelMessagesData>(queryKey, updated);
+    if (startsPage && state?.fetchStatus !== 'idle') {
+      // The refresh under way knows of one page only, and would take the other away.
+      void queryClient
+        .cancelQueries({ queryKey }, { revert: false })
+        .then(() => queryClient.invalidateQueries({ queryKey }));
+    }
     const committed = isExactMessageInCache(queryClient, queryKey, message);
     if (committed && message.authorId === currentUserId) {
       confirmFromFeed(channelId, message);
     } else if (ownSend) {
       // The own confirmed message fell outside the loaded window: bring the reader back to the
       // newest page so the canonical copy becomes visible before the outgoing reserve is removed.
-      returnToLatestMessages(queryClient, channelId);
+      returnToOwnMessage(queryClient, channelId);
     }
     if (gap) syncChannelCatchUp(queryClient, channelId);
     return committed;
@@ -767,7 +807,7 @@ function applyMessage(
   if (ownSend) {
     // The own confirmed message fell outside the loaded window: bring the reader back to the
     // newest page so the canonical copy becomes visible before the outgoing reserve is removed.
-    returnToLatestMessages(queryClient, channelId);
+    returnToOwnMessage(queryClient, channelId);
   }
   if (gap) syncChannelCatchUp(queryClient, channelId);
   return false;
@@ -798,8 +838,7 @@ export function applyMessageNewEvent(
     if (isUnseenMessage(store.getState(), message)) {
       // A pull request message is signed by a stand-in (UL-332): it is nobody's own send.
       if (message.authorId === currentUserId && message.pullRequest === undefined) {
-        store.getState().clear();
-        returnToLatestMessages(queryClient, channelId);
+        returnToOwnMessage(queryClient, channelId);
         return;
       }
       addHistoryMessages([message]);
@@ -1130,7 +1169,7 @@ export function useSendMessage() {
             queryClient.getQueryData<ChannelMessagesData>(messagesQueryKey(variables.channelId)),
           )
         ) {
-          returnToLatestMessages(queryClient, variables.channelId);
+          returnToOwnMessage(queryClient, variables.channelId);
         }
         return getSessionStamp();
       },
@@ -1143,7 +1182,7 @@ export function useSendMessage() {
         const currentUserId = me.data?.id ?? message.authorId;
         let committed = false;
         if (isViewingHistory(data)) {
-          returnToLatestMessages(queryClient, variables.channelId);
+          returnToOwnMessage(queryClient, variables.channelId);
         } else {
           committed = applyMessage(queryClient, variables.channelId, message, currentUserId);
         }

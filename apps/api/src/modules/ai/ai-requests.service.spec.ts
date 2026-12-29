@@ -277,7 +277,7 @@ describe('AiRequestsService and the sources of an answer (UL-397)', () => {
     canReadSources.mockResolvedValue(true);
     const shown = await read();
     expect(shown.result).toEqual(result);
-    expect(JSON.stringify(shown)).not.toMatch(/readScope|c1/);
+    expect(JSON.stringify(shown)).not.toMatch(/readScope|"c1"/);
   });
 
   it('hides an answer that does not say what it was written from, unless one channel was asked', async () => {

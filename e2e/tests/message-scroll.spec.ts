@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import { t } from '../support/messages.js';
 import { seedWorkspace } from '../support/seed-users.js';
 import { expect, test } from '../support/test.js';
+import { settledGap } from '../support/unread-channel.js';
 
 const CHANNEL_ID = '00000000-0000-7000-8000-000000000001';
 
@@ -236,4 +237,42 @@ test('stays at the end when the last message grows', async ({ page }) => {
       ),
     )
     .toBeLessThanOrEqual(1);
+});
+
+test('a small wheel step up stops the following while messages keep coming', async ({ page }) => {
+  const messages = scrollTestMessages(50, randomUUID());
+  let published = 40;
+  await serveMessages(page, messages, () => published);
+
+  await page.goto(`/workspaces/${seedWorkspace.slug}/channels/${CHANNEL_ID}`);
+  const feed = page.getByRole('log', { name: t('chat.feed.label') });
+  const reading = feed.getByText('Scroll test message 40', { exact: true });
+  await expect(reading).toBeInViewport({ ratio: 1 });
+  expect(await settledGap(feed)).toBeLessThanOrEqual(1);
+
+  await feed.hover();
+  await page.mouse.wheel(0, -10);
+  const topOf = (list: { scrollTop: number }) => list.scrollTop;
+  await expect.poll(() => settledGap(feed)).toBeGreaterThan(1);
+  const before = await feed.evaluate(topOf);
+
+  const pill = (count: number) =>
+    page.getByRole('button', {
+      name: t('chat.feed.newMessages', { count: String(count) }),
+      exact: true,
+    });
+  while (published < messages.length) {
+    published += 1;
+    await syncFeed(page);
+    // Each one is counted, however long ago the wheel has turned.
+    await expect(pill(published - 40)).toBeVisible();
+  }
+  expect(Math.abs((await feed.evaluate(topOf)) - before)).toBeLessThanOrEqual(1);
+  await expect(reading).toBeInViewport();
+
+  await pill(10).click();
+  await expect(feed.getByText('Scroll test message 50', { exact: true })).toBeInViewport({
+    ratio: 1,
+  });
+  expect(await settledGap(feed)).toBeLessThanOrEqual(1);
 });
