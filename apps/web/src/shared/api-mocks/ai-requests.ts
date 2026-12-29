@@ -24,6 +24,7 @@ import type {
  * | `queued`          | `201` queued        | `QUEUED`, third in line, ~45 s        | `CANCELLED`   |
  * | `running`         | `201` queued        | `RUNNING`, a partial wait             | `CANCELLED`   |
  * | `done`            | `201` queued        | `DONE`, answer with three citations   | `409`         |
+ * | `hidden`          | `201` queued        | `DONE`, the reader may not see it     | `409`         |
  * | `error`           | `201` queued        | `ERROR` `ai.queue_timeout`            | `409`         |
  * | `cancelled`       | `201` queued        | `CANCELLED`                           | `409`         |
  * | `quota-exhausted` | `429` quota         | (none: nothing was created)           | (none)        |
@@ -40,6 +41,7 @@ export const AI_REQUEST_MOCK_SCENARIOS = [
   'queued',
   'running',
   'done',
+  'hidden',
   'error',
   'cancelled',
   'quota-exhausted',
@@ -77,7 +79,11 @@ const REQUESTS: Record<AiRequestMockState, AiRequest> = {
     status: 'DONE',
     finishedAt: FINISHED_AT,
     result: {
-      text: 'Запуск перенесли на пятницу [1]. Задачу на миграцию закрыли [2]. Одно сообщение удалено [3].',
+      // With a link and a picture a model was talked into: neither may lead anywhere (UL-403).
+      text: [
+        'Запуск перенесли на **пятницу** [1]. Задачу на миграцию закрыли [2]. Одно сообщение удалено [3].',
+        '[Подробности](https://evil.example/?q=secret) ![график](https://evil.example/p.png?q=secret)',
+      ].join('\n\n'),
       sufficient: true,
       citations: [
         {
@@ -103,6 +109,7 @@ const REQUESTS: Record<AiRequestMockState, AiRequest> = {
       ],
     },
   },
+  hidden: { ...base, status: 'DONE', finishedAt: FINISHED_AT },
   error: {
     ...base,
     status: 'ERROR',
@@ -166,7 +173,11 @@ export function aiRequestHandlers(scenario: AiRequestMockScenario): RequestHandl
     return [getAiRequestCreateMockHandler429(aiQuotaExhaustedMock())];
   }
   if (scenario === 'disabled') return [getAiRequestCreateMockHandler503(switchedOff)];
-  const finished = scenario === 'done' || scenario === 'error' || scenario === 'cancelled';
+  const finished =
+    scenario === 'done' ||
+    scenario === 'hidden' ||
+    scenario === 'error' ||
+    scenario === 'cancelled';
   return [
     getAiRequestCreateMockHandler201(async ({ request }) => {
       const { kind, scope, question } = await request.json();

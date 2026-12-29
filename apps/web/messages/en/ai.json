@@ -32,6 +32,21 @@
     "unreachable": "Can’t load the answer right now. Still trying.",
     "question": "Your question",
     "content": "Question and answer",
-    "forget": "Forget"
+    "forget": "Forget",
+    "hidden": "The answer is hidden: you can’t open everything it is based on."
+  },
+  "answer": {
+    "sources": "Sources",
+    "source": {
+      "message": "Message",
+      "task": "Task",
+      "decision": "Decision",
+      "standupAnswer": "Standup answer"
+    },
+    "mark": "Source {n}: {what}",
+    "markDeleted": "deleted",
+    "markNoAccess": "no access",
+    "deleted": "The source was deleted",
+    "noAccess": "You can’t open this source"
   }
 }
