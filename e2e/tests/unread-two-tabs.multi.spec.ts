@@ -14,6 +14,7 @@ import {
   type BoundBrowser,
 } from '../support/instances.js';
 import { loginAsSeedUser, submitPasswordLogin, userMenu } from '../support/login.js';
+import { leaveGhost, log, logPresence } from '../support/ghost.js';
 import { t } from '../support/messages.js';
 import { seedUsers } from '../support/seed-users.js';
 import { socketConnected } from '../support/socket.js';
@@ -87,6 +88,14 @@ function feedMessage(page: Page, text: string): Locator {
   return page.getByRole('log', { name: t('chat.feed.label') }).getByText(text, { exact: true });
 }
 
+// eslint-disable-next-line no-empty-pattern
+test.afterEach(async ({}, testInfo) => {
+  await logPresence('NEW end');
+  log(
+    `NEW ${testInfo.status ?? ''}: ${testInfo.errors.map((e) => e.stack ?? e.message ?? '').join(' | ')}`,
+  );
+});
+
 test('reading in one tab clears the other on another replica, and closing it keeps the user online', async ({
   browser,
   baseURL,
@@ -98,6 +107,8 @@ test('reading in one tab clears the other on another replica, and closing it kee
   const { slug } = await createStandupProject(request, member);
   // Both of the member's tabs wait here: a page without a channel feed, with the sidebar in view.
   const elsewherePath = `/workspaces/${slug}/my-work`;
+  await leaveGhost(baseURL!);
+  await logPresence('NEW start');
   let tabs: BoundBrowser[] = [];
   let ownerContext: BrowserContext | undefined;
   try {
@@ -180,6 +191,7 @@ test('reading in one tab clears the other on another replica, and closing it kee
       // The control for the step above: this page does show "offline" when it comes, and within
       // the time watched there.
       await tabB.context.close();
+      await logPresence('NEW tab B closed');
       await expect(offline).toBeVisible({ timeout: OFFLINE_WATCH_MS });
     });
   } finally {

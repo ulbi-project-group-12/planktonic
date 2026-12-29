@@ -455,7 +455,17 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: scripts/e2e-playwright-install.sh install-deps
       - name: Run multi-instance browser tests
-        run: pnpm e2e:multi
+        # TEMPORARY proof for UL-251; reverted by the next commit.
+        run: |
+          rc=0
+          pnpm e2e:multi || rc=1
+          for i in 1 2 3; do
+            pnpm e2e:multi -- two-instances unread-two-tabs.multi || rc=1
+          done
+          exit $rc
+      - name: Show the proof
+        if: always()
+        run: cat /tmp/ghost.log
       - name: Show the stand's container logs
         if: failure()
         run: docker compose -p app-e2e-multi --profile realtime logs --no-color --tail 300 api web traefik
