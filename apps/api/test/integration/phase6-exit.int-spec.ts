@@ -2,7 +2,7 @@
 // The single features are tested in presence*.int-spec.ts, typing.int-spec.ts and
 // read-updated.int-spec.ts.
 //
-// Nothing waits for real time. The 10 s grace is shortened and every wait is for an event or a
+// Nothing waits for real time. The stand gets a short grace and every wait is for an event or a
 // state; the entry ttl and the sweep interval are skipped by ageing the entries in Redis and
 // sweeping by hand; "no event" stands behind a later event (support/barrier.ts).
 //
@@ -21,28 +21,22 @@ import {
 } from '@app/contracts';
 import type { INestApplication } from '@nestjs/common';
 import type { Socket } from 'socket.io-client';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { presenceEntriesKey } from '../../src/core/realtime/presence/presence.store.js';
-import { PRESENCE_TIMINGS } from '../../src/core/realtime/presence/presence.timings.js';
 import { barrier } from './support/barrier.js';
 import { recordEvents } from './support/events.js';
 import { authorization } from './support/http.js';
-import { ageEntries, crash, sweepEverywhere } from './support/presence.js';
+import { ageEntries, crash, MANUAL_SWEEP_TIMINGS, sweepEverywhere } from './support/presence.js';
 import { useStand } from './support/stand.js';
 import { caseTimeout, WAIT } from './support/wait.js';
 
-const stand = useStand({ instances: ['test-api-1', 'test-api-2'] });
+const stand = useStand({
+  instances: ['test-api-1', 'test-api-2'],
+  presenceTimings: { ...MANUAL_SWEEP_TIMINGS, graceMs: 150 },
+});
 const one = (): INestApplication => stand.apps[0]!;
 const two = (): INestApplication => stand.apps[1]!;
 
-// Both apps read this one object at the moment a socket closes. The next file gets it back.
-const { graceMs } = PRESENCE_TIMINGS;
-beforeAll(() => {
-  PRESENCE_TIMINGS.graceMs = 150;
-});
-afterAll(() => {
-  PRESENCE_TIMINGS.graceMs = graceMs;
-});
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -167,17 +161,12 @@ describe('phase 6 on the two-instance stand (UL-251)', () => {
       await crash(stand, doomed);
       await ageEntries(stand, ada);
       await ageEntries(stand, carol, [deadId]);
-      // Swept again on each attempt: a sweep is skipped while the scheduled one is still running.
-      await expect
-        .poll(async () => {
-          await sweepEverywhere(stand);
-          return [of(ada), await entriesOf(carol)];
-        }, WAIT)
-        .toEqual([['online', 'offline'], [liveId]]);
+      await sweepEverywhere(stand);
       await barrier(stand.apps, [observer]);
 
       expect(of(ada)).toEqual(['online', 'offline']);
       expect(of(carol)).toEqual(['online']);
+      expect(await entriesOf(carol)).toEqual([liveId]);
       const online = await onlineIn(two(), slug, bob);
       expect(online).toContain(carol);
       expect(online).not.toContain(ada);

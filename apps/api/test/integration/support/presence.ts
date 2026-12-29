@@ -4,10 +4,24 @@ import type { INestApplication } from '@nestjs/common';
 import { vi } from 'vitest';
 import { PresenceService } from '../../../src/core/realtime/presence/presence.service.js';
 import {
+  PRESENCE_SERVICE_TIMINGS,
+  type PresenceServiceTimings,
+} from '../../../src/core/realtime/presence/presence.timings.js';
+import {
   PRESENCE_INDEX_KEY,
   presenceEntriesKey,
 } from '../../../src/core/realtime/presence/presence.store.js';
 import type { Stand } from './stand.js';
+
+/**
+ * For `useStand` in a spec that sweeps by hand: the scheduled sweep never comes during a test.
+ * `sweep()` returns at once while another pass runs, so next to a scheduled one an awaited sweep
+ * would not mean the users are settled.
+ */
+export const MANUAL_SWEEP_TIMINGS: PresenceServiceTimings = {
+  ...PRESENCE_SERVICE_TIMINGS,
+  sweepMs: 10 * 60 * 1000,
+};
 
 /**
  * A replica that dies: its sockets go away, but its presence is never told (no `disconnect`

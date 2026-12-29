@@ -10,11 +10,14 @@ import {
 } from '../../src/core/realtime/presence/presence.store.js';
 import { barrier } from './support/barrier.js';
 import { recordEvents } from './support/events.js';
-import { ageEntries, crash, sweepEverywhere } from './support/presence.js';
+import { ageEntries, crash, MANUAL_SWEEP_TIMINGS, sweepEverywhere } from './support/presence.js';
 import { useStand } from './support/stand.js';
 import { caseTimeout, WAIT } from './support/wait.js';
 
-const stand = useStand({ instances: ['stand-1', 'stand-2'] });
+const stand = useStand({
+  instances: ['stand-1', 'stand-2'],
+  presenceTimings: MANUAL_SWEEP_TIMINGS,
+});
 
 async function createUser(name: string): Promise<string> {
   const user = await stand.prisma.user.create({
@@ -63,7 +66,7 @@ describe('presence sweeper on the two-instance stand', () => {
 
       await expect.poll(() => of(ada), WAIT).toHaveLength(2);
       expect(of(ada)[1]).toEqual({ userId: ada, status: 'offline' });
-      // The sweeps of both replicas (and any scheduled one) settle ada once between them.
+      // The sweeps of both replicas settle ada once between them.
       await barrier(stand.apps, [observer]);
       expect(of(ada)).toHaveLength(2);
       expect(swept.reduce((sum, count) => sum + count, 0)).toBeLessThanOrEqual(1);

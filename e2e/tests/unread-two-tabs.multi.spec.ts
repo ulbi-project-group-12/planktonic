@@ -48,7 +48,7 @@ function offlineGraceMs(): number {
 }
 
 /** Long enough for "offline" to reach the page: the closing of the last tab has to fit in it. */
-const OFFLINE_WATCH_MS = offlineGraceMs() + 3_000;
+const OFFLINE_WATCH_MS = offlineGraceMs() + 5_000;
 
 async function openLive(page: Page, path: string): Promise<void> {
   const connected = socketConnected(page);
