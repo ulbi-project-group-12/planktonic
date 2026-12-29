@@ -7,6 +7,7 @@ import {
   AiTokensSpentError,
   classifyModelFailure,
   hasUnknownUsage,
+  isUnmetered,
   rootOf,
   spentTokens,
 } from './ai-failure.js';
@@ -130,6 +131,7 @@ export class AiModelChain {
       const attempt = await this.attempt(provider, request, candidate, timeLeft());
       if (attempt.answer) {
         const { answer } = attempt;
+        unmetered ||= isUnmetered(answer);
         return {
           ...answer,
           tokensIn: spent.tokensIn + answer.tokensIn,

@@ -240,6 +240,12 @@ describe('AiModelChain: an answer without usage (UL-386)', () => {
     expect(classifyAiFailure(error)).toEqual({ code: 'ai.generation_failed', retryable: false });
   });
 
+  it('is told of a good answer after a bad one that said what it cost', async () => {
+    const { ask, chat } = setup(['one', 'two'], [invalid('one')]);
+    chat.mockResolvedValueOnce({ data: 'answer', model: 'two', tokensIn: 0, tokensOut: 0 });
+    expect(await ask()).toMatchObject({ model: 'two', tokensIn: 10, unmetered: true });
+  });
+
   it('is not claimed when every answer said what it cost', async () => {
     const { ask } = setup(['one', 'two'], [invalid('one'), 'ok']);
     expect(await ask()).not.toHaveProperty('unmetered');
