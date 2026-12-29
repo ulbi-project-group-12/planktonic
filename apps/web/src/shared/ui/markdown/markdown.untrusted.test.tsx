@@ -6,17 +6,15 @@ import { MAX_DEPTH } from './remark-limit-depth';
 const EVIL = 'https://evil.example/?q=secret';
 
 const TAGS = new Set(
-  'a blockquote br code del div em h1 h2 h3 h4 h5 h6 hr input li ol p pre section span strong sup table tbody td th thead tr ul'.split(
+  'blockquote br code del div em h1 h2 h3 h4 h5 h6 hr input li ol p pre span strong table tbody td th thead tr ul'.split(
     ' ',
   ),
 );
-const ATTRIBUTES = new Set(
-  'class id data-slot data-footnotes type checked disabled readonly'.split(' '),
-);
+const ATTRIBUTES = new Set('class data-slot type checked disabled readonly'.split(' '));
 
 /**
  * Everything in the DOM that is not known to be harmless: an allow-list, so that an attribute
- * nobody thought of is found as well. A link may only lead to an element of the same text.
+ * nobody thought of is found as well. No link is on it, not even one inside the page.
  */
 function leaks(container: HTMLElement): string[] {
   const found: string[] = [];
@@ -26,15 +24,11 @@ function leaks(container: HTMLElement): string[] {
     for (const { name, value } of element.attributes) {
       const harmless =
         ATTRIBUTES.has(name) ||
-        name.startsWith('aria-') ||
         (name === 'start' && tag === 'ol') ||
         // The alignment of a table column, one of three words.
         (name === 'style' &&
           /^t[dh]$/.test(tag) &&
-          /^text-align: (left|center|right);$/.test(value)) ||
-        (name === 'href' &&
-          value.startsWith('#') &&
-          container.contains(document.getElementById(value.slice(1))));
+          /^text-align: (left|center|right);$/.test(value));
       if (!harmless) found.push(`${tag}[${name}=${value}]`);
     }
   }
@@ -99,6 +93,10 @@ const hostile: [name: string, content: string, shown: string][] = [
     'x',
   ],
   ['link and image in a footnote', `a[^1]\n\n[^1]: [x](${EVIL}) ![y](${EVIL})`, 'x'],
+  ['footnote', 'a[^2]\n\n[^2]: Source 2: note', 'a[^2]'],
+  ['note of a footnote', 'a[^2]\n\n[^2]: Source 2: note', '[^2]: Source 2: note'],
+  ['note without a paragraph', `a[^2]\n\n[^2]: - [x](${EVIL})`, '[^2]: '],
+  ['note in a quote', `a[^2]\n\n> [^2]: [x](${EVIL})`, '[^2]: x'],
   ['address as the name of a footnote', `a[^${EVIL}]\n\n[^${EVIL}]: text`, 'text'],
   ['mentions and a task key', '<@019a8f00-0000-7000-8000-000000000001> <!here> WEB-12', 'WEB-12'],
 ];
@@ -118,16 +116,9 @@ describe('Markdown with links="none"', () => {
     ['bare URL', EVIL],
     ['path', '[x](/workspaces)'],
     ['address in the page', '[x](#nowhere)'],
+    ['footnote', 'a[^1]\n\n[^1]: note'],
   ])('is not the default: %s', (_name, content) => {
     expect(leaks(render(<Markdown content={content} />).container)).not.toEqual([]);
-  });
-
-  it('keeps a footnote that jumps inside the text', () => {
-    const container = renderUntrusted('Text[^1].\n\n[^1]: Note.');
-
-    const [there, back] = container.querySelectorAll('a');
-    expect(document.getElementById(there?.hash.slice(1) ?? '')).toHaveTextContent('Note.');
-    expect(document.getElementById(back?.hash.slice(1) ?? '')).toBe(there);
   });
 
   it('keeps the rest of the formatting', () => {

@@ -149,7 +149,7 @@ export const Untrusted: Story = {
       xssSample,
       '',
       'Inline [label](https://evil.example/?q=secret), bare https://evil.example, <a@evil.example>,',
-      '[reference][evil], and a footnote that still jumps[^1].',
+      '[reference][evil], and a footnote[^1].',
       '',
       '[evil]: https://evil.example',
       '[^1]: Footnote with a [link](https://evil.example).',

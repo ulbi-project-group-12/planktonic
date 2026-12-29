@@ -49,7 +49,7 @@ interface MarkdownProps {
   className?: string;
   /**
    * `none` is for text nobody vouches for, such as an AI answer (UL-403): links and images of every
-   * form are plain text, task mentions included; only footnotes still jump. Default: `all`.
+   * form are plain text, task mentions and footnotes included. Default: `all`.
    */
   links?: 'all' | 'none';
   /** Turns `[2]` in the text into the caller's mark of source 2 (UL-403). */
@@ -227,11 +227,10 @@ const markdownComponents: Components = {
   ),
 };
 
-/** With `links="none"`: a second net under `remarkPlainLinks`, which leaves only footnote links. */
+/** With `links="none"`: a second net under `remarkPlainLinks`, which leaves no links. */
 const plainLinkComponents: Components = {
   ...markdownComponents,
-  a: (props) =>
-    props.href?.startsWith('#') ? <MarkdownLink {...props} /> : <span>{props.children}</span>,
+  a: ({ children }) => <span>{children}</span>,
   img: ({ alt }) => alt,
 };
 

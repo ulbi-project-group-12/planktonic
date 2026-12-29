@@ -10,6 +10,16 @@ interface MarkdownNode {
 
 const text = (value: string): MarkdownNode => ({ type: 'text', value });
 
+/** The note where it was written, after its `[^label]:`. */
+function plainNote({ label, children = [] }: MarkdownNode): MarkdownNode[] {
+  const mark = `[^${label ?? ''}]: `;
+  const [first, ...rest] = children;
+  if (first?.type !== 'paragraph') {
+    return [{ type: 'paragraph', children: [text(mark)] }, ...children.flatMap(plain)];
+  }
+  return [{ ...first, children: [text(mark), ...(first.children ?? [])] }, ...rest.flatMap(plain)];
+}
+
 function textOf(nodes: readonly MarkdownNode[]): string {
   return nodes.map((node) => node.value ?? textOf(node.children ?? [])).join('');
 }
@@ -30,6 +40,10 @@ function plain(node: MarkdownNode): MarkdownNode[] {
       return [text('['), ...(node.children ?? []).flatMap(plain), text(`]${reference}`)];
     case 'imageReference':
       return [text(`![${node.alt ?? ''}]${reference}`)];
+    case 'footnoteReference':
+      return [text(`[^${node.label ?? ''}]`)];
+    case 'footnoteDefinition':
+      return plainNote(node);
     default:
       return [node];
   }
@@ -52,7 +66,8 @@ function joinTexts(nodes: MarkdownNode[]): MarkdownNode[] {
  * anywhere. A link becomes its label and an image its alternative text, or the address where there
  * is none; a reference stays as written. A prompt planted in a message can talk a model into a link
  * whose address carries what other messages say; one click, or an image that loads by itself, would
- * send it out. Footnotes stay: they lead to a place in the same text.
+ * send it out. A footnote reads as written too: its number looks like the mark of a source, and its
+ * note could say "Source 2: …".
  *
  * It works on the tree, after the parser has read every form a link can take.
  */
