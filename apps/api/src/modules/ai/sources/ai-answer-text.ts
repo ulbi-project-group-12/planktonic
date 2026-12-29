@@ -1,6 +1,17 @@
+import type { Root } from 'mdast';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { cutText } from '../cut-text.js';
-import { CODE_PLACES, maskCode, mayCutCode, unmaskCode } from './ai-answer-code.js';
+import {
+  CODE_PLACES,
+  type CodeRange,
+  fencedBlocks,
+  maskCode,
+  mayCutCode,
+  nestedFences,
+  nodesOf,
+  parseMarkdown,
+  unmaskCode,
+} from './ai-answer-code.js';
 import type { AiPromptSource, AiSourceRef } from './ai-source-prompt.js';
 
 /** The longest answer that is stored. */
@@ -28,9 +39,11 @@ interface AnsweredPrompt {
  * - `[1, 2]` becomes `[1][2]`, and the marker of a number that is no source goes. `cited` are the
  *   numbers of the markers left. Sources count from 1, so `[0]` is no marker and stays: it is an
  *   index. `items[1]` outside code cannot be told from a word with its citation and is one.
- * - Code spans and fenced blocks stay as they are, their brackets are no markers (`maskCode`).
+ * - Code spans and fenced blocks stay as they are, their brackets are no markers (`maskCode`). A
+ *   block inside a list or a quote is kept only if the result, parsed as the renderer parses it, still
+ *   has it as a block and leads nowhere else; if not, such blocks are cleaned as text (UL-398).
  *
- * Not the renderer's parser, for the reason in `message-plain-text.ts`: it is superlinear on crafted
+ * The cleaning does not use the renderer's parser, for the reason in `message-plain-text.ts`: it is superlinear on crafted
  * input. Every pattern here is bounded, and what a pattern does not understand loses the characters
  * that would make it a link.
  */
@@ -40,13 +53,16 @@ export function cleanAnswerText(
 ): { text: string; cited: number[] } {
   const known = knownAddresses(prompt.used);
   // Twice: the cut may leave the start of an address, which is another address, or half a block.
-  const whole = cleanAroundCode(answer.slice(0, MAX_INPUT_CHARS), prompt.byNumber, known);
+  const long = answer.slice(0, MAX_INPUT_CHARS);
+  const whole = cleanAroundCode(long, prompt.byNumber, known, 'unchecked');
   // Half a block is cleaned as text and may grow by that: then less is taken, in growing steps.
   let limit = AI_ANSWER_MAX_CHARS;
   for (let step = 0; ;) {
-    const cut = cleanAroundCode(cutText(whole.text, limit), prompt.byNumber, known);
+    // The parser is used a fixed number of times: a text that has to shrink again goes without it.
+    const blocks = step === 0 ? 'checked' : 'as text';
+    const cut = cleanAroundCode(cutText(whole.text, limit), prompt.byNumber, known, blocks);
     const over = cut.text.length - AI_ANSWER_MAX_CHARS;
-    if (over <= 0) return cut;
+    if (over <= 0) return { text: cut.text, cited: cut.cited };
     step = Math.max(over, step * 2);
     limit = Math.max(0, limit - step);
   }
@@ -56,22 +72,67 @@ function cleanAroundCode(
   answer: string,
   byNumber: AnsweredPrompt['byNumber'],
   known: ReadonlySet<string>,
+  // What to do with the blocks of lists and quotes. `unchecked` is for a text that is cleaned again.
+  blocks: 'checked' | 'unchecked' | 'as text',
 ): { text: string; cited: number[] } {
   const visible = answer
     .toWellFormed()
     .replace(/\r\n?/g, '\n')
     .replace(INVISIBLE, '')
     .replace(CODE_PLACES, '');
+  const nested = blocks === 'as text' ? [] : nestedFences(visible);
+  if (nested.length > 0) {
+    const kept = cleanWith(visible, nested, byNumber, known);
+    if (blocks === 'unchecked' || isAsMasked(kept, known)) return kept;
+  }
+  return cleanWith(visible, [], byNumber, known);
+}
+
+function cleanWith(
+  visible: string,
+  nested: readonly CodeRange[],
+  byNumber: AnsweredPrompt['byNumber'],
+  known: ReadonlySet<string>,
+): { text: string; cited: number[]; blocks: string[] } {
   const clean = (strict: boolean) => {
-    const { text, pieces } = maskCode(visible, { strict });
-    return { text: settled(text, byNumber, known), pieces };
+    const { text, pieces, blocks } = maskCode(visible, { strict, blocks: nested });
+    return { text: settled(text, byNumber, known), pieces, blocks };
   };
   let cleaned = clean(false);
   if (mayCutCode(cleaned)) cleaned = clean(true);
   return {
     text: unmaskCode(cleaned),
     cited: Array.from(cleaned.text.matchAll(MARKER), ([, n]) => Number(n)),
+    blocks: cleaned.blocks,
   };
+}
+
+/**
+ * Whether the renderer reads every block taken out as a block of its own, and finds nothing that
+ * leads elsewhere. No, too, for a text that cannot be parsed in good time.
+ */
+export function isAsMasked(
+  { text, blocks }: { text: string; blocks: readonly string[] },
+  known: ReadonlySet<string>,
+): boolean {
+  const tree = parseMarkdown(text);
+  if (tree === null) return false;
+  const read = fencedBlocks(text, tree).map(({ start, end }) => text.slice(start, end));
+  const allRead = blocks.every((block) => {
+    const at = read.indexOf(block);
+    if (at !== -1) read.splice(at, 1);
+    return at !== -1;
+  });
+  return allRead && !leadsElsewhere(tree, known);
+}
+
+function leadsElsewhere(tree: Root, known: ReadonlySet<string>): boolean {
+  for (const { node } of nodesOf(tree)) {
+    if (!('url' in node) || isInAppPath(node.url)) continue;
+    const bare = node.url.replace(/^(?:mailto:|http:\/\/)/, '');
+    if (![node.url, bare].some((url) => known.has(addressKey(url)))) return true;
+  }
+  return false;
 }
 
 function settled(
@@ -175,6 +236,8 @@ function withoutLinks(text: string, references: Set<string>): string {
       })
       .replace(HTML_TAG, '')
       .replace(AUTOLINK, (_all, address?: string) => address ?? '')
+      // `<name@host>` wins over a code span that starts inside it, and a name may hold backticks.
+      .replace(/<(?=[\w.!#$%&'*+/=?^{|}~-]*[\uE000-\uF8FF])/g, '< ')
       // Any other HTML, which could take the code after it along: a space makes it a text.
       .replace(/<(?=[a-z/!?])/gi, '< ')
   );

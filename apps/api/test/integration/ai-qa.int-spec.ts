@@ -113,6 +113,7 @@ beforeEach(async () => {
         new AiRetrievalService(access, new AiRetrievalRepository(prisma), embedder),
         new AiMessageSources(new AiSourcesRepository(prisma), access),
         chain,
+        new AiSourcesRepository(prisma),
       ),
     ],
     gate,
@@ -138,8 +139,12 @@ const run = (requestId: string) =>
     moveToDelayed,
   } as unknown as Job<AiGenerateJob>);
 
-/** A window of these messages of the channel, an exact match of QUESTION. */
-async function index(channelId: string, messageIds: string[]): Promise<void> {
+/** A window of these messages of the channel; by default an exact match of QUESTION. */
+async function index(
+  channelId: string,
+  messageIds: string[],
+  vector = fakeEmbedding(QUESTION),
+): Promise<void> {
   await stand.prisma.$executeRaw`
     INSERT INTO ai_chunks (id, source_type, source_id, window_seq, workspace_id, project_id,
                            channel_id, message_ids, content, content_hash, model,
@@ -148,7 +153,7 @@ async function index(channelId: string, messageIds: string[]): Promise<void> {
             ${f.workspaceId}::uuid, ${f.projectId}::uuid, ${channelId}::uuid,
             ${messageIds}::uuid[], 'old words of the index', 'hash',
             ${storedModelName({ model: EMBED_MODEL, baseURL: embeddings.baseUrl })}, now(),
-            ${`[${fakeEmbedding(QUESTION).join(',')}]`}::vector)`;
+            ${`[${vector.join(',')}]`}::vector)`;
 }
 
 async function call(method: string, path: string, header: string, json?: object) {
@@ -163,16 +168,16 @@ async function call(method: string, path: string, header: string, json?: object)
   return { status: response.status, body: await response.json() };
 }
 
-const question = () => ({
+const question = (text = QUESTION) => ({
   kind: 'QA',
   scope: { type: 'WORKSPACE', workspaceSlug: f.slug },
-  question: QUESTION,
+  question: text,
   clientRequestId: randomUUID(),
 });
 
-async function ask(userId = DEFAULT_AUTHOR_ID): Promise<string> {
+async function ask(userId = DEFAULT_AUTHOR_ID, text = QUESTION): Promise<string> {
   const header = await authorization(stand.apps[0]!, userId);
-  const { status, body } = await call('POST', '', header, question());
+  const { status, body } = await call('POST', '', header, question(text));
   expect(status).toBe(201);
   return AiRequest.parse(body).id;
 }
@@ -186,7 +191,7 @@ async function read(requestId: string, userId = DEFAULT_AUTHOR_ID): Promise<AiRe
   return AiRequest.parse((await call('GET', `/${requestId}`, header)).body);
 }
 
-const NOT_ENOUGH = { text: AI_NOT_ENOUGH_TEXT, sufficient: false, citations: [] };
+const NOT_ENOUGH = { text: AI_NOT_ENOUGH_TEXT.en, sufficient: false, citations: [] };
 
 describe('a QA request (UL-397)', () => {
   it('ends with an answer whose citations open, without the invented one', async () => {
@@ -232,7 +237,7 @@ describe('a QA request (UL-397)', () => {
     expect(JSON.stringify(row.result)).not.toContain('We took it');
   });
 
-  it('gives a private channel to its members only', async () => {
+  it('tells an outsider about a private channel what it tells about nothing, asking no model', async () => {
     const [insider, outsider] = [await member(f), await member(f)];
     const channelId = await privateChannel(f, [insider]);
     await index(channelId, [(await send(channelId, 'private words')).id]);
@@ -244,12 +249,57 @@ describe('a QA request (UL-397)', () => {
       { state: 'AVAILABLE', text: 'private words' },
     ]);
 
-    const denied = await ask(outsider);
-    expect(await run(denied)).toBe('DONE');
+    const seen = [];
+    for (const text of [QUESTION, 'what colour is the door of the moon office']) {
+      const id = await ask(outsider, text);
+      expect(await run(id)).toBe('DONE');
+      const { status, result, error, position } = await read(id, outsider);
+      const row = await stand.prisma.aiRequest.findUniqueOrThrow({ where: { id } });
+      const { model: by, tokensIn, tokensOut, errorCode, result: stored } = row;
+      seen.push({ status, result, error, position, by, tokensIn, tokensOut, errorCode, stored });
+    }
+    expect(seen[0]).toEqual(seen[1]);
+    expect(seen[0]).toMatchObject({ result: NOT_ENOUGH, by: null, tokensIn: 0, tokensOut: 0 });
     expect(model.bodies).toHaveLength(1);
-    expect((await read(denied, outsider)).result).toEqual(NOT_ENOUGH);
-    const row = await stand.prisma.aiRequest.findUniqueOrThrow({ where: { id: denied } });
-    expect(row).toMatchObject({ model: null, tokensIn: 0, tokensOut: 0 });
+  });
+
+  it('sends a model no chunk farther than the threshold, and nothing when all are', async () => {
+    // The opposite direction: distance 2.
+    const far = fakeEmbedding(QUESTION).map((value) => -value);
+    await index(f.publicChannelId, [(await send(f.publicChannelId, 'far words')).id], far);
+
+    const userId = await member(f);
+    const alone = await ask(userId);
+    expect(await run(alone)).toBe('DONE');
+    expect(model.bodies).toHaveLength(0);
+    expect((await read(alone, userId)).result).toEqual(NOT_ENOUGH);
+
+    const channelId = await privateChannel(f, [userId]);
+    await index(channelId, [(await send(channelId, 'near words')).id]);
+    const both = await ask(userId);
+    expect(await run(both)).toBe('DONE');
+    expect(model.bodies[0]).toContain('near words');
+    expect(model.bodies[0]).not.toContain('far words');
+  });
+
+  it("says in the author's language that the sources do not answer, without the model's text", async () => {
+    const userId = await member(f);
+    await stand.prisma.user.update({ where: { id: userId }, data: { locale: 'ru' } });
+    await index(f.publicChannelId, [(await send(f.publicChannelId, 'words')).id]);
+    model.script(
+      CHAT_MODEL,
+      says(JSON.stringify({ answer: 'A guess [1].', citations: [1], sufficient: false })),
+    );
+    const requestId = await ask(userId);
+
+    expect(await run(requestId)).toBe('DONE');
+    expect((await read(requestId, userId)).result).toEqual({
+      ...NOT_ENOUGH,
+      text: AI_NOT_ENOUGH_TEXT.ru,
+    });
+    const row = await stand.prisma.aiRequest.findUniqueOrThrow({ where: { id: requestId } });
+    expect(row).toMatchObject({ model: CHAT_MODEL, tokensIn: 70, tokensOut: 30 });
+    expect(JSON.stringify(row.result)).not.toContain('guess');
   });
 
   it('sends no deleted message and no text forwarded from a conversation', async () => {
@@ -340,7 +390,7 @@ describe('a QA request (UL-397)', () => {
     it('hides the answer when it happens while the model answers', async () => {
       model.script(CHAT_MODEL, async () => {
         await leave(channelId, userId);
-        return answers('Because of private words.', []);
+        return answers('Because of private words [1].', [1]);
       });
       const requestId = await ask(userId);
       expect(await run(requestId)).toBe('DONE');

@@ -1224,20 +1224,32 @@ Its `limits` count the finished lines, and `clipData` cuts one text by the lengt
 `cleanAnswerText` is for an answer shown as Markdown: links become their labels (a plain path inside
 the app stays a link), images their alternative texts, an address goes unless a source holds it, and
 so do the markers of numbers that are no source. Code spans and closed fenced blocks at the start of
-a line stay as they are and hold no markers; an indented block, or a fence in a list or a quote, is
-cleaned as text. A client that draws the markers must leave code alone too.
+a line stay as they are and hold no markers. So does a fenced block inside a list or a quote, or an
+indented one (UL-398): the renderer's parser finds it, and the cleaned text is parsed again, to see
+that it is still a block and nothing leads elsewhere; else it is cleaned as text, as an indented code
+block is. The parser blocks the worker while it reads, so it is given the first 5 000 characters of an
+answer only: a block in that part is kept by the same rule, one after it is cleaned as text. So is every
+such block of a deeply nested answer. A client that draws the markers must leave code alone too.
 
 **Questions (`QA`, UL-397).** The question is embedded, the search gives the nearest windows of
 messages, and at most 120 messages go to the model, the nearest first, cut to 2 000 characters each:
 the whole prompt stays under 20 000 characters, and the sources take what the rules and the question
-leave (`qa.prompt.ts`). The messages are read right before each model is asked. When nothing is found
-or nothing of it can be read any more, no model is asked and the result says so (`sufficient: false`,
-`model` null). A `THREAD` is searched as its whole channel, as the index knows no threads yet.
+leave (`qa.prompt.ts`). The messages are read right before each model is asked. A `THREAD` is searched
+as its whole channel, as the index knows no threads yet.
 Between that read and the send `confirmReadable` asks for every source of the prompt again. An
 embedding provider that is down (5xx, 408, no answer) costs an attempt, and the job tries once more; one
 that asks to slow down puts the request back into the queue; anything else it refuses, or a worker without
 the `EMBED_*` variables, ends `ai.generation_failed`. The search query has no time limit of its own in the worker: a slow one ends with the run (`AI_GENERATION_TIMEOUT_MS`,
 `ai.provider_timeout`), and Postgres still finishes the statement.
+
+**When the assistant says it does not know (UL-398).** There is one result for it: the sentence "not
+enough information in the data available to you" (`handlers/messages`, the language of the author's
+account; without one, Russian for a question with a Cyrillic letter and English otherwise),
+`sufficient: false`, no citations. It is stored when the search finds nothing or nothing of it can be
+read any more; when every hit is farther than `AI_QA_MAX_DISTANCE` (1, a first value until UL-400; a
+hit without a distance stays), and then no model is asked; when the model says the sources do not
+answer (its text is dropped); and when its answer names no source of the prompt. So a question about a
+closed channel reads like a question about nothing.
 
 **The switch `ai.enabled` (UL-868).** While the platform admin has it off, no text goes to a chat
 model. A new `POST /ai/requests` answers 503 `ai.disabled` and stores nothing; a queued request ends

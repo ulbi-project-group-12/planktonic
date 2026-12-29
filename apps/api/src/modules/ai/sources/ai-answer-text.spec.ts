@@ -6,7 +6,7 @@ import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
 import { describe, expect, it } from 'vitest';
 import { maskCode, unmaskCode } from './ai-answer-code.js';
-import { AI_ANSWER_MAX_CHARS, cleanAnswerText } from './ai-answer-text.js';
+import { AI_ANSWER_MAX_CHARS, cleanAnswerText, isAsMasked } from './ai-answer-text.js';
 import { numberSources } from './ai-source-prompt.js';
 
 const id = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, '0')}`;
@@ -23,11 +23,13 @@ const clean = (text: string) => cleanAnswerText(text, prompt).text;
 /** What the renderer makes of a text: where it leads or loads from, and the markers it shows. */
 function rendered(markdown: string) {
   const addresses: string[] = [];
+  let fenced = 0;
   const markers = { text: new Set<number>(), indented: new Set<number>() };
   const walk = (node: Nodes) => {
     if ('url' in node) addresses.push(node.url);
     const start = node.position?.start.offset ?? 0;
     const indented = node.type === 'code' && !/[`~]/.test(markdown.charAt(start));
+    if (node.type === 'code' && !indented) fenced += 1;
     if (node.type === 'text' || indented) {
       for (const [, n] of node.value.matchAll(/\[([1-9]\d*)\]/g)) {
         markers[indented ? 'indented' : 'text'].add(Number(n));
@@ -36,7 +38,7 @@ function rendered(markdown: string) {
     if ('children' in node) node.children.forEach(walk);
   };
   walk(fromMarkdown(markdown, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] }));
-  return { addresses, markers };
+  return { addresses, markers, fenced };
 }
 const addressesIn = (markdown: string) => rendered(markdown).addresses;
 
@@ -117,6 +119,8 @@ describe('cleanAnswerText: links', () => {
     '[a][7](https://evil.test)',
     '[a\\](b)](https://evil.test)',
     '[a](<https://evil.test/(x)>)',
+    '*<```x@evil.test> ```',
+    '<a.b`x@evil.test> `',
     '[a](https://evil.test/(x) "t")',
     '[a\nb](//evil.test)',
     '[a](\n//evil.test\n)',
@@ -230,6 +234,9 @@ describe('cleanAnswerText: links', () => {
     '`a` ',
     '~~~a\n',
     '```\n',
+    '- ```\n',
+    ' ```\n> ',
+    ' ```\n_a*',
     '&lowbar;',
     '&copy;',
   ])('stays fast on a long run of %j', (piece) => {
@@ -311,6 +318,172 @@ describe('cleanAnswerText: code', () => {
     '- a\n```\nx[7]\n```',
   ])('leaves %j alone and reads no marker in it', (answer) => {
     expect(cleanAnswerText(answer, prompt)).toEqual({ text: answer, cited: [] });
+  });
+
+  // UL-398.
+  it.each([
+    [
+      'a numbered list',
+      '1. Run:\n\n   ```sh\n   curl http://localhost:3000/a[1]\n   ```\n\n2. Then.',
+    ],
+    ['a bulleted list', '- Run:\n  ```\n  x[7] <a href=//evil.test>\n  ```'],
+    ['a nested list', '- a\n  - b\n\n    ```\n    x[7]\n\n    www.evil.test\n    ```\n- c'],
+    ['the line of the marker', '1. ```\n   x[7]\n   ```'],
+    ['tildes', '- a\n  ~~~\n  ```\n  x[7]\n  ~~~'],
+    ['a longer fence', '- a\n  ````\n  ```\n  x[7]\n  ````'],
+    ['tabs', '1.\ta\n\n\t```\n\tx[7]\n\t```'],
+    ['a quote', '> ```\n> x[7]\n> ```'],
+    ['a list in a quote', '> - a\n>\n>   ```\n>   x[7]\n>   ```'],
+    ['no closing fence in a list', '- a\n  ```\n  x[7]'],
+    ['no closing fence in a quote', '> ```\n> x[7]'],
+    ['no closing fence in a list inside a list', '- a\n  - ```\n    x[7]'],
+    ['an indented fence', 'a\n\n  ```\n  x[7]\n  ```'],
+  ])('keeps a block in %s as it is', (_name, answer) => {
+    expect(cleanAnswerText(answer, prompt)).toEqual({ text: answer, cited: [] });
+    expect(addressesIn(answer)).toEqual([]);
+  });
+
+  it('takes an unclosed indented fence at the top level for text, as one at the start', () => {
+    expect(clean('a\n\n  ```\n  x[7]')).toBe('a\n\n  \n  x');
+  });
+
+  it('cleans what follows the block of a list', () => {
+    const answer = '- a\n  ```\n  x[7]\n\nafter [7][1] http://evil.test';
+    expect(cleanAnswerText(answer, prompt)).toEqual({
+      text: '- a\n  ```\n  x[7]\n\nafter[1]',
+      cited: [1],
+    });
+  });
+
+  describe('the check of the cleaned text', () => {
+    const block = '```\n  x\n  ```';
+    const known = new Set<string>();
+
+    it('passes a text with its blocks and no way out', () => {
+      expect(isAsMasked({ text: `- ${block}`, blocks: [block] }, known)).toBe(true);
+    });
+
+    it('fails a block the renderer does not read, though nothing leads anywhere', () => {
+      expect(isAsMasked({ text: `a ${block}`, blocks: [block] }, known)).toBe(false);
+      // One of two read.
+      expect(isAsMasked({ text: `- ${block}`, blocks: [block, block] }, known)).toBe(false);
+    });
+
+    it('fails a way out, though every block is read', () => {
+      const text = `- ${block}\n\nwww.evil.test`;
+      expect(isAsMasked({ text, blocks: [block] }, known)).toBe(false);
+    });
+  });
+
+  it.each([
+    ['a fence after HTML', '<div>\n```\n\n- ```\n  KEEP\n  ```\n\n```'],
+    ['an unclosed fence after HTML', '<div>\n~~~\n\n> ```\n> KEEP\n> ```\n\n~~~'],
+    ['a fence a list breaks off', '<p>\n````\n\n1. ~~~\n   KEEP\n   ~~~\n````'],
+  ])('keeps the text of a block of a list inside %s', (_name, answer) => {
+    expect(clean(answer)).toContain('KEEP');
+  });
+
+  it('loses no word of blocks that overlap, put together at random', () => {
+    // HTML hides the first fence from the renderer, so the last one does not close it for us.
+    const pieces = [
+      ...[
+        '<div>\n```\n\n',
+        '<p>\n~~~\n\n',
+        '```\n',
+        '~~~\n',
+        '\n',
+        '<div>\n',
+        '````\n',
+        '- ',
+        '> ',
+      ],
+      ...[
+        '- ```\n  W\n  ```\n',
+        '1. ~~~\n   W\n   ~~~\n',
+        '> ```\n> W\n> ```\n',
+        '  ```\nW\n  ```\n',
+      ],
+      ...['- ```\n  W\n\n', 'W\n', 'W\n', '`W`\n', 'W [7]\n'],
+    ];
+    let state = 555;
+    const next = (max: number) => {
+      state = (state * 48_271) % 2_147_483_647;
+      return state % max;
+    };
+    for (let run = 0; run < 1_000; run += 1) {
+      let words = 0;
+      const answer = Array.from({ length: 2 + next(7) }, () => pieces[next(pieces.length)])
+        .join('')
+        .replaceAll('W', () => `w${String((words += 1))}q`);
+      const text = clean(answer);
+      const lost = Array.from({ length: words }, (_, n) => `w${String(n + 1)}q`).filter(
+        (word) => !text.includes(word),
+      );
+      expect(lost, JSON.stringify({ answer, text })).toEqual([]);
+    }
+  });
+
+  it('does not keep a block that the cleaning of the lines before it turns into text', () => {
+    const answer = '<!---->\n2. ```\n   <!---->\n   2. ```\n      www.evil.test\n   ```';
+    expect(addressesIn(clean(answer))).toEqual([]);
+  });
+
+  it('keeps an early block of an answer longer than what the parser is given', () => {
+    const block = '- a\n  ```\n  x[7]\n  ```';
+    expect(clean(`${block}\n\n${'a\n'.repeat(5_000)}`).startsWith(block)).toBe(true);
+  });
+
+  it('keeps a block of a list that runs past what the parser is given', () => {
+    const answer = `- a\n  \`\`\`\n${'  x[7]\n'.repeat(2_000)}  \`\`\``;
+    const text = clean(answer);
+    expect(answer.startsWith(text)).toBe(true);
+    expect(text.length).toBeGreaterThan(AI_ANSWER_MAX_CHARS - 10);
+  });
+
+  it('lets nothing out of blocks in lists and quotes put together at random', () => {
+    const pieces = [
+      ...['\n', '\n', '\n\n', ' ', '  ', '   ', '    ', '\t', '- ', '1. ', '> ', '* ', '10) '],
+      ...[
+        '```',
+        '```',
+        '~~~',
+        '````',
+        '```sh',
+        'a',
+        'x[7]',
+        '[1]',
+        '|',
+        '| - |',
+        '#',
+        '---',
+        '===',
+      ],
+      ...['https://evil.test', 'www.evil.test', 'x@evil.test', '//evil.test', '[a](', ')', ']:'],
+      ...['[a]', '<', '<div>', '<!--', '-->', '`', '\\', '&#96;', '&colon;', '!', '*', '_'],
+    ];
+    let state = 398;
+    const next = (max: number) => {
+      state = (state * 48_271) % 2_147_483_647;
+      return state % max;
+    };
+    let kept = 0;
+    for (let run = 0; run < 1_000; run += 1) {
+      // Most of them hold a real block, so that the path through the parser is taken.
+      const around = () =>
+        Array.from({ length: next(10) }, () => pieces[next(pieces.length)]).join('');
+      const open = ['- ```\n  ', '1. a\n\n   ```\n   ', '> ```\n> ', '  ~~~\n  '][next(4)]!;
+      const answer = `${around()}\n${open}${around()}\n${around()}`;
+      const { text, cited } = cleanAnswerText(answer, prompt);
+      const { addresses, markers } = rendered(text);
+      expect(
+        addresses.filter((url) => !/^\/(?![/\\])/.test(url)),
+        JSON.stringify(answer),
+      ).toEqual([]);
+      const inCode = cited.filter((n) => !markers.text.has(n) && !markers.indented.has(n));
+      expect(inCode, JSON.stringify({ answer, text })).toEqual([]);
+      if (rendered(text).fenced > 0) kept += 1;
+    }
+    expect(kept).toBeGreaterThan(100);
   });
 
   it('reads the markers around it', () => {
