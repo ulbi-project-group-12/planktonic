@@ -16,6 +16,7 @@ import {
   renderWithApi,
   startTestSession,
 } from '@/shared/lib/testing';
+import type { JumpRequest } from '../model/feed-target';
 import {
   applyMessageDeletedEvent,
   applyMessageNewEvent,
@@ -203,7 +204,7 @@ async function serveChannel({
   /** What the answers with the latest page and with an older one wait for. */
   const latest = { held: Promise.resolve(), status: 200 };
   /** The status the unread window is answered with, and its next pages. */
-  const window = { status: 200, next: Promise.resolve(200) };
+  const window = { status: 200, next: Promise.resolve(200), held: Promise.resolve() };
   const older = { held: Promise.resolve() };
   /** What the channel list, which tells how much is unread, waits for. */
   const list = { held: Promise.resolve() };
@@ -253,6 +254,7 @@ async function serveChannel({
       }
       if (around !== null) {
         asked.around.push(around);
+        await window.held;
         if (window.status !== 200) return refuse(window.status);
         return HttpResponse.json({
           messages: all.slice(0, 10),
@@ -293,7 +295,13 @@ async function serveChannel({
   return { channelId: id, change, asked, latest, older, list, window, byId, reads, grow };
 }
 
-const subject = (channelId: string, target?: number, sendCount = 0) => (
+const subject = (
+  channelId: string,
+  target?: number,
+  sendCount = 0,
+  jumpRequest: JumpRequest | null = null,
+  jumpToSeq: string | null = null,
+) => (
   <VirtuosoMockContext value={{ viewportHeight: 5_000, itemHeight: ROW }}>
     <ChannelMessages
       workspaceSlug={SLUG}
@@ -301,6 +309,8 @@ const subject = (channelId: string, target?: number, sendCount = 0) => (
       channelProjectKey={KEY}
       targetMessageId={target === undefined ? undefined : idOf(target)}
       sendCount={sendCount}
+      jumpRequest={jumpRequest}
+      jumpToSeq={jumpToSeq}
     />
   </VirtuosoMockContext>
 );
@@ -741,46 +751,46 @@ describe('a link to a message of the channel (UL-859)', () => {
     expect(asked.byId).toEqual([idOf(50)]);
   });
 
-  describe('to a message that is not in the loaded pages (UL-861)', () => {
-    /** Every row of a list that is watched for reading is on the screen of a reader who is there. */
-    function readEverythingShown() {
-      vi.spyOn(document, 'hasFocus').mockReturnValue(true);
-      vi.stubGlobal(
-        'IntersectionObserver',
-        class {
-          private readonly callback: (entries: unknown[]) => void;
-          constructor(callback: (entries: unknown[]) => void) {
-            this.callback = callback;
-          }
-          observe(target: Element) {
-            queueMicrotask(() => {
-              this.callback([
-                {
-                  target,
-                  isIntersecting: true,
-                  intersectionRatio: 1,
-                  intersectionRect: { height: ROW },
-                  rootBounds: { height: VIEWPORT },
-                },
-              ]);
-            });
-          }
-          unobserve() {}
-          disconnect() {}
-        },
-      );
-    }
-    afterEach(() => {
-      onlineManager.setOnline(true);
-      vi.unstubAllGlobals();
+  /** Every row of a list that is watched for reading is on the screen of a reader who is there. */
+  function readEverythingShown() {
+    vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        private readonly callback: (entries: unknown[]) => void;
+        constructor(callback: (entries: unknown[]) => void) {
+          this.callback = callback;
+        }
+        observe(target: Element) {
+          queueMicrotask(() => {
+            this.callback([
+              {
+                target,
+                isIntersecting: true,
+                intersectionRatio: 1,
+                intersectionRect: { height: ROW },
+                rootBounds: { height: VIEWPORT },
+              },
+            ]);
+          });
+        }
+        unobserve() {}
+        disconnect() {}
+      },
+    );
+  }
+  afterEach(() => {
+    onlineManager.setOnline(true);
+    vi.unstubAllGlobals();
+  });
+
+  /** Longer than a mark waits before it is sent. */
+  const settle = () =>
+    act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1_200));
     });
 
-    /** Longer than a mark waits before it is sent. */
-    const settle = () =>
-      act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 1_200));
-      });
-
+  describe('to a message that is not in the loaded pages (UL-861)', () => {
     it('opens the window around it with one request, and shows nothing else before', async () => {
       const { channelId, asked, byId } = await serveChannel({
         lastReadSeq: 20,
@@ -1567,6 +1577,973 @@ describe('a link to a message of the channel (UL-859)', () => {
       expect(screen.queryByText('foreign 12')).not.toBeInTheDocument();
     });
   });
+  describe('from a pin chosen in the panel (UL-865)', () => {
+    interface Shown {
+      target?: number;
+      sendCount?: number;
+      jumpToSeq?: string;
+    }
+    /** The channel as it is opened from its panel of pins: `choose` presses one. */
+    function openWithPins(channelId: string, shown: Shown = {}, queryClient?: QueryClient) {
+      const now = { ...shown };
+      let request: JumpRequest | null = null;
+      const element = (id = channelId) =>
+        subject(id, now.target, now.sendCount, request, now.jumpToSeq ?? null);
+      const view = renderWithApi(element(), {
+        queryClient: queryClient ?? createQueryClient({ retry: false }),
+      });
+      return {
+        queryClient: view.queryClient,
+        choose: (seq: number) => {
+          request = { channelId, messageId: idOf(seq), nonce: (request?.nonce ?? 0) + 1 };
+          view.rerender(element());
+        },
+        go: (next: Shown) => {
+          Object.assign(now, { target: undefined, jumpToSeq: undefined }, next);
+          view.rerender(element());
+        },
+        switchTo: (id: string) => {
+          view.rerender(element(id));
+        },
+        arrive: (seq: number) => {
+          act(() => {
+            const arrived = message(seq, channelId);
+            applyMessageNewEvent(view.queryClient, channelId, { message: arrived }, 'someone-else');
+          });
+        },
+      };
+    }
+    const rowOf = (seq: number) => screen.getByText(`foreign ${String(seq)}`).closest('article');
+    /** The message is in the middle of the feed, with the highlight and the focus on it. */
+    async function expectOn(seq: number, index: number) {
+      await waitFor(() => {
+        expect(jumpedTo()).toContain(`foreign ${String(seq)}`);
+      });
+      await waitFor(() => {
+        expect(rowOf(seq)).toHaveFocus();
+      });
+      await expectAt(middleOf(index));
+    }
+    /** Some frames, with the requests and renders that come in them. */
+    const settleFrames = (count = 5) =>
+      act(async () => {
+        for (let frame = 0; frame < count; frame += 1) {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+        }
+      });
+    /** An old message is there in a page that starts five rows before it. */
+    const OLD = 5;
+    const long = { count: 80, liveFrom: 41 };
+
+    it('opens the window around a message older than the loaded history', async () => {
+      readEverythingShown();
+      const { channelId, asked, reads, window } = await serveChannel({ ...long, lastReadSeq: 79 });
+      window.next = new Promise(() => {});
+      window.held = new Promise(() => {});
+      const view = openWithPins(channelId);
+      await screen.findByText('foreign 80');
+      await waitFor(() => {
+        expect(reads).toEqual([{ seq: '80' }]);
+      });
+      view.choose(12);
+      await expectOn(12, OLD);
+      expect(asked.byId).toEqual([idOf(12)]);
+      expect(asked.around).toEqual([]);
+      expect(screen.queryByText(/further back/)).not.toBeInTheDocument();
+      // A stream of new messages neither moves the reader nor is read.
+      for (const seq of [81, 82, 83]) view.arrive(seq);
+      await settle();
+      expect(feed().scrollTop).toBe(middleOf(OLD));
+      expect(reads).toHaveLength(1);
+    });
+
+    it('goes to a loaded message, and new ones do not take the reader away', async () => {
+      const { channelId, asked } = await serveChannel();
+      const view = openWithPins(channelId);
+      await screen.findByText('foreign 40');
+      await expectAt(END);
+      const list = feed();
+      view.choose(15);
+      // In the same frame already.
+      view.arrive(41);
+      await expectOn(15, 14);
+      expect(feed()).toBe(list);
+      for (const seq of [42, 43]) view.arrive(seq);
+      expect(await screen.findByRole('button', { name: /3 new messages/ })).toBeInTheDocument();
+      expect(feed().scrollTop).toBe(middleOf(14));
+      expect(asked.byId).toEqual([]);
+      // Unlike a link, which stays in the address, a pin leaves no lasting mark on the row.
+      expect(highlighted()).toBeNull();
+      await waitFor(() => {
+        expect(jumpedTo()).toBeNull();
+      });
+    });
+
+    it('goes to the same pin again, with the highlight and the focus', async () => {
+      const { channelId, asked, window } = await serveChannel(long);
+      window.next = new Promise(() => {});
+      const view = openWithPins(channelId);
+      await screen.findByText('foreign 80');
+      await expectAt(END);
+      for (const [seq, index] of [
+        [55, 14],
+        [12, OLD],
+      ] as const) {
+        view.choose(seq);
+        await expectOn(seq, index);
+        await waitFor(() => {
+          expect(jumpedTo()).toBeNull();
+        });
+        act(() => {
+          (document.activeElement as HTMLElement).blur();
+        });
+        feed().scrollTo({ top: 200 });
+        await expectAt(200);
+        view.choose(seq);
+        await expectOn(seq, index);
+        await waitFor(() => {
+          expect(jumpedTo()).toBeNull();
+        });
+      }
+      // The second time the old message is in the open window.
+      expect(asked.byId).toEqual([idOf(12)]);
+    });
+
+    it.each<[string, Shown]>([
+      ['the window of a search hit', { jumpToSeq: '3' }],
+      ['the window at the first unread message', {}],
+    ])('leaves %s for a message among the newest ones', async (_, shown) => {
+      readEverythingShown();
+      const { channelId, asked, reads, window } = await serveChannel({ ...long, lastReadSeq: 1 });
+      window.next = new Promise(() => {});
+      const view = openWithPins(channelId, shown);
+      await screen.findByText('foreign 3');
+      await settle();
+      view.choose(55);
+      await expectOn(55, 14);
+      expect(screen.queryByText('foreign 3')).not.toBeInTheDocument();
+      expect(asked.byId).toEqual([]);
+      view.arrive(81);
+      expect(await screen.findByRole('button', { name: /1 new message/ })).toBeInTheDocument();
+      await settle();
+      expect(feed().scrollTop).toBe(middleOf(14));
+      // The window showed the first ten, and nothing after them was read by the jump.
+      // The live feed can send the last mark of the window once more, as it does after a link.
+      const marks = reads.map((read) => Number((read as { seq: string }).seq));
+      expect(Math.max(...marks)).toBe(10);
+    });
+
+    it('goes to a message of the open window without a request', async () => {
+      const { channelId, asked, latest, window } = await serveChannel(long);
+      window.next = new Promise(() => {});
+      // Not even the newest page has loaded.
+      latest.status = 500;
+      const view = openWithPins(channelId, { jumpToSeq: '3' });
+      await screen.findByText('foreign 3');
+      await expectAt(0);
+      view.choose(8);
+      await expectOn(8, 7);
+      view.choose(9);
+      await expectOn(9, 8);
+      expect(asked.byId).toEqual([]);
+      expect(asked.around).toEqual(['3']);
+    });
+
+    it('leaves a window that has reached the newest message for the live feed', async () => {
+      const { channelId, asked } = await serveChannel({ count: 110, liveFrom: 61 });
+      const view = openWithPins(channelId, { jumpToSeq: '3' });
+      await screen.findByText('foreign 3');
+      // The rest of the window comes page by page; the list does not show all of it at once.
+      await screen.findByText('foreign 100');
+      await settle();
+      view.choose(85);
+      await expectOn(85, 24);
+      expect(screen.queryByText('foreign 3')).not.toBeInTheDocument();
+      expect(asked.byId).toEqual([]);
+    });
+
+    it('shows nothing of a channel that is lost while the message is looked up', async () => {
+      const { channelId, asked, byId, latest, window } = await serveChannel(long);
+      window.next = new Promise(() => {});
+      const view = openWithPins(channelId);
+      await screen.findByText('foreign 80');
+      const { held, release } = gate();
+      byId.held = held;
+      view.choose(12);
+      await waitFor(() => {
+        expect(asked.byId).toHaveLength(1);
+      });
+      latest.status = 403;
+      await act(() => applyChannelRemoved(view.queryClient, { channelIds: [channelId] }));
+      release();
+      await settle();
+      expect(screen.queryByText('foreign 12')).not.toBeInTheDocument();
+      expect(screen.queryByText('foreign 80')).not.toBeInTheDocument();
+
+      // Invited back.
+      latest.status = 200;
+      fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+      await expectOn(12, OLD);
+    });
+
+    it('shows a tall message of the window from its start, and only there', async () => {
+      const { channelId, window } = await serveChannel({ count: 12, liveFrom: 5 });
+      window.next = new Promise(() => {});
+      measureRow(8, 7, VIEWPORT + 100);
+      const view = openWithPins(channelId, { jumpToSeq: '3' });
+      await screen.findByText('foreign 3');
+      view.choose(8);
+      await waitFor(() => {
+        expect(rowOf(8)).toHaveFocus();
+      });
+      await expectAt(7 * ROW);
+      // Where the live feed has it: so short a list renders every row at once.
+      measureRow(8, 3, VIEWPORT + 100);
+      fireEvent.click(screen.getByRole('button', { name: 'Back to latest messages' }));
+      await screen.findByText('foreign 12');
+      await expectAt(END);
+      await settle();
+      await expectAt(END);
+    });
+
+    it('goes from a message of the window to the first unread one', async () => {
+      const { channelId, window } = await serveChannel({ ...long, lastReadSeq: 2 });
+      window.next = new Promise(() => {});
+      const view = openWithPins(channelId);
+      await screen.findByText('foreign 3');
+      view.choose(8);
+      await expectOn(8, 7);
+      fireEvent.click(screen.getByRole('button', { name: 'Go to first unread' }));
+      await waitFor(() => {
+        expect(rowOf(3)).toHaveFocus();
+      });
+      await expectAt(2 * ROW);
+    });
+
+    it('asks for the message again once its window was closed', async () => {
+      const { channelId, asked, change, window } = await serveChannel(long);
+      window.next = new Promise(() => {});
+      const view = openWithPins(channelId);
+      await screen.findByText('foreign 80');
+      view.choose(12);
+      await expectOn(12, OLD);
+      fireEvent.click(screen.getByRole('button', { name: 'Back to latest messages' }));
+      await screen.findByText('foreign 80');
+      change(12, { version: 2, body: 'edited 12' });
+      view.choose(12);
+      expect(await screen.findByText('edited 12')).toBeInTheDocument();
+      expect(asked.byId).toHaveLength(2);
+    });
+
+    it('is not taken to the end by a message that comes as the row takes the focus', async () => {
+      const { channelId } = await serveChannel();
+      const view = openWithPins(channelId);
+      await screen.findByText('foreign 40');
+      // By the estimated heights of its rows the opening list ends right there.
+      let isMeasured = false;
+      vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() =>
+        !isMeasured && document.activeElement?.getAttribute('data-message-seq') === '15'
+          ? feed().scrollTop + VIEWPORT
+          : 40 * ROW,
+      );
+      view.choose(15);
+      await waitFor(() => {
+        expect(rowOf(15)).toHaveFocus();
+      });
+      isMeasured = true;
+      view.arrive(41);
+      expect(await screen.findByRole('button', { name: /1 new message/ })).toBeInTheDocument();
+      await expectAt(middleOf(14));
+    });
+
+    it('leaves a window before it is known how much is unread', async () => {
+      const { channelId, list, window } = await serveChannel(long);
+      window.next = new Promise(() => {});
+      list.held = new Promise(() => {});
+      const view = openWithPins(channelId, { jumpToSeq: '3' });
+      await screen.findByText('foreign 3');
+      view.choose(55);
+      await expectOn(55, 14);
+    });
+
+    it('opens on a search hit again, not on a pin chosen there before', async () => {
+      const { channelId, window } = await serveChannel(long);
+      window.next = new Promise(() => {});
+      const view = openWithPins(channelId, { jumpToSeq: '3' });
+      await screen.findByText('foreign 3');
+      const expectHit = async (seq: number, top: number) => {
+        await waitFor(() => {
+          expect(jumpedTo()).toContain(`foreign ${String(seq)}`);
+        });
+        await expectAt(top);
+      };
+      view.choose(8);
+      await expectOn(8, 7);
+      view.go({ jumpToSeq: '5' });
+      await expectHit(5, middleOf(4));
+      // Back.
+      view.go({ jumpToSeq: '3' });
+      await expectHit(3, 0);
+
+      view.choose(8);
+      await expectOn(8, 7);
+      view.go({});
+      await screen.findByText('foreign 80');
+      await expectAt(END);
+      view.go({ jumpToSeq: '3' });
+      await expectHit(3, 0);
+    });
+
+    it('opens on a hit at the first unread message after a pin in that window', async () => {
+      const { channelId, window } = await serveChannel({ ...long, lastReadSeq: 2 });
+      window.next = new Promise(() => {});
+      const view = openWithPins(channelId);
+      await screen.findByText('foreign 3');
+      view.choose(8);
+      await expectOn(8, 7);
+      view.go({ jumpToSeq: '3' });
+      await waitFor(() => {
+        expect(jumpedTo()).toContain('foreign 3');
+      });
+      await expectAt(0);
+    });
+
+    it('does not open the window of the next channel on a pin of this one', async () => {
+      const next = await serveChannel(long);
+      next.window.next = new Promise(() => {});
+      const { channelId, window } = await serveChannel(long);
+      window.next = new Promise(() => {});
+      const view = openWithPins(channelId, { jumpToSeq: '3' });
+      await screen.findByText('foreign 3');
+      view.choose(8);
+      await expectOn(8, 7);
+      view.switchTo(next.channelId);
+      await waitFor(() => {
+        expect(next.asked.around).toEqual(['3']);
+      });
+      await screen.findByText('foreign 3');
+      await expectAt(0);
+    });
+
+    it.each<[string, Shown, boolean]>([
+      ['a pin over a search hit, the feed failed', { jumpToSeq: '3' }, true],
+      ['a pin over a search hit, the feed slow', { jumpToSeq: '3' }, false],
+      ['a link over the first unread message, the feed failed', { target: 25 }, true],
+    ])('keeps the window while the message is looked up: %s', async (_, shown, feedFails) => {
+      const { channelId, asked, byId, latest, window } = await serveChannel({
+        ...long,
+        lastReadSeq: 2,
+      });
+      window.next = new Promise(() => {});
+      const page = gate();
+      window.held = page.held;
+      const answer = gate();
+      byId.held = answer.held;
+      const live = gate();
+      if (feedFails) latest.status = 500;
+      else latest.held = live.held;
+      const view = openWithPins(channelId, shown);
+      await waitFor(() => {
+        expect(asked.around).toEqual(['3']);
+      });
+      if (shown.target === undefined) view.choose(25);
+      page.release();
+      await screen.findByText('foreign 3');
+      const seen = new Set<string>();
+      const note = () => {
+        if (!screen.queryByRole('log')) seen.add('no feed');
+        if (feedStatus().textContent.includes("Couldn't load")) seen.add('failure');
+      };
+      const watcher = new MutationObserver(note);
+      watcher.observe(document.body, { childList: true, subtree: true, characterData: true });
+      note();
+      // The page around the feed renders for many reasons.
+      for (let time = 0; time < 5; time += 1) {
+        view.go({ ...shown });
+        await settleFrames();
+        expect(screen.getByText('foreign 3')).toBeInTheDocument();
+      }
+      live.release();
+      answer.release();
+      await screen.findByText('foreign 25');
+      await expectAt(middleOf(OLD));
+      watcher.disconnect();
+      expect([...seen]).toEqual([]);
+      expect(asked.around).toEqual(['3']);
+      expect(asked.byId).toEqual([idOf(25)]);
+    });
+
+    it('tells of a failed lookup over a feed that has not loaded', async () => {
+      const { channelId, byId, latest, window } = await serveChannel(long);
+      window.next = new Promise(() => {});
+      latest.status = 500;
+      byId.status = 404;
+      const view = openWithPins(channelId, { jumpToSeq: '3' });
+      await screen.findByText('foreign 3');
+      view.choose(25);
+      await waitFor(() => {
+        expect(feedStatus()).toHaveTextContent(NOT_FOUND);
+      });
+      expect(screen.getByText('foreign 3')).toBeInTheDocument();
+    });
+
+    it.each(['pin', 'link'])(
+      'leaves the reader alone who scrolls up to the message of a failed %s',
+      async (kind) => {
+        const { channelId, byId, older } = await serveChannel(long);
+        byId.status = 500;
+        const view = openWithPins(channelId);
+        await screen.findByText('foreign 80');
+        await expectAt(END);
+        const page = gate();
+        older.held = page.held;
+        if (kind === 'pin') view.choose(12);
+        else view.go({ target: 12 });
+        const retry = await screen.findByRole('button', { name: 'Retry' });
+        fireEvent.wheel(feed(), { deltaY: -100 });
+        feed().scrollTo({ top: 0 });
+        page.release();
+        await screen.findByText('foreign 12');
+        await settle();
+        expect(jumpedTo() ?? highlighted()).toBeNull();
+        expect(feed().scrollTop).not.toBe(middleOf(11));
+        // Asked for once more, it is there.
+        fireEvent.click(retry);
+        await waitFor(() => {
+          expect(jumpedTo() ?? highlighted()).toContain('foreign 12');
+        });
+        await expectAt(middleOf(11));
+      },
+    );
+
+    it('goes to a message of the older page that is loading, and stays there', async () => {
+      const { channelId, byId, older } = await serveChannel(long);
+      byId.held = new Promise(() => {});
+      const page = gate();
+      older.held = page.held;
+      const view = openWithPins(channelId);
+      await screen.findByText('foreign 80');
+      await expectAt(END);
+      // The feed keeps the place the reader had there while the rows above are measured.
+      fireEvent.wheel(feed(), { deltaY: -100 });
+      feed().scrollTo({ top: 0 });
+      await expectAt(0);
+      view.choose(12);
+      page.release();
+      await expectOn(12, 11);
+    });
+
+    it('goes to a message that the feed brings while the lookup waits for the network', async () => {
+      const { channelId, asked, older } = await serveChannel(long);
+      const page = gate();
+      older.held = page.held;
+      const view = openWithPins(channelId);
+      await screen.findByText('foreign 80');
+      await expectAt(END);
+      fireEvent.wheel(feed(), { deltaY: -100 });
+      feed().scrollTo({ top: 0 });
+      await waitFor(() => {
+        expect(asked.before).toEqual(['41']);
+      });
+      act(() => {
+        onlineManager.setOnline(false);
+      });
+      view.choose(12);
+      expect(await screen.findByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
+      page.release();
+      await expectOn(12, 11);
+      expect(asked.byId).toEqual([]);
+    });
+
+    it('looks for an old message from a window over a feed that has not loaded', async () => {
+      const { channelId, asked, latest, window } = await serveChannel(long);
+      window.next = new Promise(() => {});
+      latest.status = 500;
+      const view = openWithPins(channelId, { jumpToSeq: '3' });
+      await screen.findByText('foreign 3');
+      view.choose(25);
+      await expectOn(25, OLD);
+      expect(asked.byId).toEqual([idOf(25)]);
+    });
+
+    it('stays in the window when the address loses the link', async () => {
+      const { channelId, window } = await serveChannel(long);
+      window.next = new Promise(() => {});
+      const view = openWithPins(channelId, { target: 12 });
+      await screen.findByText('foreign 12');
+      view.choose(14);
+      await expectOn(14, 7);
+      const list = feed();
+      view.go({});
+      await expectAt(middleOf(7));
+      expect(feed()).toBe(list);
+    });
+
+    it.each([
+      ['a loaded', 55, 14],
+      ['an old', 12, OLD],
+    ])('opens the channel on %s message chosen before its first page', async (_, seq, index) => {
+      const { channelId, latest, window } = await serveChannel(long);
+      window.next = new Promise(() => {});
+      const first = gate();
+      latest.held = first.held;
+      const view = openWithPins(channelId);
+      await waitFor(() => {
+        expect(feedStatus()).toHaveTextContent('Loading messages');
+      });
+      view.choose(seq);
+      first.release();
+      await expectOn(seq, index);
+    });
+
+    it.each([2, 60])(
+      'goes to a pin chosen during the initial scroll of %d frames',
+      async (frames) => {
+        opening.frames = frames;
+        const { channelId } = await serveChannel();
+        const view = openWithPins(channelId);
+        await screen.findByText('foreign 40');
+        view.choose(15);
+        await expectOn(15, 14);
+        // Longer than the slowest list: its own scroll does not come after.
+        await settle();
+        expect(feed().scrollTop).toBe(middleOf(14));
+      },
+    );
+
+    it('keeps the place when a message comes while the list opens slowly on the pin', async () => {
+      opening.frames = 60;
+      const { channelId } = await serveChannel();
+      const view = openWithPins(channelId);
+      await screen.findByText('foreign 40');
+      view.choose(15);
+      view.arrive(41);
+      await screen.findByText('foreign 41');
+      await expectOn(15, 14);
+      view.arrive(42);
+      await screen.findByText('foreign 42');
+      await expectAt(middleOf(14));
+    });
+
+    it.each([
+      ['a loaded', 55, 14],
+      ['an old', 12, OLD],
+    ])('goes to %s message while the first page of a window loads', async (_, seq, index) => {
+      const { channelId, window } = await serveChannel({ ...long, lastReadSeq: 2 });
+      window.next = new Promise(() => {});
+      const page = gate();
+      window.held = page.held;
+      const view = openWithPins(channelId);
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Go to first unread' })).toHaveAttribute(
+          'data-live',
+          'true',
+        );
+      });
+      view.choose(seq);
+      await expectOn(seq, index);
+      page.release();
+      await expectAt(middleOf(index));
+      expect(screen.queryByText('foreign 3')).not.toBeInTheDocument();
+    });
+
+    it('goes to the pin chosen last', async () => {
+      const { channelId, asked, byId, window } = await serveChannel(long);
+      window.next = new Promise(() => {});
+      const view = openWithPins(channelId);
+      await screen.findByText('foreign 80');
+      const { held, release } = gate();
+      byId.held = held;
+      view.choose(12);
+      await waitFor(() => {
+        expect(asked.byId).toHaveLength(1);
+      });
+      view.choose(25);
+      await waitFor(() => {
+        expect(asked.byId).toHaveLength(2);
+      });
+      release();
+      await expectOn(25, OLD);
+
+      byId.held = new Promise(() => {});
+      view.choose(12);
+      view.choose(55);
+      await expectOn(55, 14);
+    });
+
+    it('wins over a link still looked up, and gives way to the next address', async () => {
+      const { channelId, asked, byId, window } = await serveChannel(long);
+      window.next = new Promise(() => {});
+      const { held, release } = gate();
+      byId.held = held;
+      const view = openWithPins(channelId, { target: 12 });
+      await waitFor(() => {
+        expect(asked.byId).toHaveLength(1);
+      });
+      view.choose(55);
+      await expectOn(55, 14);
+      release();
+      await settle();
+      expect(feed().scrollTop).toBe(middleOf(14));
+
+      view.choose(20);
+      view.go({ target: 30 });
+      await waitFor(() => {
+        expect(jumpedTo()).toContain('foreign 30');
+      });
+      view.choose(21);
+      view.go({ jumpToSeq: '3' });
+      await waitFor(() => {
+        expect(jumpedTo()).toContain('foreign 3');
+      });
+      await settle();
+      expect(jumpedTo()).toContain('foreign 3');
+    });
+
+    it('says nothing in the next channel, and does not go there on the way back', async () => {
+      const first = await serveChannel(long);
+      const second = await serveChannel(long);
+      const { held, release } = gate();
+      first.byId.held = held;
+      const view = openWithPins(first.channelId);
+      await screen.findByText('foreign 80');
+      view.choose(12);
+      await waitFor(() => {
+        expect(first.asked.byId).toHaveLength(1);
+      });
+      view.switchTo(second.channelId);
+      await screen.findByText('foreign 80');
+      release();
+      await expectAt(END);
+      view.switchTo(first.channelId);
+      await screen.findByText('foreign 80');
+      await expectAt(END);
+      expect(first.asked.byId).toHaveLength(1);
+      expect(second.asked.byId).toEqual([]);
+      expect(jumpedTo()).toBeNull();
+    });
+
+    it('stays in place, with a Retry, when the message could not be looked up', async () => {
+      readEverythingShown();
+      const { channelId, byId, reads, window } = await serveChannel({ ...long, lastReadSeq: 2 });
+      window.next = new Promise(() => {});
+      byId.status = 500;
+      const view = openWithPins(channelId, { jumpToSeq: '1' });
+      await screen.findByText('foreign 1');
+      await settle();
+      const before = reads.length;
+      view.choose(30);
+      const retry = await screen.findByRole('button', { name: 'Retry' });
+      expect(feedStatus()).toHaveTextContent("Couldn't load messages.");
+      expect(screen.getByText('foreign 1')).toBeInTheDocument();
+      expect(reads).toHaveLength(before);
+      byId.status = 200;
+      fireEvent.click(retry);
+      await expectOn(30, OLD);
+
+      byId.status = 404;
+      view.choose(39);
+      await waitFor(() => {
+        expect(feedStatus()).toHaveTextContent(NOT_FOUND);
+      });
+      expect(screen.getByText('foreign 30')).toBeInTheDocument();
+    });
+
+    it('goes to the place of a pinned message that was deleted meanwhile', async () => {
+      const { channelId, change, window } = await serveChannel(long);
+      window.next = new Promise(() => {});
+      const view = openWithPins(channelId);
+      await screen.findByText('foreign 80');
+      change(12, { version: 2, body: '', deletedAt: new Date().toISOString() });
+      view.choose(12);
+      await waitFor(() => {
+        expect(document.querySelector('[data-message-seq="12"]')).toHaveFocus();
+      });
+      await expectAt(middleOf(OLD));
+    });
+
+    it('leaves the focus in the field where the reader types by then', async () => {
+      const { channelId, asked, byId, window } = await serveChannel(long);
+      window.next = new Promise(() => {});
+      const field = document.createElement('textarea');
+      document.body.append(field);
+      const view = openWithPins(channelId);
+      await screen.findByText('foreign 80');
+      const { held, release } = gate();
+      byId.held = held;
+      view.choose(12);
+      await waitFor(() => {
+        expect(asked.byId).toHaveLength(1);
+      });
+      field.focus();
+      release();
+      await screen.findByText('foreign 12');
+      await expectAt(middleOf(OLD));
+      expect(field).toHaveFocus();
+      field.remove();
+    });
+
+    it('waits with the focus until the closing panel no longer hides the page', async () => {
+      const { channelId } = await serveChannel();
+      const view = openWithPins(channelId);
+      await screen.findByText('foreign 40');
+      await expectAt(END);
+      document.body.firstElementChild?.setAttribute('aria-hidden', 'true');
+      const list = document.querySelector('[data-virtuoso-scroller]');
+      view.choose(15);
+      await waitFor(() => {
+        expect(list?.scrollTop).toBe(middleOf(14));
+      });
+      await settle();
+      expect(document.body).toHaveFocus();
+      document.body.firstElementChild?.removeAttribute('aria-hidden');
+      await expectOn(15, 14);
+    });
+
+    describe('while the closing panel still hides the page', () => {
+      const hidePage = () => document.body.firstElementChild?.setAttribute('aria-hidden', 'true');
+      /** The page is there again: whoever still waits with the focus takes it now. */
+      async function expectNoFocusOn(seq: number) {
+        const focused: string[] = [];
+        // A row the list drops afterwards loses it again: every focus counts.
+        const note = ({ target }: FocusEvent) => {
+          const row = (target as Element).getAttribute('data-message-seq');
+          if (row === String(seq) || target === feed()) focused.push(row ?? 'the list');
+        };
+        document.addEventListener('focusin', note);
+        document.body.firstElementChild?.removeAttribute('aria-hidden');
+        // Longer than it is waited for: the list takes the focus of a row that has not come.
+        await settleFrames(130);
+        document.removeEventListener('focusin', note);
+        expect(focused).toEqual([]);
+      }
+
+      it.each<[string, (view: ReturnType<typeof openWithPins>) => void | Promise<void>]>([
+        [
+          'another link',
+          (view) => {
+            view.go({ target: 17 });
+          },
+        ],
+        [
+          'a cleared address',
+          (view) => {
+            view.go({});
+          },
+        ],
+        [
+          'another pin, still looked up',
+          (view) => {
+            view.choose(99);
+          },
+        ],
+        [
+          'an own message',
+          (view) => {
+            view.go({ target: 10, sendCount: 1 });
+          },
+        ],
+        [
+          'the newest messages',
+          async (view) => {
+            view.arrive(41);
+            fireEvent.click(
+              await screen.findByRole('button', { name: /1 new message/, hidden: true }),
+            );
+          },
+        ],
+      ])('a pin does not take the focus after %s', async (_, goOn) => {
+        const { channelId, byId, window } = await serveChannel();
+        // The rows stay: neither a window nor an answer takes their place.
+        window.held = new Promise(() => {});
+        byId.held = new Promise(() => {});
+        const view = openWithPins(channelId, { target: 10 });
+        await screen.findByText('foreign 10');
+        await expectAt(middleOf(9));
+        hidePage();
+        view.choose(15);
+        await waitFor(() => {
+          expect(jumpedTo()).toContain('foreign 15');
+        });
+        await goOn(view);
+        await expectNoFocusOn(15);
+      });
+
+      it('a pin does not take it in the window of a search hit', async () => {
+        const { channelId, window } = await serveChannel();
+        window.next = new Promise(() => {});
+        const view = openWithPins(channelId);
+        await screen.findByText('foreign 40');
+        hidePage();
+        view.choose(8);
+        await waitFor(() => {
+          expect(jumpedTo()).toContain('foreign 8');
+        });
+        view.go({ jumpToSeq: '3' });
+        await waitFor(() => {
+          expect(jumpedTo()).toContain('foreign 3');
+        });
+        await expectNoFocusOn(8);
+      });
+
+      it('a pin of the window does not take it in the live feed the reader left for', async () => {
+        const { channelId, window } = await serveChannel({ count: 12, liveFrom: 5 });
+        window.next = new Promise(() => {});
+        const view = openWithPins(channelId, { jumpToSeq: '3' });
+        await screen.findByText('foreign 3');
+        hidePage();
+        view.choose(8);
+        await waitFor(() => {
+          expect(jumpedTo()).toContain('foreign 8');
+        });
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Back to latest messages', hidden: true }),
+        );
+        await screen.findByText('foreign 12');
+        await expectNoFocusOn(8);
+      });
+
+      it('a pin does not take it when the reader comes back from another channel', async () => {
+        const next = await serveChannel();
+        const { channelId } = await serveChannel();
+        const view = openWithPins(channelId);
+        await screen.findByText('foreign 40');
+        hidePage();
+        view.choose(15);
+        await waitFor(() => {
+          expect(jumpedTo()).toContain('foreign 15');
+        });
+        view.switchTo(next.channelId);
+        view.switchTo(channelId);
+        await expectNoFocusOn(15);
+      });
+
+      it.each<[string, (view: ReturnType<typeof openWithPins>, nextId: string) => void]>([
+        [
+          'a link',
+          (view) => {
+            view.go({ target: 10 });
+          },
+        ],
+        [
+          'a search hit',
+          (view) => {
+            view.go({ jumpToSeq: '3' });
+          },
+        ],
+        [
+          'a look into another channel',
+          (view, nextId) => {
+            view.switchTo(nextId);
+            view.go({});
+          },
+        ],
+      ])('the first unread message does not take it after %s', async (_, goOn) => {
+        const { channelId, window } = await serveChannel({ lastReadSeq: 7 });
+        window.next = new Promise(() => {});
+        const view = openWithPins(channelId);
+        await screen.findByText('foreign 40');
+        await expectAt(END);
+        // Served after this one has been read: the list of channels tells of the last one only.
+        const next = await serveChannel();
+        const list = feed();
+        hidePage();
+        fireEvent.click(screen.getByRole('button', { name: 'Go to first unread', hidden: true }));
+        await waitFor(() => {
+          expect(list.scrollTop).toBe(7 * ROW);
+        });
+        goOn(view, next.channelId);
+        await expectNoFocusOn(8);
+      });
+    });
+
+    it.each(Array.from({ length: 20 }, (_, seed) => seed + 1))(
+      'ends where the reader asked last, in any order of events (%d)',
+      async (seed) => {
+        let state = seed * 7_919;
+        const random = (below: number) => {
+          state = (state * 48_271) % 2_147_483_647;
+          return state % below;
+        };
+        readEverythingShown();
+        const { channelId, byId, reads, window, latest, older } = await serveChannel({
+          ...long,
+          lastReadSeq: 2,
+        });
+        window.next = new Promise(() => {});
+        // The live feed starts at message 41 all the time.
+        older.held = new Promise(() => {});
+        const first = gate();
+        latest.held = first.held;
+        const view = openWithPins(channelId);
+        // The model: the message asked for last, and the row it has in the list that shows it.
+        let last: { seq: number; by: 'pin' | 'link' | 'hit' } = { seq: 0, by: 'link' };
+        let sent = 0;
+        let newest = 80;
+        const targets = [5, 8, 12, 25, 33, 45, 55, 60];
+        // The first unread message is 3, too: one window for a hit, a cleared address and Back.
+        const hits = [3, 5, 9];
+        for (let step = 0; step < 10; step += 1) {
+          opening.frames = 2 + random(40);
+          const answer = gate();
+          byId.held = answer.held;
+          const seq = targets[random(targets.length)] ?? 12;
+          const event = step === 9 ? random(3) : random(8);
+          if (event === 0 || last.seq === 0) {
+            view.choose(seq);
+            last = { seq, by: 'pin' };
+          } else if (event === 1) {
+            view.go({});
+            view.go({ target: seq });
+            last = { seq, by: 'link' };
+          } else if (event === 2) {
+            const hit = hits[random(hits.length)] ?? 3;
+            view.go({});
+            view.go({ jumpToSeq: String(hit) });
+            last = { seq: hit, by: 'hit' };
+          } else if (event === 5) {
+            // Straight from one address to another, as Back does.
+            view.go({ jumpToSeq: '3' });
+          } else if (event === 6) {
+            view.go({ target: seq });
+          } else if (event === 7) {
+            view.go({});
+          } else if (event === 3 && step > 2) {
+            newest += 1;
+            view.arrive(newest);
+          } else {
+            sent += 1;
+            view.go({ sendCount: sent });
+          }
+          await settleFrames(random(12));
+          if (step === 2) first.release();
+          // Some answers come late, after the events that follow.
+          if (random(2) === 0) answer.release();
+          else setTimeout(answer.release, random(150));
+          await settleFrames(random(12));
+        }
+        const { seq, by } = last;
+        await waitFor(() => {
+          expect(by === 'link' && seq >= 41 ? highlighted() : jumpedTo()).toContain(
+            `foreign ${String(seq)}`,
+          );
+        });
+        // Its place in the loaded rows: the first ten, the page around a message or the live feed.
+        const index = Number(rowOf(seq)?.closest('[data-index]')?.getAttribute('data-index'));
+        await expectAt(Math.max(0, middleOf(index)));
+        if (by === 'pin') {
+          await waitFor(() => {
+            expect(rowOf(seq)).toHaveFocus();
+          });
+        }
+        expect(screen.queryByText(/further back/)).not.toBeInTheDocument();
+        // The first ten can be open for a while, and after them the page around message 12, which
+        // ends at 16: only what stood there without a gap may be read.
+        expect(reads.every((read) => Number((read as { seq: string }).seq) <= 16)).toBe(true);
+      },
+    );
+  });
+
   it('follows a message that comes as soon as the feed has let go of a dropped one', async () => {
     const { channelId, list, byId, grow } = await serveChannel({ count: 50 });
     // Nor is it anywhere else: no window takes over (UL-861).

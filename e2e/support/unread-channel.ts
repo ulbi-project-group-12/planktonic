@@ -31,6 +31,8 @@ export interface UnreadChannel {
   fillTo: (last: number) => Promise<void>;
   /** The address of message number `seq`, as a saved message or a task links to it. */
   linkTo: (seq: number) => string;
+  /** The owner pins message number `seq`. */
+  pin: (seq: number) => Promise<void>;
 }
 
 /**
@@ -124,14 +126,19 @@ export async function createChannel(baseURL: string): Promise<UnreadChannel> {
   const path = `/workspaces/${seedWorkspace.slug}/channels/${id}`;
   const messageIds: string[] = [];
   let sent = 0;
+  const idOf = (seq: number) => {
+    const messageId = messageIds[seq - 1];
+    if (messageId === undefined) throw new Error(`message ${String(seq)} has not been sent`);
+    return messageId;
+  };
   return {
     id,
     name,
     path,
-    linkTo: (seq) => {
-      const messageId = messageIds[seq - 1];
-      if (messageId === undefined) throw new Error(`message ${String(seq)} has not been sent`);
-      return `${path}?message=${messageId}`;
+    linkTo: (seq) => `${path}?message=${idOf(seq)}`,
+    pin: async (seq) => {
+      const response = await owner.put(`/api/channels/${id}/pins/${idOf(seq)}`, { headers });
+      expect(response.ok(), await response.text()).toBe(true);
     },
     fillTo: async (last) => {
       for (let inBatch = 0; sent < last; inBatch += 1) {
