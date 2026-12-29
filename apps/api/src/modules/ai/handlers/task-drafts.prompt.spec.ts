@@ -50,7 +50,8 @@ async function sent(root: ThreadMessage, replies: ThreadMessage[] = [], members 
     confirmAccess: () => Promise.resolve(),
     emitDelta: () => undefined,
   });
-  const { messages } = chat.mock.calls[0]![0];
+  const request = chat.mock.calls[0]![0];
+  const messages = typeof request.messages === 'function' ? request.messages() : request.messages;
   expect(messages.map(({ role }) => role)).toEqual(['system', 'user']);
   return { system: messages[0]!.content, user: messages[1]!.content };
 }
