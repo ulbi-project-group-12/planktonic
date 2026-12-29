@@ -226,6 +226,10 @@ the other replica. At the end of the thread the member sees each reply; scrolled
 stays and "1 new reply" leads to it; a growing composer does not cover the last reply. In a
 thread longer than a page the button leaves "Load more replies" free, at 1280 and 375 px.
 
+`tests/unread-two-tabs.multi.spec.ts` (UL-252): the member has two signed-in contexts on different
+replicas. The unread counter grows in both, reading in one clears the other, and closing one keeps
+the member online for the owner; closing the last one shows "Offline" within the watched time.
+
 In CI the `e2e-multi` job runs `pnpm e2e:multi` under the same `e2e-changes` gate as `e2e` and
 uploads `playwright-e2e-multi-artifacts` (report, traces) and prints the stand's container logs
 when it fails. Like `e2e`, it is a required check.

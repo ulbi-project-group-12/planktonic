@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import {
   type BrowserContext,
   errors,
@@ -14,6 +15,7 @@ import {
 import { loginAsSeedUser } from '../support/login.js';
 import { t } from '../support/messages.js';
 import { seedUsers, seedWorkspace } from '../support/seed-users.js';
+import { socketConnected } from '../support/socket.js';
 import {
   bodyOf,
   createChannel,
@@ -35,30 +37,18 @@ const ELSEWHERE_PATH = `/workspaces/${seedWorkspace.slug}/my-work`;
 const MEMBERS_PATH = `/workspaces/${seedWorkspace.slug}/members`;
 
 /**
- * How long the server waits after a user's last socket closed before it says "offline":
- * PRESENCE_OFFLINE_GRACE_MS in packages/contracts/src/presence.ts. The stand has no setting for it.
+ * How long the server waits after a user's last socket closed before it says "offline". Read from
+ * the contract's source (this package does not build the contracts), so the test follows the server.
  */
-const PRESENCE_OFFLINE_GRACE_MS = 10_000;
-
-/**
- * Resolves once the page's socket is accepted: an event sent before that is not for this page. The
- * server's «connect» packet of Socket.IO comes over the transport in use at that moment. Call it
- * before the page loads.
- */
-async function socketConnected(page: Page): Promise<void> {
-  const isConnect = (packet: string) => packet.includes('40{"sid"');
-  await Promise.any([
-    page.waitForResponse(
-      async (response) =>
-        response.url().includes('/socket.io/') && isConnect(await response.text().catch(() => '')),
-    ),
-    page.waitForEvent('websocket').then((socket) =>
-      socket.waitForEvent('framereceived', {
-        predicate: ({ payload }) => isConnect(payload.toString()),
-      }),
-    ),
-  ]);
+function offlineGraceMs(): number {
+  const file = new URL('../../packages/contracts/src/presence.ts', import.meta.url);
+  const match = /PRESENCE_OFFLINE_GRACE_MS = ([\d_]+);/.exec(readFileSync(file, 'utf8'));
+  if (!match?.[1]) throw new Error('PRESENCE_OFFLINE_GRACE_MS is not in the contract source');
+  return Number(match[1].replaceAll('_', ''));
 }
+
+/** Long enough for "offline" to reach the page: the closing of the last tab has to fit in it. */
+const OFFLINE_WATCH_MS = offlineGraceMs() + 3_000;
 
 async function openLive(page: Page, path: string): Promise<void> {
   const connected = socketConnected(page);
@@ -81,7 +71,13 @@ function unreadBadge(page: Page, channel: UnreadChannel, count: number): Locator
 
 /** Any unread badge of the channel, whatever the number. */
 function anyUnreadBadge(page: Page, channel: UnreadChannel): Locator {
-  return sidebarEntry(page, channel).getByText(/unread message/);
+  // The catalog's singular and plural, with any number in place of the sample one.
+  const forms = ['1', '2'].map((count) =>
+    t('layout.sidebar.unreadCount', { count })
+      .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      .replace(count, '\\d+'),
+  );
+  return sidebarEntry(page, channel).getByText(new RegExp(`^(?:${forms.join('|')})$`));
 }
 
 function feedMessage(page: Page, text: string): Locator {
@@ -143,12 +139,10 @@ test('reading in one tab clears the other on another replica, and closing it kee
       await tabA.context.close();
       // Watching from here covers the whole grace period after the close.
       // The outcome is a value, so a failure below leaves no rejected promise behind.
-      const wentOffline = offline
-        .waitFor({ state: 'visible', timeout: PRESENCE_OFFLINE_GRACE_MS + 3_000 })
-        .then(
-          () => 'the member went offline after tab A closed',
-          (error: unknown) => error,
-        );
+      const wentOffline = offline.waitFor({ state: 'visible', timeout: OFFLINE_WATCH_MS }).then(
+        () => 'the member went offline after tab A closed',
+        (error: unknown) => error,
+      );
       await expect(online).toBeVisible();
 
       // Tab B is alive meanwhile, and the owner's page still gets live events.
@@ -168,9 +162,10 @@ test('reading in one tab clears the other on another replica, and closing it kee
     });
 
     await test.step('closing the last tab does take the member offline', async () => {
-      // The control for the step above: this page does show "offline" when it comes.
+      // The control for the step above: this page does show "offline" when it comes, and within
+      // the time watched there.
       await tabB.context.close();
-      await expect(offline).toBeVisible({ timeout: PRESENCE_OFFLINE_GRACE_MS + 15_000 });
+      await expect(offline).toBeVisible({ timeout: OFFLINE_WATCH_MS });
     });
   } finally {
     await Promise.all([...tabs.map(({ context }) => context.close()), ownerContext?.close()]);
