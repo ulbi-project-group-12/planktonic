@@ -13,8 +13,8 @@ export function WorkspaceInviteAction({ workspaceSlug }: { workspaceSlug: string
   if (role !== 'OWNER' && role !== 'ADMIN') return null;
 
   return (
-    <div className="flex flex-col items-center gap-3 self-center">
-      <InviteMemberButton workspaceSlug={workspaceSlug} inviterRole={role} />
+    <div className="flex shrink-0 flex-wrap items-center gap-3 mobile-xl:flex-col mobile-xl:items-end mobile-xl:gap-1">
+      <InviteMemberButton workspaceSlug={workspaceSlug} inviterRole={role} variant="subtle" />
       {/* The only way from the app to the list of links that still work (UL-149). */}
       <Link
         href={routes.workspaceMembers(workspaceSlug)}

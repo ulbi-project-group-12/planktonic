@@ -32,8 +32,16 @@
     }
   },
   "dashboard": {
-    "title": "The {product} workspace page is coming soon",
-    "address": "Address: {slug}"
+    "address": "Address: {slug}",
+    "projects": "Projects",
+    "createProject": "Create project",
+    "createFirst": "Create first project",
+    "emptyTitle": "No projects yet",
+    "emptyHint": "Create the first project to start working.",
+    "notAddedTitle": "You’re not in any project yet",
+    "notAddedHint": "Ask a workspace admin to add you to a project.",
+    "loading": "Loading projects",
+    "loadFailed": "Couldn’t load projects"
   },
   "settings": {
     "title": "Workspace settings",
