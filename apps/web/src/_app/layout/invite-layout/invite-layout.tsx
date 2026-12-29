@@ -13,8 +13,9 @@ import { SessionGate } from '../app-layout';
  * and comes back to the link afterwards. No shell: the visitor is not a member yet.
  *
  * The token must never reach a server in a path or query (UL-477): the link carries it in the
- * fragment, and this layout moves it into local storage before the gate can copy the current
- * address into the login screen's `next`. A layout effect runs before every passive effect of the
+ * fragment, and `keepAddressFragment` moves it into local storage before the router starts. This
+ * layout does the same for a link opened later in the tab, before the gate can copy the current
+ * address into the login screen's `next`: a layout effect runs before every passive effect of the
  * gate below it, so the gate only ever sees the bare `/invite`. The old `/invite/<token>` format
  * is stored the same way and replaced by `/invite` before the gate renders at all.
  */

@@ -3,6 +3,7 @@ import {
   GithubOAuthErrorCodeSchema,
   type GithubOAuthErrorCode,
 } from '@app/contracts';
+import { takeAddressFragment } from '@/shared/config';
 
 export type LinkFragment =
   | { kind: 'ticket'; ticket: string; login: string | null }
@@ -19,8 +20,7 @@ export function takeLinkFragment(
   location: Pick<Location, 'hash' | 'pathname' | 'search'>,
   history?: Pick<History, 'replaceState'>,
 ): LinkFragment {
-  const fragment = location.hash.replace(/^#/, '');
-  if (location.hash) history?.replaceState(null, '', `${location.pathname}${location.search}`);
+  const fragment = takeAddressFragment(location, history);
   const params = new URLSearchParams(fragment);
   const ticket = params.get('ticket');
   if (ticket && GITHUB_OAUTH_TICKET_PATTERN.test(ticket)) {

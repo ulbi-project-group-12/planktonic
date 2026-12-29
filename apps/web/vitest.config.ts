@@ -17,7 +17,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     setupFiles: ['./vitest.setup.ts'],
-    // next.config.test.ts sits beside the config it tests.
-    include: ['src/**/*.test.{ts,tsx}', 'next.config.test.ts'],
+    // The last two sit beside the root files they test.
+    include: ['src/**/*.test.{ts,tsx}', 'next.config.test.ts', 'instrumentation-client.test.ts'],
   },
 });

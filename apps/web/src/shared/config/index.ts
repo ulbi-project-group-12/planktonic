@@ -1,4 +1,5 @@
 export { routes } from './routes';
+export { takeAddressFragment } from './address-fragment';
 export {
   saveVerificationContinuation,
   readVerificationContinuation,

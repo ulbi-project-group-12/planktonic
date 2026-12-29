@@ -1,10 +1,15 @@
 import * as Sentry from '@sentry/nextjs';
+// Not the barrel: this runs before hydration, and the barrel would bring the api client along.
+import { keepAddressFragment } from '@/shared/config/address-fragment';
 import {
   baseInitOptions,
   parseSentryConfig,
   SENTRY_META_NAME,
   SENTRY_TUNNEL_PATH,
 } from '@/shared/lib/sentry';
+
+// Before the router reads the address (UL-932).
+keepAddressFragment(window.location, window.history);
 
 /**
  * Browser-side Sentry (UL-177). Runs before hydration, once the HTML is parsed, so the root

@@ -31,13 +31,14 @@ install and the run.
 - pins the api to `MAIL_TRANSPORT=smtp` against the loopback Mailpit of compose (SMTP on 51025),
   so a mail key in your `.env` never sends a real letter, and tests read the letters back through
   the Mailpit API on 58025 (`support/mailpit.ts`);
-- starts the api, its worker and the web dev server through Playwright's `webServer` management
-  and stops them after the run.
+- starts the api, its worker and the web server (`next dev`, or the built app, see below) through
+  Playwright's `webServer` management and stops them after the run.
 
 CI runs the tests against the built web app (`E2E_WEB=build`), so no test waits for a page to
 compile. `E2E_WEB=build pnpm e2e` does the same here: it builds `apps/web` first (about a minute,
 no hot reload), proxies `/api` and `/socket.io` to the stand's api with `E2E_API_PROXY`, a switch
-for this build only, and starts the standalone server, as the web image does.
+for this build only, and starts the standalone server, as the web image does. Do not combine it
+with `E2E_REUSE_SERVERS=true`: the run would rebuild the app under the server you left running.
 
 If a default port is taken, set `E2E_WEB_PORT` / `E2E_API_PORT`; the run fails fast instead of
 testing whatever already listens there. `E2E_REUSE_SERVERS=true` reuses api and web servers you
