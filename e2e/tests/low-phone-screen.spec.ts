@@ -93,9 +93,11 @@ test.describe('390×844, turned there and back', () => {
     const before = await feed.evaluate(topOf);
 
     const box = await last.boundingBox();
-    if (!box) throw new Error('the last message is not shown');
+    const feedBox = await feed.boundingBox();
+    if (!box || !feedBox) throw new Error('the last message is not shown');
     const cdp = await page.context().newCDPSession(page);
-    const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    // Beside the text: a long press on it would start a selection of the browser's.
+    const point = { x: feedBox.x + feedBox.width - 24, y: box.y + box.height / 2 };
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
     await channel.fillTo(MESSAGES + 10);
     await expect(page.getByRole('button', { name: /^10 new messages$/ })).toBeVisible();
