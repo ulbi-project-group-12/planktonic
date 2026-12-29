@@ -13,7 +13,10 @@ export interface ChecklistItemRow {
 const itemSelect = { id: true, text: true, done: true, position: true } as const;
 
 export type AddChecklistItemResult =
-  { status: 'added'; item: ChecklistItemRow } | { status: 'task_not_found' } | { status: 'full' };
+  | { status: 'added'; item: ChecklistItemRow }
+  | { status: 'task_not_found' }
+  | { status: 'full' }
+  | { status: 'key_reused' };
 
 /** Prisma access for task checklists (UL-281, STACK §3.1). */
 @Injectable()
@@ -37,8 +40,17 @@ export class ChecklistRepository {
    * Appends an item after the current last one. The task row lock serializes concurrent appends,
    * so two of them can neither compute the same key nor push the list past its limit; the unique
    * `(task_id, position)` index stays the database's guard should that invariant ever break.
+   *
+   * A repeat with the client's key (UL-592) gets the stored item, also on a full list. One lookup is
+   * enough: it runs under the lock, so of two simultaneous requests the second sees the item of the
+   * first, and the unique `(task_id, client_request_id)` index is a guard as well.
    */
-  addItem(projectId: string, number: number, text: string): Promise<AddChecklistItemResult> {
+  addItem(
+    projectId: string,
+    number: number,
+    text: string,
+    key?: { clientRequestId: string; clientRequestHash: string },
+  ): Promise<AddChecklistItemResult> {
     return this.prisma.$transaction(async (tx) => {
       const [task] = await tx.$queryRaw<{ id: string }[]>`
         SELECT id FROM tasks
@@ -46,6 +58,21 @@ export class ChecklistRepository {
         FOR UPDATE
       `;
       if (!task) return { status: 'task_not_found' };
+
+      if (key) {
+        const stored = await tx.checklistItem.findUnique({
+          where: {
+            taskId_clientRequestId: { taskId: task.id, clientRequestId: key.clientRequestId },
+          },
+          select: { ...itemSelect, clientRequestHash: true },
+        });
+        if (stored) {
+          const { clientRequestHash, ...item } = stored;
+          return clientRequestHash === key.clientRequestHash
+            ? { status: 'added', item }
+            : { status: 'key_reused' };
+        }
+      }
 
       const count = await tx.checklistItem.count({ where: { taskId: task.id } });
       if (count >= CHECKLIST_MAX_ITEMS) return { status: 'full' };
@@ -60,6 +87,7 @@ export class ChecklistRepository {
           taskId: task.id,
           text,
           position: generateKeyBetween(last?.position ?? null, null),
+          ...key,
         },
         select: itemSelect,
       });

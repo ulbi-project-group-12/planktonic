@@ -1,39 +1,52 @@
 import { useRef, useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { type Query, useMutation, useQueryClient } from '@tanstack/react-query';
 import type { ChecklistItem, TaskResponse } from '@app/contracts';
 import { taskKeys } from '@/entities/task';
 import {
   assertNotedSession,
   getSessionStamp,
   hasApiStatus,
+  isAnswerLost,
   noteSessionStamp,
   taskChecklistAdd,
   taskChecklistDelete,
   taskChecklistUpdate,
 } from '@/shared/api';
+import { uuidv7 } from '@/shared/lib';
 
 /**
  * One checklist change. `add` carries a client id for its optimistic row: the row is on the card
- * before the server answers and is swapped for the server's item afterwards.
+ * before the server answers and is swapped for the server's item afterwards. `clientRequestId` is
+ * the server's key of the item (UL-592): every try sends the same one, so an add whose answer was
+ * lost makes no second item. `mayBeStored`: an earlier try got no clear answer.
  */
 export type ChecklistAction =
-  | { kind: 'add'; clientId: string; text: string }
+  | { kind: 'add'; clientId: string; clientRequestId: string; text: string; mayBeStored?: boolean }
   | { kind: 'mark'; item: ChecklistItem; done: boolean }
   | { kind: 'delete'; item: ChecklistItem };
 
 /**
  * The last failed change, kept for the banner: its card change is already rolled back and the
  * task is being read again. `retryable` is false for answers a repeat cannot change (400, 403,
- * 404), the same rule as the task field edits (UL-277).
+ * 404), the same rule as the task field edits (UL-277). `mayBeStored` is true for an add that some
+ * try may have made.
  */
 export interface ChecklistFailure {
   action: ChecklistAction;
   error: unknown;
   retryable: boolean;
+  mayBeStored: boolean;
 }
 
 function isRetryable(error: unknown): boolean {
   return ![400, 403, 404].some((status) => hasApiStatus(error, status));
+}
+
+function mayBeStored(action: ChecklistAction, error: unknown): boolean {
+  if (action.kind !== 'add') return false;
+  if (isAnswerLost(error)) return true;
+  // The api looks for the key before anything a 409 is about: this one says the item is not there.
+  return action.mayBeStored === true && !hasApiStatus(error, 409);
 }
 
 /** Whether a row is still the optimistic copy of an add in flight. */
@@ -61,6 +74,12 @@ function itemsOf(task: TaskResponse): ChecklistItem[] {
   return task.checklist ?? [];
 }
 
+/**
+ * The tasks to read again when their last checklist change has settled: a change failed, or cancelled
+ * a read that was under way. Outside the hook, for the changes go on when the page is left.
+ */
+const owedReads = new WeakSet<Query>();
+
 interface UseTaskChecklistOptions {
   workspaceSlug: string;
   projectKey: string;
@@ -70,7 +89,7 @@ interface UseTaskChecklistOptions {
 /**
  * The checklist block's changes (UL-281), following the task field edits of UL-277: every change
  * shows on the card at once (an optimistic update of the task detail cache), a failure rolls
- * exactly that change back, reads the task again and waits in `failure` for «Retry» or a dismiss.
+ * exactly that change back, has the task read again and waits in `failure` for «Retry» or a dismiss.
  * Changes never touch the task's `version`, so they run alongside a field edit without a 409.
  */
 export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTaskChecklistOptions) {
@@ -92,11 +111,43 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
     );
   };
 
+  const mutationKey = ['task-checklist', ...detailKey];
+
+  const oweRead = () => {
+    const query = queryClient.getQueryCache().find({ queryKey: detailKey });
+    if (query) owedReads.add(query);
+  };
+
+  /**
+   * Stops the read under way. It may have left before the change reached the server, and would land
+   * after it: a stored item would vanish from the card, a mark or a deleted row come back.
+   *
+   * A task marked stale is owed a read too: writing the change to the card clears that mark.
+   */
+  const stopRead = async () => {
+    const reads = queryClient.getQueryCache().findAll({ queryKey: detailKey });
+    if (reads.some(({ state }) => state.fetchStatus !== 'idle' || state.isInvalidated)) oweRead();
+    await queryClient.cancelQueries({ queryKey: detailKey });
+  };
+
+  /** One read after the last of the changes asked for: any earlier one could miss the next. */
+  const readWhenDone = () => {
+    // The change that settles is still counted.
+    if (queryClient.isMutating({ mutationKey }) > 1) return;
+    const query = queryClient.getQueryCache().find({ queryKey: detailKey });
+    if (query && owedReads.delete(query)) {
+      void queryClient.invalidateQueries({ queryKey: detailKey });
+    }
+  };
+
   const send = async (action: ChecklistAction): Promise<ChecklistItem | null> => {
     assertNotedSession(action);
     switch (action.kind) {
       case 'add':
-        return taskChecklistAdd(workspaceSlug, projectKey, taskKey, { text: action.text });
+        return taskChecklistAdd(workspaceSlug, projectKey, taskKey, {
+          text: action.text,
+          clientRequestId: action.clientRequestId,
+        });
       case 'mark':
         return taskChecklistUpdate(workspaceSlug, projectKey, taskKey, action.item.id, {
           done: action.done,
@@ -114,6 +165,7 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
   };
 
   const mutation = useMutation({
+    mutationKey,
     mutationFn: send,
     // Not the client's `always`: without a network the changes wait on the card and leave in order
     // when it is back. Failed at once, only the last could be repeated (`failure` holds one), and the
@@ -126,7 +178,7 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
     onMutate: async (action) => {
       const session = noteSessionStamp(action);
       // A refetch in flight would land after the optimistic change and wipe it from the card.
-      await queryClient.cancelQueries({ queryKey: detailKey });
+      await stopRead();
       // The session ended during the wait: the card is the next person's, nothing will be sent.
       if (session !== getSessionStamp()) return { session };
       if (action.kind === 'add') {
@@ -147,6 +199,8 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
     },
     onSuccess: async (item, action, { session }) => {
       if (session !== getSessionStamp()) return;
+      await stopRead();
+      if (session !== getSessionStamp()) return;
       if (action.kind === 'add' && item) {
         // A refetch that landed meanwhile may already carry the item, or may have dropped the
         // optimistic row with a snapshot from before the insert: keep exactly one copy either way.
@@ -161,14 +215,7 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
         if (isSuperseded(action)) return;
         updateItems((items) => items.map((row) => (row.id === item.id ? item : row)));
       } else if (action.kind === 'delete') {
-        // A read that started before the server deleted the row (the refetch after another
-        // change failed) may have put it back, or still be on its way: drop it again and read
-        // the task once more after the deletion.
-        if (queryClient.isFetching({ queryKey: detailKey }) > 0) {
-          await queryClient.cancelQueries({ queryKey: detailKey });
-          if (session !== getSessionStamp()) return;
-          void queryClient.invalidateQueries({ queryKey: detailKey });
-        }
+        // A read that landed before the server deleted the row may have put it back.
         updateItems((items) => items.filter((row) => row.id !== action.item.id));
       }
     },
@@ -195,13 +242,19 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
             : inDisplayOrder([...items, action.item]),
         );
       }
-      setFailure({ action, error, retryable: isRetryable(error) });
-      void queryClient.invalidateQueries({ queryKey: detailKey });
+      setFailure({
+        action,
+        error,
+        retryable: isRetryable(error),
+        mayBeStored: mayBeStored(action, error),
+      });
+      oweRead();
     },
-    onSettled: (_item, _error, action) => {
+    onSettled: (_item, _error, action, context) => {
       if (action.kind === 'mark' && !isSuperseded(action)) {
         latestMarksRef.current.delete(action.item.id);
       }
+      if (context?.session === getSessionStamp()) readWhenDone();
     },
   });
 
@@ -210,7 +263,7 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
   return {
     failure,
     add: (text: string) => {
-      mutate({ kind: 'add', clientId: newClientId(), text });
+      mutate({ kind: 'add', clientId: newClientId(), clientRequestId: uuidv7(), text });
     },
     mark: (item: ChecklistItem, done: boolean) => {
       mutate({ kind: 'mark', item, done });
@@ -218,12 +271,12 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
     remove: (item: ChecklistItem) => {
       mutate({ kind: 'delete', item });
     },
-    /** Repeats the failed change; an add gets a fresh row, the old one is already gone. */
+    /** Repeats the failed change; an add gets a fresh row, the old one is already gone, and keeps its key. */
     retry: () => {
       if (!failure) return;
-      const { action } = failure;
+      const { action, mayBeStored } = failure;
       setFailure(null);
-      mutate(action.kind === 'add' ? { ...action, clientId: newClientId() } : action);
+      mutate(action.kind === 'add' ? { ...action, clientId: newClientId(), mayBeStored } : action);
     },
     dismiss: () => {
       setFailure(null);

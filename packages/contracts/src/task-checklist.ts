@@ -33,9 +33,17 @@ export const ChecklistItemSchema = z.object({
 
 export type ChecklistItem = z.infer<typeof ChecklistItemSchema>;
 
-/** Body of `POST /workspaces/:slug/projects/:key/tasks/:taskKey/checklist`: appends one item. */
+/**
+ * Body of `POST /workspaces/:slug/projects/:key/tasks/:taskKey/checklist`: appends one item.
+ *
+ * `clientRequestId` makes the call idempotent (UL-592): a repeat with the same id and text returns
+ * the item made by the first call, as it is now, and the same id with another text is refused
+ * (`409 task.checklist_client_request_id_reused`). The id counts within the task. Without it, or
+ * with `null`, which generated clients may send for an unset field, every call adds a new item.
+ */
 export const CreateChecklistItemRequestSchema = z.strictObject({
   text: ChecklistItemTextSchema,
+  clientRequestId: z.uuid().nullish(),
 });
 
 export type CreateChecklistItemRequest = z.infer<typeof CreateChecklistItemRequestSchema>;

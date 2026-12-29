@@ -198,6 +198,8 @@ export const ERROR_MESSAGES = {
   'task.source_message_forbidden': 'Task creation from this message is forbidden',
   'task.checklist_item_not_found': 'Checklist item not found',
   'task.checklist_full': 'The checklist has reached its item limit',
+  'task.checklist_client_request_id_reused':
+    'clientRequestId was already used to add a checklist item with another text',
   'task.column_not_in_project': 'The column does not belong to the project of the task',
   'task.assignee_not_member': 'The assignee must be a member of the project',
   'task.link_message_forbidden': 'Linking this message to the task is forbidden',

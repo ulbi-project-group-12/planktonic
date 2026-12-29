@@ -1,5 +1,10 @@
+import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { type ChecklistItem, ChecklistItemSchema } from '@app/contracts';
+import {
+  type ChecklistItem,
+  ChecklistItemSchema,
+  type CreateChecklistItemRequest,
+} from '@app/contracts';
 import { AccessService } from '../../core/access/access.service.js';
 import { apiError } from '../../core/errors/api-error.js';
 import { ChecklistRepository } from './checklist.repository.js';
@@ -45,17 +50,35 @@ export class ChecklistService {
     return { projectId: project.id, number };
   }
 
+  /**
+   * Appends an item, idempotently on `(task, clientRequestId)` when the client sends the key
+   * (UL-592): a repeat gets the item of the first call, as it is now. The same key with another text
+   * is a 409, not the stored item: otherwise the new text would be dropped without a word.
+   */
   async addItem(
     slug: string,
     key: string,
     taskKey: string,
-    text: string,
+    { text, clientRequestId }: CreateChecklistItemRequest,
     userId: string,
   ): Promise<ChecklistItem> {
     const { projectId, number } = await this.requireWritableTask(slug, key, taskKey, userId);
-    const result = await this.checklist.addItem(projectId, number, text);
+    const result = await this.checklist.addItem(
+      projectId,
+      number,
+      text,
+      clientRequestId == null
+        ? undefined
+        : {
+            clientRequestId,
+            clientRequestHash: createHash('sha256').update(text).digest('hex'),
+          },
+    );
     if (result.status === 'task_not_found') throw apiError(404, 'task.not_found');
     if (result.status === 'full') throw apiError(409, 'task.checklist_full');
+    if (result.status === 'key_reused') {
+      throw apiError(409, 'task.checklist_client_request_id_reused');
+    }
     return ChecklistItemSchema.parse(result.item);
   }
 

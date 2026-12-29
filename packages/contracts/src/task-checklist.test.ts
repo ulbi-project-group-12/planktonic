@@ -26,6 +26,17 @@ describe('CreateChecklistItemRequestSchema', () => {
     expect(CreateChecklistItemRequestSchema.safeParse(body).success).toBe(false);
   });
 
+  it('takes a request key, or none from older clients (UL-592)', () => {
+    const body = { text: 'a', clientRequestId: '7c9e6679-7425-40de-944b-e07fc1f90ae7' };
+    expect(CreateChecklistItemRequestSchema.parse(body)).toEqual(body);
+    expect(
+      CreateChecklistItemRequestSchema.safeParse({ ...body, clientRequestId: null }).success,
+    ).toBe(true);
+    expect(
+      CreateChecklistItemRequestSchema.safeParse({ ...body, clientRequestId: 'me' }).success,
+    ).toBe(false);
+  });
+
   it('accepts text at the limit', () => {
     const text = 'x'.repeat(CHECKLIST_ITEM_TEXT_MAX_LENGTH);
     expect(CreateChecklistItemRequestSchema.parse({ text })).toEqual({ text });
