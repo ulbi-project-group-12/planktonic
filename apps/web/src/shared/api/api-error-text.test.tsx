@@ -1,12 +1,15 @@
 import { ERROR_CODES } from '@app/contracts';
+import { onlineManager } from '@tanstack/react-query';
 import { renderHook } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import type { Locale } from '../i18n';
 import { messages } from '../i18n/messages';
 import { IntlTestProvider } from '../lib/testing';
 import { useApiErrorText } from './api-error-text';
-import { ApiError } from './http-client';
+import { ApiError, RequestTimeoutError, SessionRefreshError } from './http-client';
+
+const SERVER_FAILED = 'The server answered with an error. Try again a little later.';
 
 function errorText(locale: Locale) {
   const wrapper = ({ children }: { children: ReactNode }) => (
@@ -50,8 +53,24 @@ describe('useApiErrorText', () => {
     const t = errorText('en');
     expect(t({ code: 'future.code', message: 'Server text' })).toBe('Server text');
     expect(t({ code: 'future.code' }, 'invite.not_found')).toBe('Invitation not found');
-    expect(t(new Error('network'))).toBe(
-      'The server answered with an error. Try again a little later.',
+    expect(t(new ApiError(500, 'not json'))).toBe(SERVER_FAILED);
+  });
+
+  it('asks to check the connection when the api has not answered', () => {
+    const t = errorText('en');
+    const network = 'Check your internet connection and try again.';
+    expect(t(new TypeError('Failed to fetch'))).toBe(network);
+    expect(t(new RequestTimeoutError(), 'project.create_forbidden')).toBe(network);
+    expect(errorText('ru')(new TypeError('Failed to fetch'))).toBe(
+      'Проверьте подключение к сети и попробуйте ещё раз.',
     );
+
+    // The refresh of the session got no usable answer: the network is to blame only when offline.
+    expect(t(new SessionRefreshError())).toBe(SERVER_FAILED);
+    onTestFinished(() => {
+      onlineManager.setOnline(true);
+    });
+    onlineManager.setOnline(false);
+    expect(t(new SessionRefreshError())).toBe(network);
   });
 });

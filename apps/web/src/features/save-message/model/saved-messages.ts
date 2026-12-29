@@ -75,6 +75,25 @@ function inOrder<T>(queryClient: QueryClient, key: string, request: () => Promis
   return next;
 }
 
+/** The toggles of one message still on their way. */
+interface PendingMark {
+  count: number;
+  /** What the server holds as far as is known: the mark to show if the last toggle fails. */
+  confirmed: boolean;
+  last: SaveToggle;
+}
+
+const pendingMarks = new WeakMap<QueryClient, Map<string, PendingMark>>();
+
+function pendingMarksOf(queryClient: QueryClient): Map<string, PendingMark> {
+  let marks = pendingMarks.get(queryClient);
+  if (marks === undefined) {
+    marks = new Map();
+    pendingMarks.set(queryClient, marks);
+  }
+  return marks;
+}
+
 export interface SaveToggle {
   channelId: string;
   messageId: string;
@@ -82,7 +101,8 @@ export interface SaveToggle {
 }
 
 /**
- * Saves or removes a message. The mark flips at once and rolls back if the request fails; the
+ * Saves or removes a message. The mark flips at once and rolls back if the request fails, that mark
+ * only: toggles of other messages, or a later one of the same message, may still be on their way. The
  * channel's ids and the workspace's "Saved" list are refetched after either outcome.
  */
 export function useToggleSavedMessage() {
@@ -103,20 +123,37 @@ export function useToggleSavedMessage() {
       const queryKey = getSavedMessageListInChannelQueryKey(channelId);
       await queryClient.cancelQueries({ queryKey });
       // The session ended during the wait: the list is the next person's, nothing will be sent.
-      if (session !== getSessionStamp()) return { previous: undefined, session };
-      const previous = queryClient.getQueryData<ChannelSavedMessageIdsResponse>(queryKey);
+      if (session !== getSessionStamp()) return { session };
+      const cached = queryClient.getQueryData<ChannelSavedMessageIdsResponse>(queryKey);
       // Without a cached list (the channel was never opened, e.g. "Remove" on the Saved page)
       // there is nothing to flip: writing one would claim the channel has no other saves.
-      if (previous !== undefined) setSaved(queryClient, channelId, messageId, saved);
-      return { previous, session };
+      if (cached === undefined) return { session };
+      const marks = pendingMarksOf(queryClient);
+      const markKey = `${session}:${channelId}:${messageId}`;
+      const mark = marks.get(markKey) ?? {
+        count: 0,
+        confirmed: cached.messageIds.includes(messageId),
+        last: variables,
+      };
+      mark.count += 1;
+      mark.last = variables;
+      marks.set(markKey, mark);
+      setSaved(queryClient, channelId, messageId, saved);
+      return { session, mark, markKey };
     },
-    onError: (_error, { channelId }, context) => {
+    onSuccess: (_data, { saved }, context) => {
+      if (context.mark) context.mark.confirmed = saved;
+    },
+    onError: (_error, variables, context) => {
       // The list is personal: an ended session's copy must not come back.
-      if (context?.previous !== undefined && context.session === getSessionStamp()) {
-        queryClient.setQueryData(getSavedMessageListInChannelQueryKey(channelId), context.previous);
-      }
+      if (context?.mark?.last !== variables || context.session !== getSessionStamp()) return;
+      setSaved(queryClient, variables.channelId, variables.messageId, context.mark.confirmed);
     },
-    onSettled: (_data, _error, { channelId }) => {
+    onSettled: (_data, _error, { channelId }, context) => {
+      if (context?.mark) {
+        context.mark.count -= 1;
+        if (context.mark.count === 0) pendingMarksOf(queryClient).delete(context.markKey);
+      }
       void queryClient.invalidateQueries({
         queryKey: getSavedMessageListInChannelQueryKey(channelId),
       });

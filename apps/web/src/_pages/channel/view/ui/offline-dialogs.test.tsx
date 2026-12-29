@@ -16,6 +16,8 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ replace }) }));
 
 const CHANNEL = '00000000-0000-7000-8000-000000000001';
 
+const NETWORK = 'Check your internet connection and try again.';
+
 const message: MessageResponse = {
   id: '00000000-0000-7000-8000-000000000101',
   seq: '1',
@@ -117,7 +119,7 @@ describe('a window of the channel confirmed without a network (UL-843)', () => {
       await user.click(dialog.getByRole('button', { name: 'Reschedule' }));
 
       await waitFor(() => {
-        expect(time).toHaveAccessibleDescription(/\S/);
+        expect(time).toHaveAccessibleDescription(expect.stringContaining(NETWORK));
         expect(dialog.getByRole('button', { name: 'Cancel' })).toBeEnabled();
       });
       expect(time).toHaveValue('2027-03-05T18:30');
@@ -138,6 +140,7 @@ describe('a window of the channel confirmed without a network (UL-843)', () => {
         await user.click(screen.getByRole('button', { name }));
 
         expect(await screen.findByText('That did not work')).toBeInTheDocument();
+        expect(screen.getByText(NETWORK)).toBeInTheDocument();
         await waitFor(() => {
           expect(screen.getByRole('button', { name })).toBeEnabled();
         });

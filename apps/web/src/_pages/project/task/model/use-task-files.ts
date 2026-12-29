@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useRef } from 'react';
 import type { TaskFile, TaskResponse } from '@app/contracts';
 import { taskKeys } from '@/entities/task';
 import {
@@ -29,6 +30,10 @@ function filesOf(task: TaskResponse): TaskFile[] {
 export function useTaskFiles({ workspaceSlug, projectKey, taskKey }: UseTaskFilesOptions) {
   const queryClient = useQueryClient();
   const detailKey = taskKeys.detail(workspaceSlug, projectKey, taskKey);
+
+  // Every file seen on the card, in its order: a row put back finds its place by it, also while others
+  // are being detached.
+  const orderRef = useRef<string[]>([]);
 
   const updateFiles = (next: (files: TaskFile[]) => TaskFile[]) => {
     queryClient.setQueryData<TaskResponse>(detailKey, (task) =>
@@ -76,17 +81,21 @@ export function useTaskFiles({ workspaceSlug, projectKey, taskKey }: UseTaskFile
       if (session !== getSessionStamp()) return undefined;
       const files = queryClient.getQueryData<TaskResponse>(detailKey)?.files ?? [];
       updateFiles((current) => current.filter((item) => item.id !== fileId));
-      const index = files.findIndex((item) => item.id === fileId);
-      const file = files[index];
-      return file && { file, index };
+      const order = orderRef.current;
+      order.push(...files.map((item) => item.id).filter((id) => !order.includes(id)));
+      return files.find((item) => item.id === fileId);
     },
     // No answer from the server: the row is back at once, for the read below waits for the network.
     onError: (error, { session }, detached) => {
       if (!detached || session !== getSessionStamp() || isApiError(error)) return;
-      const { file, index } = detached;
-      updateFiles((files) =>
-        files.some((item) => item.id === file.id) ? files : files.toSpliced(index, 0, file),
-      );
+      const order = orderRef.current;
+      const before = order.slice(0, order.indexOf(detached.id));
+      updateFiles((files) => {
+        // A read may have brought it back already.
+        if (files.some((item) => item.id === detached.id)) return files;
+        const index = files.findLastIndex((item) => before.includes(item.id)) + 1;
+        return files.toSpliced(index, 0, detached);
+      });
     },
     // Success or failure, the card rereads the server: the row stays gone when the commit
     // happened and comes back when the detach never did.

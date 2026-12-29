@@ -166,6 +166,84 @@ describe('TaskFiles', () => {
     expect(await network.comeBack()).toEqual([]);
   });
 
+  it.each([
+    ['the first one fails first', [0, 1]],
+    ['the second one fails first', [1, 0]],
+  ])('keeps the order of two files that could not be detached: %s (UL-843)', async (_n, order) => {
+    const files = [
+      FILE_PDF,
+      FILE_TXT,
+      { ...FILE_TXT, id: `${FILE_TXT.id.slice(0, -1)}9`, name: 'z' },
+    ];
+    useTaskApi(files);
+    const user = userEvent.setup();
+    renderWithApi(view(), { locale: 'ru' });
+    const block = await findFilesBlock();
+    const rows = () =>
+      block.queryAllByRole('button', { name: /^Скачать/ }).map((row) => row.ariaLabel);
+    const all = ['Скачать spec.pdf', 'Скачать notes.txt', 'Скачать z'];
+    expect(rows()).toEqual(all);
+
+    const fail = new Map<string, () => void>();
+    server.use(
+      http.get(TASK_PATH, () => new Promise<never>(() => undefined)),
+      http.delete(`${FILES_PATH}/:fileId`, async ({ params }) => {
+        await new Promise<void>((resolve) => fail.set(String(params.fileId), resolve));
+        return HttpResponse.error();
+      }),
+    );
+    await user.click(block.getByRole('button', { name: 'Открепить spec.pdf' }));
+    await user.click(block.getByRole('button', { name: 'Открепить notes.txt' }));
+    await waitFor(() => {
+      expect(fail.size).toBe(2);
+    });
+    expect(rows()).toEqual(['Скачать z']);
+    for (const [step, index] of order.entries()) {
+      fail.get(files[index]!.id)!();
+      await waitFor(() => {
+        expect(rows()).toHaveLength(step + 2);
+      });
+    }
+    expect(rows()).toEqual(all);
+  });
+
+  it('does not list a file twice when a read has brought it back before the detach failed', async () => {
+    useTaskApi([FILE_PDF, FILE_TXT]);
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(
+      <>
+        {view()}
+        <Toaster />
+      </>,
+      { locale: 'ru' },
+    );
+    const block = await findFilesBlock();
+    let fail: (() => void) | undefined;
+    server.use(
+      http.delete(`${FILES_PATH}/:fileId`, async () => {
+        await new Promise<void>((resolve) => {
+          fail = resolve;
+        });
+        return HttpResponse.error();
+      }),
+    );
+    await user.click(block.getByRole('button', { name: 'Открепить spec.pdf' }));
+    await waitFor(() => {
+      expect(fail).toBeDefined();
+    });
+    expect(block.queryByRole('button', { name: 'Скачать spec.pdf' })).not.toBeInTheDocument();
+    await queryClient.invalidateQueries();
+    expect(await block.findByRole('button', { name: 'Скачать spec.pdf' })).toBeInTheDocument();
+    // No later read may tidy up after a double row.
+    server.use(http.get(TASK_PATH, () => new Promise<never>(() => undefined)));
+    fail?.();
+
+    expect(
+      await screen.findByText('Проверьте подключение к сети и попробуйте ещё раз.'),
+    ).toBeInTheDocument();
+    expect(block.getAllByRole('button', { name: 'Скачать spec.pdf' })).toHaveLength(1);
+  });
+
   it('uploads a picked file and attaches it to the task', async () => {
     const api = useTaskApi();
     const fileId = '00000000-0000-7000-8000-00000000000f';

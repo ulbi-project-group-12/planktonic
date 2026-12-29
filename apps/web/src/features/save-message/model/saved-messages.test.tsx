@@ -7,6 +7,7 @@ import { createQueryClient, getSavedMessageListInChannelQueryKey } from '@/share
 import { server } from '@/shared/api-mocks-node';
 import { useSavedMessageIds, useToggleSavedMessage } from './saved-messages';
 import {
+  goOffline,
   holdAnswer,
   holdCancelQueries,
   leaveFromAnotherTab,
@@ -139,6 +140,110 @@ describe('saved messages (UL-250)', () => {
       expect(result.current.toggle.isError).toBe(true);
     });
     expect(result.current.ids.has(SAVED)).toBe(true);
+  });
+});
+
+describe('several toggles without a network (UL-843)', () => {
+  const setup = () => {
+    const { wrapper, queryClient } = wrapperWith();
+    const key = getSavedMessageListInChannelQueryKey(CHANNEL);
+    queryClient.setQueryData(key, { messageIds: [SAVED] });
+    const { result } = renderHook(() => useToggleSavedMessage(), { wrapper });
+    const toggle = (messageId: string, saved: boolean) =>
+      result.current.mutateAsync({ channelId: CHANNEL, messageId, saved });
+    const marks = () =>
+      queryClient.getQueryData<{ messageIds: string[] }>(key)?.messageIds.toSorted();
+    const read = (messageIds: string[]) => {
+      queryClient.setQueryData(key, { messageIds });
+    };
+    return { toggle, marks, read };
+  };
+
+  it.each([
+    [
+      'saved and removed again',
+      [
+        [OTHER, true],
+        [OTHER, false],
+      ],
+    ],
+    [
+      'removed and saved again',
+      [
+        [SAVED, false],
+        [SAVED, true],
+      ],
+    ],
+    [
+      'saved and another one removed',
+      [
+        [OTHER, true],
+        [SAVED, false],
+      ],
+    ],
+  ] as const)('puts every mark back: a message %s', async (_name, toggles) => {
+    const { toggle, marks } = setup();
+    goOffline(server);
+    const results = await Promise.allSettled(toggles.map(([id, saved]) => toggle(id, saved)));
+
+    expect(results.map(({ status }) => status)).toEqual(['rejected', 'rejected']);
+    expect(marks()).toEqual([SAVED]);
+  });
+
+  it('goes back to the save that has reached the server', async () => {
+    const { toggle, marks } = setup();
+    server.use(
+      http.put(
+        `*/api/channels/${CHANNEL}/messages/${OTHER}/saved`,
+        () => new HttpResponse(null, { status: 204 }),
+      ),
+      http.delete(`*/api/channels/${CHANNEL}/messages/${OTHER}/saved`, () => HttpResponse.error()),
+    );
+    await Promise.allSettled([toggle(OTHER, true), toggle(OTHER, false)]);
+    expect(marks()).toEqual([SAVED, OTHER]);
+  });
+
+  it('keeps the mark of a later toggle that is still on its way', async () => {
+    const { toggle, marks } = setup();
+    const held = holdAnswer(() => new HttpResponse(null, { status: 204 }));
+    server.use(
+      http.put(`*/api/channels/${CHANNEL}/messages/${OTHER}/saved`, () => HttpResponse.error()),
+      http.delete(`*/api/channels/${CHANNEL}/messages/${SAVED}/saved`, held.handler),
+    );
+    const failed = toggle(OTHER, true);
+    const removed = toggle(SAVED, false);
+    await expect(failed).rejects.toThrow();
+    expect(marks()).toEqual([]);
+    held.answer();
+    await removed;
+  });
+
+  it('keeps the last of three toggles of one message while it is on its way', async () => {
+    const { toggle, marks } = setup();
+    const held = holdAnswer(() => new HttpResponse(null, { status: 204 }));
+    server.use(
+      http.put(`*/api/channels/${CHANNEL}/messages/${OTHER}/saved`, () => HttpResponse.error(), {
+        once: true,
+      }),
+      http.put(`*/api/channels/${CHANNEL}/messages/${OTHER}/saved`, held.handler),
+      http.delete(`*/api/channels/${CHANNEL}/messages/${OTHER}/saved`, () => HttpResponse.error()),
+    );
+    const failed = Promise.allSettled([toggle(OTHER, true), toggle(OTHER, false)]);
+    const last = toggle(OTHER, true);
+    await failed;
+    expect(marks()).toEqual([SAVED, OTHER]);
+    held.answer();
+    await last;
+  });
+
+  it('goes back to what a later read has shown, not to the mark before an older failure', async () => {
+    const { toggle, marks, read } = setup();
+    goOffline(server);
+    await expect(toggle(OTHER, true)).rejects.toThrow();
+    // Saved in another tab meanwhile.
+    read([SAVED, OTHER]);
+    await expect(toggle(OTHER, false)).rejects.toThrow();
+    expect(marks()).toEqual([SAVED, OTHER]);
   });
 });
 
