@@ -18,8 +18,9 @@ import {
   AiModelUnavailableError,
   AiTokensSpentError,
   classifyAiFailure,
-  hasUnknownUsage,
+  isUnmetered,
   rootOf,
+  spentTokens,
 } from './ai-failure.js';
 import type { AiModelBreaker, BreakerPass } from './ai-model-breaker.js';
 import {
@@ -210,6 +211,7 @@ describe('AiModelChain: a bad answer', () => {
 });
 
 describe('AiModelChain: an answer without usage (UL-386)', () => {
+  const told = (error: unknown) => isUnmetered(spentTokens(error));
   const free = (model: string) => new AiResponseInvalidError('not_json', model, 0, 0);
   const brokenOff = new AiTokensSpentError('one', 0, 0, { cause: down() });
 
@@ -230,7 +232,7 @@ describe('AiModelChain: an answer without usage (UL-386)', () => {
   ])('is told with the failure of the next model: %s', async (_name, first, second) => {
     const { ask } = setup(['one', 'two'], [first, second]);
     const error = await ask().catch((caught: unknown) => caught);
-    expect(hasUnknownUsage(error)).toBe(true);
+    expect(told(error)).toBe(true);
   });
 
   it('keeps what the failure says: a bad answer is never paid for again', async () => {
@@ -250,7 +252,7 @@ describe('AiModelChain: an answer without usage (UL-386)', () => {
     const { ask } = setup(['one', 'two'], [invalid('one'), 'ok']);
     expect(await ask()).not.toHaveProperty('unmetered');
     const failed = setup(['one', 'two'], [invalid('one'), down()]);
-    expect(hasUnknownUsage(await failed.ask().catch((caught: unknown) => caught))).toBe(false);
+    expect(told(await failed.ask().catch((caught: unknown) => caught))).toBe(false);
   });
 });
 
@@ -439,6 +441,8 @@ describe('AiModelChain: the limit of each call', () => {
     const error = await ask(undefined, 0, undefined, used).catch((caught: unknown) => caught);
 
     expect(classifyAiFailure(error)).toEqual({ code: 'ai.provider_timeout', retryable: true });
+    // Nothing was sent, so nothing is held for it (UL-386).
+    expect(spentTokens(error)).toEqual({ model: null, tokensIn: 0, tokensOut: 0 });
     expect(asked()).toEqual([]);
     expect(breaker.enter).not.toHaveBeenCalled();
   });

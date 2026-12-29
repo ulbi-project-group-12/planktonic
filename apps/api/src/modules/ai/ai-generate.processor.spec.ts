@@ -1107,6 +1107,60 @@ describe('AiGenerateProcessor and the token budget (UL-386)', () => {
     expect(budget.calls).toEqual([]);
   });
 
+  it('keeps the tokens of an answer after a cancel when they could not be added at once', async () => {
+    let answer!: () => void;
+    const { processor, job, budget, cancel, repository, state } = budgeted(
+      () =>
+        new Promise((resolve) => {
+          answer = () => {
+            resolve({ result, model: 'm', tokensIn: 10, tokensOut: 5 });
+          };
+        }),
+    );
+    repository.recordLateTokens.mockRejectedValueOnce(new Error('database is away'));
+    await processor.onApplicationBootstrap();
+    const outcome = processor.process(job(), 't');
+    await vi.advanceTimersByTimeAsync(0);
+    state.status = 'CANCELLED';
+    cancel.send('request-1');
+    answer();
+
+    await expect(outcome).resolves.toBe('CANCELLED');
+    expect(budget.calls).toEqual(['settle request-1 15']);
+  });
+
+  it('counts a whole reservation in the row when Redis does not keep it', async () => {
+    const { processor, job, budget, repository } = budgeted(answers({ tokensIn: 0, tokensOut: 0 }));
+    budget.keeps = false;
+
+    await expect(processor.process(job(), 't')).resolves.toBe('DONE');
+
+    expect(repository.finish).toHaveBeenCalledWith('request-1', expect.anything(), {
+      model: 'm',
+      tokensIn: 10_000,
+      tokensOut: 0,
+    });
+    expect(budget.calls).toEqual(['keep request-1', 'settle request-1 10000']);
+  });
+
+  it('holds that over a retry, for the second attempt and for a cancel before it', async () => {
+    let attempt = 0;
+    const { processor, job, budget, state } = budgeted(() => {
+      attempt += 1;
+      return attempt === 1
+        ? Promise.reject(new APIConnectionTimeoutError())
+        : Promise.resolve({ result, model: 'm', tokensIn: 10, tokensOut: 5 });
+    });
+    budget.keeps = false;
+
+    await expect(processor.process(job(0), 't')).rejects.toThrow(/retrying/);
+    // What the api would settle a cancel with.
+    expect(state).toMatchObject({ status: 'QUEUED', tokensIn: 10_000 });
+
+    await expect(processor.process(job(1), 't')).resolves.toBe('DONE');
+    expect(budget.calls).toEqual(['keep request-1', 'settle request-1 10015']);
+  });
+
   it('settles a paid answer that could not be stored', async () => {
     const { processor, job, budget, repository } = budgeted(answers());
     repository.finish.mockRejectedValue(new Error('database is away'));

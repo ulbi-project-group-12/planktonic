@@ -212,19 +212,34 @@ export class AiRequestsService {
     );
   }
 
-  /** Stores a request whose tokens are reserved; without a row of its own they go back at once. */
+  /**
+   * Stores a request whose tokens are reserved. They go back at once when it has no row of its own,
+   * and only then: a row that was stored before the error is found by the next send, and runs.
+   */
   private async storeReserved(
     input: NewAiRequest & { id: string },
   ): Promise<{ row: AiRequestRow; created: boolean }> {
-    let created = false;
+    let mayBeStored = false;
     try {
       await this.enforceRequestLimit(input.userId);
+      mayBeStored = true;
       const stored = await this.repository.insertOrFind(input);
-      ({ created } = stored);
+      mayBeStored = stored.created;
       return stored;
+    } catch (error) {
+      if (mayBeStored) mayBeStored = await this.isStored(input.id);
+      throw error;
     } finally {
-      if (!created) await this.budget.settle(input.id, 0);
+      if (!mayBeStored) await this.budget.settle(input.id, 0);
     }
+  }
+
+  /** Also true when nobody can say: a reservation too many ends with its day. */
+  private async isStored(id: string): Promise<boolean> {
+    return this.repository.findSpent(id).then(
+      (row) => row !== null,
+      () => true,
+    );
   }
 
   /**

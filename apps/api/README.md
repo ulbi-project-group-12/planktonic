@@ -1001,7 +1001,8 @@ Redis step, before anything is stored; without room it answers 429 `ai.token_bud
 reservation (`ai:budget:r:<request id>`) is replaced with the tokens of its row, in the day it was made
 in, by whoever ended it from `QUEUED` and otherwise by its run. A request that never reached a model
 costs nothing; one whose cost nobody told us (no `usage`, our time limit, a cancel during the call)
-costs at least the reservation. One that nobody settles (a crash, a worker without UL-386) stays
+costs at least the reservation; should Redis not take that note, the row itself counts a whole
+reservation as `tokens_in`. One that nobody settles (a crash, a worker without UL-386) stays
 charged until its day ends. The embedding of a question is not in these budgets, only in
 `AI_SHARED_EMBED_TPD`. `ai-context-budget.ts` holds the
 ceilings of one call: `AiProvider` sends no prompt over 7,000 tokens (three characters each, all of it
@@ -1197,7 +1198,8 @@ handler names them in `readScope`, stored beside the answer in `result` (`ai-sto
 never sent. An answer without it is shown only for the scope of one channel. A handler passes
 `confirmAccess` to `AiModelChain.chat` as `beforeSend` (it also stops a run whose request has ended
 meanwhile, UL-847), wraps its queries in `untilAborted`, and throws
-`AiAfterAnswerError` for a failure after the model answered, so that the tokens are counted.
+`AiAfterAnswerError` for a failure after the model answered, so that the tokens are counted. It
+passes on all the chain returned about the cost, `unmetered` included (`AiTokens`).
 
 **Sources and citations (UL-946).** `modules/ai/sources` is what handlers share; it knows nothing of
 what they ask. `numberSources` turns sources into `<source id="n">` lines, as JSON without a single

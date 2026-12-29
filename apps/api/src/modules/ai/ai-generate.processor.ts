@@ -14,7 +14,6 @@ import {
   type AiFailure,
   AiTokensSpentError,
   classifyAiFailure,
-  hasUnknownUsage,
   isUnmetered,
   rootOf,
   spentTokens,
@@ -36,7 +35,7 @@ import {
 import { AiScopeAccess } from './ai-scope-access.js';
 import { storedAnswer } from './ai-stored-answer.js';
 import { AiDisabledError, aiSwitchNow, aiSwitchState, AiSwitchUnknownError } from './ai-switch.js';
-import { AiTokenBudget } from './ai-token-budget.js';
+import { AiTokenBudget, reserveTokensOf } from './ai-token-budget.js';
 import {
   AI_CHAT_GATE_KEY,
   ProviderGate,
@@ -331,18 +330,13 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
           deltas.push(text);
         },
       });
-      const tokens = {
-        model: output.model,
-        tokensIn: output.tokensIn,
-        tokensOut: output.tokensOut,
-      };
-      if (output.unmetered || isUnmetered(tokens)) await this.budget.keep(request.id);
+      const tokens = await this.charged(request, output);
+      unsaved = tokens;
       // The answer came after the deadline or a cancel: it is never stored as DONE.
       if (controller.signal.aborted) {
         return await this.failed(job, request, controller.signal, classifyAiFailure(null), tokens);
       }
       deltas.flush();
-      unsaved = tokens;
       const finished = this.repository.finish(request.id, storedAnswer(output), tokens);
       if (!(await this.moved(request, tokens, finished))) return 'CANCELLED';
       publishAiStatus(this.publisher, request.userId, request.id, 'DONE');
@@ -350,9 +344,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
       return 'DONE';
     } catch (error) {
       const cause = rootOf(error);
-      const tokens = unsaved ?? spentTokens(error);
-      // Before the row moves: a cancel of a request that waits for its second attempt settles it.
-      if (hasUnknownUsage(error)) await this.budget.keep(request.id);
+      const tokens = unsaved ?? (await this.charged(request, spentTokens(error)));
       // Another job took the last slot, or the provider said 429.
       if (cause instanceof ProviderGateBusyError && !controller.signal.aborted) {
         refused = true;
@@ -432,6 +424,18 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
     }
     await this.settle(request);
     return false;
+  }
+
+  /**
+   * What the row is to say a run spent. When that is not known, the reservation is kept, before the
+   * row moves: a cancel of a request that waits for its second attempt settles it. Should Redis not
+   * confirm that, the row itself counts a whole reservation as spent, so no later settle gives it
+   * back, whoever makes it.
+   */
+  private async charged({ id, kind }: AiRequestRow, spent: AiTokens): Promise<AiTokens> {
+    const { model, tokensIn, tokensOut } = spent;
+    const lost = isUnmetered(spent) && !(await this.budget.keep(id));
+    return { model, tokensIn: tokensIn + (lost ? reserveTokensOf(kind) : 0), tokensOut };
   }
 
   private settle({ id }: AiRequestRow): Promise<void> {

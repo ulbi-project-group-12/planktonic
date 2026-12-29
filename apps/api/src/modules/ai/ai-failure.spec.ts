@@ -10,6 +10,7 @@ import {
   AiPromptTooLongError,
   AiResponseInvalidError,
   AiRunLostError,
+  AiUnsentTimeoutError,
 } from './ai-errors.js';
 import {
   AiModelUnavailableError,
@@ -17,7 +18,7 @@ import {
   asProviderThrottle,
   classifyAiFailure,
   classifyModelFailure,
-  hasUnknownUsage,
+  isUnmetered,
   isUpstreamThrottle,
   spentTokens,
 } from './ai-failure.js';
@@ -44,6 +45,7 @@ describe('classifyAiFailure', () => {
     [httpError(500), 'ai.generation_failed', true],
     [httpError(503), 'ai.generation_failed', true],
     [new APIConnectionTimeoutError(), 'ai.provider_timeout', true],
+    [new AiUnsentTimeoutError(), 'ai.provider_timeout', true],
     [new APIConnectionError({ message: 'socket hang up' }), 'ai.provider_unreachable', true],
     [new AiResponseInvalidError('not_json', 'm', 10, 5), 'ai.generation_failed', false],
     [new ProviderGateUnavailableError(), 'ai.generation_failed', true],
@@ -168,7 +170,10 @@ describe('spentTokens', () => {
       tokensIn: 10,
       tokensOut: 5,
     });
-    const late = new AiAfterAnswerError('m', 10, 5, { cause: new Error('db') });
+    const late = new AiAfterAnswerError(
+      { model: 'm', tokensIn: 10, tokensOut: 5 },
+      { cause: new Error('db') },
+    );
     expect(spentTokens(late)).toEqual({ model: 'm', tokensIn: 10, tokensOut: 5 });
     // A second run would be billed again.
     expect(classifyAiFailure(late)).toEqual({ code: 'ai.generation_failed', retryable: false });
@@ -178,9 +183,16 @@ describe('spentTokens', () => {
   });
 });
 
-describe('hasUnknownUsage (UL-386)', () => {
+describe('spentTokens of a call that did not say what it cost (UL-386)', () => {
   it.each([
     ['our time limit', new APIConnectionTimeoutError(), true],
+    ['a time limit before the call', new AiUnsentTimeoutError(), false],
+    ['the same after an earlier answer', wrapped(new AiUnsentTimeoutError()), false],
+    [
+      'a failure after an answer whose chain had one without usage',
+      new AiAfterAnswerError({ model: 'm', tokensIn: 9, tokensOut: 1, unmetered: true }, {}),
+      true,
+    ],
     ['a cancelled call', new APIUserAbortError(), true],
     ['the same behind an earlier answer', wrapped(new APIUserAbortError()), true],
     ['an answer without usage', new AiResponseInvalidError('not_json', 'm', 0, 0), true],
@@ -192,7 +204,7 @@ describe('hasUnknownUsage (UL-386)', () => {
     ['a prompt we did not send', new AiPromptTooLongError(8_000), false],
     ['a bug', new Error('bug'), false],
   ])('%s: %s', (_name, error, unknown) => {
-    expect(hasUnknownUsage(error)).toBe(unknown);
+    expect(isUnmetered(spentTokens(error))).toBe(unknown);
   });
 });
 

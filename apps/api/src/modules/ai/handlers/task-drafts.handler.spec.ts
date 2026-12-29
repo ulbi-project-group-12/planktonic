@@ -12,6 +12,7 @@ import {
   TASK_TITLE_MAX_LENGTH,
 } from '@app/contracts';
 import { AI_CONTEXT_MAX_CHARS } from '../ai-context-budget.js';
+import { spentTokens } from '../ai-failure.js';
 import type { AiChainRequest, AiModelChain } from '../ai-model-chain.js';
 import type { AiRequestRow } from '../ai-requests.repository.js';
 import type { AiSourcesRepository, ThreadMessage } from '../ai-sources.repository.js';
@@ -179,6 +180,27 @@ describe('TaskDraftsHandler: the prompt', () => {
     expect(prompt()).toContain('are left out');
     // Whole escapes only.
     expect(prompt()).toMatch(/"text":"(\\u003c)+"/);
+  });
+
+  it('puts nobody first whose mention was cut off with the end of a text', async () => {
+    const crowd = Array.from({ length: AI_ASSIGNEES_MAX }, (_, n) => ({
+      id: id(1000 + n),
+      name: `Member ${String(n)}`,
+    }));
+    const sent = { id: id(2000), name: 'Sent' };
+    const lost = { id: id(2001), name: 'Lost' };
+    // Every `<` takes six characters in the prompt, so the end of the text does not fit.
+    const body = `<@${sent.id}> ${'<'.repeat(3_000)} <@${lost.id}>`;
+    const { run, prompt } = setup({
+      root: message(0, body),
+      members: [...crowd, lost, sent, ANNA],
+    });
+    await run();
+
+    const members = prompt().split('</members>')[0]!;
+    expect(members).toContain(sent.id);
+    expect(members).toContain(ANNA.id);
+    expect(members).not.toContain(lost.id);
   });
 
   it('leaves room for the people next to a long thread, those who take part first', async () => {
@@ -353,10 +375,20 @@ describe('TaskDraftsHandler: the answer', () => {
 
     await expect(run()).rejects.toMatchObject({
       name: 'AiAfterAnswerError',
-      model: 'stub',
-      tokensIn: 10,
-      tokensOut: 5,
+      spent: { model: 'stub', tokensIn: 10, tokensOut: 5 },
     });
+  });
+
+  it('says then too that an earlier model did not count its tokens (UL-386)', async () => {
+    const { run, chat, sources } = setup();
+    const answer = { summary: '', tasks: [] };
+    const usage = { model: 'stub', tokensIn: 10, tokensOut: 5, unmetered: true };
+    chat.mockResolvedValue({ data: answer, ...usage });
+    await expect(run()).resolves.toMatchObject(usage);
+
+    sources.listProjectMembers.mockResolvedValueOnce([ANNA]).mockRejectedValueOnce(new Error('db'));
+    const error = await run().catch((caught: unknown) => caught);
+    expect(spentTokens(error)).toEqual(usage);
   });
 
   it('stops waiting for the database once the run is aborted', async () => {
@@ -373,7 +405,10 @@ describe('TaskDraftsHandler: the answer', () => {
       after.controller.abort('timed_out');
       return never;
     });
-    await expect(after.run()).rejects.toMatchObject({ name: 'AiAfterAnswerError', tokensIn: 10 });
+    await expect(after.run()).rejects.toMatchObject({
+      name: 'AiAfterAnswerError',
+      spent: { tokensIn: 10 },
+    });
   });
 
   it('calls no model for a thread that is gone or a request without one', async () => {

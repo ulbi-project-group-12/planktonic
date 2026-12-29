@@ -18,10 +18,17 @@ export interface NewAiRequest {
   priority: number;
 }
 
+/**
+ * What was spent, from a single call up to a whole run. The one type for it, results and errors
+ * alike, so that `unmetered` travels with the numbers.
+ */
 export interface AiTokens {
+  /** null: no model answered. */
   model: string | null;
   tokensIn: number;
   tokensOut: number;
+  /** The numbers are not all: a call did not say what it cost (UL-386). */
+  unmetered?: boolean;
 }
 
 const requestSelect = {

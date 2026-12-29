@@ -11,6 +11,8 @@ import {
  */
 export class AiTokenBudgetStub extends AiTokenBudget {
   decision: AiBudgetDecision | Error = { allowed: true };
+  /** false: Redis does not confirm a `keep`. */
+  keeps = true;
   readonly reserved: (AiBudgetReservation & AiBudgetLimits)[] = [];
   /** Every `keep` and `settle` in order: `keep <id>`, `settle <id> <tokens>`. */
   readonly calls: string[] = [];
@@ -29,9 +31,9 @@ export class AiTokenBudgetStub extends AiTokenBudget {
       : Promise.resolve(this.decision);
   }
 
-  override keep(id: string): Promise<void> {
+  override keep(id: string): Promise<boolean> {
     this.calls.push(`keep ${id}`);
-    return Promise.resolve();
+    return Promise.resolve(this.keeps);
   }
 
   override settle(id: string, spent: number): Promise<void> {

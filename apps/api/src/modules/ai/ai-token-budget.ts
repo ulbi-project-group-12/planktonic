@@ -145,10 +145,11 @@ export class AiTokenBudget implements OnApplicationShutdown {
 
   /**
    * The request may have paid for a call that did not say how much: it is charged at least what it
-   * reserved, however it ends. Never throws.
+   * reserved, however it ends. Never throws; false when Redis did not confirm it, so the caller has
+   * to remember it elsewhere.
    */
-  async keep(id: string): Promise<void> {
-    await this.quietly(id, (client) => client.eval(KEEP_SCRIPT, { keys: [reservationKey(id)] }));
+  keep(id: string): Promise<boolean> {
+    return this.quietly(id, (client) => client.eval(KEEP_SCRIPT, { keys: [reservationKey(id)] }));
   }
 
   /**
@@ -188,11 +189,13 @@ export class AiTokenBudget implements OnApplicationShutdown {
   private async quietly(
     id: string,
     command: (client: RedisClientType) => Promise<unknown>,
-  ): Promise<void> {
+  ): Promise<boolean> {
     try {
       await this.run(command);
+      return true;
     } catch (error) {
       this.warn(id, error);
+      return false;
     }
   }
 

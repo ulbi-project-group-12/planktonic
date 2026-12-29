@@ -1,12 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { APIConnectionTimeoutError } from 'openai';
-import { AiResponseInvalidError } from './ai-errors.js';
+import { AiResponseInvalidError, AiUnsentTimeoutError } from './ai-errors.js';
 import {
   type AiModelFailure,
   AiModelUnavailableError,
   AiTokensSpentError,
   classifyModelFailure,
-  hasUnknownUsage,
   isUnmetered,
   rootOf,
   spentTokens,
@@ -115,7 +113,7 @@ export class AiModelChain {
 
     const timeLeft = () => deadlineAt - performance.now();
     // The handler's own work took the time: a call cut short at once would be blamed on the model.
-    if (timeLeft() <= AI_CHAIN_RESERVE_MS) throw new APIConnectionTimeoutError();
+    if (timeLeft() <= AI_CHAIN_RESERVE_MS) throw new AiUnsentTimeoutError();
     const spent: AiTokens = { model: null, tokensIn: 0, tokensOut: 0 };
     /** A model answered without `usage`: the tokens of the others do not tell the whole cost. */
     let unmetered = false;
@@ -147,7 +145,8 @@ export class AiModelChain {
         // would start again at the first model, and pay for the same one again.
         if (answeredBadly || error.reason !== 'cooldown') break;
       }
-      const { model, tokensIn, tokensOut } = spentTokens(error);
+      const own = spentTokens(error);
+      const { model, tokensIn, tokensOut } = own;
       // A model that is gone says least: it never hides how another one failed.
       if (failure !== 'gone' || !told) {
         last = error;
@@ -156,7 +155,7 @@ export class AiModelChain {
       spent.model = model ?? spent.model;
       spent.tokensIn += tokensIn;
       spent.tokensOut += tokensOut;
-      unmetered ||= hasUnknownUsage(error);
+      unmetered ||= isUnmetered(own);
       tries += 1;
       if (failure === 'upstream_throttled') throttled = true;
       else if (failure !== 'gone') failedOtherwise = true;
@@ -283,7 +282,7 @@ function withAllTokens(
   { final, unmetered }: { final: boolean; unmetered: boolean },
 ): unknown {
   const own = spentTokens(error);
-  const told = !unmetered || hasUnknownUsage(error);
+  const told = !unmetered || isUnmetered(own);
   if (told && !final && own.tokensIn === all.tokensIn && own.tokensOut === all.tokensOut)
     return error;
   if (error instanceof AiResponseInvalidError && !unmetered) {

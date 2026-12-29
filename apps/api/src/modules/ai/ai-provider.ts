@@ -8,7 +8,12 @@ import {
   AI_OUTPUT_MAX_TOKENS,
   estimateTokens,
 } from './ai-context-budget.js';
-import { AiNotConfiguredError, AiPromptTooLongError, AiResponseInvalidError } from './ai-errors.js';
+import {
+  AiNotConfiguredError,
+  AiPromptTooLongError,
+  AiResponseInvalidError,
+  AiUnsentTimeoutError,
+} from './ai-errors.js';
 import {
   AiModelUnavailableError,
   AiTokensSpentError,
@@ -19,6 +24,7 @@ import {
   isUpstreamThrottle,
 } from './ai-failure.js';
 import type { AiPriority } from './ai-priority.js';
+import type { AiTokens } from './ai-requests.repository.js';
 import { AI_CHAT_GATE_KEY, type ProviderGate, ProviderGateBusyError } from './provider-gate.js';
 
 /**
@@ -71,13 +77,9 @@ export interface AiChatRequest<T> {
   signal?: AbortSignal;
 }
 
-export interface AiChatResult<T> {
+export interface AiChatResult<T> extends AiTokens {
   data: T;
   model: string;
-  tokensIn: number;
-  tokensOut: number;
-  /** An earlier model of the chain answered without saying what it cost (UL-386). */
-  unmetered?: boolean;
 }
 
 /** What the client needs from the environment; `null` when the worker has no provider. */
@@ -169,12 +171,17 @@ export class AiProvider {
           : { reasoning: { effort: request.reasoningEffort } }),
       }) as ChatCompletionCreateParamsNonStreaming;
 
+    // For the whole call, the wait before it included.
+    const limitMs = Math.min(request.timeoutMs ?? this.timeoutMs, this.timeoutMs);
     // The cost of any call without one; named, so that the slot says which day it was taken from.
     const slot = await this.gate.acquire(this.gateKey, request.priority, { cost: 1 });
     if (!slot.allowed) throw new ProviderGateBusyError(slot);
     let params: ChatCompletionCreateParamsNonStreaming;
     try {
       await request.beforeSend?.();
+      // The SDK would end both without a call, but as one that may have been paid for.
+      if (request.signal?.aborted) throw new Error('AI run aborted');
+      if (performance.now() - startedAt >= limitMs) throw new AiUnsentTimeoutError();
       const { messages } = request;
       const prompt = typeof messages === 'function' ? messages() : messages;
       const size = estimateTokens(prompt.map(({ content }) => content).join(''));
@@ -188,7 +195,6 @@ export class AiProvider {
 
     // One limit for the whole call: the SDK's own does not cover the body of an error.
     const deadline = new AbortController();
-    const limitMs = Math.min(request.timeoutMs ?? this.timeoutMs, this.timeoutMs);
     const timer = setTimeout(
       () => {
         deadline.abort();

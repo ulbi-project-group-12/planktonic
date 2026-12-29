@@ -1,6 +1,11 @@
 import { APIConnectionError, APIConnectionTimeoutError, APIError, APIUserAbortError } from 'openai';
 import type { AiRequestErrorCode } from '@app/contracts';
-import { AiAfterAnswerError, AiEmbedFailedError, AiResponseInvalidError } from './ai-errors.js';
+import {
+  AiAfterAnswerError,
+  AiEmbedFailedError,
+  AiResponseInvalidError,
+  AiUnsentTimeoutError,
+} from './ai-errors.js';
 import type { AiTokens } from './ai-requests.repository.js';
 import { parseRetryAfter, ProviderGateUnavailableError } from './provider-gate.js';
 
@@ -205,32 +210,36 @@ export function rootOf(error: unknown): unknown {
   return error instanceof AiTokensSpentError ? error.cause : error;
 }
 
-/** Tokens a failed call spent anyway, when the error knows them. */
-export function spentTokens(error: unknown): {
-  model: string | null;
-  tokensIn: number;
-  tokensOut: number;
-} {
-  return error instanceof AiResponseInvalidError ||
-    error instanceof AiAfterAnswerError ||
-    error instanceof AiTokensSpentError
-    ? { model: error.model, tokensIn: error.tokensIn, tokensOut: error.tokensOut }
+/**
+ * Tokens a failed call spent anyway, when the error knows them. `unmetered` when there may be more
+ * (UL-386): the call was on its way when we stopped waiting (our limit, a cancel, the end of the
+ * run), or it was answered without `usage`. A refusal of the provider and a lost connection count as
+ * nothing spent.
+ */
+export function spentTokens(error: unknown): AiTokens {
+  const { model, tokensIn, tokensOut, unmetered } = toldTokens(error);
+  const cause = rootOf(error);
+  const cutShort =
+    (cause instanceof APIConnectionTimeoutError && !(cause instanceof AiUnsentTimeoutError)) ||
+    cause instanceof APIUserAbortError;
+  return {
+    model,
+    tokensIn,
+    tokensOut,
+    ...((cutShort || isUnmetered({ model, tokensIn, tokensOut, unmetered })) && {
+      unmetered: true,
+    }),
+  };
+}
+
+function toldTokens(error: unknown): AiTokens {
+  if (error instanceof AiAfterAnswerError) return error.spent;
+  return error instanceof AiResponseInvalidError || error instanceof AiTokensSpentError
+    ? error
     : { model: null, tokensIn: 0, tokensOut: 0 };
 }
 
-/**
- * Whether a call may have been paid for without saying how much (UL-386): it was on its way when we
- * stopped waiting (our limit, a cancel, the end of the run), or it was answered without `usage`. A
- * refusal of the provider and a lost connection count as nothing spent.
- */
-export function hasUnknownUsage(error: unknown): boolean {
-  if (error instanceof AiTokensSpentError && error.unmetered) return true;
-  const cause = rootOf(error);
-  if (cause instanceof APIConnectionTimeoutError || cause instanceof APIUserAbortError) return true;
-  return isUnmetered(spentTokens(error));
-}
-
-/** A model answered, and its provider reported no tokens. */
-export function isUnmetered({ model, tokensIn, tokensOut }: AiTokens): boolean {
-  return model !== null && tokensIn + tokensOut === 0;
+/** The numbers do not tell the whole cost: they say so, or a model answered and counted nothing. */
+export function isUnmetered({ model, tokensIn, tokensOut, unmetered }: AiTokens): boolean {
+  return unmetered === true || (model !== null && tokensIn + tokensOut === 0);
 }

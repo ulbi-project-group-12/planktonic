@@ -79,7 +79,7 @@ export class QaHandler implements AiHandler {
       if (!prompt) throw new Error('The model was asked without a prompt');
       return checkedAnswer(data, prompt, usage);
     } catch (cause) {
-      throw new AiAfterAnswerError(usage.model, usage.tokensIn, usage.tokensOut, { cause });
+      throw new AiAfterAnswerError(usage, { cause });
     }
   }
 

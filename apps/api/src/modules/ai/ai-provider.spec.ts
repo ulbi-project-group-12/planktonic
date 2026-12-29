@@ -15,7 +15,12 @@ import {
 } from '../../../test/fixtures/fake-chat.js';
 import { validateWorkerEnv } from '../../core/config/worker-env.js';
 import { AI_CONTEXT_MAX_CHARS, AI_OUTPUT_MAX_TOKENS } from './ai-context-budget.js';
-import { AiNotConfiguredError, AiPromptTooLongError, AiResponseInvalidError } from './ai-errors.js';
+import {
+  AiNotConfiguredError,
+  AiPromptTooLongError,
+  AiResponseInvalidError,
+  AiUnsentTimeoutError,
+} from './ai-errors.js';
 import {
   AiModelUnavailableError,
   classifyAiFailure,
@@ -597,6 +602,28 @@ describe('AiProvider and the provider gate', () => {
 
     expect(openai.requests).toHaveLength(1);
     expect(gate.settle).not.toHaveBeenCalled();
+  });
+
+  it('gives the place back when the time or the run ended before the send, at no cost', async () => {
+    const late = await ask(provider(), {
+      timeoutMs: 5,
+      beforeSend: () => new Promise((resolve) => setTimeout(resolve, 20)),
+    }).catch((caught: unknown) => caught);
+    expect(late).toBeInstanceOf(AiUnsentTimeoutError);
+
+    const controller = new AbortController();
+    const cancelled = await ask(provider(), {
+      signal: controller.signal,
+      beforeSend: () => {
+        controller.abort();
+        return Promise.resolve();
+      },
+    }).catch((caught: unknown) => caught);
+
+    expect(openai.requests).toHaveLength(0);
+    expect(gate.settle).toHaveBeenCalledTimes(2);
+    for (const error of [late, cancelled])
+      expect(spentTokens(error)).not.toHaveProperty('unmetered');
   });
 
   it('sends nothing when the gate refuses', async () => {

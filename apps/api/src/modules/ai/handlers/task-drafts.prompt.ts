@@ -99,13 +99,19 @@ export function buildTaskDraftsPrompt(
     ...[thread.root, ...replies].map(({ author }) => [author.id, author.name] as const),
     ...projectMembers.map(({ id, name }) => [id, name] as const),
   ]);
-  const readable = (text: string) =>
-    clipped(
-      text
-        .replace(MENTION_PATTERN, (_token, id: string) => `@${names.get(id.toLowerCase()) ?? '?'}`)
-        .replaceAll(HERE_MENTION, '@here'),
-      AI_THREAD_TEXT_MAX_CHARS,
-    );
+  const named = (text: string) =>
+    text
+      .replace(MENTION_PATTERN, (_token, id: string) => `@${names.get(id.toLowerCase()) ?? '?'}`)
+      .replaceAll(HERE_MENTION, '@here');
+  const readable = (text: string) => clipped(named(text), AI_THREAD_TEXT_MAX_CHARS);
+  /** Only those whose name is in the text as it is sent. */
+  const mentionedIn = (text: string): string[] => {
+    const { length } = readable(text);
+    if (length === named(text).length) return mentionedUserIds(text);
+    return Array.from(text.matchAll(MENTION_PATTERN))
+      .filter(({ 0: token, index }) => named(text.slice(0, index + token.length)).length <= length)
+      .flatMap(([token]) => mentionedUserIds(token));
+  };
   const sourceOf = ({ id, author, body, forwardedBody }: ThreadMessage): AiPromptSource => ({
     ref: { type: 'MESSAGE', id },
     data: {
@@ -131,7 +137,7 @@ export function buildTaskDraftsPrompt(
   const cut = fitted.kept.length < thread.newestReplies.length;
 
   const present = new Set(
-    messages.flatMap(({ author, body }) => [author.id, ...mentionedUserIds(body)]),
+    messages.flatMap(({ author, body }) => [author.id, ...mentionedIn(body)]),
   );
   const { kept: members } = fitRendered(
     [

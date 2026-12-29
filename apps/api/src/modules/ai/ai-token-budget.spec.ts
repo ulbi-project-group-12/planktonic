@@ -26,7 +26,7 @@ describe('AiTokenBudget without Redis', () => {
     ).rejects.toBeInstanceOf(AiTokenBudgetUnavailableError);
 
     vi.mocked(Logger.prototype.warn).mockClear();
-    await budget.keep('r');
+    expect(await budget.keep('r')).toBe(false);
     await budget.settle('r', 5);
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('the reservation r'));
     budget.onApplicationShutdown();

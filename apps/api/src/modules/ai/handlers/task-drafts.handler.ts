@@ -84,7 +84,7 @@ export class TaskDraftsHandler implements AiHandler {
       );
       return { result: checkedResult(data, prompt.sources, assignable), ...usage };
     } catch (cause) {
-      throw new AiAfterAnswerError(usage.model, usage.tokensIn, usage.tokensOut, { cause });
+      throw new AiAfterAnswerError(usage, { cause });
     }
   }
 }

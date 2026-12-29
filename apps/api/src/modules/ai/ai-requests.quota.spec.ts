@@ -84,6 +84,7 @@ beforeEach(() => {
   budget = new AiTokenBudgetStub();
   service = build();
   repository.findByClientRequestId.mockReset().mockResolvedValue(null);
+  repository.findSpent.mockReset().mockResolvedValue(null);
   repository.insertOrFind.mockReset().mockResolvedValue({ row: stored, created: true });
   gate.peek.mockReset().mockResolvedValue({ allowed: true });
   limiter.consume.mockReset().mockResolvedValue({ allowed: true });
@@ -299,6 +300,26 @@ describe('AiRequestsService.createRequest and the token budget (UL-386)', () => 
     await expect(service.createRequest(body(), 'user-1')).rejects.toBeDefined();
 
     expect(budget.calls).toEqual([`settle ${reservedId()} 0`]);
+  });
+
+  it.each([
+    [
+      'was stored before the error',
+      () => repository.findSpent.mockResolvedValue({ status: 'QUEUED', tokensIn: 0, tokensOut: 0 }),
+    ],
+    [
+      'may have been stored',
+      () => repository.findSpent.mockRejectedValue(new Error('database is away')),
+    ],
+  ])('keeps the reservation of a row that %s', async (_name, arrange) => {
+    const lost = new Error('the read after the insert failed');
+    repository.insertOrFind.mockRejectedValue(lost);
+    arrange();
+
+    await expect(service.createRequest(body(), 'user-1')).rejects.toBe(lost);
+
+    expect(repository.findSpent).toHaveBeenCalledWith(reservedId());
+    expect(budget.calls).toEqual([]);
   });
 
   it('gives its own reservation back when the insert finds the row of its twin', async () => {
