@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiTaskDraft, CreateTaskRequest } from '@app/contracts';
 import { applyChannelRemoved, subscribeToChannelAccess } from '@/entities/channel';
-import { type AppSocket, sessionStore } from '@/shared/api';
+import { type AppSocket, getSocket, sessionStore } from '@/shared/api';
 import { aiQuotaExhaustedMock, aiRequestMock } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import {
@@ -164,7 +164,6 @@ const type = (number: number, name: 'Title' | 'Description', value: string) => {
   fireEvent.change(field(number, name), { target: { value } });
 };
 const close = () => {
-  // Not Escape: with a notice on screen that closes the notice first.
   fireEvent.click(within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Close' })[0]!);
   expect(dialog()).not.toBeInTheDocument();
 };
@@ -382,6 +381,109 @@ describe('a loss of access with the form open', () => {
     expect(notices()).toHaveLength(1);
     expect(await copy()).toBe('My title');
   });
+});
+
+describe('a reconnect, with an event missed meanwhile', () => {
+  /** The socket is connected again, and `answer` is what the api says of the channel. */
+  const reconnect = async (answer: () => Response | Promise<Response>) => {
+    const asked: string[] = [];
+    server.use(
+      http.get('/api/workspaces/:slug/channels/:id', ({ params }) => {
+        asked.push(`${String(params.slug)}/${String(params.id)}`);
+        return answer();
+      }),
+    );
+    await act(async () => {
+      for (const listener of getSocket().listeners('connect')) listener();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    // Each query client of this file asks for itself.
+    return [...new Set(asked)];
+  };
+  /** A list with a typed title, in a thread that is not open any more. */
+  const leaveList = async () => {
+    const view = renderThread();
+    await openForm();
+    type(1, 'Title', 'My title');
+    close();
+    view.set({ isMounted: false });
+  };
+
+  it.each([403, 404])('hides the list of a channel that is not open: %i', async (status) => {
+    useApi();
+    await leaveList();
+    expect(await reconnect(() => refusal(status, 'channel.not_found'))).toEqual([
+      `${SLUG}/${CHANNEL}`,
+    ]);
+    expect(getThreadDrafts(`${SLUG}/${ROOT}`)).toMatchObject({ edited: null, isWithheld: true });
+    expect(notices()).toHaveLength(1);
+    expect(await copy()).toBe('My title');
+  });
+
+  it.each([
+    ['is still there', () => HttpResponse.json({ id: CHANNEL })],
+    ['fails to be read', () => refusal(503, 'service.unavailable')],
+    ['gives no answer', () => HttpResponse.error()],
+  ])('keeps the list when its channel %s', async (_name, answer) => {
+    useApi();
+    await leaveList();
+    await reconnect(answer);
+    expect(getThreadDrafts(`${SLUG}/${ROOT}`)?.edited?.tasks[0]?.title).toBe('My title');
+    expect(notices()).toHaveLength(0);
+  });
+
+  it('asks for nothing when no list is kept', async () => {
+    useApi();
+    const view = renderThread();
+    await openForm();
+    loseChannel(view);
+    expect(getThreadDrafts(`${SLUG}/${ROOT}`)?.requestId).not.toBeNull();
+    expect(await reconnect(() => refusal(404, 'channel.not_found'))).toEqual([]);
+  });
+
+  it('takes a late refusal for the list it was asked about only', async () => {
+    useApi();
+    await leaveList();
+    const held = Promise.withResolvers<Response>();
+    await reconnect(() => held.promise.then((response) => response.clone()));
+    act(() => {
+      resetThreadDrafts();
+      const key = `${SLUG}/${ROOT}`;
+      beginRequest(key, { workspaceSlug: SLUG, projectKey: 'WEB', channelId: CHANNEL });
+      acceptRequest(key, 'newer');
+      openDrafts(key, 'newer', TWO);
+    });
+    await act(async () => {
+      held.resolve(refusal(404, 'channel.not_found'));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(getThreadDrafts(`${SLUG}/${ROOT}`)?.edited?.requestId).toBe('newer');
+  });
+
+  it('says nothing of a refusal that comes after a sign-out', async () => {
+    useApi();
+    await leaveList();
+    const held = Promise.withResolvers<Response>();
+    await reconnect(() => held.promise.then((response) => response.clone()));
+    await act(() => leaveFromAnotherTab());
+    await act(async () => {
+      held.resolve(refusal(404, 'channel.not_found'));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(notices()).toHaveLength(0);
+  });
+});
+
+it('closes the window opened again with Escape, and the notice stays', async () => {
+  useApi();
+  const view = renderThread();
+  await openForm();
+  type(1, 'Title', 'My title');
+  loseChannel(view);
+  await openForm();
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+  expect(dialog()).not.toBeInTheDocument();
+  expect(notices()).toHaveLength(1);
 });
 
 describe('a window without a form', () => {

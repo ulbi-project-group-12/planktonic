@@ -8,6 +8,11 @@ interface ToastInput {
   action?: ToastAction;
   /** Auto-dismiss, ms — defaults to 15000 (DEFAULT_TOAST_DURATION_MS). */
   duration?: number;
+  /**
+   * Escape closes the toast only when the focus is in it, for one that holds the only copy of
+   * something. The key goes on to the page.
+   */
+  keepOnEscape?: boolean;
 }
 
 interface ToastRecord extends ToastInput {

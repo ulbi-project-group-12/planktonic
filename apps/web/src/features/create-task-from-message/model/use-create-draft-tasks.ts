@@ -175,8 +175,7 @@ export function useCreateDraftTasks({
     const isKept = () => getThreadDrafts(key)?.edited?.requestId === requestId;
     const outcomes: DraftTaskResult[] = [];
     for (const [done, { index, task }] of rows.entries()) {
-      // A loss of access closes the window before the next step here: React commits it first.
-      if (!opening.isOpen) break;
+      if (!opening.isOpen || !isKept()) break;
       updateThreadDrafts(key, () => ({ run: { done, total: rows.length } }));
       const mayExist = getThreadDrafts(key)?.edited?.results[index]?.status === 'unknown';
       setTaskResult(key, index, { status: 'sending' });

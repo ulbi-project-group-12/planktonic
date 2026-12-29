@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { Toast, ToastProvider } from './toast';
@@ -167,6 +167,76 @@ describe('Toaster (автозакрытие)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('Toaster (Escape)', () => {
+  const shown = (title: string) => screen.queryByText(title) !== null;
+  const closeButtonOf = (title: string) => {
+    const item = screen.getByText(title).closest<HTMLElement>('[data-slot="toast"]');
+    return within(item!).getByRole('button', { name: 'Закрыть' });
+  };
+  /** The page with the toasts, and whether an Escape on its field came through unprevented. */
+  function renderPage(...toasts: Parameters<typeof toast>[0][]) {
+    const heard: boolean[] = [];
+    renderRu(
+      <>
+        <input
+          aria-label="Поле"
+          onKeyDown={(event) => {
+            heard.push(event.defaultPrevented);
+          }}
+        />
+        <Toaster />
+      </>,
+    );
+    act(() => {
+      for (const input of toasts) toast(input);
+    });
+    return heard;
+  }
+
+  it('closes an ordinary toast from anywhere', async () => {
+    renderPage({ title: 'Обычный' });
+    await userEvent.type(screen.getByLabelText('Поле'), '{Escape}');
+    await waitFor(() => {
+      expect(shown('Обычный')).toBe(false);
+    });
+  });
+
+  it('leaves a toast with keepOnEscape and lets the page have the key', async () => {
+    const heard = renderPage({ title: 'Важный', keepOnEscape: true });
+    await userEvent.type(screen.getByLabelText('Поле'), '{Escape}{Escape}');
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(shown('Важный')).toBe(true);
+    expect(heard).toEqual([false, false]);
+    await userEvent.click(closeButtonOf('Важный'));
+    await waitFor(() => {
+      expect(shown('Важный')).toBe(false);
+    });
+  });
+
+  it('closes a toast with keepOnEscape when the focus is in it', async () => {
+    renderPage({ title: 'Важный', keepOnEscape: true });
+    act(() => {
+      closeButtonOf('Важный').focus();
+    });
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(shown('Важный')).toBe(false);
+    });
+  });
+
+  it('closes only the toast that has the focus', async () => {
+    renderPage({ title: 'Обычный' }, { title: 'Важный', keepOnEscape: true });
+    act(() => {
+      closeButtonOf('Обычный').focus();
+    });
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(shown('Обычный')).toBe(false);
+    });
+    expect(shown('Важный')).toBe(true);
   });
 });
 

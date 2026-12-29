@@ -311,6 +311,13 @@ export function threadsIn(matches: (place: DraftsPlace) => boolean): string[] {
   );
 }
 
+/** The threads with a list to hide, and where each is. */
+export function threadsWithDrafts(): { key: string; place: DraftsPlace }[] {
+  return Object.entries(store.getState()).flatMap(([key, drafts]) =>
+    drafts && (drafts.edited ?? drafts.previous) ? [{ key, place: drafts.place }] : [],
+  );
+}
+
 /** The threads whose window is on screen. */
 const openWindows = new Set<string>();
 

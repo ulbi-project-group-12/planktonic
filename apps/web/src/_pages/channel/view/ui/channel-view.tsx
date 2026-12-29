@@ -19,6 +19,7 @@ import { ChannelLeaveDialog } from './channel-leave-dialog';
 import { ChannelMembers } from './channel-members';
 import { ChannelMessages } from './channel-messages';
 import { ChannelSettingsDialog } from './channel-settings-dialog';
+import { useChannelRefused } from '../model/channel-access';
 import type { JumpRequest } from '../model/feed-target';
 import { useKeptTextsOf } from '../model/kept-texts';
 import { closeThread, useOpenThread } from '../model/thread';
@@ -73,7 +74,8 @@ export function ChannelView({
   const denied = channel.isError && hasApiStatus(channel.error, 404);
   const forbidden = channel.isError && hasApiStatus(channel.error, 403);
   useKeptTextsOf(workspaceSlug, channelId, denied);
-  useDraftsOfRefusedChannel(channelId, denied || forbidden);
+  const messagesRefused = useChannelRefused(channelId);
+  useDraftsOfRefusedChannel(channelId, denied || forbidden || messagesRefused);
   const workspace = useWorkspace(workspaceSlug);
   // Counts this user's submits, so the feed follows to the optimistic row they just created.
   const [sendCount, setSendCount] = useState(0);

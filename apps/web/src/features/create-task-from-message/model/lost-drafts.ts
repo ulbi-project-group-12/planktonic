@@ -2,12 +2,20 @@ import { useEffect, useLayoutEffect } from 'react';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { onChannelsLost, onProjectLost } from '@/entities/channel';
-import { getAiRequestGetQueryKey, getSessionStamp, sessionStore } from '@/shared/api';
+import {
+  channelGetById,
+  getAiRequestGetQueryKey,
+  getSessionStamp,
+  hasApiStatus,
+  registerCatchUp,
+  sessionStore,
+} from '@/shared/api';
 import { copyTextToClipboard } from '@/shared/lib';
 import { dismissToast, toast, type ToastInput } from '@/shared/ui/toast';
 import {
   getThreadDrafts,
   threadsIn,
+  threadsWithDrafts,
   withholdDrafts,
   type WithheldDrafts,
 } from './task-drafts-store';
@@ -46,6 +54,38 @@ export function loseDrafts(queryClient: QueryClient, keys: readonly string[]): v
   }
 }
 
+/**
+ * After a reconnect: an event sent meanwhile is lost, and nothing else reads a channel that is not
+ * open. So each channel with a list is asked for. A failed read proves nothing, and a refusal says
+ * nothing about a list that came after the question.
+ */
+async function recheckDrafts(queryClient: QueryClient): Promise<void> {
+  const channels = new Map<string, { slug: string; lists: Map<string, string | null> }>();
+  for (const { key, place } of threadsWithDrafts()) {
+    const channel = channels.get(place.channelId) ?? {
+      slug: place.workspaceSlug,
+      lists: new Map<string, string | null>(),
+    };
+    channel.lists.set(key, getThreadDrafts(key)?.requestId ?? null);
+    channels.set(place.channelId, channel);
+  }
+  await Promise.all(
+    [...channels].map(async ([channelId, { slug, lists }]) => {
+      try {
+        await channelGetById(slug, channelId);
+      } catch (error) {
+        if (!hasApiStatus(error, 403) && !hasApiStatus(error, 404)) return;
+        // After a sign-out there is none.
+        const same = [...lists].filter(([key, id]) => getThreadDrafts(key)?.requestId === id);
+        loseDrafts(
+          queryClient,
+          same.map(([key]) => key),
+        );
+      }
+    }),
+  );
+}
+
 const watched = new WeakSet<QueryClient>();
 
 /** Follows the events, and the refusal of the thread on screen, for the drafts of every thread. */
@@ -74,6 +114,11 @@ export function useLostDrafts(key: string, isRefused: boolean): void {
         ),
       );
     });
+    // Not waited for, as `useKeptTextsOf` does: nothing on screen depends on it.
+    registerCatchUp(() => {
+      void recheckDrafts(queryClient);
+      return Promise.resolve();
+    });
   }, [queryClient]);
   // Before the paint: the refusal and the drafts are never on screen together.
   useLayoutEffect(() => {
@@ -81,10 +126,14 @@ export function useLostDrafts(key: string, isRefused: boolean): void {
   }, [queryClient, key, isRefused]);
 }
 
-/** For the page of a channel: the api refuses it, and the panel with the window has gone with it. */
+/**
+ * For the page of a channel: the api refuses the channel, and the panel with the window has gone with
+ * the page, or its messages, and the panel is still there.
+ */
 export function useDraftsOfRefusedChannel(channelId: string, isRefused: boolean): void {
   const queryClient = useQueryClient();
-  useEffect(() => {
+  // Before the paint, as above.
+  useLayoutEffect(() => {
     if (!isRefused) return;
     const id = channelId.toLowerCase();
     loseDrafts(
@@ -103,6 +152,8 @@ function useTellLost(): Tell {
     const id = toast({
       ...input,
       duration: TYPED_TOAST_MS,
+      // One Escape too many, meant for the window that has just gone, must not take the text.
+      keepOnEscape: true,
       action: {
         label: t('lost.copyText'),
         onClick: () => {
