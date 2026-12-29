@@ -327,8 +327,8 @@ nonce or script errors, offering `common.actions.retry` without a reload.
 The header's AI button and "Suggest tasks" in a thread (UL-410) are rendered only where the web
 server's environment has `AI_PANEL_ENABLED=true` (that exact value; `compose.prod.yml` passes it
 with an empty default). Otherwise there is no button, the panel's code is not loaded and nothing
-asks for a question's status. It is off everywhere until an answer can be shown with its
-citations: UL-403 switches it on, stack by stack, after UL-386.
+asks for a question's status. It is off everywhere until the AI spending
+limits (UL-386, UL-1074) are in; then it is switched on stack by stack in the server's `.env`.
 
 The browser tests always have it on. To see it earlier: `AI_PANEL_ENABLED=true pnpm dev`, or the
 Storybook stories `widgets/AskAi` and `widgets/AiPanel`, which do not ask the flag.
