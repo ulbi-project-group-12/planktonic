@@ -1,6 +1,6 @@
 import type { Query, QueryClient } from '@tanstack/react-query';
 import { isAiTerminalStatus } from '@app/contracts';
-import { type AiRequest, hasApiStatus } from '@/shared/api';
+import { type AiRequest, getAiRequestGetQueryKey, hasApiStatus } from '@/shared/api';
 
 const AI_REQUEST_KEY = /^\/api\/ai\/requests\/[^/]+$/;
 
@@ -53,4 +53,18 @@ export function dropAiAnswers(queryClient: QueryClient): Promise<void> {
   }
   // In the same tick, and it replaces a read under way.
   return queryClient.refetchQueries({ type: 'active', predicate: (query) => toRead.has(query) });
+}
+
+/**
+ * The api has not said for too long that the answer may still be shown: it goes, until a read
+ * succeeds. The error stays, with the wait of a `429`. A read under way goes too: cancelled later,
+ * it would put the answer back.
+ */
+export function dropUnconfirmedAnswer(queryClient: QueryClient, requestId: string): void {
+  const query = queryClient
+    .getQueryCache()
+    .find<AiRequest>({ queryKey: getAiRequestGetQueryKey(requestId) });
+  if (!query?.state.error || !query.state.data?.result) return;
+  void query.cancel({ silent: true });
+  query.setState({ data: undefined, status: 'error', fetchStatus: 'idle' });
 }

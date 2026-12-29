@@ -2,7 +2,7 @@ import { QueryObserver } from '@tanstack/react-query';
 import { expect, it } from 'vitest';
 import { type AiRequest, createQueryClient, getAiRequestGetQueryKey } from '@/shared/api';
 import { AI_REQUEST_MOCK_ID as ID, aiRequestMock } from '@/shared/api-mocks';
-import { dropAiAnswers, isAiAnswerRead } from './access-loss';
+import { dropAiAnswers, dropUnconfirmedAnswer, isAiAnswerRead } from './access-loss';
 
 const queryKey = getAiRequestGetQueryKey(ID);
 
@@ -46,4 +46,25 @@ it('reads again after missed events what has ended or may end with the read unde
   expect(running.isRead()).toBe(false);
   void running.queryClient.refetchQueries({ queryKey });
   expect(running.isRead()).toBe(true);
+});
+
+it('drops an answer only after a failed read, for good and with the read under way', async () => {
+  const { queryClient, answers, data } = onScreen('done');
+  dropUnconfirmedAnswer(queryClient, ID);
+  expect(data()?.result).toBeTruthy();
+
+  const query = queryClient.getQueryCache().find({ queryKey });
+  query?.setState({ status: 'error', error: new Error('offline') });
+  void queryClient.refetchQueries({ queryKey }).catch(() => undefined);
+  expect(answers).toHaveLength(1);
+  dropUnconfirmedAnswer(queryClient, ID);
+  expect(data()).toBeUndefined();
+  answers[0]?.(aiRequestMock('done'));
+  await queryClient.cancelQueries({ queryKey });
+  expect(data()).toBeUndefined();
+
+  const read = queryClient.refetchQueries({ queryKey });
+  answers[1]?.(aiRequestMock('done'));
+  await read;
+  expect(data()?.result).toBeTruthy();
 });

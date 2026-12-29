@@ -1,11 +1,12 @@
-import type { QueryClient } from '@tanstack/react-query';
+import { focusManager, type QueryClient } from '@tanstack/react-query';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { io } from 'socket.io-client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   AI_DELTA_EVENT,
+  AI_STATUS_EVENT,
   CHANNEL_REMOVED_EVENT,
   PROJECT_ADDED_EVENT,
   PROJECT_REMOVED_EVENT,
@@ -347,10 +348,59 @@ describe('AskAi after missed events', () => {
     respond = hidden;
     await advance(4000);
     expect(screen.getByText(HIDDEN)).toBeInTheDocument();
-    // Known now: a finished one is not polled.
+    // Known now: back to the calm pace.
     const before = reads;
-    await advance(60_000);
+    await advance(55_000);
     expect(reads).toBe(before);
+  });
+
+  it.each([
+    ['fails', failed],
+    [
+      'asks to wait',
+      () =>
+        HttpResponse.json(
+          { statusCode: 429, code: 'request.rate_limited', message: '', retryAfterMs: 5000 },
+          { status: 429 },
+        ),
+    ],
+  ])('lets go of the answer once the api %s three times in a row', async (_name, answer) => {
+    const view = await openAnswer();
+    respond = answer;
+    const before = reads;
+    reconnect();
+    for (let ms = 0; reads - before < 2; ms += 500) {
+      expect(ms).toBeLessThan(20_000);
+      await advance(500);
+    }
+    expect(secrets()).toEqual([EXCERPT, ANSWER]);
+    await advance(16_000);
+    expect(secrets()).toEqual([]);
+    expect(inCache(view.queryClient)).toBe(false);
+    expect(screen.getByText(UNREACHABLE)).toBeInTheDocument();
+    // Neither a late event nor a read that is replaced puts it back.
+    respond = () => new Promise<never>(() => undefined);
+    void view.queryClient.refetchQueries({ queryKey: getAiRequestGetQueryKey(ID) });
+    await advance(0);
+    emit(AI_STATUS_EVENT, { requestId: ID, status: 'DONE', position: null, error: null });
+    reconnect();
+    await advance(100);
+    expect(secrets()).toEqual([]);
+
+    respond = readable;
+    reconnect();
+    await advance(16_000);
+    expect(secrets()).toEqual([EXCERPT, ANSWER]);
+  });
+
+  it('keeps no answer in doubt for the next visit', async () => {
+    const view = await openAnswer();
+    respond = failed;
+    reconnect();
+    await advance(500);
+    expect(secrets()).toEqual([EXCERPT, ANSWER]);
+    view.rerender(<Page isOpen={false} />);
+    expect(inCache(view.queryClient)).toBe(false);
   });
 
   it('keeps nothing for a closed panel', async () => {
@@ -380,8 +430,95 @@ describe('AskAi after missed events', () => {
   });
 });
 
+describe('AskAi when the event itself gets lost', () => {
+  it('reads a finished answer on screen every minute, and nothing moves', async () => {
+    await openAnswer();
+    const changes: MutationRecord[] = [];
+    const observer = new MutationObserver((records) => changes.push(...records));
+    observer.observe(document.body, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+    });
+    const before = reads;
+    await advance(50_000);
+    expect(reads).toBe(before);
+    await advance(75_000);
+    expect(reads - before).toBe(2);
+    expect(changes).toEqual([]);
+    observer.disconnect();
+
+    respond = hidden;
+    await advance(61_000);
+    expect(secrets()).toEqual([]);
+    expect(screen.getByText(HIDDEN)).toBeInTheDocument();
+  });
+
+  it('does not read in a hidden tab, but does on the way back', async () => {
+    await openAnswer();
+    onTestFinished(() => {
+      focusManager.setFocused(undefined);
+    });
+    const before = reads;
+    focusManager.setFocused(false);
+    await advance(200_000);
+    expect(reads).toBe(before);
+    respond = hidden;
+    act(() => {
+      focusManager.setFocused(true);
+    });
+    await advance(100);
+    expect(secrets()).toEqual([]);
+  });
+
+  it('does not read a question that ended without an answer', async () => {
+    respond = () => HttpResponse.json(aiRequestMock('cancelled'));
+    renderWithApi(<Page />);
+    emit('connect');
+    await screen.findByText('The question was cancelled');
+    await advance(100);
+    const before = reads;
+    await advance(200_000);
+    expect(reads).toBe(before);
+  });
+
+  it('does not read for a closed panel', async () => {
+    const view = await openAnswer();
+    view.rerender(<Page isOpen={false} />);
+    const before = reads;
+    await advance(200_000);
+    expect(reads).toBe(before);
+  });
+
+  it('leaves the pause of a 429 alone', async () => {
+    await openAnswer();
+    onTestFinished(() => {
+      focusManager.setFocused(undefined);
+    });
+    respond = () =>
+      HttpResponse.json(
+        { statusCode: 429, code: 'request.rate_limited', message: '', retryAfterMs: 150_000 },
+        { status: 429 },
+      );
+    const before = reads;
+    await advance(61_000);
+    expect(reads - before).toBe(1);
+    await advance(100_000);
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await advance(40_000);
+    expect(reads - before).toBe(1);
+    await advance(12_000);
+    expect(reads - before).toBe(2);
+  });
+});
+
 interface World {
   isReadable: boolean;
+  isLossHeard: boolean;
   isOpen: boolean;
   isConnected: boolean;
   mode: 'fast' | 'slow' | 'failing';
@@ -398,7 +535,13 @@ it('shows nothing the api hides, in any order of events', { timeout: 60_000 }, a
   };
 
   for (let round = 0; round < 12; round += 1) {
-    const now: World = { isReadable: true, isOpen: true, isConnected: true, mode: 'fast' };
+    const now: World = {
+      isReadable: true,
+      isLossHeard: false,
+      isOpen: true,
+      isConnected: true,
+      mode: 'fast',
+    };
     const answer = async () => {
       // The api checks the access when it is asked, and the answer may take its time.
       const result = now.isReadable ? readable : hidden;
@@ -414,9 +557,11 @@ it('shows nothing the api hides, in any order of events', { timeout: 60_000 }, a
       lose: async () => {
         now.isReadable = false;
         if (!now.isConnected) return;
+        now.isLossHeard = true;
         await lose(lossNames[random(2)] ?? 'channel');
         expect(secrets(), log.join(' ')).toEqual([]);
       },
+      'lose without an event': () => (now.isReadable = false),
       'lose another': async () => {
         if (now.isConnected) await lose('channel');
       },
@@ -445,7 +590,7 @@ it('shows nothing the api hides, in any order of events', { timeout: 60_000 }, a
       log.push(name);
       await steps[name]?.();
       // What the api refused, known here from an event, never comes back in between either.
-      const known = !now.isReadable && now.isConnected;
+      const known = now.isLossHeard && now.isConnected;
       await advance([0, 50, 800][random(3)] ?? 0);
       if (known && !log.includes('disconnect')) {
         expect(secrets(), `${String(round)}: ${log.join(' ')}`).toEqual([]);
@@ -456,7 +601,7 @@ it('shows nothing the api hides, in any order of events', { timeout: 60_000 }, a
     now.mode = 'fast';
     if (!now.isConnected) await steps.connect?.();
     if (!now.isOpen) view.rerender(<Page />);
-    await advance(20_000);
+    await advance(76_000);
     expect(secrets(), `${String(round)}: ${log.join(' ')}`).toEqual(
       now.isReadable ? [EXCERPT, ANSWER] : [],
     );
