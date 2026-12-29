@@ -6,34 +6,47 @@ import {
   assertNotedSession,
   getSessionStamp,
   hasApiStatus,
+  isAnswerLost,
   noteSessionStamp,
   taskChecklistAdd,
   taskChecklistDelete,
   taskChecklistUpdate,
 } from '@/shared/api';
+import { uuidv7 } from '@/shared/lib';
 
 /**
  * One checklist change. `add` carries a client id for its optimistic row: the row is on the card
- * before the server answers and is swapped for the server's item afterwards.
+ * before the server answers and is swapped for the server's item afterwards. `clientRequestId` is
+ * the server's key of the item (UL-592): every try sends the same one, so an add whose answer was
+ * lost makes no second item. `mayBeStored`: an earlier try got no clear answer.
  */
 export type ChecklistAction =
-  | { kind: 'add'; clientId: string; text: string }
+  | { kind: 'add'; clientId: string; clientRequestId: string; text: string; mayBeStored?: boolean }
   | { kind: 'mark'; item: ChecklistItem; done: boolean }
   | { kind: 'delete'; item: ChecklistItem };
 
 /**
  * The last failed change, kept for the banner: its card change is already rolled back and the
  * task is being read again. `retryable` is false for answers a repeat cannot change (400, 403,
- * 404), the same rule as the task field edits (UL-277).
+ * 404), the same rule as the task field edits (UL-277). `mayBeStored` is true for an add that some
+ * try may have made.
  */
 export interface ChecklistFailure {
   action: ChecklistAction;
   error: unknown;
   retryable: boolean;
+  mayBeStored: boolean;
 }
 
 function isRetryable(error: unknown): boolean {
   return ![400, 403, 404].some((status) => hasApiStatus(error, status));
+}
+
+function mayBeStored(action: ChecklistAction, error: unknown): boolean {
+  if (action.kind !== 'add') return false;
+  if (isAnswerLost(error)) return true;
+  // The api looks for the key before anything a 409 is about: this one says the item is not there.
+  return action.mayBeStored === true && !hasApiStatus(error, 409);
 }
 
 /** Whether a row is still the optimistic copy of an add in flight. */
@@ -96,7 +109,10 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
     assertNotedSession(action);
     switch (action.kind) {
       case 'add':
-        return taskChecklistAdd(workspaceSlug, projectKey, taskKey, { text: action.text });
+        return taskChecklistAdd(workspaceSlug, projectKey, taskKey, {
+          text: action.text,
+          clientRequestId: action.clientRequestId,
+        });
       case 'mark':
         return taskChecklistUpdate(workspaceSlug, projectKey, taskKey, action.item.id, {
           done: action.done,
@@ -195,7 +211,12 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
             : inDisplayOrder([...items, action.item]),
         );
       }
-      setFailure({ action, error, retryable: isRetryable(error) });
+      setFailure({
+        action,
+        error,
+        retryable: isRetryable(error),
+        mayBeStored: mayBeStored(action, error),
+      });
       void queryClient.invalidateQueries({ queryKey: detailKey });
     },
     onSettled: (_item, _error, action) => {
@@ -210,7 +231,7 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
   return {
     failure,
     add: (text: string) => {
-      mutate({ kind: 'add', clientId: newClientId(), text });
+      mutate({ kind: 'add', clientId: newClientId(), clientRequestId: uuidv7(), text });
     },
     mark: (item: ChecklistItem, done: boolean) => {
       mutate({ kind: 'mark', item, done });
@@ -218,12 +239,12 @@ export function useTaskChecklist({ workspaceSlug, projectKey, taskKey }: UseTask
     remove: (item: ChecklistItem) => {
       mutate({ kind: 'delete', item });
     },
-    /** Repeats the failed change; an add gets a fresh row, the old one is already gone. */
+    /** Repeats the failed change; an add gets a fresh row, the old one is already gone, and keeps its key. */
     retry: () => {
       if (!failure) return;
-      const { action } = failure;
+      const { action, mayBeStored } = failure;
       setFailure(null);
-      mutate(action.kind === 'add' ? { ...action, clientId: newClientId() } : action);
+      mutate(action.kind === 'add' ? { ...action, clientId: newClientId(), mayBeStored } : action);
     },
     dismiss: () => {
       setFailure(null);

@@ -19,7 +19,8 @@ interface TaskChecklistProps {
   projectKey: string;
 }
 
-function failureKind(action: ChecklistAction): 'add' | 'mark' | 'unmark' | 'delete' {
+function failureKind({ action, mayBeStored }: ChecklistFailure) {
+  if (mayBeStored) return 'addUnclear';
   if (action.kind === 'mark') return action.done ? 'mark' : 'unmark';
   return action.kind;
 }
@@ -156,8 +157,10 @@ function ChecklistFailureAlert({
   return (
     <Alert
       palette="danger"
-      title={t(`failed.${failureKind(failure.action)}`, { text: failureText(failure.action) })}
-      description={reason}
+      title={t(`failed.${failureKind(failure)}`, { text: failureText(failure.action) })}
+      description={
+        failure.mayBeStored && failure.retryable ? `${reason} ${t('failed.addSafe')}` : reason
+      }
       action={failure.retryable ? { label: tCommon('actions.retry'), onClick: onRetry } : undefined}
       closable
       onClose={onDismiss}

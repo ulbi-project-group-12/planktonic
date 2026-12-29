@@ -9,9 +9,9 @@ import { describe, expect, it } from 'vitest';
 import { BASE_BOARD_COLUMNS } from '../../src/core/prisma/base-board-columns.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { authorization } from './support/http.js';
-import { useStand } from './support/stand.js';
+import { NO_RATE_LIMITS, useStand } from './support/stand.js';
 
-const stand = useStand({ instances: ['test-api-1'], realtime: false });
+const stand = useStand({ instances: ['test-api-1'], realtime: false, rateLimits: NO_RATE_LIMITS });
 
 /** A workspace with project WEB and its task WEB-1, both joined by the default author. */
 async function fixture() {
@@ -186,6 +186,148 @@ describe('task checklist (UL-281)', () => {
       done: 'yes',
     });
     expect(invalid.status).toBe(400);
+  });
+
+  describe('adding an item again under one key (UL-592)', () => {
+    async function addKeyed(
+      slug: string,
+      body: { text?: string; clientRequestId?: string | null },
+      { userId, taskKey }: { userId?: string; taskKey?: string } = {},
+    ) {
+      const response = await call(
+        'POST',
+        checklistPath(slug, taskKey),
+        { text: 'Item', ...body },
+        userId,
+      );
+      return { status: response.status, body: await response.json() };
+    }
+
+    it('makes one item for two requests and answers both with it', async () => {
+      const { workspace } = await fixture();
+      const clientRequestId = randomUUID();
+      const first = await addKeyed(workspace.slug, { clientRequestId });
+      expect(first.status).toBe(201);
+      const item = ChecklistItemSchema.parse(first.body);
+      await addItem(workspace.slug, 'Next');
+      expect(await addKeyed(workspace.slug, { clientRequestId })).toEqual(first);
+      // The same request, written in another way.
+      const rewritten = { text: '  Item ', clientRequestId: clientRequestId.toUpperCase() };
+      expect(await addKeyed(workspace.slug, rewritten)).toEqual(first);
+      expect((await getTask(workspace.slug)).checklist).toEqual([
+        item,
+        expect.objectContaining({ text: 'Next' }),
+      ]);
+    });
+
+    it('makes one item for requests sent at once', async () => {
+      const { workspace, task } = await fixture();
+      const clientRequestId = randomUUID();
+      const answers = await Promise.all(
+        Array.from({ length: 4 }, () => addKeyed(workspace.slug, { clientRequestId })),
+      );
+      expect(answers.map(({ status }) => status)).toEqual(Array(4).fill(201));
+      expect(answers).toEqual(Array(4).fill(answers[0]));
+      expect(await stand.prisma.checklistItem.count({ where: { taskId: task.id } })).toBe(1);
+    });
+
+    it('answers with the item as it is now: marked, with another text', async () => {
+      const { workspace } = await fixture();
+      const clientRequestId = randomUUID();
+      const first = await addKeyed(workspace.slug, { clientRequestId });
+      const { id } = ChecklistItemSchema.parse(first.body);
+      await stand.prisma.checklistItem.update({
+        where: { id },
+        data: { done: true, text: 'Renamed' },
+      });
+      expect(await addKeyed(workspace.slug, { clientRequestId })).toEqual({
+        status: 201,
+        body: { ...(first.body as object), done: true, text: 'Renamed' },
+      });
+    });
+
+    it('answers with the item, not "full", on a checklist that is full by now', async () => {
+      const { workspace, task } = await fixture();
+      const clientRequestId = randomUUID();
+      const first = await addKeyed(workspace.slug, { clientRequestId });
+      await stand.prisma.checklistItem.createMany({
+        data: Array.from({ length: CHECKLIST_MAX_ITEMS - 1 }, (_, index) => ({
+          taskId: task.id,
+          text: `Item ${String(index)}`,
+          position: `b${String(index).padStart(3, '0')}`,
+        })),
+      });
+      expect(await addKeyed(workspace.slug, { clientRequestId })).toEqual(first);
+      expect(await addKeyed(workspace.slug, { clientRequestId: randomUUID() })).toMatchObject({
+        status: 409,
+        body: { code: 'task.checklist_full' },
+      });
+    });
+
+    it('refuses the key with another text and stores nothing', async () => {
+      const { workspace } = await fixture();
+      const clientRequestId = randomUUID();
+      const { body } = await addKeyed(workspace.slug, { clientRequestId });
+      expect(await addKeyed(workspace.slug, { text: 'Other', clientRequestId })).toMatchObject({
+        status: 409,
+        body: { code: 'task.checklist_client_request_id_reused' },
+      });
+      expect((await getTask(workspace.slug)).checklist).toEqual([body]);
+    });
+
+    it('makes a new item when the first one was deleted', async () => {
+      const { workspace } = await fixture();
+      const clientRequestId = randomUUID();
+      const { id } = ChecklistItemSchema.parse(
+        (await addKeyed(workspace.slug, { clientRequestId })).body,
+      );
+      await call('DELETE', `${checklistPath(workspace.slug)}/${id}`);
+      const again = await addKeyed(workspace.slug, { clientRequestId });
+      expect(again.status).toBe(201);
+      expect(ChecklistItemSchema.parse(again.body).id).not.toBe(id);
+    });
+
+    it('makes an item in each of two tasks for one key, and one each time without a key', async () => {
+      const { workspace, project, task } = await fixture();
+      const other = await stand.prisma.task.create({
+        data: {
+          projectId: project.id,
+          number: 2,
+          title: 'Other task',
+          authorId: DEFAULT_AUTHOR_ID,
+          columnId: task.columnId,
+          position: 'a1',
+        },
+      });
+      const clientRequestId = randomUUID();
+      await addKeyed(workspace.slug, { clientRequestId });
+      const there = await addKeyed(workspace.slug, { clientRequestId }, { taskKey: 'WEB-2' });
+      expect(there.status).toBe(201);
+      expect(await stand.prisma.checklistItem.count({ where: { taskId: other.id } })).toBe(1);
+
+      for (const body of [{}, {}, { clientRequestId: null }, { clientRequestId: null }]) {
+        expect((await addKeyed(workspace.slug, body)).status).toBe(201);
+      }
+      expect(await stand.prisma.checklistItem.count({ where: { taskId: task.id } })).toBe(5);
+    });
+
+    it('refuses a key that is not a uuid, and gives nothing to a person outside', async () => {
+      const { workspace } = await fixture();
+      expect((await addKeyed(workspace.slug, { clientRequestId: 'one' })).status).toBe(400);
+
+      const clientRequestId = randomUUID();
+      await addKeyed(workspace.slug, { clientRequestId });
+      const member = await createUser(
+        'Outside the project',
+        `checklist-outside-${workspace.slug}@users.invalid`,
+      );
+      await stand.prisma.workspaceMember.create({
+        data: { workspaceId: workspace.id, userId: member.id, role: 'MEMBER' },
+      });
+      expect(
+        await addKeyed(workspace.slug, { clientRequestId }, { userId: member.id }),
+      ).toMatchObject({ status: 404, body: { code: 'project.not_found' } });
+    });
   });
 
   it('forbids a visible workspace admin outside the project and hides it from a member', async () => {

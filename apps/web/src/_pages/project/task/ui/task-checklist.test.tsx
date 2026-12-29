@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { sessionStore } from '@/shared/api';
@@ -69,6 +70,24 @@ function useChecklistApi(initial = [ITEM_A, ITEM_B]) {
 }
 
 const view = () => <TaskView workspaceSlug={SLUG} projectKey={KEY} taskKey="WEB-12" />;
+
+/** The task, and a button that leaves it and comes back. */
+function LeavablePage() {
+  const [isOpen, setIsOpen] = useState(true);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          setIsOpen((open) => !open);
+        }}
+      >
+        Toggle
+      </button>
+      {isOpen ? view() : null}
+    </>
+  );
+}
 
 async function findChecklist() {
   return within(await screen.findByRole('region', { name: 'Чеклист' }, { timeout: 5000 }));
@@ -140,7 +159,7 @@ describe('TaskChecklist', () => {
     await user.click(field);
     await user.paste('  Тесты  ');
     await user.keyboard('{Enter}');
-    expect(add).toHaveBeenCalledWith({ text: 'Тесты' });
+    expect(add).toHaveBeenCalledWith(expect.objectContaining({ text: 'Тесты' }));
     await waitFor(() => {
       expect(checklist.getAllByRole('checkbox')).toHaveLength(3);
     });
@@ -212,7 +231,10 @@ describe('TaskChecklist', () => {
 
     await network.comeBack();
     await waitFor(() => {
-      expect(add.mock.calls).toEqual([[{ text: 'Первый' }], [{ text: 'Второй' }]]);
+      expect(add.mock.calls.map(([body]) => (body as { text: string }).text)).toEqual([
+        'Первый',
+        'Второй',
+      ]);
     });
   });
 
@@ -398,5 +420,205 @@ describe('TaskChecklist', () => {
     await user.paste('x'.repeat(301));
     expect(checklist.getByRole('button', { name: 'Добавить' })).toBeDisabled();
     expect(checklist.getByText('Пункт должен быть не длиннее 300 символов')).toBeInTheDocument();
+  });
+
+  describe('an add whose answer was lost (UL-592)', () => {
+    type Answer = 'stored' | 'lost' | 'never came' | number;
+
+    /**
+     * Stores items by their key, as the api does. `answers` are for the requests in turn, `stored`
+     * for the rest: `lost` stores the item and drops the answer, `never came` stores nothing.
+     */
+    function useKeyedChecklistApi(...answers: Answer[]) {
+      const api = useChecklistApi([]);
+      const sent: { text: string; clientRequestId: string }[] = [];
+      const idByKey = new Map<string, string>();
+      server.use(
+        http.post(CHECKLIST_PATH, async ({ request }) => {
+          const body = (await request.json()) as (typeof sent)[number];
+          sent.push(body);
+          const answer = answers.shift() ?? 'stored';
+          if (answer === 'never came') return HttpResponse.error();
+          if (typeof answer === 'number') {
+            return HttpResponse.json(
+              { statusCode: answer, code: 'task.checklist_full', message: 'No', error: 'No' },
+              { status: answer },
+            );
+          }
+          const number = idByKey.size + 1;
+          const id =
+            idByKey.get(body.clientRequestId) ??
+            `0198e99f-5b4d-7b3f-b58f-0e675c876eb${String(number)}`;
+          if (!idByKey.has(body.clientRequestId)) {
+            idByKey.set(body.clientRequestId, id);
+            const position = `a${String(number)}`;
+            api.items = [...api.items, { id, text: body.text, done: false, position }];
+          }
+          if (answer === 'lost') return HttpResponse.error();
+          return HttpResponse.json(
+            api.items.find((item) => item.id === id),
+            { status: 201 },
+          );
+        }),
+      );
+      return { api, sent };
+    }
+
+    async function typeItems(user: UserEvent, ...texts: string[]) {
+      const field = screen.getByRole('textbox', { name: 'Новый пункт чеклиста' });
+      for (const text of texts) {
+        await user.click(field);
+        await user.paste(text);
+        await user.keyboard('{Enter}');
+      }
+    }
+
+    const rows = () =>
+      screen.queryAllByRole('checkbox').map((box) => box.closest('li')?.textContent);
+    const retry = () => screen.getByRole('button', { name: 'Повторить' });
+
+    it('is sent again with its key, which leaves one item', async () => {
+      const { api, sent } = useKeyedChecklistApi('lost', 'lost');
+      const user = userEvent.setup();
+      renderWithApi(view(), { locale: 'ru' });
+      await findChecklist();
+      await typeItems(user, 'Пункт');
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Возможно, «Пункт» уже добавлен');
+      expect(alert).toHaveTextContent('Проверьте подключение к сети');
+      expect(alert).toHaveTextContent('При повторе второй такой пункт не появится.');
+      // The card is read again and has the item by now.
+      await waitFor(() => {
+        expect(rows()).toEqual(['Пункт']);
+      });
+
+      // The answer to the second try is lost too.
+      await user.click(retry());
+      await waitFor(() => {
+        expect(sent).toHaveLength(2);
+      });
+      await screen.findByRole('alert');
+      await user.click(retry());
+      await waitFor(() => {
+        expect(sent).toHaveLength(3);
+        expect(rows()).toEqual(['Пункт']);
+      });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(sent[0]!.clientRequestId).toMatch(/^[0-9a-f-]{36}$/);
+      expect(sent).toEqual([sent[0], sent[0], sent[0]]);
+      expect(api.items).toHaveLength(1);
+    });
+
+    it('is added by the repeat when the request never came', async () => {
+      const { sent } = useKeyedChecklistApi('never came');
+      const user = userEvent.setup();
+      renderWithApi(view(), { locale: 'ru' });
+      await findChecklist();
+      await typeItems(user, 'Пункт');
+      await screen.findByRole('alert');
+      await waitFor(() => {
+        expect(rows()).toEqual([]);
+      });
+      await user.click(retry());
+      await waitFor(() => {
+        expect(rows()).toEqual(['Пункт']);
+      });
+      expect(sent[1]).toEqual(sent[0]);
+    });
+
+    it('takes its own place before the items that waited behind it', async () => {
+      const { api, sent } = useKeyedChecklistApi('lost');
+      const user = userEvent.setup();
+      renderWithApi(view(), { locale: 'ru' });
+      await findChecklist();
+      const network = goOffline(server);
+      await typeItems(user, 'Первый', 'Второй', 'Второй');
+      await network.comeBack();
+      await waitFor(() => {
+        expect(sent.map(({ text }) => text)).toEqual(['Первый', 'Второй', 'Второй']);
+      });
+      // Two items typed alike are two items.
+      expect(new Set(sent.map(({ clientRequestId }) => clientRequestId)).size).toBe(3);
+      expect(await screen.findByRole('alert')).toHaveTextContent('«Первый»');
+
+      await user.click(retry());
+      await waitFor(() => {
+        expect(sent).toHaveLength(4);
+        expect(rows()).toEqual(['Первый', 'Второй', 'Второй']);
+      });
+      expect(sent[3]).toEqual(sent[0]);
+      expect(api.items).toHaveLength(3);
+    });
+
+    it('stays in doubt when the repeat is refused, until the api says it is not there', async () => {
+      const { sent } = useKeyedChecklistApi('never came', 429, 409);
+      const user = userEvent.setup();
+      renderWithApi(view(), { locale: 'ru' });
+      await findChecklist();
+      await typeItems(user, 'Пункт');
+      await screen.findByRole('alert');
+
+      await user.click(retry());
+      await waitFor(() => {
+        expect(sent).toHaveLength(2);
+      });
+      expect(await screen.findByRole('alert')).toHaveTextContent('Возможно, «Пункт» уже добавлен');
+
+      // A full list: the api has looked for the key first.
+      await user.click(retry());
+      await waitFor(() => {
+        expect(sent).toHaveLength(3);
+      });
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveTextContent('Не удалось добавить «Пункт»');
+      expect(alert).not.toHaveTextContent('При повторе');
+      expect(sent[2]).toEqual(sent[0]);
+    });
+
+    it('is not in doubt when the first try is refused', async () => {
+      useKeyedChecklistApi(429);
+      const user = userEvent.setup();
+      renderWithApi(view(), { locale: 'ru' });
+      await findChecklist();
+      await typeItems(user, 'Пункт');
+      expect(await screen.findByRole('alert')).toHaveTextContent('Не удалось добавить «Пункт»');
+    });
+
+    it('is another item when it is dismissed and typed again', async () => {
+      const { api, sent } = useKeyedChecklistApi('lost');
+      const user = userEvent.setup();
+      renderWithApi(view(), { locale: 'ru' });
+      await findChecklist();
+      await typeItems(user, 'Пункт');
+      await user.click(
+        within(await screen.findByRole('alert')).getByRole('button', { name: 'Закрыть' }),
+      );
+      await typeItems(user, 'Пункт');
+      await waitFor(() => {
+        expect(api.items).toHaveLength(2);
+      });
+      expect(sent[1]!.clientRequestId).not.toBe(sent[0]!.clientRequestId);
+    });
+
+    it('goes out once when the task was left while it waited for the network', async () => {
+      const { sent } = useKeyedChecklistApi();
+      const user = userEvent.setup();
+      renderWithApi(<LeavablePage />, { locale: 'ru' });
+      await findChecklist();
+      const network = goOffline(server);
+      await typeItems(user, 'Первый', 'Второй');
+      await user.click(screen.getByRole('button', { name: 'Toggle' }));
+      await network.comeBack();
+      await waitFor(() => {
+        expect(sent.map(({ text }) => text)).toEqual(['Первый', 'Второй']);
+      });
+      await user.click(screen.getByRole('button', { name: 'Toggle' }));
+      await findChecklist();
+      await waitFor(() => {
+        expect(rows()).toEqual(['Первый', 'Второй']);
+      });
+      expect(sent).toHaveLength(2);
+    });
   });
 });

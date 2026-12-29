@@ -35,17 +35,25 @@ export class ChecklistController {
     operationId: 'TaskChecklist_add',
   })
   @ApiZodResponse(201, 'Checklist item added', ChecklistItemSchema)
-  @ApiZodResponse(400, 'Invalid item text or route params', ValidationErrorResponse)
+  @ApiZodResponse(
+    400,
+    'Invalid item text, clientRequestId or route params',
+    ValidationErrorResponse,
+  )
   @ApiZodResponse(401, 'Authentication required', unauthorized)
   @ApiZodResponse(403, 'Task update forbidden', HttpErrorResponse)
   @ApiZodResponse(404, 'Project or task not found', HttpErrorResponse)
-  @ApiZodResponse(409, 'The checklist has reached its item limit', HttpErrorResponse)
+  @ApiZodResponse(
+    409,
+    'The checklist has reached its item limit, or clientRequestId was already used for another text',
+    HttpErrorResponse,
+  )
   addItem(
     @Param({ schema: TaskKeyParamsSchema }) { slug, key, taskKey }: TaskKeyParams,
-    @Body({ schema: CreateChecklistItemRequestSchema }) { text }: CreateChecklistItemRequest,
+    @Body({ schema: CreateChecklistItemRequestSchema }) body: CreateChecklistItemRequest,
     @CurrentUser() user: AuthenticatedUser,
   ): Promise<ChecklistItem> {
-    return this.checklistService.addItem(slug, key, taskKey, text, user.id);
+    return this.checklistService.addItem(slug, key, taskKey, body, user.id);
   }
 
   @Patch(':itemId')
