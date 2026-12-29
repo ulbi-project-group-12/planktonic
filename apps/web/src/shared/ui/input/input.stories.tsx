@@ -319,6 +319,16 @@ export const States: Story = {
   ),
 };
 
+/** The prefix and the value read as one address, with a placeholder too. */
+export const Prefix: Story = {
+  render: () => (
+    <div className="flex w-80 flex-col gap-4">
+      <Input prefix={`${PRODUCT_SLUG}.app/`} placeholder="my-team" aria-label="Empty address" />
+      <Input prefix={`${PRODUCT_SLUG}.app/`} defaultValue="team-name" aria-label="Address" />
+    </div>
+  ),
+};
+
 export const Playground: Story = {
   args: {
     label: 'Workspace name',
