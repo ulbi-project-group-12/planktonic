@@ -3,11 +3,11 @@
 // The harness uses its own database, Redis logical DB and ports, so a developer's `pnpm dev`
 // can keep running beside it. It never drops or truncates data: tests create unique rows.
 import { generateKeyPairSync } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseEnv } from 'node:util';
-import { runners } from './e2e-run.mjs';
+import { runners, webBuildEnv, webMode } from './e2e-run.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const isCi = process.env.CI === 'true' || process.env.CI === '1';
@@ -57,6 +57,7 @@ if (process.env.E2E_ALLOW_NONLOCAL !== 'true') {
 
 const webPort = value('E2E_WEB_PORT', '3100');
 const apiPort = value('E2E_API_PORT', '3101');
+const web = webMode(value('E2E_WEB', 'dev'));
 
 const childEnv = {
   ...process.env,
@@ -117,12 +118,13 @@ const childEnv = {
   GITHUB_APP_CLIENT_ID: '',
   GITHUB_APP_CLIENT_SECRET: '',
   // Prototype routes off, as in production: e2e/tests/prototypes-hidden.spec.ts checks the 404
-  // (UL-471). `next dev` would otherwise serve them.
+  // (UL-471). `next dev` would otherwise serve them; a build does not.
   ENABLE_PROTOTYPES: 'false',
   NEXT_TELEMETRY_DISABLED: '1',
   E2E_BASE_URL: `http://127.0.0.1:${webPort}`,
   E2E_WEB_PORT: webPort,
   E2E_API_PORT: apiPort,
+  E2E_WEB: web,
 };
 
 const { run, pnpm } = runners({ cwd: root, env: childEnv });
@@ -137,6 +139,17 @@ pnpm(['--filter', '@app/e2e', 'exec', 'node', 'scripts/ensure-database.mjs']);
 pnpm(['db:migrate']);
 pnpm(['db:seed']);
 pnpm(['--filter', '@app/e2e', 'exec', 'node', 'scripts/clear-rate-limits.mjs']);
+if (web === 'build') {
+  // Built here and not by Playwright, so no test and no server timeout pays for it (UL-932).
+  const started = Date.now();
+  runners({ cwd: root, env: webBuildEnv(childEnv) }).pnpm(['--filter', '@app/web', 'build']);
+  console.log(`e2e: the web build took ${Math.round((Date.now() - started) / 1000)} s`);
+  // The standalone server ships without these two, as in apps/web/Dockerfile.
+  const app = join(root, 'apps/web');
+  const server = join(app, '.next/standalone/apps/web');
+  cpSync(join(app, '.next/static'), join(server, '.next/static'), { recursive: true });
+  cpSync(join(app, 'public'), join(server, 'public'), { recursive: true });
+}
 const playwrightArgs = process.argv.slice(2);
 if (playwrightArgs[0] === '--') playwrightArgs.shift();
 pnpm(['--filter', '@app/e2e', 'run', 'test:e2e', ...playwrightArgs]);

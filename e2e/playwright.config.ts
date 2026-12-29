@@ -7,6 +7,20 @@ const baseURL = process.env.E2E_BASE_URL ?? `http://127.0.0.1:${webPort}`;
 // local app would otherwise be tested instead of this one. With reuse off, a taken port fails fast.
 const reuseExistingServer = process.env.E2E_REUSE_SERVERS === 'true';
 
+// The web server's env in both modes. The Next server reads sign-in availability from this api
+// (UL-749). "Suggest tasks" is hidden without the flag (UL-410). The stand has no AI provider: a
+// test that asks the assistant answers for it (task-drafts-sign-out.spec.ts).
+const webEnv = { API_INTERNAL_URL: `http://127.0.0.1:${apiPort}`, AI_PANEL_ENABLED: 'true' };
+// With `E2E_WEB=build` (CI) the app that scripts/e2e.mjs has just built is served, as it ships
+// (apps/web/Dockerfile): no page is compiled on its first visit (UL-932).
+const webServerProcess =
+  process.env.E2E_WEB === 'build'
+    ? {
+        command: 'node ../apps/web/.next/standalone/apps/web/server.js',
+        env: { ...webEnv, NODE_ENV: 'production', HOSTNAME: '127.0.0.1', PORT: webPort },
+      }
+    : { command: `pnpm --filter @app/web exec next dev -H 127.0.0.1 -p ${webPort}`, env: webEnv };
+
 export default defineConfig({
   testDir: './tests',
   outputDir: './test-results',
@@ -76,12 +90,8 @@ export default defineConfig({
       stderr: 'pipe',
     },
     {
-      command: `pnpm --filter @app/web exec next dev -H 127.0.0.1 -p ${webPort}`,
+      ...webServerProcess,
       url: `http://127.0.0.1:${webPort}/login`,
-      // The Next server reads sign-in availability from this api (UL-749).
-      // "Suggest tasks" is hidden without the flag (UL-410). The stand has no AI provider: a test
-      // that asks the assistant answers for it (task-drafts-sign-out.spec.ts).
-      env: { API_INTERNAL_URL: `http://127.0.0.1:${apiPort}`, AI_PANEL_ENABLED: 'true' },
       timeout: 180_000,
       reuseExistingServer,
       stdout: 'pipe',

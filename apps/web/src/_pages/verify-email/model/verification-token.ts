@@ -1,4 +1,5 @@
 import { EMAIL_VERIFICATION_TOKEN_PATTERN } from '@app/contracts';
+import { takeAddressFragment } from '@/shared/config';
 
 /**
  * The token from the fragment of the emailed link (`/verify-email#<token>`). The fragment never
@@ -10,7 +11,6 @@ export function takeVerificationToken(
   location: Pick<Location, 'hash' | 'pathname' | 'search'>,
   history?: Pick<History, 'replaceState'>,
 ): string | undefined {
-  const token = location.hash.replace(/^#/, '');
-  if (location.hash) history?.replaceState(null, '', `${location.pathname}${location.search}`);
+  const token = takeAddressFragment(location, history);
   return EMAIL_VERIFICATION_TOKEN_PATTERN.test(token) ? token : undefined;
 }

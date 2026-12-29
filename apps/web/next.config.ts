@@ -11,6 +11,14 @@ const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 // relative addresses. Scripts are not restricted here: a full policy is a separate change.
 const BASE_CSP = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'";
 
+// `/api` and `/socket.io` go to an api on this machine: under `next dev`, and in the build the
+// browser tests run, which has no Traefik in front (UL-932, scripts/e2e.mjs). Never set the
+// switch anywhere else. Next bakes rewrites into the build, so setting it where a built image
+// runs changes nothing, and no image build passes it (scripts/e2e-web.test.mjs).
+function proxiesToLocalApi(): boolean {
+  return process.env.NODE_ENV !== 'production' || process.env.E2E_API_PROXY === 'true';
+}
+
 const nextConfig: NextConfig = {
   output: 'standalone',
   outputFileTracingRoot: repoRoot,
@@ -24,8 +32,8 @@ const nextConfig: NextConfig = {
   transpilePackages: ['@app/config'],
   poweredByHeader: false,
   reactStrictMode: true,
-  // Socket.IO uses /socket.io/ with a trailing slash; dev rewrites must see that exact path.
-  skipTrailingSlashRedirect: process.env.NODE_ENV !== 'production',
+  // Socket.IO uses /socket.io/ with a trailing slash; the rewrites must see that exact path.
+  skipTrailingSlashRedirect: proxiesToLocalApi(),
   headers() {
     return Promise.resolve([
       // Every response. When two entries match a path and set the same header, the later one
@@ -54,7 +62,7 @@ const nextConfig: NextConfig = {
     ]);
   },
   rewrites() {
-    if (process.env.NODE_ENV === 'production') return [];
+    if (!proxiesToLocalApi()) return [];
     // An empty API_PORT means the default, as in the api's own config.
     const apiPort =
       process.env.API_PORT === undefined || process.env.API_PORT === ''

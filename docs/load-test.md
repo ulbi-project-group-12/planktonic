@@ -29,10 +29,11 @@ It fails when:
 | Shift of the top message when a page is prepended  | > 2 px                                        |
 | Any main-thread task after the first load          | > 200 ms, with `LONG_CHANNEL_ENFORCE_TASKS=1` |
 
-CI serves the web app with `next dev`: development React at ×4 is not a fair target for 200 ms,
-so there the longest task is recorded, not enforced. `LONG_CHANNEL_ENFORCE_TASKS=1` enforces it;
-use it against a release build (the stand or staging). `scripts/e2e.mjs` sets `E2E_BASE_URL` to
-its own `next dev`, so a release run calls Playwright directly.
+The longest task is recorded, not enforced, unless `LONG_CHANNEL_ENFORCE_TASKS=1`: a shared CI
+runner at ×4 is not the machine the 200 ms limit is for, and `pnpm e2e` serves `next dev` locally,
+whose development React is far slower. Enforce it against a release build (the stand or staging).
+`scripts/e2e.mjs` sets `E2E_BASE_URL` to its own web server, so such a run calls Playwright
+directly.
 
 Run it with the rest of the browser suite (see `e2e/README.md`):
 

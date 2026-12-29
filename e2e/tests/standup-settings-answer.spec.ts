@@ -63,9 +63,7 @@ async function openDayFromHistory(page: Page, standupsPath: string, dayPath: str
   // The project is the test's own: it has this one day.
   await expect(days).toHaveCount(1);
   await days.click();
-  // This can be the first visit to the page in the run: `next dev` compiles it before the address
-  // changes.
-  await expect(page).toHaveURL(dayPath, { timeout: 30_000 });
+  await expect(page).toHaveURL(dayPath);
 }
 
 const answeredOne = (page: Page) =>
@@ -82,8 +80,6 @@ test('saves the standup settings and keeps an answer in the history', async ({
   request,
   browser,
 }, testInfo) => {
-  // Two sign-ins and, when the spec runs first, `next dev` compiling its pages.
-  test.slow();
   const colleague = await registerFreshUser(request, 'std');
   await confirmEmail(request, colleague.email);
   const colleagueContext = await browser.newContext({

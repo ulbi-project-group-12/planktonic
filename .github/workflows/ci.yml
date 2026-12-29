@@ -61,6 +61,7 @@ jobs:
       - run: pnpm check:pins
       - run: node --test --test-reporter=tap scripts/check-pins.test.mjs
       - run: node --test --test-reporter=tap scripts/e2e-playwright-install.test.mjs
+      - run: node --test --test-reporter=tap scripts/e2e-web.test.mjs
       - run: node --test --test-reporter=tap scripts/staging-green.test.mjs
       - run: node --test --test-reporter=tap scripts/integration-changed.test.mjs
       - run: node --test --test-reporter=tap scripts/clean-images.test.mjs
@@ -327,6 +328,8 @@ jobs:
     env:
       E2E_DATABASE_URL: postgresql://app:app_ci_password@127.0.0.1:5432/app_e2e
       E2E_REDIS_URL: redis://127.0.0.1:6379/2
+      # The tests run the built web app, so no page is compiled on its first visit (UL-932).
+      E2E_WEB: build
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
