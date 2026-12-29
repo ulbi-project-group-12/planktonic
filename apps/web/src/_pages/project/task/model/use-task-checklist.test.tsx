@@ -47,3 +47,47 @@ it('does not send a deletion, or show it, when the session ends before the reque
   expect(queryClient.getQueryData(taskKeys.detail('team', 'WEB', 'WEB-1'))).toEqual(theirs);
   expect(result.current.failure).toBeNull();
 });
+
+it("does not put a stored item on the next person's card when the session ends after the answer (UL-592)", async () => {
+  startTestSession();
+  const item = { id: 'one', text: 'One', done: false, position: 'a' };
+  const answer = Promise.withResolvers<undefined>();
+  const asked = vi.fn();
+  server.use(
+    http.post('*/api/workspaces/team/projects/WEB/tasks/WEB-1/checklist', async () => {
+      asked();
+      await answer.promise;
+      return HttpResponse.json(item, { status: 201 });
+    }),
+  );
+  const queryClient = createQueryClient({ retry: false });
+  const { result } = renderHook(
+    () => useTaskChecklist({ workspaceSlug: 'team', projectKey: 'WEB', taskKey: 'WEB-1' }),
+    {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  act(() => {
+    result.current.add('One');
+  });
+  await waitFor(() => {
+    expect(asked).toHaveBeenCalled();
+  });
+  const mutation = queryClient.getMutationCache().getAll()[0]!;
+  const held = holdCancelQueries(queryClient);
+  answer.resolve(undefined);
+  await waitFor(() => {
+    expect(held.cancel).toHaveBeenCalled();
+  });
+
+  await leaveFromAnotherTab({ queryClient, nextUserSignsIn: true });
+  const theirs = { checklist: [] };
+  queryClient.setQueryData(taskKeys.detail('team', 'WEB', 'WEB-1'), theirs);
+  held.release();
+  await waitFor(() => {
+    expect(mutation.state.status).toBe('success');
+  });
+  expect(queryClient.getQueryData(taskKeys.detail('team', 'WEB', 'WEB-1'))).toEqual(theirs);
+});

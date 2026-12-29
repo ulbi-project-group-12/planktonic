@@ -3,6 +3,7 @@ import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
 import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { taskKeys } from '@/entities/task';
 import { server } from '@/shared/api-mocks-node';
 import { sessionStore } from '@/shared/api';
 import { goOffline, renderWithApi } from '@/shared/lib/testing';
@@ -146,7 +147,7 @@ describe('TaskChecklist', () => {
         return new HttpResponse(null, { status: 204 });
       }),
     );
-    return { add, patch, remove };
+    return { api, add, patch, remove };
   }
 
   it('adds an item at the end and clears the field', async () => {
@@ -299,8 +300,7 @@ describe('TaskChecklist', () => {
     const deleteStarted = Promise.withResolvers<undefined>();
     const finishDelete = Promise.withResolvers<undefined>();
     server.use(
-      // The mark fails only after the deletion is queued behind it, so the deletion's optimistic
-      // change is already made when the failure reads the task again.
+      // The mark is answered only after the deletion is queued behind it.
       http.patch(`${CHECKLIST_PATH}/:itemId`, async () => {
         patchStarted.resolve(undefined);
         await finishPatch.promise;
@@ -311,8 +311,8 @@ describe('TaskChecklist', () => {
       }),
       http.delete(`${CHECKLIST_PATH}/:itemId`, async ({ params }) => {
         deleteStarted.resolve(undefined);
-        // The test lets the deletion finish only after the failed mark's refetch has answered,
-        // so that read really ran while the item still existed on the server.
+        // The test lets the deletion finish only after the read has answered, so that read really
+        // ran while the item still existed on the server.
         await finishDelete.promise;
         api.items = api.items.filter(({ id }) => id !== params.itemId);
         deleted = true;
@@ -320,7 +320,7 @@ describe('TaskChecklist', () => {
       }),
     );
     const user = userEvent.setup();
-    renderWithApi(view(), { locale: 'ru' });
+    const { queryClient } = renderWithApi(view(), { locale: 'ru' });
     const checklist = await findChecklist();
 
     await user.click(checklist.getAllByRole('checkbox')[0]!);
@@ -331,7 +331,8 @@ describe('TaskChecklist', () => {
     finishPatch.resolve(undefined);
     await deleteStarted.promise;
     await screen.findByRole('alert');
-    // The refetch answered before the deletion, so it put the row back for a moment.
+    // Somebody else's edit has the task read: before the deletion, so the row is back for a moment.
+    void queryClient.invalidateQueries({ queryKey: taskKeys.detail(SLUG, KEY, 'WEB-12') });
     expect(await checklist.findByText('Добавить эндпоинты')).toBeInTheDocument();
     expect(deleted).toBe(false);
     finishDelete.resolve(undefined);
@@ -408,6 +409,166 @@ describe('TaskChecklist', () => {
     expect(alert).toHaveTextContent('Вы не можете создавать и редактировать задачи этого проекта.');
     expect(within(alert).queryByRole('button', { name: 'Повторить' })).not.toBeInTheDocument();
     expect(checklist.getByText('Пунктов пока нет')).toBeInTheDocument();
+  });
+
+  describe('a read that crosses a change (UL-592)', () => {
+    /** The next read takes its copy of the task now and answers when `release` is called. */
+    function useHeldRead(api: ReturnType<typeof useChecklistApi>) {
+      const reads = { count: 0 };
+      const started = Promise.withResolvers<undefined>();
+      const released = Promise.withResolvers<undefined>();
+      server.use(
+        http.get(TASK_PATH, async () => {
+          reads.count += 1;
+          const checklist = api.items;
+          if (reads.count === 1) {
+            started.resolve(undefined);
+            await released.promise;
+          }
+          return HttpResponse.json({ ...taskBody, checklist });
+        }),
+      );
+      return {
+        reads,
+        started: started.promise,
+        release: async () => {
+          released.resolve(undefined);
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        },
+      };
+    }
+
+    const shown = () =>
+      screen.getAllByRole('checkbox').map((box) => {
+        const text = box.closest('li')?.textContent ?? '';
+        return box.getAttribute('aria-checked') === 'true' ? `${text} +` : text;
+      });
+    const readAgain = (queryClient: ReturnType<typeof renderWithApi>['queryClient']) =>
+      queryClient.invalidateQueries({ queryKey: taskKeys.detail(SLUG, KEY, 'WEB-12') });
+
+    it.each([
+      ['an added item', 'add', ['Написать миграцию +', 'Добавить эндпоинты', 'Тесты']],
+      ['a mark', 'mark', ['Написать миграцию +', 'Добавить эндпоинты +']],
+      ['a deletion', 'delete', ['Написать миграцию +']],
+    ])('does not undo %s, and is made again', async (_name, kind, expected) => {
+      const api = useChecklistApi();
+      const asked = Promise.withResolvers<undefined>();
+      const mayStore = Promise.withResolvers<undefined>();
+      const store = async (next: () => Response) => {
+        asked.resolve(undefined);
+        await mayStore.promise;
+        return next();
+      };
+      server.use(
+        http.post(CHECKLIST_PATH, () =>
+          store(() => {
+            const item = { id: NEW_ITEM_ID, text: 'Тесты', done: false, position: 'a2' };
+            api.items = [...api.items, item];
+            return HttpResponse.json(item, { status: 201 });
+          }),
+        ),
+        http.patch(`${CHECKLIST_PATH}/:itemId`, () =>
+          store(() => {
+            api.items = [ITEM_A, { ...ITEM_B, done: true }];
+            return HttpResponse.json(api.items[1]);
+          }),
+        ),
+        http.delete(`${CHECKLIST_PATH}/:itemId`, () =>
+          store(() => {
+            api.items = [ITEM_A];
+            return new HttpResponse(null, { status: 204 });
+          }),
+        ),
+      );
+      const user = userEvent.setup();
+      const { queryClient } = renderWithApi(view(), { locale: 'ru' });
+      const checklist = await findChecklist();
+      if (kind === 'add') {
+        await user.click(checklist.getByRole('textbox', { name: 'Новый пункт чеклиста' }));
+        await user.paste('Тесты');
+        await user.keyboard('{Enter}');
+      } else if (kind === 'mark') {
+        await user.click(checklist.getAllByRole('checkbox')[1]!);
+      } else {
+        await user.click(
+          checklist.getByRole('button', { name: 'Удалить пункт «Добавить эндпоинты»' }),
+        );
+      }
+      await asked.promise;
+      const held = useHeldRead(api);
+      void readAgain(queryClient);
+      await held.started;
+      mayStore.resolve(undefined);
+      await waitFor(() => {
+        expect(held.reads.count).toBe(2);
+      });
+      await held.release();
+      expect(shown()).toEqual(expected);
+      expect(held.reads.count).toBe(2);
+    });
+
+    it('is made again when a new change stopped it', async () => {
+      const api = useWritableChecklistApi();
+      const user = userEvent.setup();
+      const { queryClient } = renderWithApi(view(), { locale: 'ru' });
+      const checklist = await findChecklist();
+      const held = useHeldRead(api.api);
+      void readAgain(queryClient);
+      await held.started;
+      // Somebody else's item, which only that read could bring.
+      api.api.items = [
+        ...api.api.items,
+        { id: `${NEW_ITEM_ID.slice(0, -1)}9`, text: 'Чужой', done: false, position: 'a9' },
+      ];
+      await user.click(checklist.getAllByRole('checkbox')[1]!);
+      expect(await checklist.findByText('Чужой')).toBeInTheDocument();
+      await held.release();
+      expect(shown()).toEqual(['Написать миграцию +', 'Добавить эндпоинты +', 'Чужой']);
+      expect(held.reads.count).toBe(2);
+    });
+
+    it('is one read after several changes, of which the first failed', async () => {
+      const api = useChecklistApi();
+      const reads = vi.fn();
+      const sent: string[] = [];
+      const readsAtRequest: number[] = [];
+      server.use(
+        http.get(TASK_PATH, () => {
+          reads();
+          return HttpResponse.json({ ...taskBody, checklist: api.items });
+        }),
+        http.post(CHECKLIST_PATH, async ({ request }) => {
+          const { text } = (await request.json()) as { text: string };
+          sent.push(text);
+          readsAtRequest.push(reads.mock.calls.length);
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          if (sent.length === 1) return HttpResponse.error();
+          const number = String(sent.length);
+          const id = `${NEW_ITEM_ID.slice(0, -1)}${number}`;
+          const item = { id, text, done: false, position: `b${number}` };
+          api.items = [...api.items, item];
+          return HttpResponse.json(item, { status: 201 });
+        }),
+      );
+      const user = userEvent.setup();
+      renderWithApi(view(), { locale: 'ru' });
+      const checklist = await findChecklist();
+      const before = reads.mock.calls.length;
+      const field = checklist.getByRole('textbox', { name: 'Новый пункт чеклиста' });
+      for (const text of ['Раз', 'Два', 'Три']) {
+        await user.click(field);
+        await user.paste(text);
+        await user.keyboard('{Enter}');
+      }
+      await waitFor(() => {
+        expect(reads).toHaveBeenCalledTimes(before + 1);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(sent).toEqual(['Раз', 'Два', 'Три']);
+      expect(readsAtRequest).toEqual([before, before, before]);
+      expect(reads).toHaveBeenCalledTimes(before + 1);
+      expect(shown().slice(2)).toEqual(['Два', 'Три']);
+    });
   });
 
   it('refuses an item longer than the limit', async () => {
