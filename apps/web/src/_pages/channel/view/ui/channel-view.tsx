@@ -16,8 +16,9 @@ import { CallSummary } from './call-summary';
 import { ChannelActionsMenu } from './channel-actions-menu';
 import { ChannelLeaveDialog } from './channel-leave-dialog';
 import { ChannelMembers } from './channel-members';
-import { ChannelMessages, type JumpRequest } from './channel-messages';
+import { ChannelMessages } from './channel-messages';
 import { ChannelSettingsDialog } from './channel-settings-dialog';
+import type { JumpRequest } from '../model/feed-target';
 import { useKeptTextsOf } from '../model/kept-texts';
 import { closeThread, useOpenThread } from '../model/thread';
 import { useThreadLink } from '../model/thread-link';
@@ -93,7 +94,7 @@ export function ChannelView({
     },
     [channelId],
   );
-  // A pin chosen in the "Pinned" panel (UL-248): the feed scrolls to that message. The counter
+  // A pin chosen in the "Pinned" panel (UL-248): the feed goes to that message. The counter
   // makes choosing the same pin twice a new request.
   const [jumpRequest, setJumpRequest] = useState<JumpRequest | null>(null);
 

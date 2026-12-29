@@ -287,8 +287,8 @@ export function useUnreadWindow(channelId: string, aroundSeq: string | null): Un
  *
  * `jumpTo` (a search hit, UL-366) wins over the unread position: the window opens there at once,
  * but `pending` still says whether the read pointer is known. A new `jumpTo` in the same channel
- * opens a new window. `open` is the same kind of explicit jump to the first unread message; its
- * `revision` remounts the window even when the seq did not change. With `page`, the answer around
+ * opens a new window. `open` is the same kind of explicit jump to the first unread message. Each of
+ * them has a new `revision`, which remounts the window even when the seq did not change. With `page`, the answer around
  * that seq which the caller already has (a link to a message, UL-861), the window asks for nothing.
  */
 export function useUnreadWindowTarget(
@@ -359,7 +359,8 @@ export function useUnreadWindowTarget(
   const [target, setTarget] = useState<TargetState>(opened);
   let current = target;
   if (current.channelId !== channelId || current.jumpTo !== jumpTo) {
-    current = opened();
+    // Never the revision of an earlier window: one opened at the same seq again is another one.
+    current = { ...opened(), revision: current.revision + 1 };
   }
   if (!current.decided) {
     if (liveFeed.failed && !current.failed) current = { ...current, failed: true };

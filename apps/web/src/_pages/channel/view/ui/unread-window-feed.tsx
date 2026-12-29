@@ -12,6 +12,14 @@ import { showStartOfTallRow } from './tall-row';
 // Virtuoso requires positive indices; the feed can grow upwards by the whole channel history.
 const WINDOW_BASE_INDEX = 1_000_000_000;
 const EMPTY: readonly MessageResponse[] = [];
+/** How near its end (px) a list counts as standing there: Virtuoso's own threshold. */
+const AT_END_PX = 4;
+
+/** A list that is only opening keeps its rows hidden: its first scroll is still to come. */
+function isOpening(list: HTMLElement): boolean {
+  const row = list.querySelector('[data-item-index]');
+  return row !== null && getComputedStyle(row).visibility === 'hidden';
+}
 
 /** Where the feed opens: the first message at or after the unread seq, or the newest one. */
 export function firstUnreadIndex(messages: readonly MessageResponse[], aroundSeq: string): number {
@@ -53,6 +61,11 @@ interface UnreadWindowFeedProps {
    */
   onLeave: (newestSeq?: string) => void;
   /**
+   * A message of the loaded rows to show instead of the one the window was opened around (UL-865).
+   * The list is mounted anew for it: one that still opens would undo any other scroll.
+   */
+  goTo?: { key: string; seq: string } | null;
+  /**
    * A jump to a message (a search hit, UL-366): the window opens centred on it, not at the top. A
    * message taller than the window opens at its start.
    */
@@ -70,27 +83,34 @@ export const HIGHLIGHT_MS = 2000;
  * The seq to highlight after a jump (UL-366): `seq` until `HIGHLIGHT_MS` after `ready` turned
  * true, then `null`. `ready` says the jumped-to row can be on screen (its page has loaded), so a
  * slow load does not use up the highlight behind a spinner. A new `seq` starts over, including the
- * same seq again after another one.
+ * same seq again after another one, and so does a new `key`: the same pin pressed again.
  */
-export function useJumpHighlight(seq: string | null, ready: boolean): string | null {
-  const [state, setState] = useState<{ seq: string | null; expired: boolean }>({
+export function useJumpHighlight(
+  seq: string | null,
+  ready: boolean,
+  key: string | null = null,
+): string | null {
+  const [state, setState] = useState<{ seq: string | null; key: string | null; expired: boolean }>({
     seq,
+    key,
     expired: false,
   });
   let current = state;
-  if (current.seq !== seq) {
-    current = { seq, expired: false };
+  if (current.seq !== seq || current.key !== key) {
+    current = { seq, key, expired: false };
     setState(current);
   }
   useEffect(() => {
     if (seq === null || !ready) return undefined;
     const timer = setTimeout(() => {
-      setState((previous) => (previous.seq === seq ? { seq, expired: true } : previous));
+      setState((previous) =>
+        previous.seq === seq && previous.key === key ? { seq, key, expired: true } : previous,
+      );
     }, HIGHLIGHT_MS);
     return () => {
       clearTimeout(timer);
     };
-  }, [seq, ready]);
+  }, [seq, key, ready]);
   return current.expired ? null : current.seq;
 }
 
@@ -134,6 +154,7 @@ export function UnreadWindowFeed({
   renderRow,
   scrollerRef,
   onLeave,
+  goTo = null,
   centered = false,
   highlightSeq = null,
   busy = false,
@@ -144,23 +165,26 @@ export function UnreadWindowFeed({
   // Confirmed rows only: own sends go to the live feed, which a send switches back to.
   const rows = useMemo(() => buildFeedRows(messages, [], currentUserId), [messages, currentUserId]);
   const firstIndex = windowFirstItemIndex(messages, aroundSeq);
+  const openSeq = goTo?.seq ?? aroundSeq;
   const listRef = useRef<VirtuosoHandle>(null);
   const [scroller, setScroller] = useState<HTMLElement | null>(null);
+  const listElementRef = useRef<HTMLElement | null>(null);
   const setScrollers = useCallback(
     (element: HTMLElement | Window | null) => {
-      setScroller(element instanceof HTMLElement ? element : null);
+      listElementRef.current = element instanceof HTMLElement ? element : null;
+      setScroller(listElementRef.current);
       scrollerRef(element);
     },
     [scrollerRef],
   );
   const openedIndexRef = useRef(0);
-  openedIndexRef.current = firstUnreadIndex(messages, aroundSeq);
+  openedIndexRef.current = firstUnreadIndex(messages, openSeq);
   useEffect(() => {
     if (!centered || !scroller) return undefined;
-    return showStartOfTallRow(scroller, `[data-message-seq="${aroundSeq}"]`, () => {
+    return showStartOfTallRow(scroller, `[data-message-seq="${openSeq}"]`, () => {
       listRef.current?.scrollToIndex({ index: openedIndexRef.current, align: 'start' });
     });
-  }, [aroundSeq, centered, scroller]);
+  }, [centered, openSeq, scroller]);
   const {
     fetchNextPage,
     fetchPreviousPage,
@@ -169,6 +193,37 @@ export function UnreadWindowFeed({
     isFetchingNextPage,
     isFetchingPreviousPage,
   } = feed;
+  const leaveAtEnd = () => {
+    if (!hasNextPage && !feed.isFetching) onLeave(messages.at(-1)?.seq);
+  };
+  const leaveRef = useRef(leaveAtEnd);
+  leaveRef.current = leaveAtEnd;
+  const lookFrameRef = useRef(0);
+  useEffect(
+    () => () => {
+      cancelAnimationFrame(lookFrameRef.current);
+    },
+    [],
+  );
+  const noteAtBottom = (atBottom: boolean) => {
+    cancelAnimationFrame(lookFrameRef.current);
+    if (!atBottom) return;
+    const list = listElementRef.current;
+    if (!list || !isOpening(list)) {
+      leaveRef.current();
+      return;
+    }
+    // With only its first row measured a list is as short as its viewport, and in slow frames that
+    // is told as its end. Whether it stands there is seen once it has opened.
+    const look = () => {
+      if (list !== listElementRef.current) return;
+      if (isOpening(list)) lookFrameRef.current = requestAnimationFrame(look);
+      else if (list.scrollHeight - list.scrollTop - list.clientHeight <= AT_END_PX) {
+        leaveRef.current();
+      }
+    };
+    lookFrameRef.current = requestAnimationFrame(look);
+  };
 
   if (!feed.data) {
     return (
@@ -205,14 +260,14 @@ export function UnreadWindowFeed({
     <div className="relative flex min-h-0 flex-1 flex-col">
       <Virtuoso
         ref={listRef}
-        key={`${channelId}:${aroundSeq}`}
+        key={goTo?.key ?? `${channelId}:${aroundSeq}`}
         role="log"
         aria-label={t('label')}
         className="min-h-0 flex-1 scroll-py-2 focus-visible:ring-2 focus-visible:ring-brand-ring focus-visible:ring-inset"
         data={rows}
         firstItemIndex={firstIndex}
         initialTopMostItemIndex={{
-          index: firstUnreadIndex(messages, aroundSeq),
+          index: firstUnreadIndex(messages, openSeq),
           align: centered ? 'center' : 'start',
         }}
         computeItemKey={(_, row) => row.key}
@@ -225,10 +280,8 @@ export function UnreadWindowFeed({
           if (hasNextPage && !feed.isFetching) void fetchNextPage({ cancelRefetch: false });
         }}
         scrollerRef={setScrollers}
-        atBottomStateChange={(atBottom) => {
-          // The newest message is on screen: the live feed shows the same end, and keeps it live.
-          if (atBottom && !hasNextPage && !feed.isFetching) onLeave(messages.at(-1)?.seq);
-        }}
+        // The newest message is on screen: the live feed shows the same end, and keeps it live.
+        atBottomStateChange={noteAtBottom}
         itemContent={(_, row) => (
           <FeedRowFrame row={row} highlightSeq={highlightSeq}>
             {renderRow(row)}

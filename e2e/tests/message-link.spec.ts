@@ -88,3 +88,39 @@ test('a link to a message of another channel says that it was not found', async 
   await page.getByRole('button', { name: t('chat.feed.linkNotFoundDismiss') }).click();
   await expect(page.getByText(t('chat.feed.linkNotFound'))).toHaveCount(0);
 });
+
+/**
+ * UL-865: pins far apart. The old one is chosen at the end of the feed, which has not loaded it; the
+ * new one in the window around the old message. The closing panel must not keep the focus.
+ */
+test('a pin leads to its message, also an old one and from there back to a new one', async ({
+  page,
+  baseURL,
+}) => {
+  const channel = await createChannel(baseURL!);
+  await channel.fillTo(120);
+  await channel.pin(3);
+  await channel.pin(100);
+
+  await page.goto(channel.path);
+  // The channel opens at its first unread message, near the old pin.
+  await page.getByRole('button', { name: t('chat.feed.backToLatest') }).click();
+  await expect(message(page, 120)).toBeInViewport({ ratio: 1 });
+  await expect(message(page, 3)).toHaveCount(0);
+
+  const oldId = new URL(channel.linkTo(3), baseURL).searchParams.get('message');
+  const lookup = page.waitForRequest(
+    (request) => new URL(request.url()).searchParams.get('aroundMessageId') === oldId,
+  );
+  for (const target of [3, 100]) {
+    await page.getByRole('button', { name: t('chat.pins.openWithCount', { count: '2' }) }).click();
+    await page
+      .getByRole('dialog', { name: t('chat.pins.title') })
+      .getByText(bodyOf(target), { exact: true })
+      .click();
+    await expect(page.locator('[data-highlighted]')).toContainText(bodyOf(target));
+    await expect(message(page, target)).toBeInViewport({ ratio: 1 });
+    await expect(page.locator(`[data-message-seq="${String(target)}"]`)).toBeFocused();
+  }
+  await lookup;
+});
