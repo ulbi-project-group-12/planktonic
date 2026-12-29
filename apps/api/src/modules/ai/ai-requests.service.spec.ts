@@ -45,8 +45,10 @@ function setup(settings = settingsStub()) {
     Promise.resolve({ workspaceId: 'w', projectId: null, channelId: 'c', rootMessageId: null }),
   );
   const canStillRead = vi.fn<AiScopeAccess['canStillRead']>().mockResolvedValue(true);
-  const canReadSources = vi.fn<AiScopeAccess['canReadSources']>().mockResolvedValue(true);
-  const forReader = vi.fn<AiCitationAccess['forReader']>();
+  const readable = { channelIds: new Set(['c1', 'c2']), projectIds: new Set<string>() };
+  const listReadable = vi.fn<AiScopeAccess['listReadable']>().mockResolvedValue(readable);
+  const citationsFor = vi.fn<Awaited<ReturnType<AiCitationAccess['load']>>>().mockReturnValue([]);
+  const load = vi.fn<AiCitationAccess['load']>().mockResolvedValue(citationsFor);
   const consume = vi.fn((buckets: readonly RateLimitBucket[]) => {
     const [bucket] = buckets;
     const key = `${bucket!.scope}:${bucket!.subject}`;
@@ -60,14 +62,14 @@ function setup(settings = settingsStub()) {
   const budget = new AiTokenBudgetStub();
   const service = new AiRequestsService(
     repository,
-    { resolve, canStillRead, canReadSources } as unknown as AiScopeAccess,
+    { resolve, canStillRead, listReadable } as unknown as AiScopeAccess,
     {} as RealtimePublisher,
     {} as AiCancelBus,
     { consume } as unknown as RateLimiter,
     settings,
     { add } as unknown as Queue<AiGenerateJob>,
     { peek } as unknown as ProviderGate,
-    { forReader } as unknown as AiCitationAccess,
+    { load } as unknown as AiCitationAccess,
     budget,
   );
   return {
@@ -75,9 +77,11 @@ function setup(settings = settingsStub()) {
     resolve,
     consume,
     insertOrFind,
-    forReader,
+    load,
+    citationsFor,
+    readable,
     canStillRead,
-    canReadSources,
+    listReadable,
     rows,
     add,
     peek,
@@ -205,7 +209,7 @@ describe('AiRequestsService: task drafts (UL-409)', () => {
   });
 
   it('answers a stored result with its citations checked for the author', async () => {
-    const { service, forReader, rows } = setup();
+    const { service, load, citationsFor, readable, rows } = setup();
     const input = body();
     await service.createRequest(input, 'user-1');
     const stored = { n: 1, sourceType: 'MESSAGE', sourceId: randomUUID() } as const;
@@ -214,21 +218,21 @@ describe('AiRequestsService: task drafts (UL-409)', () => {
       sufficient: true,
       citations: [{ ...stored, state: 'NO_ACCESS' }],
     };
-    forReader.mockResolvedValue([{ ...stored, state: 'DELETED' }]);
+    citationsFor.mockReturnValue([{ ...stored, state: 'DELETED' }]);
 
     const answer = await service.createRequest(input, 'user-1');
 
-    expect(forReader).toHaveBeenCalledWith('user-1', [{ ...stored, state: 'NO_ACCESS' }]);
+    expect(load).toHaveBeenCalledWith([{ ...stored, state: 'NO_ACCESS' }]);
+    expect(citationsFor).toHaveBeenCalledWith(readable);
     expect(answer.result?.citations).toEqual([{ ...stored, state: 'DELETED' }]);
   });
 
   it('hides the whole result, cited or not, while the author cannot read the scope', async () => {
-    const { service, forReader, canStillRead, rows } = setup();
+    const { service, citationsFor, canStillRead, rows } = setup();
     const input = body();
     const { id } = await service.createRequest(input, 'user-1');
     const result = { text: 'Launch.', sufficient: true, citations: [], taskDrafts: [] };
     rows.get(input.clientRequestId)!.result = result;
-    forReader.mockResolvedValue([]);
     canStillRead.mockResolvedValue(false);
 
     for (const answer of [
@@ -237,7 +241,7 @@ describe('AiRequestsService: task drafts (UL-409)', () => {
     ]) {
       expect(answer).toMatchObject({ status: 'DONE', result: null });
     }
-    expect(forReader).not.toHaveBeenCalled();
+    expect(citationsFor).not.toHaveBeenCalled();
 
     canStillRead.mockResolvedValue(true);
     expect((await service.getRequest(id, 'user-1')).result).toEqual(result);
@@ -256,7 +260,6 @@ describe('AiRequestsService and the sources of an answer (UL-397)', () => {
       channelId,
       rootMessageId: null,
     });
-    parts.forReader.mockResolvedValue([]);
     const input = body();
     const { id } = await parts.service.createRequest(input, 'user-1');
     parts.rows.get(input.clientRequestId)!.result = value as AiRequestRow['result'];
@@ -272,13 +275,16 @@ describe('AiRequestsService and the sources of an answer (UL-397)', () => {
   }
 
   it('hides the answer while one source cannot be read, and shows it again after', async () => {
-    const { read, canReadSources, forReader } = await stored({ answer: result, readScope });
-    canReadSources.mockResolvedValue(false);
+    const { read, readable, listReadable, citationsFor } = await stored({
+      answer: result,
+      readScope,
+    });
+    listReadable.mockResolvedValue({ ...readable, channelIds: new Set(['c1']) });
     expect(await read()).toMatchObject({ status: 'DONE', result: null });
-    expect(canReadSources).toHaveBeenCalledWith('user-1', 'w', readScope);
-    expect(forReader).not.toHaveBeenCalled();
+    expect(listReadable).toHaveBeenCalledWith('user-1', 'w');
+    expect(citationsFor).not.toHaveBeenCalled();
 
-    canReadSources.mockResolvedValue(true);
+    listReadable.mockResolvedValue(readable);
     const shown = await read();
     expect(shown.result).toEqual(result);
     expect(JSON.stringify(shown)).not.toMatch(/readScope|"c1"/);
@@ -287,6 +293,31 @@ describe('AiRequestsService and the sources of an answer (UL-397)', () => {
   it('hides an answer that does not say what it was written from, unless one channel was asked', async () => {
     expect((await (await stored(result)).read()).result).toBeNull();
     expect((await (await stored(result, 'c')).read()).result).toEqual(result);
+  });
+
+  it('reads the sources first and every right after them', async () => {
+    const { read, load, citationsFor, readable, canStillRead, listReadable } = await stored({
+      answer: result,
+      readScope,
+    });
+    const order: string[] = [];
+    load.mockImplementation(async () => {
+      await Promise.resolve();
+      order.push('sources');
+      return citationsFor;
+    });
+    canStillRead.mockImplementation(() => {
+      order.push('scope');
+      return Promise.resolve(true);
+    });
+    listReadable.mockImplementation(() => {
+      order.push('lists');
+      return Promise.resolve(readable);
+    });
+
+    await read();
+    // Twice: a GET and a repeated POST.
+    expect(order).toEqual(['sources', 'scope', 'lists', 'sources', 'scope', 'lists']);
   });
 
   it.each([

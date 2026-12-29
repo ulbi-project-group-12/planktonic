@@ -103,6 +103,17 @@ describe('AiCitation', () => {
     }
   });
 
+  it('names every available source, and a closed one only where the api stores it', () => {
+    const unnamed = { n: 1, sourceType: 'MESSAGE' };
+    const open = { state: 'AVAILABLE', url: '/workspaces/a/channels/b', text: 'Hi' };
+    expect(AiCitation.safeParse({ ...unnamed, ...open }).success).toBe(false);
+    for (const state of ['DELETED', 'NO_ACCESS'] as const) {
+      expect(AiCitation.parse({ ...unnamed, state })).toEqual({ ...unnamed, state });
+      // A stored pointer that loses its id could never be resolved again.
+      expect(AiCitation.parse({ ...base, state })).toEqual({ ...base, state });
+    }
+  });
+
   it('numbers sources from 1', () => {
     expect(AiCitation.safeParse({ ...base, n: 0, state: 'DELETED' }).success).toBe(false);
   });

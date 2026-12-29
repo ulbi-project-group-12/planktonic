@@ -149,24 +149,27 @@ const AiInAppPath = z.string().regex(/^\/(?![/\\])/, { error: 'Expected an in-ap
  * - `NO_ACCESS`: the reader may not open it (left the channel, made private, ...). It carries
  *   neither a link nor any text, so nothing of the source leaks.
  *
- * `n` is the number the answer text refers to (`[1]`, `[2]`, ...).
+ * `n` is the number the answer text refers to (`[1]`, `[2]`, ...). Only an `AVAILABLE` citation is
+ * sent with `sourceId` (UL-399): the others do not name their source. It stays optional there,
+ * because the api stores every citation as a `NO_ACCESS` pointer with its id.
  */
 const citationBase = {
   n: z.int().positive(),
   sourceType: AiSourceType,
-  sourceId: z.uuid(),
 };
+const closedCitation = { ...citationBase, sourceId: z.uuid().optional() };
 
 export const AiCitation = z
   .discriminatedUnion('state', [
     z.object({
       ...citationBase,
+      sourceId: z.uuid(),
       state: z.literal('AVAILABLE'),
       url: AiInAppPath,
       text: z.string(),
     }),
-    z.object({ ...citationBase, state: z.literal('DELETED') }),
-    z.object({ ...citationBase, state: z.literal('NO_ACCESS') }),
+    z.object({ ...closedCitation, state: z.literal('DELETED') }),
+    z.object({ ...closedCitation, state: z.literal('NO_ACCESS') }),
   ])
   .meta({ id: 'AiCitation' });
 

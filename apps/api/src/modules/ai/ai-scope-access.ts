@@ -13,6 +13,12 @@ export interface ResolvedAiScope {
   rootMessageId: string | null;
 }
 
+/** What a user may read in one workspace at one moment. Never keep it: rights change. */
+export interface AiReadable {
+  channelIds: ReadonlySet<string>;
+  projectIds: ReadonlySet<string>;
+}
+
 /**
  * Whether a user may have the assistant read a scope (UL-384, ADR-0002), asked twice: by the api
  * before the request is queued, and by the worker before the generation starts, because a job may
@@ -90,20 +96,27 @@ export class AiScopeAccess {
     return true;
   }
 
-  /** May the user read, right now, every channel and project an answer was written from? */
-  async canReadSources(
-    userId: string,
-    workspaceId: string,
-    { channelIds, projectIds }: AiReadScope,
-  ): Promise<boolean> {
+  /**
+   * Every channel and project of the workspace whose content the user may read right now. An id of
+   * another workspace is never among them, even when its member reads the answer.
+   */
+  async listReadable(userId: string, workspaceId: string): Promise<AiReadable> {
     const user = { id: userId };
-    const [channels, projects] = await Promise.all([
+    const [channelIds, projectIds] = await Promise.all([
       this.access.listReadableChannelIds(user, workspaceId),
       this.access.listContentReadableProjectIds(user, workspaceId),
     ]);
-    return (
-      channelIds.every((id) => channels.includes(id)) &&
-      projectIds.every((id) => projects.includes(id))
-    );
+    return { channelIds: new Set(channelIds), projectIds: new Set(projectIds) };
   }
+}
+
+/** Is every channel and project an answer was written from among the readable ones? */
+export function canReadSources(
+  { channelIds, projectIds }: AiReadScope,
+  readable: AiReadable,
+): boolean {
+  return (
+    channelIds.every((id) => readable.channelIds.has(id)) &&
+    projectIds.every((id) => readable.projectIds.has(id))
+  );
 }
