@@ -223,14 +223,17 @@ function holdDuringListRead(queryClient: QueryClient) {
 
 /**
  * Reads the open list again after a fact outside the notification stream may have changed what its
- * rows may show. A first load still in flight is cancelled first: it may have read before that
- * fact, and an invalidation would join it instead of replacing it. The invalidation itself cancels
- * a reread of cached pages, so no answer that may predate the fact survives either.
+ * rows may show. No answer asked before that fact may land afterwards. An observed list is read
+ * again by the invalidation, which cancels a reread of cached pages by itself. A first load still
+ * in flight is cancelled first: an invalidation would join it instead of replacing it. So is a
+ * read of a list nobody observes (a closed center): it is only marked stale, not read again, and
+ * its late answer would be taken as fresh (UL-1068). The cancel keeps what was set by hand since.
  */
 export function refetchNotificationList(queryClient: QueryClient): Promise<void> {
   return queryClient
     .cancelQueries({
-      predicate: (query) => isNotificationListQuery(query) && query.state.data === undefined,
+      predicate: (query) =>
+        isNotificationListQuery(query) && (query.state.data === undefined || !query.isActive()),
     })
     .then(() => queryClient.invalidateQueries({ predicate: isNotificationListQuery }))
     .then(() => undefined);
