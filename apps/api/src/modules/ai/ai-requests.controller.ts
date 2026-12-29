@@ -56,7 +56,7 @@ export class AiRequestsController {
   @ApiZodResponse(404, 'Scope not found, or not visible to the caller', HttpErrorResponse)
   @ApiZodResponse(
     429,
-    'Over the per-user limit (`request.rate_limited`), the shared daily quota (`ai.quota_exhausted`) the daily token budget of the caller (`ai.token_budget_exhausted`) or of the workspace (`ai.workspace_token_budget_exhausted`), or the daily number of requests of the caller (`ai.daily_requests_exhausted`) or of the workspace (`ai.workspace_daily_requests_exhausted`); `Retry-After` and `retryAfterMs` say when to retry',
+    'Over the per-user limit (`request.rate_limited`), the shared daily quota (`ai.quota_exhausted`), the daily token budget of the caller (`ai.token_budget_exhausted`) or of the workspace (`ai.workspace_token_budget_exhausted`), or the daily number of requests of the caller (`ai.daily_requests_exhausted`) or of the workspace (`ai.workspace_daily_requests_exhausted`); `Retry-After` and `retryAfterMs` say when to retry',
     z.union([
       RateLimitedResponse,
       AiQuotaExhaustedResponse,
