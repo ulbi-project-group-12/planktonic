@@ -1,14 +1,14 @@
-import type { Nodes } from 'mdast';
+import type { Root } from 'mdast';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { cutText } from '../cut-text.js';
 import {
   CODE_PLACES,
   type CodeRange,
   fencedBlocks,
-  MAX_PARSED_CHARS,
   maskCode,
   mayCutCode,
   nestedFences,
+  nodesOf,
   parseMarkdown,
   unmaskCode,
 } from './ai-answer-code.js';
@@ -53,11 +53,14 @@ export function cleanAnswerText(
 ): { text: string; cited: number[] } {
   const known = knownAddresses(prompt.used);
   // Twice: the cut may leave the start of an address, which is another address, or half a block.
-  const whole = cleanAroundCode(answer.slice(0, MAX_INPUT_CHARS), prompt.byNumber, known);
+  const long = answer.slice(0, MAX_INPUT_CHARS);
+  const whole = cleanAroundCode(long, prompt.byNumber, known, 'unchecked');
   // Half a block is cleaned as text and may grow by that: then less is taken, in growing steps.
   let limit = AI_ANSWER_MAX_CHARS;
   for (let step = 0; ;) {
-    const cut = cleanAroundCode(cutText(whole.text, limit), prompt.byNumber, known);
+    // The parser is used a fixed number of times: a text that has to shrink again goes without it.
+    const blocks = step === 0 ? 'checked' : 'as text';
+    const cut = cleanAroundCode(cutText(whole.text, limit), prompt.byNumber, known, blocks);
     const over = cut.text.length - AI_ANSWER_MAX_CHARS;
     if (over <= 0) return { text: cut.text, cited: cut.cited };
     step = Math.max(over, step * 2);
@@ -69,16 +72,18 @@ function cleanAroundCode(
   answer: string,
   byNumber: AnsweredPrompt['byNumber'],
   known: ReadonlySet<string>,
+  // What to do with the blocks of lists and quotes. `unchecked` is for a text that is cleaned again.
+  blocks: 'checked' | 'unchecked' | 'as text',
 ): { text: string; cited: number[] } {
   const visible = answer
     .toWellFormed()
     .replace(/\r\n?/g, '\n')
     .replace(INVISIBLE, '')
     .replace(CODE_PLACES, '');
-  const nested = nestedFences(visible);
+  const nested = blocks === 'as text' ? [] : nestedFences(visible);
   if (nested.length > 0) {
     const kept = cleanWith(visible, nested, byNumber, known);
-    if (isAsMasked(kept, known)) return kept;
+    if (blocks === 'unchecked' || isAsMasked(kept, known)) return kept;
   }
   return cleanWith(visible, [], byNumber, known);
 }
@@ -104,13 +109,12 @@ function cleanWith(
 
 /**
  * Whether the renderer reads every block taken out as a block of its own, and finds nothing that
- * leads elsewhere. A text too long to check is never stored: it is cut and cleaned again.
+ * leads elsewhere. No, too, for a text that cannot be parsed in good time.
  */
-function isAsMasked(
+export function isAsMasked(
   { text, blocks }: { text: string; blocks: readonly string[] },
   known: ReadonlySet<string>,
 ): boolean {
-  if (text.length > MAX_PARSED_CHARS) return true;
   const tree = parseMarkdown(text);
   if (tree === null) return false;
   const read = fencedBlocks(text, tree).map(({ start, end }) => text.slice(start, end));
@@ -122,14 +126,13 @@ function isAsMasked(
   return allRead && !leadsElsewhere(tree, known);
 }
 
-function leadsElsewhere(node: Nodes, known: ReadonlySet<string>): boolean {
-  if ('url' in node) {
+function leadsElsewhere(tree: Root, known: ReadonlySet<string>): boolean {
+  for (const { node } of nodesOf(tree)) {
+    if (!('url' in node) || isInAppPath(node.url)) continue;
     const bare = node.url.replace(/^(?:mailto:|http:\/\/)/, '');
-    if (!isInAppPath(node.url) && ![node.url, bare].some((url) => known.has(addressKey(url)))) {
-      return true;
-    }
+    if (![node.url, bare].some((url) => known.has(addressKey(url)))) return true;
   }
-  return 'children' in node && node.children.some((child) => leadsElsewhere(child, known));
+  return false;
 }
 
 function settled(
@@ -233,6 +236,8 @@ function withoutLinks(text: string, references: Set<string>): string {
       })
       .replace(HTML_TAG, '')
       .replace(AUTOLINK, (_all, address?: string) => address ?? '')
+      // `<name@host>` wins over a code span that starts inside it, and a name may hold backticks.
+      .replace(/<(?=[\w.!#$%&'*+/=?^{|}~-]*[\uE000-\uF8FF])/g, '< ')
       // Any other HTML, which could take the code after it along: a space makes it a text.
       .replace(/<(?=[a-z/!?])/gi, '< ')
   );

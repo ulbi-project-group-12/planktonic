@@ -4,10 +4,22 @@ import type { Nodes } from 'mdast';
 import { fromMarkdown } from 'mdast-util-from-markdown';
 import { gfmFromMarkdown } from 'mdast-util-gfm';
 import { gfm } from 'micromark-extension-gfm';
-import { describe, expect, it } from 'vitest';
-import { maskCode, unmaskCode } from './ai-answer-code.js';
-import { AI_ANSWER_MAX_CHARS, cleanAnswerText } from './ai-answer-text.js';
+import { describe, expect, it, vi } from 'vitest';
+import { maskCode, MAX_PARSED_CHARS, parseMarkdown, unmaskCode } from './ai-answer-code.js';
+import { AI_ANSWER_MAX_CHARS, cleanAnswerText, isAsMasked } from './ai-answer-text.js';
 import { numberSources } from './ai-source-prompt.js';
+
+// Counted: the parser is slow on some texts and must not get them.
+vi.mock('mdast-util-from-markdown', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('mdast-util-from-markdown')>();
+  return { ...actual, fromMarkdown: vi.fn(actual.fromMarkdown) };
+});
+/** What the parser is given while `text` is cleaned. */
+function parsed(text: string): string[] {
+  vi.mocked(fromMarkdown).mockClear();
+  clean(text);
+  return vi.mocked(fromMarkdown).mock.calls.map(([read]) => String(read));
+}
 
 const id = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const TEXTS = [
@@ -117,6 +129,8 @@ describe('cleanAnswerText: links', () => {
     '[a][7](https://evil.test)',
     '[a\\](b)](https://evil.test)',
     '[a](<https://evil.test/(x)>)',
+    '*<```x@evil.test> ```',
+    '<a.b`x@evil.test> `',
     '[a](https://evil.test/(x) "t")',
     '[a\nb](//evil.test)',
     '[a](\n//evil.test\n)',
@@ -351,9 +365,63 @@ describe('cleanAnswerText: code', () => {
     });
   });
 
-  it('cleans the old way a text nested too deep for the parser', () => {
-    const answer = `- a\n  \`\`\`\n  x\n  \`\`\`\n\n${'>'.repeat(7_000)}`;
-    expect(clean(answer)).not.toContain('`');
+  const BLOCK = '- a\n  ```\n  x[1, 2]\n  ```\n';
+
+  it.each<[string, string | string[]]>([
+    ...[1_300, 1_900, 3_950].flatMap((n) =>
+      ['>', '> ', '1. ', '- '].map((marker): [string, string] => [
+        `${String(n)} of ${marker}`,
+        `${marker.repeat(n)}a`,
+      ]),
+    ),
+    ['nesting by indentation', Array.from({ length: 60 }, (_, n) => `${' '.repeat(2 * n)}- a`)],
+    ['nesting by tabs', Array.from({ length: 30 }, (_, n) => `${'\t'.repeat(n)}- a`)],
+    ['emphasis runs', '_a*'.repeat(1_300)],
+  ])('cleans the old way, without the parser, a block beside %s', (_name, rest) => {
+    const answer = `${BLOCK}\n${[rest].flat().join('\n')}`;
+    expect(parsed(answer)).toEqual([]);
+    // As text: the fence goes and its brackets are markers.
+    expect(clean(answer)).toMatch(/^- a\n {2}\n {2}x\[1\]\[2\]/);
+  });
+
+  it('parses a text nested as answers are', () => {
+    const answer = `${'> - '.repeat(5)}a\n\n${BLOCK}`;
+    expect(parsed(answer)).toHaveLength(3);
+  });
+
+  it('gives the parser no more than its limit', () => {
+    const answer = `${BLOCK}\n${'a\n'.repeat(5_000)}`;
+    const reads = parsed(answer);
+    expect(reads.length).toBeGreaterThan(0);
+    expect(Math.max(...reads.map((read) => read.length))).toBeLessThanOrEqual(MAX_PARSED_CHARS);
+    expect(parseMarkdown('a'.repeat(MAX_PARSED_CHARS + 1))).toBeNull();
+  });
+
+  it('uses the parser three times at most, however often the text has to shrink', () => {
+    // Cut in the middle, the last block is text, which grows: it is cut again.
+    const answer = `${BLOCK}\n\`\`\`\n${'[1,2]'.repeat(1_000)}\n\`\`\``;
+    expect(parsed(answer)).toHaveLength(3);
+    expect(clean(answer).length).toBeLessThanOrEqual(AI_ANSWER_MAX_CHARS);
+  });
+
+  describe('the check of the cleaned text', () => {
+    const block = '```\n  x\n  ```';
+    const known = new Set<string>();
+
+    it('passes a text with its blocks and no way out', () => {
+      expect(isAsMasked({ text: `- ${block}`, blocks: [block] }, known)).toBe(true);
+    });
+
+    it('fails a block the renderer does not read, though nothing leads anywhere', () => {
+      expect(isAsMasked({ text: `a ${block}`, blocks: [block] }, known)).toBe(false);
+      // One of two read.
+      expect(isAsMasked({ text: `- ${block}`, blocks: [block, block] }, known)).toBe(false);
+    });
+
+    it('fails a way out, though every block is read', () => {
+      const text = `- ${block}\n\nwww.evil.test`;
+      expect(isAsMasked({ text, blocks: [block] }, known)).toBe(false);
+    });
   });
 
   it('does not keep a block that the cleaning of the lines before it turns into text', () => {

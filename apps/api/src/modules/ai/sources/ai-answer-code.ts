@@ -37,17 +37,49 @@ export interface CodeRange {
 const NESTED_FENCE = /^(?:[ \t>]|[-+*][ \t]|\d{1,9}[.)][ \t])+(?:```|~~~)/m;
 
 /**
- * The most the parser is given: it is superlinear on crafted input (`message-plain-text.ts`), and
- * an answer is cut to half of this anyway.
+ * The most the parser is given. It is superlinear on crafted input (`message-plain-text.ts`) and
+ * blocks the event loop; an answer is cut to 4 000 characters anyway.
  */
-export const MAX_PARSED_CHARS = 8_000;
+export const MAX_PARSED_CHARS = 5_000;
+/** How far into a line its quotes, list markers and indentation may reach: it bounds the nesting. */
+const MAX_PREFIX_COLUMNS = 80;
+/** The parser takes quadratic time over emphasis marks. */
+const MAX_EMPHASIS_MARKS = 600;
 
-/** The text as the renderer's parser reads it; null when it gives up, as on very deep nesting. */
+/** Quotes, list markers and blanks at the start of a line. One way to match each: linear. */
+const LINE_PREFIX = /^(?:[ \t>]|(?:[-+*]|\d{1,9}[.)])(?=[ \t]))*/;
+
+function isCostly(text: string): boolean {
+  if (text.length > MAX_PARSED_CHARS) return true;
+  if ((text.match(/[*_~]/g)?.length ?? 0) > MAX_EMPHASIS_MARKS) return true;
+  return text.split('\n').some((line) => {
+    const prefix = LINE_PREFIX.exec(line)?.[0] ?? '';
+    return prefix.length + 3 * (prefix.split('\t').length - 1) > MAX_PREFIX_COLUMNS;
+  });
+}
+
+/**
+ * The text as the renderer's parser reads it; null when it is too long or nested to be parsed in
+ * good time, or the parser gives up.
+ */
 export function parseMarkdown(text: string): Root | null {
+  if (isCostly(text)) return null;
   try {
     return fromMarkdown(text, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] });
   } catch {
     return null;
+  }
+}
+
+/** Every node in the order of the text; with its own stack, as a tree may be deeper than ours. */
+export function* nodesOf(tree: Root): Generator<{ node: Nodes; contained: boolean }> {
+  const stack: { node: Nodes; contained: boolean }[] = [{ node: tree, contained: false }];
+  for (let next = stack.pop(); next; next = stack.pop()) {
+    yield next;
+    const { node, contained } = next;
+    if (!('children' in node)) continue;
+    const holds = contained || node.type === 'listItem' || node.type === 'blockquote';
+    for (const child of node.children.toReversed()) stack.push({ node: child, contained: holds });
   }
 }
 
@@ -57,20 +89,15 @@ export function parseMarkdown(text: string): Root | null {
  */
 export function fencedBlocks(text: string, tree: Root): CodeRange[] {
   const blocks: CodeRange[] = [];
-  const walk = (node: Nodes, contained: boolean) => {
+  for (const { node, contained } of nodesOf(tree)) {
     const start = node.position?.start.offset;
     const end = node.position?.end.offset;
-    if (node.type === 'code' && start !== undefined && end !== undefined) {
-      const fence = /^(?:`{3,}|~{3,})/.exec(text.slice(start))?.[0];
-      if (fence !== undefined && (contained || isClosed(text.slice(start, end), fence))) {
-        blocks.push({ start, end });
-      }
+    if (node.type !== 'code' || start === undefined || end === undefined) continue;
+    const fence = /^(?:`{3,}|~{3,})/.exec(text.slice(start))?.[0];
+    if (fence !== undefined && (contained || isClosed(text.slice(start, end), fence))) {
+      blocks.push({ start, end });
     }
-    if (!('children' in node)) return;
-    const holds = contained || node.type === 'listItem' || node.type === 'blockquote';
-    for (const child of node.children) walk(child, holds);
-  };
-  walk(tree, false);
+  }
   return blocks;
 }
 
