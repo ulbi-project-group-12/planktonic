@@ -1173,11 +1173,22 @@ kind is accepted and ends `ai.generation_failed`. A handler reads through `AiSou
 the model's answer as untrusted: ids are checked against what the prompt offered. `TASKS` turns one
 thread of a project channel (its root and the newest 100 replies, 20 000 characters) into at most
 10 task drafts; the user creates the tasks through the ordinary task API. Citations are stored
-without text (`storedMessageCitation`); `AiCitationAccess` fills them for the reader on every read. An
+without text (`storedCitation`); `AiCitationAccess` fills them for the reader on every read. An
 author who can no longer read the scope gets the request with `result: null`. A handler passes
 `confirmAccess` to `AiModelChain.chat` as `beforeSend` (it also stops a run whose request has ended
 meanwhile, UL-847), wraps its queries in `untilAborted`, and throws
 `AiAfterAnswerError` for a failure after the model answered, so that the tokens are counted.
+
+**Sources and citations (UL-946).** `modules/ai/sources` is what handlers share; it knows nothing of
+what they ask. `numberSources` turns sources into `<source id="n">` lines, as JSON without a single
+`<`, so no text or name can close its tag or add a source; the handler's system prompt says that they
+are data. `checkedCitations` takes the numbers the model named and keeps only those of that same
+prompt, each once. `AiMessageSources` reads messages by id for a person: live rows of the public and
+private channels they can read now, never a conversation, a message about a pull request, or a text
+forwarded from a conversation, another workspace or an unknown place (the note stays). Call it in
+`beforeSend`, then `confirmAccess`, and pass `messages` to `AiModelChain.chat` as a function over the
+result: what was read last is what goes out, for the next model of the chain too. `numberSources` does
+not look at where a text came from: a handler with its own query, as `TASKS`, applies the rule itself.
 
 **The switch `ai.enabled` (UL-868).** While the platform admin has it off, no text goes to a chat
 model. A new `POST /ai/requests` answers 503 `ai.disabled` and stores nothing; a queued request ends

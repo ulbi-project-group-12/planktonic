@@ -9,6 +9,7 @@ import {
 } from '@app/contracts';
 import type { AiChatMessage } from '../ai-provider.js';
 import type { ProjectMember, ThreadMessage } from '../ai-sources.repository.js';
+import { type AiSourceRef, asData, numberSources } from '../sources/ai-source-prompt.js';
 
 /** The newest replies of the thread one draft reads, next to its root. */
 export const AI_THREAD_MAX_REPLIES = 100;
@@ -66,11 +67,6 @@ function lengthOf({ body, forwardedBody }: ThreadMessage): number {
   return body.length + (forwardedBody?.length ?? 0);
 }
 
-/** JSON that cannot close or open a tag of the prompt, whatever the text holds. */
-function asData(value: unknown): string {
-  return JSON.stringify(value).replaceAll('<', '\\u003c');
-}
-
 /**
  * The prompt of one draft and what its answer may refer to: the messages by the number they were
  * given (`sources`), and the people by id (`members`).
@@ -80,7 +76,7 @@ export function buildTaskDraftsPrompt(
   projectMembers: readonly ProjectMember[],
 ): {
   messages: AiChatMessage[];
-  sources: ReadonlyMap<number, string>;
+  sources: ReadonlyMap<number, AiSourceRef>;
   members: ReadonlySet<string>;
 } {
   const { messages, cut } = fitThread(thread.root, thread.newestReplies);
@@ -102,21 +98,23 @@ export function buildTaskDraftsPrompt(
       .replace(MENTION_PATTERN, (_token, id: string) => `@${names.get(id.toLowerCase()) ?? '?'}`)
       .replaceAll(HERE_MENTION, '@here');
 
-  const sources = messages.map(
-    ({ author, body, forwardedBody }, index) =>
-      `<source id="${String(index + 1)}">${asData({
+  const sources = numberSources(
+    messages.map(({ id, author, body, forwardedBody }) => ({
+      ref: { type: 'MESSAGE', id },
+      data: {
         authorId: author.id,
         author: author.name,
         text: readable(body),
         ...(forwardedBody === null ? {} : { forwarded: readable(forwardedBody) }),
-      })}</source>`,
+      },
+    })),
   );
   const content = [
     '<members>',
     ...members.map(({ id, name }) => asData({ id, name })),
     '</members>',
     ...(cut ? ['Some replies between source 1 and source 2 are left out.'] : []),
-    ...sources,
+    sources.block,
   ].join('\n');
 
   return {
@@ -124,7 +122,7 @@ export function buildTaskDraftsPrompt(
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content },
     ],
-    sources: new Map(messages.map(({ id }, index) => [index + 1, id])),
+    sources: sources.byNumber,
     members: new Set(members.map(({ id }) => id)),
   };
 }

@@ -7,11 +7,12 @@ import {
   TASK_TITLE_MAX_LENGTH,
 } from '@app/contracts';
 import { AiAfterAnswerError } from '../ai-errors.js';
-import { storedMessageCitation } from '../ai-citation-access.js';
 import type { AiHandler, AiHandlerContext, AiHandlerOutput } from '../ai-handler.js';
 import { AiModelChain } from '../ai-model-chain.js';
 import type { AiPriority } from '../ai-priority.js';
 import { AiSourcesRepository } from '../ai-sources.repository.js';
+import { checkedCitations } from '../sources/ai-citations.js';
+import type { AiSourceRef } from '../sources/ai-source-prompt.js';
 import { untilAborted } from '../until-aborted.js';
 import {
   AI_THREAD_MAX_REPLIES,
@@ -92,7 +93,7 @@ export class TaskDraftsHandler implements AiHandler {
 /** The model's answer under the server's rules; nothing in it is trusted (OWASP LLM01). */
 function checkedResult(
   answer: TaskDraftsAnswer,
-  sources: ReadonlyMap<number, string>,
+  sources: ReadonlyMap<number, AiSourceRef>,
   assignable: ReadonlySet<string>,
 ): AiResult {
   const tasks = answer.tasks
@@ -110,15 +111,16 @@ function checkedResult(
       assigneeId: id !== undefined && assignable.has(id) ? id : null,
     };
   });
-  const cited = new Set(tasks.flatMap((task) => task.sources));
   return AiResult.parse({
     text:
       cut(answer.summary, SUMMARY_MAX_LENGTH) ||
       (taskDrafts.length > 0 ? 'Tasks proposed from the thread' : 'No tasks found in the thread'),
     sufficient: taskDrafts.length > 0,
-    citations: [...sources].flatMap(([n, id]) =>
-      cited.has(n) ? [storedMessageCitation(n, id)] : [],
-    ),
+    // In the order of the thread.
+    citations: checkedCitations(
+      tasks.flatMap((task) => task.sources),
+      sources,
+    ).sort((a, b) => a.n - b.n),
     taskDrafts,
   } satisfies AiResult);
 }

@@ -272,6 +272,29 @@ describe('AiProvider.chat against two OpenAI-compatible servers', () => {
     expect(openai.requests).toHaveLength(0);
   });
 
+  it('sends the messages that beforeSend prepared, and nothing when they cannot be made', async () => {
+    const provider = providerFor({ OPENAI_BASE_URL: openaiUrl, AI_CHAT_MODEL: 'm' });
+    let content = 'read before the slot';
+    const beforeSend = async () => {
+      await Promise.resolve();
+      content = 'read after the slot';
+    };
+
+    await ask(provider, { beforeSend, messages: () => [{ role: 'user', content }] });
+
+    expect(openai.requests[0]?.body).toMatchObject({
+      messages: [{ role: 'user', content: 'read after the slot' }],
+    });
+
+    const broken = new Error('no sources');
+    const messages = () => {
+      throw broken;
+    };
+    await expect(ask(provider, { messages })).rejects.toBe(broken);
+    expect(openai.requests).toHaveLength(1);
+    expect(gate.settle).toHaveBeenCalledTimes(1);
+  });
+
   it('takes the model, the output cap and the reasoning effort from the call', async () => {
     const provider = providerFor({
       OPENAI_BASE_URL: openrouterUrl,
