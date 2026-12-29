@@ -13,6 +13,8 @@ interface NewMessagesState {
   isReadingHistory: boolean;
   /** Whether the reader holds the feed: no row may leave it then, or the others would move. */
   isHeld: boolean;
+  /** An own message waits below a page of history: the feed goes there once nothing holds it. */
+  returnsOnceFree: boolean;
   historyIds: ReadonlySet<string>;
   /**
    * Where the history count's catch-up stopped: every message from `seenThrough` to `afterSeq`
@@ -51,6 +53,7 @@ export function getNewMessagesStore(queryClient: QueryClient, channelId: string)
       seenAhead: NO_SEEN_AHEAD,
       isReadingHistory: false,
       isHeld: false,
+      returnsOnceFree: false,
       historyIds: NO_HISTORY_IDS,
       historyCursor: undefined,
       addHistoryMessages: (messages) => {

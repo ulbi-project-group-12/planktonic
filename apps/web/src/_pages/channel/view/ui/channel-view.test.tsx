@@ -3317,11 +3317,57 @@ describe('ChannelView', () => {
     }
   });
 
-  it('stops restoring the reading position once the reader scrolls after a prepend', async () => {
-    const channel = await postChannel({ name: 'scroll-after-prepend' });
+  /** Tab to a row; the feed brings it into view, which leaves its offset at `top`. */
+  function focusRow(feed: HTMLElement, top: number) {
+    const row = feed.querySelector<HTMLElement>('article')!;
+    row.scrollIntoView = () => {
+      feed.scrollTop = top;
+    };
+    fireEvent.focus(row);
+  }
+
+  it.each<[string, number, (feed: HTMLElement) => void, number]>([
+    [
+      'stops restoring the reading position once the reader scrolls',
+      0,
+      (feed) => {
+        fireEvent.wheel(feed, { deltaY: 100 });
+        feed.scrollTop = 250;
+        fireEvent.scroll(feed);
+      },
+      250,
+    ],
+    [
+      'stops restoring the reading position once the focus moves the feed up',
+      500,
+      (feed) => {
+        focusRow(feed, 450);
+      },
+      450,
+    ],
+    [
+      'stops restoring the reading position once the focus moves the feed down',
+      500,
+      (feed) => {
+        focusRow(feed, 550);
+      },
+      550,
+    ],
+    [
+      'goes on restoring the reading position after a focus in place',
+      500,
+      (feed) => {
+        focusRow(feed, 500);
+      },
+      600,
+    ],
+  ])('%s after a prepend', async (_, older, byReader, expected) => {
+    const channel = await postChannel({ name: `after-prepend-${String(expected)}` });
     for (let i = 1; i <= 51; i += 1) await postMessage(channel.id, `old ${String(i)}`);
     const restore = layOutFeed();
     let scroller: HTMLElement | undefined;
+    /** The height of the rows that came above, as far as they are measured. */
+    let above = 0;
     const originalRect = Element.prototype.getBoundingClientRect;
     // The feed is the 300 px window of `layOutFeed`; every row sits 100 px below its top, moved by
     // the feed's own scroll position, so the reader has a row on screen to keep.
@@ -3333,7 +3379,7 @@ describe('ChannelView', () => {
       if (!(this instanceof HTMLElement) || !this.dataset.messageSeq || !scroller) {
         return originalRect.call(this);
       }
-      const top = 100 - scroller.scrollTop;
+      const top = 100 + above - scroller.scrollTop;
       return DOMRect.fromRect({ x: 0, y: top, width: 100, height: 60 });
     });
     let lookups: MockInstance<Element['querySelector']> | undefined;
@@ -3377,18 +3423,19 @@ describe('ChannelView', () => {
       });
 
       // The restore starts: it looks its anchor row up by seq.
+      above = older;
       lookups = vi.spyOn(Element.prototype, 'querySelector');
       flushFrame();
       expect(
         lookups.mock.calls.some(([selector]) => selector.startsWith('[data-message-seq=')),
       ).toBe(true);
-      // The reader scrolls while the rows are still being measured.
-      fireEvent.wheel(feed, { deltaY: 100 });
-      feed.scrollTop = 250;
-      fireEvent.scroll(feed);
+      expect(feed.scrollTop).toBe(older);
+      // The reader does something while the rows are still being measured.
+      byReader(feed);
+      above += 100;
       for (let frame = 0; frame < 6; frame += 1) flushFrame();
 
-      expect(feed.scrollTop).toBe(250);
+      expect(feed.scrollTop).toBe(expected);
     } finally {
       lookups?.mockRestore();
       for (const spy of heldFrames) spy.mockRestore();

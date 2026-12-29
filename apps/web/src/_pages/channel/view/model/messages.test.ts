@@ -215,6 +215,191 @@ describe('applyMessageNewEvent', () => {
       expect(data?.pages.map((page) => page.messages.length)).toEqual([51]);
     });
 
+    /** The channel on the server; the newest message changes with `newest`. */
+    function serveNewest(server_: { newest: number }) {
+      server.use(
+        http.get(`*/api/channels/${CHANNEL}/messages`, ({ request }) => {
+          const params = new URL(request.url).searchParams;
+          const limit = Number(params.get('limit') ?? CHANNEL_MESSAGES_LIMIT);
+          const afterSeq = params.get('afterSeq');
+          if (afterSeq !== null) {
+            const from = Number(afterSeq) + 1;
+            const to = Math.min(server_.newest, from + limit - 1);
+            const messages = seqs(from, to).map((seq) => msg(seq));
+            return HttpResponse.json({ messages, hasMore: to < server_.newest });
+          }
+          const beforeSeq = params.get('beforeSeq');
+          const end = beforeSeq === null ? server_.newest : Number(beforeSeq) - 1;
+          const start = Math.max(1, end - limit + 1);
+          const messages = seqs(start, end).map((seq) => msg(seq));
+          return HttpResponse.json({ messages, hasMore: start > 1 });
+        }),
+      );
+    }
+
+    it('keeps every row of a page over the limit when it is read again', async () => {
+      const queryClient = createQueryClient({ retry: false });
+      const messages = [...seqs(1, 49), 51].map((seq) => msg(seq));
+      queryClient.setQueryData(queryKey(), feedData({ messages, hasMore: false }));
+      getNewMessagesStore(queryClient, CHANNEL).setState({ isHeld: true, isReadingHistory: true });
+      const pages = () => {
+        const data = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey());
+        return data?.pages.map((page) => page.messages.map(({ seq }) => Number(seq)));
+      };
+      serveNewest({ newest: 52 });
+      renderWithApi(createElement(MessagesProbe), { queryClient });
+      await waitFor(() => {
+        expect(queryClient.isFetching()).toBe(0);
+      });
+      act(() => {
+        for (const seq of [50, 52]) {
+          applyMessageNewEvent(queryClient, CHANNEL, { message: msg(seq) }, OTHER_AUTHOR);
+        }
+      });
+      expect(pages()).toEqual([[52], seqs(2, 51), [1]]);
+      const data = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey());
+      expect(data?.pageParams).toEqual([
+        null,
+        { beforeSeq: '52', endOffset: 51 },
+        { beforeSeq: '2', endOffset: 1 },
+      ]);
+
+      await act(() => queryClient.invalidateQueries({ queryKey: queryKey() }));
+      expect(pages()).toEqual([[52], seqs(2, 51), [1]]);
+    });
+
+    it('goes to an own message only once the reader lets go of a page of history', () => {
+      const { queryClient, pages } = holdFullPage();
+      const store = getNewMessagesStore(queryClient, CHANNEL);
+      const cached = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey());
+      queryClient.setQueryData(queryKey(), {
+        ...cached,
+        pageParams: [{ beforeSeq: '51', endOffset: 50, limit: 50 }],
+      });
+      store.setState({ seenThrough: 50n });
+      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(51) }, OTHER_AUTHOR);
+      expect(store.getState().count).toBe(1);
+
+      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(52) }, AUTHOR);
+      expect(pages()).toEqual([seqs(1, 50)]);
+      expect(store.getState()).toMatchObject({ count: 1, returnsOnceFree: true });
+
+      returnToLatestMessages(queryClient, CHANNEL);
+      expect(pages()).toBeUndefined();
+      expect(store.getState()).toMatchObject({ count: 0, returnsOnceFree: false });
+    });
+
+    it.each(Array.from({ length: 20 }, (_, seed) => seed + 1))(
+      'keeps the rows under the reader, and has every message after it, in any order (%d)',
+      async (seed) => {
+        let state = seed * 7_919;
+        const random = (below: number) => {
+          state = (state * 48_271) % 2_147_483_647;
+          return state % below;
+        };
+        const queryClient = createQueryClient({ retry: false });
+        const channel = { newest: 50 };
+        serveNewest(channel);
+        const rows = () => {
+          const data = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey());
+          const pages = data?.pages.toReversed() ?? [];
+          return pages.flatMap((page) => page.messages.map(({ seq }) => Number(seq)));
+        };
+        const store = getNewMessagesStore(queryClient, CHANNEL);
+        renderWithApi(createElement(MessagesProbe), { queryClient });
+        await waitFor(() => {
+          expect(rows()).toEqual(seqs(1, 50));
+        });
+        store.setState({ seenThrough: 50n });
+        const settled = async () => {
+          await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+          await waitFor(() => {
+            expect(queryClient.isFetching()).toBe(0);
+          });
+        };
+        /** What the feed does as the reader lets go. */
+        const letGo = () => {
+          const { returnsOnceFree } = store.getState();
+          store.setState({ isHeld: false, isReadingHistory: false });
+          if (returnsOnceFree) returnToLatestMessages(queryClient, CHANNEL);
+        };
+        const late: number[] = [];
+        let held = null as number[] | null;
+        const log: string[] = [];
+        const show = (seq: number, author: string) => {
+          const arrived = msg(seq, { authorId: author });
+          applyMessageNewEvent(queryClient, CHANNEL, { message: arrived }, AUTHOR);
+        };
+        const events: [string, () => void][] = [
+          [
+            'hold',
+            () => {
+              if (held) return;
+              held = rows();
+              store.setState({ isHeld: true, isReadingHistory: true });
+            },
+          ],
+          [
+            'let go',
+            () => {
+              if (held) letGo();
+              held = null;
+            },
+          ],
+          [
+            'arrival',
+            () => {
+              channel.newest += 1;
+              show(channel.newest, OTHER_AUTHOR);
+            },
+          ],
+          [
+            'own',
+            () => {
+              channel.newest += 1;
+              show(channel.newest, AUTHOR);
+            },
+          ],
+          [
+            'one that will be late',
+            () => {
+              channel.newest += 1;
+              late.push(channel.newest);
+            },
+          ],
+          [
+            'late',
+            () => {
+              const seq = late.shift();
+              if (seq !== undefined) show(seq, OTHER_AUTHOR);
+            },
+          ],
+          ['refresh', () => void queryClient.invalidateQueries({ queryKey: queryKey() })],
+        ];
+        for (let step = 0; step < 25; step += 1) {
+          const [name, run] = events[random(events.length)]!;
+          log.push(name);
+          act(run);
+          if (random(2) === 0) await settled();
+          const story = `seed ${String(seed)}: ${log.join(', ')}`;
+          const now = rows();
+          expect(now, story).toEqual([...new Set(now)].sort((a, b) => a - b));
+          if (held)
+            expect(
+              now.filter((seq) => held?.includes(seq)),
+              story,
+            ).toEqual(held);
+        }
+        act(letGo);
+        act(() => {
+          returnToLatestMessages(queryClient, CHANNEL);
+        });
+        await settled();
+        const newest = channel.newest;
+        expect(rows(), log.join(', ')).toEqual(seqs(Math.max(1, newest - 49), newest));
+      },
+    );
+
     it('keeps both pages when a refresh was under way', async () => {
       const { queryClient, pages, arrive } = holdFullPage();
       let newest = 50;
@@ -2341,6 +2526,33 @@ describe('useSendMessage', () => {
       expect(queryClient.getQueryState(queryKey())?.status).toBe('error');
     });
     expect(probe.result.current).toHaveLength(1);
+  });
+
+  it('does not take a page of history from under the hand of a reader who sends (UL-852)', async () => {
+    const queryClient = createQueryClient({ retry: false });
+    const history = {
+      pages: [{ messages: [msg(1)], hasMore: false, offset: -100 }],
+      pageParams: [{ beforeSeq: '2', endOffset: -99 }],
+    };
+    queryClient.setQueryData(queryKey(), history);
+    const store = getNewMessagesStore(queryClient, CHANNEL);
+    store.setState({ isHeld: true });
+    let afterMutate: unknown;
+    server.use(
+      http.post(`*/api/channels/${CHANNEL}/messages`, () => {
+        afterMutate = queryClient.getQueryData(queryKey());
+        store.setState({ returnsOnceFree: false });
+        return HttpResponse.json(msg(2), { status: 201 });
+      }),
+    );
+    renderWithApi(createElement(SendProbe), { queryClient });
+
+    const data = { clientMsgId: msg(2).clientMsgId, body: 'own' };
+    await send?.mutateAsync({ channelId: CHANNEL, data });
+
+    expect(afterMutate).toEqual(history);
+    expect(queryClient.getQueryData(queryKey())).toEqual(history);
+    expect(store.getState().returnsOnceFree).toBe(true);
   });
 
   it('confirms from the exact own copy, not a foreign cached message with the same clientMsgId', async () => {

@@ -1233,6 +1233,51 @@ describe('ChannelMessages scroll (UL-830)', () => {
         }
       });
 
+      // Also when the finger has gone up meanwhile, as an own message does for any reader.
+      it.each([
+        ['lets go', 0],
+        ['has gone up and lets go', 200],
+      ])('shows an own message once the finger %s of a page that a refresh kept', async (_, up) => {
+        const { view, channel, loaded, serve, store } = await openFullPage();
+        const me = (await (await fetch('http://api.example.invalid/api/auth/me')).json()) as {
+          id: string;
+        };
+        try {
+          fireEvent.touchStart(view.feed, touch(100));
+          serve(51);
+          act(() => {
+            void view.queryClient.invalidateQueries({ queryKey: messagesQueryKey(channel.id) });
+          });
+          await screen.findByRole('button', { name: 'Back to latest messages' });
+          serve(52);
+          act(() => {
+            const own = { ...message(52, channel.id), authorId: me.id };
+            applyMessageNewEvent(view.queryClient, channel.id, { message: own }, me.id);
+          });
+          await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+          expect(loaded()).toEqual(seqs(50));
+          expect(screen.getByRole('log', { name: 'Channel messages' })).toBe(view.feed);
+
+          const reads = vi.fn<(event: { request: Request }) => void>();
+          server.events.on('request:start', reads);
+          if (up > 0) {
+            fireEvent.touchMove(view.feed, touch(100 + up));
+            view.scrollTo(2700 - up);
+          }
+          fireEvent.touchEnd(view.feed, NO_TOUCH);
+          await screen.findByText('foreign 52');
+          server.events.removeListener('request:start', reads);
+          expect(loaded().at(-1)).toBe(52);
+          const pages = reads.mock.calls.filter(([{ request }]) =>
+            request.url.includes('messages?'),
+          );
+          expect(pages).toHaveLength(1);
+          expect(store.getState().returnsOnceFree).toBe(false);
+        } finally {
+          view.restore();
+        }
+      });
+
       it('takes new messages again once a tap elsewhere follows a long press', async () => {
         const { view, loaded, serve, store } = await openFullPage();
         try {
@@ -1597,6 +1642,19 @@ describe('ChannelMessages scroll (UL-830)', () => {
           },
         ],
         ['a release', letGo],
+        [
+          'a focus',
+          () => {
+            if (hand.holds) return;
+            const row = feed.querySelector<HTMLElement>('article') ?? feed;
+            // Into view: in place, or further up than counts as the end.
+            const up = random(2) === 0 && feed.scrollTop > 300 ? 100 + random(200) : 0;
+            row.scrollIntoView = () => {
+              scrollBy(-up);
+            };
+            fireEvent.focus(row);
+          },
+        ],
         [
           'the button',
           () => {

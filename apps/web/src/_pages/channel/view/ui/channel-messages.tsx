@@ -918,7 +918,7 @@ export function ChannelMessages({
       if (row) {
         const drift =
           row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.top;
-        if (Math.abs(drift) > 1) scroller.scrollTop += drift;
+        if (Math.abs(drift) > 1) follow.shift(scroller, drift);
       } else if (attempts === 1) {
         const index = rows.findIndex(
           (feedRow) => feedRow.status === 'confirmed' && feedRow.message.seq === anchor.seq,
@@ -1159,9 +1159,11 @@ export function ChannelMessages({
         // Until the scroll of a fling, or its end, says where the reader is.
         const isReadingHistory = held || follow.hasLeft() || follow.isLeaving();
         unseenStore.setState({ isHeld: held, isReadingHistory });
+        if (held || !unseenStore.getState().returnsOnceFree) return;
+        returnToLatestMessages(queryClient, channelId);
       },
     );
-  }, [follow, noteAway, scrollerElement, unseenStore]);
+  }, [channelId, follow, noteAway, queryClient, scrollerElement, unseenStore]);
 
   // The unread bar, a growing composer or the window take height from the feed, and nothing scrolls
   // then: a reader at the end must not lose the last message. Measured after the layout, which

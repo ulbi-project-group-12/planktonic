@@ -292,6 +292,8 @@ export function createFeedFollow() {
     // At the very top a feed longer than its viewport has not been at its end, whatever was known.
     const moved = list.scrollTop !== knownTop || list.scrollTop === 0;
     noteReaderScroll(list);
+    // The scrollbar has moved a list that is still opening: it stands where the reader wants it.
+    if (hold && moved) openingOnTarget = false;
     if (openingOnTarget) {
       leaveEnd();
       return;
@@ -374,7 +376,7 @@ export function createFeedFollow() {
     isBackAtEnd,
     /** Whether messages stand below that the feed will not go to by itself: a button leads there. */
     isAway: (list: HTMLElement) =>
-      (place === 'left' || hold !== null) && !openingOnTarget && !isAtBottom(list),
+      (hold !== null || (place === 'left' && !openingOnTarget)) && !isAtBottom(list),
     /** Whether the reader took the feed away from its end, not a jump. */
     leftByReader: () => place === 'left' && leftGap !== null,
     /** The feed has been moved by a jump: where it stands now says whether it left the end. */
@@ -464,9 +466,19 @@ export function createFeedFollow() {
       followedAt = performance.now();
       scrollToEnd(list);
     },
-    /** The focus went to `list` or into it. Only one that took it up from its end explains a scroll. */
+    /** Puts the offset right after older rows came. Its scroll event comes a frame later. */
+    shift: (list: HTMLElement, by: number) => {
+      list.scrollTop += by;
+      knownTop = list.scrollTop;
+    },
+    /**
+     * The focus went to `list` or into it. One that moved the feed is input, and only one that took
+     * it up from its end explains a scroll.
+     */
     focusMoved: (list: HTMLElement) => {
-      if (isAtBottom(list) || list.scrollTop >= knownTop) return;
+      const down = list.scrollTop - knownTop;
+      if (Math.abs(down) >= 1) for (const listener of inputListeners) listener(down > 0);
+      if (isAtBottom(list) || down >= 0) return;
       leavingAt = performance.now();
       lookLater(list);
     },
@@ -510,7 +522,6 @@ export function createFeedFollow() {
       };
       const startHold = () => {
         if (hold) return;
-        openingOnTarget = false;
         const onItsWay = askedScroll === 'repeats' && performance.now() - followedAt < SETTLE_MS;
         setHold({ gap: gapOf(list), cutShort: onItsWay });
         // Neither the list's repeat nor the second step of a follow runs under the reader's hand.

@@ -260,6 +260,28 @@ describe('createFeedFollow', () => {
     expect(follow.state()).toBe('left');
   });
 
+  it('takes a focus for input only when it moved the feed, also right after a shift of its own', () => {
+    const { list, follow } = createFeed();
+    const onInput = vi.fn();
+    follow.onInput(onInput);
+    follow.leave();
+    follow.shift(list, -400);
+    follow.focusMoved(list);
+    expect(onInput).not.toHaveBeenCalled();
+    list.scrollTop = 250;
+    follow.focusMoved(list);
+    expect(onInput).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  it('has a way to its end under a hold, also while it opens on a message', () => {
+    const { list, height, follow } = createFeed();
+    follow.mounted(list, true, () => false);
+    height.mockReturnValue(1200);
+    expect(follow.isAway(list)).toBe(false);
+    list.dispatchEvent(touch('touchstart', { 0: 100 }));
+    expect(follow.isAway(list)).toBe(true);
+  });
+
   it('is held until the last finger on the same message is gone', () => {
     const { list, follow } = createFeed();
     list.dispatchEvent(touch('touchstart', { 0: 100, 1: 300 }));
