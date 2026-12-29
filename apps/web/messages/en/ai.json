@@ -19,7 +19,7 @@
     "waitDays": "You can ask again in {days, plural, one {# day} other {# days}}.",
     "earlier": "{count, plural, one {Back to the earlier question} other {Back to earlier questions (#)}}",
     "limit": {
-      "quota": "The AI limit for today is reached. The daily count starts over at {time}.",
+      "quota": "The AI limit is reached for now. You can try again after {time}.",
       "tokens": "Your AI budget for today is spent. The daily count starts over at {time}.",
       "workspaceTokens": "This workspace’s AI budget for today is spent. The daily count starts over at {time}.",
       "requests": "You have reached your limit of AI requests for today. The daily count starts over at {time}.",

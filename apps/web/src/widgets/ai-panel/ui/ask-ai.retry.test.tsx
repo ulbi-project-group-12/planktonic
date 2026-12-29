@@ -73,6 +73,8 @@ function Probe() {
   return null;
 }
 
+/** What the question has come to; a failed one has a second status, for the wait of its Retry. */
+const stateStatus = () => screen.getAllByRole('status')[0];
 const retryButton = () => screen.queryByRole('button', { name: /Retry/ });
 const newQuestion = () => screen.getByRole('button', { name: 'New question' });
 
@@ -81,7 +83,7 @@ async function open(request: AiRequest = failed(A)) {
   storeRequestId(SLUG, request.id);
   const view = render();
   await waitFor(() => {
-    expect(screen.getByRole('status')).toHaveTextContent(/assistant|provider/i);
+    expect(stateStatus()).toHaveTextContent(/assistant|provider/i);
   });
   return view;
 }
@@ -146,7 +148,7 @@ describe('AskAi: asking a failed question again', () => {
       },
     ]);
     expect(readStoredRequestId(SLUG)).toBe(NEW);
-    expect(screen.getByRole('status')).toHaveFocus();
+    expect(stateStatus()).toHaveFocus();
     expect(screen.queryByRole('button', { name: /^Back to/ })).not.toBeInTheDocument();
     expect(getAskDraft(SLUG).retryKeys).toEqual({});
   });
@@ -239,7 +241,7 @@ describe('AskAi: asking a failed question again', () => {
     });
     // Once the second one is read, nothing of the first one's refusal shows on it.
     await waitFor(() => {
-      expect(screen.getByRole('status')).toHaveTextContent(/provider/i);
+      expect(stateStatus()).toHaveTextContent(/provider/i);
     });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'Retry' }));
@@ -277,7 +279,7 @@ describe('AskAi: asking a failed question again', () => {
     await open();
     await retry();
     await screen.findByText('The answer is ready');
-    expect(screen.getByRole('status')).toHaveFocus();
+    expect(stateStatus()).toHaveFocus();
   });
 
   it('waits out the rate limit, shared with the form', async () => {
@@ -318,7 +320,7 @@ describe('AskAi: asking a failed question again', () => {
     respond = () => HttpResponse.json(aiQuotaExhaustedMock(), { status: 429 });
     await open();
     await retry();
-    expect(await screen.findByRole('alert')).toHaveTextContent('The daily count starts over at');
+    expect(await screen.findByRole('alert')).toHaveTextContent('You can try again after');
     expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
     expect(posts).toHaveLength(1);
   });
@@ -373,6 +375,47 @@ describe('AskAi: asking a failed question again', () => {
     });
     expect(readStoredRequestId(SLUG)).toBeNull();
     expect(getAskDraft(SLUG)).toMatchObject({ sending: false, retryError: null, wait: null });
+  });
+
+  it.each(['Send', 'Retry'])(
+    'keeps a late refusal of %s in its own workspace after a switch',
+    async (action) => {
+      const held = holdAnswer(rateLimited(150_000));
+      server.use(http.post('*/api/ai/requests', held.handler));
+      const view = action === 'Retry' ? await open() : render();
+      if (action === 'Retry') await retry();
+      else await userEvent.type(screen.getByRole('textbox'), 'Why?{Control>}{Enter}{/Control}');
+      await held.asked;
+      view.rerender(<AskAi workspaceSlug="other" />);
+      act(() => {
+        held.answer();
+      });
+      await waitFor(() => {
+        expect(getAskDraft(SLUG).sending).toBe(false);
+      });
+      expect(getAskDraft(SLUG).wait).not.toBeNull();
+      expect(getAskDraft('other')).toMatchObject({ error: null, retryError: null, wait: null });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    },
+  );
+
+  it('drops an old "too many questions" once a retry is accepted', async () => {
+    updateAskDraft(SLUG, { wait: startRateLimitWait(0) });
+    await open();
+    expect(screen.getByRole('alert')).toHaveTextContent('too many questions');
+    await retry();
+    await screen.findByText('Position in the queue: 3');
+    expect(getAskDraft(SLUG).wait).toBeNull();
+  });
+
+  it('has the status for the wait in place before there is one to tell', async () => {
+    respond = rateLimited(150_000);
+    await open();
+    const [, waitStatus] = screen.getAllByRole('status');
+    expect(waitStatus).toBeEmptyDOMElement();
+    await retry();
+    await screen.findByRole('alert');
+    expect(waitStatus).toHaveTextContent('You can ask again in 3 minutes.');
   });
 
   it('leaves another workspace alone when the answer comes after a switch', async () => {

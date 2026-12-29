@@ -100,7 +100,7 @@ export function AiRequestView({
   useEffect(() => {
     if (cancelError) cancelErrorRef.current?.scrollIntoView({ block: 'nearest' });
   }, [cancelError]);
-  const retryFailureRef = useRef<HTMLDivElement>(null);
+  const retryFailureRef = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (retryError) retryFailureRef.current?.scrollIntoView({ block: 'nearest' });
   }, [retryError]);
@@ -171,14 +171,15 @@ export function AiRequestView({
             </p>
           ) : null}
           {retryable && failure.errorMessage ? (
-            <div ref={retryFailureRef} className="flex flex-col gap-1">
-              <p role="alert" className="text-danger">
-                {failure.errorMessage}
-              </p>
-              <p role="status" className="empty:hidden">
-                {failure.waitMessage}
-              </p>
-            </div>
+            <p ref={retryFailureRef} role="alert" className="text-danger">
+              {failure.errorMessage}
+            </p>
+          ) : null}
+          {/* Mounted before there is a wait to tell, so that a screen reader hears its first text. */}
+          {retryable ? (
+            <p role="status" className="-mt-2 empty:hidden">
+              {failure.waitMessage}
+            </p>
           ) : null}
           {preview !== null ? (
             // Last, so that it grows away from what is above. Plain text, since half a Markdown

@@ -53,8 +53,15 @@ describe('AskAi: when to ask again, and how long the queue is', () => {
       vi.setSystemTime(new Date('2026-12-09T10:00:00.000Z'));
     });
 
+    // Also sent for a long pause of the provider, so it speaks of no day.
+    it('names the time of the shared limit', async () => {
+      const alert = await refused(aiQuotaExhaustedMock(), 'America/Chicago');
+      expect(alert.textContent).toBe(
+        'The AI limit is reached for now. You can try again after 6:00 PM.',
+      );
+    });
+
     it.each([
-      ['ai.quota_exhausted', 'The AI limit for today is reached.'],
       ['ai.token_budget_exhausted', 'Your AI budget for today is spent.'],
       ['ai.workspace_token_budget_exhausted', 'This workspace’s AI budget for today is spent.'],
       ['ai.daily_requests_exhausted', 'You have reached your limit of AI requests for today.'],
@@ -75,20 +82,21 @@ describe('AskAi: when to ask again, and how long the queue is', () => {
 
     it('names the date when the reset is tomorrow for the reader', async () => {
       const alert = await refused(aiQuotaExhaustedMock(), 'Asia/Tokyo');
-      expect(alert).toHaveTextContent('starts over at Dec 10, 2026, 9:00 AM.');
+      expect(alert).toHaveTextContent('try again after Dec 10, 2026, 9:00 AM.');
     });
 
     it('rounds the time up to the next minute', async () => {
       const body = { ...aiQuotaExhaustedMock(), resetAt: '2026-12-09T23:59:00.500Z' };
       const alert = await refused(body, 'America/Chicago');
-      expect(alert).toHaveTextContent('starts over at 6:00 PM.');
+      expect(alert).toHaveTextContent('try again after 6:00 PM.');
     });
 
-    it('speaks Russian', async () => {
-      const alert = await refused(aiQuotaExhaustedMock(), 'America/Chicago', 'ru');
-      expect(alert).toHaveTextContent(
-        'Лимит ассистента на сегодня исчерпан. Дневной счётчик обнулится: 18:00.',
-      );
+    it.each([
+      ['America/Chicago', '18:00'],
+      ['Asia/Tokyo', '10 дек. 2026 г., 9:00'],
+    ])('speaks Russian in %s', async (timeZone, time) => {
+      const alert = await refused(aiQuotaExhaustedMock(), timeZone, 'ru');
+      expect(alert).toHaveTextContent(`Лимит ИИ пока исчерпан. Попробуйте снова после ${time}.`);
     });
 
     it.each([undefined, 'soon'])('keeps the plain text when resetAt is %s', async (resetAt) => {
