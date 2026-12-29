@@ -396,6 +396,32 @@ describe('AiGenerateProcessor: tokens spent before a run failed (UL-548)', () =>
   });
 });
 
+describe('AiGenerateProcessor: what is stored', () => {
+  const result = { text: 'ok', sufficient: true, citations: [] };
+  const tokens = { model: 'm', tokensIn: 10, tokensOut: 5 };
+
+  it('keeps with the answer where its sources came from, if the handler says it', async () => {
+    const readScope = { channelIds: ['c1'], projectIds: [] };
+    const { processor, repository, job } = setup(row(), () =>
+      Promise.resolve({ result, readScope, ...tokens }),
+    );
+    await processor.process(job(), 't');
+    expect(repository.finish).toHaveBeenCalledWith(
+      'request-1',
+      { answer: result, readScope },
+      tokens,
+    );
+  });
+
+  it('stores the answer alone otherwise', async () => {
+    const { processor, repository, job } = setup(row(), () =>
+      Promise.resolve({ result, ...tokens }),
+    );
+    await processor.process(job(), 't');
+    expect(repository.finish).toHaveBeenCalledWith('request-1', result, tokens);
+  });
+});
+
 describe('AiGenerateProcessor: the deadline and the last access check (UL-409)', () => {
   const output = {
     result: { text: 'late', sufficient: true, citations: [] },

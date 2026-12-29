@@ -32,6 +32,7 @@ import {
   type AiTokens,
 } from './ai-requests.repository.js';
 import { AiScopeAccess } from './ai-scope-access.js';
+import { storedAnswer } from './ai-stored-answer.js';
 import { AiDisabledError, aiSwitchNow, aiSwitchState, AiSwitchUnknownError } from './ai-switch.js';
 import {
   AI_CHAT_GATE_KEY,
@@ -331,7 +332,7 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
         return await this.failed(job, request, controller.signal, classifyAiFailure(null), tokens);
       }
       deltas.flush();
-      const finished = this.repository.finish(request.id, output.result, tokens);
+      const finished = this.repository.finish(request.id, storedAnswer(output), tokens);
       if (!(await this.moved(request, tokens, finished))) return 'CANCELLED';
       publishAiStatus(this.publisher, request.userId, request.id, 'DONE');
       return 'DONE';
