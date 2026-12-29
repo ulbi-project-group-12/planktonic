@@ -18,6 +18,7 @@ import {
   AiModelUnavailableError,
   AiTokensSpentError,
   classifyAiFailure,
+  hasUnknownUsage,
   rootOf,
 } from './ai-failure.js';
 import type { AiModelBreaker, BreakerPass } from './ai-model-breaker.js';
@@ -205,6 +206,45 @@ describe('AiModelChain: a bad answer', () => {
     });
 
     await expect(ask()).rejects.toMatchObject({ model: 'one', tokensIn: 10, tokensOut: 5, cause });
+  });
+});
+
+describe('AiModelChain: an answer without usage (UL-386)', () => {
+  const free = (model: string) => new AiResponseInvalidError('not_json', model, 0, 0);
+  const brokenOff = new AiTokensSpentError('one', 0, 0, { cause: down() });
+
+  it.each([
+    ['a bad one', free('one')],
+    ['one that broke off', brokenOff],
+  ])('is told next to the good answer: %s', async (_name, first) => {
+    const { ask } = setup(['one', 'two'], [first, 'ok']);
+    expect(await ask()).toMatchObject({ model: 'two', tokensIn: 7, unmetered: true });
+  });
+
+  it.each([
+    ['a refusal', free('one'), down()],
+    ['a refusal, after one that broke off', brokenOff, down()],
+    ['a bad answer with usage', free('one'), invalid('two')],
+    ['a lost row', free('one'), new AiRunLostError()],
+    ['no slot', free('one'), new ProviderGateBusyError({ reason: 'minute', retryInMs: 1 })],
+  ])('is told with the failure of the next model: %s', async (_name, first, second) => {
+    const { ask } = setup(['one', 'two'], [first, second]);
+    const error = await ask().catch((caught: unknown) => caught);
+    expect(hasUnknownUsage(error)).toBe(true);
+  });
+
+  it('keeps what the failure says: a bad answer is never paid for again', async () => {
+    const { ask } = setup(['one', 'two'], [free('one'), invalid('two')]);
+    const error = await ask().catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ tokensIn: 10, tokensOut: 5 });
+    expect(classifyAiFailure(error)).toEqual({ code: 'ai.generation_failed', retryable: false });
+  });
+
+  it('is not claimed when every answer said what it cost', async () => {
+    const { ask } = setup(['one', 'two'], [invalid('one'), 'ok']);
+    expect(await ask()).not.toHaveProperty('unmetered');
+    const failed = setup(['one', 'two'], [invalid('one'), down()]);
+    expect(hasUnknownUsage(await failed.ask().catch((caught: unknown) => caught))).toBe(false);
   });
 });
 

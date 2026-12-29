@@ -1,6 +1,6 @@
 import { APIConnectionError, APIConnectionTimeoutError, APIError, APIUserAbortError } from 'openai';
 import type { AiRequestErrorCode } from '@app/contracts';
-import { AiAfterAnswerError, AiResponseInvalidError } from './ai-errors.js';
+import { AiAfterAnswerError, AiEmbedFailedError, AiResponseInvalidError } from './ai-errors.js';
 import type { AiTokens } from './ai-requests.repository.js';
 import { parseRetryAfter, ProviderGateUnavailableError } from './provider-gate.js';
 
@@ -40,16 +40,23 @@ export class AiTokensSpentError extends Error {
    * request has waited for overloaded models as long as it may.
    */
   readonly final: boolean;
+  /** One of the calls behind these tokens did not say what it cost (UL-386). */
+  readonly unmetered: boolean;
 
   constructor(
     readonly model: string | null,
     readonly tokensIn: number,
     readonly tokensOut: number,
-    { cause, final = false }: { cause: unknown; final?: boolean },
+    {
+      cause,
+      final = false,
+      unmetered = false,
+    }: { cause: unknown; final?: boolean; unmetered?: boolean },
   ) {
     super('AI call failed after tokens were spent', { cause });
     this.name = 'AiTokensSpentError';
     this.final = final;
+    this.unmetered = unmetered;
   }
 }
 
@@ -68,6 +75,7 @@ export function classifyAiFailure(error: unknown): AiFailure {
     return { code: 'ai.generation_failed', retryable: true };
   if (error instanceof AiResponseInvalidError)
     return { code: 'ai.generation_failed', retryable: false };
+  if (error instanceof AiEmbedFailedError) return embedFailure(error);
   // Nothing was sent: our Redis did not answer.
   if (error instanceof ProviderGateUnavailableError)
     return { code: 'ai.generation_failed', retryable: true };
@@ -86,6 +94,18 @@ export function classifyAiFailure(error: unknown): AiFailure {
     if (status === 429 || status >= 500) return { code: 'ai.generation_failed', retryable: true };
     return { code: 'ai.generation_failed', retryable: false };
   }
+  return { code: 'ai.generation_failed', retryable: false };
+}
+
+/**
+ * A question that could not be embedded (UL-397): the provider was down or did not answer in time,
+ * which may pass. Any other refusal is about the request or the account and does not.
+ */
+function embedFailure({ kind, status }: AiEmbedFailedError): AiFailure {
+  if (status === 408 || kind === 'APIConnectionTimeoutError')
+    return { code: 'ai.provider_timeout', retryable: true };
+  if (status === undefined || status >= 500)
+    return { code: 'ai.provider_unreachable', retryable: true };
   return { code: 'ai.generation_failed', retryable: false };
 }
 
@@ -204,6 +224,7 @@ export function spentTokens(error: unknown): {
  * refusal of the provider and a lost connection count as nothing spent.
  */
 export function hasUnknownUsage(error: unknown): boolean {
+  if (error instanceof AiTokensSpentError && error.unmetered) return true;
   const cause = rootOf(error);
   if (cause instanceof APIConnectionTimeoutError || cause instanceof APIUserAbortError) return true;
   return isUnmetered(spentTokens(error));

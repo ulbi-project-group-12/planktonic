@@ -34,6 +34,7 @@ import {
   type AiTokens,
 } from './ai-requests.repository.js';
 import { AiScopeAccess } from './ai-scope-access.js';
+import { storedAnswer } from './ai-stored-answer.js';
 import { AiDisabledError, aiSwitchNow, aiSwitchState, AiSwitchUnknownError } from './ai-switch.js';
 import { AiTokenBudget } from './ai-token-budget.js';
 import {
@@ -335,14 +336,14 @@ export class AiGenerateProcessor extends QueueProcessor implements OnApplication
         tokensIn: output.tokensIn,
         tokensOut: output.tokensOut,
       };
-      if (isUnmetered(tokens)) await this.budget.keep(request.id);
+      if (output.unmetered || isUnmetered(tokens)) await this.budget.keep(request.id);
       // The answer came after the deadline or a cancel: it is never stored as DONE.
       if (controller.signal.aborted) {
         return await this.failed(job, request, controller.signal, classifyAiFailure(null), tokens);
       }
       deltas.flush();
       unsaved = tokens;
-      const finished = this.repository.finish(request.id, output.result, tokens);
+      const finished = this.repository.finish(request.id, storedAnswer(output), tokens);
       if (!(await this.moved(request, tokens, finished))) return 'CANCELLED';
       publishAiStatus(this.publisher, request.userId, request.id, 'DONE');
       await this.settle(request);

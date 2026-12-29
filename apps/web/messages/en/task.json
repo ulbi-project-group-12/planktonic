@@ -274,6 +274,8 @@
     "tooLong": "Item must be {max} characters or fewer",
     "failed": {
       "add": "Couldn’t add “{text}”",
+      "addUnclear": "“{text}” may already be added",
+      "addSafe": "Retrying won’t add it twice.",
       "mark": "Couldn’t mark “{text}” done",
       "unmark": "Couldn’t unmark “{text}”",
       "delete": "Couldn’t delete “{text}”"

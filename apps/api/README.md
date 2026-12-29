@@ -1003,7 +1003,7 @@ in, by whoever ended it from `QUEUED` and otherwise by its run. A request that n
 costs nothing; one whose cost nobody told us (no `usage`, our time limit, a cancel during the call)
 costs at least the reservation. One that nobody settles (a crash, a worker without UL-386) stays
 charged until its day ends. The embedding of a question is not in these budgets, only in
-`AI_SHARED_EMBED_TPD`; nor do they limit the number of calls. `ai-context-budget.ts` holds the
+`AI_SHARED_EMBED_TPD`. `ai-context-budget.ts` holds the
 ceilings of one call: `AiProvider` sends no prompt over 7,000 tokens (three characters each, all of it
 counted) and asks for at most 6,000 of output. A handler chooses with `fitRendered` what fits, by the
 size of the text as it is sent.
@@ -1180,17 +1180,21 @@ the index for a person. The access rule is in its `WHERE`: a chunk of a channel 
 channel. The lists are read after the question is embedded and never kept. A hit is a pointer (ids and
 a distance), never text: read the live rows, as a message may be edited or deleted after the query.
 `search` asks its required `confirmSend` once the embedder has a slot, right before the question goes
-out: a handler passes its `confirmAccess`. A handler that builds a prompt from hits calls
+out: a handler passes its `confirmAccess`. Texts read through `AiMessageSources` come with a check of
+access; a handler that reads the rows of its hits in another way calls
 `AiRetrievalService.confirmReadable` right before it sends the prompt.
 
 **The AI assistant's handlers (UL-409).** Handlers live in `modules/ai/handlers`, at most one per
-`AiKind`, and are registered in `AI_HANDLERS`. So far only `TASKS` has one: a request of any other
-kind is accepted and ends `ai.generation_failed`. A handler reads through `AiSourcesRepository`, never writes, and treats
+`AiKind`, and are registered in `AI_HANDLERS`. So far `TASKS` and `QA` have one: a request of any
+other kind is accepted and ends `ai.generation_failed`. A handler reads through `AiSourcesRepository`, never writes, and treats
 the model's answer as untrusted: ids are checked against what the prompt offered. `TASKS` turns one
 thread of a project channel (its root and the newest of its last 100 replies that fit) into at most
 10 task drafts; the user creates the tasks through the ordinary task API. Citations are stored
 without text (`storedCitation`); `AiCitationAccess` fills them for the reader on every read. An
-author who can no longer read the scope gets the request with `result: null`. A handler passes
+author who can no longer read the scope gets the request with `result: null`, and so does one who
+can no longer read a channel (or project) that any source of the prompt came from, cited or not: a
+handler names them in `readScope`, stored beside the answer in `result` (`ai-stored-answer.ts`) and
+never sent. An answer without it is shown only for the scope of one channel. A handler passes
 `confirmAccess` to `AiModelChain.chat` as `beforeSend` (it also stops a run whose request has ended
 meanwhile, UL-847), wraps its queries in `untilAborted`, and throws
 `AiAfterAnswerError` for a failure after the model answered, so that the tokens are counted.
@@ -1205,6 +1209,24 @@ forwarded from a conversation, another workspace or an unknown place (the note s
 `beforeSend`, then `confirmAccess`, and pass `messages` to `AiModelChain.chat` as a function over the
 result: what was read last is what goes out, for the next model of the chain too. `numberSources` does
 not look at where a text came from: a handler with its own query, as `TASKS`, applies the rule itself.
+Its `limits` count the finished lines, and `clipData` cuts one text by the length it has in them.
+`cleanAnswerText` is for an answer shown as Markdown: links become their labels (a plain path inside
+the app stays a link), images their alternative texts, an address goes unless a source holds it, and
+so do the markers of numbers that are no source. Code spans and closed fenced blocks at the start of
+a line stay as they are and hold no markers; an indented block, or a fence in a list or a quote, is
+cleaned as text. A client that draws the markers must leave code alone too.
+
+**Questions (`QA`, UL-397).** The question is embedded, the search gives the nearest windows of
+messages, and at most 120 messages go to the model, the nearest first, cut to 2 000 characters each:
+the whole prompt stays under 20 000 characters, and the sources take what the rules and the question
+leave (`qa.prompt.ts`). The messages are read right before each model is asked. When nothing is found
+or nothing of it can be read any more, no model is asked and the result says so (`sufficient: false`,
+`model` null). A `THREAD` is searched as its whole channel, as the index knows no threads yet.
+Between that read and the send `confirmReadable` asks for every source of the prompt again. An
+embedding provider that is down (5xx, 408, no answer) costs an attempt, and the job tries once more; one
+that asks to slow down puts the request back into the queue; anything else it refuses, or a worker without
+the `EMBED_*` variables, ends `ai.generation_failed`. The search query has no time limit of its own in the worker: a slow one ends with the run (`AI_GENERATION_TIMEOUT_MS`,
+`ai.provider_timeout`), and Postgres still finishes the statement.
 
 **The switch `ai.enabled` (UL-868).** While the platform admin has it off, no text goes to a chat
 model. A new `POST /ai/requests` answers 503 `ai.disabled` and stores nothing; a queued request ends

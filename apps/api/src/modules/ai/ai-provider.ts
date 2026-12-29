@@ -76,6 +76,8 @@ export interface AiChatResult<T> {
   model: string;
   tokensIn: number;
   tokensOut: number;
+  /** An earlier model of the chain answered without saying what it cost (UL-386). */
+  unmetered?: boolean;
 }
 
 /** What the client needs from the environment; `null` when the worker has no provider. */

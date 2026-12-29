@@ -26,6 +26,7 @@ export {
   type CreateFailure,
   type CreateOutcome,
   type FormPress,
+  isAnswerLost,
 } from './create-attempts';
 export { createQueryClient } from './query-client';
 export { withinTime } from './within-time';

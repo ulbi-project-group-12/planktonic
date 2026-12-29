@@ -6,6 +6,7 @@ import {
   AiModelUnavailableError,
   AiTokensSpentError,
   classifyModelFailure,
+  hasUnknownUsage,
   rootOf,
   spentTokens,
 } from './ai-failure.js';
@@ -115,6 +116,8 @@ export class AiModelChain {
     // The handler's own work took the time: a call cut short at once would be blamed on the model.
     if (timeLeft() <= AI_CHAIN_RESERVE_MS) throw new APIConnectionTimeoutError();
     const spent: AiTokens = { model: null, tokensIn: 0, tokensOut: 0 };
+    /** A model answered without `usage`: the tokens of the others do not tell the whole cost. */
+    let unmetered = false;
     let tries = 0;
     let answeredBadly = false;
     let throttled = false;
@@ -131,6 +134,7 @@ export class AiModelChain {
           ...answer,
           tokensIn: spent.tokensIn + answer.tokensIn,
           tokensOut: spent.tokensOut + answer.tokensOut,
+          ...(unmetered && { unmetered }),
         };
       }
       const { error, failure } = attempt;
@@ -150,6 +154,7 @@ export class AiModelChain {
       spent.model = model ?? spent.model;
       spent.tokensIn += tokensIn;
       spent.tokensOut += tokensOut;
+      unmetered ||= hasUnknownUsage(error);
       tries += 1;
       if (failure === 'upstream_throttled') throttled = true;
       else if (failure !== 'gone') failedOtherwise = true;
@@ -169,7 +174,7 @@ export class AiModelChain {
       if (leftMs <= 0) final = true;
       last = wait ?? last ?? (busy && new AiModelUnavailableError(busy.model.modelId));
     }
-    throw withAllTokens(last, spent, final);
+    throw withAllTokens(last, spent, { final, unmetered });
   }
 
   /**
@@ -270,15 +275,25 @@ export class AiModelChain {
 }
 
 /** `error`, carrying the tokens of every try and not only its own. */
-function withAllTokens(error: unknown, all: Readonly<AiTokens>, final: boolean): unknown {
+function withAllTokens(
+  error: unknown,
+  all: Readonly<AiTokens>,
+  { final, unmetered }: { final: boolean; unmetered: boolean },
+): unknown {
   const own = spentTokens(error);
-  if (!final && own.tokensIn === all.tokensIn && own.tokensOut === all.tokensOut) return error;
-  if (error instanceof AiResponseInvalidError) {
+  const told = !unmetered || hasUnknownUsage(error);
+  if (told && !final && own.tokensIn === all.tokensIn && own.tokensOut === all.tokensOut)
+    return error;
+  if (error instanceof AiResponseInvalidError && !unmetered) {
     const { problem, model, issues } = error;
     return new AiResponseInvalidError(problem, model, all.tokensIn, all.tokensOut, issues);
   }
   const cause = rootOf(error);
-  return new AiTokensSpentError(all.model, all.tokensIn, all.tokensOut, { cause, final });
+  return new AiTokensSpentError(all.model, all.tokensIn, all.tokensOut, {
+    cause,
+    final,
+    unmetered,
+  });
 }
 
 function statusOf(error: unknown): string {

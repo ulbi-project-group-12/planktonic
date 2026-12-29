@@ -4,6 +4,9 @@ import { describe, expect, it } from 'vitest';
 import {
   AiAccessLostError,
   AiAfterAnswerError,
+  AiEmbedFailedError,
+  AiEmbedNotConfiguredError,
+  AiEmbedResponseInvalidError,
   AiPromptTooLongError,
   AiResponseInvalidError,
   AiRunLostError,
@@ -59,6 +62,16 @@ describe('classifyAiFailure', () => {
       'ai.provider_unauthorized',
       false,
     ],
+    // The question could not be embedded (UL-397).
+    [new AiEmbedFailedError('InternalServerError', 503), 'ai.provider_unreachable', true],
+    [new AiEmbedFailedError('APIConnectionError', undefined), 'ai.provider_unreachable', true],
+    [new AiEmbedFailedError('APIError', 408), 'ai.provider_timeout', true],
+    [new AiEmbedFailedError('APIConnectionTimeoutError', undefined), 'ai.provider_timeout', true],
+    [new AiEmbedFailedError('BadRequestError', 400), 'ai.generation_failed', false],
+    [new AiEmbedFailedError('AuthenticationError', 401), 'ai.generation_failed', false],
+    [new AiEmbedFailedError('RateLimitError', 429), 'ai.generation_failed', false],
+    [new AiEmbedResponseInvalidError('dimension', 'm', 5), 'ai.generation_failed', false],
+    [new AiEmbedNotConfiguredError(), 'ai.generation_failed', false],
   ])('%s → %s (retryable: %s)', (error, code, retryable) => {
     expect(classifyAiFailure(error)).toEqual({ code, retryable });
   });

@@ -167,6 +167,7 @@ export const ErrorCode = {
   tasksource_message_forbidden: 'task.source_message_forbidden',
   taskchecklist_item_not_found: 'task.checklist_item_not_found',
   taskchecklist_full: 'task.checklist_full',
+  taskchecklist_client_request_id_reused: 'task.checklist_client_request_id_reused',
   taskcolumn_not_in_project: 'task.column_not_in_project',
   taskassignee_not_member: 'task.assignee_not_member',
   tasklink_message_forbidden: 'task.link_message_forbidden',

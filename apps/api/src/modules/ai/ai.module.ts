@@ -22,6 +22,7 @@ import { AiRequestsService } from './ai-requests.service.js';
 import { AiScopeAccess } from './ai-scope-access.js';
 import { AiSourcesRepository } from './ai-sources.repository.js';
 import { aiTokenBudgetProvider } from './ai-token-budget.provider.js';
+import { QaHandler } from './handlers/qa.handler.js';
 import { TaskDraftsHandler } from './handlers/task-drafts.handler.js';
 import { AiChunkRepository } from './index/ai-chunk.repository.js';
 import { AI_INDEX_JOBS, type AiIndexJobHandler } from './index/ai-index-job.js';
@@ -104,9 +105,10 @@ export class AiModule {}
     },
     AiSourcesRepository,
     TaskDraftsHandler,
+    QaHandler,
     {
       provide: AI_HANDLERS,
-      inject: [TaskDraftsHandler],
+      inject: [TaskDraftsHandler, QaHandler],
       useFactory: (...handlers: AiHandler[]) => handlers,
     },
     AiRequestsRepository,

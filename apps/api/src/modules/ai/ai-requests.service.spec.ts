@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Queue } from 'bullmq';
 import { describe, expect, it, vi } from 'vitest';
-import { type CreateAiRequest, CreateAiRequestSchema } from '@app/contracts';
+import { AiResult, type CreateAiRequest, CreateAiRequestSchema } from '@app/contracts';
 import { apiError } from '../../core/errors/api-error.js';
 import type { RateLimitBucket } from '../../core/rate-limit/rate-limit.store.js';
 import type { RateLimiter } from '../../core/rate-limit/rate-limiter.js';
@@ -12,6 +12,7 @@ import type { AiCitationAccess } from './ai-citation-access.js';
 import type { AiGenerateJob } from './ai-priority.js';
 import type { AiRequestRow, AiRequestsRepository, NewAiRequest } from './ai-requests.repository.js';
 import { AiRequestsService } from './ai-requests.service.js';
+import { storedAnswer } from './ai-stored-answer.js';
 import type { AiScopeAccess, ResolvedAiScope } from './ai-scope-access.js';
 import { AiTokenBudgetStub } from './ai-token-budget.testing.js';
 import type { ProviderGate } from './provider-gate.js';
@@ -44,6 +45,7 @@ function setup(settings = settingsStub()) {
     Promise.resolve({ workspaceId: 'w', projectId: null, channelId: 'c', rootMessageId: null }),
   );
   const canStillRead = vi.fn<AiScopeAccess['canStillRead']>().mockResolvedValue(true);
+  const canReadSources = vi.fn<AiScopeAccess['canReadSources']>().mockResolvedValue(true);
   const forReader = vi.fn<AiCitationAccess['forReader']>();
   const consume = vi.fn((buckets: readonly RateLimitBucket[]) => {
     const [bucket] = buckets;
@@ -58,7 +60,7 @@ function setup(settings = settingsStub()) {
   const budget = new AiTokenBudgetStub();
   const service = new AiRequestsService(
     repository,
-    { resolve, canStillRead } as unknown as AiScopeAccess,
+    { resolve, canStillRead, canReadSources } as unknown as AiScopeAccess,
     {} as RealtimePublisher,
     {} as AiCancelBus,
     { consume } as unknown as RateLimiter,
@@ -75,6 +77,7 @@ function setup(settings = settingsStub()) {
     insertOrFind,
     forReader,
     canStillRead,
+    canReadSources,
     rows,
     add,
     peek,
@@ -238,5 +241,64 @@ describe('AiRequestsService: task drafts (UL-409)', () => {
 
     canStillRead.mockResolvedValue(true);
     expect((await service.getRequest(id, 'user-1')).result).toEqual(result);
+  });
+});
+
+describe('AiRequestsService and the sources of an answer (UL-397)', () => {
+  const result = { text: 'Launch.', sufficient: true, citations: [] };
+  const readScope = { channelIds: ['c1', 'c2'], projectIds: [] };
+
+  async function stored(value: unknown, channelId: string | null = null) {
+    const parts = setup();
+    parts.resolve.mockResolvedValue({
+      workspaceId: 'w',
+      projectId: null,
+      channelId,
+      rootMessageId: null,
+    });
+    parts.forReader.mockResolvedValue([]);
+    const input = body();
+    const { id } = await parts.service.createRequest(input, 'user-1');
+    parts.rows.get(input.clientRequestId)!.result = value as AiRequestRow['result'];
+    const read = async () => {
+      const answers = [
+        await parts.service.getRequest(id, 'user-1'),
+        await parts.service.createRequest(input, 'user-1'),
+      ];
+      expect(answers[1]).toEqual(answers[0]);
+      return answers[0]!;
+    };
+    return { ...parts, read };
+  }
+
+  it('hides the answer while one source cannot be read, and shows it again after', async () => {
+    const { read, canReadSources, forReader } = await stored({ answer: result, readScope });
+    canReadSources.mockResolvedValue(false);
+    expect(await read()).toMatchObject({ status: 'DONE', result: null });
+    expect(canReadSources).toHaveBeenCalledWith('user-1', 'w', readScope);
+    expect(forReader).not.toHaveBeenCalled();
+
+    canReadSources.mockResolvedValue(true);
+    const shown = await read();
+    expect(shown.result).toEqual(result);
+    expect(JSON.stringify(shown)).not.toMatch(/readScope|c1/);
+  });
+
+  it('hides an answer that does not say what it was written from, unless one channel was asked', async () => {
+    expect((await (await stored(result)).read()).result).toBeNull();
+    expect((await (await stored(result, 'c')).read()).result).toEqual(result);
+  });
+
+  it.each([
+    [{ answer: result }],
+    [{ answer: result, readScope: { channelIds: 'c1', projectIds: [] } }],
+    [{ answer: { text: 'Launch.' }, readScope }],
+  ])('hides an answer it cannot read: %j', async (value) => {
+    expect((await (await stored(value, 'c')).read()).result).toBeNull();
+  });
+
+  it('is no answer at all to an api that does not know the sources yet', () => {
+    // What `toAiRequest` did before: a rollback must not show what this version hides.
+    expect(AiResult.safeParse(storedAnswer({ result, readScope })).success).toBe(false);
   });
 });

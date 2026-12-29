@@ -148,10 +148,17 @@ model ChecklistItem {
   done      Boolean  @default(false)
   position  String
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// UL-592: the client's key of the add: a repeat with it finds this row. Null when the client sent
+  /// none; nulls do not conflict. The scope is the task: an item has no author.
+  clientRequestId   String? @map("client_request_id") @db.Uuid
+  /// SHA-256 of the text sent with that key, which stays when the item's text changes. Null exactly
+  /// when clientRequestId is.
+  clientRequestHash String? @map("client_request_hash")
 
   task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
   @@unique([taskId, position])
+  @@unique([taskId, clientRequestId])
   @@map("checklist_items")
 }
 

@@ -9,7 +9,12 @@ import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.j
 import type { SettingsService } from '../../core/settings/settings.service.js';
 import type { AiCancelBus } from './ai-cancel.bus.js';
 import { AI_MAX_SLEEP_MS, AiGenerateProcessor } from './ai-generate.processor.js';
-import { AiResponseInvalidError, AiRunLostError } from './ai-errors.js';
+import {
+  AiAccessLostError,
+  AiEmbedFailedError,
+  AiResponseInvalidError,
+  AiRunLostError,
+} from './ai-errors.js';
 import { AiTokensSpentError } from './ai-failure.js';
 import type { AiHandler, AiHandlerOutput } from './ai-handler.js';
 import {
@@ -399,6 +404,32 @@ describe('AiGenerateProcessor: tokens spent before a run failed (UL-548)', () =>
 
     expect(repository.recordLateTokens).toHaveBeenCalledExactlyOnceWith('request-1', spent);
     expect(repository.fail).not.toHaveBeenCalled();
+  });
+});
+
+describe('AiGenerateProcessor: what is stored', () => {
+  const result = { text: 'ok', sufficient: true, citations: [] };
+  const tokens = { model: 'm', tokensIn: 10, tokensOut: 5 };
+
+  it('keeps with the answer where its sources came from, if the handler says it', async () => {
+    const readScope = { channelIds: ['c1'], projectIds: [] };
+    const { processor, repository, job } = setup(row(), () =>
+      Promise.resolve({ result, readScope, ...tokens }),
+    );
+    await processor.process(job(), 't');
+    expect(repository.finish).toHaveBeenCalledWith(
+      'request-1',
+      { answer: result, readScope },
+      tokens,
+    );
+  });
+
+  it('stores the answer alone otherwise', async () => {
+    const { processor, repository, job } = setup(row(), () =>
+      Promise.resolve({ result, ...tokens }),
+    );
+    await processor.process(job(), 't');
+    expect(repository.finish).toHaveBeenCalledWith('request-1', result, tokens);
   });
 });
 
@@ -942,6 +973,30 @@ describe('AiGenerateProcessor and the token budget (UL-386)', () => {
       answers({ tokensIn: 0, tokensOut: 0 }),
       'DONE',
       ['keep request-1', 'settle request-1 0'],
+    ],
+    [
+      'an answer after another model’s without usage',
+      answers({ unmetered: true }),
+      'DONE',
+      ['keep request-1', 'settle request-1 15'],
+    ],
+    [
+      'an ending without a model call',
+      answers({ model: null, tokensIn: 0, tokensOut: 0 }),
+      'DONE',
+      ['settle request-1 0'],
+    ],
+    [
+      'an access lost before the call',
+      rejects(new AiAccessLostError()),
+      'ERROR',
+      ['settle request-1 0'],
+    ],
+    [
+      'a question that could not be embedded in time',
+      rejects(new AiEmbedFailedError('APIConnectionTimeoutError', undefined)),
+      'ERROR',
+      ['settle request-1 0'],
     ],
     ['a refused key', rejects(httpError(401)), 'ERROR', ['settle request-1 0']],
     [
