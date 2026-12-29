@@ -19,6 +19,7 @@ import {
   NotificationUnreadCountResponse,
   mentionToken,
 } from '@app/contracts';
+import { AccessRepository } from '../../src/core/access/access.repository.js';
 import { AccessService } from '../../src/core/access/access.service.js';
 import { validateEnv, type Env } from '../../src/core/config/env.js';
 import {
@@ -438,7 +439,7 @@ describe('standup reminder of a project the reader cannot see (UL-1068)', () => 
       data: {
         projectId,
         channelId,
-        questions: [],
+        questions: [{ id: randomUUID(), text: 'What did you do?' }],
         localTime: '09:00',
         days: [1],
         tz: 'UTC',
@@ -516,5 +517,17 @@ describe('standup reminder of a project the reader cannot see (UL-1068)', () => 
       where: { workspaceId_userId: { workspaceId, userId } },
     });
     expect((await list(userId)).items[0]).toMatchObject(HIDDEN);
+  });
+
+  it('counts no role of a deactivated account', async () => {
+    const { userId, projectId } = await remind();
+    const repository = stand.apps[0]!.get(AccessRepository);
+    const roles = () => repository.listProjectRoles(userId, [projectId]);
+    await expect(roles()).resolves.toEqual([
+      { projectId, workspaceRole: 'MEMBER', projectRole: 'MEMBER' },
+    ]);
+
+    await stand.prisma.user.update({ where: { id: userId }, data: { deactivatedAt: new Date() } });
+    await expect(roles()).resolves.toEqual([{ projectId, workspaceRole: null, projectRole: null }]);
   });
 });
