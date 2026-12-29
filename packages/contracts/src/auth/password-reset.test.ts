@@ -98,6 +98,18 @@ describe('password reset responses', () => {
     expect(
       PasswordResetConfirmResponseSchema.parse({ status: 'password_reset', remaining }),
     ).toEqual({ status: 'password_reset', remaining });
+    const nothing = { passkeys: 0, linked: [] };
+    expect(
+      PasswordResetConfirmResponseSchema.parse({ status: 'password_reset', remaining: nothing }),
+    ).toEqual({ status: 'password_reset', remaining: nothing });
+    for (const passkeys of [-1, 0.5]) {
+      expect(
+        PasswordResetConfirmResponseSchema.safeParse({
+          status: 'password_reset',
+          remaining: { passkeys, linked: [] },
+        }).success,
+      ).toBe(false);
+    }
     expect(
       PasswordResetRateLimitResponseSchema.parse({
         statusCode: 429,

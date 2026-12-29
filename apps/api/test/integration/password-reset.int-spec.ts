@@ -402,20 +402,24 @@ it(
   caseTimeout(4),
 );
 
-it('adds nothing to the notice of an account with no passkey or linked account', async () => {
-  await createUser({ locale: 'en' });
-  const token = tokenOf(await requestResetLetter());
-  const confirmed = await confirmToken(token, NEW_PASSWORD);
-  expect(await confirmed.json()).toEqual({
-    status: 'password_reset',
-    remaining: { passkeys: 0, linked: [] },
-  });
-  const notice = await mailbox.waitForLetter(
-    (letter) => letter.idempotencyKey?.startsWith('password-changed/') === true,
-    'the password-changed notice',
-  );
-  expect(notice.text).not.toContain('ways into the account');
-});
+it(
+  'adds nothing to the notice of an account with no passkey or linked account',
+  async () => {
+    await createUser({ locale: 'en' });
+    const token = tokenOf(await requestResetLetter());
+    const confirmed = await confirmToken(token, NEW_PASSWORD);
+    expect(await confirmed.json()).toEqual({
+      status: 'password_reset',
+      remaining: { passkeys: 0, linked: [] },
+    });
+    const notice = await mailbox.waitForLetter(
+      (letter) => letter.idempotencyKey?.startsWith('password-changed/') === true,
+      'the password-changed notice',
+    );
+    expect(notice.text).not.toContain('ways into the account');
+  },
+  caseTimeout(2),
+);
 
 it('lets a passwordless unverified account set a password and verifies its address', async () => {
   const userId = await createUser({ password: null, verified: false });
