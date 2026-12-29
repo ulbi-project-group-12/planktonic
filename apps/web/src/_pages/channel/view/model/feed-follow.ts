@@ -654,12 +654,7 @@ export function createFeedFollow() {
         if (touched.size > 1) touched.delete(event.target);
         else endTouches(event.type === 'touchcancel');
       };
-      const onTouchStart = (event: TouchEvent) => {
-        // Of the fingers before, which can have gone unseen.
-        if (event.touches.length === 1) heights.clear();
-        noteFingers(event);
-      };
-      list.addEventListener('touchstart', onTouchStart, options);
+      list.addEventListener('touchstart', noteFingers, options);
       list.addEventListener('touchmove', onTouchMove, options);
       // An end that got lost: the first finger of a new touch, or the last one leaves the screen.
       const noTouchBefore = (count: number) => (event: TouchEvent) => {

@@ -1264,6 +1264,7 @@ describe('ChannelMessages scroll (UL-830)', () => {
         const { view, channel, loaded, serve } = await openFullPage();
         try {
           fireEvent.touchStart(view.feed, touch(100));
+          fireEvent.scroll(view.feed);
           for (let seq = 51; seq <= 60; seq += 1) serve(seq);
           act(() => {
             void view.queryClient.invalidateQueries({ queryKey: messagesQueryKey(channel.id) });

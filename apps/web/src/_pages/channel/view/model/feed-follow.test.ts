@@ -100,6 +100,18 @@ describe('createFeedFollow', () => {
     expect(follow.hasLeft()).toBe(false);
   });
 
+  it('does not take it for one a few pixels above the end either', () => {
+    const { list, follow, scrollTo } = createFeed();
+    list.dispatchEvent(new WheelEvent('wheel', { deltaY: -10 }));
+    scrollTo(500);
+    // Near enough for a reader who was that far away.
+    scrollTo(690);
+    list.dispatchEvent(touch('touchstart', { 0: 100 }));
+    list.dispatchEvent(touch('touchmove', { 0: 100.5 }));
+    for (const top of [689.5, 690, 689.5, 690, 689.5]) scrollTo(top);
+    expect(follow.hasLeft()).toBe(false);
+  });
+
   it('follows each finger by itself', () => {
     const { list, follow } = createFeed();
     list.dispatchEvent(touch('touchstart', { 0: 100 }));
@@ -147,6 +159,17 @@ describe('createFeedFollow', () => {
     expect(follow.state()).toBe('left');
     window.dispatchEvent(new Event('pointerdown'));
     expect(follow.state()).toBe('following');
+  });
+
+  it('stays there too for a reader who has been far away before', () => {
+    const { list, follow, scrollTo } = createFeed();
+    list.dispatchEvent(new WheelEvent('wheel', { deltaY: -10 }));
+    scrollTo(500);
+    scrollTo(700);
+    list.dispatchEvent(touch('touchstart', { 0: 100 }));
+    list.dispatchEvent(touch('touchcancel', {}));
+    scrollTo(700);
+    expect(follow.state()).toBe('left');
   });
 
   it('does not follow again from above its end after such a touch', () => {
