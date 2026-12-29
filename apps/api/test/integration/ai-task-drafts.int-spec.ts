@@ -30,6 +30,7 @@ import { AiRequestsRepository } from '../../src/modules/ai/ai-requests.repositor
 import { AiScopeAccess } from '../../src/modules/ai/ai-scope-access.js';
 import { AiSourcesRepository } from '../../src/modules/ai/ai-sources.repository.js';
 import { TaskDraftsHandler } from '../../src/modules/ai/handlers/task-drafts.handler.js';
+import { AiTokenBudget } from '../../src/modules/ai/ai-token-budget.js';
 import { ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { authorization } from './support/http.js';
@@ -130,6 +131,7 @@ function worker({ onAcquire }: { onAcquire?: () => Promise<unknown> } = {}): AiG
     gate,
     new MetricsService(),
     app.get(SettingsService),
+    app.get(AiTokenBudget),
   );
 }
 

@@ -9,6 +9,8 @@ import { BaseExceptionFilter } from '@nestjs/core';
 import {
   errorMessage,
   AI_QUOTA_EXHAUSTED_CODE,
+  AI_TOKEN_BUDGET_EXHAUSTED_CODE,
+  AI_WORKSPACE_TOKEN_BUDGET_EXHAUSTED_CODE,
   RATE_LIMITED_CODE,
   retryAfterSeconds,
 } from '@app/contracts';
@@ -28,11 +30,18 @@ function isStatusError(error: unknown): error is StatusError {
   return typeof statusCode === 'number' && statusCode >= 400 && statusCode < 600;
 }
 
-/** The `retryAfterMs` of a `request.rate_limited` or `ai.quota_exhausted` body, if this is one. */
+/** The 429s whose body names the wait in `retryAfterMs`. */
+const CODES_WITH_WAIT: ReadonlySet<unknown> = new Set([
+  RATE_LIMITED_CODE,
+  AI_QUOTA_EXHAUSTED_CODE,
+  AI_TOKEN_BUDGET_EXHAUSTED_CODE,
+  AI_WORKSPACE_TOKEN_BUDGET_EXHAUSTED_CODE,
+]);
+
+/** The `retryAfterMs` of such a body, if this is one. */
 function rateLimitedWait(body: object): number | undefined {
   const { code, retryAfterMs } = body as { code?: unknown; retryAfterMs?: unknown };
-  const limited = code === RATE_LIMITED_CODE || code === AI_QUOTA_EXHAUSTED_CODE;
-  return limited && typeof retryAfterMs === 'number' ? retryAfterMs : undefined;
+  return CODES_WITH_WAIT.has(code) && typeof retryAfterMs === 'number' ? retryAfterMs : undefined;
 }
 
 /**
@@ -92,7 +101,7 @@ export class ApiExceptionFilter extends BaseExceptionFilter {
       adapter.end(response);
       return;
     }
-    // A rate limit (UL-417) or the spent AI quota (UL-539) names its wait in the body; RFC 9110 also wants it in
+    // A rate limit (UL-417) or a spent AI quota or budget (UL-539, UL-386) names its wait in the body; RFC 9110 also wants it in
     // Retry-After, in whole seconds, for clients that do not read the body.
     const retryAfterMs = rateLimitedWait(body);
     if (retryAfterMs !== undefined) {

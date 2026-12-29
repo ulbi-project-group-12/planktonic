@@ -201,6 +201,9 @@ services:
       # Voice access protocol (UL-767, ADR-0010): empty = legacy (stage 1); worker inherits the
       # same anchor so api and worker agree on identity and revocation rules.
       VOICE_ACCESS_PROTOCOL: ${VOICE_ACCESS_PROTOCOL:-legacy}
+      # AI token budgets a day (UL-386): JSON, {"perUserPerDay":300000,"perWorkspacePerDay":3000000}.
+      # Empty: the system setting `ai.token_budgets` decides; a value here locks it.
+      SETTING_AI__TOKEN_BUDGETS: ${SETTING_AI__TOKEN_BUDGETS:-}
     depends_on:
       postgres:
         condition: service_healthy

@@ -2,14 +2,19 @@
 // queue and database is test/integration/ai-provider-gate.int-spec.ts.
 import { Logger } from '@nestjs/common';
 import { DelayedError, type Job } from 'bullmq';
-import { APIError } from 'openai';
+import { APIConnectionTimeoutError, APIError, APIUserAbortError } from 'openai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MetricsService } from '../../core/metrics/metrics.service.js';
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import type { SettingsService } from '../../core/settings/settings.service.js';
 import type { AiCancelBus } from './ai-cancel.bus.js';
 import { AI_MAX_SLEEP_MS, AiGenerateProcessor } from './ai-generate.processor.js';
-import { AiRunLostError } from './ai-errors.js';
+import {
+  AiAccessLostError,
+  AiEmbedFailedError,
+  AiResponseInvalidError,
+  AiRunLostError,
+} from './ai-errors.js';
 import { AiTokensSpentError } from './ai-failure.js';
 import type { AiHandler, AiHandlerOutput } from './ai-handler.js';
 import {
@@ -19,6 +24,7 @@ import {
 } from './ai-priority.js';
 import type { AiRequestRow, AiRequestsRepository } from './ai-requests.repository.js';
 import type { AiScopeAccess } from './ai-scope-access.js';
+import { AiTokenBudgetStub } from './ai-token-budget.testing.js';
 import {
   type ProviderGate,
   ProviderGateBusyError,
@@ -66,6 +72,8 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
     requeue: vi.fn().mockResolvedValue(true),
     fail: vi.fn().mockResolvedValue(true),
     queuePosition: vi.fn().mockResolvedValue(3),
+    /** The row as the last move left it; a test says so. */
+    findSpent: vi.fn().mockResolvedValue(null),
   };
   const gate = {
     peek: vi.fn().mockResolvedValue({ allowed: true }),
@@ -81,6 +89,7 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
       return Promise.resolve();
     },
   };
+  const budget = new AiTokenBudgetStub();
   const processor = new AiGenerateProcessor(
     repository as unknown as AiRequestsRepository,
     { canStillRead } as unknown as AiScopeAccess,
@@ -90,6 +99,7 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
     gate as unknown as ProviderGate,
     metrics,
     settings as unknown as SettingsService,
+    budget,
   );
   const moveToDelayed = vi.fn().mockResolvedValue(undefined);
   // Kept between the runs of the job, as Redis does.
@@ -119,6 +129,7 @@ function setup(request: AiRequestRow, run: AiHandler['run'] = () => new Promise(
     canStillRead,
     ai,
     ensureFresh,
+    budget,
   };
 }
 
@@ -906,3 +917,279 @@ describe('AiGenerateProcessor and the switch ai.enabled (UL-868)', () => {
     expect(repository.fail).not.toHaveBeenCalled();
   });
 });
+
+describe('AiGenerateProcessor and the token budget (UL-386)', () => {
+  const result = { text: 'ok', sufficient: true, citations: [] };
+  const answers =
+    (output: Partial<AiHandlerOutput> = {}): AiHandler['run'] =>
+    () =>
+      Promise.resolve({ result, model: 'm', tokensIn: 10, tokensOut: 5, ...output });
+  const rejects =
+    (error: Error): AiHandler['run'] =>
+    () =>
+      Promise.reject(error);
+  const down = APIError.generate(503, { error: {} }, undefined, new Headers());
+
+  /** The rows of `setup`, with the tokens every move stored added up as the database does. */
+  function budgeted(run: AiHandler['run'], request = row(), earlier = 0) {
+    const all = setup(request, run);
+    const state = { status: request.status, tokensIn: earlier, tokensOut: 0 };
+    const { repository } = all;
+    const add = (tokens?: { tokensIn: number; tokensOut: number }) => {
+      state.tokensIn += tokens?.tokensIn ?? 0;
+      state.tokensOut += tokens?.tokensOut ?? 0;
+    };
+    const move = (from: string, to: AiRequestRow['status'], tokens?: typeof state) => {
+      if (state.status !== from) return Promise.resolve(false);
+      state.status = to;
+      add(tokens);
+      return Promise.resolve(true);
+    };
+    repository.claim.mockImplementation(() => move('QUEUED', 'RUNNING'));
+    repository.finish.mockImplementation((_id, _result, tokens: typeof state) =>
+      move('RUNNING', 'DONE', tokens),
+    );
+    repository.fail.mockImplementation((_id, from: string, _code, tokens?: typeof state) =>
+      move(from, 'ERROR', tokens),
+    );
+    repository.requeue.mockImplementation((_id, tokens: typeof state) =>
+      move('RUNNING', 'QUEUED', tokens),
+    );
+    repository.putBack.mockImplementation((_id, _startedAt, tokens: typeof state) =>
+      move('RUNNING', 'QUEUED', tokens),
+    );
+    repository.recordLateTokens.mockImplementation((_id, tokens: typeof state) => {
+      add(tokens);
+      return Promise.resolve();
+    });
+    repository.findSpent.mockImplementation(() => Promise.resolve({ ...state }));
+    return { ...all, state };
+  }
+
+  it.each([
+    ['an answer', answers(), 'DONE', ['settle request-1 15']],
+    [
+      'an answer without usage',
+      answers({ tokensIn: 0, tokensOut: 0 }),
+      'DONE',
+      ['keep request-1', 'settle request-1 0'],
+    ],
+    [
+      'an answer after another model’s without usage',
+      answers({ unmetered: true }),
+      'DONE',
+      ['keep request-1', 'settle request-1 15'],
+    ],
+    [
+      'an ending without a model call',
+      answers({ model: null, tokensIn: 0, tokensOut: 0 }),
+      'DONE',
+      ['settle request-1 0'],
+    ],
+    [
+      'an access lost before the call',
+      rejects(new AiAccessLostError()),
+      'ERROR',
+      ['settle request-1 0'],
+    ],
+    [
+      'a question that could not be embedded in time',
+      rejects(new AiEmbedFailedError('APIConnectionTimeoutError', undefined)),
+      'ERROR',
+      ['settle request-1 0'],
+    ],
+    ['a refused key', rejects(httpError(401)), 'ERROR', ['settle request-1 0']],
+    [
+      'a bad answer',
+      rejects(new AiTokensSpentError('m', 7, 2, { cause: httpError(401) })),
+      'ERROR',
+      ['settle request-1 9'],
+    ],
+    [
+      'a bad answer without usage',
+      rejects(new AiResponseInvalidError('not_json', 'm', 0, 0)),
+      'ERROR',
+      ['keep request-1', 'settle request-1 0'],
+    ],
+  ])('settles %s with what it cost', async (_name, run, status, calls) => {
+    const { processor, job, budget } = budgeted(run);
+
+    await expect(processor.process(job(1), 't')).resolves.toBe(status);
+
+    expect(budget.calls).toEqual(calls);
+  });
+
+  it('gives the whole reservation back when no model was asked', async () => {
+    const { processor, job, budget } = budgeted(rejects(new Error('the thread is gone')));
+
+    await processor.process(job(), 't');
+
+    expect(budget.calls).toEqual(['settle request-1 0']);
+  });
+
+  it('charges the reservation when we stopped waiting for the provider', async () => {
+    const { processor, job, budget } = budgeted(rejects(new APIConnectionTimeoutError()));
+
+    await processor.process(job(1), 't');
+
+    expect(budget.calls).toEqual(['keep request-1', 'settle request-1 0']);
+  });
+
+  it('charges the reservation of a call that a cancel stopped', async () => {
+    const run: AiHandler['run'] = ({ signal }) =>
+      new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => {
+          reject(new APIUserAbortError());
+        });
+      });
+    const { processor, job, budget, cancel, state } = budgeted(run);
+    await processor.onApplicationBootstrap();
+    const outcome = processor.process(job(), 't');
+    await vi.advanceTimersByTimeAsync(0);
+    state.status = 'CANCELLED';
+    cancel.send('request-1');
+
+    await expect(outcome).resolves.toBe('CANCELLED');
+    expect(budget.calls).toEqual(['keep request-1', 'settle request-1 0']);
+  });
+
+  it('adds the tokens of an answer that came after a cancel, then settles once', async () => {
+    const { processor, job, budget, state } = budgeted(() => {
+      state.status = 'CANCELLED';
+      return Promise.resolve({ result, model: 'm', tokensIn: 10, tokensOut: 5 });
+    });
+
+    await expect(processor.process(job(), 't')).resolves.toBe('CANCELLED');
+    expect(budget.calls).toEqual(['settle request-1 15']);
+  });
+
+  it('keeps the reservation for the second attempt, and settles both at its end', async () => {
+    let attempt = 0;
+    const { processor, job, budget } = budgeted(() => {
+      attempt += 1;
+      return attempt === 1
+        ? Promise.reject(new AiTokensSpentError('m', 20, 0, { cause: down }))
+        : Promise.resolve({ result, model: 'm', tokensIn: 10, tokensOut: 5 });
+    });
+
+    await expect(processor.process(job(0), 't')).rejects.toThrow(/retrying/);
+    expect(budget.calls).toEqual([]);
+
+    await expect(processor.process(job(1), 't')).resolves.toBe('DONE');
+    expect(budget.calls).toEqual(['settle request-1 35']);
+  });
+
+  it('settles nothing while the request goes back to wait', async () => {
+    const busy = new ProviderGateBusyError({ reason: 'minute', retryInMs: 2_000 });
+    const { processor, job, budget } = budgeted(rejects(busy));
+
+    await expect(processor.process(job(), 't')).rejects.toBeInstanceOf(DelayedError);
+    expect(budget.calls).toEqual([]);
+  });
+
+  it('settles a request that ends in the queue with what an earlier attempt spent', async () => {
+    const { processor, job, budget, ai } = budgeted(answers(), row(), 40);
+    ai.enabled = false;
+
+    await expect(processor.process(job(), 't')).resolves.toBe('ERROR');
+    expect(budget.calls).toEqual(['settle request-1 40']);
+  });
+
+  it('leaves a request found RUNNING to the run it belongs to', async () => {
+    const { processor, job, budget, repository } = budgeted(
+      answers(),
+      row({ status: 'RUNNING', startedAt: new Date(NOW) }),
+    );
+
+    await processor.process(job(), 't');
+
+    expect(repository.fail).toHaveBeenCalled();
+    expect(budget.calls).toEqual([]);
+  });
+
+  it('keeps the tokens of an answer after a cancel when they could not be added at once', async () => {
+    let answer!: () => void;
+    const { processor, job, budget, cancel, repository, state } = budgeted(
+      () =>
+        new Promise((resolve) => {
+          answer = () => {
+            resolve({ result, model: 'm', tokensIn: 10, tokensOut: 5 });
+          };
+        }),
+    );
+    repository.recordLateTokens.mockRejectedValueOnce(new Error('database is away'));
+    await processor.onApplicationBootstrap();
+    const outcome = processor.process(job(), 't');
+    await vi.advanceTimersByTimeAsync(0);
+    state.status = 'CANCELLED';
+    cancel.send('request-1');
+    answer();
+
+    await expect(outcome).resolves.toBe('CANCELLED');
+    expect(budget.calls).toEqual(['settle request-1 15']);
+  });
+
+  it('counts a whole reservation in the row when Redis does not keep it', async () => {
+    const { processor, job, budget, repository } = budgeted(answers({ tokensIn: 0, tokensOut: 0 }));
+    budget.keeps = false;
+
+    await expect(processor.process(job(), 't')).resolves.toBe('DONE');
+
+    expect(repository.finish).toHaveBeenCalledWith('request-1', expect.anything(), {
+      model: 'm',
+      tokensIn: 10_000,
+      tokensOut: 0,
+    });
+    expect(budget.calls).toEqual(['keep request-1', 'settle request-1 10000']);
+  });
+
+  it('holds that over a retry, for the second attempt and for a cancel before it', async () => {
+    let attempt = 0;
+    const { processor, job, budget, state } = budgeted(() => {
+      attempt += 1;
+      return attempt === 1
+        ? Promise.reject(new APIConnectionTimeoutError())
+        : Promise.resolve({ result, model: 'm', tokensIn: 10, tokensOut: 5 });
+    });
+    budget.keeps = false;
+
+    await expect(processor.process(job(0), 't')).rejects.toThrow(/retrying/);
+    // What the api would settle a cancel with.
+    expect(state).toMatchObject({ status: 'QUEUED', tokensIn: 10_000 });
+
+    await expect(processor.process(job(1), 't')).resolves.toBe('DONE');
+    expect(budget.calls).toEqual(['keep request-1', 'settle request-1 10015']);
+  });
+
+  it('settles a paid answer that could not be stored', async () => {
+    const { processor, job, budget, repository } = budgeted(answers());
+    repository.finish.mockRejectedValue(new Error('database is away'));
+
+    await expect(processor.process(job(1), 't')).resolves.toBe('ERROR');
+
+    expect(repository.fail).toHaveBeenCalledWith('request-1', 'RUNNING', 'ai.generation_failed', {
+      model: 'm',
+      tokensIn: 10,
+      tokensOut: 5,
+    });
+    expect(budget.calls).toEqual(['settle request-1 15']);
+  });
+
+  it('answers the user even when the row cannot be read again', async () => {
+    const { processor, job, budget, publish, repository } = budgeted(answers());
+    repository.findSpent.mockRejectedValue(new Error('database is away'));
+
+    await expect(processor.process(job(), 't')).resolves.toBe('DONE');
+
+    expect(publish).toHaveBeenLastCalledWith(
+      'user:user-1',
+      'ai:status',
+      expect.objectContaining({ status: 'DONE' }),
+    );
+    expect(budget.calls).toEqual([]);
+  });
+});
+
+function httpError(status: number): APIError {
+  return APIError.generate(status, { error: {} }, undefined, new Headers());
+}

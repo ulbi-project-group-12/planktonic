@@ -14,6 +14,7 @@ import {
 } from '../ai-priority.js';
 import { publishAiStatus } from '../ai-request-view.js';
 import { AiRequestsRepository, type OpenAiRequest } from '../ai-requests.repository.js';
+import { AiTokenBudget } from '../ai-token-budget.js';
 
 /** The repeatable job; the only one of this queue. */
 export const AI_REQUEST_SWEEP_JOB = 'sweep';
@@ -72,6 +73,7 @@ export class AiRequestSweepProcessor
     private readonly metrics: MetricsService,
     @InjectQueue(QUEUES.aiGenerate) private readonly jobs: Queue<AiGenerateJob>,
     @InjectQueue(QUEUES.aiRequestSweep) private readonly queue: Queue,
+    private readonly budget: AiTokenBudget,
   ) {
     super();
   }
@@ -235,7 +237,10 @@ export class AiRequestSweepProcessor
   ): Promise<AiSweepOutcome | null> {
     if (!(await this.repository.failSeen(row, from, 'ai.generation_failed'))) return null;
     publishAiStatus(this.publisher, row.userId, row.id, 'ERROR', 'ai.generation_failed');
-    return from === 'QUEUED' ? 'failed_queued' : 'failed_running';
+    if (from === 'RUNNING') return 'failed_running';
+    // Not for a RUNNING one: its run may have paid for a call, and settles itself if it still lives.
+    await this.budget.settleRequest(this.repository, row.id);
+    return 'failed_queued';
   }
 }
 

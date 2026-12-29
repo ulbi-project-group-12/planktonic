@@ -1,11 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { APIConnectionTimeoutError } from 'openai';
-import { AiResponseInvalidError } from './ai-errors.js';
+import { AiResponseInvalidError, AiUnsentTimeoutError } from './ai-errors.js';
 import {
   type AiModelFailure,
   AiModelUnavailableError,
   AiTokensSpentError,
   classifyModelFailure,
+  isUnmetered,
   rootOf,
   spentTokens,
 } from './ai-failure.js';
@@ -113,8 +113,10 @@ export class AiModelChain {
 
     const timeLeft = () => deadlineAt - performance.now();
     // The handler's own work took the time: a call cut short at once would be blamed on the model.
-    if (timeLeft() <= AI_CHAIN_RESERVE_MS) throw new APIConnectionTimeoutError();
+    if (timeLeft() <= AI_CHAIN_RESERVE_MS) throw new AiUnsentTimeoutError();
     const spent: AiTokens = { model: null, tokensIn: 0, tokensOut: 0 };
+    /** A model answered without `usage`: the tokens of the others do not tell the whole cost. */
+    let unmetered = false;
     let tries = 0;
     let answeredBadly = false;
     let throttled = false;
@@ -127,10 +129,12 @@ export class AiModelChain {
       const attempt = await this.attempt(provider, request, candidate, timeLeft());
       if (attempt.answer) {
         const { answer } = attempt;
+        unmetered ||= isUnmetered(answer);
         return {
           ...answer,
           tokensIn: spent.tokensIn + answer.tokensIn,
           tokensOut: spent.tokensOut + answer.tokensOut,
+          ...(unmetered && { unmetered }),
         };
       }
       const { error, failure } = attempt;
@@ -141,7 +145,8 @@ export class AiModelChain {
         // would start again at the first model, and pay for the same one again.
         if (answeredBadly || error.reason !== 'cooldown') break;
       }
-      const { model, tokensIn, tokensOut } = spentTokens(error);
+      const own = spentTokens(error);
+      const { model, tokensIn, tokensOut } = own;
       // A model that is gone says least: it never hides how another one failed.
       if (failure !== 'gone' || !told) {
         last = error;
@@ -150,6 +155,7 @@ export class AiModelChain {
       spent.model = model ?? spent.model;
       spent.tokensIn += tokensIn;
       spent.tokensOut += tokensOut;
+      unmetered ||= isUnmetered(own);
       tries += 1;
       if (failure === 'upstream_throttled') throttled = true;
       else if (failure !== 'gone') failedOtherwise = true;
@@ -169,7 +175,7 @@ export class AiModelChain {
       if (leftMs <= 0) final = true;
       last = wait ?? last ?? (busy && new AiModelUnavailableError(busy.model.modelId));
     }
-    throw withAllTokens(last, spent, final);
+    throw withAllTokens(last, spent, { final, unmetered });
   }
 
   /**
@@ -270,15 +276,25 @@ export class AiModelChain {
 }
 
 /** `error`, carrying the tokens of every try and not only its own. */
-function withAllTokens(error: unknown, all: Readonly<AiTokens>, final: boolean): unknown {
+function withAllTokens(
+  error: unknown,
+  all: Readonly<AiTokens>,
+  { final, unmetered }: { final: boolean; unmetered: boolean },
+): unknown {
   const own = spentTokens(error);
-  if (!final && own.tokensIn === all.tokensIn && own.tokensOut === all.tokensOut) return error;
-  if (error instanceof AiResponseInvalidError) {
+  const told = !unmetered || isUnmetered(own);
+  if (told && !final && own.tokensIn === all.tokensIn && own.tokensOut === all.tokensOut)
+    return error;
+  if (error instanceof AiResponseInvalidError && !unmetered) {
     const { problem, model, issues } = error;
     return new AiResponseInvalidError(problem, model, all.tokensIn, all.tokensOut, issues);
   }
   const cause = rootOf(error);
-  return new AiTokensSpentError(all.model, all.tokensIn, all.tokensOut, { cause, final });
+  return new AiTokensSpentError(all.model, all.tokensIn, all.tokensOut, {
+    cause,
+    final,
+    unmetered,
+  });
 }
 
 function statusOf(error: unknown): string {

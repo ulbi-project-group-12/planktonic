@@ -378,6 +378,21 @@ export const SETTINGS = {
       .strict(),
     default: () => ({ perUserPerDay: 50, perWorkspacePerDay: 500 }),
   }),
+  'ai.token_budgets': db({
+    category: 'D',
+    storage: 'DB+ENV',
+    description:
+      'AI tokens per user per day and per workspace per day (UTC); null means no limit. A request needs up to 13,000 free.',
+    // The api checks them when a request is asked for; the worker only settles what was reserved.
+    readers: API,
+    schema: z
+      .object({
+        perUserPerDay: z.number().int().min(0).nullable(),
+        perWorkspacePerDay: z.number().int().min(0).nullable(),
+      })
+      .strict(),
+    default: () => ({ perUserPerDay: 300_000, perWorkspacePerDay: 3_000_000 }),
+  }),
   'ai.breaker': db({
     category: 'D',
     description: 'Circuit breaker of the AI provider: failures to open it, seconds to retry.',

@@ -1,5 +1,7 @@
 // Errors of the model clients (UL-382, UL-387). Their messages never carry the prompt, the text to
 // embed or the model's answer: a job's failure reason is stored in Redis and may reach a log.
+import { APIConnectionTimeoutError } from 'openai';
+import type { AiTokens } from './ai-requests.repository.js';
 
 /** The worker has no OPENAI_* variables: AI features are off on this server. */
 export class AiNotConfiguredError extends Error {
@@ -34,13 +36,22 @@ export class AiRunLostError extends Error {
  */
 export class AiAfterAnswerError extends Error {
   constructor(
-    readonly model: string,
-    readonly tokensIn: number,
-    readonly tokensOut: number,
+    readonly spent: AiTokens,
     options: ErrorOptions,
   ) {
     super('AI request failed after the model had answered', options);
     this.name = 'AiAfterAnswerError';
+  }
+}
+
+/** The time ran out before anything was sent: a timeout like any other, except that it cost nothing. */
+export class AiUnsentTimeoutError extends APIConnectionTimeoutError {}
+
+/** The prompt is over the ceiling (AI_CONTEXT_MAX_TOKENS): a mistake of its handler. Nothing was sent. */
+export class AiPromptTooLongError extends Error {
+  constructor(tokens: number) {
+    super(`The AI prompt is too long: about ${String(tokens)} tokens`);
+    this.name = 'AiPromptTooLongError';
   }
 }
 

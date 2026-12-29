@@ -7,15 +7,27 @@ import {
   TASK_DESCRIPTION_MAX_LENGTH,
   TASK_TITLE_MAX_LENGTH,
 } from '@app/contracts';
+import { AI_CONTEXT_MAX_CHARS, fitRendered } from '../ai-context-budget.js';
 import type { AiChatMessage } from '../ai-provider.js';
 import type { ProjectMember, ThreadMessage } from '../ai-sources.repository.js';
-import { type AiSourceRef, asData, numberSources } from '../sources/ai-source-prompt.js';
+import {
+  type AiPromptSource,
+  type AiSourceRef,
+  asData,
+  numberSources,
+} from '../sources/ai-source-prompt.js';
 
 /** The newest replies of the thread one draft reads, next to its root. */
 export const AI_THREAD_MAX_REPLIES = 100;
 
-/** The thread text one draft reads: about 6-8k tokens (STACK §7.4). */
-export const AI_THREAD_MAX_CHARS = 20_000;
+/**
+ * One text of a message as it stands in the prompt. Longer than a message may be, so it cuts only a
+ * text of characters that JSON escapes; without it such a root alone could pass the prompt's ceiling.
+ */
+export const AI_THREAD_TEXT_MAX_CHARS = 5_000;
+
+/** Kept free for the members, or all they need if that is less; the thread takes the rest first. */
+export const AI_ASSIGNEES_MIN_CHARS = 5_000;
 
 /** The people the model may choose from; those who take part in the thread come first. */
 export const AI_ASSIGNEES_MAX = 100;
@@ -51,20 +63,22 @@ Rules:
 - summary: one sentence on what the discussion is about, without the number of tasks.
 - Write in the language of the discussion.`;
 
-/** The newest part of the thread that fits, oldest first; the root is always there. */
-function fitThread(root: ThreadMessage, newestReplies: readonly ThreadMessage[]) {
-  const kept: ThreadMessage[] = [];
-  let left = AI_THREAD_MAX_CHARS - lengthOf(root);
-  for (const reply of newestReplies.slice(0, AI_THREAD_MAX_REPLIES)) {
-    left -= lengthOf(reply);
-    if (left < 0) break;
-    kept.push(reply);
-  }
-  return { messages: [root, ...kept.reverse()], cut: kept.length < newestReplies.length };
-}
+const CUT_NOTE = 'Some replies between source 1 and source 2 are left out.';
+const FRAME_CHARS = [SYSTEM_PROMPT, '<members>', '</members>', CUT_NOTE].join('\n').length;
+/** What the number of a source may add to it as one of a list: two more digits and a line break. */
+const NUMBERED_CHARS = 3;
 
-function lengthOf({ body, forwardedBody }: ThreadMessage): number {
-  return body.length + (forwardedBody?.length ?? 0);
+/** The start of `text` that takes at most `max` characters inside the JSON of a source. */
+function clipped(text: string, max: number): string {
+  if (asData(text).length <= max) return text;
+  let left = max - '""'.length;
+  let kept = '';
+  for (const char of text) {
+    left -= asData(char).length - '""'.length;
+    if (left < 0) break;
+    kept += char;
+  }
+  return kept;
 }
 
 /**
@@ -79,41 +93,67 @@ export function buildTaskDraftsPrompt(
   sources: ReadonlyMap<number, AiSourceRef>;
   members: ReadonlySet<string>;
 } {
-  const { messages, cut } = fitThread(thread.root, thread.newestReplies);
-  const present = new Set(
-    messages.flatMap(({ author, body }) => [author.id, ...mentionedUserIds(body)]),
-  );
-  const members = [
-    ...projectMembers.filter(({ id }) => present.has(id)),
-    ...projectMembers.filter(({ id }) => !present.has(id)),
-  ].slice(0, AI_ASSIGNEES_MAX);
-
+  const replies = thread.newestReplies.slice(0, AI_THREAD_MAX_REPLIES);
   // A body names a person by id; the model needs the name the reader sees.
   const names = new Map([
-    ...messages.map(({ author }) => [author.id, author.name] as const),
+    ...[thread.root, ...replies].map(({ author }) => [author.id, author.name] as const),
     ...projectMembers.map(({ id, name }) => [id, name] as const),
   ]);
-  const readable = (text: string) =>
+  const named = (text: string) =>
     text
       .replace(MENTION_PATTERN, (_token, id: string) => `@${names.get(id.toLowerCase()) ?? '?'}`)
       .replaceAll(HERE_MENTION, '@here');
+  const readable = (text: string) => clipped(named(text), AI_THREAD_TEXT_MAX_CHARS);
+  /** Only those whose name is in the text as it is sent. */
+  const mentionedIn = (text: string): string[] => {
+    const { length } = readable(text);
+    if (length === named(text).length) return mentionedUserIds(text);
+    return Array.from(text.matchAll(MENTION_PATTERN))
+      .filter(({ 0: token, index }) => named(text.slice(0, index + token.length)).length <= length)
+      .flatMap(([token]) => mentionedUserIds(token));
+  };
+  const sourceOf = ({ id, author, body, forwardedBody }: ThreadMessage): AiPromptSource => ({
+    ref: { type: 'MESSAGE', id },
+    data: {
+      authorId: author.id,
+      author: author.name,
+      text: readable(body),
+      ...(forwardedBody === null ? {} : { forwarded: readable(forwardedBody) }),
+    },
+  });
+  const sizeOf = (message: ThreadMessage) =>
+    numberSources([sourceOf(message)]).block.length + NUMBERED_CHARS;
+  const memberSize = ({ id, name }: ProjectMember) => asData({ id, name }).length + 1;
 
-  const sources = numberSources(
-    messages.map(({ id, author, body, forwardedBody }) => ({
-      ref: { type: 'MESSAGE', id },
-      data: {
-        authorId: author.id,
-        author: author.name,
-        text: readable(body),
-        ...(forwardedBody === null ? {} : { forwarded: readable(forwardedBody) }),
-      },
-    })),
+  // The root is always there, then the newest replies that fit, then the people.
+  const left = AI_CONTEXT_MAX_CHARS - FRAME_CHARS - sizeOf(thread.root);
+  const allMembers = fitRendered(projectMembers, memberSize, AI_ASSIGNEES_MIN_CHARS);
+  const fitted = fitRendered(
+    replies,
+    sizeOf,
+    left - (allMembers.cut ? AI_ASSIGNEES_MIN_CHARS : allMembers.chars),
   );
+  const messages = [thread.root, ...fitted.kept.toReversed()];
+  const cut = fitted.kept.length < thread.newestReplies.length;
+
+  const present = new Set(
+    messages.flatMap(({ author, body }) => [author.id, ...mentionedIn(body)]),
+  );
+  const { kept: members } = fitRendered(
+    [
+      ...projectMembers.filter(({ id }) => present.has(id)),
+      ...projectMembers.filter(({ id }) => !present.has(id)),
+    ].slice(0, AI_ASSIGNEES_MAX),
+    memberSize,
+    left - fitted.chars,
+  );
+
+  const sources = numberSources(messages.map(sourceOf));
   const content = [
     '<members>',
     ...members.map(({ id, name }) => asData({ id, name })),
     '</members>',
-    ...(cut ? ['Some replies between source 1 and source 2 are left out.'] : []),
+    ...(cut ? [CUT_NOTE] : []),
     sources.block,
   ].join('\n');
 

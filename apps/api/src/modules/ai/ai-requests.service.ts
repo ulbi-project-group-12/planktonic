@@ -1,10 +1,14 @@
+import { randomUUIDv7 } from 'node:crypto';
 import { InjectQueue } from '@nestjs/bullmq';
 import { BadRequestException, HttpException, Injectable, Logger } from '@nestjs/common';
 import type { Queue } from 'bullmq';
 import {
   AI_QUOTA_EXHAUSTED_CODE,
+  AI_TOKEN_BUDGET_EXHAUSTED_CODE,
+  AI_WORKSPACE_TOKEN_BUDGET_EXHAUSTED_CODE,
   type AiQuotaExhaustedResponse,
   type AiRequest,
+  type AiTokenBudgetExhaustedResponse,
   type CreateAiRequest,
   errorMessage,
   fieldConflictIssue,
@@ -28,9 +32,14 @@ import {
   type AiPriority,
 } from './ai-priority.js';
 import { publishAiStatus, queuePlace, toAiRequest } from './ai-request-view.js';
-import { type AiRequestRow, AiRequestsRepository } from './ai-requests.repository.js';
+import {
+  type AiRequestRow,
+  AiRequestsRepository,
+  type NewAiRequest,
+} from './ai-requests.repository.js';
 import { AiScopeAccess, type ResolvedAiScope } from './ai-scope-access.js';
 import { readStoredAnswer } from './ai-stored-answer.js';
+import { type AiBudgetDecision, AiTokenBudget, reserveTokensOf } from './ai-token-budget.js';
 import { AI_CHAT_GATE_KEY, ProviderGate } from './provider-gate.js';
 
 /**
@@ -51,40 +60,42 @@ export class AiRequestsService {
     @InjectQueue(QUEUES.aiGenerate) private readonly queue: Queue<AiGenerateJob>,
     private readonly gate: ProviderGate,
     private readonly citations: AiCitationAccess,
+    private readonly budget: AiTokenBudget,
   ) {}
 
   async createRequest(body: CreateAiRequest, userId: string): Promise<AiRequest> {
     const scope = await this.scopeAccess.resolve(userId, body.scope);
-    // A retry of a stored request is answered before both limits: it asks nothing new, so a lost
+    // A retry of a stored request is answered before every limit: it asks nothing new, so a lost
     // response stays recoverable on a spent day and however many requests the user has made since.
     let earlier = await this.repository.findByClientRequestId(userId, body.clientRequestId);
     const priority = AI_KIND_PRIORITY[body.kind];
+    const input: NewAiRequest & { id: string } = {
+      // Here and not in the database: the budget is reserved under it before the row exists.
+      id: randomUUIDv7(),
+      userId,
+      ...scope,
+      kind: body.kind,
+      scope: body.scope,
+      question: body.question ?? null,
+      clientRequestId: body.clientRequestId,
+      priority,
+    };
     if (!earlier) {
-      // Before both limits: a refused request spends neither. This process may know the switch late
+      // Before the limits: a refused request spends none. This process may know the switch late
       // or not at all yet; the worker asks again before every call (AiGenerateProcessor).
       if (!this.settings.get('ai.enabled')) throw apiError(503, 'ai.disabled');
       assertKindAcceptsScope(body.kind, scope);
-      // The spent day first: a request it refuses must not count against the user's own limit.
-      const refusal = await this.spentDayRefusal(priority);
+      // The spent days first: a request they refuse must not count against the user's own limit.
+      const refusal = (await this.spentDayRefusal(priority)) ?? (await this.budgetRefusal(input));
       if (refusal) {
         // The same request sent twice at once: the other one may have been stored meanwhile.
         earlier = await this.repository.findByClientRequestId(userId, body.clientRequestId);
         if (!earlier) throw refusal;
-      } else {
-        await this.enforceRequestLimit(userId);
       }
     }
     const { row, created } = earlier
       ? { row: earlier, created: false }
-      : await this.repository.insertOrFind({
-          userId,
-          ...scope,
-          kind: body.kind,
-          scope: body.scope,
-          question: body.question ?? null,
-          clientRequestId: body.clientRequestId,
-          priority,
-        });
+      : await this.storeReserved(input);
     // A new row, or a retry of one whose job may never have reached Redis or failed before it
     // touched the row: adding it again under the same job id is a no-op while a live job exists,
     // and the repair otherwise. The stored priority wins over this retry's kind.
@@ -117,6 +128,8 @@ export class AiRequestsService {
       await this.cancelBus.publish(requestId);
     }
     publishAiStatus(this.publisher, userId, requestId, 'CANCELLED');
+    // Not for a RUNNING one: a call may be on its way, and only its run learns what it cost.
+    if (cancelledFrom === 'QUEUED') await this.budget.settleRequest(this.repository, requestId);
     return toAiRequest(row);
   }
 
@@ -158,15 +171,75 @@ export class AiRequestsService {
     if (gate === null || gate.allowed) return null;
     const longPause = gate.reason === 'cooldown' && gate.retryInMs > AI_QUEUE_MAX_WAIT_MS;
     if (gate.reason !== 'day' && !longPause) return null;
-    const body: AiQuotaExhaustedResponse = {
-      statusCode: 429,
-      code: AI_QUOTA_EXHAUSTED_CODE,
-      message: errorMessage(AI_QUOTA_EXHAUSTED_CODE),
-      error: statusText(429),
-      retryAfterMs: Math.ceil(gate.retryInMs),
-      resetAt: new Date(gate.resetAt ?? Date.now() + gate.retryInMs).toISOString(),
-    };
-    return new HttpException(body, 429);
+    return spentDay(
+      AI_QUOTA_EXHAUSTED_CODE,
+      gate.retryInMs,
+      gate.resetAt ?? Date.now() + gate.retryInMs,
+    );
+  }
+
+  /**
+   * Reserves the tokens of a new request in the day's budget of its author and of the workspace
+   * (UL-386), or says which of the two is spent. Every priority: the budget bounds what one person
+   * takes from the others, and waiting does not bring it back. Without Redis nobody knows what is
+   * left, and the request could not be queued either: 503.
+   */
+  private async budgetRefusal({
+    id,
+    userId,
+    workspaceId,
+    kind,
+  }: NewAiRequest & { id: string }): Promise<HttpException | null> {
+    let decision: AiBudgetDecision;
+    try {
+      decision = await this.budget.reserve(
+        { id, userId, workspaceId, tokens: reserveTokensOf(kind) },
+        this.settings.get('ai.token_budgets'),
+      );
+    } catch (error) {
+      this.logger.warn(`AI token budget was not read: ${String(error)}`);
+      // Only the answer may be lost: then the tokens are reserved for a request that never was.
+      await this.budget.settle(id, 0);
+      throw apiError(503, 'service.unavailable');
+    }
+    if (decision.allowed) return null;
+    return spentDay(
+      decision.spent === 'USER'
+        ? AI_TOKEN_BUDGET_EXHAUSTED_CODE
+        : AI_WORKSPACE_TOKEN_BUDGET_EXHAUSTED_CODE,
+      decision.retryAfterMs,
+      decision.resetAt,
+    );
+  }
+
+  /**
+   * Stores a request whose tokens are reserved. They go back at once when it has no row of its own,
+   * and only then: a row that was stored before the error is found by the next send, and runs.
+   */
+  private async storeReserved(
+    input: NewAiRequest & { id: string },
+  ): Promise<{ row: AiRequestRow; created: boolean }> {
+    let mayBeStored = false;
+    try {
+      await this.enforceRequestLimit(input.userId);
+      mayBeStored = true;
+      const stored = await this.repository.insertOrFind(input);
+      mayBeStored = stored.created;
+      return stored;
+    } catch (error) {
+      if (mayBeStored) mayBeStored = await this.isStored(input.id);
+      throw error;
+    } finally {
+      if (!mayBeStored) await this.budget.settle(input.id, 0);
+    }
+  }
+
+  /** Also true when nobody can say: a reservation too many ends with its day. */
+  private async isStored(id: string): Promise<boolean> {
+    return this.repository.findSpent(id).then(
+      (row) => row !== null,
+      () => true,
+    );
   }
 
   /**
@@ -212,6 +285,23 @@ export class AiRequestsService {
       throw apiError(503, 'service.unavailable', { message: 'AI queue is unavailable' });
     }
   }
+}
+
+/** The 429 of a limit that comes back at `resetAt`, whichever it is. */
+function spentDay(
+  code: (AiQuotaExhaustedResponse | AiTokenBudgetExhaustedResponse)['code'],
+  retryAfterMs: number,
+  resetAt: number,
+): HttpException {
+  const body = {
+    statusCode: 429,
+    code,
+    message: errorMessage(code),
+    error: statusText(429),
+    retryAfterMs: Math.max(1, Math.ceil(retryAfterMs)),
+    resetAt: new Date(resetAt).toISOString(),
+  } satisfies Omit<AiQuotaExhaustedResponse, 'code'> & { code: string };
+  return new HttpException(body, 429);
 }
 
 /**

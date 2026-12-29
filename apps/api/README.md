@@ -992,6 +992,23 @@ calls are refused until the next UTC day.
 A handler must let `ProviderGateBusyError` through, and the whole job runs again after it, so a
 handler that makes several model calls must keep what it already has.
 
+**Token budgets and the ceiling of a prompt (UL-386).** `ai.token_budgets` limits the tokens of one
+user (300,000) and of one workspace (3,000,000) per UTC day; `null` is no limit, and the variable
+`SETTING_AI__TOKEN_BUDGETS` (JSON) locks both. A new `POST /ai/requests` reserves one full prompt and
+one full answer of its kind (13,000 tokens for `TASKS`, 10,000 for the others) in both counters in one
+Redis step, before anything is stored; without room it answers 429 `ai.token_budget_exhausted` or
+`ai.workspace_token_budget_exhausted` with `resetAt`, without Redis 503. When the request ends, its
+reservation (`ai:budget:r:<request id>`) is replaced with the tokens of its row, in the day it was made
+in, by whoever ended it from `QUEUED` and otherwise by its run. A request that never reached a model
+costs nothing; one whose cost nobody told us (no `usage`, our time limit, a cancel during the call)
+costs at least the reservation; should Redis not take that note, the row itself counts a whole
+reservation as `tokens_in`. One that nobody settles (a crash, a worker without UL-386) stays
+charged until its day ends. The embedding of a question is not in these budgets, only in
+`AI_SHARED_EMBED_TPD`. `ai-context-budget.ts` holds the
+ceilings of one call: `AiProvider` sends no prompt over 7,000 tokens (three characters each, all of it
+counted) and asks for at most 6,000 of output. A handler chooses with `fitRendered` what fits, by the
+size of the text as it is sent.
+
 **The model chain (UL-548).** Handlers call `AiModelChain.chat`, not `AiProvider`. It asks the
 `ai_models` that are switched on, free and able to return structured output, by `priority`, at most
 3 in one run: a job that runs again counts anew, and may reach models the first run did not.
@@ -1172,7 +1189,7 @@ access; a handler that reads the rows of its hits in another way calls
 `AiKind`, and are registered in `AI_HANDLERS`. So far `TASKS` and `QA` have one: a request of any
 other kind is accepted and ends `ai.generation_failed`. A handler reads through `AiSourcesRepository`, never writes, and treats
 the model's answer as untrusted: ids are checked against what the prompt offered. `TASKS` turns one
-thread of a project channel (its root and the newest 100 replies, 20 000 characters) into at most
+thread of a project channel (its root and the newest of its last 100 replies that fit) into at most
 10 task drafts; the user creates the tasks through the ordinary task API. Citations are stored
 without text (`storedCitation`); `AiCitationAccess` fills them for the reader on every read. An
 author who can no longer read the scope gets the request with `result: null`, and so does one who
@@ -1181,7 +1198,8 @@ handler names them in `readScope`, stored beside the answer in `result` (`ai-sto
 never sent. An answer without it is shown only for the scope of one channel. A handler passes
 `confirmAccess` to `AiModelChain.chat` as `beforeSend` (it also stops a run whose request has ended
 meanwhile, UL-847), wraps its queries in `untilAborted`, and throws
-`AiAfterAnswerError` for a failure after the model answered, so that the tokens are counted.
+`AiAfterAnswerError` for a failure after the model answered, so that the tokens are counted. It
+passes on all the chain returned about the cost, `unmetered` included (`AiTokens`).
 
 **Sources and citations (UL-946).** `modules/ai/sources` is what handlers share; it knows nothing of
 what they ask. `numberSources` turns sources into `<source id="n">` lines, as JSON without a single

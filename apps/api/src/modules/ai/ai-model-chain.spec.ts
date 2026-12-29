@@ -18,7 +18,9 @@ import {
   AiModelUnavailableError,
   AiTokensSpentError,
   classifyAiFailure,
+  isUnmetered,
   rootOf,
+  spentTokens,
 } from './ai-failure.js';
 import type { AiModelBreaker, BreakerPass } from './ai-model-breaker.js';
 import {
@@ -208,6 +210,52 @@ describe('AiModelChain: a bad answer', () => {
   });
 });
 
+describe('AiModelChain: an answer without usage (UL-386)', () => {
+  const told = (error: unknown) => isUnmetered(spentTokens(error));
+  const free = (model: string) => new AiResponseInvalidError('not_json', model, 0, 0);
+  const brokenOff = new AiTokensSpentError('one', 0, 0, { cause: down() });
+
+  it.each([
+    ['a bad one', free('one')],
+    ['one that broke off', brokenOff],
+  ])('is told next to the good answer: %s', async (_name, first) => {
+    const { ask } = setup(['one', 'two'], [first, 'ok']);
+    expect(await ask()).toMatchObject({ model: 'two', tokensIn: 7, unmetered: true });
+  });
+
+  it.each([
+    ['a refusal', free('one'), down()],
+    ['a refusal, after one that broke off', brokenOff, down()],
+    ['a bad answer with usage', free('one'), invalid('two')],
+    ['a lost row', free('one'), new AiRunLostError()],
+    ['no slot', free('one'), new ProviderGateBusyError({ reason: 'minute', retryInMs: 1 })],
+  ])('is told with the failure of the next model: %s', async (_name, first, second) => {
+    const { ask } = setup(['one', 'two'], [first, second]);
+    const error = await ask().catch((caught: unknown) => caught);
+    expect(told(error)).toBe(true);
+  });
+
+  it('keeps what the failure says: a bad answer is never paid for again', async () => {
+    const { ask } = setup(['one', 'two'], [free('one'), invalid('two')]);
+    const error = await ask().catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ tokensIn: 10, tokensOut: 5 });
+    expect(classifyAiFailure(error)).toEqual({ code: 'ai.generation_failed', retryable: false });
+  });
+
+  it('is told of a good answer after a bad one that said what it cost', async () => {
+    const { ask, chat } = setup(['one', 'two'], [invalid('one')]);
+    chat.mockResolvedValueOnce({ data: 'answer', model: 'two', tokensIn: 0, tokensOut: 0 });
+    expect(await ask()).toMatchObject({ model: 'two', tokensIn: 10, unmetered: true });
+  });
+
+  it('is not claimed when every answer said what it cost', async () => {
+    const { ask } = setup(['one', 'two'], [invalid('one'), 'ok']);
+    expect(await ask()).not.toHaveProperty('unmetered');
+    const failed = setup(['one', 'two'], [invalid('one'), down()]);
+    expect(told(await failed.ask().catch((caught: unknown) => caught))).toBe(false);
+  });
+});
+
 describe('AiModelChain: tokens already spent', () => {
   const paid = (cause: Error) => new AiTokensSpentError('two', 4, 2, { cause });
   const failure = (script: Step[], passes?: Record<string, BreakerPass>) =>
@@ -393,6 +441,8 @@ describe('AiModelChain: the limit of each call', () => {
     const error = await ask(undefined, 0, undefined, used).catch((caught: unknown) => caught);
 
     expect(classifyAiFailure(error)).toEqual({ code: 'ai.provider_timeout', retryable: true });
+    // Nothing was sent, so nothing is held for it (UL-386).
+    expect(spentTokens(error)).toEqual({ model: null, tokensIn: 0, tokensOut: 0 });
     expect(asked()).toEqual([]);
     expect(breaker.enter).not.toHaveBeenCalled();
   });

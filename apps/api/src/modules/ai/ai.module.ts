@@ -21,6 +21,7 @@ import { AiRequestsRepository } from './ai-requests.repository.js';
 import { AiRequestsService } from './ai-requests.service.js';
 import { AiScopeAccess } from './ai-scope-access.js';
 import { AiSourcesRepository } from './ai-sources.repository.js';
+import { aiTokenBudgetProvider } from './ai-token-budget.provider.js';
 import { QaHandler } from './handlers/qa.handler.js';
 import { TaskDraftsHandler } from './handlers/task-drafts.handler.js';
 import { AiChunkRepository } from './index/ai-chunk.repository.js';
@@ -56,6 +57,7 @@ const providerGate = {
     AiCitationAccess,
     AiCancelBus,
     providerGate,
+    aiTokenBudgetProvider,
   ],
 })
 export class AiModule {}
@@ -137,6 +139,7 @@ export class AiModule {}
     AiRetrievalService,
     // Messages as sources of a prompt (UL-946), for the handlers of this module only.
     AiMessageSources,
+    aiTokenBudgetProvider,
   ],
   exports: [AiProvider, AiEmbedder],
 })

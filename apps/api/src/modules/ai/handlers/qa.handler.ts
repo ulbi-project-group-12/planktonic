@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { AiResult } from '@app/contracts';
+import { AI_KIND_OUTPUT_TOKENS } from '../ai-context-budget.js';
 import { AiAfterAnswerError, AiEmbedNotConfiguredError } from '../ai-errors.js';
 import { rootOf, spentTokens } from '../ai-failure.js';
 import type { AiHandler, AiHandlerContext, AiHandlerOutput, AiReadScope } from '../ai-handler.js';
@@ -12,9 +13,6 @@ import { checkedCitations } from '../sources/ai-citations.js';
 import { AiMessageSources, type AiSourceDoc } from '../sources/ai-message-sources.js';
 import { untilAborted } from '../until-aborted.js';
 import { AI_NOT_ENOUGH_TEXT, buildQaPrompt, type QaAnswer, qaAnswerSchema } from './qa.prompt.js';
-
-/** A short answer, and what a reasoning model spends before it. */
-const MAX_OUTPUT_TOKENS = 3_000;
 
 /** Nothing that was found can be read any more, so there is nothing to ask a model about. */
 class NoSourcesError extends Error {}
@@ -66,7 +64,7 @@ export class QaHandler implements AiHandler {
         priority: request.priority as AiPriority,
         askedAt: request.createdAt,
         deadlineAt,
-        maxOutputTokens: MAX_OUTPUT_TOKENS,
+        maxOutputTokens: AI_KIND_OUTPUT_TOKENS.QA,
         signal,
         beforeSend: () => untilAborted(signal, prepare()),
       });
@@ -81,7 +79,7 @@ export class QaHandler implements AiHandler {
       if (!prompt) throw new Error('The model was asked without a prompt');
       return checkedAnswer(data, prompt, usage);
     } catch (cause) {
-      throw new AiAfterAnswerError(usage.model, usage.tokensIn, usage.tokensOut, { cause });
+      throw new AiAfterAnswerError(usage, { cause });
     }
   }
 

@@ -1,5 +1,5 @@
 import type { AiResult } from '@app/contracts';
-import type { AiRequestRow } from './ai-requests.repository.js';
+import type { AiRequestRow, AiTokens } from './ai-requests.repository.js';
 
 /** What a handler gets for one run of one request. */
 export interface AiHandlerContext {
@@ -29,13 +29,10 @@ export interface AiReadScope {
   projectIds: string[];
 }
 
-export interface AiHandlerOutput {
+/** The result and what it cost: pass on every field the model chain returned next to its `data`. */
+export interface AiHandlerOutput extends AiTokens {
   /** Its citations are stored as `NO_ACCESS` pointers; `AiCitationAccess` fills them on a read. */
   result: AiResult;
-  /** null: no model was asked. */
-  model: string | null;
-  tokensIn: number;
-  tokensOut: number;
   /**
    * Of every source in the prompt, cited or not; empty lists when the result holds nothing of any.
    * Stored with the result, which its author sees only while they can read all of it. Without it

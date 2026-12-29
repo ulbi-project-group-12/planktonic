@@ -27,6 +27,7 @@ import type { AiHandler, AiHandlerContext } from '../../src/modules/ai/ai-handle
 import type { AiGenerateJob } from '../../src/modules/ai/ai-priority.js';
 import { AiRequestsRepository } from '../../src/modules/ai/ai-requests.repository.js';
 import { AiScopeAccess } from '../../src/modules/ai/ai-scope-access.js';
+import { AiTokenBudget } from '../../src/modules/ai/ai-token-budget.js';
 import { ProviderGate } from '../../src/modules/ai/provider-gate.js';
 import { DEFAULT_AUTHOR_ID } from '../../src/modules/messages/default-author.js';
 import { EVENT_TIMEOUT_MS } from './support/events.js';
@@ -339,6 +340,7 @@ function worker(handler: Partial<AiHandler> & Pick<AiHandler, 'run'>) {
     app.get(ProviderGate),
     new MetricsService(),
     app.get(SettingsService),
+    app.get(AiTokenBudget),
   );
   return { processor, emitted };
 }

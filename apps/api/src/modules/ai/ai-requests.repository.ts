@@ -4,6 +4,8 @@ import { PrismaService } from '../../core/prisma/prisma.service.js';
 import type { AiRequestStatus, Prisma } from '../../generated/prisma/client.js';
 
 export interface NewAiRequest {
+  /** Named by a caller that needs it before the row exists; otherwise the database makes one. */
+  id?: string;
   userId: string;
   workspaceId: string;
   kind: AiKind;
@@ -16,10 +18,17 @@ export interface NewAiRequest {
   priority: number;
 }
 
+/**
+ * What was spent, from a single call up to a whole run. The one type for it, results and errors
+ * alike, so that `unmetered` travels with the numbers.
+ */
 export interface AiTokens {
+  /** null: no model answered. */
   model: string | null;
   tokensIn: number;
   tokensOut: number;
+  /** The numbers are not all: a call did not say what it cost (UL-386). */
+  unmetered?: boolean;
 }
 
 const requestSelect = {
@@ -89,6 +98,16 @@ export class AiRequestsRepository {
   /** The author's request; another user's reads as missing. */
   findOwn(id: string, userId: string): Promise<AiRequestRow | null> {
     return this.prisma.aiRequest.findFirst({ where: { id, userId }, select: requestSelect });
+  }
+
+  /** Where the request stands and the tokens of all its runs so far. */
+  findSpent(
+    id: string,
+  ): Promise<{ status: AiRequestStatus; tokensIn: number; tokensOut: number } | null> {
+    return this.prisma.aiRequest.findUnique({
+      where: { id },
+      select: { status: true, tokensIn: true, tokensOut: true },
+    });
   }
 
   findByClientRequestId(userId: string, clientRequestId: string): Promise<AiRequestRow | null> {

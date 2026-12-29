@@ -14,7 +14,13 @@ import {
   says,
 } from '../../../test/fixtures/fake-chat.js';
 import { validateWorkerEnv } from '../../core/config/worker-env.js';
-import { AiNotConfiguredError, AiResponseInvalidError } from './ai-errors.js';
+import { AI_CONTEXT_MAX_CHARS, AI_OUTPUT_MAX_TOKENS } from './ai-context-budget.js';
+import {
+  AiNotConfiguredError,
+  AiPromptTooLongError,
+  AiResponseInvalidError,
+  AiUnsentTimeoutError,
+} from './ai-errors.js';
 import {
   AiModelUnavailableError,
   classifyAiFailure,
@@ -598,6 +604,28 @@ describe('AiProvider and the provider gate', () => {
     expect(gate.settle).not.toHaveBeenCalled();
   });
 
+  it('gives the place back when the time or the run ended before the send, at no cost', async () => {
+    const late = await ask(provider(), {
+      timeoutMs: 5,
+      beforeSend: () => new Promise((resolve) => setTimeout(resolve, 20)),
+    }).catch((caught: unknown) => caught);
+    expect(late).toBeInstanceOf(AiUnsentTimeoutError);
+
+    const controller = new AbortController();
+    const cancelled = await ask(provider(), {
+      signal: controller.signal,
+      beforeSend: () => {
+        controller.abort();
+        return Promise.resolve();
+      },
+    }).catch((caught: unknown) => caught);
+
+    expect(openai.requests).toHaveLength(0);
+    expect(gate.settle).toHaveBeenCalledTimes(2);
+    for (const error of [late, cancelled])
+      expect(spentTokens(error)).not.toHaveProperty('unmetered');
+  });
+
   it('sends nothing when the gate refuses', async () => {
     gate.acquire.mockResolvedValue({ allowed: false, reason: 'minute', retryInMs: 5000 });
 
@@ -649,5 +677,33 @@ describe('AiProvider without a provider', () => {
     await expect(ask(provider)).rejects.toBeInstanceOf(AiNotConfiguredError);
     // No slot is taken for a call that cannot be made.
     expect(gate.acquire).not.toHaveBeenCalled();
+  });
+});
+
+describe('AiProvider and the ceilings of one call (UL-386)', () => {
+  const provider = () => providerFor({ OPENAI_BASE_URL: openaiUrl, AI_CHAT_MODEL: 'm' });
+
+  it('lowers a larger output cap to the ceiling', async () => {
+    await ask(provider(), { maxOutputTokens: AI_OUTPUT_MAX_TOKENS + 1 });
+
+    expect(openai.requests[0]?.body).toMatchObject({ max_tokens: AI_OUTPUT_MAX_TOKENS });
+  });
+
+  it('sends a prompt of the ceiling, and gives the slot of a longer one back', async () => {
+    const [half, rest] = ['x'.repeat(100), 'x'.repeat(AI_CONTEXT_MAX_CHARS - 100)];
+    const messages = [
+      { role: 'system' as const, content: half },
+      { role: 'user' as const, content: rest },
+    ];
+    await ask(provider(), { messages });
+    expect(openai.requests).toHaveLength(1);
+
+    const error = await ask(provider(), {
+      messages: () => [...messages, { role: 'user', content: 'x' }],
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(AiPromptTooLongError);
+    expect(openai.requests).toHaveLength(1);
+    expect(gate.settle).toHaveBeenCalledTimes(1);
   });
 });

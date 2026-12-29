@@ -1,5 +1,6 @@
 // UL-946: the exact bytes a TASKS request sends to the model. They were written from the code before
-// the prompt moved onto `sources/`; a change here changes what every task draft is made from.
+// the prompt moved onto `sources/`; a change here changes what every task draft is made from. The
+// cut of the last test is younger: UL-386 counts a prompt as it is sent.
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
@@ -125,7 +126,7 @@ describe('the bytes of a task drafts prompt', () => {
       name: `Member ${String(n)}`,
     }));
     const { user } = await sent(message(0, 'root'), replies, [...members, ANNA]);
-    expect(user.match(/<source /g)).toHaveLength(74);
-    expect(sha256(user)).toBe('b38faa2ef045448885c79c5c554b81d8ea1177bed1eaf42faf23737e875cc16d');
+    expect(user.match(/<source /g)).toHaveLength(40);
+    expect(sha256(user)).toBe('2a9ed7bfe150c2e45bd751d5cbf1c35b26d5b623fabbe7e6ae42ad09e1a35e2d');
   });
 });

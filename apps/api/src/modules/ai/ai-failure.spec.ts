@@ -7,8 +7,10 @@ import {
   AiEmbedFailedError,
   AiEmbedNotConfiguredError,
   AiEmbedResponseInvalidError,
+  AiPromptTooLongError,
   AiResponseInvalidError,
   AiRunLostError,
+  AiUnsentTimeoutError,
 } from './ai-errors.js';
 import {
   AiModelUnavailableError,
@@ -16,6 +18,7 @@ import {
   asProviderThrottle,
   classifyAiFailure,
   classifyModelFailure,
+  isUnmetered,
   isUpstreamThrottle,
   spentTokens,
 } from './ai-failure.js';
@@ -42,10 +45,12 @@ describe('classifyAiFailure', () => {
     [httpError(500), 'ai.generation_failed', true],
     [httpError(503), 'ai.generation_failed', true],
     [new APIConnectionTimeoutError(), 'ai.provider_timeout', true],
+    [new AiUnsentTimeoutError(), 'ai.provider_timeout', true],
     [new APIConnectionError({ message: 'socket hang up' }), 'ai.provider_unreachable', true],
     [new AiResponseInvalidError('not_json', 'm', 10, 5), 'ai.generation_failed', false],
     [new ProviderGateUnavailableError(), 'ai.generation_failed', true],
     [new Error('bug'), 'ai.generation_failed', false],
+    [new AiPromptTooLongError(8_000), 'ai.generation_failed', false],
     [new AiModelUnavailableError('m'), 'ai.generation_failed', true],
     // An earlier model's bad answer was paid for: a second attempt would buy it again.
     [
@@ -165,7 +170,10 @@ describe('spentTokens', () => {
       tokensIn: 10,
       tokensOut: 5,
     });
-    const late = new AiAfterAnswerError('m', 10, 5, { cause: new Error('db') });
+    const late = new AiAfterAnswerError(
+      { model: 'm', tokensIn: 10, tokensOut: 5 },
+      { cause: new Error('db') },
+    );
     expect(spentTokens(late)).toEqual({ model: 'm', tokensIn: 10, tokensOut: 5 });
     // A second run would be billed again.
     expect(classifyAiFailure(late)).toEqual({ code: 'ai.generation_failed', retryable: false });
@@ -174,3 +182,32 @@ describe('spentTokens', () => {
     expect(spentTokens(httpError(500))).toEqual({ model: null, tokensIn: 0, tokensOut: 0 });
   });
 });
+
+describe('spentTokens of a call that did not say what it cost (UL-386)', () => {
+  it.each([
+    ['our time limit', new APIConnectionTimeoutError(), true],
+    ['a time limit before the call', new AiUnsentTimeoutError(), false],
+    ['the same after an earlier answer', wrapped(new AiUnsentTimeoutError()), false],
+    [
+      'a failure after an answer whose chain had one without usage',
+      new AiAfterAnswerError({ model: 'm', tokensIn: 9, tokensOut: 1, unmetered: true }, {}),
+      true,
+    ],
+    ['a cancelled call', new APIUserAbortError(), true],
+    ['the same behind an earlier answer', wrapped(new APIUserAbortError()), true],
+    ['an answer without usage', new AiResponseInvalidError('not_json', 'm', 0, 0), true],
+    ['an answer with usage', new AiResponseInvalidError('not_json', 'm', 3, 0), false],
+    ['an earlier answer with usage, then a refusal', wrapped(httpError(503)), false],
+    ['a refusal', httpError(500), false],
+    ['a lost connection', new APIConnectionError({ message: 'socket hang up' }), false],
+    ['a closed gate', new ProviderGateBusyError({ reason: 'minute', retryInMs: 1 }), false],
+    ['a prompt we did not send', new AiPromptTooLongError(8_000), false],
+    ['a bug', new Error('bug'), false],
+  ])('%s: %s', (_name, error, unknown) => {
+    expect(isUnmetered(spentTokens(error))).toBe(unknown);
+  });
+});
+
+function wrapped(cause: Error) {
+  return new AiTokensSpentError('m', 1, 1, { cause });
+}

@@ -11,13 +11,15 @@ import {
   TASK_DESCRIPTION_MAX_LENGTH,
   TASK_TITLE_MAX_LENGTH,
 } from '@app/contracts';
+import { AI_CONTEXT_MAX_CHARS } from '../ai-context-budget.js';
+import { spentTokens } from '../ai-failure.js';
 import type { AiChainRequest, AiModelChain } from '../ai-model-chain.js';
 import type { AiRequestRow } from '../ai-requests.repository.js';
 import type { AiSourcesRepository, ThreadMessage } from '../ai-sources.repository.js';
 import { TaskDraftsHandler } from './task-drafts.handler.js';
 import {
   AI_ASSIGNEES_MAX,
-  AI_THREAD_MAX_CHARS,
+  AI_ASSIGNEES_MIN_CHARS,
   AI_THREAD_MAX_REPLIES,
   type TaskDraftsAnswer,
   taskDraftsAnswerSchema,
@@ -139,19 +141,83 @@ describe('TaskDraftsHandler: the prompt', () => {
     expect(counted.prompt()).not.toContain('"reply 1."');
     expect(counted.prompt()).toContain('"reply 2."');
     expect(counted.prompt()).toContain('are left out');
+  });
 
-    const long = setup({
-      replies: [message(1, 'old'), message(2, 'x'.repeat(AI_THREAD_MAX_CHARS - 30))],
-    });
-    await long.run();
-    expect(long.prompt()).toContain('"old"');
+  /** All that is sent, as the ceiling of a prompt counts it. */
+  const sizeOf = (chat: { mock: { calls: AiChainRequest<TaskDraftsAnswer>[][] } }) => {
+    const { messages } = chat.mock.calls[0]![0]!;
+    const sent = typeof messages === 'function' ? messages() : messages;
+    return sent.reduce((sum, { content }) => sum + content.length, 0);
+  };
 
-    const longer = setup({
-      replies: [message(1, 'old'), message(2, 'x'.repeat(AI_THREAD_MAX_CHARS - 24))],
+  it('keeps the newest replies of a long thread and stays under the ceiling', async () => {
+    const replies = Array.from({ length: 12 }, (_, n) =>
+      message(n + 1, `reply-${String(n + 1)}-${'x'.repeat(2_000)}`),
+    );
+    const { run, prompt, chat } = setup({ replies });
+    await run();
+
+    expect(sizeOf(chat)).toBeLessThanOrEqual(AI_CONTEXT_MAX_CHARS);
+    // One more reply would not have fitted: the ceiling is what cut the thread.
+    expect(sizeOf(chat)).toBeGreaterThan(AI_CONTEXT_MAX_CHARS - 2_500);
+    expect(prompt()).toContain('We must move the launch');
+    expect(prompt()).toContain('reply-12-');
+    expect(prompt()).not.toContain('"reply-1-');
+    expect(prompt()).toContain('are left out');
+  });
+
+  it('counts a text as it is sent, not as it was written', async () => {
+    // Every character of these takes six in the prompt.
+    const hostile = '<'.repeat(4_000);
+    const { run, prompt, chat } = setup({
+      root: { ...message(0, hostile), forwardedBody: hostile },
+      replies: Array.from({ length: 5 }, (_, n) => message(n + 1, hostile)),
     });
-    await longer.run();
-    expect(longer.prompt()).not.toContain('"old"');
-    expect(longer.prompt()).toContain('are left out');
+    await run();
+
+    expect(sizeOf(chat)).toBeLessThanOrEqual(AI_CONTEXT_MAX_CHARS);
+    expect(prompt()).toContain('<source id="1">');
+    expect(prompt()).toContain('are left out');
+    // Whole escapes only.
+    expect(prompt()).toMatch(/"text":"(\\u003c)+"/);
+  });
+
+  it('puts nobody first whose mention was cut off with the end of a text', async () => {
+    const crowd = Array.from({ length: AI_ASSIGNEES_MAX }, (_, n) => ({
+      id: id(1000 + n),
+      name: `Member ${String(n)}`,
+    }));
+    const sent = { id: id(2000), name: 'Sent' };
+    const lost = { id: id(2001), name: 'Lost' };
+    // Every `<` takes six characters in the prompt, so the end of the text does not fit.
+    const body = `<@${sent.id}> ${'<'.repeat(3_000)} <@${lost.id}>`;
+    const { run, prompt } = setup({
+      root: message(0, body),
+      members: [...crowd, lost, sent, ANNA],
+    });
+    await run();
+
+    const members = prompt().split('</members>')[0]!;
+    expect(members).toContain(sent.id);
+    expect(members).toContain(ANNA.id);
+    expect(members).not.toContain(lost.id);
+  });
+
+  it('leaves room for the people next to a long thread, those who take part first', async () => {
+    const crowd = Array.from({ length: AI_ASSIGNEES_MAX }, (_, n) => ({
+      id: id(1000 + n),
+      name: `Member ${String(n)} ${'n'.repeat(80)}`,
+    }));
+    const { run, prompt, chat } = setup({
+      members: [...crowd, ANNA],
+      replies: Array.from({ length: 12 }, (_, n) => message(n + 1, 'x'.repeat(2_000))),
+    });
+    await run();
+
+    expect(sizeOf(chat)).toBeLessThanOrEqual(AI_CONTEXT_MAX_CHARS);
+    const members = /<members>\n([^]*?)<\/members>/.exec(prompt())![1]!;
+    expect(members.length).toBeGreaterThan(AI_ASSIGNEES_MIN_CHARS - 200);
+    expect(members.split('\n')[0]).toContain(ANNA.id);
   });
 
   it('puts the people of the thread first when the project has more than fit', async () => {
@@ -309,10 +375,20 @@ describe('TaskDraftsHandler: the answer', () => {
 
     await expect(run()).rejects.toMatchObject({
       name: 'AiAfterAnswerError',
-      model: 'stub',
-      tokensIn: 10,
-      tokensOut: 5,
+      spent: { model: 'stub', tokensIn: 10, tokensOut: 5 },
     });
+  });
+
+  it('says then too that an earlier model did not count its tokens (UL-386)', async () => {
+    const { run, chat, sources } = setup();
+    const answer = { summary: '', tasks: [] };
+    const usage = { model: 'stub', tokensIn: 10, tokensOut: 5, unmetered: true };
+    chat.mockResolvedValue({ data: answer, ...usage });
+    await expect(run()).resolves.toMatchObject(usage);
+
+    sources.listProjectMembers.mockResolvedValueOnce([ANNA]).mockRejectedValueOnce(new Error('db'));
+    const error = await run().catch((caught: unknown) => caught);
+    expect(spentTokens(error)).toEqual(usage);
   });
 
   it('stops waiting for the database once the run is aborted', async () => {
@@ -329,7 +405,10 @@ describe('TaskDraftsHandler: the answer', () => {
       after.controller.abort('timed_out');
       return never;
     });
-    await expect(after.run()).rejects.toMatchObject({ name: 'AiAfterAnswerError', tokensIn: 10 });
+    await expect(after.run()).rejects.toMatchObject({
+      name: 'AiAfterAnswerError',
+      spent: { tokensIn: 10 },
+    });
   });
 
   it('calls no model for a thread that is gone or a request without one', async () => {

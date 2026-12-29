@@ -10,6 +10,7 @@ import {
   AiScope,
   AiStatus,
   AiTaskDraftSchema,
+  AiTokenBudgetExhaustedResponse,
   CreateAiRequestSchema,
   isAiTerminalStatus,
 } from './ai.js';
@@ -226,6 +227,25 @@ describe('AiQuotaExhaustedResponse', () => {
     expect(
       AiQuotaExhaustedResponse.safeParse({ ...body, code: 'request.rate_limited' }).success,
     ).toBe(false);
+  });
+});
+
+describe('AiTokenBudgetExhaustedResponse', () => {
+  const body = {
+    statusCode: 429,
+    message: 'Your AI budget for today is spent',
+    error: 'Too Many Requests',
+    retryAfterMs: 3_600_000,
+    resetAt: '2026-12-10T00:00:00.000Z',
+  };
+
+  it('tells the own budget from the one of the workspace, and both from the quota', () => {
+    for (const code of ['ai.token_budget_exhausted', 'ai.workspace_token_budget_exhausted']) {
+      expect(AiTokenBudgetExhaustedResponse.parse({ ...body, code })).toEqual({ ...body, code });
+      expect(AiQuotaExhaustedResponse.safeParse({ ...body, code }).success).toBe(false);
+    }
+    const quota = { ...body, code: 'ai.quota_exhausted' };
+    expect(AiTokenBudgetExhaustedResponse.safeParse(quota).success).toBe(false);
   });
 });
 

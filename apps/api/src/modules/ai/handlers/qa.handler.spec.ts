@@ -13,7 +13,7 @@ import {
   AiEmbedNotConfiguredError,
   AiResponseInvalidError,
 } from '../ai-errors.js';
-import { rootOf, spentTokens } from '../ai-failure.js';
+import { AiTokensSpentError, rootOf, spentTokens } from '../ai-failure.js';
 import type { AiModelBreaker } from '../ai-model-breaker.js';
 import { AiModelChain } from '../ai-model-chain.js';
 import type { AiProvider } from '../ai-provider.js';
@@ -267,6 +267,26 @@ describe('QaHandler: not enough', () => {
 
     expect(await run()).toEqual({ ...NOT_ENOUGH, model: 'one', tokensIn: 7, tokensOut: 3 });
     expect(sent).toHaveLength(1);
+  });
+
+  it('says that a model before did not count its tokens when the sources go (UL-386)', async () => {
+    const { run, now, chat } = setup();
+    const failed = new AiTokensSpentError('one', 150, 0, {
+      cause: new AiResponseInvalidError('not_json', 'one', 0, 0),
+      unmetered: true,
+    });
+    chat.mockImplementationOnce(() => {
+      now.rows = [];
+      return Promise.reject(failed);
+    });
+
+    await expect(run()).resolves.toEqual({
+      ...NOT_ENOUGH,
+      model: 'one',
+      tokensIn: 150,
+      tokensOut: 0,
+      unmetered: true,
+    });
   });
 
   it('is the result for an answer without a word left', async () => {

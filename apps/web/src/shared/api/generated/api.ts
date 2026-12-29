@@ -111,6 +111,7 @@ import type {
   AiRequestGet400,
   AiRequestGet401,
   AiRequestGet404,
+  AiTokenBudgetExhaustedResponse,
   AuthAppleAndroidComplete400,
   AuthAppleAndroidComplete401,
   AuthAppleAndroidComplete403,
@@ -22030,6 +22031,7 @@ export const getAiRequestCreateMutationOptions = <
     | AiRequestCreate404
     | RateLimitedResponse
     | AiQuotaExhaustedResponse
+    | AiTokenBudgetExhaustedResponse
     | AiRequestCreate503
   >,
   TContext = unknown,
@@ -22077,6 +22079,7 @@ export type AiRequestCreateMutationError = ErrorType<
   | AiRequestCreate404
   | RateLimitedResponse
   | AiQuotaExhaustedResponse
+  | AiTokenBudgetExhaustedResponse
   | AiRequestCreate503
 >;
 export type AiRequestCreateMutationVariables = { data: AiRequestCreateBody };
@@ -22090,6 +22093,7 @@ export const useAiRequestCreate = <
     | AiRequestCreate404
     | RateLimitedResponse
     | AiQuotaExhaustedResponse
+    | AiTokenBudgetExhaustedResponse
     | AiRequestCreate503
   >,
   TContext = unknown,

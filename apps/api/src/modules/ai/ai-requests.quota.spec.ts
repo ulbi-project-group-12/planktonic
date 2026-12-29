@@ -1,7 +1,11 @@
 // UL-539: when `POST /ai/requests` is refused because the shared provider will not answer in time.
 import type { Queue } from 'bullmq';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { AiQuotaExhaustedResponse, CreateAiRequestSchema } from '@app/contracts';
+import {
+  AiQuotaExhaustedResponse,
+  AiTokenBudgetExhaustedResponse,
+  CreateAiRequestSchema,
+} from '@app/contracts';
 import type { RateLimiter } from '../../core/rate-limit/rate-limiter.js';
 import type { RealtimePublisher } from '../../core/realtime/realtime-publisher.js';
 import { settingsStub } from '../../core/settings/settings.testing.js';
@@ -11,6 +15,8 @@ import { AI_QUEUE_MAX_WAIT_MS, type AiGenerateJob } from './ai-priority.js';
 import type { AiRequestRow, AiRequestsRepository } from './ai-requests.repository.js';
 import { AiRequestsService } from './ai-requests.service.js';
 import type { AiScopeAccess } from './ai-scope-access.js';
+import { AiTokenBudgetUnavailableError } from './ai-token-budget.js';
+import { AiTokenBudgetStub } from './ai-token-budget.testing.js';
 import type { ProviderGate, ProviderGateDecision } from './provider-gate.js';
 
 const RESET_AT = Date.parse('2026-12-22T00:00:00Z');
@@ -44,32 +50,43 @@ const stored = {
 const repository = {
   findByClientRequestId: vi.fn(),
   insertOrFind: vi.fn(),
+  cancel: vi.fn(),
+  findOwn: vi.fn(),
+  findSpent: vi.fn(),
 };
+const cancelBus = { publish: vi.fn() };
 const gate = { peek: vi.fn<ProviderGate['peek']>() };
 const limiter = { consume: vi.fn<RateLimiter['consume']>() };
-const queue = { add: vi.fn(), getJob: vi.fn() };
-const service = new AiRequestsService(
-  repository as unknown as AiRequestsRepository,
-  {
-    resolve: () => Promise.resolve({ projectId: 'p', rootMessageId: 'm' }),
-  } as unknown as AiScopeAccess,
-  {} as RealtimePublisher,
-  {} as AiCancelBus,
-  limiter as unknown as RateLimiter,
-  settingsStub(),
-  queue as unknown as Queue<AiGenerateJob>,
-  gate as unknown as ProviderGate,
-  {} as AiCitationAccess,
-);
+const queue = { add: vi.fn(), getJob: vi.fn(), remove: vi.fn().mockResolvedValue(1) };
+let budget: AiTokenBudgetStub;
+let service: AiRequestsService;
+const build = () =>
+  new AiRequestsService(
+    repository as unknown as AiRequestsRepository,
+    {
+      resolve: () => Promise.resolve({ workspaceId: 'w', projectId: 'p', rootMessageId: 'm' }),
+    } as unknown as AiScopeAccess,
+    { publish: () => undefined } as unknown as RealtimePublisher,
+    cancelBus as unknown as AiCancelBus,
+    limiter as unknown as RateLimiter,
+    settingsStub(),
+    queue as unknown as Queue<AiGenerateJob>,
+    gate as unknown as ProviderGate,
+    {} as AiCitationAccess,
+    budget,
+  );
 
 function closed(reason: 'minute' | 'day' | 'cooldown', retryInMs: number): ProviderGateDecision {
   return { allowed: false, reason, retryInMs, resetAt: RESET_AT };
 }
 
 beforeEach(() => {
+  budget = new AiTokenBudgetStub();
+  service = build();
   repository.findByClientRequestId.mockReset().mockResolvedValue(null);
+  repository.findSpent.mockReset().mockResolvedValue(null);
   repository.insertOrFind.mockReset().mockResolvedValue({ row: stored, created: true });
-  gate.peek.mockReset();
+  gate.peek.mockReset().mockResolvedValue({ allowed: true });
   limiter.consume.mockReset().mockResolvedValue({ allowed: true });
   queue.add.mockReset().mockResolvedValue(undefined);
   queue.getJob.mockReset().mockResolvedValue(undefined);
@@ -175,5 +192,177 @@ describe('AiRequestsService.createRequest: the spent day and the per-user limit 
     expect(limiter.consume).not.toHaveBeenCalled();
     expect(repository.insertOrFind).not.toHaveBeenCalled();
     expect(queue.add).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AiRequestsService.createRequest and the token budget (UL-386)', () => {
+  const spent = (whose: 'USER' | 'WORKSPACE') =>
+    ({ allowed: false, spent: whose, retryAfterMs: 3_600_000, resetAt: RESET_AT }) as const;
+  /** The id the request reserved under. */
+  const reservedId = () => budget.reserved[0]!.id;
+
+  it('reserves a full prompt and a full answer of its kind, under the id of its row', async () => {
+    await service.createRequest(body(), 'user-1');
+    await service.createRequest(body('TASKS'), 'user-1');
+
+    expect(budget.reserved).toEqual([
+      {
+        id: expect.any(String) as string,
+        userId: 'user-1',
+        workspaceId: 'w',
+        tokens: 10_000,
+        perUserPerDay: 300_000,
+        perWorkspacePerDay: 3_000_000,
+      },
+      expect.objectContaining({ tokens: 13_000 }),
+    ]);
+    expect(repository.insertOrFind).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ id: reservedId() }),
+    );
+    expect(budget.calls).toEqual([]);
+  });
+
+  it.each([
+    ['USER', 'ai.token_budget_exhausted'],
+    ['WORKSPACE', 'ai.workspace_token_budget_exhausted'],
+  ] as const)('refuses when the budget of the %s is spent', async (whose, code) => {
+    budget.decision = spent(whose);
+
+    const error = (await service.createRequest(body(), 'user-1').catch((e: unknown) => e)) as {
+      getStatus: () => number;
+      getResponse: () => unknown;
+    };
+
+    expect(error.getStatus()).toBe(429);
+    expect(AiTokenBudgetExhaustedResponse.parse(error.getResponse())).toMatchObject({
+      code,
+      retryAfterMs: 3_600_000,
+      resetAt: new Date(RESET_AT).toISOString(),
+    });
+    // It must not count against the user's request limit either.
+    expect(limiter.consume).not.toHaveBeenCalled();
+    expect(repository.insertOrFind).not.toHaveBeenCalled();
+  });
+
+  it('applies to work nobody waits for as well', async () => {
+    gate.peek.mockResolvedValue(closed('day', 1));
+    budget.decision = spent('USER');
+
+    await expect(service.createRequest(body('TASKS'), 'user-1')).rejects.toMatchObject({
+      response: { code: 'ai.token_budget_exhausted' },
+    });
+  });
+
+  it('answers a request its twin stored while the budget was being checked', async () => {
+    budget.decision = spent('USER');
+    repository.findByClientRequestId.mockResolvedValueOnce(null).mockResolvedValue(stored);
+
+    await expect(service.createRequest(body(), 'user-1')).resolves.toMatchObject({
+      id: 'request-1',
+    });
+    expect(repository.insertOrFind).not.toHaveBeenCalled();
+  });
+
+  it('answers a repeated send without asking the budget', async () => {
+    budget.decision = spent('USER');
+    repository.findByClientRequestId.mockResolvedValue(stored);
+
+    await service.createRequest(body(), 'user-1');
+
+    expect(budget.reserved).toEqual([]);
+    expect(budget.calls).toEqual([]);
+  });
+
+  it('refuses without Redis, and gives back what may have been reserved', async () => {
+    budget.decision = new AiTokenBudgetUnavailableError();
+
+    await expect(service.createRequest(body(), 'user-1')).rejects.toMatchObject({
+      status: 503,
+      response: { code: 'service.unavailable' },
+    });
+    expect(repository.insertOrFind).not.toHaveBeenCalled();
+    expect(budget.calls).toEqual([`settle ${reservedId()} 0`]);
+  });
+
+  it.each([
+    [
+      'the user is over their request limit',
+      () => limiter.consume.mockResolvedValue({ allowed: false, retryAfterMs: 5_000 }),
+    ],
+    [
+      'the row cannot be stored',
+      () => repository.insertOrFind.mockRejectedValue(new Error('database is away')),
+    ],
+  ])('gives the reservation back when %s', async (_name, arrange) => {
+    arrange();
+
+    await expect(service.createRequest(body(), 'user-1')).rejects.toBeDefined();
+
+    expect(budget.calls).toEqual([`settle ${reservedId()} 0`]);
+  });
+
+  it.each([
+    [
+      'was stored before the error',
+      () => repository.findSpent.mockResolvedValue({ status: 'QUEUED', tokensIn: 0, tokensOut: 0 }),
+    ],
+    [
+      'may have been stored',
+      () => repository.findSpent.mockRejectedValue(new Error('database is away')),
+    ],
+  ])('keeps the reservation of a row that %s', async (_name, arrange) => {
+    const lost = new Error('the read after the insert failed');
+    repository.insertOrFind.mockRejectedValue(lost);
+    arrange();
+
+    await expect(service.createRequest(body(), 'user-1')).rejects.toBe(lost);
+
+    expect(repository.findSpent).toHaveBeenCalledWith(reservedId());
+    expect(budget.calls).toEqual([]);
+  });
+
+  it('gives its own reservation back when the insert finds the row of its twin', async () => {
+    repository.insertOrFind.mockResolvedValue({ row: stored, created: false });
+
+    await service.createRequest(body(), 'user-1');
+
+    expect(budget.calls).toEqual([`settle ${reservedId()} 0`]);
+  });
+
+  it('keeps the reservation of a stored request that could not be queued', async () => {
+    repository.insertOrFind.mockResolvedValue({
+      row: { ...stored, status: 'QUEUED' },
+      created: true,
+    });
+    queue.add.mockRejectedValue(new Error('redis is away'));
+
+    await expect(service.createRequest(body(), 'user-1')).rejects.toBeDefined();
+
+    expect(budget.calls).toEqual([]);
+  });
+});
+
+describe('AiRequestsService.cancelRequest and the token budget (UL-386)', () => {
+  const cancelled = { ...stored, status: 'CANCELLED' } as AiRequestRow;
+
+  it('settles a request cancelled in the queue with what an earlier attempt spent', async () => {
+    repository.cancel.mockResolvedValue('QUEUED');
+    repository.findOwn.mockResolvedValue(cancelled);
+    repository.findSpent.mockResolvedValue({ status: 'CANCELLED', tokensIn: 20, tokensOut: 1 });
+
+    await service.cancelRequest('request-1', 'user-1');
+
+    expect(budget.calls).toEqual(['settle request-1 21']);
+  });
+
+  it('leaves a RUNNING one to its run', async () => {
+    repository.cancel.mockResolvedValue('RUNNING');
+    repository.findOwn.mockResolvedValue(cancelled);
+
+    await service.cancelRequest('request-1', 'user-1');
+
+    expect(cancelBus.publish).toHaveBeenCalled();
+    expect(budget.calls).toEqual([]);
   });
 });

@@ -86,8 +86,8 @@ jobs:
   test:
     name: test
     runs-on: ubuntu-24.04
-    # Took up to 9.8 min on 2026-12-24, too close to the former 10.
-    timeout-minutes: 15
+    # Takes 8 to 13 min depending on the runner; one run was cancelled at the former 15.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
