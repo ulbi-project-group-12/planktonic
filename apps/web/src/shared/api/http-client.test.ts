@@ -477,6 +477,25 @@ describe('generated registration mutation', () => {
     await expect(pending).rejects.toMatchObject({ message: 'Load failed', cause: error });
   });
 
+  it.each([
+    ['before the answer', false],
+    ['during the body', true],
+  ])('keeps the reason of a caller that leaves %s, a TypeError too', async (_, hasAnswered) => {
+    const reason = new TypeError('Closed');
+    const caller = new AbortController();
+    const leave = (): Promise<never> => {
+      caller.abort(reason);
+      return Promise.reject(reason);
+    };
+    const response = new Response('{}');
+    vi.spyOn(response, 'text').mockImplementation(leave);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
+      hasAnswered ? Promise.resolve(response) : leave(),
+    );
+
+    await expect(apiFetch('/api/things', { signal: caller.signal })).rejects.toBe(reason);
+  });
+
   const headerCases: { name: string; headers: HeadersInit; contentType: string }[] = [
     {
       name: 'Headers',

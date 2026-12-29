@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { hashKey, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef } from 'react';
 import type { TaskFile, TaskResponse } from '@app/contracts';
 import { taskKeys } from '@/entities/task';
@@ -20,6 +20,8 @@ interface UseTaskFilesOptions {
 function filesOf(task: TaskResponse): TaskFile[] {
   return task.files ?? [];
 }
+
+const DETACH_KEY = ['task-files', 'detach'] as const;
 
 type TaskAddress = readonly [workspaceSlug: string, projectKey: string, taskKey: string];
 
@@ -92,6 +94,7 @@ export function useTaskFiles({ workspaceSlug, projectKey, taskKey }: UseTaskFile
   });
 
   const detachMutation = useMutation({
+    mutationKey: DETACH_KEY,
     mutationFn: ({ task, fileId, session }: FileChange) => {
       // The session may have ended while `onMutate` waited.
       assertSessionStamp(session);
@@ -134,7 +137,14 @@ export function useTaskFiles({ workspaceSlug, projectKey, taskKey }: UseTaskFile
   return {
     attach: (fileId: string) => attachMutation.mutateAsync(change(fileId)),
     detach: (fileId: string) => {
-      detachMutation.mutate(change(fileId));
+      const next = change(fileId);
+      // A read may bring a row back while its detach is on its way. A second detach is not sent: the
+      // first one, failing after it, would put back a file that is gone.
+      const isUnderWay = queryClient.isMutating({
+        mutationKey: DETACH_KEY,
+        predicate: ({ state }) => hashKey([state.variables]) === hashKey([next]),
+      });
+      if (!isUnderWay) detachMutation.mutate(next);
     },
     attachError: attachMutation.error,
     detachError: detachMutation.error,

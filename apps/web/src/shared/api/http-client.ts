@@ -39,8 +39,10 @@ export class NetworkError extends TypeError {
   override name = 'NetworkError';
 }
 
-function lostOnTheWay(error: unknown): unknown {
-  return error instanceof TypeError ? new NetworkError(error.message, { cause: error }) : error;
+/** A caller that has left keeps the reason it gave, whatever that is. */
+function lostOnTheWay(error: unknown, callerSignal: AbortSignal | null | undefined): unknown {
+  if (callerSignal?.aborted || !(error instanceof TypeError)) return error;
+  return new NetworkError(error.message, { cause: error });
 }
 
 /** No answer within the request's time limit. Not an abort by the caller, and not being offline. */
@@ -260,7 +262,7 @@ export async function apiFetch<T>(
       try {
         answer = await fetch(href, { ...options, headers, credentials: 'same-origin', signal });
       } catch (error) {
-        throw lostOnTheWay(error);
+        throw lostOnTheWay(error, options.signal);
       }
       const body = await answer.text().catch((error: unknown) => {
         // The status of a refusal is known even if its body is cut off or late, and it decides what
@@ -268,7 +270,7 @@ export async function apiFetch<T>(
         // Not so at sign-in, whose 401 names the second factor in the body, nor for a caller that
         // has left.
         if (answer.ok || SIGN_IN_URLS.has(url) || options.signal?.aborted)
-          throw lostOnTheWay(error);
+          throw lostOnTheWay(error, options.signal);
         return '';
       });
       return { response: answer, text: body };

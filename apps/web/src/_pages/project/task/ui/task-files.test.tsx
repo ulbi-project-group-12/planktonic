@@ -289,6 +289,52 @@ describe('TaskFiles', () => {
     expect(filesOf('WEB-13')).toEqual([FILE_TXT.id]);
   });
 
+  it('sends one detach of a file at a time, also when a read brings its row back (UL-843)', async () => {
+    const { wrapper } = hookSetup();
+    const sent: string[] = [];
+    let isLost = true;
+    const held = holdAnswer(() =>
+      isLost ? HttpResponse.error() : new HttpResponse(null, { status: 204 }),
+    );
+    server.use(
+      http.delete('*/tasks/:taskKey/files/:fileId', ({ params }) => {
+        sent.push(`${String(params.taskKey)} ${String(params.fileId)}`);
+        return held.handler();
+      }),
+    );
+    const { result, rerender } = renderHook(
+      ({ taskKey }) => useTaskFiles({ workspaceSlug: SLUG, projectKey: KEY, taskKey }),
+      { wrapper, initialProps: { taskKey: 'WEB-12' } },
+    );
+    const detach = (fileId: string) => {
+      act(() => {
+        result.current.detach(fileId);
+      });
+    };
+    detach(FILE_PDF.id);
+    await held.asked;
+    detach(FILE_PDF.id);
+    detach(FILE_TXT.id);
+    rerender({ taskKey: 'WEB-13' });
+    detach(FILE_PDF.id);
+    const first = [`WEB-12 ${FILE_PDF.id}`, `WEB-12 ${FILE_TXT.id}`, `WEB-13 ${FILE_PDF.id}`];
+    await waitFor(() => {
+      expect(sent).toHaveLength(3);
+    });
+    expect(sent.toSorted()).toEqual(first.toSorted());
+
+    // Once it has failed, the file can be detached again.
+    held.answer();
+    await waitFor(() => {
+      expect(result.current.detachError).not.toBeNull();
+    });
+    isLost = false;
+    detach(FILE_PDF.id);
+    await waitFor(() => {
+      expect(sent).toHaveLength(4);
+    });
+  });
+
   it('attaches a file that waited for the network to its own task (UL-843)', async () => {
     const { wrapper } = hookSetup();
     const attached = vi.fn();
