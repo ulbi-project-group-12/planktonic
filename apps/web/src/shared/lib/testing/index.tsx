@@ -89,4 +89,6 @@ export {
   testRefreshOutage,
 } from './late-answer';
 
+export { goOffline } from './offline';
+
 export { holdExitAnimation } from './exit-animation';

@@ -7,7 +7,7 @@ import { AdminHiddenContext } from '@/entities/platform-admin';
 import { getAdminSettingsQueryKey } from '@/shared/api';
 import { createAdminHandlers } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
-import { renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
+import { goOffline, renderWithApi, type RenderWithApiOptions } from '@/shared/lib/testing';
 import { AdminSettingsPage } from './admin-settings-page';
 
 const inAnHour = () => new Date(Date.now() + 60 * 60 * 1000);
@@ -151,6 +151,27 @@ describe('AdminSettingsPage', () => {
     const last = journal.entries[0];
     expect(last?.targetId).toBe('maintenance.enabled');
     expect(last?.reason).toBe('Datacenter maintenance window');
+  });
+
+  it('fails at once without a network, keeps the reason and can be closed (UL-843)', async () => {
+    asAdmin();
+    const user = userEvent.setup();
+    renderPage();
+    await findSetting('maintenance.enabled');
+    await user.click(screen.getByRole('switch', { name: 'maintenance.enabled' }));
+    await user.click(await screen.findByRole('button', { name: 'Save' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByRole('textbox'), 'typed reason');
+    const network = goOffline(server);
+    await user.click(dialog.getByRole('button', { name: 'Apply' }));
+
+    expect(
+      await dialog.findByText('Check your internet connection and try again.'),
+    ).toBeInTheDocument();
+    expect(dialog.getByRole('textbox')).toHaveValue('typed reason');
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(await network.comeBack()).toEqual([]);
   });
 
   it('takes the confirm window off the screen while the admin content is hidden', async () => {

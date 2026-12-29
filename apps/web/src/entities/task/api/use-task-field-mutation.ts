@@ -2,6 +2,7 @@ import { useRef } from 'react';
 import {
   type Mutation,
   type MutationState,
+  onlineManager,
   useMutation,
   useMutationState,
   useQueryClient,
@@ -11,7 +12,7 @@ import {
   TaskVersionConflictResponseSchema,
   type UpdateTaskRequest,
 } from '@app/contracts';
-import { hasApiStatus, isApiError, taskUpdate } from '@/shared/api';
+import { hasApiStatus, isApiError, NetworkError, taskUpdate } from '@/shared/api';
 import { asCurrentConflict } from '../model/conflict-body';
 import { keepHidden } from '../model/source-access';
 import type { TaskFieldConfig, TaskPatchKey, TaskPatchValue } from '../model/task-fields';
@@ -69,8 +70,16 @@ function isRetryable(error: unknown): boolean {
   return ![400, 403, 404].some((status) => hasApiStatus(error, status));
 }
 
+/** The browser is offline: the request was not even sent. */
+class NotSentError extends NetworkError {
+  constructor() {
+    super('No network: the save was not sent');
+  }
+}
+
 /** Failures that do not tell whether the server saved the value: no answer, or a broken one. */
 function mayHaveLanded(error: unknown): boolean {
+  if (error instanceof NotSentError) return false;
   return !isApiError(error) || error.status >= 500;
 }
 
@@ -180,8 +189,8 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
   const send = async (variables: SaveVariables<K>): Promise<TaskResponse> => {
     const { value, base, field: writer, progress } = variables;
     const equals = writer.equals ?? Object.is;
-    // Every request takes the token of the moment it leaves. A save that waited (for the network,
-    // for a cancelled read) must not leave as the account that has signed in since.
+    // Every request takes the token of the moment it leaves. A save that waited for a cancelled read
+    // must not leave as the account that has signed in since.
     if (!isCurrent(variables)) throw new Error('The session ended before the save was sent');
     let version = base.version;
     let seen = base.value;
@@ -190,6 +199,9 @@ export function useTaskFieldMutation<K extends TaskPatchKey>({
       // The computed key loses the field's type; `TaskPatchValue<K>` is exactly `UpdateTaskRequest[K]`.
       const body = { version, [writer.key]: value } as UpdateTaskRequest;
       progress.sentVersion = version;
+      // Not left to `fetch`: a value known not to have left is never taken for the user's own when
+      // somebody else has set the same one (`base.unconfirmed`).
+      if (!onlineManager.isOnline()) throw new NotSentError();
       try {
         return await taskUpdate(workspaceSlug, projectKey, taskKey, body);
       } catch (error) {

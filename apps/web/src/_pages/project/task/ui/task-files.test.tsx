@@ -1,10 +1,15 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HttpResponse, http } from 'msw';
+import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { taskKeys } from '@/entities/task';
 import { server } from '@/shared/api-mocks-node';
-import { sessionStore } from '@/shared/api';
-import { renderWithApi } from '@/shared/lib/testing';
+import { createQueryClient, sessionStore } from '@/shared/api';
+import { goOffline, holdAnswer, renderWithApi } from '@/shared/lib/testing';
+import { Toaster } from '@/shared/ui/toast';
+import { useTaskFiles } from '../model/use-task-files';
 import { TaskView } from './task-view';
 
 vi.mock('next/navigation', () => ({ notFound: vi.fn() }));
@@ -84,6 +89,15 @@ function useTaskApi(initialFiles: (typeof FILE_PDF)[] = []) {
 
 const view = () => <TaskView workspaceSlug={SLUG} projectKey={KEY} taskKey="WEB-12" />;
 
+/** The hook alone: a page remounts on another task, a caller of the hook need not. */
+function hookSetup() {
+  const queryClient = createQueryClient({ retry: false });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  );
+  return { queryClient, wrapper };
+}
+
 async function findFilesBlock() {
   return within(await screen.findByRole('region', { name: 'Файлы' }, { timeout: 5000 }));
 }
@@ -139,6 +153,252 @@ describe('TaskFiles', () => {
     });
     expect(detached).toHaveBeenCalled();
     expect(block.getByText('notes.txt')).toBeInTheDocument();
+  });
+
+  it('puts a file back at once when it could not be detached without a network (UL-843)', async () => {
+    useTaskApi([FILE_PDF, FILE_TXT]);
+    const user = userEvent.setup();
+    renderWithApi(
+      <>
+        {view()}
+        <Toaster />
+      </>,
+      { locale: 'ru' },
+    );
+    const block = await findFilesBlock();
+    const network = goOffline(server);
+    await user.click(block.getByRole('button', { name: 'Открепить spec.pdf' }));
+
+    expect(
+      await screen.findByText('Проверьте подключение к сети и попробуйте ещё раз.'),
+    ).toBeInTheDocument();
+    expect(block.getAllByRole('button', { name: /^Скачать/ }).map((row) => row.ariaLabel)).toEqual([
+      'Скачать spec.pdf',
+      'Скачать notes.txt',
+    ]);
+    expect(await network.comeBack()).toEqual([]);
+  });
+
+  it.each([
+    ['the first one fails first', [0, 1]],
+    ['the second one fails first', [1, 0]],
+  ])('keeps the order of two files that could not be detached: %s (UL-843)', async (_n, order) => {
+    const files = [
+      FILE_PDF,
+      FILE_TXT,
+      { ...FILE_TXT, id: `${FILE_TXT.id.slice(0, -1)}9`, name: 'z' },
+    ];
+    useTaskApi(files);
+    const user = userEvent.setup();
+    renderWithApi(view(), { locale: 'ru' });
+    const block = await findFilesBlock();
+    const rows = () =>
+      block.queryAllByRole('button', { name: /^Скачать/ }).map((row) => row.ariaLabel);
+    const all = ['Скачать spec.pdf', 'Скачать notes.txt', 'Скачать z'];
+    expect(rows()).toEqual(all);
+
+    const fail = new Map<string, () => void>();
+    server.use(
+      http.get(TASK_PATH, () => new Promise<never>(() => undefined)),
+      http.delete(`${FILES_PATH}/:fileId`, async ({ params }) => {
+        await new Promise<void>((resolve) => fail.set(String(params.fileId), resolve));
+        return HttpResponse.error();
+      }),
+    );
+    await user.click(block.getByRole('button', { name: 'Открепить spec.pdf' }));
+    await user.click(block.getByRole('button', { name: 'Открепить notes.txt' }));
+    await waitFor(() => {
+      expect(fail.size).toBe(2);
+    });
+    expect(rows()).toEqual(['Скачать z']);
+    for (const [step, index] of order.entries()) {
+      fail.get(files[index]!.id)!();
+      await waitFor(() => {
+        expect(rows()).toHaveLength(step + 2);
+      });
+    }
+    expect(rows()).toEqual(all);
+  });
+
+  it('puts a file back by the order of the last read, not of an earlier failure (UL-843)', async () => {
+    const late = { ...FILE_TXT, id: `${FILE_TXT.id.slice(0, -1)}9`, name: 'late.txt' };
+    // The answer about `late.txt` was slower than its attach: the card does not know it yet.
+    const api = useTaskApi([FILE_PDF, FILE_TXT]);
+    server.use(http.delete(`${FILES_PATH}/:fileId`, () => HttpResponse.error()));
+    const user = userEvent.setup();
+    renderWithApi(view(), { locale: 'ru' });
+    const block = await findFilesBlock();
+    const rows = () =>
+      block.queryAllByRole('button', { name: /^Скачать/ }).map((row) => row.ariaLabel);
+    api.files = [FILE_PDF, late, FILE_TXT];
+    await user.click(block.getByRole('button', { name: 'Открепить spec.pdf' }));
+    const all = ['Скачать spec.pdf', 'Скачать late.txt', 'Скачать notes.txt'];
+    await waitFor(() => {
+      expect(rows()).toEqual(all);
+    });
+
+    const held = holdAnswer(() => HttpResponse.error());
+    server.use(
+      http.get(TASK_PATH, () => new Promise<never>(() => undefined)),
+      http.delete(`${FILES_PATH}/:fileId`, held.handler),
+    );
+    await user.click(block.getByRole('button', { name: 'Открепить notes.txt' }));
+    await held.asked;
+    expect(rows()).toHaveLength(2);
+    held.answer();
+    await waitFor(() => {
+      expect(rows()).toHaveLength(3);
+    });
+    expect(rows()).toEqual(all);
+  });
+
+  it('puts a file back into its own task when another one is open by then (UL-843)', async () => {
+    const { queryClient, wrapper } = hookSetup();
+    const keyOf = (taskKey: string) => taskKeys.detail(SLUG, KEY, taskKey);
+    queryClient.setQueryData(keyOf('WEB-12'), { ...taskBody, files: [FILE_PDF] });
+    queryClient.setQueryData(keyOf('WEB-13'), { ...taskBody, key: 'WEB-13', files: [FILE_TXT] });
+    let fail: (() => void) | undefined;
+    server.use(
+      http.get('*', () => new Promise<never>(() => undefined)),
+      http.delete(`${FILES_PATH}/:fileId`, async () => {
+        await new Promise<void>((resolve) => {
+          fail = resolve;
+        });
+        return HttpResponse.error();
+      }),
+    );
+    const { result, rerender } = renderHook(
+      ({ taskKey }) => useTaskFiles({ workspaceSlug: SLUG, projectKey: KEY, taskKey }),
+      { wrapper, initialProps: { taskKey: 'WEB-12' } },
+    );
+    const filesOf = (taskKey: string) =>
+      queryClient.getQueryData<{ files: { id: string }[] }>(keyOf(taskKey))?.files.map((f) => f.id);
+    act(() => {
+      result.current.detach(FILE_PDF.id);
+    });
+    await waitFor(() => {
+      expect(fail).toBeDefined();
+    });
+    expect(filesOf('WEB-12')).toEqual([]);
+    rerender({ taskKey: 'WEB-13' });
+    fail?.();
+    await waitFor(() => {
+      expect(result.current.detachError).not.toBeNull();
+    });
+    expect(filesOf('WEB-12')).toEqual([FILE_PDF.id]);
+    expect(filesOf('WEB-13')).toEqual([FILE_TXT.id]);
+  });
+
+  it('sends one detach of a file at a time, also when a read brings its row back (UL-843)', async () => {
+    const { wrapper } = hookSetup();
+    const sent: string[] = [];
+    let isLost = true;
+    const held = holdAnswer(() =>
+      isLost ? HttpResponse.error() : new HttpResponse(null, { status: 204 }),
+    );
+    server.use(
+      http.delete('*/tasks/:taskKey/files/:fileId', ({ params }) => {
+        sent.push(`${String(params.taskKey)} ${String(params.fileId)}`);
+        return held.handler();
+      }),
+    );
+    const { result, rerender } = renderHook(
+      ({ taskKey }) => useTaskFiles({ workspaceSlug: SLUG, projectKey: KEY, taskKey }),
+      { wrapper, initialProps: { taskKey: 'WEB-12' } },
+    );
+    const detach = (fileId: string) => {
+      act(() => {
+        result.current.detach(fileId);
+      });
+    };
+    detach(FILE_PDF.id);
+    await held.asked;
+    detach(FILE_PDF.id);
+    detach(FILE_TXT.id);
+    rerender({ taskKey: 'WEB-13' });
+    detach(FILE_PDF.id);
+    const first = [`WEB-12 ${FILE_PDF.id}`, `WEB-12 ${FILE_TXT.id}`, `WEB-13 ${FILE_PDF.id}`];
+    await waitFor(() => {
+      expect(sent).toHaveLength(3);
+    });
+    expect(sent.toSorted()).toEqual(first.toSorted());
+
+    // Once it has failed, the file can be detached again.
+    held.answer();
+    await waitFor(() => {
+      expect(result.current.detachError).not.toBeNull();
+    });
+    isLost = false;
+    detach(FILE_PDF.id);
+    await waitFor(() => {
+      expect(sent).toHaveLength(4);
+    });
+  });
+
+  it('attaches a file that waited for the network to its own task (UL-843)', async () => {
+    const { wrapper } = hookSetup();
+    const attached = vi.fn();
+    const network = goOffline(server);
+    const { result, rerender } = renderHook(
+      ({ taskKey }) => useTaskFiles({ workspaceSlug: SLUG, projectKey: KEY, taskKey }),
+      {
+        wrapper,
+        initialProps: { taskKey: 'WEB-12' },
+      },
+    );
+    act(() => {
+      result.current.attach(FILE_TXT.id).then(attached, attached);
+    });
+    rerender({ taskKey: 'WEB-13' });
+    server.use(http.post('*/files', () => HttpResponse.json(FILE_TXT, { status: 201 })));
+    const sent: string[] = [];
+    const note = ({ request }: { request: Request }) => {
+      if (request.method === 'POST') sent.push(new URL(request.url).pathname);
+    };
+    server.events.on('request:start', note);
+    await network.comeBack();
+    await waitFor(() => {
+      expect(attached).toHaveBeenCalled();
+    });
+    server.events.removeListener('request:start', note);
+    expect(sent).toEqual([expect.stringMatching(/\/tasks\/WEB-12\/files$/)]);
+  });
+
+  it('does not list a file twice when a read has brought it back before the detach failed', async () => {
+    useTaskApi([FILE_PDF, FILE_TXT]);
+    const user = userEvent.setup();
+    const { queryClient } = renderWithApi(
+      <>
+        {view()}
+        <Toaster />
+      </>,
+      { locale: 'ru' },
+    );
+    const block = await findFilesBlock();
+    let fail: (() => void) | undefined;
+    server.use(
+      http.delete(`${FILES_PATH}/:fileId`, async () => {
+        await new Promise<void>((resolve) => {
+          fail = resolve;
+        });
+        return HttpResponse.error();
+      }),
+    );
+    await user.click(block.getByRole('button', { name: 'Открепить spec.pdf' }));
+    await waitFor(() => {
+      expect(fail).toBeDefined();
+    });
+    expect(block.queryByRole('button', { name: 'Скачать spec.pdf' })).not.toBeInTheDocument();
+    await queryClient.invalidateQueries();
+    expect(await block.findByRole('button', { name: 'Скачать spec.pdf' })).toBeInTheDocument();
+    // No later read may tidy up after a double row.
+    server.use(http.get(TASK_PATH, () => new Promise<never>(() => undefined)));
+    fail?.();
+
+    expect(
+      await screen.findByText('Проверьте подключение к сети и попробуйте ещё раз.'),
+    ).toBeInTheDocument();
+    expect(block.getAllByRole('button', { name: 'Скачать spec.pdf' })).toHaveLength(1);
   });
 
   it('uploads a picked file and attaches it to the task', async () => {
@@ -306,6 +566,47 @@ describe('TaskFiles', () => {
       expect(block.queryByRole('button', { name: 'Убрать b.txt' })).not.toBeInTheDocument();
     });
   });
+
+  it('holds the attach of a file uploaded just before the network was lost (UL-843)', async () => {
+    const api = useTaskApi();
+    const fileId = '00000000-0000-7000-8000-0000000000c4';
+    useTwoFileUpload({ 'notes.txt': fileId });
+    const attached = vi.fn();
+    let network: ReturnType<typeof goOffline> | undefined;
+    server.use(
+      http.post(FILES_PATH, async ({ request }) => {
+        const body = (await request.json()) as { fileId: string };
+        attached(body);
+        const file = { ...FILE_TXT, id: body.fileId };
+        api.files = [...api.files, file];
+        return HttpResponse.json(file, { status: 201 });
+      }),
+      http.post(
+        '*/api/files/:fileId/complete',
+        () => {
+          network = goOffline(server);
+          return undefined;
+        },
+        { once: true },
+      ),
+    );
+    const user = userEvent.setup();
+    renderWithApi(view(), { locale: 'ru' });
+    const block = await findFilesBlock();
+    const input = block.getByLabelText('Прикрепить файлы', { selector: 'input' });
+    await user.upload(input, new File(['x'.repeat(512)], 'notes.txt', { type: 'text/plain' }));
+    await waitFor(() => {
+      expect(network).toBeDefined();
+    });
+    // Longer than the attempts of an attach that is not held back (1 s and 2 s apart).
+    await new Promise((resolve) => setTimeout(resolve, 3_500));
+    expect(attached).not.toHaveBeenCalled();
+    expect(block.getByRole('button', { name: 'Убрать notes.txt' })).toBeInTheDocument();
+
+    await network?.comeBack();
+    expect(await block.findByRole('button', { name: 'Скачать notes.txt' })).toBeInTheDocument();
+    expect(attached.mock.calls).toEqual([[{ fileId }]]);
+  }, 10_000);
 
   it('retries the attach when the answer is lost to a server error', async () => {
     const api = useTaskApi();

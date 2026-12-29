@@ -40,6 +40,9 @@ Examples to follow: `features/save-decision`, `entities/message`, `_pages/projec
   `assertSessionStamp()` before it is sent; so does a mutation whose `onMutate` awaits
   (`noteSessionStamp` there, `assertNotedSession` in `mutationFn`).
 - Create a client only with `createQueryClient()`; ESLint rejects `new QueryClient`.
+- A mutation without a network fails at once (`networkMode: 'always'` in `createQueryClient`), so its
+  window can close; reads wait for the network. A mutation that should wait too sets
+  `networkMode: 'online'` with the reason (`use-task-checklist.ts`).
 - Handle errors with `hasApiStatus`, `getApiIssues`, `getApiErrorCode` and `useApiErrorText`.
   Show each validation issue next to its field and a general message for everything else.
   `message` in an error body is only an English fallback.

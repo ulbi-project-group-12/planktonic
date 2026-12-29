@@ -11,7 +11,7 @@ import {
 } from '@app/contracts';
 import { createQueryClient, getSocket } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
-import { renderWithApi } from '@/shared/lib/testing';
+import { goOffline, renderWithApi } from '@/shared/lib/testing';
 import { applyReply, applyThreadRoot, catchUpThread, threadQueryKey } from '../model/thread';
 import { resetComposerDrafts } from '../model/composer-drafts';
 import { ThreadPanel } from './thread-panel';
@@ -992,6 +992,32 @@ describe('ThreadPanel: after a refusal (UL-344)', () => {
     await screen.findByText('reply 1');
 
     expect((await openDialog()).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says at once that a reply was not deleted without a network, and closes (UL-843)', async () => {
+    server.use(
+      http.get('*/api/auth/me', () =>
+        HttpResponse.json({ id: AUTHOR, name: 'Boris', email: 'b@example.com' }),
+      ),
+      http.get(REPLIES, () => HttpResponse.json(threadPage([1]))),
+    );
+    const user = userEvent.setup();
+    renderWithApi(panel(null));
+    const row = (await screen.findByText('reply 1')).closest('article')!;
+    await user.hover(row);
+    await user.click(await within(row).findByRole('button', { name: 'Message actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Delete message' }));
+    const network = goOffline(server);
+    await user.click(dialog.getByRole('button', { name: 'Delete' }));
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent("Couldn't delete the message.");
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Delete message' })).not.toBeInTheDocument();
+    });
+    expect(await network.comeBack()).toEqual([]);
+    expect(screen.getByText('reply 1')).toBeInTheDocument();
   });
 
   it('shows no rows on a reopen until the new read has answered', async () => {

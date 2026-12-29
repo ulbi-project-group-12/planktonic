@@ -1,11 +1,10 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { onlineManager } from '@tanstack/react-query';
 import { HttpResponse, http } from 'msw';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { server } from '@/shared/api-mocks-node';
 import { sessionStore } from '@/shared/api';
-import { renderWithApi } from '@/shared/lib/testing';
+import { goOffline, renderWithApi } from '@/shared/lib/testing';
 import { TaskView } from './task-view';
 
 const SLUG = 'task-blocked';
@@ -61,10 +60,6 @@ const openDialog = async (name = 'Mark as blocked') => {
 describe('blocking a task in the card (UL-304)', () => {
   beforeEach(() => {
     sessionStore.setState({ accessToken: undefined });
-  });
-
-  afterEach(() => {
-    onlineManager.setOnline(true);
   });
 
   it('blocks through the dialog with one trimmed request, even on a double click', async () => {
@@ -159,22 +154,19 @@ describe('blocking a task in the card (UL-304)', () => {
     expect(patches[1]).toEqual({ version: 4, blockedReason: 'Waiting for the API' });
   });
 
-  it('closes the dialog at once while offline and sends the reason back online', async () => {
+  it('fails at once without a network, keeps the reason and sends it only on Retry (UL-843)', async () => {
     const patches = useTaskApi();
     renderWithApi(view);
-
-    const field = await openDialog();
-    await userEvent.type(field, 'Waiting for the API');
-    onlineManager.setOnline(false);
+    await userEvent.type(await openDialog(), 'Waiting for the API');
+    const network = goOffline(server);
     await userEvent.click(screen.getByRole('button', { name: 'Block' }));
 
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    });
-    expect(screen.getByText('Saving…')).toBeInTheDocument();
-    expect(patches).toEqual([]);
-
-    onlineManager.setOnline(true);
+    expect(await screen.findByText("Couldn't save the blocked reason")).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(await network.comeBack()).toEqual([]);
+    expect(await openDialog()).toHaveValue('Waiting for the API');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     await waitFor(() => {
       expect(patches).toEqual([{ version: 4, blockedReason: 'Waiting for the API' }]);
     });
