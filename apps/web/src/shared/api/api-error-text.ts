@@ -2,8 +2,8 @@ import type { ErrorParams } from '@app/contracts';
 import { onlineManager } from '@tanstack/react-query';
 import { useTranslations } from 'next-intl';
 import { useCallback } from 'react';
-import { getApiErrorCode, isApiError } from './errors';
-import { SessionRefreshError } from './http-client';
+import { getApiErrorCode } from './errors';
+import { NetworkError, SessionRefreshError } from './http-client';
 
 /** Anything that names an api error: a whole error body or one of its `issues`. */
 export interface ApiErrorSource {
@@ -17,8 +17,8 @@ export interface ApiErrorSource {
  * Turns an api error code (UL-452) into text in the interface language. `source` is an
  * `ApiErrorSource` (an issue, a body) or a whole `ApiError`: `workspace.not_found` is looked up
  * as `errors.api.workspace.not_found`, `params` fill its `{placeholders}`. A code the catalogs do
- * not know yet falls back to the api's English `message`, then to `fallback`. An error that is not an
- * answer of the api (no network, no answer in time) asks to check the connection.
+ * not know yet falls back to the api's English `message`, then to `fallback`. When the api
+ * has not answered (no network, no answer in time), the text asks to check the connection.
  *
  * ```tsx
  * const errorText = useApiErrorText();
@@ -45,10 +45,16 @@ export function useApiErrorText() {
   );
 }
 
-/** While online, a session that could not be refreshed was mostly the server's doing, not the network's. */
+/**
+ * The api has not answered: the network failed or the time ran out. Any other local error, such as an
+ * answer that cannot be read, says nothing about the connection.
+ */
 function isUnanswered(source: unknown): boolean {
-  if (!(source instanceof Error) || isApiError(source)) return false;
-  return !(source instanceof SessionRefreshError && onlineManager.isOnline());
+  if (!(source instanceof Error)) return false;
+  // While online this is mostly the server's doing, not the network's.
+  if (source instanceof SessionRefreshError) return !onlineManager.isOnline();
+  // By name: a caller with a time limit of its own has an error of its own.
+  return source instanceof NetworkError || source.name === 'TimeoutError';
 }
 
 function isSource(value: unknown): value is ApiErrorSource {

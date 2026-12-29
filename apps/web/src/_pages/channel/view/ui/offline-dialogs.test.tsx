@@ -7,6 +7,7 @@ import { server } from '@/shared/api-mocks-node';
 import { goOffline, renderWithApi } from '@/shared/lib/testing';
 import { Toaster } from '@/shared/ui/toast';
 import { resetComposerDrafts } from '../model/composer-drafts';
+import { toLocalInputValue } from '../model/scheduled-messages';
 import { ChannelLeaveDialog } from './channel-leave-dialog';
 import { MessageDeleteDialog } from './message-delete-dialog';
 import { ScheduledMessagesPanel } from './scheduled-messages-panel';
@@ -114,7 +115,8 @@ describe('a window of the channel confirmed without a network (UL-843)', () => {
       const dialog = within(await screen.findByRole('dialog', { name: 'Reschedule message' }));
       const time = dialog.getByLabelText('Send date and time');
       await user.clear(time);
-      await user.type(time, '2027-03-05T18:30');
+      const chosen = toLocalInputValue(new Date(Date.now() + 48 * 60 * 60 * 1000));
+      await user.type(time, chosen);
       const network = goOffline(server);
       await user.click(dialog.getByRole('button', { name: 'Reschedule' }));
 
@@ -122,7 +124,7 @@ describe('a window of the channel confirmed without a network (UL-843)', () => {
         expect(time).toHaveAccessibleDescription(expect.stringContaining(NETWORK));
         expect(dialog.getByRole('button', { name: 'Cancel' })).toBeEnabled();
       });
-      expect(time).toHaveValue('2027-03-05T18:30');
+      expect(time).toHaveValue(chosen);
       await user.click(dialog.getByRole('button', { name: 'Cancel' }));
       await waitFor(() => {
         expect(

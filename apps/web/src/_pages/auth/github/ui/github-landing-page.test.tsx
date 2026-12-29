@@ -4,7 +4,7 @@ import { HttpResponse, http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearSignedOutFlag, sessionStore, setAccessTokenProvider } from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
-import { renderWithApi } from '@/shared/lib/testing';
+import { goOffline, renderWithApi } from '@/shared/lib/testing';
 import { GithubLandingPage } from './github-landing-page';
 
 const push = vi.fn();
@@ -49,6 +49,24 @@ describe('GithubLandingPage', () => {
     });
     expect(complete).toHaveBeenCalledTimes(1);
     expect(sessionStore.getState().accessToken).toBe('github-access-token');
+  });
+
+  it('holds the ticket while there is no network and signs in when it is back (UL-843)', async () => {
+    server.use(
+      http.post('*/api/auth/github/complete', () => HttpResponse.json({ accessToken: 'tok' })),
+    );
+    const network = goOffline(server);
+    openPage(`#ticket=${TICKET}`);
+    renderWithApi(<GithubLandingPage next="/invite/abc" />, { locale: 'en' });
+    // Long enough for a request that is not held back to fail.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+
+    expect(await network.comeBack()).toEqual(['POST /api/auth/github/complete']);
+    await waitFor(() => {
+      expect(push).toHaveBeenCalled();
+    });
+    expect(sessionStore.getState().accessToken).toBe('tok');
   });
 
   it('spends the ticket once even in StrictMode', async () => {

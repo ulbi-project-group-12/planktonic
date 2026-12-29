@@ -23,10 +23,15 @@ const EMPTY: ReadonlySet<string> = new Set();
 
 /** The ids of the channel's messages the user saved; empty while loading or on an error. */
 export function useSavedMessageIds(channelId: string): ReadonlySet<string> {
+  const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: getSavedMessageListInChannelQueryKey(channelId),
-    queryFn: ({ signal }) =>
-      savedMessageListInChannel(channelId, { signal }) as Promise<ChannelSavedMessageIdsResponse>,
+    queryFn: async ({ signal }) => {
+      const session = getSessionStamp();
+      const read = await savedMessageListInChannel(channelId, { signal });
+      noteServerMarks(queryClient, session, channelId, read.messageIds);
+      return read;
+    },
     // No socket event carries a save (it is personal): returning to the tab is the sync, so it
     // refetches every time, also within the client's default staleTime.
     refetchOnWindowFocus: 'always',
@@ -44,7 +49,9 @@ function setSaved(
   queryClient.setQueryData<ChannelSavedMessageIdsResponse>(
     getSavedMessageListInChannelQueryKey(channelId),
     (current) => {
-      const ids = (current?.messageIds ?? []).filter((id) => id !== messageId);
+      // The list has gone from the cache: a new one would claim the channel has no other saves.
+      if (current === undefined) return undefined;
+      const ids = current.messageIds.filter((id) => id !== messageId);
       return { messageIds: saved ? [messageId, ...ids] : ids };
     },
   );
@@ -77,6 +84,7 @@ function inOrder<T>(queryClient: QueryClient, key: string, request: () => Promis
 
 /** The toggles of one message still on their way. */
 interface PendingMark {
+  session: string;
   count: number;
   /** What the server holds as far as is known: the mark to show if the last toggle fails. */
   confirmed: boolean;
@@ -92,6 +100,19 @@ function pendingMarksOf(queryClient: QueryClient): Map<string, PendingMark> {
     pendingMarks.set(queryClient, marks);
   }
   return marks;
+}
+
+/** A read is newer than what the toggles on their way started from. */
+function noteServerMarks(
+  queryClient: QueryClient,
+  session: string,
+  channelId: string,
+  messageIds: readonly string[],
+): void {
+  for (const mark of pendingMarksOf(queryClient).values()) {
+    if (mark.session !== session || mark.last.channelId !== channelId) continue;
+    mark.confirmed = messageIds.includes(mark.last.messageId);
+  }
 }
 
 export interface SaveToggle {
@@ -131,6 +152,7 @@ export function useToggleSavedMessage() {
       const marks = pendingMarksOf(queryClient);
       const markKey = `${session}:${channelId}:${messageId}`;
       const mark = marks.get(markKey) ?? {
+        session,
         count: 0,
         confirmed: cached.messageIds.includes(messageId),
         last: variables,

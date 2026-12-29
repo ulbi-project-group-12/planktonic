@@ -156,7 +156,7 @@ describe('several toggles without a network (UL-843)', () => {
     const read = (messageIds: string[]) => {
       queryClient.setQueryData(key, { messageIds });
     };
-    return { toggle, marks, read };
+    return { toggle, marks, read, queryClient };
   };
 
   it.each([
@@ -234,6 +234,60 @@ describe('several toggles without a network (UL-843)', () => {
     expect(marks()).toEqual([SAVED, OTHER]);
     held.answer();
     await last;
+  });
+
+  it('goes back to what a read between two toggles has shown', async () => {
+    let saved = [SAVED];
+    const list = vi.fn((): Response => HttpResponse.json({ messageIds: saved }));
+    const put = holdAnswer(() => HttpResponse.error());
+    const removal = holdAnswer(() => HttpResponse.error());
+    server.use(
+      http.get(`*/api/channels/${CHANNEL}/saved-messages`, list),
+      http.put(`*/api/channels/${CHANNEL}/messages/${OTHER}/saved`, put.handler),
+      http.delete(`*/api/channels/${CHANNEL}/messages/${OTHER}/saved`, removal.handler),
+    );
+    const { wrapper, queryClient } = wrapperWith();
+    const key = getSavedMessageListInChannelQueryKey(CHANNEL);
+    const { result } = renderHook(
+      () => ({ ids: useSavedMessageIds(CHANNEL), toggle: useToggleSavedMessage() }),
+      { wrapper },
+    );
+    await waitFor(() => {
+      expect(result.current.ids.has(SAVED)).toBe(true);
+    });
+    const toggle = (isSaved: boolean) =>
+      result.current.toggle.mutateAsync({ channelId: CHANNEL, messageId: OTHER, saved: isSaved });
+    const first = expect(toggle(true)).rejects.toThrow();
+    await put.asked;
+    // Another tab has saved it, and this one gets the focus.
+    saved = [OTHER, SAVED];
+    await act(() => queryClient.refetchQueries({ queryKey: key }));
+
+    const second = expect(toggle(false)).rejects.toThrow();
+    await waitFor(() => {
+      expect(result.current.ids.has(OTHER)).toBe(false);
+    });
+    list.mockImplementation(() => HttpResponse.error());
+    put.answer();
+    await first;
+    await removal.asked;
+    removal.answer();
+    await second;
+    await waitFor(() => {
+      expect(result.current.ids.has(OTHER)).toBe(true);
+    });
+  });
+
+  it('makes up no list when it has left the cache before the failure', async () => {
+    const { toggle, queryClient } = setup();
+    const held = holdAnswer(() => HttpResponse.error());
+    server.use(http.put(`*/api/channels/${CHANNEL}/messages/${OTHER}/saved`, held.handler));
+    const failed = expect(toggle(OTHER, true)).rejects.toThrow();
+    await held.asked;
+    queryClient.removeQueries();
+    held.answer();
+    await failed;
+    expect(queryClient.getQueryData(getSavedMessageListInChannelQueryKey(CHANNEL))).toBeUndefined();
   });
 
   it('goes back to what a later read has shown, not to the mark before an older failure', async () => {

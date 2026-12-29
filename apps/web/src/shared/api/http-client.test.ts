@@ -15,6 +15,7 @@ import { refreshAccessToken, sessionStore, signIn, signOut } from './session';
 import {
   ApiError,
   apiFetch,
+  NetworkError,
   REQUEST_TIMEOUT_MS,
   RequestTimeoutError,
   setAccessTokenProvider,
@@ -457,13 +458,23 @@ describe('generated registration mutation', () => {
   });
 
   it.each([
-    ['a network error', new TypeError('Failed to fetch')],
     ['an AbortError', new DOMException('The operation was aborted', 'AbortError')],
     ['a custom abort reason', 'cancelled by caller'],
   ])('preserves %s', async (_, error) => {
     vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(error);
 
     await expect(mutation()).rejects.toBe(error);
+  });
+
+  it('tells a network failure by its class, in any wording of a browser', async () => {
+    const error = new TypeError('Load failed');
+    vi.spyOn(globalThis, 'fetch').mockRejectedValueOnce(error);
+
+    const pending = mutation();
+    await expect(pending).rejects.toBeInstanceOf(NetworkError);
+    // Queries retry a `TypeError`.
+    await expect(pending).rejects.toBeInstanceOf(TypeError);
+    await expect(pending).rejects.toMatchObject({ message: 'Load failed', cause: error });
   });
 
   const headerCases: { name: string; headers: HeadersInit; contentType: string }[] = [

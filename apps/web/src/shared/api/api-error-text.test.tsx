@@ -1,13 +1,21 @@
 import { ERROR_CODES } from '@app/contracts';
 import { onlineManager } from '@tanstack/react-query';
 import { renderHook } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
 import type { ReactNode } from 'react';
-import { describe, expect, it, onTestFinished } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { server } from '@/shared/api-mocks-node';
 import type { Locale } from '../i18n';
 import { messages } from '../i18n/messages';
 import { IntlTestProvider } from '../lib/testing';
 import { useApiErrorText } from './api-error-text';
-import { ApiError, RequestTimeoutError, SessionRefreshError } from './http-client';
+import {
+  ApiError,
+  apiFetch,
+  NetworkError,
+  RequestTimeoutError,
+  SessionRefreshError,
+} from './http-client';
 
 const SERVER_FAILED = 'The server answered with an error. Try again a little later.';
 
@@ -59,11 +67,14 @@ describe('useApiErrorText', () => {
   it('asks to check the connection when the api has not answered', () => {
     const t = errorText('en');
     const network = 'Check your internet connection and try again.';
-    expect(t(new TypeError('Failed to fetch'))).toBe(network);
+    expect(t(new NetworkError('Failed to fetch'))).toBe(network);
     expect(t(new RequestTimeoutError(), 'project.create_forbidden')).toBe(network);
-    expect(errorText('ru')(new TypeError('Failed to fetch'))).toBe(
+    expect(errorText('ru')(new NetworkError('Failed to fetch'))).toBe(
       'Проверьте подключение к сети и попробуйте ещё раз.',
     );
+
+    const ownLimit = Object.assign(new Error('Send timed out'), { name: 'TimeoutError' });
+    expect(t(ownLimit)).toBe(network);
 
     // The refresh of the session got no usable answer: the network is to blame only when offline.
     expect(t(new SessionRefreshError())).toBe(SERVER_FAILED);
@@ -72,5 +83,37 @@ describe('useApiErrorText', () => {
     });
     onlineManager.setOnline(false);
     expect(t(new SessionRefreshError())).toBe(network);
+  });
+
+  describe('of a request through apiFetch', () => {
+    const failureOf = async (answer: () => Response) => {
+      server.use(http.post('*/api/things', answer));
+      return apiFetch('/api/things', { method: 'POST' }).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    };
+
+    it.each([
+      ['no answer', () => HttpResponse.error(), 'Check your internet connection and try again.'],
+      ['an answer that cannot be read', () => new HttpResponse('{"id":'), SERVER_FAILED],
+    ])('%s', async (_name, answer, text) => {
+      expect(errorText('en')(await failureOf(answer))).toBe(text);
+    });
+
+    it('a body cut off on the way', async () => {
+      const response = new Response('{}');
+      vi.spyOn(response, 'text').mockRejectedValue(new TypeError('network error'));
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(response);
+      onTestFinished(() => {
+        vi.restoreAllMocks();
+      });
+      const error: unknown = await apiFetch('/api/things').catch((caught: unknown) => caught);
+      expect(errorText('en')(error)).toBe('Check your internet connection and try again.');
+    });
+
+    it('a mistake in our own code', () => {
+      expect(errorText('en')(new TypeError('x is not a function'))).toBe(SERVER_FAILED);
+    });
   });
 });

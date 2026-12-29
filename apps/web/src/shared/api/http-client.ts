@@ -30,6 +30,19 @@ export class SessionRefreshError extends Error {
   }
 }
 
+/**
+ * The request or its answer was lost on the way. `fetch` tells it with a `TypeError`, in words of its
+ * own in every browser, and a mistake in our code throws a `TypeError` too: the class tells the two
+ * apart. Whether the server got the request is not known.
+ */
+export class NetworkError extends TypeError {
+  override name = 'NetworkError';
+}
+
+function lostOnTheWay(error: unknown): unknown {
+  return error instanceof TypeError ? new NetworkError(error.message, { cause: error }) : error;
+}
+
 /** No answer within the request's time limit. Not an abort by the caller, and not being offline. */
 export class RequestTimeoutError extends Error {
   constructor() {
@@ -243,13 +256,19 @@ export async function apiFetch<T>(
     // Each attempt has the whole limit; waiting for the token refresh between them does not count,
     // it is a request with its own.
     const { response, text } = await withTimeLimit(options.signal, timeoutMs, async (signal) => {
-      const answer = await fetch(href, { ...options, headers, credentials: 'same-origin', signal });
+      let answer: Response;
+      try {
+        answer = await fetch(href, { ...options, headers, credentials: 'same-origin', signal });
+      } catch (error) {
+        throw lostOnTheWay(error);
+      }
       const body = await answer.text().catch((error: unknown) => {
         // The status of a refusal is known even if its body is cut off or late, and it decides what
         // happens next: a refresh, the end of the session, the drop of what a 403 or 404 closed.
         // Not so at sign-in, whose 401 names the second factor in the body, nor for a caller that
         // has left.
-        if (answer.ok || SIGN_IN_URLS.has(url) || options.signal?.aborted) throw error;
+        if (answer.ok || SIGN_IN_URLS.has(url) || options.signal?.aborted)
+          throw lostOnTheWay(error);
         return '';
       });
       return { response: answer, text: body };

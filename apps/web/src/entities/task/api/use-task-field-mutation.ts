@@ -12,7 +12,7 @@ import {
   TaskVersionConflictResponseSchema,
   type UpdateTaskRequest,
 } from '@app/contracts';
-import { hasApiStatus, isApiError, taskUpdate } from '@/shared/api';
+import { hasApiStatus, isApiError, NetworkError, taskUpdate } from '@/shared/api';
 import { asCurrentConflict } from '../model/conflict-body';
 import { keepHidden } from '../model/source-access';
 import type { TaskFieldConfig, TaskPatchKey, TaskPatchValue } from '../model/task-fields';
@@ -71,10 +71,9 @@ function isRetryable(error: unknown): boolean {
 }
 
 /** The browser is offline: the request was not even sent. */
-class NotSentError extends Error {
+class NotSentError extends NetworkError {
   constructor() {
     super('No network: the save was not sent');
-    this.name = 'NotSentError';
   }
 }
 

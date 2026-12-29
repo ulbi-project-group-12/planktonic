@@ -2,7 +2,13 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { clearSignedOutFlag, ensurePushBinding, sessionStore } from '@/shared/api';
+import {
+  clearSignedOutFlag,
+  createQueryClient,
+  ensurePushBinding,
+  getPushConfigQueryKey,
+  sessionStore,
+} from '@/shared/api';
 import { server } from '@/shared/api-mocks-node';
 import { goOffline, renderWithApi } from '@/shared/lib/testing';
 import { Toaster } from '@/shared/ui/toast';
@@ -19,7 +25,8 @@ const browser = vi.hoisted(
 
 vi.mock('../model/browser-push', () => ({
   pushSupport: () => browser.support,
-  currentBrowserSubscription: () => Promise.resolve(browser.subscribed ? {} : null),
+  currentBrowserSubscription: () =>
+    Promise.resolve(browser.subscribed ? { endpoint: 'https://push.example/abc' } : null),
   subscribeBrowser: vi.fn(() => {
     browser.subscribed = true;
     return Promise.resolve({
@@ -153,6 +160,56 @@ describe('PushSettingsSection', () => {
           body: { endpoint: 'https://push.example/abc', keys: { p256dh: 'p', auth: 'a' } },
         },
       ]);
+    });
+  });
+
+  describe('opened without a network, with the settings already read (UL-843)', () => {
+    const PUT = 'PUT /api/push/subscriptions';
+    const openOffline = async () => {
+      browser.subscribed = true;
+      const queryClient = createQueryClient({ retry: false });
+      queryClient.setQueryData(getPushConfigQueryKey(), { publicKey: 'AQID' });
+      vi.mocked(subscribeBrowser).mockClear();
+      const network = goOffline(server);
+      renderWithApi(<PushSettingsSection />, { queryClient });
+      await waitFor(() => {
+        expect(subscribeBrowser).toHaveBeenCalledOnce();
+      });
+      return network;
+    };
+
+    it('tells the api about the subscription when the network is back', async () => {
+      const network = await openOffline();
+      expect(await network.comeBack()).toEqual([PUT]);
+      expect(calls).toHaveLength(1);
+    });
+
+    it('does not bind a browser that has been turned off meanwhile', async () => {
+      const network = await openOffline();
+      await userEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
+      await screen.findByRole('button', { name: 'Turn on' });
+      expect(await network.comeBack()).toEqual([]);
+    });
+
+    it('does not bind the browser to the next account', async () => {
+      startTestSession();
+      const network = await openOffline();
+      await leaveFromAnotherTab();
+      sessionStore.setState({ accessToken: 'token-of-the-next-account' });
+      expect(await network.comeBack()).toEqual([]);
+    });
+
+    it('fails at once on a press of Turn on', async () => {
+      const network = goOffline(server);
+      const queryClient = createQueryClient({ retry: false });
+      queryClient.setQueryData(getPushConfigQueryKey(), { publicKey: 'AQID' });
+      renderWithApi(<PushSettingsSection />, { queryClient });
+      await userEvent.click(await screen.findByRole('button', { name: 'Turn on' }));
+      await waitFor(() => {
+        expect(browser.subscribed).toBe(false);
+        expect(screen.getByRole('button', { name: 'Turn on' })).toBeEnabled();
+      });
+      expect(await network.comeBack()).toEqual([]);
     });
   });
 

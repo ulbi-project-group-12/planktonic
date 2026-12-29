@@ -49,6 +49,7 @@ export {
 export {
   ApiError,
   apiFetch,
+  NetworkError,
   RequestTimeoutError,
   SessionRefreshError,
   setAccessTokenProvider,

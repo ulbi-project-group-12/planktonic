@@ -120,7 +120,8 @@ then signs in in the same tab, gets drafts of their own. The stand shows the AI 
 assistant with a route. A web server reused by `E2E_REUSE_SERVERS` needs that variable too.
 
 `tests/offline-dialog.spec.ts` covers a window confirmed without a network (UL-843): leaving a channel
-fails at once, the window closes, and nothing is sent when the network is back.
+shows an error at once, Cancel closes the window, and no request to leave goes out when the network
+is back: the member is still in the channel after a reload.
 
 `tests/session-refresh-outage.spec.ts` covers two tabs of one account whose access tokens ran out
 while the refresh answers 503 (UL-940): pages and typed text stay, a message goes out once, when the
