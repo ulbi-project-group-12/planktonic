@@ -2,6 +2,8 @@ import { z } from 'zod';
 import type { AiChatMessage } from '../ai-provider.js';
 import type { AiSourceDoc } from '../sources/ai-message-sources.js';
 import { asData, clipData, numberSources } from '../sources/ai-source-prompt.js';
+import { notEnoughEn } from './messages/en/qa.js';
+import { notEnoughRu } from './messages/ru/qa.js';
 
 /** The messages one answer reads at most. */
 export const AI_QA_MAX_SOURCES = 120;
@@ -15,8 +17,14 @@ export const AI_QA_MAX_CHARS = 20_000;
 /** One text of a source: a long message must not take the place of the others. */
 export const AI_QA_MAX_TEXT_CHARS = 2_000;
 
-/** What is stored when no source holds an answer. */
-export const AI_NOT_ENOUGH_TEXT = 'Not enough information in the data available to you.';
+/** What is stored when the data the author may read does not answer, in the author's language. */
+export const AI_NOT_ENOUGH_TEXT = { en: notEnoughEn, ru: notEnoughRu } as const;
+
+/**
+ * A chunk farther than this cosine distance from the question (orthogonal or worse) does not go to
+ * the model. A first value: UL-400 measures the real one.
+ */
+export const AI_QA_MAX_DISTANCE = 1;
 
 /**
  * What the model is asked to return. Loose on purpose: some models send `"3"` for 3, and one odd
@@ -39,7 +47,7 @@ Rules:
 - answer: a short answer in Markdown, in the language of the question. After each statement put the ids of its sources, one number in each pair of brackets: [1][2]. Write no links and no images.
 - When the sources disagree, say so; the later message usually holds the current state.
 - citations: the ids of all the sources the answer uses.
-- sufficient: false when the sources do not answer the question; say then in one sentence what is missing.`;
+- sufficient: false when the sources do not answer the question; leave answer and citations empty then.`;
 
 /** The prompt of one question and what its answer may refer to. */
 export function buildQaPrompt(question: string, docs: readonly AiSourceDoc[]) {

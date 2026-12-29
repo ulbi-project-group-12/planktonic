@@ -26,7 +26,12 @@ import type { AiRetrievalRequest, AiRetrievalService } from '../retrieval/ai-ret
 import * as answerText from '../sources/ai-answer-text.js';
 import { AiMessageSources } from '../sources/ai-message-sources.js';
 import { QaHandler } from './qa.handler.js';
-import { AI_NOT_ENOUGH_TEXT, AI_QA_MAX_CHARS, AI_QA_MAX_SOURCES } from './qa.prompt.js';
+import {
+  AI_NOT_ENOUGH_TEXT,
+  AI_QA_MAX_CHARS,
+  AI_QA_MAX_DISTANCE,
+  AI_QA_MAX_SOURCES,
+} from './qa.prompt.js';
 
 type Row = Awaited<ReturnType<AiSourcesRepository['findSourceMessages']>>[number];
 
@@ -40,8 +45,13 @@ const row = (n: number, bodyText: string, channelId = 'c1'): Row => ({
   author: { name: 'Anna' },
   channel: { name: 'general', projectId: 'p1' },
 });
-const hit = (...numbers: number[]) =>
-  ({ sourceType: 'CHANNEL_WINDOW', messageIds: numbers.map(id) }) as unknown as AiRetrievalHit;
+const hitAt = (distance: number | null, ...numbers: number[]) =>
+  ({
+    sourceType: 'CHANNEL_WINDOW',
+    messageIds: numbers.map(id),
+    distance,
+  }) as unknown as AiRetrievalHit;
+const hit = (...numbers: number[]) => hitAt(0.5, ...numbers);
 
 const request = {
   id: 'request-1',
@@ -56,7 +66,7 @@ const request = {
 } as unknown as AiRequestRow;
 
 const NOT_ENOUGH = {
-  result: { text: AI_NOT_ENOUGH_TEXT, sufficient: false, citations: [] },
+  result: { text: AI_NOT_ENOUGH_TEXT.en, sufficient: false, citations: [] },
   readScope: { channelIds: [], projectIds: [] },
 };
 const cited = (n: number, message = n) => ({
@@ -70,7 +80,8 @@ function setup({
   rows = [row(1, 'It is small'), row(2, 'And fast')],
   hits = [hit(...Array.from(rows, (_row, index) => index + 1))],
   answer = { answer: 'Because [1].', citations: [1], sufficient: true },
-}: { rows?: Row[]; hits?: AiRetrievalHit[]; answer?: object } = {}) {
+  locale = null,
+}: { rows?: Row[]; hits?: AiRetrievalHit[]; answer?: object; locale?: string | null } = {}) {
   /** What the database and the access rules say now. */
   const now = { rows, channels: ['c1', 'c2'] };
   const search = vi.fn<(request: AiRetrievalRequest) => Promise<AiRetrievalHit[]>>(
@@ -85,10 +96,11 @@ function setup({
         now.rows.filter((one) => channelIds.includes(one.channelId) && ids.includes(one.id)),
       ),
   );
-  const sources = new AiMessageSources(
-    { findSourceMessages } as unknown as AiSourcesRepository,
-    { listReadableChannelIds: () => Promise.resolve(now.channels) } as unknown as AccessService,
-  );
+  const findUserLocale = vi.fn<AiSourcesRepository['findUserLocale']>().mockResolvedValue(locale);
+  const repository = { findSourceMessages, findUserLocale } as unknown as AiSourcesRepository;
+  const sources = new AiMessageSources(repository, {
+    listReadableChannelIds: () => Promise.resolve(now.channels),
+  } as unknown as AccessService);
   /** The user messages that left the server. */
   const sent: string[] = [];
   /** One step for each model asked: its answer, or what it throws after it was asked. */
@@ -123,6 +135,7 @@ function setup({
     { search, confirmReadable } as unknown as AiRetrievalService,
     sources,
     chain,
+    repository,
   );
   const controller = new AbortController();
   const confirmAccess = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
@@ -140,6 +153,7 @@ function setup({
     search,
     confirmReadable,
     findSourceMessages,
+    findUserLocale,
     sent,
     script,
     chat,
@@ -287,6 +301,99 @@ describe('QaHandler: not enough', () => {
       tokensOut: 0,
       unmetered: true,
     });
+  });
+
+  it('asks no model when every hit is farther than the threshold', async () => {
+    const hits = [hitAt(AI_QA_MAX_DISTANCE + 0.001, 1), hitAt(2, 2)];
+    const { run, chat, findSourceMessages } = setup({ hits });
+
+    expect(await run()).toEqual({ ...NOT_ENOUGH, model: null, tokensIn: 0, tokensOut: 0 });
+    expect(chat).not.toHaveBeenCalled();
+    expect(findSourceMessages).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a hit exactly at the threshold', AI_QA_MAX_DISTANCE],
+    ['a text-only hit, which has no distance', null],
+  ])('keeps %s among farther ones', async (_name, distance) => {
+    const { run, sent } = setup({ hits: [hitAt(2, 1), hitAt(distance, 2)] });
+
+    await run();
+    expect(sent[0]).toContain('And fast');
+    expect(sent[0]).not.toContain('It is small');
+  });
+
+  it('reads a message that a near and a far hit hold', async () => {
+    const { run, sent } = setup({ hits: [hitAt(2, 1, 2), hitAt(0.2, 1)] });
+
+    await run();
+    expect(sent[0]).toContain('It is small');
+    expect(sent[0]).not.toContain('And fast');
+  });
+
+  it.each([
+    [
+      'the model says the sources do not answer',
+      { answer: 'Maybe it is cheap [1].', citations: [1], sufficient: false },
+    ],
+    ['no source is named', { answer: 'It is cheap.', citations: [], sufficient: true }],
+    [
+      'no named source is one of the prompt',
+      { answer: 'It is cheap [9].', citations: [9, 'x'], sufficient: true },
+    ],
+    ['only code holds a number', { answer: 'Take `list[1]`.', citations: [], sufficient: true }],
+  ])('is the result when %s, with the tokens of the call', async (_name, answer) => {
+    const { run } = setup({ answer });
+
+    expect(await run()).toEqual({ ...NOT_ENOUGH, model: 'one', tokensIn: 10, tokensOut: 5 });
+  });
+
+  it('is the result when the second model of the chain does not know, with both calls', async () => {
+    const { run, script } = setup({
+      answer: { answer: 'No idea [1].', citations: [1], sufficient: false },
+    });
+    script.unshift(new AiResponseInvalidError('not_json', 'one', 7, 3));
+
+    expect(await run()).toEqual({ ...NOT_ENOUGH, model: 'two', tokensIn: 17, tokensOut: 8 });
+  });
+
+  it('keeps that the tokens are not all counted', async () => {
+    const { run, chat } = setup();
+    chat.mockImplementationOnce(async (call) => {
+      await call.beforeSend?.();
+      return {
+        data: { answer: '', citations: [], sufficient: false },
+        model: 'one',
+        tokensIn: 10,
+        tokensOut: 0,
+        unmetered: true,
+      };
+    });
+
+    expect(await run()).toMatchObject({ ...NOT_ENOUGH, tokensIn: 10, unmetered: true });
+  });
+
+  it.each([
+    ['ru', 'Why this library?', 'ru'],
+    ['en', '\u041F\u043E\u0447\u0435\u043C\u0443?', 'en'],
+    [null, 'Why \u044D\u0442\u0430 library?', 'ru'],
+    [null, 'Why this library?', 'en'],
+    [null, '42 \u2014 ?! \u{1F600}', 'en'],
+    ['de', '\u041F\u043E\u0447\u0435\u043C\u0443?', 'ru'],
+  ] as const)('speaks the language of an account with %s, asked %j: %s', async (...row) => {
+    const [locale, question, language] = row;
+    const { run, findUserLocale } = setup({ hits: [], locale });
+
+    expect((await run({ question })).result.text).toBe(AI_NOT_ENOUGH_TEXT[language]);
+    expect(findUserLocale).toHaveBeenCalledExactlyOnceWith('u');
+  });
+
+  it.each(['no readable source', 'the model says no'])('speaks it after %s too', async (way) => {
+    const answer = { answer: '', citations: [], sufficient: false };
+    const { run, now } = setup({ locale: 'ru', answer });
+    if (way === 'no readable source') now.rows = [];
+
+    expect((await run()).result.text).toBe(AI_NOT_ENOUGH_TEXT.ru);
   });
 
   it('is the result for an answer without a word left', async () => {
@@ -442,6 +549,16 @@ describe('QaHandler: failures', () => {
     expect(search).not.toHaveBeenCalled();
   });
 
+  it('asks nothing of a provider when the language cannot be read', async () => {
+    const { run, findUserLocale, search, chat } = setup();
+    const down = new Error('down');
+    findUserLocale.mockRejectedValue(down);
+
+    expect(await fail(run())).toBe(down);
+    expect(search).not.toHaveBeenCalled();
+    expect(chat).not.toHaveBeenCalled();
+  });
+
   it('keeps the tokens when the work after the answer fails', async () => {
     const { run } = setup();
     vi.spyOn(answerText, 'cleanAnswerText').mockImplementation(() => {
@@ -453,7 +570,7 @@ describe('QaHandler: failures', () => {
     expect(spentTokens(error)).toEqual({ model: 'one', tokensIn: 10, tokensOut: 5 });
   });
 
-  it.each(['search', 'findSourceMessages'] as const)(
+  it.each(['findUserLocale', 'search', 'findSourceMessages'] as const)(
     'ends with the run while %s does not answer',
     async (slow) => {
       const parts = setup();

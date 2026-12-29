@@ -70,6 +70,15 @@ export class AiSourcesRepository {
     });
   }
 
+  /** The language of the account, `en` or `ru`; null when it never chose one. */
+  async findUserLocale(userId: string): Promise<string | null> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { locale: true },
+    });
+    return user?.locale ?? null;
+  }
+
   /**
    * The messages of `ids` that may go to a model, in no order: live, in one of `channelIds` (what the
    * reader may read right now) and in a public or private channel of the workspace. One about a pull
