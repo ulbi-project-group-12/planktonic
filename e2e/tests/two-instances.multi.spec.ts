@@ -7,6 +7,7 @@ import {
   type BoundBrowser,
 } from '../support/instances.js';
 import { loginAsSeedUser } from '../support/login.js';
+import { diag, watchFrames, watchPresence } from '../support/diag.js';
 import { seedUsers } from '../support/seed-users.js';
 
 // TZ-PROD-13: users on different backend instances. Two seed users sign in, each in an isolated
@@ -17,8 +18,12 @@ import { seedUsers } from '../support/seed-users.js';
 test.describe('two users on two api instances', () => {
   let browsers: BoundBrowser[] = [];
 
+  let stop: (() => Promise<void>) | undefined;
   test.afterEach(async () => {
+    diag('two-instances: closing');
     await Promise.all(browsers.map(({ context }) => context.close()));
+    diag('two-instances: closed');
+    await stop?.();
     browsers = [];
   });
 
@@ -27,7 +32,10 @@ test.describe('two users on two api instances', () => {
     baseURL,
     locale,
   }) => {
+    diag('=== two-instances');
+    stop = await watchPresence();
     browsers = await openOnDistinctInstances(browser, 2, { baseURL, locale });
+    watchFrames(browsers[1]!.page, 'two-instances member');
     const [owner, member] = browsers as [BoundBrowser, BoundBrowser];
 
     expect(owner.instanceId).not.toBe(member.instanceId);
