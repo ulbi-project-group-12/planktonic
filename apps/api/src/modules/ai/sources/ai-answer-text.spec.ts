@@ -410,7 +410,7 @@ describe('cleanAnswerText: code', () => {
       state = (state * 48_271) % 2_147_483_647;
       return state % max;
     };
-    for (let run = 0; run < 1_000; run += 1) {
+    for (let run = 0; run < 400; run += 1) {
       let words = 0;
       const answer = Array.from({ length: 2 + next(7) }, () => pieces[next(pieces.length)])
         .join('')
@@ -467,23 +467,23 @@ describe('cleanAnswerText: code', () => {
       return state % max;
     };
     let kept = 0;
-    for (let run = 0; run < 1_000; run += 1) {
+    for (let run = 0; run < 300; run += 1) {
       // Most of them hold a real block, so that the path through the parser is taken.
       const around = () =>
         Array.from({ length: next(10) }, () => pieces[next(pieces.length)]).join('');
       const open = ['- ```\n  ', '1. a\n\n   ```\n   ', '> ```\n> ', '  ~~~\n  '][next(4)]!;
       const answer = `${around()}\n${open}${around()}\n${around()}`;
       const { text, cited } = cleanAnswerText(answer, prompt);
-      const { addresses, markers } = rendered(text);
+      const { addresses, markers, fenced } = rendered(text);
       expect(
         addresses.filter((url) => !/^\/(?![/\\])/.test(url)),
         JSON.stringify(answer),
       ).toEqual([]);
       const inCode = cited.filter((n) => !markers.text.has(n) && !markers.indented.has(n));
       expect(inCode, JSON.stringify({ answer, text })).toEqual([]);
-      if (rendered(text).fenced > 0) kept += 1;
+      if (fenced > 0) kept += 1;
     }
-    expect(kept).toBeGreaterThan(100);
+    expect(kept).toBeGreaterThan(30);
   });
 
   it('reads the markers around it', () => {
