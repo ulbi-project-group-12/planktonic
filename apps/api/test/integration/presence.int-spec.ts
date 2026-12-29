@@ -91,6 +91,19 @@ async function connectRecorded(index: 0 | 1, label: string, userId: string) {
   return client;
 }
 
+/** Closes the socket, and resolves once presence is done with it, a grace timer included. */
+async function disconnectRecorded(index: 0 | 1, client: Awaited<ReturnType<typeof stand.connect>>) {
+  // The id is gone from the client once it disconnects.
+  const { id } = client;
+  const disconnected = vi.spyOn(app(index).get(PresenceService), 'disconnected');
+  stand.disconnect(client);
+  await expect
+    .poll(() => disconnected.mock.calls.some(([socket]) => socket.id === id), WAIT)
+    .toBe(true);
+  await Promise.all(disconnected.mock.results.map((result) => result.value as Promise<void>));
+  disconnected.mockRestore();
+}
+
 /** Live socket entries of the user in Redis. */
 function entriesOf(userId: string): Promise<number> {
   return stand.redis.zCard(presenceEntriesKey(userId));
@@ -179,10 +192,9 @@ describe('presence on the two-instance stand', () => {
       // arm the grace for a moment — correct behavior the case is not about.
       await expect.poll(() => entriesOf(ada), WAIT).toBe(2);
 
-      stand.disconnect(first);
-      // The close is processed once its entry is gone; the release is one script, so by then its
-      // effects are final: no grace is pending while the second socket lives.
-      await expect.poll(() => entriesOf(ada), WAIT).toBe(1);
+      await disconnectRecorded(0, first);
+      // The release has run: one entry is left, and no grace is pending while that socket lives.
+      expect(await entriesOf(ada)).toBe(1);
       expect(await graceDeadlineOf(ada)).toBeNull();
       expect(await sweepEverywhere(stand)).toEqual([0, 0]);
       await barrier(stand.apps, [observer]);
