@@ -13,10 +13,9 @@ async function requestSignInLetter(page: Page, email: string): Promise<void> {
   await page.goto('/login');
   // One press, on purpose: a lost one is a page bug and must fail here (UL-836).
   await page.getByRole('link', { name: t('auth.login.emailLink'), exact: true }).click();
-  // The dev server compiles the email-link page on its first visit, which takes seconds.
   await expect(
     page.getByRole('heading', { name: t('auth.emailLink.request.title'), level: 1 }),
-  ).toBeVisible({ timeout: 20_000 });
+  ).toBeVisible();
   await page.getByLabel(t('auth.fields.email'), { exact: true }).fill(email);
   await page.getByRole('button', { name: t('auth.emailLink.request.submit'), exact: true }).click();
   await expect(

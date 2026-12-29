@@ -13,6 +13,28 @@ export function cmdQuote(arg) {
 }
 
 /**
+ * How the stand serves the web app (UL-932): `next dev` (hot reload, the local default) or the
+ * built standalone server, which CI asks for with `E2E_WEB=build`. A typo must not fall back to
+ * `next dev` in silence.
+ * @param {string} value
+ * @returns {'dev' | 'build'}
+ */
+export function webMode(value) {
+  if (value === 'dev' || value === 'build') return value;
+  throw new Error(`E2E_WEB must be "dev" or "build", not "${value}"`);
+}
+
+/**
+ * What `next build` gets on top of the stand's env: a production build whose rewrites lead to the
+ * stand's api on `API_PORT`, and no upload of source maps from a developer's shell.
+ * @param {NodeJS.ProcessEnv} env
+ * @returns {NodeJS.ProcessEnv}
+ */
+export function webBuildEnv(env) {
+  return { ...env, NODE_ENV: 'production', E2E_API_PROXY: 'true', SENTRY_AUTH_TOKEN: '' };
+}
+
+/**
  * @param {{ cwd: string, env: NodeJS.ProcessEnv }} context
  */
 export function runners({ cwd, env }) {

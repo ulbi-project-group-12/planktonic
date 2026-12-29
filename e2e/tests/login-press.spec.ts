@@ -70,7 +70,7 @@ test('a press on the email link survives the providers answering', async ({ page
   await pressAcrossTheAnswer(page, (p) =>
     p.getByRole('link', { name: t('auth.login.emailLink'), exact: true }),
   );
-  await expect(page).toHaveURL(/\/login\/email/, { timeout: 20_000 });
+  await expect(page).toHaveURL(/\/login\/email/);
 });
 
 test('a press on the GitHub button survives the providers answering', async ({ page }) => {
@@ -92,5 +92,5 @@ test('a press on the sign-up link below the card survives the providers answerin
   await pressAcrossTheAnswer(page, (p) =>
     p.getByRole('link', { name: t('auth.login.register'), exact: true }),
   );
-  await expect(page).toHaveURL(/\/register/, { timeout: 20_000 });
+  await expect(page).toHaveURL(/\/register/);
 });

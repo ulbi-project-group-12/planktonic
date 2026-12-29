@@ -7,9 +7,10 @@
 // - the message at the top does not move when an older page is prepended;
 // - the page cache stays bounded (CHANNEL_MESSAGES_MAX_PAGES): past it the feed is in history
 //   mode, and "Back to latest messages" brings the newest end back;
-// - no main-thread task longer than 200 ms (Long Tasks API), after the first load. CI runs the web
-//   app with `next dev`, whose development React is far slower than a release build, so there the
-//   longest task is only recorded; LONG_CHANNEL_ENFORCE_TASKS=1 enforces it against a release build.
+// - no main-thread task longer than 200 ms (Long Tasks API), after the first load. The longest
+//   task is only recorded: a shared CI runner is not the machine the limit is for, and the local
+//   default is `next dev`, whose development React is far slower than a release build.
+//   LONG_CHANNEL_ENFORCE_TASKS=1 enforces it.
 //
 // CI walks LONG_CHANNEL_PAGES older pages (four times the cache bound) to stay inside the e2e
 // job's time budget. LONG_CHANNEL_FULL=1 walks all 200 pages up to message 1, for a manual run.
@@ -31,7 +32,7 @@ const FULL = process.env.LONG_CHANNEL_FULL === '1';
 const LONG_CHANNEL_PAGES = 40;
 const STEPS = FULL ? TOTAL / PAGE + 5 : LONG_CHANNEL_PAGES;
 const LONG_TASK_LIMIT_MS = 200;
-// Not E2E_BASE_URL: scripts/e2e.mjs always sets it, also for `next dev`.
+// Not E2E_BASE_URL: scripts/e2e.mjs always sets it, whatever serves the web app.
 const ENFORCE_TASKS = process.env.LONG_CHANNEL_ENFORCE_TASKS === '1';
 /** Rows Virtuoso may render at once: the viewport plus 200 px above and below, with slack. */
 const MAX_RENDERED_ROWS = 80;
@@ -176,7 +177,7 @@ test('a channel of 10 000 messages scrolls through its history without freezing'
   const feed = tab.getByRole('log', { name: t('chat.feed.label') });
   const last = feed.getByText(`Long channel message ${String(TOTAL)}`, { exact: true });
   await expect(last).toBeVisible();
-  // Measure the scroll, not the page load of a development server.
+  // Measure the scroll, not the page load.
   await tab.evaluate('window.longTasks = []');
 
   const first = feed.getByText('Long channel message 1', { exact: true });

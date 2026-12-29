@@ -34,6 +34,11 @@ install and the run.
 - starts the api, its worker and the web dev server through Playwright's `webServer` management
   and stops them after the run.
 
+CI runs the tests against the built web app (`E2E_WEB=build`), so no test waits for a page to
+compile. `E2E_WEB=build pnpm e2e` does the same here: it builds `apps/web` first (about a minute,
+no hot reload), proxies `/api` and `/socket.io` to the stand's api with `E2E_API_PROXY`, a switch
+for this build only, and starts the standalone server, as the web image does.
+
 If a default port is taken, set `E2E_WEB_PORT` / `E2E_API_PORT`; the run fails fast instead of
 testing whatever already listens there. `E2E_REUSE_SERVERS=true` reuses api and web servers you
 started yourself on those ports (faster iterations while writing a test). Start that api with a
