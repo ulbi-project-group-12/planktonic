@@ -1331,6 +1331,10 @@ entry per distinct id, in order: `signed` with `url`, and for a raster image `th
 live `FILE_SIGN_URL_TTL_SECONDS` (600 s). The same rule as a download, without N+1: one query for
 the files with their messages and one for the channels the caller may read.
 
+A support session (ADR-0007 §7.3, UL-894) may call this one POST. It gets links only to images of
+messages in PUBLIC channels, and `unavailable` for anything else, task files included. No link it
+gets, from here or from a download, outlives the session.
+
 **Two addresses.** `S3_ENDPOINT` is what the api and the worker call: on a server
 `http://seaweedfs:8333` inside the `data` network. `S3_PUBLIC_ENDPOINT` is what the browser calls,
 and every link is signed for it: a SigV4 signature covers the `Host` header, so a link signed for

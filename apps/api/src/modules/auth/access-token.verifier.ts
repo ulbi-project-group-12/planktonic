@@ -71,11 +71,11 @@ export class AccessTokenVerifier {
     // impersonation hangs on are checked on every request and handshake; failing, it is a 401.
     let impersonation: ImpersonationActor | null = null;
     if (session.impersonation) {
-      const { id, adminUserId, parentSessionId, live } = session.impersonation;
+      const { id, adminUserId, parentSessionId, live, endsAt } = session.impersonation;
       if (!live || !id || !parentSessionId || !this.settings.get('impersonation.enabled')) {
         return null;
       }
-      impersonation = { id, adminUserId, parentSessionId };
+      impersonation = { id, adminUserId, parentSessionId, endsAt };
     }
 
     const { id, name, email, tz, locale, emailVerifiedAt } = user;

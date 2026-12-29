@@ -128,6 +128,13 @@ describe('StorageService.presignGet', () => {
     expect(url.searchParams.has('response-content-disposition')).toBe(false);
   });
 
+  it('counts the life from the given signing date, not from the call (UL-894)', async () => {
+    const signingDate = new Date('2026-12-10T10:00:00.000Z');
+    const url = new URL(await storage().presignGet({ key: 'k', expiresIn: 30, signingDate }));
+    expect(url.searchParams.get('X-Amz-Date')).toBe('20261210T100000Z');
+    expect(url.searchParams.get('X-Amz-Expires')).toBe('30');
+  });
+
   it('asks for an attachment with the download name', async () => {
     const url = new URL(await storage().presignGet({ key: 'k', downloadName: 'отчёт "Q4".pdf' }));
     expect(url.searchParams.get('response-content-disposition')).toBe(

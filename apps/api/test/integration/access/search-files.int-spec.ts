@@ -465,25 +465,161 @@ describe('files', () => {
     }
   });
 
-  // The batch is a POST, and such a session only reads (ADR-0007 §7.3): the policy refuses it before
-  // the channel rule, public files included. Its one door is the download, impersonation.int-spec.ts.
-  it('an impersonation session gets no batch links, not even to a file it may download', async () => {
-    const w = await createWorld();
-    const open = await sentFile(w.publicChannelId);
-    const closed = await sentFile(w.privateId);
-    const dm = await sentFile(w.dmId);
-    const files = [open, closed, dm];
-    const body = { ids: files.map(({ id }) => id) };
-    const own = await api(await signIn(w.insider), '/files/sign', { body });
-    expect(own.status, own.text).toBe(200);
-    const signed = SignFilesResponse.parse(JSON.parse(own.text)).files;
-    expect(signed.map(({ status }) => status)).toEqual(['signed', 'signed', 'signed']);
+  // The batch is a POST, yet it only reads: the one exception to the read-only rule of a support
+  // session (UL-894, ADR-0007 §7.3). It opens the images of PUBLIC channels and nothing else.
+  describe('the batch in an impersonation session', () => {
+    const signIds = async (header: string, ids: readonly string[]) => {
+      const answer = await api(header, '/files/sign', { body: { ids } });
+      expect(answer.status, answer.text).toBe(200);
+      return answer;
+    };
 
-    const session = await impersonate(stand, w.insider);
-    expect((await api(session, `/files/${open.id}/download`)).status).toBe(200);
-    const refused = await api(session, '/files/sign', { body });
-    expect(refused).toMatchObject({ status: 403, code: 'impersonation.read_only' });
-    expectNoneOf(refused.text, ['X-Amz', ...files.map(({ storageKey }) => storageKey)]);
+    it('signs the images of PUBLIC channels only', async () => {
+      const { w, files } = await worldWithFiles();
+      const archived = await fixture();
+      await join(archived, w.insider);
+      const foreign = await fixture();
+      const more = {
+        archived: await sentFile(archived.publicChannelId),
+        foreign: await sentFile(foreign.publicChannelId),
+        document: await sentFile(w.publicChannelId),
+        deleted: await sentFile(w.publicChannelId),
+        // The insider's own upload to the PUBLIC channel, READY but not sent yet.
+        draft: await storedFile(
+          { workspaceId: w.workspaceId, channelId: w.publicChannelId },
+          w.insider,
+        ),
+      };
+      await stand.prisma.channel.update({
+        where: { id: archived.publicChannelId },
+        data: { archivedAt: new Date() },
+      });
+      await stand.prisma.file.update({
+        where: { id: more.document.id },
+        data: { mime: 'application/pdf' },
+      });
+      await stand.prisma.message.updateMany({
+        where: { attachments: { some: { fileId: more.deleted.id } } },
+        data: { deletedAt: new Date() },
+      });
+      const all = { ...files, ...more };
+      type Any = keyof typeof all;
+      const places = Object.keys(all) as Any[];
+      const ids = [...places.map((place) => all[place].id), randomUUIDv7()];
+      // The raw body, each refused item whole: a link left next to `unavailable` must fail here,
+      // a preview's too, whose address holds neither the file's name nor its storage key.
+      const raw = (text: string) => (JSON.parse(text) as { files: unknown }).files;
+      const only = (signed: readonly Any[]) =>
+        ids.map((id) =>
+          signed.some((place) => all[place].id === id)
+            ? (expect.objectContaining({ id, status: 'signed' }) as unknown)
+            : { id, status: 'unavailable' },
+        );
+
+      const support = await signIds(await impersonate(stand, w.insider), ids);
+      const shown: Any[] = ['open', 'elsewhere', 'archived'];
+      expect(raw(support.text)).toEqual(only(shown));
+      expectNoneOf(
+        support.text,
+        places
+          .filter((place) => !shown.includes(place))
+          .flatMap((place) => [all[place].name, all[place].storageKey]),
+      );
+
+      // The user themself gets the rest too: the refusals come from the session, not the data.
+      const own = await signIds(await signIn(w.insider), ids);
+      expect(raw(own.text)).toEqual(only([...EVERYWHERE, 'archived', 'document']));
+    });
+
+    it.each(['the session itself', "the admin's Admin Mode", "the admin's own session"] as const)(
+      'gives no link that outlives %s',
+      async (first) => {
+        const w = await createWorld();
+        const file = await sentFile(w.publicChannelId);
+        const header = await impersonate(stand, w.insider);
+        const session = await stand.prisma.session.findFirstOrThrow({
+          where: { userId: w.insider, impersonatorId: { not: null } },
+        });
+        const end = new Date(Date.now() + 60_000);
+        await stand.prisma.session.update(
+          first === 'the session itself'
+            ? { where: { id: session.id }, data: { expiresAt: end } }
+            : {
+                where: { id: session.parentSessionId! },
+                data:
+                  first === "the admin's Admin Mode" ? { adminModeUntil: end } : { expiresAt: end },
+              },
+        );
+
+        const batch = await signIds(header, [file.id]);
+        const answer = SignFilesResponse.parse(JSON.parse(batch.text));
+        const [signed] = answer.files;
+        if (signed?.status !== 'signed') throw new Error('the file was not signed');
+        const download = await api(header, `/files/${file.id}/download`);
+        expect(download.status, download.text).toBe(200);
+        const { url, expiresAt } = FileDownloadResponse.parse(JSON.parse(download.text));
+        for (const [link, told] of [
+          [signed.url, answer.expiresAt],
+          [signed.thumbUrl!, answer.expiresAt],
+          [signed.previewUrl!, answer.expiresAt],
+          [url, expiresAt],
+        ] as const) {
+          const query = new URL(link).searchParams;
+          // 20261229T101500Z → 2026-12-29T10:15:00Z
+          const signedAt = Date.parse(
+            query
+              .get('X-Amz-Date')!
+              .replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/, '$1-$2-$3T$4:$5:$6Z'),
+          );
+          const seconds = Number(query.get('X-Amz-Expires'));
+          expect(seconds).toBeGreaterThan(0);
+          expect(signedAt + seconds * 1000).toBeLessThanOrEqual(end.getTime());
+          // The answer promises no more than the link gives.
+          expect(Date.parse(told)).toBeLessThanOrEqual(signedAt + seconds * 1000);
+        }
+      },
+    );
+
+    it('journals the request once, without the files, and refuses the other file writes', async () => {
+      const w = await createWorld();
+      const file = await sentFile(w.publicChannelId);
+      const header = await impersonate(stand, w.insider);
+      await signIds(header, [file.id]);
+
+      const rows = await stand.prisma.auditLog.findMany({
+        where: { subjectUserId: w.insider, action: 'impersonation.request' },
+      });
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.meta).toMatchObject({
+        method: 'POST',
+        route: '/api/files/sign',
+        resourceIds: {},
+      });
+      expectNoneOf(JSON.stringify(rows), [file.id, file.name, file.storageKey]);
+
+      const upload = { channelId: w.publicChannelId, name: 'a.txt', size: 5, mime: 'text/plain' };
+      for (const [path, body] of [
+        ['/files/upload-url', upload],
+        [`/files/${file.id}/complete`, {}],
+      ] as const) {
+        const refused = await api(header, path, { body });
+        expect(refused, path).toMatchObject({ status: 403, code: 'impersonation.read_only' });
+      }
+    });
+
+    it('gives no new link once the session is stopped', async () => {
+      const w = await createWorld();
+      const file = await sentFile(w.publicChannelId);
+      const header = await impersonate(stand, w.insider);
+      expect((await signIds(header, [file.id])).text).toContain('X-Amz');
+
+      const stopped = await api(header, '/auth/impersonation/stop', { method: 'POST' });
+      expect(stopped.status, stopped.text).toBe(200);
+
+      const refused = await api(header, '/files/sign', { body: { ids: [file.id] } });
+      expect(refused.status).toBe(401);
+      expectNoneOf(refused.text, [file.storageKey, 'X-Amz']);
+    });
   });
 
   async function bucketReady(): Promise<StorageService> {

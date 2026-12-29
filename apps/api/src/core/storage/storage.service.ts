@@ -36,6 +36,8 @@ export interface PresignPutInput {
 export interface PresignGetInput {
   key: string;
   expiresIn?: number;
+  /** When the life starts, cut to a whole second; the moment of signing by default. */
+  signingDate?: Date;
   /** Sent back as `Content-Disposition: attachment; filename*=…` when set. */
   downloadName?: string;
   /** `inline` for a file the browser may show; `attachment` (the default) saves it. */
@@ -165,7 +167,10 @@ export class StorageService implements OnModuleDestroy {
           }),
       ...(input.contentType === undefined ? {} : { ResponseContentType: input.contentType }),
     });
-    return getSignedUrl(this.signer, command, { expiresIn: ttl(input.expiresIn) });
+    return getSignedUrl(this.signer, command, {
+      expiresIn: ttl(input.expiresIn),
+      ...(input.signingDate === undefined ? {} : { signingDate: input.signingDate }),
+    });
   }
 
   /**

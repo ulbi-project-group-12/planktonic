@@ -24,6 +24,7 @@ describe('AccessService', () => {
     findChannel: vi.fn<AccessRepository['findChannel']>(),
     findChannelRole: vi.fn<AccessRepository['findChannelRole']>(),
     listReadableChannelIds: vi.fn<AccessRepository['listReadableChannelIds']>(),
+    listAllReadableChannelIds: vi.fn<AccessRepository['listAllReadableChannelIds']>(),
     listMemberProjectIds: vi.fn<AccessRepository['listMemberProjectIds']>(),
     findPlatformAccount: vi.fn<AccessRepository['findPlatformAccount']>(),
     findRepoFacts: vi.fn<AccessRepository['findRepoFacts']>(),
@@ -39,6 +40,7 @@ describe('AccessService', () => {
     repository.findChannel.mockReset().mockResolvedValue(null);
     repository.findChannelRole.mockReset().mockResolvedValue(null);
     repository.listReadableChannelIds.mockReset().mockResolvedValue([]);
+    repository.listAllReadableChannelIds.mockReset().mockResolvedValue([]);
     repository.listMemberProjectIds.mockReset().mockResolvedValue([]);
     repository.findPlatformAccount.mockReset().mockResolvedValue(null);
     repository.findRepoFacts.mockReset().mockResolvedValue(null);
@@ -1047,6 +1049,14 @@ describe('AccessService', () => {
       await expect(
         service.can(user, 'channel.read', { channel: { ...channel, type: 'PRIVATE' } }),
       ).resolves.toBe(true);
+    });
+
+    // The list behind the batch file links (UL-894): the query itself keeps PUBLIC channels only.
+    it('asks for PUBLIC channels only across all workspaces, and for all of them outside it', async () => {
+      await asSupport(() => service.listAllReadableChannelIds(user));
+      expect(repository.listAllReadableChannelIds).toHaveBeenLastCalledWith(user.id, true);
+      await service.listAllReadableChannelIds(user);
+      expect(repository.listAllReadableChannelIds).toHaveBeenLastCalledWith(user.id, false);
     });
 
     it('answers 404 for a PRIVATE channel', async () => {

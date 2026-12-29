@@ -161,6 +161,7 @@ describe('AccessTokenVerifier.verify', () => {
       id: '019a8f00-0000-7000-8000-0000000000a1',
       adminUserId: '019a8f00-0000-7000-8000-0000000000a2',
       parentSessionId: '019a8f00-0000-7000-8000-0000000000a3',
+      endsAt: new Date('2026-12-10T10:30:00.000Z'),
     };
 
     it('returns who really acts while everything it hangs on holds', async () => {
