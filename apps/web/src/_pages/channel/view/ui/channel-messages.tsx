@@ -1466,13 +1466,14 @@ export function ChannelMessages({
       }
       follow.endOpening();
       if (follow.isFollowing()) return;
-      if (isAtBottom(scrollerElement)) {
+      if (follow.isBackAtEnd(scrollerElement)) {
         follow.follow();
         noteEndReached();
       } else if (
         newestSeq !== undefined &&
         newestSeq !== newestLiveSeq &&
         showsEndOf(scrollerElement, newestSeq) &&
+        !follow.leftByReader() &&
         !follow.isLeaving()
       ) {
         // It opened at its end, and the messages that came meanwhile stand below.
@@ -1931,7 +1932,7 @@ export function ChannelMessages({
           requestAnimationFrame(() => {
             // A list that is only being mounted, or is hidden, stands at 0.
             if (scrollerRef.current !== scroller || scroller.scrollTop === 0) return;
-            if (follow.isFollowing() || !isAtBottom(scroller)) return;
+            if (follow.isFollowing() || !follow.isBackAtEnd(scroller)) return;
             follow.follow();
             noteEndReached();
           });

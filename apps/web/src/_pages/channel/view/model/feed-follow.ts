@@ -78,6 +78,10 @@ export type FeedFollow = ReturnType<typeof createFeedFollow>;
 export function createFeedFollow() {
   /** The place the reader chose, not the one a new message pushed the content to. */
   let place: 'following' | 'left' = 'following';
+  /** How far from its end the reader left the feed; `null` when a jump took it away. */
+  let leftGap: number | null = null;
+  /** Whether the feed has been further from its end than the slack since it was left. */
+  let wentFar = false;
   /** The offset the reader was last seen at, or the list last moved to. */
   let knownTop = 0;
   /** The size of the feed at that moment. */
@@ -151,17 +155,43 @@ export function createFeedFollow() {
     return byReader ? gapBefore < 1 : gapBefore <= AT_BOTTOM_SLACK_PX;
   };
 
-  /** Notes a scroll of the reader's since the offset was last known: up, they have left the end. */
+  const leaveEnd = () => {
+    place = 'left';
+    leftGap = null;
+    wentFar = true;
+  };
+
+  /**
+   * Whether a feed that was left is at its end again. Near it is enough for a reader who comes back
+   * from further away; one who went up less than that is back only at the very end, so a finger or a
+   * wheel that trembles does not take a small step back.
+   */
+  const isBackAtEnd = (list: HTMLElement): boolean => {
+    const gap = gapOf(list);
+    if (gap > AT_BOTTOM_SLACK_PX) return false;
+    return wentFar || (gap < 1 && (leftGap === null || gap < leftGap));
+  };
+
+  /**
+   * Notes a scroll of the reader's since the offset was last known: up, they have left the end. With
+   * their input behind it any step counts, without it only one that leads away from the end.
+   */
   const noteReaderScroll = (list: HTMLElement) => {
     const known = knownTop;
     knownTop = list.scrollTop;
     const size = knownSize;
     const lostHeight = onlyLostHeight(list);
     noteSize(list);
+    const gap = gapOf(list);
+    const up = known - list.scrollTop;
     // Content that got shorter moves the offset up too: the old one lies beyond the end then.
     const cutOff = known > list.scrollHeight - list.clientHeight + 1;
-    if (list.scrollTop < known && !cutOff && !lostHeight && !isAtBottom(list)) {
+    const byInput = isLeaving() || performance.now() - inputAt < READER_SCROLL_MS;
+    const goesUp = byInput ? up >= 1 && gap >= 1 : up > 0 && !cutOff && !isAtBottom(list);
+    if (goesUp && !lostHeight) {
       place = 'left';
+      leftGap = gap;
+      wentFar = gap > AT_BOTTOM_SLACK_PX;
       // Content that got shorter and grew again can look the same, and the list's repeat puts that
       // right. So only a scroll in a feed of the same size counts here, and not one to where the
       // feed ended before: a page that drops an old row for a new one goes back and forth.
@@ -173,9 +203,10 @@ export function createFeedFollow() {
         overtakeListScroll();
       }
       pendingFollow?.();
-    } else if (list.scrollTop > known && isAtBottom(list)) {
-      leavingAt = Number.NEGATIVE_INFINITY;
+      return;
     }
+    wentFar ||= gap > AT_BOTTOM_SLACK_PX;
+    if (up < 0 && isAtBottom(list)) leavingAt = Number.NEGATIVE_INFINITY;
   };
 
   /**
@@ -192,7 +223,15 @@ export function createFeedFollow() {
     const lostHeight = onlyLostHeight(list);
     noteReaderScroll(list);
     if (openingOnTarget) {
-      place = 'left';
+      leaveEnd();
+      return;
+    }
+    if (place === 'left') {
+      if (!isBackAtEnd(list)) return;
+      place = 'following';
+      // The input that brought the reader to the end does not explain the scrolls after it. While
+      // the feed is being followed, it was the list that came back, and the reader may be leaving.
+      if (now - followedAt >= SETTLE_MS) forgetInput();
       return;
     }
     // A message can grow with no scroll to tell it by, so an old change of size says nothing.
@@ -200,15 +239,10 @@ export function createFeedFollow() {
       now - resizedAt < SETTLE_MS &&
       before?.list === list &&
       (before.content !== list.scrollHeight || before.viewport !== list.clientHeight);
-    const followed = now - followedAt < SETTLE_MS;
-    const settling = resized || followed;
+    const settling = resized || now - followedAt < SETTLE_MS;
     const byReader = now - inputAt < READER_SCROLL_MS;
-    if (place === 'left' || (!lostHeight && (byReader || isLeaving() || !settling))) {
-      const atEnd = isAtBottom(list);
-      // The input that brought the reader to the end does not explain the scrolls after it. While
-      // the feed is being followed, it was the list that came back, and the reader may be leaving.
-      if (atEnd && place === 'left' && !followed) forgetInput();
-      place = atEnd ? 'following' : 'left';
+    if (!lostHeight && (byReader || isLeaving() || !settling)) {
+      if (!isAtBottom(list)) leaveEnd();
       return;
     }
     // To the very end, not just near it: a scroll animation still running can stop in between. Only
@@ -228,12 +262,14 @@ export function createFeedFollow() {
       place = 'following';
     },
     /** The feed goes to another place than its end: its scroll would look like the list settling. */
-    leave: () => {
-      place = 'left';
-    },
+    leave: leaveEnd,
+    isBackAtEnd,
+    /** Whether the reader took the feed away from its end, not a jump. */
+    leftByReader: () => place === 'left' && leftGap !== null,
     /** The feed has been moved by a jump: where it stands now says whether it left the end. */
     standAt: (list: HTMLElement) => {
-      place = isAtBottom(list) ? 'following' : 'left';
+      if (!isAtBottom(list)) leaveEnd();
+      else if (place === 'left' && isBackAtEnd(list)) place = 'following';
     },
     isOpeningOnTarget: () => openingOnTarget,
     endOpening: () => {
@@ -257,7 +293,7 @@ export function createFeedFollow() {
       };
       noteTop();
       openingOnTarget = onTarget;
-      if (openingOnTarget) place = 'left';
+      if (openingOnTarget) leaveEnd();
       mountedAt = performance.now();
       askedScroll = 'none';
       followedAt = Number.NEGATIVE_INFINITY;

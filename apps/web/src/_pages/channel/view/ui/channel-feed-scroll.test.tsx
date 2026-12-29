@@ -465,6 +465,60 @@ describe('ChannelMessages scroll (UL-830)', () => {
     }
   });
 
+  it.each([
+    ['a wheel step', (feed: HTMLElement) => fireEvent.wheel(feed, { deltaY: -1 })],
+    ['a key', (feed: HTMLElement) => fireEvent.keyDown(feed, { key: 'ArrowUp' })],
+  ])('stops following after %s of one pixel up, until the reader is back', async (_, up) => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      up(view.feed);
+      view.scrollTo(699);
+      view.wait(500);
+      view.growTo(1060);
+      view.arrive(21);
+      expect(await screen.findByRole('button', { name: '1 new message' })).toBeVisible();
+      // The input is long over by now: time alone brings nobody back.
+      view.wait(5_000);
+      fireEvent.scroll(view.feed);
+      view.growTo(1120);
+      view.arrive(22);
+      expect(await screen.findByRole('button', { name: '2 new messages' })).toBeVisible();
+      expect(view.feed.scrollTop).toBe(699);
+
+      fireEvent.wheel(view.feed, { deltaY: 200 });
+      view.scrollTo(820);
+      await waitFor(() => {
+        expect(view.pill()).not.toBeInTheDocument();
+      });
+      view.growTo(1180);
+      view.arrive(23);
+      await screen.findByText('foreign 23');
+      expect(view.feed.scrollTop).toBe(880);
+      expect(view.pill()).not.toBeInTheDocument();
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('does not take a small step up back when the reader trembles', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      fireEvent.wheel(view.feed, { deltaY: -20 });
+      view.scrollTo(680);
+      fireEvent.wheel(view.feed, { deltaY: 1 });
+      view.scrollTo(681);
+      view.wait(2_000);
+      view.growTo(1060);
+      view.arrive(21);
+      expect(await screen.findByRole('button', { name: '1 new message' })).toBeVisible();
+      expect(view.feed.scrollTop).toBe(681);
+    } finally {
+      view.restore();
+    }
+  });
+
   it('keeps a small scroll without input long after the feed lost height', async () => {
     const observers: { callback: () => void; targets: Element[] }[] = [];
     vi.stubGlobal(
