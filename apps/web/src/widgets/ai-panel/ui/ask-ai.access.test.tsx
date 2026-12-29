@@ -1,4 +1,4 @@
-import { focusManager, type QueryClient } from '@tanstack/react-query';
+import { focusManager, onlineManager, type QueryClient } from '@tanstack/react-query';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
@@ -491,6 +491,24 @@ describe('AskAi when the event itself gets lost', () => {
     expect(reads).toBe(before);
   });
 
+  const networkBlink = async () => {
+    act(() => {
+      onlineManager.setOnline(false);
+      onlineManager.setOnline(true);
+    });
+    await advance(100);
+  };
+
+  it('reads again when the network is back', async () => {
+    await openAnswer();
+    await advance(40_000);
+    const before = reads;
+    respond = hidden;
+    await networkBlink();
+    expect(reads - before).toBe(1);
+    expect(secrets()).toEqual([]);
+  });
+
   it('leaves the pause of a 429 alone', async () => {
     await openAnswer();
     onTestFinished(() => {
@@ -509,7 +527,8 @@ describe('AskAi when the event itself gets lost', () => {
       focusManager.setFocused(false);
       focusManager.setFocused(true);
     });
-    await advance(40_000);
+    await networkBlink();
+    await advance(39_000);
     expect(reads - before).toBe(1);
     await advance(12_000);
     expect(reads - before).toBe(2);

@@ -54,11 +54,14 @@ it('drops an answer only after a failed read, for good and with the read under w
   expect(data()?.result).toBeTruthy();
 
   const query = queryClient.getQueryCache().find({ queryKey });
-  query?.setState({ status: 'error', error: new Error('offline') });
+  const error = new Error('offline');
+  query?.setState({ status: 'error', error });
   void queryClient.refetchQueries({ queryKey }).catch(() => undefined);
   expect(answers).toHaveLength(1);
   dropUnconfirmedAnswer(queryClient, ID);
   expect(data()).toBeUndefined();
+  // The error stays, with the wait of a 429 that the next catch-up looks for; nothing is read now.
+  expect(query?.state).toMatchObject({ status: 'error', error, fetchStatus: 'idle' });
   answers[0]?.(aiRequestMock('done'));
   await queryClient.cancelQueries({ queryKey });
   expect(data()).toBeUndefined();

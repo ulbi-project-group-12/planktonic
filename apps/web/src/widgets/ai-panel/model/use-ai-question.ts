@@ -223,8 +223,9 @@ export function useAiQuestion(workspaceSlug: string) {
       // it comes on screen.
       staleTime: ({ state }) =>
         state.data && isAiTerminalStatus(state.data.status) ? AI_FINISHED_STALE_MS : 0,
-      // The way back to the tab does not cut the wait of a `429` short.
+      // Neither the way back to the tab nor the network cuts the wait of a `429` short.
       refetchOnWindowFocus: () => askedWaitMs(readsSoFar()) === 0,
+      refetchOnReconnect: () => askedWaitMs(readsSoFar()) === 0,
       // A failed read keeps the last state and goes on, ever more slowly, a finished request
       // included: the read asked whether its answer may still be shown. While the tab is visible an
       // answer is read again now and then; a question that ended without one stops, and a lost one
