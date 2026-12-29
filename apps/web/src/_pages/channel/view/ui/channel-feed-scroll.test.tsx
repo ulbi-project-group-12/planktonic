@@ -240,6 +240,33 @@ describe('ChannelMessages scroll (UL-830)', () => {
     };
   }
 
+  /** Keeps animation frames back until the test runs them; a cancelled one never runs. */
+  function holdFrames() {
+    const held = new Map<number, FrameRequestCallback>();
+    let last = 0;
+    const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      last += 1;
+      held.set(last, callback);
+      return last;
+    });
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+      held.delete(id);
+    });
+    return {
+      run: () => {
+        const due = [...held.values()];
+        held.clear();
+        act(() => {
+          for (const frame of due) frame(0);
+        });
+      },
+      restore: () => {
+        request.mockRestore();
+        cancel.mockRestore();
+      },
+    };
+  }
+
   it('does not cancel a big scroll without input in the settle after a new message', async () => {
     const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
     const view = await openAtEnd(channel.id);
@@ -376,7 +403,7 @@ describe('ChannelMessages scroll (UL-830)', () => {
     const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
     const view = await openAtEnd(channel.id);
     try {
-      fireEvent.pointerDown(view.feed);
+      fireEvent.pointerDown(screen.getByText('foreign 20'));
       for (const viewport of [240, 180, 120]) {
         view.resizeTo(viewport);
         fireEvent.scroll(view.feed);
@@ -495,6 +522,136 @@ describe('ChannelMessages scroll (UL-830)', () => {
       view.arrive(23);
       await screen.findByText('foreign 23');
       expect(view.feed.scrollTop).toBe(880);
+      expect(view.pill()).not.toBeInTheDocument();
+    } finally {
+      view.restore();
+    }
+  });
+
+  it.each<[string, (row: HTMLElement) => void]>([
+    ['a click', (row) => fireEvent.pointerDown(row, { button: 0 })],
+    ['the right button', (row) => fireEvent.pointerDown(row, { button: 2 })],
+    ['a key that does not scroll', (row) => fireEvent.keyDown(row, { key: 'Tab' })],
+    ['a zoom with the wheel', (row) => fireEvent.wheel(row, { deltaY: -100, ctrlKey: true })],
+    ['a zoom with the keys', (row) => fireEvent.keyDown(row, { key: '+', ctrlKey: true })],
+    ['a wheel to the side', (row) => fireEvent.wheel(row, { deltaX: 100 })],
+    ['a wheel step down', (row) => fireEvent.wheel(row, { deltaY: 100 })],
+  ])('follows on after %s in a burst', async (_, press) => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    const frames = holdFrames();
+    try {
+      view.arrive(21);
+      const row = await screen.findByText('foreign 21');
+      press(row);
+      // The burst leaves the feed 200 px short of its end for a moment.
+      view.growTo(1200);
+      fireEvent.scroll(view.feed);
+      expect(view.feed.scrollTop).toBe(900);
+      // The second step of a follow goes on as well: here no scroll event tells of the last row.
+      view.arrive(22);
+      await screen.findByText('foreign 22');
+      press(row);
+      view.growTo(1260);
+      frames.run();
+      expect(view.feed.scrollTop).toBe(960);
+      expect(view.pill()).not.toBeInTheDocument();
+    } finally {
+      frames.restore();
+      view.restore();
+    }
+  });
+
+  it('takes a scroll after the middle button for one of the reader', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      view.arrive(21);
+      const row = await screen.findByText('foreign 21');
+      fireEvent.pointerDown(row, { button: 1 });
+      view.scrollTo(690);
+      expect(view.feed.scrollTop).toBe(690);
+      view.wait(2_000);
+      view.arrive(22);
+      expect(await screen.findByRole('button', { name: '1 new message' })).toBeVisible();
+      expect(view.feed.scrollTop).toBe(690);
+    } finally {
+      view.restore();
+    }
+  });
+
+  it('goes on to the end when the scroll of an input never comes', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      // The wheel turns over a block of code that scrolls by itself, and the feed grows meanwhile.
+      fireEvent.wheel(view.feed, { deltaY: -40 });
+      view.growTo(1060);
+      view.arrive(21);
+      expect(await screen.findByRole('button', { name: '1 new message' })).toBeVisible();
+      expect(view.feed.scrollTop).toBe(700);
+      view.wait(2_000);
+      await waitFor(
+        () => {
+          expect(view.feed.scrollTop).toBe(760);
+        },
+        { timeout: 3_000 },
+      );
+      expect(view.pill()).not.toBeInTheDocument();
+    } finally {
+      view.restore();
+    }
+  });
+
+  it.each([
+    ['follows on', 'in place', 700],
+    ['stays', 'up', 400],
+  ])('%s after a focus that leaves the feed %s', async (_, where, top) => {
+    const proto = Element.prototype as { scrollIntoView?: () => void };
+    const original = proto.scrollIntoView;
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    proto.scrollIntoView = () => {
+      view.feed.scrollTop = top;
+    };
+    try {
+      view.arrive(21);
+      const row = (await screen.findByText('foreign 21')).closest('article')!;
+      view.growTo(1200);
+      act(() => {
+        row.focus();
+      });
+      fireEvent.scroll(view.feed);
+      expect(view.feed.scrollTop).toBe(where === 'up' ? 400 : 900);
+      view.arrive(22);
+      await screen.findByText(where === 'up' ? '1 new message' : 'foreign 22');
+      expect(view.pill() === null).toBe(where !== 'up');
+    } finally {
+      proto.scrollIntoView = original;
+      view.restore();
+    }
+  });
+
+  it('forgets the input of the reader who asks for the latest messages', async () => {
+    const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });
+    const view = await openAtEnd(channel.id);
+    try {
+      fireEvent.wheel(view.feed, { deltaY: -400 });
+      view.scrollTo(300);
+      view.arrive(21);
+      const pill = await screen.findByRole('button', { name: '1 new message' });
+      // The wheel still turned a moment before the press.
+      fireEvent.wheel(view.feed, { deltaY: -10 });
+      view.wait(100);
+      fireEvent.click(pill);
+      expect(view.feed.scrollTop).toBe(700);
+      view.growTo(1200);
+      fireEvent.scroll(view.feed);
+      expect(view.feed.scrollTop).toBe(900);
+      view.growTo(1260);
+      view.arrive(22);
+      await screen.findByText('foreign 22');
+      expect(view.feed.scrollTop).toBe(960);
       expect(view.pill()).not.toBeInTheDocument();
     } finally {
       view.restore();
@@ -830,33 +987,6 @@ describe('ChannelMessages scroll (UL-830)', () => {
       view.restore();
     }
   });
-
-  /** Keeps animation frames back until the test runs them; a cancelled one never runs. */
-  function holdFrames() {
-    const held = new Map<number, FrameRequestCallback>();
-    let last = 0;
-    const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-      last += 1;
-      held.set(last, callback);
-      return last;
-    });
-    const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
-      held.delete(id);
-    });
-    return {
-      run: () => {
-        const due = [...held.values()];
-        held.clear();
-        act(() => {
-          for (const frame of due) frame(0);
-        });
-      },
-      restore: () => {
-        request.mockRestore();
-        cancel.mockRestore();
-      },
-    };
-  }
 
   it('does not undo a big wheel step up with the next arrival of a burst', async () => {
     const { channel } = await serveChannel({ count: 20, lastReadSeq: 20 });

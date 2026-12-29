@@ -89,13 +89,7 @@ import { MessageEditor } from './message-editor';
 import { FeedRowFrame, UnreadWindowFeed, useJumpHighlight } from './unread-window-feed';
 import { LinkedMessageNotice } from './linked-message-notice';
 import { showStartOfTallRow } from './tall-row';
-import {
-  createFeedFollow,
-  isAtBottom,
-  scrollToEnd,
-  showsEndOf,
-  USER_SCROLL_EVENTS,
-} from '../model/feed-follow';
+import { createFeedFollow, isAtBottom, scrollToEnd, showsEndOf } from '../model/feed-follow';
 import { type JumpRequest, useFeedTarget } from '../model/feed-target';
 import { useLinkedMessage } from '../model/linked-message';
 import { withNewerCopies } from '../model/message-copies';
@@ -906,14 +900,11 @@ export function ChannelMessages({
     // is compensated: once the user starts scrolling, the position is theirs and is left alone.
     let frame = 0;
     let attempts = 0;
-    const userInput = new AbortController();
     const stop = () => {
       cancelAnimationFrame(frame);
-      userInput.abort();
+      forgetListener();
     };
-    for (const type of USER_SCROLL_EVENTS) {
-      scroller.addEventListener(type, stop, { passive: true, signal: userInput.signal });
-    }
+    const forgetListener = follow.onInput(stop);
     const restore = () => {
       const row = scroller.querySelector(`[data-message-seq="${anchor.seq}"]`);
       if (row) {
@@ -936,7 +927,7 @@ export function ChannelMessages({
     frame = requestAnimationFrame(restore);
     stopRestoreRef.current = stop;
     return stop;
-  }, [channelId, messages.isFetchingNextPage, oldestSeq, rows, scrollListTo]);
+  }, [channelId, follow, messages.isFetchingNextPage, oldestSeq, rows, scrollListTo]);
 
   // An own send lands at the end of the live feed: the unread window gives way to it.
   const windowSendCountRef = useRef(sendCount);
@@ -1108,9 +1099,8 @@ export function ChannelMessages({
     if (!scroller) return;
 
     // The first scroll can use the previous height before Virtuoso lays out the new row.
-    const userInput = new AbortController();
     const frame = requestAnimationFrame(() => {
-      userInput.abort();
+      forgetListener();
       if (
         scrollerRef.current === scroller &&
         scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 1
@@ -1120,26 +1110,28 @@ export function ChannelMessages({
     });
     const cancel = () => {
       cancelAnimationFrame(frame);
-      userInput.abort();
+      forgetListener();
     };
+    // Input downwards goes the same way.
+    const forgetListener = follow.onInput((down) => {
+      if (!down) cancel();
+    });
     follow.followPending(cancel);
-    for (const type of USER_SCROLL_EVENTS) {
-      scroller.addEventListener(type, cancel, { passive: true, signal: userInput.signal });
-    }
     return cancel;
   }, [follow, scrollToNewest]);
 
+  const onFree = (behind: boolean) => {
+    // What is counted there is not in the feed.
+    if (viewingHistory) return;
+    if (behind || unseenStore.getState().count > 0) followNewest();
+  };
+  const onFreeRef = useRef(onFree);
+  onFreeRef.current = onFree;
   useEffect(() => {
     if (!scrollerElement) return undefined;
-    const onInput = (event: Event) => {
-      follow.input(scrollerElement, event);
-    };
-    // A finger that moves slowly is still the reader's long after it touched the feed.
-    const types = [...USER_SCROLL_EVENTS, 'touchmove'];
-    for (const type of types) scrollerElement.addEventListener(type, onInput, { passive: true });
-    return () => {
-      for (const type of types) scrollerElement.removeEventListener(type, onInput);
-    };
+    return follow.listen(scrollerElement, (behind) => {
+      onFreeRef.current(behind);
+    });
   }, [follow, scrollerElement]);
 
   // The unread bar, a growing composer or the window take height from the feed, and nothing scrolls
@@ -1940,8 +1932,7 @@ export function ChannelMessages({
         onFocus={(event) => {
           if (event.target !== event.currentTarget && event.target instanceof HTMLElement) {
             event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-            // Only a focus that took the feed away from its end explains a scroll away from it.
-            if (!isAtBottom(event.currentTarget)) follow.focusMoved();
+            follow.focusMoved(event.currentTarget);
           }
         }}
         onScroll={(event) => {

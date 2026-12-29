@@ -1422,7 +1422,7 @@ describe('ChannelView', () => {
       );
     // As a person scrolls: right after an arrival, a scroll without input is the list settling.
     const scrollToTop = () => {
-      fireEvent.wheel(feed);
+      fireEvent.wheel(feed, { deltaY: -100 });
       feed.scrollTop = 0;
       fireEvent.scroll(feed);
     };
@@ -1474,7 +1474,7 @@ describe('ChannelView', () => {
       const feed = await screen.findByRole('log', { name: 'Channel messages' });
       await within(feed).findByText('history 600');
       await enterHistoryView(channel.id, feed, queryClient);
-      fireEvent.wheel(feed);
+      fireEvent.wheel(feed, { deltaY: -100 });
       feed.scrollTop = 180;
       fireEvent.scroll(feed);
 
@@ -1514,7 +1514,7 @@ describe('ChannelView', () => {
       const feed = await screen.findByRole('log', { name: 'Channel messages' });
       await within(feed).findByText('history 600');
       await enterHistoryView(channel.id, feed, queryClient);
-      fireEvent.wheel(feed);
+      fireEvent.wheel(feed, { deltaY: -100 });
       feed.scrollTop = 180;
       fireEvent.scroll(feed);
       const queryKey = messagesQueryKey(channel.id);
@@ -2699,7 +2699,7 @@ describe('ChannelView', () => {
         });
 
         // The reader scrolls up, and event 51 overflows the full page: the window is pinned.
-        fireEvent.wheel(feed);
+        fireEvent.wheel(feed, { deltaY: -100 });
         feed.scrollTop = 0;
         fireEvent.scroll(feed);
         await within(feed).findByText('history 1');
@@ -2721,7 +2721,7 @@ describe('ChannelView', () => {
         expect(await screen.findByRole('button', { name: '1 new message' })).toBeVisible();
 
         // Back at the end of the pinned window, the reader retries; the count stays meanwhile.
-        fireEvent.wheel(feed);
+        fireEvent.wheel(feed, { deltaY: 100 });
         for (let top = 300; top < 10_000; top += 200) {
           if (within(feed).queryByRole('button', { name: 'Retry' })) break;
           feed.scrollTop = top;
@@ -2979,7 +2979,7 @@ describe('ChannelView', () => {
       // The reader scrolls up, though not far enough to load older messages; 51 commits, and
       // event 53 pins the window with 52 as its newest row.
       // Wheel first, as a person scrolls: it cancels the frame that still follows the arrival of 52.
-      fireEvent.wheel(feed);
+      fireEvent.wheel(feed, { deltaY: -100 });
       feed.scrollTop = 300;
       fireEvent.scroll(feed);
       await waitFor(() => {
@@ -3089,7 +3089,7 @@ describe('ChannelView', () => {
       const unsubscribe = getNewMessagesStore(queryClient, channel.id).subscribe(({ count }) => {
         counts.push(count);
       });
-      fireEvent.wheel(feed);
+      fireEvent.wheel(feed, { deltaY: -100 });
       feed.scrollTop = 0;
       fireEvent.scroll(feed);
       await waitFor(
@@ -3383,7 +3383,7 @@ describe('ChannelView', () => {
         lookups.mock.calls.some(([selector]) => selector.startsWith('[data-message-seq=')),
       ).toBe(true);
       // The reader scrolls while the rows are still being measured.
-      fireEvent.wheel(feed);
+      fireEvent.wheel(feed, { deltaY: 100 });
       feed.scrollTop = 250;
       fireEvent.scroll(feed);
       for (let frame = 0; frame < 6; frame += 1) flushFrame();

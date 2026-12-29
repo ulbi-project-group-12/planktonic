@@ -739,7 +739,8 @@ describe('ChannelMessages unread-above bar', () => {
       const view = await openAtEnd();
       const frames = holdFrames();
       try {
-        fireEvent.pointerDown(view.feed);
+        // The middle button; a click is no scroll.
+        fireEvent.pointerDown(view.feed, { button: 1 });
         view.wait(800);
         view.growTo(1062);
         view.arrive(21);

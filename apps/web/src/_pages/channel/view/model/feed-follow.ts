@@ -7,9 +7,6 @@ const READER_SCROLL_MS = 1_000;
 const SCROLL_DOWN_KEYS = new Set(['ArrowDown', 'End', 'PageDown']);
 const SCROLL_UP_KEYS = new Set(['ArrowUp', 'Home', 'PageUp']);
 
-/** Input that starts a scroll of the user's own: it ends the restoring of the reading position. */
-export const USER_SCROLL_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
-
 interface FeedSize {
   list: HTMLElement;
   content: number;
@@ -18,6 +15,21 @@ interface FeedSize {
 
 function measureFeed(list: HTMLElement): FeedSize {
   return { list, content: list.scrollHeight, viewport: list.clientHeight };
+}
+
+/** Whether the target of a key is a field: there a space is only typed. */
+function isField(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest('input, textarea, select, [contenteditable="true"]') !== null
+  );
+}
+
+/** Where a key scrolls the feed to; `null` for one that does not, like Tab or Enter. */
+function keyDirection({ key, shiftKey, target }: KeyboardEvent): 'up' | 'down' | null {
+  if (key === ' ' && !isField(target)) return shiftKey ? 'up' : 'down';
+  if (SCROLL_UP_KEYS.has(key)) return 'up';
+  return SCROLL_DOWN_KEYS.has(key) ? 'down' : null;
 }
 
 function gapOf(list: HTMLElement): number {
@@ -95,7 +107,7 @@ export function createFeedFollow() {
   let followedAt = Number.NEGATIVE_INFINITY;
   /** When the list was mounted: until its own first scroll it cannot be sent anywhere. */
   let mountedAt = Number.NEGATIVE_INFINITY;
-  /** When the reader last touched the feed. */
+  /** When input of the reader's that can scroll the feed either way last came. */
   let inputAt = Number.NEGATIVE_INFINITY;
   /**
    * When input of the reader's last asked to scroll up. Its scroll can still be to come, or on its
@@ -117,12 +129,28 @@ export function createFeedFollow() {
   let pendingFollow: (() => void) | null = null;
   /** The last finger position of a touch. */
   let touchY: number | undefined;
+  /** Told of input that scrolls the feed; `down` when it can only bring the reader to its end. */
+  const inputListeners = new Set<(down: boolean) => void>();
+  let lookTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Sends a feed that is followed, and has fallen short of its end, back there. */
+  let catchUp: ((behind: boolean) => void) | null = null;
 
   const isLeaving = () => performance.now() - leavingAt < READER_SCROLL_MS;
 
   const forgetInput = () => {
     inputAt = Number.NEGATIVE_INFINITY;
     leavingAt = Number.NEGATIVE_INFINITY;
+  };
+
+  /**
+   * Nothing follows while a scroll of the reader's can still come. If none has (a wheel over a block
+   * that scrolls by itself, a key in a field), the feed goes on, also when no message comes.
+   */
+  const lookLater = (list: HTMLElement) => {
+    clearTimeout(lookTimer);
+    lookTimer = setTimeout(() => {
+      if (place === 'following' && !isLeaving()) catchUp?.(!isAtBottom(list));
+    }, READER_SCROLL_MS + 50);
   };
 
   const overtakeListScroll = () => {
@@ -144,8 +172,8 @@ export function createFeedFollow() {
    * Whether the feed only lost height at its end: by its height before, it still stands there. The
    * unread bar or a growing composer takes more than the slack, and the browser cuts the offset
    * when rows turn out shorter in the same frame, so the feed can look scrolled up. A scroll up of
-   * the reader's wins: with other input just before (a scrollbar, a click) the offset must be
-   * at that end, up to rounding.
+   * the reader's wins: with other input just before (the scrollbar) the offset must be at that
+   * end, up to rounding.
    */
   const onlyLostHeight = (list: HTMLElement): boolean => {
     if (knownSize?.list !== list || knownSize.viewport <= list.clientHeight || isLeaving())
@@ -159,6 +187,12 @@ export function createFeedFollow() {
     place = 'left';
     leftGap = null;
     wentFar = true;
+  };
+
+  const leftByScroll = (list: HTMLElement) => {
+    place = 'left';
+    leftGap = gapOf(list);
+    wentFar = leftGap > AT_BOTTOM_SLACK_PX;
   };
 
   /**
@@ -189,9 +223,7 @@ export function createFeedFollow() {
     const byInput = isLeaving() || performance.now() - inputAt < READER_SCROLL_MS;
     const goesUp = byInput ? up >= 1 && gap >= 1 : up > 0 && !cutOff && !isAtBottom(list);
     if (goesUp && !lostHeight) {
-      place = 'left';
-      leftGap = gap;
-      wentFar = gap > AT_BOTTOM_SLACK_PX;
+      leftByScroll(list);
       // Content that got shorter and grew again can look the same, and the list's repeat puts that
       // right. So only a scroll in a feed of the same size counts here, and not one to where the
       // feed ended before: a page that drops an old row for a new one goes back and forth.
@@ -213,7 +245,7 @@ export function createFeedFollow() {
    * A scroll event of the feed. Messages in a burst, or the unread bar taking its height, leave the
    * feed short of its end for a moment, and Virtuoso corrects its offset by sizes that are already
    * old, up as well as down. The reader did not leave the end then: they touched nothing, and the
-   * feed is still settling; `toEnd` sends it back. Any other scroll (a find in the page, a screen
+   * feed is still settling; `toEnd` sends it back. Any other scroll up (a find in the page, a screen
    * reader) is the reader's, with no input to tell it by: the list did not make it.
    */
   const scrolled = (list: HTMLElement, toEnd: () => void) => {
@@ -221,6 +253,8 @@ export function createFeedFollow() {
     sizeAtScroll = measureFeed(list);
     const now = performance.now();
     const lostHeight = onlyLostHeight(list);
+    // At the very top a feed longer than its viewport has not been at its end, whatever was known.
+    const moved = list.scrollTop !== knownTop || list.scrollTop === 0;
     noteReaderScroll(list);
     if (openingOnTarget) {
       leaveEnd();
@@ -241,9 +275,16 @@ export function createFeedFollow() {
       (before.content !== list.scrollHeight || before.viewport !== list.clientHeight);
     const settling = resized || now - followedAt < SETTLE_MS;
     const byReader = now - inputAt < READER_SCROLL_MS;
-    if (!lostHeight && (byReader || isLeaving() || !settling)) {
-      if (!isAtBottom(list)) leaveEnd();
-      return;
+    if (!lostHeight) {
+      const byInput = byReader || isLeaving();
+      const isFar = !isAtBottom(list);
+      if (isFar && moved && (byInput || !settling)) {
+        leftByScroll(list);
+        return;
+      }
+      // The scroll of that input is still to come, or it was a small one without input. A feed that
+      // is far from its end and has not moved has only grown.
+      if (byInput || (!settling && !isFar)) return;
     }
     // To the very end, not just near it: a scroll animation still running can stop in between. Only
     // through the list itself: it corrects its own offset when a full page drops its oldest row, and
@@ -293,7 +334,7 @@ export function createFeedFollow() {
       };
       noteTop();
       openingOnTarget = onTarget;
-      if (openingOnTarget) leaveEnd();
+      if (openingOnTarget || !opensAtEnd()) leaveEnd();
       mountedAt = performance.now();
       askedScroll = 'none';
       followedAt = Number.NEGATIVE_INFINITY;
@@ -349,36 +390,84 @@ export function createFeedFollow() {
       followedAt = performance.now();
       scrollToEnd(list);
     },
-    /** A focus took the feed away from its end: that explains the scroll. */
-    focusMoved: () => {
-      inputAt = performance.now();
+    /** The focus went to `list` or into it. Only one that took it up from its end explains a scroll. */
+    focusMoved: (list: HTMLElement) => {
+      if (isAtBottom(list) || list.scrollTop >= knownTop) return;
       leavingAt = performance.now();
+      lookLater(list);
     },
-    /** Input of the reader's in the feed. */
-    input: (list: HTMLElement, event: Event) => {
-      openingOnTarget = false;
-      // No `instanceof TouchEvent`: desktop Safari does not have it.
-      const y = 'touches' in event ? (event as TouchEvent).touches[0]?.clientY : undefined;
-      const fingerUp = event.type === 'touchmove' && Number(y) < Number(touchY);
-      const fingerDown = event.type === 'touchmove' && Number(y) > Number(touchY);
-      touchY = y;
-      // Input downwards cannot leave the end, and takes back the one upwards before it.
-      const down =
-        fingerUp ||
-        (event instanceof WheelEvent && event.deltaY > 0) ||
-        (event instanceof KeyboardEvent && SCROLL_DOWN_KEYS.has(event.key));
-      inputAt = down ? Number.NEGATIVE_INFINITY : performance.now();
-      // Its scroll comes a frame later or more. In a feed shorter than its viewport none comes.
-      const up =
-        (event instanceof WheelEvent && event.deltaY < 0) ||
-        fingerDown ||
-        (event instanceof KeyboardEvent && SCROLL_UP_KEYS.has(event.key));
-      if (down) {
-        leavingAt = Number.NEGATIVE_INFINITY;
-      } else if (up && list.scrollHeight > list.clientHeight) {
-        leavingAt = performance.now();
-        overtakeListScroll();
-      }
+    /** Calls `listener` at input that scrolls the feed; returns the way to stop. */
+    onInput: (listener: (down: boolean) => void) => {
+      inputListeners.add(listener);
+      return () => {
+        inputListeners.delete(listener);
+      };
+    },
+    /**
+     * Listens to the reader's input in the feed. A press on a message or in its menu, a key that
+     * does not scroll and a zoom are none. `onFree` is called when nothing of the reader's keeps a
+     * followed feed any more; `behind` tells whether it is away from its end then.
+     */
+    listen: (list: HTMLElement, onFree: (behind: boolean) => void) => {
+      catchUp = onFree;
+      const listeners = new AbortController();
+      const options = { passive: true, signal: listeners.signal };
+      const noteInput = (direction: 'up' | 'down' | 'any') => {
+        openingOnTarget = false;
+        if (direction === 'down') {
+          // It cannot leave the end, and takes back the one upwards before it.
+          forgetInput();
+        } else if (direction === 'any') {
+          inputAt = performance.now();
+          lookLater(list);
+        } else if (list.scrollHeight > list.clientHeight) {
+          // Its scroll comes a frame later or more. In a feed shorter than its viewport none comes.
+          leavingAt = performance.now();
+          overtakeListScroll();
+          lookLater(list);
+        }
+        for (const listener of inputListeners) listener(direction === 'down');
+      };
+      list.addEventListener(
+        'wheel',
+        (event) => {
+          // With Ctrl, or two fingers on a touchpad, it zooms the page.
+          if (event.deltaY !== 0 && !event.ctrlKey) noteInput(event.deltaY < 0 ? 'up' : 'down');
+        },
+        options,
+      );
+      list.addEventListener(
+        'keydown',
+        (event) => {
+          const direction = keyDirection(event);
+          if (direction) noteInput(direction);
+        },
+        options,
+      );
+      list.addEventListener(
+        'pointerdown',
+        (event) => {
+          // The middle button starts a scroll of the browser's that sends no other input. The rows
+          // cover the list: only its scrollbar is the list itself.
+          if (event.button === 1 || event.target === list) noteInput('any');
+        },
+        options,
+      );
+      const onTouch = (event: TouchEvent) => {
+        const y = event.touches[0]?.clientY;
+        const moved = event.type === 'touchmove' ? Number(y) - Number(touchY) : 0;
+        touchY = y;
+        if (moved < 0) noteInput('down');
+        else noteInput(moved > 0 ? 'up' : 'any');
+      };
+      // A finger that moves slowly is still the reader's long after it touched the feed.
+      list.addEventListener('touchstart', onTouch, options);
+      list.addEventListener('touchmove', onTouch, options);
+      return () => {
+        listeners.abort();
+        clearTimeout(lookTimer);
+        catchUp = null;
+      };
     },
   };
 }
