@@ -1,8 +1,8 @@
 # ADR-0012: A repeated key that went out as a scheduled message
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-28
-- **Participants:** UL-1051 implementation (draft)
+- **Participants:** UL-1051 implementation (draft); accepted by the lead on 2026-12-29
 - **Ticket:** UL-1051
 - **Related:** adds one exception to [ADR-0001](0001-realtime-protocol.md) §2: the rule that a repeat is always answered with `201`, also with another `body`. The rest of §2 stays as it is.
 
