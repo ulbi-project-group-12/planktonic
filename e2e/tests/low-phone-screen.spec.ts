@@ -94,6 +94,10 @@ test.describe('390×844, turned there and back', () => {
       await page.goto(channel.path);
       const feed = page.getByRole('log', { name: t('chat.feed.label') });
       const last = feed.getByText(bodyOf(messages), { exact: true });
+      // With more unread messages than the feed loads at once it opens at the first of them.
+      if (messages > MESSAGES) {
+        await page.getByRole('button', { name: t('chat.feed.backToLatest') }).click();
+      }
       await expect(last).toBeInViewport({ ratio: 1 });
       expect(await settledGap(feed)).toBeLessThanOrEqual(1);
       const before = await last.boundingBox();

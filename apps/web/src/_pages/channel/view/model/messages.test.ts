@@ -195,6 +195,16 @@ describe('applyMessageNewEvent', () => {
       expect(pages()).toEqual([[51, 52, 53], seqs(1, 50)]);
     });
 
+    it('starts no page while there is room on the one it has', () => {
+      const queryClient = createQueryClient({ retry: false });
+      const messages = seqs(1, CHANNEL_MESSAGES_LIMIT - 1).map((seq) => msg(seq));
+      queryClient.setQueryData(queryKey(), feedData({ messages, hasMore: true }));
+      getNewMessagesStore(queryClient, CHANNEL).setState({ isHeld: true });
+      applyMessageNewEvent(queryClient, CHANNEL, { message: msg(50) }, OTHER_AUTHOR);
+      const data = queryClient.getQueryData<InfiniteData<MessagesList200>>(queryKey());
+      expect(data?.pages.map((page) => page.messages.length)).toEqual([50]);
+    });
+
     it('drops no row for a message that comes late', () => {
       const queryClient = createQueryClient({ retry: false });
       const messages = [...seqs(1, 49), 51].map((seq) => msg(seq));

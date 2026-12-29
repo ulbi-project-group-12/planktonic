@@ -15,6 +15,10 @@ describe('createFeedFollow', () => {
     const height = vi.spyOn(list, 'scrollHeight', 'get').mockReturnValue(1000);
     vi.spyOn(list, 'clientHeight', 'get').mockReturnValue(300);
     list.scrollTop = 700;
+    // jsdom has none; the feed listens to the scrolls of the list through it.
+    list.scrollTo = (options?: ScrollToOptions | number) => {
+      if (typeof options === 'object') list.scrollTop = options.top ?? 0;
+    };
     const follow = createFeedFollow();
     follow.mounted(list, false, () => true);
     const onFree = vi.fn();
@@ -29,6 +33,7 @@ describe('createFeedFollow', () => {
     };
     return { list, height, follow, onFree, onHold, stop, scrollTo };
   }
+
   /** `fingers` are the heights of those on the target of the event, by their identifiers. */
   const touch = (type: string, fingers: Record<number, number>, elsewhere = 0) => {
     const targetTouches = Object.entries(fingers).map(([identifier, clientY]) => ({
@@ -138,6 +143,121 @@ describe('createFeedFollow', () => {
     list.dispatchEvent(touch('touchstart', { 0: 300 }));
     list.dispatchEvent(touch('touchmove', { 0: 290 }));
     expect(follow.isLeaving()).toBe(false);
+  });
+
+  const press = (type: string, buttons: number) =>
+    new PointerEvent(type, { bubbles: true, buttons, pointerType: 'mouse' });
+
+  it.each<[string, () => void]>([
+    [
+      'the tab is hidden',
+      () => {
+        const state = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+        document.dispatchEvent(new Event('visibilitychange'));
+        state.mockRestore();
+      },
+    ],
+    ['the page loses the focus', () => window.dispatchEvent(new Event('blur'))],
+    ['a new touch begins', () => document.body.dispatchEvent(touch('touchstart', { 1: 10 }))],
+    ['the last finger leaves the screen', () => document.body.dispatchEvent(touch('touchend', {}))],
+  ])('does not stay held by a finger whose end was lost once %s', (_, sign) => {
+    const { list, follow, onFree } = createFeed();
+    list.dispatchEvent(touch('touchstart', { 0: 100 }));
+    sign();
+    expect(follow.state()).toBe('following');
+    expect(onFree).toHaveBeenCalledOnce();
+  });
+
+  it.each<[string, Event]>([
+    ['its end is told', press('pointerup', 0)],
+    ['the pointer moves with no button', press('pointermove', 0)],
+    ['the wheel turns', new WheelEvent('wheel', { bubbles: true, deltaY: 1 })],
+    ['a key is pressed', new KeyboardEvent('keydown', { bubbles: true, key: 'a' })],
+    ['the browser takes the pointer', press('pointercancel', 0)],
+    ['the page loses the focus', new Event('blur')],
+  ])('follows on after a press on the scrollbar once %s', (_, end) => {
+    const { list, follow, onFree } = createFeed();
+    list.dispatchEvent(press('pointerdown', 1));
+    expect(follow.state()).toBe('held');
+    (end.type === 'blur' ? window : document.body).dispatchEvent(end);
+    expect(follow.state()).toBe('following');
+    expect(onFree).toHaveBeenCalledOnce();
+  });
+
+  it('is held again by a finger that moves on after the page lost the focus', () => {
+    const { list, follow } = createFeed();
+    list.dispatchEvent(touch('touchstart', { 0: 100 }));
+    window.dispatchEvent(new Event('blur'));
+    list.dispatchEvent(touch('touchmove', { 0: 100 }));
+    expect(follow.state()).toBe('held');
+  });
+
+  it('waits for the last finger, on whichever message', () => {
+    const { list, follow } = createFeed();
+    const rows = [0, 1].map(() => list.appendChild(document.createElement('p')));
+    rows[0]?.dispatchEvent(touch('touchstart', { 0: 100 }));
+    rows[1]?.dispatchEvent(touch('touchstart', { 1: 200 }, 1));
+    rows[0]?.dispatchEvent(touch('touchend', {}, 1));
+    expect(follow.state()).toBe('held');
+    rows[1]?.dispatchEvent(touch('touchend', {}));
+    expect(follow.state()).toBe('following');
+  });
+
+  it('tells of a hold only when it begins and ends', () => {
+    const { follow, onHold } = createFeed();
+    follow.letGo();
+    expect(onHold).not.toHaveBeenCalled();
+  });
+
+  it('has left its end by the time a jump ends the hold', () => {
+    const { list, follow, onHold } = createFeed();
+    list.dispatchEvent(touch('touchstart', { 0: 100 }));
+    const left: boolean[] = [];
+    onHold.mockImplementation(() => left.push(follow.hasLeft()));
+    follow.leave();
+    expect(left).toEqual([true]);
+  });
+
+  it('does not add a small step up to one before the list moved the feed', () => {
+    const { list, follow, scrollTo } = createFeed();
+    list.dispatchEvent(new WheelEvent('wheel', { deltaY: -10 }));
+    scrollTo(500);
+    scrollTo(690);
+    list.dispatchEvent(touch('touchstart', { 0: 100 }));
+    list.dispatchEvent(touch('touchmove', { 0: 100.6 }));
+    scrollTo(689.4);
+    list.scrollTo({ top: 690 });
+    scrollTo(689.4);
+    expect(follow.hasLeft()).toBe(false);
+  });
+
+  it('is held by the mouse still when the browser takes a touch over', () => {
+    const { list, follow } = createFeed();
+    list.dispatchEvent(press('pointerdown', 1));
+    list.dispatchEvent(touch('touchstart', { 0: 100 }));
+    list.dispatchEvent(touch('touchcancel', {}));
+    expect(follow.state()).toBe('held');
+    window.dispatchEvent(press('pointerup', 0));
+    expect(follow.state()).toBe('following');
+  });
+
+  it('stays left by a drag whose touch the browser took over', () => {
+    const { list, follow, scrollTo } = createFeed();
+    list.dispatchEvent(touch('touchstart', { 0: 100 }));
+    list.dispatchEvent(touch('touchmove', { 0: 120 }));
+    list.dispatchEvent(touch('touchcancel', {}));
+    scrollTo(680);
+    window.dispatchEvent(new Event('pointerdown'));
+    expect(follow.state()).toBe('left');
+  });
+
+  it('stays where a jump led after such a touch', () => {
+    const { list, follow } = createFeed();
+    list.dispatchEvent(touch('touchstart', { 0: 100 }));
+    list.dispatchEvent(touch('touchcancel', {}));
+    follow.leave();
+    window.dispatchEvent(new Event('pointerdown'));
+    expect(follow.state()).toBe('left');
   });
 
   it('is held until the last finger on the same message is gone', () => {
