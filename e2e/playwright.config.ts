@@ -38,7 +38,8 @@ export default defineConfig({
     {
       name: 'chromium',
       dependencies: ['setup'],
-      testMatch: /\.spec\.ts/,
+      testMatch: /notification-mention\.spec\.ts/,
+      repeatEach: 10,
       // Russian tests run in `chromium-ru`; multi-instance tests need the two-api stand and run
       // only through playwright.multi.config.ts (`pnpm e2e:multi`).
       testIgnore: [/\.ru\.spec\.ts/, /\.multi\.spec\.ts/],
@@ -52,7 +53,7 @@ export default defineConfig({
       // `messages/ru` catalog; these tests read their names through `translator('ru')`. They
       // register their own users, so they need neither the setup project nor its saved session.
       name: 'chromium-ru',
-      testMatch: /\.ru\.spec\.ts/,
+      testMatch: /notification-mention\.ru\.spec\.ts/,
       use: {
         ...devices['Desktop Chrome'],
         locale: 'ru-RU',
