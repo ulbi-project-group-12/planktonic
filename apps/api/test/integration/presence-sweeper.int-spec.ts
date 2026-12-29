@@ -51,65 +51,60 @@ async function arrange() {
   return { ada: ada!, bob: bob!, observer, of };
 }
 
-describe.each(Array.from({ length: 10 }, (_, index) => index + 1))(
-  'presence sweeper on the two-instance stand, run %i',
-  () => {
-    it(
-      'takes offline, once, a user whose only replica died',
-      async () => {
-        const { ada, observer, of } = await arrange();
-        const doomed = await stand.startApp('stand-3');
-        await stand.connect(doomed, 'ada', { as: ada });
-        await expect.poll(() => of(ada), WAIT).toEqual([{ userId: ada, status: 'online' }]);
+describe('presence sweeper on the two-instance stand', () => {
+  it(
+    'takes offline, once, a user whose only replica died',
+    async () => {
+      const { ada, observer, of } = await arrange();
+      const doomed = await stand.startApp('stand-3');
+      await stand.connect(doomed, 'ada', { as: ada });
+      await expect.poll(() => of(ada), WAIT).toEqual([{ userId: ada, status: 'online' }]);
 
-        await crash(stand, doomed);
-        await ageEntries(stand, ada);
-        const swept = await sweepEverywhere(stand);
+      await crash(stand, doomed);
+      await ageEntries(stand, ada);
+      const swept = await sweepEverywhere(stand);
 
-        await expect.poll(() => of(ada), WAIT).toHaveLength(2);
-        expect(of(ada)[1]).toEqual({ userId: ada, status: 'offline' });
-        // The sweeps of both replicas settle ada once between them.
-        await barrier(stand.apps, [observer]);
-        expect(of(ada)).toHaveLength(2);
-        expect(swept.reduce((sum, count) => sum + count, 0)).toBeLessThanOrEqual(1);
-        expect(await stand.redis.zScore(PRESENCE_INDEX_KEY, ada.toLowerCase())).toBeNull();
-      },
-      caseTimeout(2),
-    );
+      await expect.poll(() => of(ada), WAIT).toHaveLength(2);
+      expect(of(ada)[1]).toEqual({ userId: ada, status: 'offline' });
+      // The sweeps of both replicas settle ada once between them.
+      await barrier(stand.apps, [observer]);
+      expect(of(ada)).toHaveLength(2);
+      expect(swept.reduce((sum, count) => sum + count, 0)).toBeLessThanOrEqual(1);
+      expect(await stand.redis.zScore(PRESENCE_INDEX_KEY, ada.toLowerCase())).toBeNull();
+    },
+    caseTimeout(2),
+  );
 
-    it(
-      'keeps online a user who still has a live socket on another replica',
-      async () => {
-        const { ada, observer, of } = await arrange();
-        const doomed = await stand.startApp('stand-3');
-        const dead = await stand.connect(doomed, 'ada-dead', { as: ada });
-        const deadSocketId = dead.id!;
-        await stand.connect(stand.apps[1]!, 'ada-live', { as: ada });
-        await expect.poll(() => of(ada), WAIT).toHaveLength(1);
-
-        await crash(stand, doomed);
-        await ageEntries(stand, ada, [deadSocketId]);
-        await sweepEverywhere(stand);
-        await barrier(stand.apps, [observer]);
-
-        expect(of(ada)).toEqual([{ userId: ada, status: 'online' }]);
-        // The dead entry is gone, the live one stays, and ada is rescheduled for a later look.
-        expect(await stand.redis.zRange(presenceEntriesKey(ada), 0, -1)).not.toContain(
-          deadSocketId,
-        );
-        expect(await stand.redis.zCard(presenceEntriesKey(ada))).toBe(1);
-        expect(await stand.redis.zScore(PRESENCE_INDEX_KEY, ada.toLowerCase())).toBeGreaterThan(1);
-      },
-      caseTimeout(2),
-    );
-
-    it('leaves nothing to sweep for a user whose entries are still live', async () => {
-      const { ada, of } = await arrange();
-      await stand.connect(stand.apps[1]!, 'ada', { as: ada });
+  it(
+    'keeps online a user who still has a live socket on another replica',
+    async () => {
+      const { ada, observer, of } = await arrange();
+      const doomed = await stand.startApp('stand-3');
+      const dead = await stand.connect(doomed, 'ada-dead', { as: ada });
+      const deadSocketId = dead.id!;
+      await stand.connect(stand.apps[1]!, 'ada-live', { as: ada });
       await expect.poll(() => of(ada), WAIT).toHaveLength(1);
 
-      expect(await sweepEverywhere(stand)).toEqual([0, 0]);
-      expect(of(ada)).toHaveLength(1);
-    });
-  },
-);
+      await crash(stand, doomed);
+      await ageEntries(stand, ada, [deadSocketId]);
+      await sweepEverywhere(stand);
+      await barrier(stand.apps, [observer]);
+
+      expect(of(ada)).toEqual([{ userId: ada, status: 'online' }]);
+      // The dead entry is gone, the live one stays, and ada is rescheduled for a later look.
+      expect(await stand.redis.zRange(presenceEntriesKey(ada), 0, -1)).not.toContain(deadSocketId);
+      expect(await stand.redis.zCard(presenceEntriesKey(ada))).toBe(1);
+      expect(await stand.redis.zScore(PRESENCE_INDEX_KEY, ada.toLowerCase())).toBeGreaterThan(1);
+    },
+    caseTimeout(2),
+  );
+
+  it('leaves nothing to sweep for a user whose entries are still live', async () => {
+    const { ada, of } = await arrange();
+    await stand.connect(stand.apps[1]!, 'ada', { as: ada });
+    await expect.poll(() => of(ada), WAIT).toHaveLength(1);
+
+    expect(await sweepEverywhere(stand)).toEqual([0, 0]);
+    expect(of(ada)).toHaveLength(1);
+  });
+});

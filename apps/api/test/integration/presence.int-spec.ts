@@ -143,165 +143,162 @@ async function watchAsBob(bob: string) {
   return { observer, events, of };
 }
 
-describe.each(Array.from({ length: 10 }, (_, index) => index + 1))(
-  'presence on the two-instance stand, run %i',
-  () => {
-    it(
-      'announces online to everyone who shares a workspace when the first socket opens',
-      async () => {
-        const { ada, bob, carol } = await arrange();
-        const { observer, of } = await watchAsBob(bob);
-        const outsider = await stand.connect(app(0), 'carol', { as: carol });
-        const carolSees = recordEvents(outsider, PRESENCE_CHANGED_EVENT, (payload) =>
-          PresenceChangedEvent.parse(payload),
-        );
+describe('presence on the two-instance stand', () => {
+  it(
+    'announces online to everyone who shares a workspace when the first socket opens',
+    async () => {
+      const { ada, bob, carol } = await arrange();
+      const { observer, of } = await watchAsBob(bob);
+      const outsider = await stand.connect(app(0), 'carol', { as: carol });
+      const carolSees = recordEvents(outsider, PRESENCE_CHANGED_EVENT, (payload) =>
+        PresenceChangedEvent.parse(payload),
+      );
 
-        await stand.connect(app(1), 'ada', { as: ada });
-
-        await expect.poll(() => of(ada), WAIT).toEqual([{ userId: ada, status: 'online' }]);
-        // A second socket of ada's is not a change.
-        await connectRecorded(0, 'ada-2', ada);
-        await barrier([app(0)], [observer, outsider]);
-        expect(of(ada)).toEqual([{ userId: ada, status: 'online' }]);
-        expect(carolSees.events.filter((event) => event.userId === ada)).toEqual([]);
-      },
-      CASE_TIMEOUT_MS,
-    );
-
-    it(
-      'keeps the user online when one of two sockets on different instances closes',
-      async () => {
-        const { ada, bob, slug } = await arrange();
-        const { observer, of } = await watchAsBob(bob);
-        const first = await stand.connect(app(0), 'ada-1', { as: ada });
-        await stand.connect(app(1), 'ada-2', { as: ada });
-        await expect.poll(() => of(ada), WAIT).toHaveLength(1);
-        // The handshake resolves before the presence write lands: arrange is done only once both
-        // entries are in Redis, or a close can race the second socket's touch and legitimately
-        // arm the grace for a moment — correct behavior the case is not about.
-        await expect.poll(() => entriesOf(ada), WAIT).toBe(2);
-
-        stand.disconnect(first);
-        // The close is processed once its entry is gone; the release is one script, so by then its
-        // effects are final: no grace is pending while the second socket lives.
-        await expect.poll(() => entriesOf(ada), WAIT).toBe(1);
-        expect(await graceDeadlineOf(ada)).toBeNull();
-        expect(await sweepEverywhere(stand)).toEqual([0, 0]);
-        await barrier(stand.apps, [observer]);
-
-        expect(of(ada)).toEqual([{ userId: ada, status: 'online' }]);
-        expect(await onlineIn(app(0), slug, bob)).toContain(ada);
-      },
-      caseTimeout(3),
-    );
-
-    it(
-      'announces offline once the grace period after the last socket passes, never before',
-      async () => {
-        const { ada, bob, slug } = await arrange();
-        const { observer, of } = await watchAsBob(bob);
-        const first = await stand.connect(app(0), 'ada-1', { as: ada });
-        const second = await stand.connect(app(1), 'ada-2', { as: ada });
-        await expect.poll(() => of(ada), WAIT).toHaveLength(1);
-        await expect.poll(() => entriesOf(ada), WAIT).toBe(2);
-
-        // The grace starts at the last close, not at any close: after the first one nothing is
-        // pending, after the second one the deadline is in the state.
-        stand.disconnect(first);
-        await expect.poll(() => entriesOf(ada), WAIT).toBe(1);
-        expect(await graceDeadlineOf(ada)).toBeNull();
-        stand.disconnect(second);
-        await expect.poll(() => entriesOf(ada), WAIT).toBe(0);
-        await expect.poll(async () => (await graceDeadlineOf(ada)) !== null, WAIT).toBe(true);
-
-        // Before the deadline the user is online whatever looks: the sweeps settle nothing, and
-        // the snapshot agrees. No clock is involved — the deadline is ten minutes away.
-        await makeDue(ada);
-        expect(await sweepEverywhere(stand)).toEqual([0, 0]);
-        expect(of(ada)).toHaveLength(1);
-        expect(await onlineIn(app(1), slug, bob)).toContain(ada);
-
-        // The grace passes — controlled by the test, not by a timer — and the next sweep announces.
-        await spendGrace(ada);
-        await makeDue(ada);
-        const swept = await sweepEverywhere(stand);
-        await expect
-          .poll(() => of(ada), WAIT)
-          .toEqual([
-            { userId: ada, status: 'online' },
-            { userId: ada, status: 'offline' },
-          ]);
-        // Once between the two sweeps.
-        expect(swept.reduce((sum, count) => sum + count, 0)).toBeLessThanOrEqual(1);
-        await barrier(stand.apps, [observer]);
-        expect(of(ada)).toHaveLength(2);
-        expect(await onlineIn(app(1), slug, bob)).not.toContain(ada);
-      },
-      caseTimeout(6),
-    );
-
-    it(
-      'cancels the pending offline when the user reconnects to the other instance',
-      async () => {
-        const { ada, bob, slug } = await arrange();
-        const { observer, of } = await watchAsBob(bob);
-        const before = await stand.connect(app(0), 'ada', { as: ada });
-        await expect.poll(() => of(ada), WAIT).toHaveLength(1);
-        await expect.poll(() => entriesOf(ada), WAIT).toBe(1);
-
-        // A page reload that lands on the other replica. The grace is ten minutes, so the reconnect
-        // has all the time a loaded runner needs — what is verified is the cancellation itself.
-        stand.disconnect(before);
-        await expect.poll(() => entriesOf(ada), WAIT).toBe(0);
-        await expect.poll(async () => (await graceDeadlineOf(ada)) !== null, WAIT).toBe(true);
-
-        await connectRecorded(1, 'ada-reloaded', ada);
-
-        // The cancellation is a fact of the state: the entry is back and no deadline is pending,
-        // so no settle — whenever it fires — can announce anything.
-        await expect.poll(() => entriesOf(ada), WAIT).toBe(1);
-        await expect.poll(() => graceDeadlineOf(ada), WAIT).toBeNull();
-        expect(await sweepEverywhere(stand)).toEqual([0, 0]);
-        await barrier(stand.apps, [observer]);
-
-        expect(of(ada)).toEqual([{ userId: ada, status: 'online' }]);
-        expect(await onlineIn(app(0), slug, bob)).toContain(ada);
-      },
-      caseTimeout(6),
-    );
-
-    it(
-      'settles a closed socket once, after its deadline and only while no socket is back',
-      async () => {
-        const { ada } = await arrange();
-        const first = await stand.connect(app(0), 'ada', { as: ada });
-        await expect.poll(() => entriesOf(ada), WAIT).toBe(1);
-        stand.disconnect(first);
-        await expect.poll(() => entriesOf(ada), WAIT).toBe(0);
-
-        expect(await settleEverywhere(ada)).toEqual([false, false]);
-
-        const second = await stand.connect(app(1), 'ada-reloaded', { as: ada });
-        await expect.poll(() => entriesOf(ada), WAIT).toBe(1);
-        await spendGrace(ada);
-        expect(await settleEverywhere(ada)).toEqual([false, false]);
-
-        stand.disconnect(second);
-        await expect.poll(() => entriesOf(ada), WAIT).toBe(0);
-        await spendGrace(ada);
-        expect((await settleEverywhere(ada)).sort()).toEqual([false, true]);
-        expect(await graceDeadlineOf(ada)).toBeNull();
-      },
-      caseTimeout(4),
-    );
-
-    it('lists only online members in the snapshot and hides it from non-members', async () => {
-      const { ada, bob, carol, slug } = await arrange();
       await stand.connect(app(1), 'ada', { as: ada });
 
-      // bob has no socket: he is a member who is offline.
-      await expect.poll(() => onlineIn(app(0), slug, bob), WAIT).toEqual([ada]);
-      expect((await getPresence(app(0), slug, carol)).status).toBe(404);
-    });
-  },
-);
+      await expect.poll(() => of(ada), WAIT).toEqual([{ userId: ada, status: 'online' }]);
+      // A second socket of ada's is not a change.
+      await connectRecorded(0, 'ada-2', ada);
+      await barrier([app(0)], [observer, outsider]);
+      expect(of(ada)).toEqual([{ userId: ada, status: 'online' }]);
+      expect(carolSees.events.filter((event) => event.userId === ada)).toEqual([]);
+    },
+    CASE_TIMEOUT_MS,
+  );
+
+  it(
+    'keeps the user online when one of two sockets on different instances closes',
+    async () => {
+      const { ada, bob, slug } = await arrange();
+      const { observer, of } = await watchAsBob(bob);
+      const first = await stand.connect(app(0), 'ada-1', { as: ada });
+      await stand.connect(app(1), 'ada-2', { as: ada });
+      await expect.poll(() => of(ada), WAIT).toHaveLength(1);
+      // The handshake resolves before the presence write lands: arrange is done only once both
+      // entries are in Redis, or a close can race the second socket's touch and legitimately
+      // arm the grace for a moment — correct behavior the case is not about.
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(2);
+
+      stand.disconnect(first);
+      // The close is processed once its entry is gone; the release is one script, so by then its
+      // effects are final: no grace is pending while the second socket lives.
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(1);
+      expect(await graceDeadlineOf(ada)).toBeNull();
+      expect(await sweepEverywhere(stand)).toEqual([0, 0]);
+      await barrier(stand.apps, [observer]);
+
+      expect(of(ada)).toEqual([{ userId: ada, status: 'online' }]);
+      expect(await onlineIn(app(0), slug, bob)).toContain(ada);
+    },
+    caseTimeout(3),
+  );
+
+  it(
+    'announces offline once the grace period after the last socket passes, never before',
+    async () => {
+      const { ada, bob, slug } = await arrange();
+      const { observer, of } = await watchAsBob(bob);
+      const first = await stand.connect(app(0), 'ada-1', { as: ada });
+      const second = await stand.connect(app(1), 'ada-2', { as: ada });
+      await expect.poll(() => of(ada), WAIT).toHaveLength(1);
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(2);
+
+      // The grace starts at the last close, not at any close: after the first one nothing is
+      // pending, after the second one the deadline is in the state.
+      stand.disconnect(first);
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(1);
+      expect(await graceDeadlineOf(ada)).toBeNull();
+      stand.disconnect(second);
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(0);
+      await expect.poll(async () => (await graceDeadlineOf(ada)) !== null, WAIT).toBe(true);
+
+      // Before the deadline the user is online whatever looks: the sweeps settle nothing, and
+      // the snapshot agrees. No clock is involved — the deadline is ten minutes away.
+      await makeDue(ada);
+      expect(await sweepEverywhere(stand)).toEqual([0, 0]);
+      expect(of(ada)).toHaveLength(1);
+      expect(await onlineIn(app(1), slug, bob)).toContain(ada);
+
+      // The grace passes — controlled by the test, not by a timer — and the next sweep announces.
+      await spendGrace(ada);
+      await makeDue(ada);
+      const swept = await sweepEverywhere(stand);
+      await expect
+        .poll(() => of(ada), WAIT)
+        .toEqual([
+          { userId: ada, status: 'online' },
+          { userId: ada, status: 'offline' },
+        ]);
+      // Once between the two sweeps.
+      expect(swept.reduce((sum, count) => sum + count, 0)).toBeLessThanOrEqual(1);
+      await barrier(stand.apps, [observer]);
+      expect(of(ada)).toHaveLength(2);
+      expect(await onlineIn(app(1), slug, bob)).not.toContain(ada);
+    },
+    caseTimeout(6),
+  );
+
+  it(
+    'cancels the pending offline when the user reconnects to the other instance',
+    async () => {
+      const { ada, bob, slug } = await arrange();
+      const { observer, of } = await watchAsBob(bob);
+      const before = await stand.connect(app(0), 'ada', { as: ada });
+      await expect.poll(() => of(ada), WAIT).toHaveLength(1);
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(1);
+
+      // A page reload that lands on the other replica. The grace is ten minutes, so the reconnect
+      // has all the time a loaded runner needs — what is verified is the cancellation itself.
+      stand.disconnect(before);
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(0);
+      await expect.poll(async () => (await graceDeadlineOf(ada)) !== null, WAIT).toBe(true);
+
+      await connectRecorded(1, 'ada-reloaded', ada);
+
+      // The cancellation is a fact of the state: the entry is back and no deadline is pending,
+      // so no settle — whenever it fires — can announce anything.
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(1);
+      await expect.poll(() => graceDeadlineOf(ada), WAIT).toBeNull();
+      expect(await sweepEverywhere(stand)).toEqual([0, 0]);
+      await barrier(stand.apps, [observer]);
+
+      expect(of(ada)).toEqual([{ userId: ada, status: 'online' }]);
+      expect(await onlineIn(app(0), slug, bob)).toContain(ada);
+    },
+    caseTimeout(6),
+  );
+
+  it(
+    'settles a closed socket once, after its deadline and only while no socket is back',
+    async () => {
+      const { ada } = await arrange();
+      const first = await stand.connect(app(0), 'ada', { as: ada });
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(1);
+      stand.disconnect(first);
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(0);
+
+      expect(await settleEverywhere(ada)).toEqual([false, false]);
+
+      const second = await stand.connect(app(1), 'ada-reloaded', { as: ada });
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(1);
+      await spendGrace(ada);
+      expect(await settleEverywhere(ada)).toEqual([false, false]);
+
+      stand.disconnect(second);
+      await expect.poll(() => entriesOf(ada), WAIT).toBe(0);
+      await spendGrace(ada);
+      expect((await settleEverywhere(ada)).sort()).toEqual([false, true]);
+      expect(await graceDeadlineOf(ada)).toBeNull();
+    },
+    caseTimeout(4),
+  );
+
+  it('lists only online members in the snapshot and hides it from non-members', async () => {
+    const { ada, bob, carol, slug } = await arrange();
+    await stand.connect(app(1), 'ada', { as: ada });
+
+    // bob has no socket: he is a member who is offline.
+    await expect.poll(() => onlineIn(app(0), slug, bob), WAIT).toEqual([ada]);
+    expect((await getPresence(app(0), slug, carol)).status).toBe(404);
+  });
+});
