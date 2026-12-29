@@ -4,7 +4,7 @@ import { useRef, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiTaskDraft, CreateTaskRequest } from '@app/contracts';
 import { applyChannelRemoved, subscribeToChannelAccess } from '@/entities/channel';
-import type { AppSocket } from '@/shared/api';
+import { type AppSocket, sessionStore } from '@/shared/api';
 import { aiQuotaExhaustedMock, aiRequestMock } from '@/shared/api-mocks';
 import { server } from '@/shared/api-mocks-node';
 import {
@@ -15,7 +15,14 @@ import {
   startTestSession,
 } from '@/shared/lib/testing';
 import { Toaster } from '@/shared/ui/toast';
-import { resetThreadDrafts } from '../model/task-drafts-store';
+import {
+  acceptRequest,
+  beginRequest,
+  getThreadDrafts,
+  openForm as openDrafts,
+  resetThreadDrafts,
+  withholdDrafts,
+} from '../model/task-drafts-store';
 import { SuggestTasks } from './suggest-tasks';
 
 /** Access to the thread is lost while "Suggest tasks" has its drafts (UL-1075). */
@@ -299,13 +306,46 @@ describe('a loss of access with the form open', () => {
     await openForm();
     type(1, 'Title', 'My title');
     loseChannel(view);
-    const button = screen.getByRole('button', { name: 'Copy my text' });
     await act(() => leaveFromAnotherTab({ queryClient: view.queryClient }));
-    fireEvent.click(button);
     await waitFor(() => {
       expect(notices()).toHaveLength(0);
     });
+  });
+
+  it('copies nothing once a sign-out has begun', async () => {
+    useApi();
+    // Told of the end of the session before the notice is.
+    const pressed = vi.fn(() => {
+      press('Copy my text');
+    });
+    stops.push(sessionStore.subscribe(pressed));
+    const view = renderThread();
+    await openForm();
+    type(1, 'Title', 'My title');
+    loseChannel(view);
+    await act(() => leaveFromAnotherTab({ queryClient: view.queryClient }));
+    expect(pressed).toHaveBeenCalled();
     expect(copied).toEqual([]);
+  });
+
+  it('says so once when both events come together', async () => {
+    useApi();
+    const view = renderThread();
+    await openForm();
+    act(() => {
+      loseChannel(view);
+      loseProject(view);
+    });
+    expect(notices()).toHaveLength(1);
+  });
+
+  it('takes no drafts that were read before the loss and handed over after it', () => {
+    const place = { workspaceSlug: SLUG, projectKey: 'WEB', channelId: CHANNEL };
+    beginRequest('key', place);
+    acceptRequest('key', 'request');
+    withholdDrafts('key');
+    openDrafts('key', 'request', TWO);
+    expect(getThreadDrafts('key')).toMatchObject({ requestId: 'request', edited: null });
   });
 
   it('is blank while it fades out', async () => {
@@ -318,8 +358,9 @@ describe('a loss of access with the form open', () => {
     expect(document.querySelector('[data-slot="modal"]')).toHaveAttribute('data-state', 'closed');
     expect(pageText()).not.toContain('Secret');
     fireEvent.click(create);
-    expect(api.created).toEqual([]);
-    expect(api.asked).toHaveLength(1);
+    // Nor does the window that is going ask for the list again.
+    expect(document.querySelector('[data-slot="ai-drafts-status"]')).not.toBeInTheDocument();
+    expect(api).toMatchObject({ created: [], asked: [`${REQUEST}1`], reads: [`${REQUEST}1`] });
   });
 
   it('offers the text of a window that was closed, once, and says nothing without any', async () => {
@@ -399,26 +440,39 @@ describe('a window without a form', () => {
 });
 
 describe('access is back', () => {
-  it('shows the drafts only from a read asked after the loss, without the old edits', async () => {
-    const api = useApi();
-    const view = renderThread();
-    await openForm();
-    type(1, 'Title', 'My title');
-    loseChannel(view);
-    const read = holdAnswer(() => refusal(503, 'service.unavailable'));
-    server.use(http.get('/api/ai/requests/:id', read.handler, { once: true }));
-    open();
-    await read.asked;
-    expect(pageText()).not.toContain('Secret');
-    read.answer();
-    await waitFor(
-      () => {
-        expect(field(1, 'Title')).toHaveValue('Secret title 1');
+  it.each([
+    ['channel:removed', loseChannel],
+    [
+      'a refusal of the thread',
+      ({ set }: View) => {
+        set({ isRefused: true });
+        set({ isRefused: false });
       },
-      { timeout: 8000 },
-    );
-    expect(api.asked).toHaveLength(1);
-  }, 15_000);
+    ],
+  ])(
+    'shows the drafts only from a read asked after %s, without the edits',
+    async (_n, lose) => {
+      const api = useApi();
+      const view = renderThread();
+      await openForm();
+      type(1, 'Title', 'My title');
+      lose(view);
+      const read = holdAnswer(() => refusal(503, 'service.unavailable'));
+      server.use(http.get('/api/ai/requests/:id', read.handler, { once: true }));
+      open();
+      await read.asked;
+      expect(pageText()).not.toContain('Secret');
+      read.answer();
+      await waitFor(
+        () => {
+          expect(field(1, 'Title')).toHaveValue('Secret title 1');
+        },
+        { timeout: 8000 },
+      );
+      expect(api.asked).toHaveLength(1);
+    },
+    15_000,
+  );
 
   it('asks for a new list after tasks were sent from the old one', async () => {
     const api = useApi();
@@ -488,7 +542,6 @@ describe('a loss while tasks are created', () => {
     const api = useApi();
     const view = renderThread();
     await openForm();
-    // Before the window has had a chance to close.
     onCreated.mockImplementationOnce(() => {
       void applyChannelRemoved(view.queryClient, { channelIds: [CHANNEL] });
     });
