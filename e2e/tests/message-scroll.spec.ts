@@ -256,18 +256,21 @@ test('a small wheel step up stops the following while messages keep coming', asy
   await expect.poll(() => settledGap(feed)).toBeGreaterThan(1);
   const before = await feed.evaluate(topOf);
 
+  const pill = (count: number) =>
+    page.getByRole('button', {
+      name: t('chat.feed.newMessages', { count: String(count) }),
+      exact: true,
+    });
   while (published < messages.length) {
     published += 1;
     await syncFeed(page);
     // Each one is counted, however long ago the wheel has turned.
-    const count = published - 40;
-    const name = new RegExp(`^${String(count)} new message`);
-    await expect(page.getByRole('button', { name })).toBeVisible();
+    await expect(pill(published - 40)).toBeVisible();
   }
   expect(Math.abs((await feed.evaluate(topOf)) - before)).toBeLessThanOrEqual(1);
   await expect(reading).toBeInViewport();
 
-  await page.getByRole('button', { name: /^10 new messages$/ }).click();
+  await pill(10).click();
   await expect(feed.getByText('Scroll test message 50', { exact: true })).toBeInViewport({
     ratio: 1,
   });

@@ -110,7 +110,8 @@ test.describe('390×844, turned there and back', () => {
       const point = { x: feedBox.x + feedBox.width * 0.65, y: before.y + before.height / 2 };
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
       await channel.fillTo(messages + 10);
-      await expect(page.getByRole('button', { name: /^10 new messages$/ })).toBeVisible();
+      const pill = t('chat.feed.newMessages', { count: '10' });
+      await expect(page.getByRole('button', { name: pill, exact: true })).toBeVisible();
       expect(await last.boundingBox()).toEqual(before);
 
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
