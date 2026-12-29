@@ -1,6 +1,7 @@
 interface MarkdownNode {
   type: string;
   value?: string;
+  isSource?: boolean;
   url?: string;
   alt?: string | null;
   label?: string | null;
@@ -49,12 +50,15 @@ function plain(node: MarkdownNode): MarkdownNode[] {
   }
 }
 
-/** Neighbouring texts as one, so that a `[2]` put together above is found by the next plugin. */
+/**
+ * Neighbouring texts as one, so that a `[2]` put together above is found by the next plugin. Source
+ * text from the depth limit stays apart: that plugin leaves it alone.
+ */
 function joinTexts(nodes: MarkdownNode[]): MarkdownNode[] {
   const joined: MarkdownNode[] = [];
   for (const node of nodes) {
     const last = joined.at(-1);
-    if (node.type === 'text' && last?.type === 'text') {
+    if (node.type === 'text' && last?.type === 'text' && !node.isSource && !last.isSource) {
       joined[joined.length - 1] = text(`${last.value ?? ''}${node.value ?? ''}`);
     } else joined.push(node);
   }

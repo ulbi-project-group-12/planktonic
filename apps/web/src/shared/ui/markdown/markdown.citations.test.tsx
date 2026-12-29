@@ -1,6 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { Markdown } from './markdown';
+import { MAX_DEPTH } from './remark-limit-depth';
 
 const mark = (n: number) => <button type="button">{`source ${String(n)}`}</button>;
 
@@ -54,6 +55,28 @@ describe('Markdown: citations', () => {
     expect(marks()).toEqual([]);
     expect(container.textContent).toContain(content.replaceAll(/`+|^ +/g, '').trim());
   });
+
+  const deep = '> '.repeat(MAX_DEPTH + 5);
+  it.each([
+    ['code', `${deep}\`items[1]\``, 'none', '`items[1]`'],
+    ['code, with links', `${deep}\`items[1]\``, 'all', '`items[1]`'],
+    ['a footnote', `${deep}note[^2] [1]\n\n[^2]: x`, 'none', 'note[^2] [1]'],
+    [
+      'code between texts',
+      `${'> '.repeat(MAX_DEPTH - 2)}[2] **\`items[1]\`** [2]`,
+      'none',
+      '**`items[1]`**',
+    ],
+  ] as const)(
+    'makes no mark of source text below the depth limit: %s',
+    (_name, content, links, shown) => {
+      const container = renderCited(content, [1, 2], links);
+
+      // Only those above the limit: they must not be joined with what is below it.
+      expect(marks()).toEqual(content.endsWith(' [2]') ? ['source 2', 'source 2'] : []);
+      expect(container.textContent).toContain(shown);
+    },
+  );
 
   it.each([
     ['one mark', 'Yes [2].', ['source 2']],

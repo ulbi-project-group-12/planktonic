@@ -1,6 +1,7 @@
 interface MarkdownNode {
   type: string;
   value?: string;
+  isSource?: boolean;
   data?: Record<string, unknown>;
   children?: MarkdownNode[];
 }
@@ -38,7 +39,8 @@ function splitMarks(value: string, numbers: ReadonlySet<number>): MarkdownNode[]
 
 /**
  * Remark plugin (UL-403): `[2]` in text becomes a mark the caller draws, when 2 is one of `numbers`.
- * Any other number stays text, and so does everything in code: `items[1]` there is an index.
+ * Any other number stays text, and so does everything in code: `items[1]` there is an index. So does
+ * the source text the depth limit left, which may hold code.
  */
 function remarkCitations(numbers: ReadonlySet<number>) {
   return (tree: MarkdownNode): void => {
@@ -47,6 +49,7 @@ function remarkCitations(numbers: ReadonlySet<number>) {
     for (let node = pending.pop(); node; node = pending.pop()) {
       if (!node.children) continue;
       node.children = node.children.flatMap((child) => {
+        if (child.isSource) return [child];
         if (child.type === 'text' && child.value) return splitMarks(child.value, numbers);
         if (!skippedParents.has(child.type)) pending.push(child);
         return [child];
