@@ -4,7 +4,8 @@ import { seedUsers } from './seed-users.js';
 
 /**
  * What the standup scenarios (UL-374, UL-738) share: a workspace of the test's own with a project
- * of two, so no standup is ever configured in the seed project.
+ * of two, so no standup is ever configured in the seed project. UL-739 takes the same stand for a
+ * second person nobody else writes to.
  */
 
 export const STANDUP_PROJECT_KEY = 'WEB';
@@ -51,10 +52,14 @@ export async function createStandupProject(
     key: STANDUP_PROJECT_KEY,
   });
   await owner.send('POST', `${path}/members`, { userId });
-  const { id: channelId } = await owner.send<{ id: string }>('POST', `${path}/channels`, {
-    type: 'PUBLIC',
-    name: channelName,
-  });
+  const createChannel = async (name: string) => {
+    const { id } = await owner.send<{ id: string }>('POST', `${path}/channels`, {
+      type: 'PUBLIC',
+      name,
+    });
+    return id;
+  };
+  const channelId = await createChannel(channelName);
 
   const save = (enabled: boolean, question: string) =>
     owner.send('PUT', `${path}/standup`, {
@@ -81,6 +86,7 @@ export async function createStandupProject(
     path,
     channelId,
     channelName,
+    createChannel,
     save,
     latestDate,
     switchOff: () => save(false, 'Switched off'),
