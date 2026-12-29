@@ -19,6 +19,7 @@ import {
   NotificationUnreadCountResponse,
   mentionToken,
 } from '@app/contracts';
+import { AccessRepository } from '../../src/core/access/access.repository.js';
 import { AccessService } from '../../src/core/access/access.service.js';
 import { validateEnv, type Env } from '../../src/core/config/env.js';
 import {
@@ -73,7 +74,8 @@ function writer() {
     publisher,
   );
   const events = new NotificationEventsService(center, repository, publisher);
-  return { service, processor: new MentionNotificationProcessor(service, repository, events) };
+  const processor = new MentionNotificationProcessor(service, repository, events);
+  return { service, events, processor };
 }
 
 async function user(name: string): Promise<string> {
@@ -422,5 +424,110 @@ describe('notification:new events (UL-342)', () => {
     for (const id of [channelId, DEFAULT_AUTHOR_ID]) {
       expect(JSON.stringify(mine.events)).not.toContain(id);
     }
+  });
+});
+
+describe('standup reminder of a project the reader cannot see (UL-1068)', () => {
+  /** A reminder of `member` about a standup day of the team's project. */
+  async function remind() {
+    const { channelId, workspaceId, slug, member } = await team();
+    const { id: projectId } = await stand.prisma.project.findFirstOrThrow({
+      where: { workspaceId },
+      select: { id: true },
+    });
+    const config = await stand.prisma.standupConfig.create({
+      data: {
+        projectId,
+        channelId,
+        questions: [{ id: randomUUID(), text: 'What did you do?' }],
+        localTime: '09:00',
+        days: [1],
+        tz: 'UTC',
+        updatedById: DEFAULT_AUTHOR_ID,
+      },
+    });
+    const run = await stand.prisma.standupRun.create({
+      data: { configId: config.id, localDate: '2099-12-10', questions: [] },
+    });
+    const payload = {
+      configId: config.id,
+      runId: run.id,
+      projectId,
+      localDate: run.localDate,
+      workspaceSlug: slug,
+      projectKey: 'WEB',
+    };
+    const dedupeKey = `remind:${config.id}:${run.localDate}:${member}`;
+    const { service, events } = writer();
+    await service.notify({
+      userId: member,
+      actorId: null,
+      workspaceId,
+      type: 'standup_reminder',
+      entityType: 'STANDUP_RUN',
+      entityId: run.id,
+      payload,
+      dedupeKey,
+    });
+    const secrets = [slug, projectId, config.id, run.id, channelId, run.localDate, '"WEB"'];
+    const membership = { userId: member, workspaceId, projectId };
+    return { ...membership, channelId, payload, runId: run.id, dedupeKey, events, secrets };
+  }
+
+  const HIDDEN = { entityId: '', payload: {}, groupKey: null, actor: null };
+
+  it('keeps the row but names nothing until the access is back, read and live', async () => {
+    const { userId, projectId, payload, runId, dedupeKey, events, secrets } = await remind();
+    const full = { entityId: runId, payload };
+    const [before] = (await list(userId)).items;
+    expect(before).toMatchObject(full);
+
+    await stand.prisma.projectMember.deleteMany({ where: { userId, projectId } });
+    const socket = await stand.connect(stand.apps[0]!, 'member', { as: userId });
+    const mine = recordEvents(socket, NOTIFICATION_NEW_EVENT, NotificationNewEvent.parse);
+    await events.publishNew([{ userId, dedupeKey }]);
+    await mine.waitForCount(1);
+    const after = await list(userId);
+    expect(after.items).toEqual([{ ...before, ...HIDDEN }]);
+    expect(mine.events[0]?.notification).toEqual(after.items[0]);
+    for (const secret of secrets) {
+      expect(JSON.stringify([after, mine.events])).not.toContain(secret);
+    }
+
+    await stand.prisma.projectMember.create({ data: { userId, projectId, role: 'MEMBER' } });
+    expect((await list(userId)).items).toEqual([before]);
+  });
+
+  it('follows the standup page: a workspace admin outside the project still reads it', async () => {
+    const { userId, workspaceId, projectId, channelId, payload } = await remind();
+    await stand.prisma.projectMember.deleteMany({ where: { userId, projectId } });
+    await stand.prisma.workspaceMember.update({
+      where: { workspaceId_userId: { workspaceId, userId } },
+      data: { role: 'ADMIN' },
+    });
+    // The channel of the standup is archived: the history of its days stays readable.
+    await stand.prisma.channel.update({
+      where: { id: channelId },
+      data: { archivedAt: new Date() },
+    });
+    expect((await list(userId)).items[0]).toMatchObject({ payload });
+
+    // Out of the workspace, the role in it says nothing any more.
+    await stand.prisma.workspaceMember.delete({
+      where: { workspaceId_userId: { workspaceId, userId } },
+    });
+    expect((await list(userId)).items[0]).toMatchObject(HIDDEN);
+  });
+
+  it('counts no role of a deactivated account', async () => {
+    const { userId, projectId } = await remind();
+    const repository = stand.apps[0]!.get(AccessRepository);
+    const roles = () => repository.listProjectRoles(userId, [projectId]);
+    await expect(roles()).resolves.toEqual([
+      { projectId, workspaceRole: 'MEMBER', projectRole: 'MEMBER' },
+    ]);
+
+    await stand.prisma.user.update({ where: { id: userId }, data: { deactivatedAt: new Date() } });
+    await expect(roles()).resolves.toEqual([{ projectId, workspaceRole: null, projectRole: null }]);
   });
 });

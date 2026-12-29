@@ -52,6 +52,8 @@ function ThreadRepliesText({ item }: { item: NotificationItem }): string {
 function StandupReminderText({ item }: { item: NotificationItem }): string {
   const t = useTranslations('layout.notifications');
   const locale = useLocale();
+  // The server empties the id of a reminder whose project the reader cannot see (UL-1068).
+  if (item.entityId === '') return t('standupReminder.hidden');
   const payload = StandupReminderNotificationPayload.safeParse(item.payload);
   if (!payload.success) return t('fallback');
   return t('standupReminder.text', {

@@ -696,6 +696,21 @@ export class AccessService {
   }
 
   /**
+   * Which of these projects `user` may read, from any workspaces: `can(user, 'project.read')` as a
+   * list, not a new rule, with one read for all of them.
+   */
+  async listReadableProjectIds(
+    user: { id: string },
+    projectIds: readonly string[],
+  ): Promise<string[]> {
+    if (projectIds.length === 0) return [];
+    const rows = await this.repository.listProjectRoles(user.id, projectIds);
+    return rows
+      .filter((row) => this.canReadProjectFacts(row.workspaceRole, row.projectRole))
+      .map((row) => row.projectId);
+  }
+
+  /**
    * Ids of the workspace's projects whose content (tasks, decisions) `user` may read: the rule of
    * `canReadTaskFacts` and `canReadDecisionFacts` as a list, not a new one. A workspace admin
    * outside a project manages it without reading its content, so it is not listed. It says nothing

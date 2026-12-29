@@ -660,6 +660,94 @@ describe('hiding the loaded rows after lost access (UL-1043)', () => {
     ]);
   });
 
+  it('blanks the standup reminders of the lost project only, at once (UL-1068)', async () => {
+    const reminder = (id: string, workspaceSlug: string, projectKey: string) =>
+      mention(id, {
+        type: 'standup_reminder',
+        entityType: 'STANDUP_RUN',
+        entityId: ANN,
+        payload: { runId: ANN, workspaceSlug, projectKey },
+        message: null,
+      });
+    const lost = reminder('019a8f00-0000-7000-8000-000000000045', 'team', 'WEB');
+    const kept = [
+      reminder('019a8f00-0000-7000-8000-000000000046', 'other-team', 'WEB'),
+      reminder('019a8f00-0000-7000-8000-000000000047', 'team', 'API'),
+    ];
+    const queryClient = cached([lost, ...kept]);
+    // An open center of a workspace admin: the server still names the project to them.
+    const queryFn = vi.fn().mockResolvedValue({
+      pages: [{ items: [lost, ...kept], nextCursor: null }],
+      pageParams: [undefined],
+    });
+    const observer = new QueryObserver(queryClient, {
+      queryKey: getNotificationListQueryKey(),
+      queryFn,
+      staleTime: Infinity,
+    });
+    const unobserve = observer.subscribe(() => undefined);
+
+    const reread = dropNotificationsOfProject(queryClient, {
+      workspaceSlug: 'team',
+      projectKey: 'WEB',
+    });
+
+    expect(listedItems(queryClient)).toStrictEqual([
+      { ...lost, entityId: '', payload: {}, groupKey: null, actor: null },
+      ...kept,
+    ]);
+    await reread;
+
+    expect(queryFn).toHaveBeenCalledOnce();
+    expect(listedItems(queryClient)).toStrictEqual([lost, ...kept]);
+    unobserve();
+  });
+
+  it.each([
+    [
+      'a channel',
+      mention('019a8f00-0000-7000-8000-000000000048'),
+      (queryClient: ReturnType<typeof cached>) =>
+        dropNotificationsOfChannels(queryClient, [CHANNEL]),
+    ],
+    [
+      'a project',
+      mention('019a8f00-0000-7000-8000-000000000049', {
+        type: 'standup_reminder',
+        entityType: 'STANDUP_RUN',
+        entityId: ANN,
+        payload: { runId: ANN, workspaceSlug: 'team', projectKey: 'WEB' },
+        message: null,
+      }),
+      (queryClient: ReturnType<typeof cached>) =>
+        dropNotificationsOfProject(queryClient, { workspaceSlug: 'team', projectKey: 'WEB' }),
+    ],
+  ])(
+    'lets no earlier read of a closed center bring back the names of %s (UL-1068)',
+    async (_case, row, drop) => {
+      const queryClient = cached([row]);
+      const queryKey = getNotificationListQueryKey();
+      const answer = Promise.withResolvers<unknown>();
+      const earlier = queryClient
+        .query({ queryKey, queryFn: () => answer.promise, staleTime: 0 })
+        .catch(() => undefined);
+
+      const dropped = drop(queryClient);
+      const hidden = listedItems(queryClient);
+      expect(hidden).not.toStrictEqual([row]);
+      await dropped;
+      answer.resolve({ pages: [{ items: [row], nextCursor: null }], pageParams: [undefined] });
+      await earlier;
+
+      expect(listedItems(queryClient)).toStrictEqual(hidden);
+      // The next open reads it again.
+      expect(queryClient.getQueryState(queryKey)).toMatchObject({
+        fetchStatus: 'idle',
+        isInvalidated: true,
+      });
+    },
+  );
+
   it('leaves the task of a project with the same key in another workspace', async () => {
     const task = (id: string, workspaceSlug: string) =>
       mention(id, {

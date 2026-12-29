@@ -76,6 +76,23 @@ export class AccessRepository {
     return membership?.role ?? null;
   }
 
+  /**
+   * The roles the user has at each of these projects, by the conditions of `findWorkspaceRole` and
+   * `findProjectRole`, in one read for all of them.
+   */
+  async listProjectRoles(userId: string, projectIds: readonly string[]) {
+    const own = { where: { userId, user: { deactivatedAt: null } }, select: { role: true } };
+    const projects = await this.prisma.project.findMany({
+      where: { id: { in: [...projectIds] } },
+      select: { id: true, workspace: { select: { members: own } }, members: own },
+    });
+    return projects.map(({ id, workspace, members }) => ({
+      projectId: id,
+      workspaceRole: workspace.members[0]?.role ?? null,
+      projectRole: members[0]?.role ?? null,
+    }));
+  }
+
   /** The channel row every access decision and 404 is made on, plus the fields responses need. */
   async findChannel(channelId: string) {
     return this.prisma.channel.findUnique({

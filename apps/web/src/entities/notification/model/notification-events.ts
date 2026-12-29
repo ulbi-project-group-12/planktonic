@@ -10,6 +10,7 @@ import {
   NotificationReadEvent,
   type NotificationReadEvent as NotificationReadEventPayload,
   type NotificationReadResponse,
+  StandupReminderNotificationPayload,
 } from '@app/contracts';
 import {
   type AppSocket,
@@ -222,14 +223,17 @@ function holdDuringListRead(queryClient: QueryClient) {
 
 /**
  * Reads the open list again after a fact outside the notification stream may have changed what its
- * rows may show. A first load still in flight is cancelled first: it may have read before that
- * fact, and an invalidation would join it instead of replacing it. The invalidation itself cancels
- * a reread of cached pages, so no answer that may predate the fact survives either.
+ * rows may show. No answer asked before that fact may land afterwards. An observed list is read
+ * again by the invalidation, which cancels a reread of cached pages by itself. A first load still
+ * in flight is cancelled first: an invalidation would join it instead of replacing it. So is a
+ * read of a list nobody observes (a closed center): it is only marked stale, not read again, and
+ * its late answer would be taken as fresh (UL-1068). The cancel keeps what was set by hand since.
  */
 export function refetchNotificationList(queryClient: QueryClient): Promise<void> {
   return queryClient
     .cancelQueries({
-      predicate: (query) => isNotificationListQuery(query) && query.state.data === undefined,
+      predicate: (query) =>
+        isNotificationListQuery(query) && (query.state.data === undefined || !query.isActive()),
     })
     .then(() => queryClient.invalidateQueries({ predicate: isNotificationListQuery }))
     .then(() => undefined);
@@ -241,8 +245,25 @@ interface LostProject {
   projectKey: string;
 }
 
-/** The row as the server lists it once its message is closed to the reader. */
-function withoutMessage(item: NotificationItem): NotificationItem {
+/** Whether the row is a standup reminder of this project: its payload is what names it. */
+function remindsOf(item: NotificationItem, { workspaceSlug, projectKey }: LostProject): boolean {
+  if (item.type !== 'standup_reminder') return false;
+  const named = StandupReminderNotificationPayload.pick({
+    workspaceSlug: true,
+    projectKey: true,
+  }).safeParse(item.payload);
+  return (
+    named.success &&
+    named.data.workspaceSlug === workspaceSlug &&
+    named.data.projectKey === projectKey
+  );
+}
+
+/**
+ * The row as the server lists it once its source is closed to the reader: a message, or the
+ * project of a standup reminder.
+ */
+function withoutSource(item: NotificationItem): NotificationItem {
   return { ...item, entityId: '', payload: {}, groupKey: null, actor: null, message: null };
 }
 
@@ -257,21 +278,26 @@ export function dropNotificationsOfChannels(
 ): Promise<void> {
   return hideRows(queryClient, (item) =>
     item.message && channelIds.includes(item.message.channelId.toLowerCase())
-      ? withoutMessage(item)
+      ? withoutSource(item)
       : item,
   );
 }
 
-/** The same for the task rows of a project; its channels come with `channel:removed`. */
+/**
+ * The same for the task rows and standup reminders of a project; its channels come with
+ * `channel:removed`. A workspace admin keeps reading the reminders: the reread brings them back.
+ */
 export function dropNotificationsOfProject(
   queryClient: QueryClient,
-  { workspaceSlug, projectKey }: LostProject,
+  project: LostProject,
 ): Promise<void> {
-  return hideRows(queryClient, (item) =>
-    item.task?.workspaceSlug === workspaceSlug && item.task.projectKey === projectKey
-      ? { ...item, payload: {}, actor: null, task: null }
-      : item,
-  );
+  const { workspaceSlug, projectKey } = project;
+  return hideRows(queryClient, (item) => {
+    if (item.task?.workspaceSlug === workspaceSlug && item.task.projectKey === projectKey) {
+      return { ...item, payload: {}, actor: null, task: null };
+    }
+    return remindsOf(item, project) ? withoutSource(item) : item;
+  });
 }
 
 function hideRows(
