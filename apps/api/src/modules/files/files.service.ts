@@ -121,16 +121,40 @@ function isSignable(file: DownloadTargetRow): boolean {
   return file.message !== null && isInlineFileType(file.mime);
 }
 
+/** The life of the links of one answer. */
+interface LinkTerm {
+  expiresIn: number;
+  /** Set in a support session: every link counts from it, however long the signing takes. */
+  signingDate?: Date;
+  /** What the answer says. */
+  expiresAt: Date;
+}
+
 /**
- * The life of a link made now, in seconds: `usual`, but in a support session never past the
- * session's end (UL-894), since a link cannot be recalled. One second is kept for the signing
- * itself. Zero means no link may be made.
+ * The life of links made now: `usual` seconds, but in a support session never past the session's
+ * end (UL-894), since a link cannot be recalled. There the end is absolute: all links share one
+ * signing date, a whole second as the store counts it, so none dies after the session or before
+ * `expiresAt`. An unknown end leaves no life at all.
  */
-function linkLifetime(usual: number): number {
+function linkTerm(usual: number): LinkTerm {
+  const now = Date.now();
   const impersonation = ActorContext.impersonation();
-  if (impersonation === null) return usual;
-  const left = ((impersonation.endsAt?.getTime() ?? 0) - Date.now()) / 1000;
-  return Math.max(0, Math.min(usual, Math.floor(left) - 1));
+  if (impersonation === null) {
+    return { expiresIn: usual, expiresAt: new Date(now + usual * 1000) };
+  }
+  const from = Math.floor(now / 1000) * 1000;
+  const left = Math.floor(((impersonation.endsAt?.getTime() ?? 0) - from) / 1000);
+  const expiresIn = Math.max(0, Math.min(usual, left));
+  return {
+    expiresIn,
+    signingDate: new Date(from),
+    expiresAt: new Date(from + expiresIn * 1000),
+  };
+}
+
+/** Whether links of this term are dead already: a support session that ends now gets none. */
+function isOver(term: LinkTerm): boolean {
+  return term.signingDate !== undefined && Date.now() >= term.expiresAt.getTime();
 }
 
 /**
@@ -455,11 +479,11 @@ export class FilesService {
     if (!isServable(file)) throw apiError(404, 'file.not_found');
 
     // FILE_DOWNLOAD_URL_TTL_SECONDS: the contracts' 120 s unless the environment shortens it (UL-273).
-    const ttl = linkLifetime(this.config.get('FILE_DOWNLOAD_URL_TTL_SECONDS', { infer: true }));
-    if (ttl === 0) throw apiError(403, 'file.download_forbidden');
-    const expiresAt = new Date(Date.now() + ttl * 1000);
-    const url = await this.signOriginal(file, ttl, as === 'attachment');
-    return { url, expiresAt: expiresAt.toISOString() };
+    const term = linkTerm(this.config.get('FILE_DOWNLOAD_URL_TTL_SECONDS', { infer: true }));
+    if (isOver(term)) throw apiError(403, 'file.download_forbidden');
+    const url = await this.signOriginal(file, term, as === 'attachment');
+    if (isOver(term)) throw apiError(403, 'file.download_forbidden');
+    return { url, expiresAt: term.expiresAt.toISOString() };
   }
 
   /**
@@ -471,7 +495,7 @@ export class FilesService {
    *
    * The one POST a support session may call (UL-894): it gets images of PUBLIC channels only
    * (`isSignable`, and the look-up lists no other channel for it), for no longer than the session
-   * lasts (`linkLifetime`); every other file is `unavailable`.
+   * lasts (`linkTerm`); every other file is `unavailable`.
    */
   async sign(userId: string, ids: readonly string[]): Promise<SignFilesResponse> {
     const unique = [...new Set(ids)];
@@ -505,7 +529,8 @@ export class FilesService {
       return readable;
     };
 
-    const expiresAt = new Date(Date.now() + linkLifetime(FILE_SIGN_URL_TTL_SECONDS) * 1000);
+    // One term for the whole answer: its `expiresAt` and every link come from the same numbers.
+    const term = linkTerm(FILE_SIGN_URL_TTL_SECONDS);
     const signed = await Promise.all(
       unique.map(async (id): Promise<SignedFile> => {
         // Every element is isolated (UL-765): an exception inside one — a dropped connection in
@@ -519,10 +544,11 @@ export class FilesService {
             file.message !== null
               ? (await readableChannels).has(file.message.channelId)
               : await taskReadable(file as DownloadTargetRow & { task: { projectId: string } });
-          // Read after the checks, right before signing: a slow check must not add to the life.
-          const expiresIn = linkLifetime(FILE_SIGN_URL_TTL_SECONDS);
-          if (!readable || expiresIn === 0) return { id, status: 'unavailable' };
-          return { id, status: 'signed', ...(await this.signWithPreviews(file, expiresIn)) };
+          if (!readable || isOver(term)) return { id, status: 'unavailable' };
+          const links = await this.signWithPreviews(file, term);
+          // Ran out while signing: the whole file is refused, never a part of its links.
+          if (isOver(term)) return { id, status: 'unavailable' };
+          return { id, status: 'signed', ...links };
         } catch (error) {
           this.logger.warn(
             `sign: file ${id} degraded to unavailable: ${error instanceof Error ? error.message : String(error)}`,
@@ -531,17 +557,22 @@ export class FilesService {
         }
       }),
     );
-    return { files: signed, expiresAt: expiresAt.toISOString() };
+    return { files: signed, expiresAt: term.expiresAt.toISOString() };
   }
 
   /**
    * The original: inline for a raster image unless `forceAttachment` (UL-269), an attachment
    * otherwise, with the checked type.
    */
-  private signOriginal(file: FileRow, expiresIn: number, forceAttachment = false): Promise<string> {
+  private signOriginal(
+    file: FileRow,
+    { expiresIn, signingDate }: LinkTerm,
+    forceAttachment = false,
+  ): Promise<string> {
     return this.storage.presignGet({
       key: file.storageKey,
       expiresIn,
+      signingDate,
       downloadName: file.name,
       disposition: !forceAttachment && isInlineFileType(file.mime) ? 'inline' : 'attachment',
       contentType: file.mime,
@@ -554,16 +585,17 @@ export class FilesService {
    */
   private async signWithPreviews(
     file: DownloadTargetRow,
-    expiresIn: number,
+    term: LinkTerm,
   ): Promise<{ url: string; thumbUrl: string | null; previewUrl: string | null }> {
-    const url = await this.signOriginal(file, expiresIn);
+    const url = await this.signOriginal(file, term);
     if (!isInlineFileType(file.mime)) return { url, thumbUrl: null, previewUrl: null };
     if (file.width === null) return { url, thumbUrl: url, previewUrl: url };
 
     const preview = (variant: 'thumb_320' | 'preview_1280') =>
       this.storage.presignGet({
         key: previewKeyOf(file.storageKey, variant),
-        expiresIn,
+        expiresIn: term.expiresIn,
+        signingDate: term.signingDate,
         downloadName: file.name.replace(/\.[^.]*$/, '') + '.webp',
         disposition: 'inline',
         contentType: 'image/webp',

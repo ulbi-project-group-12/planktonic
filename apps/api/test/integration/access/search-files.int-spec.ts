@@ -506,17 +506,19 @@ describe('files', () => {
       type Any = keyof typeof all;
       const places = Object.keys(all) as Any[];
       const ids = [...places.map((place) => all[place].id), randomUUIDv7()];
-      const statuses = (text: string) =>
-        SignFilesResponse.parse(JSON.parse(text)).files.map(({ id, status }) => ({ id, status }));
+      // The raw body, each refused item whole: a link left next to `unavailable` must fail here,
+      // a preview's too, whose address holds neither the file's name nor its storage key.
+      const raw = (text: string) => (JSON.parse(text) as { files: unknown }).files;
       const only = (signed: readonly Any[]) =>
-        ids.map((id) => ({
-          id,
-          status: signed.some((place) => all[place].id === id) ? 'signed' : 'unavailable',
-        }));
+        ids.map((id) =>
+          signed.some((place) => all[place].id === id)
+            ? (expect.objectContaining({ id, status: 'signed' }) as unknown)
+            : { id, status: 'unavailable' },
+        );
 
       const support = await signIds(await impersonate(stand, w.insider), ids);
       const shown: Any[] = ['open', 'elsewhere', 'archived'];
-      expect(statuses(support.text)).toEqual(only(shown));
+      expect(raw(support.text)).toEqual(only(shown));
       expectNoneOf(
         support.text,
         places
@@ -526,7 +528,7 @@ describe('files', () => {
 
       // The user themself gets the rest too: the refusals come from the session, not the data.
       const own = await signIds(await signIn(w.insider), ids);
-      expect(statuses(own.text)).toEqual(only([...EVERYWHERE, 'archived', 'document']));
+      expect(raw(own.text)).toEqual(only([...EVERYWHERE, 'archived', 'document']));
     });
 
     it.each(['the session itself', "the admin's Admin Mode", "the admin's own session"] as const)(
@@ -550,12 +552,18 @@ describe('files', () => {
         );
 
         const batch = await signIds(header, [file.id]);
-        const [signed] = SignFilesResponse.parse(JSON.parse(batch.text)).files;
+        const answer = SignFilesResponse.parse(JSON.parse(batch.text));
+        const [signed] = answer.files;
         if (signed?.status !== 'signed') throw new Error('the file was not signed');
         const download = await api(header, `/files/${file.id}/download`);
         expect(download.status, download.text).toBe(200);
-        const { url } = FileDownloadResponse.parse(JSON.parse(download.text));
-        for (const link of [signed.url, signed.thumbUrl!, signed.previewUrl!, url]) {
+        const { url, expiresAt } = FileDownloadResponse.parse(JSON.parse(download.text));
+        for (const [link, told] of [
+          [signed.url, answer.expiresAt],
+          [signed.thumbUrl!, answer.expiresAt],
+          [signed.previewUrl!, answer.expiresAt],
+          [url, expiresAt],
+        ] as const) {
           const query = new URL(link).searchParams;
           // 20261229T101500Z → 2026-12-29T10:15:00Z
           const signedAt = Date.parse(
@@ -566,6 +574,8 @@ describe('files', () => {
           const seconds = Number(query.get('X-Amz-Expires'));
           expect(seconds).toBeGreaterThan(0);
           expect(signedAt + seconds * 1000).toBeLessThanOrEqual(end.getTime());
+          // The answer promises no more than the link gives.
+          expect(Date.parse(told)).toBeLessThanOrEqual(signedAt + seconds * 1000);
         }
       },
     );

@@ -815,6 +815,12 @@ describe('links of a support session (UL-894)', () => {
     ActorContext.run(work, { id: 'i', adminUserId: 'a', parentSessionId: 's', endsAt });
   const inSeconds = (seconds: number) => new Date(NOW.getTime() + seconds * 1000);
   const lives = () => storage.presignGet.mock.calls.map(([input]) => input.expiresIn);
+  /** When each link given out dies: the store counts from the signing date, cut to a second. */
+  const ends = () =>
+    storage.presignGet.mock.calls.map(([{ signingDate, expiresIn }]) => {
+      const from = Math.floor((signingDate?.getTime() ?? Date.now()) / 1000) * 1000;
+      return new Date(from + (expiresIn ?? 0) * 1000).toISOString();
+    });
 
   beforeEach(() => {
     vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
@@ -837,21 +843,25 @@ describe('links of a support session (UL-894)', () => {
     ];
     repository.findDownloadTargets.mockResolvedValue(rows);
     const ids = rows.map((row) => row.id);
-    const signedIds = ({ files }: Awaited<ReturnType<FilesService['sign']>>) =>
-      files.filter(({ status }) => status === 'signed').map((file) => file.id);
+    // Each refused item whole: a link left next to `unavailable` must fail here.
+    const only = (...signed: string[]) =>
+      ids.map((fileId) =>
+        signed.includes(fileId)
+          ? (expect.objectContaining({ id: fileId, status: 'signed' }) as unknown)
+          : { id: fileId, status: 'unavailable' },
+      );
 
-    expect(signedIds(await asSupport(() => service.sign(USER, ids), inSeconds(1800)))).toEqual([
-      id(1),
-    ]);
+    const support = await asSupport(() => service.sign(USER, ids), inSeconds(1800));
+    expect(support.files).toEqual(only(id(1)));
     expect(access.can).not.toHaveBeenCalled();
     // The same files for the user themself: the difference is the session.
-    expect(signedIds(await service.sign(USER, ids))).toEqual([id(1), id(2), id(3), id(4)]);
+    expect((await service.sign(USER, ids)).files).toEqual(only(id(1), id(2), id(3), id(4)));
   });
 
   it.each([
     { left: 1800, life: FILE_SIGN_URL_TTL_SECONDS },
-    { left: 90.9, life: 89 },
-    { left: 2, life: 1 },
+    { left: 90.9, life: 90 },
+    { left: 1, life: 1 },
   ])('gives a batch link $life s with $left s of the session left', async ({ left, life }) => {
     repository.findDownloadTargets.mockResolvedValue([image(1)]);
     const { expiresAt } = await asSupport(() => service.sign(USER, [id(1)]), inSeconds(left));
@@ -860,18 +870,55 @@ describe('links of a support session (UL-894)', () => {
     expect(expiresAt).toBe(inSeconds(life).toISOString());
   });
 
-  it('counts the life after the access check, not before it', async () => {
-    repository.findDownloadTargets.mockResolvedValue([image(1)]);
+  it('keeps every link within the session and the answer when the check and the signing are slow', async () => {
+    repository.findDownloadTargets.mockResolvedValue([image(1), image(2)]);
     access.listAllReadableChannelIds.mockImplementation(() => {
-      vi.setSystemTime(inSeconds(40));
+      vi.setSystemTime(inSeconds(10.5));
       return Promise.resolve([CHANNEL]);
     });
-    await asSupport(() => service.sign(USER, [id(1)]), inSeconds(100));
-    expect(lives()).toEqual([59, 59, 59]);
+    storage.presignGet.mockImplementation(() => {
+      vi.setSystemTime(Date.now() + 3000);
+      return Promise.resolve('https://files.example.test/get');
+    });
+    const end = inSeconds(100.4);
+    const { files, expiresAt } = await asSupport(() => service.sign(USER, [id(1), id(2)]), end);
+    expect(files.map(({ status }) => status)).toEqual(['signed', 'signed']);
+    expect(ends()).toHaveLength(6);
+    for (const linkEnd of ends()) {
+      expect(Date.parse(linkEnd)).toBeLessThanOrEqual(end.getTime());
+      expect(Date.parse(expiresAt)).toBeLessThanOrEqual(Date.parse(linkEnd));
+    }
+  });
+
+  it('gives no half-signed file when the session runs out while it is signed', async () => {
+    repository.findDownloadTargets.mockResolvedValue([image(1)]);
+    repository.findDownloadTarget.mockResolvedValue(image(1));
+    storage.presignGet.mockImplementation(() => {
+      vi.setSystemTime(Date.now() + 3000);
+      return Promise.resolve('https://files.example.test/get');
+    });
+    const { files } = await asSupport(() => service.sign(USER, [id(1)]), inSeconds(5));
+    expect(files).toEqual([{ id: id(1), status: 'unavailable' }]);
+
+    vi.setSystemTime(NOW);
+    await expect(
+      asSupport(() => service.download(USER, id(1)), inSeconds(2)),
+    ).rejects.toMatchObject({ response: { code: 'file.download_forbidden' } });
+  });
+
+  it('tells exactly when the links die, for the batch and for a download', async () => {
+    vi.setSystemTime(inSeconds(0.9));
+    repository.findDownloadTargets.mockResolvedValue([image(1)]);
+    repository.findDownloadTarget.mockResolvedValue(image(1));
+    const batch = await asSupport(() => service.sign(USER, [id(1)]), inSeconds(100));
+    expect(ends()).toEqual([batch.expiresAt, batch.expiresAt, batch.expiresAt]);
+    storage.presignGet.mockClear();
+    const { expiresAt } = await asSupport(() => service.download(USER, id(1)), inSeconds(100));
+    expect(ends()).toEqual([expiresAt]);
   });
 
   it.each([
-    { name: 'about to end', endsAt: inSeconds(1.9) },
+    { name: 'about to end', endsAt: inSeconds(0.9) },
     { name: 'over', endsAt: inSeconds(-5) },
     { name: 'of an unknown end', endsAt: undefined },
   ])('gives no link at all when the session is $name', async ({ endsAt }) => {
@@ -888,7 +935,7 @@ describe('links of a support session (UL-894)', () => {
   it('cuts a download link to the rest of the session too', async () => {
     repository.findDownloadTarget.mockResolvedValue(image(1));
     await asSupport(() => service.download(USER, id(1)), inSeconds(1800));
-    const { expiresAt } = await asSupport(() => service.download(USER, id(1)), inSeconds(31));
+    const { expiresAt } = await asSupport(() => service.download(USER, id(1)), inSeconds(30.5));
     expect(lives()).toEqual([FILE_DOWNLOAD_URL_TTL_SECONDS, 30]);
     expect(expiresAt).toBe(inSeconds(30).toISOString());
   });
