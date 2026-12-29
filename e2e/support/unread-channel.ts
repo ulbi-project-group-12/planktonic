@@ -105,7 +105,19 @@ export function bodyOf(seq: number): string {
   return `Unread message ${String(seq)}`;
 }
 
-export async function createChannel(baseURL: string): Promise<UnreadChannel> {
+/** The project the channel is created in: the seed's, or one of the test's own. */
+export interface ChannelPlace {
+  workspaceSlug: string;
+  projectKey: string;
+}
+
+export async function createChannel(
+  baseURL: string,
+  { workspaceSlug, projectKey }: ChannelPlace = {
+    workspaceSlug: seedWorkspace.slug,
+    projectKey: PROJECT_KEY,
+  },
+): Promise<UnreadChannel> {
   const owner = await playwrightRequest.newContext({ baseURL });
   contexts.push(owner);
   const login = await owner.post('/api/auth/login', {
@@ -117,13 +129,13 @@ export async function createChannel(baseURL: string): Promise<UnreadChannel> {
 
   const name = `unread-${randomUUID().slice(0, 8)}`;
   const created = await owner.post(
-    `/api/workspaces/${seedWorkspace.slug}/projects/${PROJECT_KEY}/channels`,
+    `/api/workspaces/${workspaceSlug}/projects/${projectKey}/channels`,
     { headers, data: { type: 'PUBLIC', name, description: '' } },
   );
   expect(created.status(), await created.text()).toBe(201);
   const { id } = (await created.json()) as { id: string };
 
-  const path = `/workspaces/${seedWorkspace.slug}/channels/${id}`;
+  const path = `/workspaces/${workspaceSlug}/channels/${id}`;
   const messageIds: string[] = [];
   let sent = 0;
   const idOf = (seq: number) => {
