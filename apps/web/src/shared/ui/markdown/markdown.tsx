@@ -5,11 +5,14 @@ import type { Components } from 'react-markdown';
 import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import rehypeSanitize, { defaultSchema } from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
-import { cn } from '@/shared/lib';
+import { cn, inAppPath } from '@/shared/lib';
+import { Citation, CitationsProvider, type RenderCitation } from './citation';
+import { CITATION_ATTRIBUTE, CITATION_PROPERTY, remarkCitations } from './remark-citations';
 import { remarkLimitDepth } from './remark-limit-depth';
 import { remarkLinkedImages } from './remark-linked-images';
 import { Mention } from './mention';
 import { prepareMentionSource, remarkMentions } from './remark-mentions';
+import { remarkPlainLinks } from './remark-plain-links';
 import { remarkSoftBreaks } from './remark-soft-breaks';
 import {
   isTaskKey,
@@ -34,9 +37,23 @@ interface TaskMentions extends TaskMentionOptions {
   render?: (mention: TaskMention) => ReactNode;
 }
 
+interface MarkdownCitations {
+  /** The numbers that have a source: `[2]` becomes a mark only when 2 is one of them. */
+  numbers: ReadonlySet<number>;
+  /** Draws the mark in place of `[2]`. */
+  render: RenderCitation;
+}
+
 interface MarkdownProps {
   content: string;
   className?: string;
+  /**
+   * `none` is for text nobody vouches for, such as an AI answer (UL-403): links and images of every
+   * form are plain text, task mentions and footnotes included. Default: `all`.
+   */
+  links?: 'all' | 'none';
+  /** Turns `[2]` in the text into the caller's mark of source 2 (UL-403). */
+  citations?: MarkdownCitations;
   /** Plain newlines inside text render as line breaks (chat messages); off for documents. */
   softBreaks?: boolean;
   /** `<@userId>` and `<!here>` render as mentions (chat messages, UL-253); off for documents. */
@@ -50,11 +67,6 @@ const linkClassName =
   'text-brand-primary underline break-all hover:opacity-80 dark:text-brand-text';
 
 const headingClassName = 'mt-3 mb-1 font-bold break-words first:mt-0 last:mb-0';
-
-/** A path on this site, not a protocol-relative `//host` or `/\\host` that leaves it. */
-function isSitePath(href: string): boolean {
-  return href.startsWith('/') && !href.startsWith('//') && !href.startsWith('/\\');
-}
 
 function DefaultTaskMention({ taskKey, href, children }: TaskMention) {
   return (
@@ -82,8 +94,9 @@ function linkComponent(renderTaskMention: (mention: TaskMention) => ReactNode) {
   }: AnchorProps) {
     // The sanitizer drops a URL with a scheme outside the allow-list; what is left is not a link.
     if (!href) return <span>{children}</span>;
-    if (typeof taskKey === 'string' && isTaskKey(taskKey) && isSitePath(href)) {
-      return renderTaskMention({ taskKey, href, children });
+    if (typeof taskKey === 'string' && isTaskKey(taskKey)) {
+      const path = inAppPath(href);
+      if (path !== undefined) return renderTaskMention({ taskKey, href: path, children });
     }
     if (!href.startsWith('#')) return <ExternalLink href={href}>{children}</ExternalLink>;
     return (
@@ -110,8 +123,10 @@ function ExternalLink({ href, children }: { href: string; children: ReactNode })
   );
 }
 
+const MarkdownLink = linkComponent(DefaultTaskMention);
+
 const markdownComponents: Components = {
-  a: linkComponent(DefaultTaskMention),
+  a: MarkdownLink,
   p: ({ children }) => <p className="mb-2 last:mb-0 break-words">{children}</p>,
   h1: ({ children }) => <h1 className={cn(headingClassName, 'text-body-l')}>{children}</h1>,
   h2: ({ id, className, children }) => (
@@ -190,6 +205,9 @@ const markdownComponents: Components = {
       const userId = attributes['data-user-id'];
       return <Mention kind={kind} userId={typeof userId === 'string' ? userId : undefined} />;
     }
+    // Only `remarkCitations` makes these.
+    const n = Number(attributes[CITATION_ATTRIBUTE]);
+    if (n > 0) return <Citation n={n}>{children}</Citation>;
     return <span>{children}</span>;
   },
   pre: ({ children }) => (
@@ -209,14 +227,29 @@ const markdownComponents: Components = {
   ),
 };
 
+/** With `links="none"`: a second net under `remarkPlainLinks`, which leaves no links. */
+const plainLinkComponents: Components = {
+  ...markdownComponents,
+  a: ({ children }) => <span>{children}</span>,
+  img: ({ alt }) => alt,
+};
+
 /** A `[plugin, options]` pair as `PluggableList` takes it. */
 function taskMentionsPlugin(options: TaskMentions): [typeof remarkTaskMentions, TaskMentions] {
   return [remarkTaskMentions, options];
 }
 
+function citationsPlugin(
+  numbers: ReadonlySet<number>,
+): [typeof remarkCitations, ReadonlySet<number>] {
+  return [remarkCitations, numbers];
+}
+
 function Markdown({
   content,
   className,
+  links = 'all',
+  citations,
   softBreaks = false,
   mentions = false,
   taskMentions,
@@ -224,21 +257,24 @@ function Markdown({
   // Footnote ids must be unique on a page that shows many messages, each with its own `[^1]`.
   const idPrefix = `${useId()}-`;
   const renderTaskMention = taskMentions?.render;
-  const components = useMemo<Components>(
-    () =>
-      renderTaskMention
-        ? { ...markdownComponents, a: linkComponent(renderTaskMention) }
-        : markdownComponents,
-    [renderTaskMention],
-  );
+  const components = useMemo<Components>(() => {
+    if (links === 'none') return plainLinkComponents;
+    return renderTaskMention
+      ? { ...markdownComponents, a: linkComponent(renderTaskMention) }
+      : markdownComponents;
+  }, [links, renderTaskMention]);
 
-  return (
+  const markdown = (
     <div data-slot="markdown" className={cn('min-w-0 text-body-s leading-5', className)}>
       <ReactMarkdown
         remarkPlugins={[
           remarkGfm,
           remarkLinkedImages,
           remarkLimitDepth,
+          // After the depth limit, which reads the source by its nodes' offsets.
+          ...(links === 'none' ? [remarkPlainLinks] : []),
+          // After the links are gone: a planted `[2]: https://…` makes a link of `[2]`.
+          ...(citations ? [citationsPlugin(citations.numbers)] : []),
           // After the depth limit, which prints over-deep subtrees back as source and knows no
           // mention nodes.
           ...(mentions ? [remarkMentions] : []),
@@ -265,6 +301,7 @@ function Markdown({
                   ...(defaultSchema.attributes?.span ?? []),
                   ['dataMention', 'user', 'here'],
                   'dataUserId',
+                  CITATION_PROPERTY,
                 ],
               },
             },
@@ -280,6 +317,18 @@ function Markdown({
       </ReactMarkdown>
     </div>
   );
+
+  return citations ? (
+    <CitationsProvider render={citations.render}>{markdown}</CitationsProvider>
+  ) : (
+    markdown
+  );
 }
 
-export { Markdown, type MarkdownProps, type TaskMention, type TaskMentions };
+export {
+  Markdown,
+  type MarkdownCitations,
+  type MarkdownProps,
+  type TaskMention,
+  type TaskMentions,
+};

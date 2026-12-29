@@ -3,6 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { isAiTerminalStatus, RATE_LIMITED_CODE } from '@app/contracts';
+import { dropUnconfirmedAnswer } from '@/entities/ai-request';
 import {
   aiRequestGet,
   getApiErrorCode,
@@ -42,10 +43,15 @@ export const AI_POLL_SLOW_INTERVAL_MS = 5000;
 const AI_POLL_SLOW_AFTER = 40;
 /** A finished question changes only with its author's access: the answer or its sources may be hidden. */
 const AI_FINISHED_STALE_MS = 30_000;
+/** An event about lost access may itself get lost on a live connection; the feed reads as often. */
+export const AI_FINISHED_INTERVAL_MS = 60_000;
 const AI_POLL_MAX_INTERVAL_MS = 15_000;
 /** The longest wait of a `429` a poll follows: a timer over 2^31-1 ms would fire at once. */
 const AI_POLL_MAX_WAIT_MS = 5 * 60_000;
-/** Failed reads in a row, with no event between them, after which the panel says so. */
+/**
+ * Failed reads in a row after which the panel says so, unless an event came between them, and lets
+ * go of a finished answer. Those of a `429` count too: nobody has confirmed the answer either way.
+ */
 const AI_POLL_FAILURES_SHOWN = 3;
 
 /** The id is gone, or was never ours: another account, or a value the api cannot read. */
@@ -130,7 +136,11 @@ export function useAiQuestion(workspaceSlug: string) {
   useAiLiveRequest(workspaceSlug, onHeard, mayRead);
 
   const put = (request: AiRequest) => {
-    queryClient.setQueryData(getAiRequestGetQueryKey(request.id), request);
+    const queryKey = getAiRequestGetQueryKey(request.id);
+    // An answer comes from a read only: when access is lost, a read under way is cancelled, and the
+    // answer to a `POST` is not.
+    if (request.result === null) queryClient.setQueryData(queryKey, request);
+    else void queryClient.invalidateQueries({ queryKey });
   };
 
   // Callbacks here and not in `mutate()`: they must run even if the panel was closed meanwhile.
@@ -213,11 +223,19 @@ export function useAiQuestion(workspaceSlug: string) {
       // it comes on screen.
       staleTime: ({ state }) =>
         state.data && isAiTerminalStatus(state.data.status) ? AI_FINISHED_STALE_MS : 0,
-      // A failed read keeps the last state and goes on, ever more slowly; a finished request
-      // stops, and a lost one is forgotten below.
+      // Neither the way back to the tab nor the network cuts the wait of a `429` short.
+      refetchOnWindowFocus: () => askedWaitMs(readsSoFar()) === 0,
+      refetchOnReconnect: () => askedWaitMs(readsSoFar()) === 0,
+      // A failed read keeps the last state and goes on, ever more slowly, a finished request
+      // included: the read asked whether its answer may still be shown. While the tab is visible an
+      // answer is read again now and then; a question that ended without one stops, and a lost one
+      // is forgotten below.
       refetchInterval: (query) => {
-        const status = query.state.data?.status;
-        if (status && isAiTerminalStatus(status)) return false;
+        const { data, error } = query.state;
+        if (data && isAiTerminalStatus(data.status)) {
+          if (data.status !== 'DONE') return false;
+          if (!error) return AI_FINISHED_INTERVAL_MS;
+        }
         return nextReadMs(readsSoFar(), connected);
       },
     },
@@ -227,6 +245,22 @@ export function useAiQuestion(workspaceSlug: string) {
   useEffect(() => {
     if (lost) clearStoredRequestId(workspaceSlug);
   }, [lost, workspaceSlug]);
+
+  const { errorUpdatedAt } = request;
+  useEffect(() => {
+    // Not `silent`: an event says nothing about the access.
+    const { requestId: readId, failures } = readsRef.current;
+    if (requestId !== null && readId === requestId && failures >= AI_POLL_FAILURES_SHOWN) {
+      dropUnconfirmedAnswer(queryClient, requestId);
+    }
+  }, [queryClient, requestId, errorUpdatedAt]);
+  // The next visit counts the failures anew, so an answer in doubt does not wait for it.
+  useEffect(
+    () => () => {
+      if (requestId !== null) dropUnconfirmedAnswer(queryClient, requestId);
+    },
+    [queryClient, requestId],
+  );
 
   // The preview lasts as long as its question is on screen and under way. While one is being sent
   // the pieces of a request nobody knows yet stay: the answer to the `POST` tells whose they are.

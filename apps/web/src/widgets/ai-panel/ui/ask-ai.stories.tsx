@@ -71,6 +71,8 @@ export const RunningWithPreview: Story = {
   ],
 };
 export const Done: Story = state('done', id('3'));
+/** An answer whose sources its author can no longer read. */
+export const Hidden: Story = state('hidden', id('6'));
 export const Failed: Story = state('error', id('4'));
 
 /** The form after the per-user limit refused the question, with `ms` left to wait. */

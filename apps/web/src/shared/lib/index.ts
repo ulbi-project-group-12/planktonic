@@ -1,7 +1,8 @@
 export { cn, ignoreHeldEnter, MOVED_PRESS_GUARD_MS } from './utils';
 export { copyTextToClipboard } from './copy-text';
 export { uuidv7 } from './uuidv7';
-export { getRequestOrigin } from './request-origin';
+export { inAppPath } from './url/in-app-path';
+export { getRequestOrigin } from './url/request-origin';
 export {
   createSingleUseNonceCache,
   destinationAfterSignIn,

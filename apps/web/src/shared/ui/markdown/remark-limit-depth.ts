@@ -4,6 +4,8 @@ const MAX_DEPTH = 20;
 interface MarkdownNode {
   type: string;
   value?: string;
+  /** Source text instead of an over-deep subtree: what looks like syntax in it may be code. */
+  isSource?: boolean;
   children?: MarkdownNode[];
   position?: { start: { offset?: number }; end: { offset?: number } };
 }
@@ -45,6 +47,7 @@ function remarkLimitDepth() {
         if (tooDeep && (blockParents.has(node.type) || inlineParents.has(node.type))) {
           const text: MarkdownNode = {
             type: 'text',
+            isSource: true,
             value: source.slice(child.position?.start.offset, child.position?.end.offset),
           };
           children[index] = blockParents.has(node.type)
