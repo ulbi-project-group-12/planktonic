@@ -7,15 +7,17 @@ import {
   type Page,
   test,
 } from '@playwright/test';
+import { confirmEmail, registerFreshUser } from '../support/fresh-user.js';
 import {
   openOnDistinctInstances,
   pageInstanceOf,
   type BoundBrowser,
 } from '../support/instances.js';
-import { loginAsSeedUser } from '../support/login.js';
+import { loginAsSeedUser, submitPasswordLogin, userMenu } from '../support/login.js';
 import { t } from '../support/messages.js';
-import { seedUsers, seedWorkspace } from '../support/seed-users.js';
+import { seedUsers } from '../support/seed-users.js';
 import { socketConnected } from '../support/socket.js';
+import { createStandupProject, STANDUP_PROJECT_KEY } from '../support/standup-scenario.js';
 import {
   bodyOf,
   createChannel,
@@ -30,11 +32,12 @@ import {
  *
  * Each "tab" is a browser context with a sign-in of its own: two pages of one context would share
  * the sticky cookie `io_srv` and sit on one replica.
+ *
+ * The member is an account of this test's own. Presence is per user, and the server learns of a
+ * page closed while its socket was moving from long polling to WebSocket only at the ping timeout
+ * (about 45 s, engine.io). A test that signs the seed member in and closes at once, as
+ * two-instances does, can therefore leave them online well into this one.
  */
-
-/** Both of the member's tabs wait here: a page without a channel feed, with the sidebar in view. */
-const ELSEWHERE_PATH = `/workspaces/${seedWorkspace.slug}/my-work`;
-const MEMBERS_PATH = `/workspaces/${seedWorkspace.slug}/members`;
 
 /**
  * How long the server waits after a user's last socket closed before it says "offline". Read from
@@ -88,7 +91,13 @@ test('reading in one tab clears the other on another replica, and closing it kee
   browser,
   baseURL,
   locale,
+  request,
 }) => {
+  const member = await registerFreshUser(request, 'tab');
+  await confirmEmail(request, member.email);
+  const { slug } = await createStandupProject(request, member);
+  // Both of the member's tabs wait here: a page without a channel feed, with the sidebar in view.
+  const elsewherePath = `/workspaces/${slug}/my-work`;
   let tabs: BoundBrowser[] = [];
   let ownerContext: BrowserContext | undefined;
   try {
@@ -99,25 +108,31 @@ test('reading in one tab clears the other on another replica, and closing it kee
     const owner = await ownerContext.newPage();
     expect(tabA.instanceId).not.toBe(tabB.instanceId);
 
-    const channel = await createChannel(baseURL!);
+    const channel = await createChannel(baseURL!, {
+      workspaceSlug: slug,
+      projectKey: STANDUP_PROJECT_KEY,
+    });
     const memberRow = owner
       .getByRole('row')
-      .filter({ has: owner.getByText(seedUsers.member.name, { exact: true }) });
+      .filter({ has: owner.getByText(member.name, { exact: true }) });
     const online = memberRow.getByTitle(t('ui.avatar.presence.online'), { exact: true });
     const offline = memberRow.getByTitle(t('ui.avatar.presence.offline'), { exact: true });
 
     await test.step('the member opens two tabs on two replicas, the owner sees them online', async () => {
-      await loginAsSeedUser(tabA.page, seedUsers.member);
-      await loginAsSeedUser(tabB.page, seedUsers.member);
+      for (const tab of tabs) {
+        await tab.page.goto('/login');
+        await submitPasswordLogin(tab.page, member);
+        await expect(userMenu(tab.page, member.name)).toBeVisible();
+      }
       await loginAsSeedUser(owner, seedUsers.owner);
       for (const tab of tabs) {
-        await openLive(tab.page, ELSEWHERE_PATH);
+        await openLive(tab.page, elsewherePath);
         await expect(sidebarEntry(tab.page, channel)).toBeVisible();
         await expect(anyUnreadBadge(tab.page, channel)).toHaveCount(0);
         // Signing in and loading the app did not move the tab off its replica.
         expect(await pageInstanceOf(tab.page)).toBe(tab.instanceId);
       }
-      await openLive(owner, MEMBERS_PATH);
+      await openLive(owner, `/workspaces/${slug}/members`);
       await expect(online).toBeVisible();
     });
 

@@ -228,7 +228,9 @@ thread longer than a page the button leaves "Load more replies" free, at 1280 an
 
 `tests/unread-two-tabs.multi.spec.ts` (UL-252): the member has two signed-in contexts on different
 replicas. The unread counter grows in both, reading in one clears the other, and closing one keeps
-the member online for the owner; closing the last one shows "Offline" within the watched time.
+the member online for the owner; closing the last one shows "Offline" within the watched time. The
+member is an account of the test's own: a seed user can stay online for up to about 55 s after an
+earlier test closed their page (ping timeout plus grace), so never expect a seed user to be offline.
 
 In CI the `e2e-multi` job runs `pnpm e2e:multi` under the same `e2e-changes` gate as `e2e` and
 uploads `playwright-e2e-multi-artifacts` (report, traces) and prints the stand's container logs
